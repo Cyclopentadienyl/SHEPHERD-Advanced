@@ -1,0 +1,531 @@
+"""
+The job runner's two slots: GPU and data (INTERFACE_SPEC §2.7, §5.1)
+====================================================================
+One runner, one lifecycle, two slots. A data job (a source download batch, a
+workspace build) runs in the data slot through the real spawn: it never reads
+or takes the GPU lock, needs no CUDA and no workspaces root, never blocks
+serving and never shows on the GPU chip; one data job runs at a time (A09).
+A stop or a cancel bound to a job id never reaches a job started since
+(A08). Stop service and Restart refuse while a data job runs, naming it, and
+the shutdown stops both slots' jobs in parallel, leaving no process of
+either group (A10). The projections existing clients read keep their shapes.
+
+The two data `JOB_TYPES` rows are added by the lanes that add their scripts
+(§5.8), so these tests register a data type of their own, ``probe``, whose
+script is a real child keeping the child contract (`CHILD`).
+
+Module: tests/unit/test_job_slots.py
+"""
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import List, Optional
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+import src.api.services.training_manager as tm  # noqa: E402
+from src.evaluation import protocols  # noqa: E402
+from src.utils.gpu_lock import SERVING_COMMAND, SERVING_JOB_TYPE, WORKSPACES_ROOT_ENV  # noqa: E402
+from src.utils.gpu_lock import take_gpu_lock  # noqa: E402
+from tests.fixtures.capabilities import described  # noqa: E402
+from tests.fixtures.job_processes import FakeProcess, group_members  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+POSIX = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="process groups: Linux")
+
+# --------------------------------------------------------------------------- a data job type
+KIND = "probe"
+NOUN = "A probe data job"
+
+#: The probe's child: it keeps the child contract (the runner's --job-id and
+#: --progress-file, `JobProgress`), makes the staging paths it is given, says
+#: READY, then does what its first argument asks: "sleep" until a cancel's
+#: SIGINT (exit 130, its cancelled exit), "ignore-sigint" (a stop goes on to
+#: SIGTERM), "fail" (exit 1, a refusal of its own) or "publish" (the stage
+#: published, exit 0).
+CHILD = r'''
+import signal, sys, time
+sys.path.insert(0, {repo!r})
+from pathlib import Path
+from src.utils.job_progress import JobProgress, PUBLISHED
+
+args = sys.argv[1:]
+cut = args.index("--job-id")
+action, staging = args[0], [Path(a) for a in args[1:cut]]
+progress = JobProgress(Path(args[args.index("--progress-file") + 1]))
+if action == "ignore-sigint":
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+progress.stage("working")
+for path in staging:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "part").write_text("staged")
+print("READY", flush=True)
+try:
+    if action in ("sleep", "ignore-sigint"):
+        time.sleep(600)
+    elif action == "fail":
+        print("refused: the probe says no", flush=True)
+        sys.exit(1)
+    elif action == "publish":
+        progress.stage(PUBLISHED)
+        sys.exit(0)
+except KeyboardInterrupt:
+    print("cancelled", flush=True)
+    sys.exit(130)
+'''
+
+
+def install_probe(monkeypatch, directory: Path) -> str:
+    """Write the probe's script into `directory` and register the ``probe``
+    data job type for this test."""
+    script = Path(directory) / "probe_data_job.py"
+    script.write_text(CHILD.format(repo=str(REPO)))
+    monkeypatch.setitem(tm.JOB_TYPES, KIND, tm.JobType(
+        KIND, NOUN, "No probe data job is running", str(script), "cancelled",
+        resource=tm.DATA))
+    return KIND
+
+
+def start_probe(manager, action: str, *, staging: Optional[List[Path]] = None, inputs=None,
+                job_id: Optional[str] = None) -> dict:
+    """A ``probe`` job started through the runner's one data start."""
+    job_id = job_id or manager.new_job_id(KIND)
+    staging = list(staging or ())
+    return manager.start_data_job(KIND, job_id=job_id,
+                                  args=[action, *(str(path) for path in staging)],
+                                  inputs=dict(inputs or {}), owned_paths=staging)
+
+
+def wait_ready(manager, seconds: float = 30.0) -> None:
+    deadline = time.monotonic() + seconds
+    while "READY" not in manager.get_log(KIND)["lines"]:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the probe job did not start: {manager.get_log(KIND)}")
+        time.sleep(0.02)
+
+
+def end_probe(manager) -> None:
+    """The test's own data child ended by its pid if it still runs."""
+    job = manager._last.get(KIND)
+    if job is None or job.process is None:
+        return
+    if job.process.poll() is None:
+        job.process.kill()
+        job.process.wait(timeout=10)
+    job.done.wait(30)
+
+
+@pytest.fixture
+def probe(monkeypatch, tmp_path):
+    install_probe(monkeypatch, tmp_path)
+    manager = tm.TrainingManager()
+    yield manager
+    end_probe(manager)
+    for job in manager._last.values():
+        if job.process is not None and job.process.poll() is None:
+            job.process.kill()
+
+
+#: The real class, for a Popen stand-in that starts the data job for real.
+REAL_POPEN = subprocess.Popen
+
+
+def fake_gpu_jobs(monkeypatch, *processes: FakeProcess) -> list:
+    """`subprocess.Popen` replaced for the GPU jobs only (training, test
+    runs: each takes the next stand-in); a data job's child starts for real."""
+    queue, calls = list(processes), []
+
+    def popen(argv, **kwargs):
+        calls.append(argv)
+        if any(script in str(argv[1]) for script in ("train_model.py", "measure_scorer.py")):
+            return queue.pop(0)
+        return REAL_POPEN(argv, **kwargs)
+
+    monkeypatch.setattr("subprocess.Popen", popen)
+    return calls
+
+
+def base_start(workspace: Path) -> dict:
+    return {"data_dir": str(workspace), "learning_stage": "base", "device": "cpu"}
+
+
+@pytest.fixture
+def test_inputs(tmp_path, monkeypatch):
+    """A test run's inputs as the server's lists give them; the deployment's
+    device is the CPU, so a test start reaches its slot on any host."""
+    monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    workspace = tmp_path / "workspaces" / "ws"
+    return tm.TestRunInputs(
+        registry=registry, version_label="mygene2-2026-10", version_sha256="e" * 64,
+        workspace=workspace, checkpoint=workspace / "runs" / "gatv2" / "r1" / "checkpoints" / "b.pt",
+        checkpoint_sha256="c" * 64, protocol="disease", learning_stage="finetune",
+        task="disease", capabilities=described("finetune", "disease"),
+        version_kind=protocols.SUPPLIED,
+        version_counts={"source_cases": 3, "ranked_eligible": 3,
+                        "genes": {"cases_with_causal_genes": 3,
+                                  "cases_with_candidate_genes": 3}})
+
+
+def _ended(manager, job_type: str) -> None:
+    assert manager._last[job_type].done.wait(30), f"the {job_type} job did not end"
+
+
+# --------------------------------------------------------------------------- A09
+@POSIX
+def test_a_data_job_starts_with_no_workspaces_root_and_never_blocks_serving(probe, monkeypatch,
+                                                                           tmp_path):
+    """A09, C2: with no workspaces root the GPU lock is not configured, which
+    refuses every GPU start; it used to refuse every start. A data job starts
+    through the real spawn, holds only the data slot (no GPU chip, no serving
+    refusal), and a second data job is refused with the first one's noun."""
+    monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
+    gpu = probe.start_training(base_start(tmp_path / "ws"))
+    assert gpu["success"] is False and gpu["error"].startswith("The GPU lock cannot be used")
+
+    started = start_probe(probe, "sleep")
+    assert started == {"success": True, "job_id": started["job_id"], "status": "running",
+                       "error": None}
+    wait_ready(probe)
+    assert probe.serving_refusal() is None
+    assert probe.active_job() is None and probe.gpu_state()["busy"] is False
+    assert probe.get_status()["status"] == "idle" and probe.get_test_status()["status"] == "idle"
+    assert probe.busy_reason() is None
+    assert probe.busy_reason(tm.DATA) == (f"a probe data job is running in this service's job "
+                                          f"runner (job {started['job_id']})")
+
+    second = start_probe(probe, "sleep")
+    assert second["success"] is False
+    assert second["error"] == (f"A probe data job is already running (job {started['job_id']}); "
+                               "one data job runs at a time, so a probe data job cannot start "
+                               "until it has ended. Nothing was started.")
+    assert probe.job_status(second["job_id"]) is None, "the refused job left nothing"
+    # JOBS-R4: the refusal's status is the refused job's own (it never
+    # started), not the running job's ("running").
+    assert second["status"] == "idle", second
+
+    cancelled = probe.cancel_job(started["job_id"])
+    assert cancelled["success"] is True and cancelled["status"] == "cancelled", cancelled
+    status = probe.job_status(started["job_id"])
+    assert status["status"] == "cancelled" and status["exit_code"] == 130
+    assert status["kind"] == KIND and status["noun"] == NOUN and status["resource"] == tm.DATA
+
+
+#: Imported by `site` while the data job's interpreter starts, before its
+#: script's first line, with Python's own SIGINT handler already in place: it
+#: says so, then holds the start until the cancel's SIGINT is either delivered
+#: here (a KeyboardInterrupt ends the start, exit 1) or pending (held).
+STARTING = """
+import os, pathlib, signal, time
+marker = os.environ.get("SHEPHERD_TEST_STARTING")
+if marker:
+    pathlib.Path(marker).write_text("starting")
+    while signal.SIGINT not in signal.sigpending():
+        time.sleep(0.01)
+"""
+
+
+@POSIX
+def test_a_cancel_that_lands_while_a_data_job_s_interpreter_starts_is_a_cancel(
+        probe, monkeypatch, tmp_path):
+    """JOBS-R2, as K8-13 for a test run: a cancel's SIGINT that landed while
+    a data job's interpreter still started ended the start with exit status
+    1 ("Fatal Python error: init_import_site ... KeyboardInterrupt"), which
+    reads as the job's own failure. The child now starts with SIGINT held
+    and takes it when it builds its JobProgress, so the cancel is a cancel:
+    ended by the SIGINT, never escalated. The cancel is sent once the child
+    is provably inside its start."""
+    hold = tmp_path / "hold"
+    hold.mkdir()
+    (hold / "sitecustomize.py").write_text(STARTING)
+    marker = tmp_path / "starting.txt"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        part for part in (str(hold), os.environ.get("PYTHONPATH")) if part))
+    monkeypatch.setenv("SHEPHERD_TEST_STARTING", str(marker))
+    monkeypatch.setattr(tm, "STOP_GRACE_SECONDS", 60.0)
+    started = start_probe(probe, "sleep")
+    assert started["success"], started
+    deadline = time.monotonic() + 60
+    while not marker.exists():
+        assert time.monotonic() < deadline, "the probe's interpreter did not start"
+        time.sleep(0.02)
+    answer = probe.cancel_job(started["job_id"])
+    job = probe._last[KIND]
+    said = job.tail()
+    assert answer["status"] == "cancelled", (job.exit_code, said[-6:])
+    status = probe.job_status(started["job_id"])
+    assert status["status"] == "cancelled" and status["exit_code"] in (130, -signal.SIGINT), (
+        status, said[-6:])
+    assert job.stop_signal == "SIGINT", job.stop_signal
+    assert not any("Fatal Python error" in line for line in said), said[-6:]
+
+
+@POSIX
+def test_a_data_job_runs_while_this_service_s_inference_holds_the_gpu_lock(probe, tmp_path):
+    """A09: the GPU lock held by a CUDA holder (this service's inference, as
+    the serving lifecycle takes it) refuses a GPU start naming inference; a
+    data job starts all the same, and never reads the lock."""
+    with take_gpu_lock(SERVING_JOB_TYPE, SERVING_COMMAND):
+        gpu = probe.start_training(base_start(tmp_path / "ws"))
+        assert gpu["success"] is False
+        assert gpu["error"].startswith("The GPU is in use by this service's inference")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(tm, "lock_state", lambda: pytest.fail("a data start read the lock"))
+            started = start_probe(probe, "sleep")
+        assert started["success"] is True, started
+        wait_ready(probe)
+        assert probe.serving_refusal() is None
+    assert probe.cancel_job(started["job_id"])["status"] == "cancelled"
+
+
+@POSIX
+def test_the_two_slots_run_side_by_side_and_each_refuses_its_own_kind(probe, monkeypatch,
+                                                                     tmp_path, test_inputs):
+    """A09: a GPU job and a data job run at once; a GPU start is still
+    refused while a GPU job runs, naming it, and a data start while a data
+    job runs; serving reads the GPU slot only."""
+    training = FakeProcess(pid=4242)
+    calls = fake_gpu_jobs(monkeypatch, training)
+    assert probe.start_training(base_start(tmp_path / "ws"))["success"]
+    started = start_probe(probe, "sleep")
+    assert started["success"] is True, started
+    wait_ready(probe)
+
+    test = probe.start_test(test_inputs)
+    assert test["success"] is False and test["error"].startswith("Training is already running")
+    assert "one GPU job runs at a time" in test["error"]
+    assert "CUDA inference is refused" in probe.serving_refusal()
+    assert start_probe(probe, "sleep")["error"].startswith("A probe data job is already running")
+    assert [job["resource"] for job in probe.running_jobs()] == [tm.GPU, tm.DATA]
+
+    training.finish(0)
+    _ended(probe, "training")
+    assert probe.serving_refusal() is None and probe.busy_reason(tm.DATA) is not None
+    assert probe.cancel_job(started["job_id"])["success"] is True
+    assert len([argv for argv in calls if "train_model.py" in str(argv[1])]) == 1
+
+
+def test_a_busy_check_of_a_resource_the_runner_has_not_is_refused():
+    """An Apply gate that names a resource the runner has not never passes
+    silently (`run_with_slots`'s `busy`)."""
+    manager = tm.TrainingManager()
+    with pytest.raises(ValueError, match="not a resource of the job runner"):
+        manager.busy_reason("uploads")
+    seen = manager.run_with_slots(lambda busy: (busy(tm.GPU), busy(tm.DATA)))
+    assert seen == (None, None)
+    with pytest.raises(ValueError, match="not a resource of the job runner"):
+        manager.run_with_slots(lambda busy: busy("uploads"))
+    manager.close()
+    assert manager.run_with_slots(lambda busy: (busy(tm.GPU), busy(tm.DATA))) == (
+        "the backend is stopping or restarting", "the backend is stopping or restarting")
+
+
+# --------------------------------------------------------------------------- A08
+def test_a_cancel_bound_to_an_ended_run_never_reaches_the_next_one(monkeypatch, test_inputs):
+    """A08: test run A ends and test run B starts. A cancel bound to A
+    (`cancel_test(job_id=A)`, `cancel_job(A)`) is refused and B runs on; it
+    used to reach whichever run held the slot."""
+    first, second = FakeProcess(pid=11), FakeProcess(pid=12)
+    fake_gpu_jobs(monkeypatch, first, second)
+    manager = tm.TrainingManager()
+    a = manager.start_test(test_inputs)["job_id"]
+    first.finish(0)
+    _ended(manager, "test")
+    b = manager.start_test(test_inputs)["job_id"]
+    assert a != b
+
+    refused = manager.cancel_test(job_id=a)
+    assert refused["success"] is False
+    assert refused["error"] == (f"A test run (job {a}) is no longer running; the one running now "
+                                f"(job {b}) was started since and is not stopped by this "
+                                "request.")
+    refused = manager.cancel_job(a)
+    assert refused["success"] is False and refused["status"] is None
+    assert refused["error"] == f"No job {a} is known to this service; nothing was cancelled."
+    assert second.signals == [] and manager.get_test_status()["status"] == "running"
+
+    assert manager.cancel_test(job_id=b)["status"] == "cancelled"
+    again = manager.cancel_test(job_id=b)
+    assert again["success"] is False
+    assert again["error"] == f"A test run (job {b}) has already ended (cancelled); nothing was stopped."
+
+
+def test_a_stop_bound_to_an_ended_training_never_stops_the_next_one(monkeypatch, tmp_path):
+    """A08, the Training run bar: the page showed training A, which ended,
+    and training B started before the confirmation arrived. The confirmed
+    Stop is bound to A (`confirm_stop` passes the id it shows), so B runs on;
+    it used to stop B."""
+    import src.webui.components.training_console as tc
+
+    first, second = FakeProcess(pid=21), FakeProcess(pid=22)
+    fake_gpu_jobs(monkeypatch, first, second)
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tc, "training_manager", manager)
+    a = manager.start_training(base_start(tmp_path / "ws"))["job_id"]
+    shown = manager.get_status()
+    first.finish(0)
+    _ended(manager, "training")
+    b = manager.start_training(base_start(tmp_path / "ws"))["job_id"]
+
+    # The page's confirmation, answered from the status it showed (job A).
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(manager, "get_status", lambda: shown)
+
+        class Allowed:
+            allowed = True
+
+        notice, mode = tc.confirm_stop(Allowed(), {"confirm": a})
+    assert second.signals == [], "the confirmation stopped the training started since"
+    assert "Not stopped" in notice and f"(job {a}) is no longer running" in notice
+    assert mode["confirm"] is None
+    assert manager._last["training"].job_id == b and manager._last["training"].status == "running"
+    refused = manager.stop_training(job_id=a)
+    assert refused["success"] is False and f"(job {a}) is no longer running" in refused["error"]
+    assert second.signals == []
+    second.finish(0)
+
+
+def test_get_log_gives_the_job_asked_for_or_refuses(monkeypatch, tmp_path):
+    """`get_log` keeps its dict; with `job_id` it gives that job's tail, or
+    refuses with no lines, never another job's output."""
+    process = FakeProcess(pid=31, output="epoch 1\nepoch 2\n")
+    fake_gpu_jobs(monkeypatch, process)
+    manager = tm.TrainingManager()
+    job = manager.start_training(base_start(tmp_path / "ws"))["job_id"]
+    process.finish(0)
+    _ended(manager, "training")
+    assert manager.get_log("training") == {"job_type": "training", "job_id": job,
+                                           "lines": ["epoch 1", "epoch 2"]}
+    assert manager.get_log("training", job_id=job)["lines"] == ["epoch 1", "epoch 2"]
+    other = "training-20261129-000000-abcdef"
+    refused = manager.get_log("training", job_id=other)
+    assert refused["job_id"] == other and refused["lines"] == []
+    assert "is not kept" in refused["error"]
+    assert manager.get_log("test") == {"job_type": "test", "job_id": None, "lines": []}
+
+
+# --------------------------------------------------------------------------- A10
+@POSIX
+def test_stop_service_and_restart_refuse_while_a_data_job_runs(probe, monkeypatch):
+    """A10, C4: Restart Backend and Stop service refuse while a data job
+    runs, naming it; it used to be invisible to them. The Settings page says
+    the same beside its buttons."""
+    import src.api.services.backend_control as bc
+    import src.webui.components.runtime_settings as rs
+
+    monkeypatch.setattr(bc, "training_manager", probe)
+    started = start_probe(probe, "sleep")
+    wait_ready(probe)
+    scheduled = []
+    assert bc.is_training_active() is True
+    assert bc.restart_backend(_scheduler=scheduled.append) == {
+        "success": False, "error": "A probe data job is running — restart is locked."}
+    assert bc.stop_backend(_scheduler=scheduled.append) == {
+        "success": False, "error": "A probe data job is running — Stop service is locked."}
+    assert scheduled == [] and probe.close_if_idle() is False
+    assert rs._restart_busy_words() == ("Restart and Stop service are off while a probe data job "
+                                        "runs.")
+    probe.cancel_job(started["job_id"])
+    assert bc.is_training_active() is False and probe.close_if_idle() is True
+
+
+@POSIX
+def test_the_shutdown_stops_both_slots_in_parallel_and_leaves_no_process(probe, monkeypatch,
+                                                                        tmp_path):
+    """A10, C4: real short processes in both slots, each ignoring SIGINT, so
+    each stop waits its grace before SIGTERM. The shutdown's stop
+    (`src.api.main`'s, through `end_running_jobs`) ends both within one
+    escalation, not one after the other, and no process of either group is
+    left."""
+    import src.api.main as api
+
+    monkeypatch.setattr(tm, "training_manager", probe)
+    grace = 2.0
+    monkeypatch.setattr(tm, "STOP_GRACE_SECONDS", grace)
+    stubborn = ("import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                "print('READY', flush=True)\ntime.sleep(600)\n")
+    with probe._lock:
+        gpu, error = probe._spawn_locked(tm.JOB_TYPES["training"],
+                                         [sys.executable, "-c", stubborn], inputs={})
+    assert gpu is not None, error
+    staging = tmp_path / "sources" / ".incoming"
+    job_id = probe.new_job_id(KIND)
+    data = start_probe(probe, "ignore-sigint", staging=[staging / job_id], job_id=job_id)
+    assert data["success"], data
+    wait_ready(probe)
+    deadline = time.monotonic() + 30
+    while "READY" not in gpu.tail() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    groups = [gpu.group, probe._last[KIND].group]
+    assert all(groups) and all(group_members(group) for group in groups)
+
+    began = time.monotonic()
+    api._stop_the_running_jobs()
+    took = time.monotonic() - began
+    assert took < 2 * grace, f"{took:.1f} s: the two stops ran one after the other"
+    assert took < tm.END_ACTIVE_JOB_SECONDS
+    assert gpu.status == "stopped" and probe._last[KIND].status == "cancelled"
+    assert gpu.stop_signal == "SIGTERM" == probe._last[KIND].stop_signal
+    assert [group_members(group) for group in groups] == [[], []]
+    assert not (staging / job_id).exists(), "the cancelled job's staging is removed"
+    refused = probe.start_training(base_start(tmp_path / "ws"))
+    assert refused["error"] == "The backend is stopping; nothing was started."
+    assert start_probe(probe, "sleep")["error"] == "The backend is stopping; nothing was started."
+
+
+def test_nothing_to_end_when_no_slot_holds_a_job():
+    manager = tm.TrainingManager()
+    assert manager.end_running_jobs() == [] and manager.close() == []
+
+
+# --------------------------------------------------------------------------- projections
+#: The keys existing clients read, as they were at f5f7f28.
+STATUS_KEYS = {"status", "job_id", "pid", "start_time", "end_time", "elapsed_seconds",
+               "exit_code", "error_message", "config", "run_dir", "finetune", "gpu"}
+TEST_STATUS_KEYS = {"status", "job_id", "pid", "start_time", "end_time", "elapsed_seconds",
+                    "exit_code", "error_message", "inputs", "outcome", "exit_meaning", "gpu"}
+
+
+@POSIX
+def test_the_projections_keep_their_shapes_and_read_the_gpu_slot(probe, monkeypatch):
+    """`get_status`, `get_test_status`, the training status route and
+    `get_log` give the keys they gave, and a running data job shows in none
+    of them (the GPU slot and `_last` only)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.api.routes.training import router
+    from tests.fixtures.operator_access import OPERATOR_BASE_URL, operator_mode
+
+    started = start_probe(probe, "sleep")
+    wait_ready(probe)
+    status, test_status = probe.get_status(), probe.get_test_status()
+    assert set(status) == STATUS_KEYS and set(test_status) == TEST_STATUS_KEYS
+    assert status["status"] == "idle" and status["gpu"]["busy"] is False
+    assert set(probe.get_log("training")) == {"job_type", "job_id", "lines"}
+
+    monkeypatch.setattr("src.api.routes.training.training_manager", probe)
+    operator_mode(monkeypatch)
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    answer = TestClient(app, base_url=OPERATOR_BASE_URL).get("/api/v1/training/status")
+    assert answer.status_code == 200
+    assert answer.json()["status"] == "idle" and answer.json()["gpu"]["busy"] is False
+    probe.cancel_job(started["job_id"])
+
+
+def test_a_job_id_is_one_form_for_every_type():
+    manager = tm.TrainingManager()
+    for kind in ("training", "test"):
+        job_id = manager.new_job_id(kind)
+        assert tm._job_id_kind(job_id) == kind
+    with pytest.raises(ValueError, match="not a job type"):
+        manager.new_job_id("nonsense")

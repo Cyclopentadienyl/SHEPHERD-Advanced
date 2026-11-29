@@ -2754,6 +2754,7 @@ owner 在 2026-11-16 撤回了這條規則：它讓雙擊啟動無法使用。�
 | `SHEPHERD_WORKSPACES_ROOT`（`workspaces_root`，Workspaces folder） | 一個已存在目錄的絕對路徑；其子目錄就是各個 workspace，其正下方的 `.shepherd-gpu.lock` 就是 GPU 鎖（§4.11） | 不列出任何 workspace，也沒有 GPU 鎖：每個訓練與測試執行都會被拒絕 |
 | `SHEPHERD_REGISTRY`（`registry`，Results registry） | cohort registry（§4.9），即各指令以 `--registry` 接收的目錄：絕對路徑、已存在、位於 repository 之外；服務與各指令唯一從中登錄報告、在其中進行 `--cohort` 量測的 registry | 不列出任何 cohort 版本；每次登錄與 `--cohort` 量測都被拒絕 |
 | `SHEPHERD_INTAKE_DIR`（`intake_dir`，Import folder） | 位於 repository 之外的已存在目錄，你把要匯入的 `shepherd-cases/1` 檔案放在這裡；絕對路徑 | 不提供任何匯入來源 |
+| `SHEPHERD_SOURCES_DIR`（`sources_dir`，Source files folder；2026-11-29 起） | Datasets 下載或加入的本體與註解檔，依內容只存一份，並附上每份取得方式的收據；位於 repository 之外的已存在目錄，絕對路徑，且不在 Workspaces folder 或 Results registry 之內，也不包住它們 | 無法在 Datasets 下載、加入或建置任何東西 |
 | `SHEPHERD_TRAINING_EVIDENCE_DIRS`（`training_evidence_dirs`，一個清單：Training evidence folders） | 選填：R10 證據目錄，與 `--training-evidence` 接收的相同，以 `:` 分隔（Windows 為 `;`）；每一個都必須是已存在的絕對路徑 | 無；已知不是目錄的項目會讓整個設定被拒絕；無法檢查的項目會保留並附註 |
 
 若服務是從會設定它們的 shell 或 unit 啟動（每一個都優先於 Settings 中儲存的值）：

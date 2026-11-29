@@ -98,9 +98,8 @@ def _data_locations() -> List[Tuple[str, Optional[str]]]:
 
     texts: List[Any] = []
     try:
-        for variable in (server_settings.ENV_WORKSPACES_ROOT, server_settings.ENV_REGISTRY,
-                         server_settings.ENV_INTAKE_DIR,
-                         server_settings.ENV_TRAINING_EVIDENCE_DIRS):
+        # Every data location the saved file holds, the source files folder included.
+        for variable in server_settings.SAVED_VARIABLES.values():
             raw = server_settings.configured(variable).raw
             if isinstance(raw, str):
                 many = variable == server_settings.ENV_TRAINING_EVIDENCE_DIRS

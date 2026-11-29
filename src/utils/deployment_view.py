@@ -17,11 +17,13 @@ compared. This module is that one view; it reads nothing of its own:
 - what is **saved** and **pending** (saved in Settings, not applied yet) is the
   saved file's (`src.config.deployment_settings.read_saved`);
 - why a pending change is not applied yet is **the check Apply makes**, read
-  without acting: the job runner's slot, when the caller has one
-  (`runner_busy`: the service passes its runner's answer,
-  `data_locations.view`), then every GPU lock the old values name
-  (`settings_store.lock_refusal`), in Apply's words; Apply itself decides
-  (`src/api/services/data_locations.py`).
+  without acting, **key by key** (`settings_store.waits_for` over
+  `settings_store.APPLY_GATES`): the job runner's slots, when the caller has
+  a runner (`busy`: the service passes its runner's answer,
+  `data_locations.view`), and every GPU lock the old values name
+  (`settings_store.lock_refusal`), in Apply's words; each pending location's
+  own reason is `pending_reasons`, and `pending_reason` says them in one
+  sentence. Apply itself decides (`src/api/services/data_locations.py`).
 
 **Overridden**: a location the environment sets while the saved file holds a
 value of its own. The environment's value is in effect; the saved one applies
@@ -49,12 +51,13 @@ Module: src/utils/deployment_view.py
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from src.config import deployment_settings, server_settings
 from src.config.deployment_settings import (
     KEY_INTAKE_DIR,
     KEY_REGISTRY,
+    KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
     KEY_WORKSPACES_ROOT,
     KEYS,
@@ -78,6 +81,10 @@ FIELD_WORDS: Dict[str, Tuple[str, str]] = {
     KEY_INTAKE_DIR: (
         server_settings.IMPORT_FOLDER,
         "Case files you place here to import as a cohort version (Test › Import)."),
+    KEY_SOURCES_DIR: (
+        server_settings.SOURCES_FOLDER,
+        "Ontology and annotation files that Datasets downloads or adds, kept once by content. "
+        "Needed to download, add or build."),
     KEY_TRAINING_EVIDENCE_DIRS: (
         "Training evidence folders",
         "Optional. More folders the training/test overlap check (R10) reads."),
@@ -88,6 +95,7 @@ _READERS = {
     KEY_WORKSPACES_ROOT: server_settings.workspaces_root,
     KEY_REGISTRY: server_settings.cohort_registry,
     KEY_INTAKE_DIR: server_settings.intake_directory,
+    KEY_SOURCES_DIR: server_settings.sources_directory,
     KEY_TRAINING_EVIDENCE_DIRS: server_settings.training_evidence_dirs,
 }
 
@@ -158,11 +166,13 @@ class FileView(NamedTuple):
 
 class DeploymentView(NamedTuple):
     """Every data location, the saved file, the deployment mode and the GPU
-    lock, as read now. `pending`: the keys saved and not applied yet, and
-    `pending_reason` why (None when nothing is pending). `held`: those of
-    them a start-up setting of this process holds back
+    lock, as read now. `pending`: the data locations saved and not applied
+    yet, and `pending_reason` why, one sentence (None when nothing is
+    pending); `pending_reasons`: each one's own reason, a clause. `held`:
+    those of them a start-up setting of this process holds back
     (`settings_store.held_back`): an Apply here does not apply them, a start
-    without that setting does."""
+    without that setting does. The source URLs are no data location: their
+    view is `data_locations.source_settings_view`."""
 
     fields: Tuple[FieldView, ...]
     file: FileView
@@ -171,6 +181,7 @@ class DeploymentView(NamedTuple):
     pending: Tuple[str, ...]
     pending_reason: Optional[str]
     held: Tuple[str, ...] = ()
+    pending_reasons: Mapping[str, str] = {}
 
     @property
     def applicable(self) -> Tuple[str, ...]:
@@ -195,36 +206,60 @@ def _text(value: Any) -> Any:
     return str(value)
 
 
-def _pending_reason(environ: Optional[Mapping[str, str]], saved_file: Any,
-                    pending: Tuple[str, ...], held: Tuple[str, ...],
-                    runner_busy: Optional[str]) -> str:
-    """Why a saved change is not applied yet: for one a start-up setting
-    holds back, that setting (`settings_store.held_back_words`); for any
-    other, what the check Apply makes would find now, in its words (T06):
-    the job runner busy (`runner_busy`, the caller's runner's answer), else a
-    GPU lock the old values name held or unreadable
-    (`settings_store.lock_refusal`), else nothing but Apply."""
-    from src.utils.settings_store import APPLIES_LATER, held_back_words, lock_refusal
+def _cap(text: str) -> str:
+    return f"{text[:1].upper()}{text[1:]}"
 
-    reasons = []
-    if any(key not in held for key in pending):
-        blocker = runner_busy or lock_refusal(saved_file, environ)
-        if blocker:
-            reasons.append(f"{blocker[:1].upper()}{blocker[1:]}, so {APPLIES_LATER}.")
-        else:
-            reasons.append("Press Apply, or it applies at the next start.")
+
+def _pending_reasons(environ: Optional[Mapping[str, str]], saved_file: Any,
+                     pending: Tuple[str, ...], held: Tuple[str, ...],
+                     busy: Optional[Callable[[str], Optional[str]]]
+                     ) -> Tuple[Dict[str, str], str]:
+    """Why each saved change is not applied yet, and all of them as one
+    sentence: for one a start-up setting holds back, that setting
+    (`settings_store.held_back_words`); for any other, what the check Apply
+    makes for it would find now, in its words (T06; `settings_store.waits_for`:
+    the caller's runner busy for one of its gates, `busy`, else a GPU lock the
+    old values name held or unreadable, `settings_store.lock_refusal`, probed
+    once), else nothing but Apply. The sentence is today's when every change
+    waits for one reason; it names each location when their reasons differ."""
+    from src.utils.settings_store import (
+        APPLIES_LATER, APPLY_NOW, held_back_words, lock_refusal, waits_for,
+    )
+
+    probed: List[Optional[str]] = []
+
+    def gpu_locks() -> Optional[str]:
+        if not probed:
+            probed.append(lock_refusal(saved_file, environ))
+        return probed[0]
+
+    reasons: Dict[str, str] = {}
+    for key in pending:
+        if key in held:
+            reasons[key] = held_back_words((key,))
+            continue
+        blocker = waits_for(key, busy=busy, gpu_locks=gpu_locks)
+        reasons[key] = f"{blocker}, so {APPLIES_LATER}" if blocker else APPLY_NOW
+    waiting = [key for key in pending if key not in held]
+    clauses = {reasons[key] for key in waiting}
+    sentences = []
+    if len(clauses) == 1:
+        sentences.append(f"{_cap(next(iter(clauses)))}.")
+    else:
+        sentences += [f"{FIELD_WORDS[key][0]}: {reasons[key]}." for key in waiting]
     if held:
         words = held_back_words(held)
-        reasons.append(f"Not applied here: {words}." if reasons else
-                       f"Saved, not applied yet: {words}.")
-    return " ".join(reasons)
+        sentences.append(f"Not applied here: {words}." if sentences else
+                         f"Saved, not applied yet: {words}.")
+    return reasons, " ".join(sentences)
 
 
 def deployment_view(environ: Optional[Mapping[str, str]] = None, *,
-                    runner_busy: Optional[str] = None) -> DeploymentView:
+                    busy: Optional[Callable[[str], Optional[str]]] = None) -> DeploymentView:
     """Every data location as `environ` (the process's when None) reads it
-    now (module docstring). `runner_busy`: why the caller's job runner would
-    refuse an Apply now (its `busy_reason`), given by a caller that has one."""
+    now (module docstring). `busy`: the caller's job runner's answer for one
+    of its resources (``"gpu"``, ``"data"``: why it would make an Apply wait
+    now, its `busy_reason`), given by a caller that has a runner."""
     from src.utils.settings_store import held_back
 
     saved_file = deployment_settings.read_saved(environ)
@@ -250,8 +285,11 @@ def deployment_view(environ: Optional[Mapping[str, str]] = None, *,
                         and (applied is not None or saved is not None)),
             problem=setting.problem, note=setting.note, unset=setting.unset,
             optional=key in OPTIONAL_KEYS))
-    pending = tuple(saved_file.pending) if saved_file.problem is None else ()
-    held = held_back(saved_file, environ) if pending else ()
+    pending = (tuple(key for key in saved_file.pending if key in KEYS)
+               if saved_file.problem is None else ())
+    held = tuple(key for key in held_back(saved_file, environ) if key in pending) if pending else ()
+    reasons, sentence = (_pending_reasons(environ, saved_file, pending, held, busy)
+                         if pending else ({}, None))
     return DeploymentView(
         fields=tuple(fields),
         file=FileView(
@@ -262,9 +300,9 @@ def deployment_view(environ: Optional[Mapping[str, str]] = None, *,
         mode=server_settings.deployment_mode(environ),
         gpu_lock=server_settings.gpu_lock_location(environ),
         pending=pending,
-        pending_reason=(_pending_reason(environ, saved_file, pending, held, runner_busy)
-                        if pending else None),
+        pending_reason=sentence,
         held=held,
+        pending_reasons=reasons,
     )
 
 
@@ -379,6 +417,7 @@ def as_dict(view: DeploymentView, *, paths_shown: bool) -> Dict[str, Any]:
         "pending": list(view.pending),
         "held_back": list(view.held),
         "pending_reason": words(view.pending_reason),
+        "pending_reasons": {key: words(reason) for key, reason in view.pending_reasons.items()},
     }
 
 

@@ -39,9 +39,9 @@ from src.config import server_settings  # noqa: E402
 from src.config.deployment_settings import ENV_SETTINGS_FILE, SUGGESTED  # noqa: E402
 from tests.fixtures.operator_access import gradio_request, operator_request  # noqa: E402
 
-KEYS = ("workspaces_root", "registry", "intake_dir", "training_evidence_dirs")
+KEYS = ("workspaces_root", "registry", "intake_dir", "sources_dir", "training_evidence_dirs")
 ENV = {"workspaces_root": "SHEPHERD_WORKSPACES_ROOT", "registry": "SHEPHERD_REGISTRY",
-       "intake_dir": "SHEPHERD_INTAKE_DIR",
+       "intake_dir": "SHEPHERD_INTAKE_DIR", "sources_dir": "SHEPHERD_SOURCES_DIR",
        "training_evidence_dirs": "SHEPHERD_TRAINING_EVIDENCE_DIRS"}
 
 
@@ -51,6 +51,7 @@ def dl(monkeypatch, tmp_path):
     home of the test's own (where Create suggests its folders), no GPU job."""
     import src.webui.components.data_locations as module
     from src.api.services import data_locations as service
+    from src.api.services.training_manager import RESOURCES
 
     for variable in ENV.values():
         monkeypatch.delenv(variable, raising=False)
@@ -59,13 +60,22 @@ def dl(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(home))
 
     class Idle:
+        """The runner's two slots as `data_locations` reads them
+        (`run_with_slots`, `busy_reason(resource)`): `busy` is the GPU slot's
+        reason (a string) or each resource's (a mapping). A resource the
+        runner has not is refused, as the runner refuses it (§2.7)."""
+
         busy = None
 
-        def run_while_idle(self, fn):
-            return (self.busy, None) if self.busy else (None, fn())
+        def run_with_slots(self, action):
+            return action(self.busy_reason)
 
-        def busy_reason(self):
-            return self.busy
+        def busy_reason(self, resource="gpu"):
+            if resource not in RESOURCES:
+                raise ValueError(f"{resource!r} is not a resource of the job runner")
+            if isinstance(self.busy, dict):
+                return self.busy.get(resource)
+            return self.busy if resource == "gpu" else None
 
     monkeypatch.setattr(service, "training_manager", Idle())
     return module
@@ -417,6 +427,32 @@ def test_the_pending_notice_says_the_reason_apply_would_give(dl, monkeypatch, tm
     assert server_settings.workspaces_root().value == new.resolve()
 
 
+def test_a_rows_outcome_is_its_own_key_in_the_apply_key_by_key(dl):
+    """The lane's review, S6: an apply is key by key (`settings_store.APPLY_GATES`), and its
+    outcome says which keys it applied (`applied_keys`) and why each other waits
+    (`pending_reasons`), but a row's outcome line read only the apply's two booleans: given an
+    apply that made another key current and left this row's waiting, the row said "Saved and
+    in effect". It reads its own key: in effect, or waiting for its own reason; an apply that
+    waits as a whole (the file's lock busy) names no key and says why in its message."""
+    from src.api.services.data_locations import SaveAndApply
+    from src.utils.settings_store import ApplyOutcome, SaveOutcome
+    from src.webui.components import renderers
+
+    saved = SaveOutcome(True, "Saved.")
+    gpu = "training is running in this service's job runner (job training-1), so it applies later"
+    mixed = SaveAndApply(saved, ApplyOutcome(
+        True, True, "Applied: the saved data locations are now in use, but not all: …",
+        ("registry",), {"workspaces_root": gpu}))
+    mine = dl._outcome_words(mixed, "workspaces_root")
+    assert "Saved and in effect" not in mine and "job training-1" in mine, mine
+    assert dl._outcome_words(mixed, "registry") == renderers.status_mark("ok", "Saved and in effect")
+    whole = SaveAndApply(saved, ApplyOutcome(
+        False, True, "Saved, not applied yet: the settings file is busy, press Apply again."))
+    assert "the settings file is busy" in dl._outcome_words(whole, "workspaces_root")
+    assert dl._outcome_words(SaveAndApply(saved, None), "registry") == renderers.status_mark(
+        "ok", "Saved")
+
+
 def test_an_unreadable_file_has_one_notice_and_replace_keeps_a_copy(dl, monkeypatch, tmp_path):
     path = os.environ[ENV_SETTINGS_FILE]
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -666,8 +702,10 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
     each one built in it)"). Now the answer's first line says the folder is usable, and a line
     of its own says what it holds, then, while it holds nothing, where its contents will
     appear: no parenthesis, a state and a next step, the same shape for the registry and the
-    import folder; "built" names no builder (the GUI builds no graph). A folder that holds
-    something says how much, with no next step. Fails on 9adb3c4: the parenthesis."""
+    import folder. A folder that holds something says how much, with no next step. Fails on
+    9adb3c4: the parenthesis. (Since the Datasets round, 2026-11-29, the GUI builds a
+    workspace, so these words no longer have to name no builder: that check is retired with
+    `HOLDS`' old reason, INTERFACE_SPEC §5.2.)"""
     from html.parser import HTMLParser
 
     class Lines(HTMLParser):
@@ -701,7 +739,6 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
         assert len(holds) == 1, (key, parser.lines)
         state, _, step = " ".join(holds[0]["text"].split()).partition(". ")
         assert state.startswith("Holds no ") and step.endswith(f"appears in {place}."), (key, holds)
-        assert not re.search(r"\b(builds|build it|you build|we build)\b", text, re.I), (key, text)
     (tmp_path / "full" / "demo").mkdir(parents=True)
     said = dl.check_words("workspaces_root", str(tmp_path / "full"))
     holds = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', said)
@@ -752,6 +789,7 @@ def test_stop_service_asks_once_then_stops_through_the_orderly_stop(monkeypatch)
     row, *_parts, status = rs._on_stop_service(request)
     assert stops == [1] and row["visible"] is False and rs.STOP_DONE in status
     monkeypatch.setattr(rs, "is_training_active", lambda: True)
+    monkeypatch.setattr(rs, "running_job_names", lambda: [rs.GPU_JOB_NAME])
     row, *_parts, status = rs._on_stop_service_request(request)
     assert row["visible"] is False and rs.RESTART_BUSY in status
     refused = gradio_request(server=("192.0.2.10", 8264))
@@ -942,6 +980,82 @@ def test_a_draft_survives_every_other_rows_check_and_save(dl, tmp_path, monkeypa
         assert seen[step] == {"workspaces_root": "", **drafts}, (step, seen)
     assert seen["ownSave"] == {"workspaces_root": "", **drafts}, seen
     assert _saved_file()["applied"]["training_evidence_dirs"] == [str(draft)]
+
+
+#: Settings for an operator at the owner's window, the workspaces folder's change pending: a draft
+#: typed in the import folder's box, then the registry's own Save. What each row says and holds after.
+_OWN_ROW_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const [url, registry, draft] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1850, height: 960 } })).newPage();
+  await page.addInitScript(QUEUE_JS);
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  const box = (key) => `#dl_box_${key} textarea, #dl_box_${key} input`;
+  const idle = () => page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 30000 });
+  const look = () => page.evaluate(() => ({
+    workspaces: document.getElementById('dl_state_workspaces_root').innerText,
+    registry: document.getElementById('dl_state_registry').innerText,
+    result: document.getElementById('dl_result_registry').innerText,
+    notice: document.getElementById('dl_notice').innerText,
+    intake: document.querySelector('#dl_box_intake_dir input').value }));
+  const seen = {};
+  await page.click('#shep-tab-settings-button');
+  await page.waitForSelector('#dl_box_registry input:enabled', { timeout: 30000 });
+  await idle();
+  seen.before = await look();
+  await page.fill(box('intake_dir'), draft);
+  await page.fill(box('registry'), registry);
+  await page.click('#dl_save_registry');
+  await page.waitForFunction(() => document.querySelector('#dl_result_registry').innerText.includes('Saved'),
+                             null, { timeout: 30000 });
+  await idle();
+  seen.after = await look();
+  console.log(JSON.stringify(seen));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_rows_save_applies_that_row_only_and_keeps_another_rows_draft(dl, tmp_path, monkeypatch):
+    """The Datasets round (C9, A03): a save applied every pending key, so a workspaces folder
+    saved while a GPU job ran was applied by the next Save of another row once the job had
+    ended, with no Apply pressed. In a real browser, for an operator: the registry's Save
+    applies the registry only; the workspaces folder's change still waits for Apply, its
+    notice and its row say so, and the draft typed in the import folder's box stays."""
+    from src.api.services import data_locations as service
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    old, new, registry = tmp_path / "ws_old", tmp_path / "ws_new", tmp_path / "registry"
+    for folder in (old, new, registry):
+        folder.mkdir()
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(tmp_path / "settings.json"))
+    request = operator_request(monkeypatch)
+    _parts(dl, dl._on_save("workspaces_root", str(old), request))
+    monkeypatch.setattr(service.training_manager, "busy",
+                        "training is running in this service's job runner (job training-1)")
+    _parts(dl, dl._on_save("workspaces_root", str(new), request))
+    monkeypatch.setattr(service.training_manager, "busy", None)   # the job ended
+    assert _saved_file()["applied"]["workspaces_root"] == str(old)
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_OWN_ROW_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], str(registry), "relative/intake-draft")
+    assert "Saved, not in effect yet" in seen["before"]["workspaces"], seen
+    assert "Saved and in effect" in seen["after"]["result"], seen
+    assert str(registry.resolve()) in seen["after"]["registry"], seen
+    assert "Saved, not in effect yet" in seen["after"]["workspaces"], seen
+    assert "Saved, not in effect yet: Workspaces folder" in seen["after"]["notice"], seen
+    assert seen["after"]["intake"] == "relative/intake-draft", seen
+    applied = _saved_file()["applied"]
+    assert applied["workspaces_root"] == str(old) and applied["registry"] == str(registry)
+    assert _saved_file()["saved"]["workspaces_root"] == str(new)
 
 
 #: Settings for an operator at the owner's window, the workspaces folder saved (a set row) and the
@@ -1472,8 +1586,10 @@ _COLUMNS_JS = """() => {
              facts: at(rect(row.querySelector('[id^="dl_state_"]'))),
              path: path && { lines: lines(path), left: rect(path).left } };
   });
-  return { rows, body: at(rect(document.querySelector('#shep-dl-bd'))),
-           where: at(rect(document.querySelector('#dl_where summary'))) };
+  const body = document.querySelector('#shep-dl-bd');
+  return { rows, body: at(rect(body)), where: at(rect(document.querySelector('#dl_where summary'))),
+           cue: !!body && (body.hasAttribute('data-shep-more') || !!body.closest('[data-shep-more]')
+                           || !!body.querySelector('[data-shep-more]')) };
 }"""
 
 
@@ -1525,8 +1641,10 @@ def test_in_a_browser_the_rows_share_their_columns_and_a_path_reads(dl, tmp_path
     830, the path 8 lines a row and two rows in view. For an operator, the results registry
     set at start (a long path) and the other folders not set (Create offered), at the owner's
     windows, a laptop and the display floor: the rows share their columns
-    (`_columns_problems`), and at the owner's window all four rows and "Where these are kept
-    ›" stay in the panel's body (SW-LK1). The same for a read-only viewer, whose paths are
+    (`_columns_problems`), and at the owner's window all its rows and "Where these are kept
+    ›" stay in the panel's body or the body says more is below (SW-LK1's done-when; five rows,
+    which run past it, since the Datasets round's source files folder, 2026-11-29). The same
+    for a read-only viewer, whose paths are
     hidden and whose rows say why they are locked (the sweep's L7 check, D6: each row's lock
     line under its buttons made the body 28 px taller than its room at 1850 x 960)."""
     from src.webui.app import create_gradio_app, mount_options
@@ -1555,13 +1673,17 @@ def test_in_a_browser_the_rows_share_their_columns_and_a_path_reads(dl, tmp_path
                                               for row in rows), stop
         assert [row["id"] for row in rows if row["path"]] == (["dl_row_registry"] if operator
                                                               else []), stop
-        assert [row["id"] for row in rows if row["create"]] == ["dl_row_workspaces_root", "dl_row_intake_dir"], stop
+        assert [row["id"] for row in rows if row["create"]] == [
+            "dl_row_workspaces_root", "dl_row_intake_dir", "dl_row_sources_dir"], stop
         problems += _columns_problems(stop)
         if stop["size"] == "1850x960":
+            # SW-LK1's done-when: every row and its links in view, or the region says more is
+            # below (the shared scroll cue). Five rows since the source files folder (the
+            # Datasets round, 2026-11-29) run past the owner's window, with the cue.
             body, last = stop["extra"]["body"], stop["extra"]["where"]
-            if last["bottom"] > body["bottom"] + 0.5:
+            if last["bottom"] > body["bottom"] + 0.5 and not stop["extra"]["cue"]:
                 problems.append(f"1850x960: Where these are kept › ends at {last['bottom']}, the body at "
-                                f"{body['bottom']}")
+                                f"{body['bottom']}, with no scroll cue")
     assert not problems, "\n".join(problems)
 
 
@@ -1653,7 +1775,7 @@ def test_a_set_rows_change_shares_the_line_its_facts_end_on(dl, tmp_path, monkey
     beside its name, "Change…" on the left (the boxes' column) stood a line under "Advanced:
     source ›" on the right, the last line of each part, so each set row took a line more than it
     needed. Every row set (the workspaces folder and the registry when the service started, the
-    import and evidence folders saved here), for an operator and a read-only viewer ("🔒
+    import, source files and evidence folders saved here), for an operator and a read-only viewer ("🔒
     Change…" with its phrase), at the owner's window, his Firefox width, 1340 x 800 (a read-only
     name column too narrow for "🔒 Change…" and its phrase) and the display floor: beside, the
     two stand on one line under both parts and end the row; stacked (configured at 1340 and at
@@ -1676,7 +1798,7 @@ def test_a_set_rows_change_shares_the_line_its_facts_end_on(dl, tmp_path, monkey
     for key in ("workspaces_root", "registry"):
         monkeypatch.setenv(ENV[key], str(folders[key]))
     request = operator_request(monkeypatch)
-    for key in ("intake_dir", "training_evidence_dirs"):
+    for key in ("intake_dir", "sources_dir", "training_evidence_dirs"):
         _parts(dl, dl._on_save(key, str(folders[key]), request))
     if not operator:
         monkeypatch.delenv(DEPLOYMENT_MODE)
@@ -1744,7 +1866,7 @@ def test_settings_opened_again_paints_the_set_rows_as_they_were_from_the_first_f
     for key in ("workspaces_root", "registry"):
         monkeypatch.setenv(ENV[key], str(folders[key]))
     request = operator_request(monkeypatch)
-    for key in ("intake_dir", "training_evidence_dirs"):
+    for key in ("intake_dir", "sources_dir", "training_evidence_dirs"):
         _parts(dl, dl._on_save(key, str(folders[key]), request))
     if not operator:
         monkeypatch.delenv(DEPLOYMENT_MODE)

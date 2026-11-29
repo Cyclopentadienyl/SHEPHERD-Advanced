@@ -10,6 +10,10 @@ pin:
   read; hidden files and other kinds are not offered; an entry that is not a
   file, or a link that leaves the directory, is listed with why and never
   offered; no intake directory, no list, and why;
+- **listed by kind** (the Datasets round, INTERFACE_SPEC §2.4): case files
+  (``*.json``) by default, so every existing caller is unchanged, and a source
+  file by its role's suffixes; a name resolves only within its kind, and a
+  kind that is not one lists nothing and says why;
 - **a name resolves only when the listing offers it**: any other name, a path
   (relative or absolute, a ``..`` among them) or a link leaving the directory
   is refused, and the path returned is the listed entry, so the version
@@ -122,6 +126,46 @@ class TestResolveIntakeFile:
     def test_no_intake_directory_refuses(self):
         with pytest.raises(sl.ServerListRefused, match="No import folder is set"):
             sl.resolve_intake_file("b-cases.json", environ={})
+
+
+class TestIntakeByKind:
+
+    @pytest.fixture
+    def mixed(self, intake):
+        for name in ("hp.obo", "mondo.OWL", "phenotype.hpoa", "genes_to_phenotype.txt",
+                     "genes.tsv", ".hidden.obo", "archive.obo.gz"):
+            (intake / name).write_text("x")
+        return intake
+
+    @pytest.mark.parametrize("kind,names", [
+        ("cases", ["a-cases.JSON", "b-cases.json", "folder.json", "leaves.json", "stays.json"]),
+        ("hpo", ["hp.obo", "mondo.OWL"]),
+        ("mondo", ["hp.obo", "mondo.OWL"]),
+        ("phenotype_hpoa", ["phenotype.hpoa"]),
+        ("genes_to_phenotype", ["genes.tsv", "genes_to_phenotype.txt", "notes.txt"]),
+    ])
+    def test_each_kind_lists_its_suffixes_only(self, mixed, kind, names):
+        listing = sl.list_intake_files(environ=_intake(mixed), kind=kind)
+        assert listing.problem is None
+        assert [item.name for item in listing.items] == names
+
+    def test_the_default_kind_is_case_files(self, mixed):
+        assert sl.list_intake_files(environ=_intake(mixed)) == \
+            sl.list_intake_files(environ=_intake(mixed), kind="cases")
+
+    def test_a_name_resolves_only_within_its_kind(self, mixed):
+        assert sl.resolve_intake_file("hp.obo", environ=_intake(mixed), kind="hpo") == \
+            mixed.resolve() / "hp.obo"
+        with pytest.raises(sl.ServerListRefused, match="is not an import source the server"):
+            sl.resolve_intake_file("hp.obo", environ=_intake(mixed), kind="phenotype_hpoa")
+        with pytest.raises(sl.ServerListRefused, match="is not an import source the server"):
+            sl.resolve_intake_file("hp.obo", environ=_intake(mixed))
+
+    def test_a_kind_that_is_not_one(self, mixed):
+        listing = sl.list_intake_files(environ=_intake(mixed), kind="go")
+        assert listing.items == () and "not a kind of import file" in listing.problem
+        with pytest.raises(sl.ServerListRefused, match="not a kind of import file"):
+            sl.resolve_intake_file("hp.obo", environ=_intake(mixed), kind="go")
 
 
 # ---------------------------------------------------------------------------

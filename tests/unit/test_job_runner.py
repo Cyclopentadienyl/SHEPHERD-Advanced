@@ -6,7 +6,8 @@ stopping** job of either type holds; a stop that never crosses job types; a
 test run's command line built from the server's lists and settings only; and,
 once a test run has ended, what it left read from the disk, never from its
 exit status alone. Processes are `FakeProcess` stand-ins, except where a real
-child must hold the GPU lock.
+child must hold the GPU lock. The data slot beside it, and the job-id binding of
+a stop, are tests/unit/test_job_slots.py (INTERFACE_SPEC §2.7).
 
 Module: tests/unit/test_job_runner.py
 """
@@ -516,8 +517,8 @@ def test_a_cancel_reports_the_run_it_cancelled_not_one_started_since(popen, inpu
     popen(first, second)
 
     class Interleaved(TrainingManager):
-        def _stop(self, job_type):
-            result = super()._stop(job_type)
+        def _stop(self, job_type, job_id=None):
+            result = super()._stop(job_type, job_id)
             assert self.start_test(inputs)["success"]
             return result
 
@@ -538,8 +539,8 @@ def test_a_training_stop_reads_the_snapshot_of_the_run_it_stopped(tmp_path, pope
     workspace = tmp_path / "ws"
 
     class Interleaved(TrainingManager):
-        def _stop(self, job_type):
-            result = super()._stop(job_type)
+        def _stop(self, job_type, job_id=None):
+            result = super()._stop(job_type, job_id)
             assert self.start_training(base_start(workspace))["success"]
             return result
 

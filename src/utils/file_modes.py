@@ -44,7 +44,10 @@ K8-6r.4): the staged file is hard-linked to the target, so the check that
 nothing is there and the placement are one step, and the target is never
 overwritten. Where the filesystem has no hard links, the target is first
 claimed as a new empty file and the staged file then renamed onto that claim;
-the limit of that fallback is stated at ``publish_bytes``.
+the limit of that fallback is stated at ``publish_bytes``. That placement is
+``place_new``, public since the Datasets round (2026-11-29) for a file a
+caller wrote itself: the source store keeps each checked source file with it
+(``src.kg.source_store.publish``), so there is one no-clobber placement.
 
 Module: src/utils/file_modes.py
 """
@@ -238,7 +241,7 @@ def publish_chunks(
         if replace:
             os.replace(staged, target)
         else:
-            _place_new(staged, target)
+            place_new(staged, target)
     except BaseException:
         Path(staged).unlink(missing_ok=True)
         raise
@@ -252,9 +255,25 @@ def _taken(target: Path) -> FileExistsError:
                            str(target))
 
 
-def _place_new(staged: str, target: Path) -> None:
-    """Put the written `staged` file at `target`, which must not exist (see
-    `publish_bytes`, ``replace=False``). The caller removes `staged` on failure."""
+def place_new(staged: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+    """Put the whole, written file `staged` at `target`, which must not exist:
+    the no-clobber placement of `publish_bytes(..., replace=False)` (its
+    docstring states the rule and the limit of the fallback), for a file a
+    caller wrote itself (the source store's publish, `src.kg.source_store`).
+
+    A hard link (``os.link``) is the check that nothing is there and the
+    placement in one step, and the staging name is then removed; where the
+    filesystem has no hard links, `target` is claimed as a new empty file
+    (``O_CREAT | O_EXCL``) and `staged` renamed onto that claim. Either way
+    the staging name is gone once this returns.
+
+    Raises:
+        FileExistsError: something (a file, a link, a dangling link) is
+            already at `target`, naming `target` only; `staged` is left in
+            place for the caller, and `target` is as it was.
+        OSError: the placement failed otherwise; the caller removes `staged`.
+    """
+    staged, target = str(staged), Path(target)
     try:
         os.link(staged, target)
     except FileExistsError:
@@ -277,4 +296,4 @@ def _place_new(staged: str, target: Path) -> None:
         pass
 
 
-__all__ = ["create_staging_file", "publish_bytes", "publish_chunks"]
+__all__ = ["create_staging_file", "place_new", "publish_bytes", "publish_chunks"]

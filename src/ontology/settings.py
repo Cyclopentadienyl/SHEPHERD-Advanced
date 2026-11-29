@@ -8,7 +8,38 @@ Where the ontology roots and sources are configured, and what reads them.
   `workspaces_root` and `cache_root`, rather than in a new configuration file.
 - **`ontology_sources`** — the curated download URLs, which were a class
   constant at `loader.py:45`. A PURL that stops resolving was therefore a code
-  change; now it is an edit.
+  change. *Since the Datasets round (2026-11-29) the place to change one is
+  Datasets › Sources (below); the YAML is read only for compatibility.*
+
+**Where a source URL comes from** (the Datasets round, T01; INTERFACE_SPEC
+§2.1), role by role, and each role's layer is said (`url_layers`):
+
+1. **Explicit.** A one-job URL (Datasets' "Another URL…", the
+   ``acquire_sources.py ROLE=URL`` command) wins for that job; it never
+   passes through here. An explicit `config_path` is an explicit input too:
+   the YAML it names gives the roles it sets (layer ``"config_path"``), and
+   the default YAML is not read.
+2. **Settings.** The URLs saved and applied in Datasets › Sources:
+   ``source_urls`` in the saved settings file
+   (`src.config.deployment_settings.read_saved`; layer ``"settings"``). A
+   file that cannot be read raises `OntologySettingsError` naming it: a
+   saved value is never ignored because it cannot be read.
+3. **Legacy YAML.** ``ontology.sources.<role>`` in `configs/deployment.yaml`,
+   read only for a deployment that set it (layer ``"deployment.yaml"``).
+   Nothing writes it.
+4. **Built-in.** `DEFAULT_ONTOLOGY_SOURCES` (layer ``"built-in"``).
+
+A URL saved in Settings was checked by `src.config.kg_sources.
+check_source_url` (no user name, password, query or fragment) when it was
+saved and again when the file is read; a YAML URL is checked here for its
+scheme only (`kg_sources.check_url_scheme`), as before, so the CLI build's own
+download reads the YAML as it did. The acquisition checks every URL it
+snapshots, so a legacy YAML URL that carries credentials is refused for a job
+(`source_acquisition.start`). **A refusal here quotes no credential** either:
+Datasets › Sources shows it to every viewer (`data_locations.
+source_settings_view`), so a URL is named without its user name, password,
+query or fragment, a value that is not text by its type, and a file that is
+not valid YAML by the parser's problem and place, never its quoted lines.
 
 **Why there is a reader here at all.** `src/config/config_validator.py` is an
 intentionally empty reserved module — its own docstring says so, and nothing on
@@ -40,13 +71,19 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from src.config import deployment_settings, kg_sources
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_CONFIG_PATH",
     "DEFAULT_ONTOLOGY_SOURCES",
+    "LAYER_BUILT_IN",
+    "LAYER_CONFIG_PATH",
+    "LAYER_SETTINGS",
+    "LAYER_YAML",
     "OntologySettings",
     "OntologySettingsError",
     "REPO_ROOT",
@@ -63,25 +100,43 @@ DEFAULT_CONFIG_PATH = REPO_ROOT / "configs" / "deployment.yaml"
 #: `:53`. Kept as the fallback for a deployment that configures nothing, so
 #: moving the list into configuration does not make an unconfigured install
 #: stop working — and kept **here**, where the reader is, rather than back in
-#: the loader, so there is one table and not two.
+#: the loader, so there is one table and not two. *Since the Datasets round
+#: (2026-11-29): the two annotation roles too, the products the HPO annotation
+#: documentation names (checked live that day: each PURL redirects through
+#: github.com to release-assets.githubusercontent.com in three hops), and every
+#: entry https, since a plaintext first hop lets an on-path party redirect it
+#: anywhere public; the https form gives the same chain.*
 DEFAULT_ONTOLOGY_SOURCES: Dict[str, Tuple[str, ...]] = {
     "hpo": (
-        "http://purl.obolibrary.org/obo/hp.obo",
-        "http://purl.obolibrary.org/obo/hp.owl",
+        "https://purl.obolibrary.org/obo/hp.obo",
+        "https://purl.obolibrary.org/obo/hp.owl",
     ),
     "mondo": (
-        "http://purl.obolibrary.org/obo/mondo.obo",
-        "http://purl.obolibrary.org/obo/mondo.owl",
+        "https://purl.obolibrary.org/obo/mondo.obo",
+        "https://purl.obolibrary.org/obo/mondo.owl",
+    ),
+    "phenotype_hpoa": (
+        "https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa",
+    ),
+    "genes_to_phenotype": (
+        "https://purl.obolibrary.org/obo/hp/hpoa/genes_to_phenotype.txt",
     ),
     "go": (
-        "http://purl.obolibrary.org/obo/go.obo",
-        "http://purl.obolibrary.org/obo/go.owl",
+        "https://purl.obolibrary.org/obo/go.obo",
+        "https://purl.obolibrary.org/obo/go.owl",
     ),
     "mp": (
-        "http://purl.obolibrary.org/obo/mp.obo",
-        "http://purl.obolibrary.org/obo/mp.owl",
+        "https://purl.obolibrary.org/obo/mp.obo",
+        "https://purl.obolibrary.org/obo/mp.owl",
     ),
 }
+
+#: Where a role's URLs came from (`OntologySettings.url_layers`; the module
+#: docstring's layers).
+LAYER_CONFIG_PATH = "config_path"
+LAYER_SETTINGS = "settings"
+LAYER_YAML = "deployment.yaml"
+LAYER_BUILT_IN = "built-in"
 
 
 class OntologySettingsError(ValueError):
@@ -96,16 +151,26 @@ class OntologySettings:
     — which is an order of *attempts*, not of preference between files already
     on disk. Nothing about §3.1's refusal to rank candidates is weakened by a
     list of places to fetch from when there are no candidates at all.
+
+    `url_layers` maps each name in `sources` to the layer its URLs came from
+    (`LAYER_CONFIG_PATH`, `LAYER_SETTINGS`, `LAYER_YAML`, `LAYER_BUILT_IN`);
+    a settings object made with `sources` given and no layers says none.
     """
 
     roots: Tuple[Path, ...] = ()
     sources: Dict[str, Tuple[str, ...]] = None  # type: ignore[assignment]
     allowed_hosts: Tuple[str, ...] = ()
     config_path: Optional[Path] = None
+    url_layers: Mapping[str, str] = None  # type: ignore[assignment]
 
     def __post_init__(self):
         if self.sources is None:
             object.__setattr__(self, "sources", dict(DEFAULT_ONTOLOGY_SOURCES))
+            if self.url_layers is None:
+                object.__setattr__(self, "url_layers",
+                                   {name: LAYER_BUILT_IN for name in DEFAULT_ONTOLOGY_SOURCES})
+        if self.url_layers is None:
+            object.__setattr__(self, "url_layers", {})
 
     def urls_for(self, ontology: str) -> Tuple[str, ...]:
         return tuple(self.sources.get(_source_key(ontology), ()))
@@ -148,31 +213,26 @@ def _string_list(value: Any, *, key: str) -> Tuple[str, ...]:
     out: List[str] = []
     for item in value:
         if not isinstance(item, str) or not item.strip():
-            raise OntologySettingsError(f"{key} contains {item!r}, which is not a name")
+            # A nested list or mapping is named by its type: it can hold a
+            # URL, and a refusal quotes no credential (module docstring).
+            shown = (f"a {type(item).__name__}" if isinstance(item, (dict, list, tuple))
+                     else repr(item))
+            raise OntologySettingsError(f"{key} contains {shown}, which is not a name")
         out.append(item.strip())
     return tuple(out)
 
 
 def _require_allowed_scheme(url: str, *, key: str) -> None:
-    """The scheme rule, asked of the shared module so there is one answer."""
-    from urllib.parse import urlsplit
-
-    from src.ontology.download import ALLOWED_SCHEMES
-
+    """The scheme rule, asked of the one definition
+    (`kg_sources.check_url_scheme`) so there is one answer in one set of
+    words, which name the URL without its user name, password, query or
+    fragment and never quote the URL parser's own words (module docstring).
+    A bare ValueError from the URL parser used to escape as-is, naming no key
+    and no file."""
     try:
-        parts = urlsplit(url)
-        parts.hostname
-        parts.port
+        kg_sources.check_url_scheme(url)
     except ValueError as exc:
-        # A bare ValueError from the URL parser used to escape as-is, naming
-        # no key and no file.
-        raise OntologySettingsError(f"{key} lists {url!r}, which is not a well-formed URL ({exc})") from None
-    scheme = (parts.scheme or "").lower()
-    if scheme not in ALLOWED_SCHEMES:
-        raise OntologySettingsError(
-            f"{key} lists {url!r}, whose scheme is {scheme or '(none)'!r}; only "
-            f"{', '.join(ALLOWED_SCHEMES)} are permitted as ontology sources."
-        )
+        raise OntologySettingsError(f"{key}: {exc}") from None
 
 
 def _require_matchable_host(entry: str, *, key: str) -> str:
@@ -192,12 +252,48 @@ def _require_matchable_host(entry: str, *, key: str) -> str:
     except ValueError:
         pass
     if any(mark in value for mark in ("://", "/", "@", ":")) or " " in value:
+        # Named without what precedes an "@": a pasted mirror URL's user name
+        # and password (module docstring).
+        shown = f"…@{entry.rpartition('@')[2]}" if "@" in entry else entry
         raise OntologySettingsError(
-            f"{key} lists {entry!r}, which a request's host can never equal — "
+            f"{key} lists {shown!r}, which a request's host can never equal — "
             "list the bare host name, e.g. ontology-mirror.hospital.internal, "
             "with no scheme, port or path"
         )
     return value
+
+
+def _saved_sources() -> Dict[str, Tuple[str, ...]]:
+    """The source URLs saved and applied in Datasets › Sources (layer 2),
+    from this process's saved settings file, each already checked by
+    `kg_sources.normalise_source_urls` when the file was read.
+
+    Raises:
+        OntologySettingsError: the file, or its place, cannot be read; naming
+            it. A saved value is never ignored because it cannot be read."""
+    saved = deployment_settings.read_saved()
+    if saved.problem is not None:
+        raise OntologySettingsError(
+            f"{saved.problem}, so the source URLs saved in Datasets are not known. Fix it in "
+            "Settings › Data locations")
+    return dict(saved.applied.get(deployment_settings.KEY_SOURCE_URLS) or {})
+
+
+def _layered(yaml_sources: Mapping[str, Tuple[str, ...]], *, explicit: bool
+             ) -> Tuple[Dict[str, Tuple[str, ...]], Dict[str, str]]:
+    """Each name's URLs and their layer (the module docstring's order): the
+    built-in ones, then the legacy YAML's and the saved ones in their order,
+    an explicit `config_path`'s YAML over the saved ones."""
+    sources = dict(DEFAULT_ONTOLOGY_SOURCES)
+    layers = {name: LAYER_BUILT_IN for name in sources}
+    saved = _saved_sources()
+    yaml_layer = LAYER_CONFIG_PATH if explicit else LAYER_YAML
+    order = ((saved, LAYER_SETTINGS), (yaml_sources, yaml_layer))
+    for given, layer in (order if explicit else reversed(order)):
+        for name, urls in given.items():
+            sources[name] = tuple(urls)
+            layers[name] = layer
+    return sources, layers
 
 
 def load_ontology_settings(config_path: Any = None) -> OntologySettings:
@@ -205,16 +301,21 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
 
     Args:
         config_path: the deployment configuration. Defaults to
-            `configs/deployment.yaml` at the repository root.
+            `configs/deployment.yaml` at the repository root. Given, it is an
+            explicit input: the roles its sources set win over the URLs saved
+            in Datasets, and the default YAML is not read (module docstring).
 
     Raises:
-        OntologySettingsError: the file is present and a key in it is malformed.
+        OntologySettingsError: the file is present and a key in it is
+            malformed, or the saved settings file cannot be read.
     """
-    path = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
+    explicit = config_path is not None
+    path = Path(config_path) if explicit else DEFAULT_CONFIG_PATH
 
     if not path.exists():
         logger.debug("no deployment configuration at %s; using defaults", path)
-        return OntologySettings(config_path=None)
+        sources, layers = _layered({}, explicit=explicit)
+        return OntologySettings(config_path=None, sources=sources, url_layers=layers)
 
     try:
         import yaml
@@ -230,9 +331,19 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
         raise OntologySettingsError(
             f"{path} is present and could not be read ({type(exc).__name__}: {exc})"
         ) from exc
+    except yaml.YAMLError as exc:
+        # Said by the parser's problem and place, never its own text, which
+        # quotes the lines around the place (module docstring). It used to
+        # escape as-is, as no settings error at all.
+        mark = getattr(exc, "problem_mark", None)
+        place = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+        problem = getattr(exc, "problem", None) or type(exc).__name__
+        raise OntologySettingsError(
+            f"{path} is present and is not valid YAML ({problem}{place})") from None
 
     if document is None:
-        return OntologySettings(config_path=path)
+        sources, layers = _layered({}, explicit=explicit)
+        return OntologySettings(config_path=path, sources=sources, url_layers=layers)
     if not isinstance(document, dict):
         raise OntologySettingsError(f"{path} is not a YAML mapping")
 
@@ -250,7 +361,7 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
     if not isinstance(ontology_block, dict):
         raise OntologySettingsError(f"{path}: `ontology` is not a mapping")
 
-    sources = dict(DEFAULT_ONTOLOGY_SOURCES)
+    yaml_sources: Dict[str, Tuple[str, ...]] = {}
     configured = ontology_block.get("sources")
     if configured is not None:
         if not isinstance(configured, dict):
@@ -268,7 +379,7 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
             # someone edits the file, not at the first build that needs it.
             for entry in entries:
                 _require_allowed_scheme(entry, key=key)
-            sources[_source_key(name)] = entries
+            yaml_sources[_source_key(name)] = entries
 
     allowed_hosts = tuple(
         _require_matchable_host(entry, key="ontology.allowed_hosts")
@@ -277,9 +388,11 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
         )
     )
 
+    sources, layers = _layered(yaml_sources, explicit=explicit)
     return OntologySettings(
         roots=roots,
         sources=sources,
         allowed_hosts=allowed_hosts,
         config_path=path,
+        url_layers=layers,
     )

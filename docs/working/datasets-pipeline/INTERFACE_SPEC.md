@@ -208,9 +208,17 @@ definition):
 SOURCE_ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")   # provenance.SOURCE_ROLES re-exports this
 ALLOWED_SCHEMES = ("http", "https")       # download.ALLOWED_SCHEMES imports this (one definition)
 MAX_URLS_PER_ROLE = 4; MAX_URL_CHARS = 2048
+def check_url_scheme(url: str) -> SplitResult   # readable (host, port) and http(s): what a legacy YAML URL meets too
 def check_source_url(url: str) -> str     # http(s) and a host; no user name, password, query or fragment; ValueError
 def normalise_source_urls(value: Any) -> Dict[str, Tuple[str, ...]]   # ValueError naming the role and URL
 ```
+
+*Added 2026-11-29 (L-settings, its review's S1 and S4): `check_url_scheme` is the part of the rule the legacy
+YAML's read checks too (`ontology.settings`), so both readers refuse a URL in one set of words. No refusal carries the
+URL parser's own words, which quote what they cannot read, a user name and password included (a full-width colon or
+slash in the host), and a refusal of the legacy YAML (`OntologySettingsError`, which the Sources view shows in every
+role's problem) quotes no credential either: a URL by the rule above, a nested value by its type, a file that is not
+valid YAML by the parser's problem and place.*
 
 **A source URL carries no credentials.** `check_source_url`, which `normalise_source_urls` calls for each URL,
 refuses a user name or password, a query and a fragment, and names the URL without them. It runs wherever a URL
@@ -275,11 +283,20 @@ class ApplyOutcome(NamedTuple):           # the existing three fields keep their
     applied_keys: Tuple[str, ...] = ()    # added
     pending_reasons: Mapping[str, str] = {}   # added: key -> its own reason
 # api/services/data_locations
-def apply_saved(keys: Optional[Iterable[str]] = None) -> ApplyOutcome   # via training_manager.run_with_slots
-def save_and_apply(values) -> SaveOutcome                 # applies only values.keys() (C9)
-def save_source_urls(role: str, urls: Sequence[str]) -> SaveOutcome    # [] removes the role's GUI value
-def source_settings_view() -> Dict[str, SourceSetting]    # role -> urls, layer, saved_but_pending, problem
+def apply_saved(environ=None, *, keys: Optional[Iterable[str]] = None) -> ApplyOutcome   # via run_with_slots
+def save_and_apply(values, environ=None) -> SaveAndApply  # .save: SaveOutcome, .apply: Optional[ApplyOutcome];
+                                                          # applies only values.keys() (C9)
+def save_source_urls(role: str, urls: Sequence[str], environ=None) -> SaveAndApply   # [] removes the GUI value
+def source_settings_view() -> Dict[str, SourceSetting]    # role -> role, urls, layer, saved, pending, problem
 ```
+
+*Corrected 2026-11-29 (L-settings, its review's S3): these four lines read `apply_saved(keys)`, `-> SaveOutcome`
+twice and `saved_but_pending`. The code at `f5f7f28` already took `environ` first in `apply_saved` and returned
+`SaveAndApply` (the save, and the apply tried after it, None when nothing was saved) from `save_and_apply`, so `keys`
+is keyword-only (a positional call passes `environ`), a caller reads `outcome.save.saved`, `.save.message` and
+`.save.refusals`, and `save_source_urls`, which is `save_and_apply` for one role, returns the same.
+`SourceSetting.saved` is the role's saved URLs while they are not in effect (`pending`), else None; the two are
+apart because a pending removal has no saved URLs.*
 
 **Public shapes are kept.** `ApplyOutcome` keeps `applied`, `pending` and `message` as they are, so
 `main.py:1223-1240` (`_apply_saved_settings`) and `test_backend_control.py:615-641` need no edit. `deployment_view`
@@ -993,6 +1010,7 @@ Each new public name has a production caller at the integrated head, and none is
 | New name | Production caller |
 |---|---|
 | `kg_sources.SOURCE_ROLES`, `ALLOWED_SCHEMES`, `normalise_source_urls`, `check_source_url` | `settings_store.save`; `ontology.settings`; `download.py`; `provenance` (re-export); `source_acquisition.start` |
+| `kg_sources.check_url_scheme` (added 2026-11-29, §2.1) | `ontology.settings` (the legacy YAML's read); `check_source_url` |
 | `server_settings.sources_directory` and its notice | `source_acquisition.start`; `workspace_builds.start_build`; `uploads.receive_upload`; the Sources view; Data locations |
 | `OntologySettings.url_layers` | `data_locations.source_settings_view` |
 | `data_locations.save_source_urls`, `source_settings_view` | the Sources view's Change source… |
@@ -1496,13 +1514,20 @@ renderer for a job's state.
 | `tests/fixtures/sources/` | L-sources → L-build (a resize, only if its allocation test needs one) |
 | `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
 | `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
-| `scripts/probe_deployment.py` | L-build (imports, phase F) → L-integration (T08 checks) |
+| `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one) → L-integration (T08 checks) |
 | `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
+| `tests/unit/test_training_page.py`, `tests/unit/test_training_console_resume.py`, `tests/unit/test_webui_finetune_page.py` | Added 2026-11-29 by L-jobs, which found them: their `stop_training` stand-ins take the `job_id` that `confirm_stop` now passes (§5.1). Nothing else in them changes |
+| `tests/unit/test_job_slots.py` | Added 2026-11-29 by L-settings, which found it: once `run_while_idle` is deleted (§5.2's hand-off), the one test that called it asks the same answers of `run_with_slots` (closed slots, an unknown resource). Nothing else in it changes |
+| `tests/unit/test_webui_runtime_settings.py` | Added 2026-11-29 by L-settings, which found it: its Display test at 1850 × 960 held every Settings panel's body to no scroll. Data locations' fifth row (Source files folder, §2.1) runs that body past the window, so it now accepts that body scrolling with the shared scroll cue, SW-LK1's done-when, as `test_webui_data_locations.py` checks it. Runtime settings, Display and the page still may not scroll. Nothing else in it changes |
 | `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
+
+*Found 2026-11-29 by L-settings:* the deployment guides (`deployment-guide.en.md`, `deployment-guide.md`;
+L-integration's, §5.7) must name `SHEPHERD_SOURCES_DIR` in a Ref line, since
+`test_server_settings.py::test_both_guides_document_every_setting` requires every deployment setting there.
 
 ---
 
