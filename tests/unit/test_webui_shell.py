@@ -7394,7 +7394,7 @@ _DS_FACTS_JS = r"""() => {
     });
   return { main, primary, d8: /Operator controls only/.test(document.querySelector('#shep-page-datasets, body').innerText),
            list: words('#shep-ds-table, #shep-ds-src-table, #shep-ds-ev-table, #shep-ds-ev-line'),
-           details: words('#shep-ds-details, #shep-ds-src-details, #shep-ds-ev-details, #shep-ds-build-hd, #shep-ds-build-lead, #shep-ds-build-body .shep-ds-stages, #shep-ds-src-form, #shep-ds-ev-preview-out'),
+           details: words('#shep-ds-details, #shep-ds-src-details, #shep-ds-ev-details, #shep-ds-build-hd, #shep-ds-build-lead, #shep-ds-build-body .shep-ds-stages, #shep-ds-src-form, #shep-ds-ev-preview-out, #shep-ds-src-addbox .shep-intake'),
            foot: words('#shep-ds-new-note, #shep-ds-use-note, #shep-ds-src-note, #shep-ds-build-note, #shep-ds-ev-open-why, #shep-ds-ev-import-note') };
 }"""
 
@@ -7426,14 +7426,18 @@ _DS_SAYS = {
     "cancelled-sources": ("foot", "Cancelled at"),
     "interrupted-workspaces": ("details", "Interrupted"),
     "interrupted-sources": ("foot", "Interrupted"),
+    "sending-sources": ("details", "Keep this page open until the file is sent."),
+    "sent-sources": ("list", "Sent, not checked yet"),
 }
 
 
 _DS_OPERATOR_ONLY = ("downloading-workspaces", "building-sources")
 #: **A09 in the walk**: while a download holds the data slot, Workspaces' own primary (Use for
 #: training ›, which waits on nothing) stays pressable for an operator; only what waits on the
-#: slot dims, with its need line (`_DS_SAYS`).
-_DS_USABLE = {"downloading-workspaces": "shep-ds-use", "receiving-workspaces": "shep-ds-use"}
+#: slot dims, with its need line (`_DS_SAYS`). A file being sent holds no data slot: Get stays
+#: pressable (stage G4).
+_DS_USABLE = {"downloading-workspaces": "shep-ds-use", "receiving-workspaces": "shep-ds-use",
+              "sending-sources": "shep-ds-src-get", "sent-sources": "shep-ds-src-get"}
 
 
 @pytest.fixture(scope="module")
@@ -7455,11 +7459,11 @@ def datasets_served(tmp_path_factory):
 
 
 def _datasets_states_params():
-    from tests.fixtures.datasets_states import STATES
+    from tests.fixtures.datasets_states import OPERATOR_STATES, STATES
 
     return [pytest.param(state, access, id=f"{state}-{access}")
             for access in ("operator", "read_only") for state in STATES
-            if not (access == "read_only" and state == "receiving")]
+            if not (access == "read_only" and state in OPERATOR_STATES)]
 
 
 @pytest.mark.parametrize("state, access", _datasets_states_params())
@@ -7479,8 +7483,9 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     each view's primary drawn inside the window, and the words that name the state drawn where
     it is said (`_DS_SAYS`). A read-only viewer's walk shows D8's phrase in every state but
     zero setup, whose only controls wait on a folder; "receiving" (a total not declared) is an
-    operator's only, and so are the forms, which a read-only viewer cannot open. Sending a file
-    from this computer (S9) waits for the intake lane's browser receiver."""
+    operator's only, and so are the forms, which a read-only viewer cannot open, and a file
+    sent from this computer, being sent (S9) and sent (stage G4), which only an operator can
+    send."""
     import os
 
     from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, at_floor,
@@ -7488,10 +7493,10 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     from tests.fixtures.datasets_states import FOCUS_SIZES, state_stops, use_state, views
 
     read_only = access == "read_only"
-    stops = state_stops(state, LAYOUT_SIZES, read_only=read_only)
     shots = Path(os.environ.get("SHEP_DS_STATE_SHOTS") or tmp_path / "shots") / access
     shots.mkdir(parents=True, exist_ok=True)
-    with use_state(state, datasets_served["world"]):
+    with use_state(state, datasets_served["world"]) as found:
+        stops = state_stops(state, LAYOUT_SIZES, read_only=read_only, found=found)
         seen = walk_ui(datasets_served["page"], tmp_path, stops, shots=shots,
                        extra_js=_DS_FACTS_JS, headers=READ_ONLY_HEADERS if read_only else None)
     # The shared check at every window at or above the display floor; under it the page is
@@ -7499,7 +7504,7 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     problems = (ui_problems([s for s in seen if at_floor(s["size"])])
                 + layout_problems(seen, pages=("datasets",)))
     assert not problems, "\n".join(problems)
-    tags = [tag for tag, _steps in views(state, read_only=read_only)]
+    tags = [tag for tag, _steps in views(state, read_only=read_only, found=found)]
     measured = {(s.get("tag"), s["size"]) for s in seen if "check" in s and "layout" in s["check"]}
     assert measured == {(tag, f"{w}x{h}") for tag in tags for w, h in LAYOUT_SIZES}, measured
     walked = {(s.get("tag"), s["size"]) for s in seen if s.get("focus", {}).get("n")}

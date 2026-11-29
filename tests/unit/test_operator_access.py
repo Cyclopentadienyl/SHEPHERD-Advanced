@@ -962,10 +962,12 @@ GATED_HANDLERS = {
                                                "_on_preview", "_on_import", "_on_close"),
     # Datasets › Sources (the Datasets round's T06): a tick of the next batch, Get or Retry
     # (a data job), Cancel download (the exact job drawn), Check and Change source… (a
-    # details button), Add (an import-folder pick), and Save (the source URLs, the one
+    # details button), Add (an import-folder pick), a file sent from this computer (taken by
+    # its upload id, a file it replaces removed: stage G4), and Save (the source URLs, the one
     # settings writer).
     "src.webui.components.sources_view": ("_on_tick", "_on_get", "_on_cancel",
-                                          "_on_details_act", "_on_add", "_on_save_source"),
+                                          "_on_details_act", "_on_add", "_on_sent",
+                                          "_on_save_source"),
     # Datasets › Workspaces' build (stage G2): New workspace… (it reads the source store),
     # a field's check (the build service's one check), Build workspace or Build again (a
     # data job) and Cancel build (the exact job drawn).

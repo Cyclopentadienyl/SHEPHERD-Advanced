@@ -40,6 +40,16 @@ The screens as built differ from these pages where INTERFACE_SPEC §5.6.1's date
 role order, Add a file without This computer until the intake lane's component merges, eight build stages, and
 others); those blocks are the record, as this README's first paragraph says.
 
+*2026-11-29, the GUI lane's stage G4 (Sources' Add a file › This computer, built on the intake lane's one control,
+`file_intake`):* S9's sending words in `src/build.py` are the words that control draws: "◌ Sending
+mondo-2026-11-03.obo", the bar with "31.2 of 53.4 MB" beside it, "Keep this page open until the file is sent." and
+**Cancel sending**. "It is checked when you press Get." (item 2's words, above) is no longer drawn while a file is
+sent: once sent, the role's row says "Sent, not checked yet" and Get's line counts it ("1 sent from this computer."),
+which say the same where the reader then looks. The pages and S9's two screenshots were made again
+(`check.json`: S9 at 1280 × 720, its details' content 631 px, was 652; no other change); still self-checked, not
+owner-approved. The built group differs from S2, S9 and S10 as INTERFACE_SPEC §5.6.1's dated G4 block says (From
+offers Import folder first, chosen when the page opens; the limit stands beside Choose a file…).
+
 ## How they were made
 
 - **The real shell, not a copy of it.** The service ran from the repository at `f5f7f28` in a scratch state
@@ -100,7 +110,7 @@ others); those blocks are the record, as this README's first paragraph says.
 | `S6_sources_failed_long` | failed, long error | The row says "✕ Not kept". The details lead with "✕ Not kept: the file is an HTML page, not an ontology." and the three ways forward. Behind Details › are the level reached, the level refused at, the full reason, the asked and answering addresses, and why OWL was not tried: "Not tried: the first address answered with a whole file, and a file that fails its check is not followed by the next address." *(2026-11-29, the GUI lane: was "the OWL address was not tried: a refused file stops the list", a rule the code does not have; item 1)* The primary is **Retry MONDO**, and the job line reads "✕ Download ended: 1 of 2 files not kept." |
 | `S7_sources_cancelled` | cancelled | The row reads "○ Cancelled at 23.4 MB" and nothing was kept. The footer reads **Get 1 file** *(2026-11-29, the GUI lane: was "Download 1 file")* and "○ Cancelled at 07:45 UTC. Nothing was kept." |
 | `S8_sources_done` | done | "● Downloaded 2 files at 07:44 UTC." Disease annotations, selected, shows two ready files: one downloaded, one added from this computer. |
-| `S9_sources_sending` | running (browser) | Sending a file from this computer: "◌ Sending mondo-2026-11-03.obo", the bar with "31.2 of 53.4 MB" beside it, then "**Keep this page open until the file is sent.** It is checked when you press Get." and **Cancel sending** (§2.3). *(2026-11-29, the GUI lane: the lead names the file and the figures stand beside the bar, as the intake lane's receiver draws them (its B-R1); "The check then runs on the server." became "It is checked when you press Get.": sending only stages the file, item 2)* |
+| `S9_sources_sending` | running (browser) | Sending a file from this computer: "◌ Sending mondo-2026-11-03.obo", the bar with "31.2 of 53.4 MB" beside it, then "**Keep this page open until the file is sent.** It is checked when you press Get." and **Cancel sending** (§2.3). *(2026-11-29, the GUI lane: the lead names the file and the figures stand beside the bar, as the intake lane's receiver draws them (its B-R1); "The check then runs on the server." became "It is checked when you press Get.": sending only stages the file, item 2)* *(2026-11-29, the GUI lane's G4: "Keep this page open until the file is sent." alone, as `file_intake` draws it; the row's "Sent, not checked yet" says the rest once the file is sent)* |
 | `S10_sources_readonly` | read-only | Captured from a read-only request: the header chip reads "🔒 Read-only: forwarded by a proxy". Get *(2026-11-29, the GUI lane: was Download)*, Choose a file… and Change source… carry the lock, with "Operator controls only" beside Get (D8's phrase). The checkboxes are dimmed, and Check is not drawn. |
 | `S11_sources_interrupted` | interrupted *(2026-11-29, the GUI lane: added, item 4)* | A download the service stopped: the row reads "○ Interrupted at 1.2 MB", the job line "○ Interrupted when the service stopped. Nothing was kept.", and the primary **Get 1 file**. A download interrupted after every file was kept reads "● Interrupted after every file was kept: the download is complete." |
 | `S12_sources_sent_failed` | failed, a sent file *(2026-11-29, the GUI lane: added, item 4)* | A file sent from this computer failed its check when Get ran: MONDO's row keeps "● 1 file" with "✕ Not kept" under it; the details lead "✕ Not kept. The file holds no MONDO term." with "Send the file again from this computer." (a sent file is not retried, §2.6); no Retry, so Get stays the primary, dimmed with "Tick a file to get.", over the job line "✕ Get ended: 1 of 1 file not kept." |

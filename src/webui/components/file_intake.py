@@ -20,7 +20,9 @@ browser path: Gradio's own upload route stays refused in front of the dashboard
 - while it is sent: the spinner and "Sending cases.json"; the bar with its
   figures ("0.4 of 1.2 MB"); "Keep this page open until the file is sent."; and
   **Cancel sending**. A refresh or a closed page ends the transfer, and the
-  receiver keeps nothing of it;
+  receiver keeps nothing of it. Choose a file… is dimmed meanwhile, and the
+  sending line is drawn as the shared reason line (``shep-reason``, R-WHY: the
+  dimmed button's reason beside it; Sources' G4 walk, 2026-11-29);
 - once sent, "● cases.json sent, 1.2 MB." (drawn by the page from the
   receiver's record, `view_html`); refused, the receiver's own words, led by
   ✕. A file over the limit is refused here, before a byte is sent, in the
@@ -38,10 +40,13 @@ the bar's (its ``aria-valuetext``), outside it.
 **How the answer reaches the page**: the control's script posts the file's
 bytes (an ``XMLHttpRequest``, for its progress) and hands the receiver's answer
 to the page as the control's click (``trigger('click', {sent: …})``, the app's
-one way from a page's script to its handler). The page takes only the upload
-id from it (`sent_id`); its handler asks D8 again on its own request and asks
-the receiver for that id (`uploads.resolve_upload`), so the name, size and
-digest it shows are the server's, never the browser's.
+one way from a page's script to its handler). The page's handler asks D8 again
+on its own request, then takes the answer by the one step both pages share
+(`take_sent`): only the upload id (`sent_id`), asked of the receiver for that
+id (`uploads.resolve_upload`), so the name, size and digest it shows are the
+server's, never the browser's. **A held file's life** is that step's too: a
+file the receiver takes for the page replaces the one it held, which is
+removed (`discard`); a refused answer leaves the page holding none.
 
 Everything the script draws is built with ``createElement`` and
 ``textContent``; a file's name is never parsed as HTML.
@@ -52,10 +57,11 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Mapping, NamedTuple, Optional
+from typing import Any, Dict, Mapping, NamedTuple, Optional
 
 import gradio as gr
 
+from src.api.services import uploads
 from src.api.services.uploads import UPLOAD_KINDS, UPLOAD_LIMITS
 from src.webui.components import renderers as r
 from src.webui.shell import plain_html
@@ -132,6 +138,54 @@ def sent_id(evt: Any) -> Optional[str]:
     return upload_id if isinstance(upload_id, str) and _UPLOAD_ID.fullmatch(upload_id) else None
 
 
+class Taken(NamedTuple):
+    """What the control's answer leaves the page holding (`take_sent`): the file
+    the receiver holds for it (``held``: its ``upload_id``, ``name`` and
+    ``size_bytes``, the server's), or None; and the receiver's refusal of the
+    answer (``refused``, its own words), or None."""
+
+    held: Optional[Dict[str, Any]]
+    refused: Optional[str]
+
+
+def discard(kind: str, held: Any) -> None:
+    """**A file the page held for `kind`, removed by its receiver**
+    (`uploads.discard_upload`): replaced by another, taken back, or its form
+    closed. Only an operator's act calls it (the caller asked D8); a held value
+    of another shape, or none, removes nothing."""
+    upload_id = held.get("upload_id") if isinstance(held, Mapping) else None
+    if upload_id:
+        uploads.discard_upload(kind, upload_id)
+
+
+def take_sent(kind: str, held: Any, evt: Any) -> Optional[Taken]:
+    """**The control's answer taken by its page** (the step Evaluation data's case
+    file and Sources' Add a file share), after the page's handler asked D8 on
+    its own request: the upload id the click carries (`sent_id`; None for any
+    other click: no answer, nothing changes), resolved by the receiver as a file
+    of `kind` in the folder that kind is received into now
+    (`uploads.resolve_upload`), so the name and size the page shows are the
+    server's. It takes the place of the file the page held (`held`), which is
+    removed when it is another (`discard`). Refused (an id of another kind, one
+    the receiver does not know, a folder changed since it was sent), the
+    receiver's words, and the page holds no sent file: the one it held is
+    removed too. A send the browser refused, ended or cancelled never reaches
+    this step, and the held file stays (the phase B review's B-R2)."""
+    upload_id = sent_id(evt)
+    if upload_id is None:
+        return None
+    previous = held.get("upload_id") if isinstance(held, Mapping) else None
+    try:
+        staged = uploads.resolve_upload(kind, upload_id)
+    except uploads.UploadRefused as exc:
+        discard(kind, held)
+        return Taken(None, exc.words)
+    if previous and previous != staged.upload_id:
+        discard(kind, held)
+    return Taken({"upload_id": staged.upload_id, "name": staged.name,
+                  "size_bytes": staged.size_bytes}, None)
+
+
 #: The control's script (its view's ``js_on_load``): the chosen file checked
 #: against the limit, posted with its progress drawn (built once, then updated in
 #: place), Cancel sending, and the answer handed to the page (module docstring).
@@ -181,7 +235,9 @@ _VIEW_JS = r"""
     return span;
   }
   function empty(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
-  function lead(kind, text) { var p = node('p', 'shep-intake-lead'); p.appendChild(mark(kind, text)); return p; }
+  // A line the control says (`say`), a shared reason line (`shep-reason`): while a file is sent
+  // it is why Choose a file… is dimmed, beside it (R-WHY), as a refusal under it is the page's.
+  function lead(kind, text) { var p = node('p', 'shep-intake-lead shep-reason'); p.appendChild(mark(kind, text)); return p; }
   // What the control says now, in its live region, under the file the form holds (the
   // server's line, which stays: a send that fails leaves that file the form's).
   function say(p) {
@@ -312,7 +368,8 @@ def create_file_intake(kind: str, *, elem_id: str, then: Optional[str] = None,
     return FileIntake(row=row, choose=choose, view=view)
 
 
-#: The control's style sheet (the Datasets page's, where both uses are).
+#: The control's style sheet (the Datasets page's, where both uses are: Evaluation
+#: data's case file and Sources' Add a file).
 CSS = """
 .shep-intake-row { align-items: flex-start !important; gap: var(--shep-space-3) !important; flex-wrap: wrap !important; }
 .shep-intake-row > .shep-intake-view { flex: 1 1 16rem !important; min-width: min(16rem, 100%) !important; }
@@ -330,4 +387,5 @@ CSS = """
 """
 
 
-__all__ = ["CSS", "FileIntake", "create_file_intake", "sent_id", "view_html"]
+__all__ = ["CSS", "FileIntake", "Taken", "create_file_intake", "discard", "sent_id", "take_sent",
+           "view_html"]

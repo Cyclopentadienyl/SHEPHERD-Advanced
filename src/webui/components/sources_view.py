@@ -58,18 +58,35 @@ with Copy), declared version, check state and how it was acquired, its
 receipt's facts behind its "Details ›"; a file with no receipt has **Check**,
 which makes re-checking it that role's part of the next Get. Then a failure
 of the latest job for this role ("✕ Not kept. …", why and the addresses tried
-behind "Details ›"), and **Add a file** from the import folder: a pick, then
-**Add**, which makes that file the role's part of the next Get and starts
-nothing (§5.6.1 item 2). Each role's size limit is said beside its file
-control, in §4.2's decimal words ("Up to 1 GB." for MONDO, "Up to 250 MB." for
-the others: `source_store.SIZE_LIMITS`, the limit every way in holds).
+behind "Details ›"), and **Add a file**, from one of two places ("From"):
+**Import folder**, a pick, then **Add**; or **This computer**, **Choose a
+file…**, the one control that sends a file to the server's receiver
+(`file_intake`, its sending state S9 its own: "Sending <name>", the bar with
+its figures, "Keep this page open until the file is sent." and Cancel
+sending). Either makes its file the role's part of the next Get and starts
+nothing (§5.6.1 item 2): a pick by its import-folder name, a sent file by the
+upload id the receiver gave it, both said in the role's row ("Picked, not
+checked yet", "Sent, not checked yet"). Each role's size limit is said beside
+its file control, in §4.2's decimal words ("Up to 1 GB." for MONDO, "Up to 250
+MB." for the others: `source_store.SIZE_LIMITS`, the limit every way in holds,
+which the receiver's `UPLOAD_LIMITS` is).
 
-**The seam for files sent from this computer.** The browser receiver and its
-component (`file_intake`, the Datasets round's intake lane) are not on this
-branch: "This computer" joins **Add a file** as its second "From" option, and
-the sending state (S9) its own line, in `_add_group`, once that lane merges.
-Until then Add a file offers the import folder alone, and nothing here draws a
-control that does nothing.
+**A file sent from this computer** (`_add_group`, `_on_sent`). Each role has
+its own control, of that role's kind, shown while that role is selected and
+"This computer" chosen, hidden by a class otherwise (never unmounted: a send
+goes on while another role is shown, and its answer is that role's). The
+control's answer is taken by the step Evaluation data's case file shares
+(`file_intake.take_sent`): D8 asked again, the id resolved by the receiver, so
+the name and size shown are the server's. **The file a role holds** (the
+phase B review's B-R2, as Evaluation data keeps it) stays that role's choice
+and stays said while another role is chosen, and beside a later send that the
+browser refuses, that fails or that is cancelled; a later file taken by the
+receiver replaces it, and the one replaced is removed. A Check, an
+import-folder pick or "Use the configured source" also takes its place and
+removes it; Get gives it to its job. An answer the receiver refuses leaves the
+role holding no sent file. **A send uses no data slot**, so nothing waits for
+it: Get submits the batch drawn, and a file still being sent joins it when it
+arrives (Get waits in the selection group for an answer asked before it).
 
 **Zero setup** (no source files folder, or one that cannot be used) shows only
 the folder's notice in the list's place, its link to Settings › Data
@@ -77,12 +94,13 @@ locations (`workspaces.setting_notice`), and Get dimmed beside its phrase
 ("Needs a source files folder", `renderers.REASONS`).
 
 **D8.** Every handler that acts calls `operator_access(request)` first: a
-tick, Get, Retry, Cancel download, Check, Add, Change source… and Save. A
-read-only viewer sees the lists and the details, every operator control drawn
-with the lock and "Operator controls only" beside it, the ticks dimmed, no
-Check, and no import-folder listing (the import folder is declared
-patient-level). No absolute server path is shown to anyone: a server's words
-name a folder by its name (`workspaces.redact_server`).
+tick, Get, Retry, Cancel download, Check, Add, a file sent from this computer,
+Change source… and Save. A read-only viewer sees the lists and the details,
+every operator control drawn with the lock and "Operator controls only"
+beside it (Choose a file… among them), the ticks dimmed, no Check, and no
+import-folder listing (the import folder is declared patient-level). No
+absolute server path is shown to anyone: a server's words name a folder by its
+name (`workspaces.redact_server`).
 
 Module: src/webui/components/sources_view.py
 """
@@ -101,6 +119,7 @@ from src.api.services.training_manager import training_manager
 from src.config import server_settings
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
 from src.kg.source_store import CANONICAL_NAMES, SIZE_LIMITS
+from src.webui.components import file_intake
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
 from src.webui.components.help import help_button
@@ -147,6 +166,11 @@ ADD = "Add"
 SAVE = "Save"
 CLOSE = "Close"
 ADD_TITLE = "Add a file"
+#: Where Add a file takes its file from (§4.4): the import folder on the server, or this
+#: computer, sent to the server's receiver (`file_intake`).
+FROM_LABEL = "From"
+FROM_INTAKE, FROM_UPLOAD = "intake", "upload"
+FROM_CHOICES = [("Import folder", FROM_INTAKE), ("This computer", FROM_UPLOAD)]
 INTAKE_LABEL = "File in the import folder"
 URLS_LABEL = "Addresses"
 #: The address field's format, said under it at all times, before the check's words.
@@ -159,6 +183,11 @@ TICK_A_FILE = r.need_words("tick a file to get")
 BUILD_RUNNING = r.need_words("a workspace build is running")
 SLOTS_CLOSED = r.need_words("the service is stopping or restarting")
 CHOOSE_A_FILE = r.need_words("choose a file first")
+#: A role's row while a file sent from this computer is its part of the next Get (§4.4).
+SENT_NOT_CHECKED = "Sent, not checked yet"
+#: The details' line for that choice: what it is and what replaces it (B-R2, said in the page).
+CHOSEN_SENT = ("Chosen for the next Get: the file sent from this computer. A file sent after it "
+               "takes its place.")
 #: What the details say with no file kept for the role.
 NONE_YET = "None yet. Get it, or add one below."
 NONE_YET_RUNNING = "None yet: the download is under way."
@@ -182,6 +211,10 @@ INTAKE_ID = "shep-ds-src-intake"
 ADD_ID = "shep-ds-src-add"
 URLS_ID = "shep-ds-src-urls"
 SAVE_ID = "shep-ds-src-save"
+FROM_ID = "shep-ds-src-from"
+#: Each role's "This computer" control (`file_intake`): its view is ``<SEND_ID>-<role>``, its
+#: Choose a file… ``<SEND_ID>-<role>-choose`` (`send_id`, `choose_id`).
+SEND_ID = "shep-ds-src-send"
 #: The view's ⓘ texts (the one bubble reads them by key; `help.TEXT_BUDGET`).
 TOPIC_HELP = {
     "ds-src-check": (
@@ -475,7 +508,8 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
     """A row's **Ready to build** cell: the ready files' count ("● 1 file", "new, 07:46 UTC"
     for one the latest job kept today), the others muted ("+1 not checked", "+1 not usable"),
     "○ None yet" with none; then, on a line of its own, what the latest job says of this
-    role (`_job_word`) and a pick from the import folder waiting for the next Get."""
+    role (`_job_word`) and a pick from the import folder or a file sent from this computer
+    waiting for the next Get ("○ Sent, not checked yet": sending only stages it)."""
     files = role_files(data, role)
     ready = _ready(data, role)
     job = data.get("job")
@@ -500,9 +534,9 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
     word = _job_word(data, role)
     if not first and not word:
         first = r.status_mark("neutral", "None yet")
-    choice = choices.get(role) or {}
-    pick = (r.status_mark("neutral", "Picked, not checked yet")
-            if choice.get("method") == "server_file" else "")
+    method = (choices.get(role) or {}).get("method")
+    pick = (r.status_mark("neutral", "Picked, not checked yet") if method == "server_file" else
+            r.status_mark("neutral", SENT_NOT_CHECKED) if method == "upload" else "")
     lines = [part for part in (first, word, pick) if part]
     return "".join(f'<div class="shep-ds-cell">{part}</div>' if len(lines) > 1 else part
                    for part in lines)
@@ -588,10 +622,13 @@ def _where_from(items: Sequence[Mapping[str, Any]]) -> str:
         return FROM_CONFIGURED if len(methods) > 1 else FROM_CONFIGURED_ONE
     counts = []
     downloads = sum(1 for m in methods if m in ("configured", "url"))
+    sent = sum(1 for m in methods if m == "upload")
     copies = sum(1 for m in methods if m == "server_file")
     checks = sum(1 for m in methods if m == "adopted")
     if downloads:
         counts.append(f"{downloads} downloaded")
+    if sent:
+        counts.append(f"{sent} sent from this computer")
     if copies:
         counts.append(f"{copies} copied from the import folder")
     if checks:
@@ -834,12 +871,15 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
 def choice_html(data: Mapping[str, Any], role: str, choices: Mapping[str, Any],
                 allowed: bool) -> str:
     """The role's part of the next Get when it is not its configured source: the file picked
-    in the import folder, or a kept file to check, with a link back to the configured
+    in the import folder, a file sent from this computer (its name and size said once, by
+    its control: `CHOSEN_SENT`), or a kept file to check, with a link back to the configured
     source."""
     choice = choices.get(role) or {}
     method = choice.get("method")
     if method == "server_file":
         words = f"Chosen for the next Get: {choice.get('intake_name')}, from the import folder."
+    elif method == "upload":
+        words = CHOSEN_SENT
     elif method == "adopted":
         words = (f"Chosen for the next Get: the kept file "
                  f"{str(choice.get('sha256') or '')[:r.SHORT_HEX]}, checked where it is.")
@@ -910,6 +950,88 @@ def add_state(data: Mapping[str, Any], role: Optional[str], pick: Any,
     note = why + (f'<p class="shep-ds-sub2">{r.e(size_note(role))}</p>' if role in SOURCE_ROLES
                   else "")
     return pick_update, add_update, note
+
+
+# ---------------------------------------------------------------------------
+# Add a file › This computer: each role's control (`file_intake`), the file it holds
+# ---------------------------------------------------------------------------
+def send_id(role: str) -> str:
+    """The element id of `role`'s "This computer" control's view (its Choose a file… is
+    `choose_id`)."""
+    return f"{SEND_ID}-{role}"
+
+
+def choose_id(role: str) -> str:
+    return f"{send_id(role)}-choose"
+
+
+def send_then(role: str) -> str:
+    """What follows the limit beside Choose a file… (§4.4: "Up to 1 GB. Checked as MONDO
+    before it is kept.")."""
+    return f"Checked as {ROLE_NAMES[role]} before it is kept."
+
+
+def held_file(choices: Mapping[str, Any], role: str) -> Optional[Dict[str, Any]]:
+    """The file sent from this computer that `role` holds as its part of the next Get (its
+    upload id, and its name and size as the receiver gave them), or None."""
+    choice = (choices or {}).get(role) or {}
+    if choice.get("method") != "upload":
+        return None
+    return {key: choice.get(key) for key in ("upload_id", "name", "size_bytes")}
+
+
+def send_view(role: str, held: Optional[Mapping[str, Any]] = None,
+              refused: Optional[str] = None) -> str:
+    """`role`'s control's view (`file_intake.view_html`, of the role's kind): its limit, the
+    file it holds ("● mondo.obo sent, 53.4 MB.") and a refusal under it."""
+    return file_intake.view_html(role, sent=held, refused=refused, then=send_then(role),
+                                 choose=choose_id(role))
+
+
+def origin_for(choices: Mapping[str, Any], role: Any, current: Any) -> str:
+    """**Where Add a file shows its file from for `role`** as the role is chosen: this
+    computer for a role holding a sent file, the import folder for one holding a pick (each
+    file said where it was chosen), else where the reader left it."""
+    method = ((choices or {}).get(role) or {}).get("method")
+    if method == "upload":
+        return FROM_UPLOAD
+    if method == "server_file":
+        return FROM_INTAKE
+    return current if current in (FROM_INTAKE, FROM_UPLOAD) else FROM_INTAKE
+
+
+def add_classes(role: Any, origin: Any) -> List[str]:
+    """Add a file's classes: where it takes its file from, and the role shown, by which the
+    page's style shows one way and one role's control (`PAGE_CSS`). A class, never
+    ``visible``: Gradio 6.30 unmounts what ``visible`` hides, and a send's line, its Cancel
+    sending and its request belong to the control that started it."""
+    origin = origin if origin in (FROM_INTAKE, FROM_UPLOAD) else FROM_INTAKE
+    return ["shep-ds-form", "shep-ds-src-add", f"shep-ds-from-{origin}",
+            f"shep-ds-for-{role if role in SOURCE_ROLES else 'none'}"]
+
+
+def send_note_html(role: Any, access: Mapping[str, Any]) -> str:
+    """Under the shown role's Choose a file…: D8's phrase while it is locked (R-WHY)."""
+    if (access or {}).get("allowed") or role not in SOURCE_ROLES:
+        return ""
+    return r.phrase_line("d8", control=choose_id(role), lock=True)
+
+
+def _let_go(before: Mapping[str, Any], after: Mapping[str, Any], *, remove: bool) -> List[Any]:
+    """Each role's control's view (`SOURCE_ROLES` order) where the file it held is no longer
+    the role's choice (`before` -> `after`): drawn without it, and with `remove` (another
+    choice took its place; an operator's act) removed by its receiver; a file Get gave to
+    its job is not removed, the job owns it. Unchanged elsewhere."""
+    out: List[Any] = []
+    for role in SOURCE_ROLES:
+        held, kept = held_file(before, role), held_file(after, role)
+        if held and (kept or {}).get("upload_id") != held.get("upload_id"):
+            if remove:
+                file_intake.discard(role, held)
+            out.append(gr.update(value=send_view(role)))
+        else:
+            out.append(gr.update())
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1066,32 +1188,41 @@ def _event_data(evt: Any) -> Dict[str, Any]:
 
 def draw(data: Mapping[str, Any], role: Any, override: Mapping[str, bool],
          choices: Mapping[str, Any], access: Mapping[str, Any],
-         said: Optional[Mapping[str, Any]], pick: Any = None) -> List[Any]:
+         said: Optional[Mapping[str, Any]], pick: Any = None, origin: Any = None) -> List[Any]:
     """Every component a redraw writes, in `DRAWN`'s order, from the data read: the list,
     Get, Cancel download, the footer's line, the details, Add a file (shown with a usable
-    folder), its pick, Add, its line, and what the primary does (`plan`)."""
+    folder; `origin`, where it takes its file from, and the role shown, by its classes,
+    `add_classes`), From, the import folder's pick, Add, its line, each role's Choose a
+    file… (the gated-button rule), the line under the shown one, and what the primary does
+    (`plan`). A send uses no data slot: nothing here waits for one, and no control's view
+    is written (`send_view`: only where the file a role holds changes)."""
     allowed = bool(access.get("allowed"))
     drawn = plan(data, override or {}, choices or {}, access or {})
     usable = not data.get("notice") and not data.get("problem")
+    origin = origin if origin in (FROM_INTAKE, FROM_UPLOAD) else FROM_INTAKE
     pick_update, add_update, add_note = add_state(data, role, pick, access or {})
     cancel = {"visible": bool(drawn.get("job_id")), **gated(CANCEL_DOWNLOAD, allowed,
                                                              interactive=drawn["cancel"])}
+    chooses = [gr.update(**gated(file_intake.CHOOSE, allowed)) for _role in SOURCE_ROLES]
     return [
         roles_table_html(data, role, drawn["ticks"], choices or {}, ticks_on=drawn["ticks_on"]),
         gr.update(**gated(drawn["label"], allowed, interactive=drawn["interactive"])),
         gr.update(**cancel),
         foot_note_html(drawn, data, said),
         details_html(data, role, choices or {}, allowed),
-        gr.update(visible=usable),
+        gr.update(visible=usable, elem_classes=add_classes(role, origin)),
+        gr.update(value=origin),
         gr.update(**pick_update),
         gr.update(**add_update),
         add_note,
+        *chooses,
+        send_note_html(role, access or {}),
         drawn,
     ]
 
 
 #: How many components `draw` writes.
-DRAWN = 10
+DRAWN = 12 + len(SOURCE_ROLES)
 
 
 def _on_tick(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping[str, Any],
@@ -1118,18 +1249,21 @@ def _on_tick(data: Mapping[str, Any], override: Mapping[str, bool], choices: Map
 
 def _on_details_act(data: Mapping[str, Any], role: Any, override: Mapping[str, bool],
                     choices: Mapping[str, Any], access: Mapping[str, Any],
-                    drafts: Mapping[str, str], evt: gr.EventData,
+                    drafts: Mapping[str, str], origin: Any, evt: gr.EventData,
                     request: gr.Request) -> List[Any]:
     """**A button in the details** (D8 first): **Change source…** opens the source form in
     the details' place, with the role's draft or the addresses in effect; **Check** makes
     re-checking that kept file (by its digest) this role's part of the next Get and ticks
-    it; **Use the configured source** takes that back. Starts nothing."""
+    it; **Use the configured source** takes that back. Starts nothing. A file sent from this
+    computer that either replaces is removed, and its control says it no longer holds it
+    (`_let_go`)."""
     decision = operator_access(request)
     got = _event_data(evt)
     act = got.get("act")
-    none = [gr.update()] * (2 + 5 + DRAWN + 1)
+    none = [gr.update()] * (2 + 5 + DRAWN + 1 + len(SOURCE_ROLES))
     if not decision.allowed or role not in SOURCE_ROLES:
         return none
+    before = dict(choices or {})
     choices, override = dict(choices or {}), dict(override or {})
     form = [gr.update(), gr.update(), gr.update(), gr.update(), gr.update()]
     if act == "change":
@@ -1137,7 +1271,7 @@ def _on_details_act(data: Mapping[str, Any], role: Any, override: Mapping[str, b
         form = [True, gr.update(visible=False), gr.update(visible=True), form_head_html(role),
                 gr.update(value=text)]
         return [choices, override, *form, *[gr.update()] * DRAWN,
-                urls_check_html(text)]
+                urls_check_html(text), *[gr.update()] * len(SOURCE_ROLES)]
     if act == "check":
         sha = got.get("sha")
         files = {f.get("sha256") for f in role_files(data, role)
@@ -1150,8 +1284,9 @@ def _on_details_act(data: Mapping[str, Any], role: Any, override: Mapping[str, b
         choices.pop(role, None)
     else:
         return none
-    return [choices, override, *form, *draw(data, role, override, choices, access, None),
-            gr.update()]
+    return [choices, override, *form, *draw(data, role, override, choices, access, None, None,
+                                            origin), gr.update(),
+            *_let_go(before, choices, remove=True)]
 
 
 def _on_pick(data: Mapping[str, Any], role: Any, pick: Any, access: Mapping[str, Any]) -> List[Any]:
@@ -1164,14 +1299,60 @@ def _on_add(data: Mapping[str, Any], role: Any, pick: Any, override: Mapping[str
             choices: Mapping[str, Any], access: Mapping[str, Any],
             request: gr.Request) -> List[Any]:
     """**Add** (D8 first): the picked import-folder file becomes this role's part of the next
-    Get, ticked; nothing starts (§5.6.1 item 2). Only a file the listing offers is taken."""
+    Get, ticked; nothing starts (§5.6.1 item 2). Only a file the listing offers is taken. A
+    file sent from this computer it replaces is removed (`_let_go`)."""
     decision = operator_access(request)
     offered = [value for _label, value in intake_choices(data, role)] if role in SOURCE_ROLES else []
     if not decision.allowed or pick not in offered:
-        return [gr.update(), gr.update(), *[gr.update()] * DRAWN]
+        return [gr.update(), gr.update(), *[gr.update()] * DRAWN,
+                *[gr.update()] * len(SOURCE_ROLES)]
+    before = dict(choices or {})
     choices = {**(choices or {}), role: {"method": "server_file", "intake_name": pick}}
     override = {**(override or {}), role: True}
-    return [choices, override, *draw(data, role, override, choices, access, None)]
+    return [choices, override, *draw(data, role, override, choices, access, None, pick,
+                                     FROM_INTAKE), *_let_go(before, choices, remove=True)]
+
+
+def _on_sent(kind: str, data: Mapping[str, Any], role: Any, override: Mapping[str, bool],
+             choices: Mapping[str, Any], access: Mapping[str, Any], pick: Any, origin: Any,
+             evt: gr.EventData, request: gr.Request) -> List[Any]:
+    """**A file sent from this computer for the role `kind`** (its control's answer, the
+    receiver's upload id; one listener a role, so a send that ends while another role is
+    shown is still its own role's): D8 on this request, then the answer taken by the step
+    Evaluation data's case file shares (`file_intake.take_sent`: the id resolved by the
+    receiver for this role's kind, so a forged id or one of another kind is refused in the
+    receiver's words, and the name and size drawn are the server's). Taken, the file becomes
+    the role's part of the next Get, ticked, exactly as an import-folder pick does
+    (§5.6.1 item 2), and replaces the file the role held, which is removed; refused, the
+    receiver's words under the control, and the role holds no sent file. Refused by D8, the
+    file the role holds stays, said above the refusal. Starts nothing."""
+    decision = operator_access(request)
+    choices = dict(choices or {})
+    held = held_file(choices, kind) if kind in SOURCE_ROLES else None
+    nothing = [gr.update(), gr.update(), *[gr.update()] * DRAWN]
+    if kind not in SOURCE_ROLES:
+        return [*nothing, gr.update()]
+    if not decision.allowed:
+        return [*nothing, gr.update(value=send_view(kind, held, decision.refusal))]
+    taken = file_intake.take_sent(kind, held, evt)
+    if taken is None:
+        return [*nothing, gr.update()]
+    override = dict(override or {})
+    if taken.held:
+        choices[kind] = {"method": "upload", **taken.held}
+        override[kind] = True
+    elif held:
+        choices.pop(kind, None)
+    shown = FROM_UPLOAD if role == kind else origin
+    return [choices, override,
+            *draw(data or {}, role, override, choices, access or {}, None, pick, shown),
+            gr.update(value=send_view(kind, taken.held, taken.refused))]
+
+
+def _on_from(role: Any, origin: Any) -> Any:
+    """**From** chosen (Import folder or This computer): Add a file shows that way for the
+    role shown (`add_classes`; reads nothing, acts on nothing)."""
+    return gr.update(elem_classes=add_classes(role, origin))
 
 
 def _request_items(drawn: Mapping[str, Any]) -> List[source_acquisition.RequestItem]:
@@ -1183,6 +1364,7 @@ def _request_items(drawn: Mapping[str, Any]) -> List[source_acquisition.RequestI
             role=item["role"], method=method,
             url=item.get("url") if method == "url" else None,
             intake_name=item.get("intake_name") if method == "server_file" else None,
+            upload_id=item.get("upload_id") if method == "upload" else None,
             sha256=item.get("sha256") if method == "adopted" else None))
     return out
 
@@ -1200,12 +1382,15 @@ def _after_the_choices() -> None:
 def _on_get(drawn: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping[str, Any],
             data: Mapping[str, Any], request: gr.Request) -> List[Any]:
     """**Get N files** or **Retry** (D8 first): the batch the screen drew, as drawn
-    (`plan`): `source_acquisition.start` with exactly its items, or `retry` of exactly the
-    failed job it named. Started, the batch's ticks and choices are spent; refused, the
-    service's words stay beside Get until the next act."""
+    (`plan`): `source_acquisition.start` with exactly its items (a file sent from this
+    computer by its upload id), or `retry` of exactly the failed job it named. Started, the
+    batch's ticks and choices are spent, a sent file with them (its job owns it now: each
+    such role's control no longer holds it); refused, the service's words stay beside Get
+    until the next act, and every choice stays."""
     decision = operator_access(request)
+    keep = [gr.update()] * len(SOURCE_ROLES)
     if not decision.allowed:
-        return [gr.update(), gr.update(), {"kind": "error", "words": decision.refusal}]
+        return [gr.update(), gr.update(), {"kind": "error", "words": decision.refusal}, *keep]
     drawn = drawn or {}
     if drawn.get("act") == "retry" and drawn.get("retry_id"):
         result = source_acquisition.retry(drawn["retry_id"])
@@ -1214,18 +1399,20 @@ def _on_get(drawn: Mapping[str, Any], override: Mapping[str, bool], choices: Map
         result = source_acquisition.start(_request_items(drawn))
         spent = [i["role"] for i in drawn["items"]]
     else:
-        return [gr.update(), gr.update(), None]
+        return [gr.update(), gr.update(), None, *keep]
     roots = (data or {}).get("roots") or []
     if not result.get("success"):
         return [gr.update(), gr.update(),
-                {"kind": "error", "words": _said(result.get("error") or "Nothing was started.", roots)}]
+                {"kind": "error", "words": _said(result.get("error") or "Nothing was started.", roots)},
+                *keep]
+    before = dict(choices or {})
     override = {k: v for k, v in (override or {}).items() if k not in spent}
     choices = {k: v for k, v in (choices or {}).items() if k not in spent}
     again = result.get("not_retried") or {}
     said = ({"kind": "neutral", "words": "Not retried: " + ", ".join(
         f"{ROLE_NAMES.get(role, role)} was sent from this computer, so send the file again"
         for role in sorted(again)) + "."} if again else None)
-    return [override, choices, said]
+    return [override, choices, said, *_let_go(before, choices, remove=False)]
 
 
 def _cancelling(drawn: Mapping[str, Any]) -> Any:
@@ -1317,17 +1504,35 @@ def data_job_poll(kinds: Mapping[str, str]) -> Callable[..., List[Any]]:
     return _poll
 
 
-def _add_group() -> Tuple[Any, Any, Any, Any]:
-    """**Add a file**, in the details under the files. Today one way: the import folder (a
-    pick, then Add). **The seam for this computer**: `file_intake` (the intake lane's
-    browser receiver and its component) is placed here as the group's second "From" option,
-    "This computer" with Choose a file… and the sending state (S9: "Keep this page open until
-    the file is sent." and Cancel sending), once that lane merges; its sent file then becomes
-    the role's choice as an import-folder pick does (§5.6.1 item 2)."""
-    with gr.Column(elem_classes=["shep-ds-form", "shep-ds-src-add"], elem_id="shep-ds-src-addbox",
+class AddGroup(NamedTuple):
+    """**Add a file** as the view wires it: its box, **From**, the import folder's pick, Add
+    and its line, each role's "This computer" control (`file_intake.FileIntake`, by role)
+    and the line under the shown one."""
+
+    box: Any
+    origin: Any
+    pick: Any
+    add: Any
+    note: Any
+    sends: Dict[str, Any]
+    send_note: Any
+
+
+def _add_group() -> AddGroup:
+    """**Add a file**, in the details under the files, from one of two places (**From**,
+    §4.4): **Import folder** (a pick, then Add) or **This computer** (`file_intake`: Choose a
+    file…, its limit beside it, the sending state S9 and the file sent). One "This computer"
+    control a role, of that role's kind (`file_intake.create_file_intake`): the page's style
+    shows the selected role's alone (`add_classes`), and hides the others by a class, so a
+    send goes on, drawn, while another role is shown, and its answer is its own role's
+    (`_on_sent`). Either way's file becomes the role's choice for the next Get (§5.6.1
+    item 2)."""
+    with gr.Column(elem_classes=add_classes(None, FROM_INTAKE), elem_id="shep-ds-src-addbox",
                    visible=False) as box:
         plain_html(f'<h3 class="shep-ds-vt shep-ds-gt shep-ds-src-gt">{ADD_TITLE}</h3>',
                    elem_id="shep-ds-src-add-title")
+        origin = gr.Radio(choices=FROM_CHOICES, value=FROM_INTAKE, label=FROM_LABEL,
+                          elem_id=FROM_ID, elem_classes=["shep-seg", "shep-seg-whole"])
         # One bar: the pick and Add as one group (never apart), and the bar's note under it
         # (the skill's §2): why Add is dimmed, then the limit.
         with gr.Row(elem_classes=["shep-bar", "shep-ds-addbar"]):
@@ -1337,7 +1542,14 @@ def _add_group() -> Tuple[Any, Any, Any, Any]:
                 add = gr.Button(ADD, variant="secondary", interactive=False, elem_id=ADD_ID,
                                 scale=0)
             note = plain_html("", elem_id="shep-ds-src-add-note", elem_classes=["shep-bar-note"])
-    return box, pick, add, note
+        sends = {}
+        for role in SOURCE_ROLES:
+            with gr.Column(elem_classes=["shep-ds-src-send", f"shep-ds-send-{role}"]):
+                sends[role] = file_intake.create_file_intake(role, elem_id=send_id(role),
+                                                             then=send_then(role))
+        send_note = plain_html("", elem_id="shep-ds-src-send-note", elem_classes=["shep-bar-note"])
+    return AddGroup(box=box, origin=origin, pick=pick, add=add, note=note, sends=sends,
+                    send_note=send_note)
 
 
 def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
@@ -1375,7 +1587,8 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
         with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-src-bd"], elem_id="shep-ds-src-side-body"):
             details = plain_html(details_html({}, None, {}, False), elem_id="shep-ds-src-details",
                                  js_on_load=_DETAILS_JS)
-            add_box, pick, add, add_note = _add_group()
+            adding = _add_group()
+            add_box, pick, add, add_note = adding.box, adding.pick, adding.add, adding.note
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
                    elem_id="shep-ds-src-form") as form:
         form_head = plain_html(form_head_html(None), elem_id="shep-ds-src-form-hd")
@@ -1389,28 +1602,38 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             save_note = plain_html("", elem_id="shep-ds-src-save-note",
                                    elem_classes=["shep-ds-ftnote"])
 
-    drawn_outputs = [table, get, cancel, note, details, add_box, pick, add, add_note, drawn]
+    origin = adding.origin
+    chooses = [adding.sends[role].choose for role in SOURCE_ROLES]
+    send_views = [adding.sends[role].view for role in SOURCE_ROLES]
+    drawn_outputs = [table, get, cancel, note, details, add_box, origin, pick, add, add_note,
+                     *chooses, adding.send_note, drawn]
     assert len(drawn_outputs) == DRAWN
 
-    def _redraw(view, role, override_, choices_, access, said_, pick_):
+    def _redraw(view, role, override_, choices_, access, said_, pick_, origin_=None):
         """The view drawn from a fresh read (an opening, a switch to it, a poll's hand-off,
         the read after an act), in the Datasets selection group; nothing while another view
-        is shown."""
+        is shown. A role the view chooses itself shows Add a file where its choice was made
+        (`origin_for`)."""
         if view != VIEW:
             return [gr.update()] * (3 + DRAWN)
         data = read_sources(operator=bool((access or {}).get("allowed")))
-        role = selected_role(data, role)
-        return [data, role, signature(data["job"], data["slot"]),
-                *draw(data, role, override_, choices_, access or {}, said_, pick_)]
+        shown = selected_role(data, role)
+        origin_ = origin_ if shown == role else origin_for(choices_, shown, origin_)
+        return [data, shown, signature(data["job"], data["slot"]),
+                *draw(data, shown, override_, choices_, access or {}, said_, pick_, origin_)]
 
     redraw = {"fn": _redraw,
-              "inputs": [host.view, role_state, override, choices, host.access, said, pick],
+              "inputs": [host.view, role_state, override, choices, host.access, said, pick,
+                         origin],
               "outputs": [data_state, role_state, seen, *drawn_outputs],
               "show_progress": "hidden", **host.selection}
 
-    def _on_row(data, role, override_, choices_, access, said_, opened, text, drafts_, evt: gr.EventData):
-        """A role chosen in the list: its details (and, with the source form open, the form
-        for that role: the draft left kept, the role's own draft or addresses shown, A03)."""
+    def _on_row(data, role, override_, choices_, access, said_, opened, text, drafts_, origin_,
+                evt: gr.EventData):
+        """A role chosen in the list: its details, Add a file where that role's choice was
+        made (`origin_for`; its own "This computer" control, a send of another role going on
+        apart), and, with the source form open, the form for that role (the draft left kept,
+        the role's own draft or addresses shown, A03)."""
         key = _event_data(evt).get("key")
         if key not in SOURCE_ROLES or not data:
             return [gr.update()] * (1 + DRAWN + 4)
@@ -1422,10 +1645,12 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             shown = form_text(data, key, drafts_)
             form_updates = [drafts_, form_head_html(key), gr.update(value=shown),
                             urls_check_html(shown)]
-        return [key, *draw(data, key, override_, choices_, access or {}, said_), *form_updates]
+        origin_ = origin_ if key == role else origin_for(choices_, key, origin_)
+        return [key, *draw(data, key, override_, choices_, access or {}, said_, None, origin_),
+                *form_updates]
 
     table.click(_on_row, inputs=[data_state, role_state, override, choices, host.access, said,
-                                 form_open, urls, drafts],
+                                 form_open, urls, drafts, origin],
                 outputs=[role_state, *drawn_outputs, drafts, form_head, urls, urls_note],
                 show_progress="hidden", trigger_mode="multiple", **host.selection) \
         .then(lambda data, role, text: save_note_html(data, role, text),
@@ -1434,22 +1659,35 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
                  outputs=[override, table, get, note, drawn, said], show_progress="hidden",
                  trigger_mode="multiple", **host.selection)
     details.click(_on_details_act, inputs=[data_state, role_state, override, choices, host.access,
-                                           drafts],
+                                           drafts, origin],
                   outputs=[choices, override, form_open, side, form, form_head, urls,
-                           *drawn_outputs, urls_note],
+                           *drawn_outputs, urls_note, *send_views],
                   show_progress="hidden", trigger_mode="multiple", **host.selection) \
         .then(lambda data, role, text: save_note_html(data, role, text),
               inputs=[data_state, role_state, urls], outputs=[save_note], show_progress="hidden")
     picked(pick)(_on_pick, inputs=[data_state, role_state, pick, host.access],
                  outputs=[add, add_note], show_progress="hidden")
     add.click(_on_add, inputs=[data_state, role_state, pick, override, choices, host.access],
-              outputs=[choices, override, *drawn_outputs], show_progress="hidden",
+              outputs=[choices, override, *drawn_outputs, *send_views], show_progress="hidden",
               **host.selection).then(**ctx.chip_refresh)
+    # From: the way Add a file shows, for the role shown (a class: nothing unmounted).
+    origin.input(_on_from, inputs=[role_state, origin], outputs=[add_box], show_progress="hidden",
+                 trigger_mode="always_last", **host.selection)
+    # Each role's control's answer (its click, `file_intake`): that role's, in the selection
+    # group, so a Get pressed after it starts the batch it made (A18).
+    for role in SOURCE_ROLES:
+        kind = gr.State(role)
+        adding.sends[role].view.click(
+            _on_sent, inputs=[kind, data_state, role_state, override, choices, host.access, pick,
+                              origin],
+            outputs=[choices, override, *drawn_outputs, adding.sends[role].view],
+            show_progress="hidden", trigger_mode="multiple", **host.selection) \
+            .then(**ctx.chip_refresh)
     # Get waits in the selection group for the choices asked before it (`_after_the_choices`),
     # then runs with the other acts, one at a time.
     get.click(_after_the_choices, show_progress="hidden", **host.selection) \
         .then(_on_get, inputs=[drawn, override, choices, data_state],
-              outputs=[override, choices, said], show_progress="minimal",
+              outputs=[override, choices, said, *send_views], show_progress="minimal",
               concurrency_id=ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)
     cancel.click(_cancelling, inputs=[drawn], outputs=[cancel], show_progress="hidden",
@@ -1463,15 +1701,15 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
                outputs=[drafts, save_note, saved], show_progress="minimal") \
         .then(**ctx.chip_refresh)
 
-    def _after_save(view, role, override_, choices_, access, said_, pick_, done):
+    def _after_save(view, role, override_, choices_, access, said_, pick_, origin_, done):
         """The read after a Save, so the details and the form's 'not saved' say what is in
         effect now."""
         if not done:
             return [gr.update()] * (3 + DRAWN)
-        return _redraw(view, role, override_, choices_, access, said_, pick_)
+        return _redraw(view, role, override_, choices_, access, said_, pick_, origin_)
 
     saved.change(_after_save, inputs=[host.view, role_state, override, choices, host.access, said,
-                                      pick, saved],
+                                      pick, origin, saved],
                  outputs=[data_state, role_state, seen, *drawn_outputs], show_progress="hidden",
                  **host.selection)
 
@@ -1494,6 +1732,9 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
 
 
 _PAGE = "#" + page_elem_id("datasets")
+#: Each role's "This computer" control hidden while another role is shown (`add_classes`).
+_SEND_OFF = ",\n".join(f"{_PAGE} #shep-ds-src-addbox:not(.shep-ds-for-{role}) .shep-ds-send-{role}"
+                       for role in SOURCE_ROLES)
 
 #: The view's style sheet (`datasets_page.PAGE_CSS` appends it): the CP0 mockups' proposed
 #: sheet (`docs/working/datasets-pipeline/mockups/src/mockup.css`), the Sources part. Tokens
@@ -1542,6 +1783,13 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-addgrp {{ --shep-grp-basis: 24rem; max-width: 36rem; }}
 {_PAGE} .shep-ds-addgrp > .form {{ flex: 1 1 auto !important; min-width: 0 !important; }}
 {_PAGE} .shep-ds-addbar .block {{ padding-inline: 0 !important; margin-inline: 0 !important; }}
+/* Add a file shows one way (From) and, for This computer, the shown role's control alone
+   (`add_classes`): by a class, so a hidden control keeps its send, its line and its answer. */
+{_PAGE} #shep-ds-src-addbox.shep-ds-from-intake :is(.shep-ds-src-send, #shep-ds-src-send-note),
+{_PAGE} #shep-ds-src-addbox.shep-ds-from-upload :is(.shep-ds-addbar, #shep-ds-src-add-note) {{
+  display: none !important;
+}}
+{_SEND_OFF} {{ display: none !important; }}
 {_PAGE} .shep-ds-files .shep-ds-checkbtn {{ margin-left: var(--shep-space-2); min-height: 24px; padding: 2px 10px; }}
 {_PAGE} .shep-ds-files .shep-more {{ margin-top: 2px; }}
 /* A link-styled button (the rule Fine-tune and Models each define for their page). */

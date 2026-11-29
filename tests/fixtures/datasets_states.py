@@ -32,8 +32,12 @@ changes, each reached by acting on the page as a reader does (`browser.UI_WALK_J
 ``act``): a view chosen, a row chosen, a form opened. Two states are reached
 only by an operator's acts and are walked for an operator only: the build form
 and the source form, and Evaluation data's import form with a preview made and
-then changed (its two-line warning, E5). A file sent from this computer (S9,
-"Sending…") waits for the intake lane's browser receiver: no state here.
+then changed (its two-line warning, E5). So are the two states of a file sent
+from this computer (Sources' Add a file › This computer, stage G4): **sending**
+(S9: the page's request to the receiver held unanswered in the walk's browser,
+so the control's sending line stays) and **sent** (the request answered with
+the id of a file the real receiver staged in this process, `use_state`'s
+answer, which the page's handler then resolves as the server's).
 
 Module: tests/fixtures/datasets_states.py
 """
@@ -57,7 +61,11 @@ BUILT, DEMO = "fixture-2026-11", "demo"
 #: **The states walked**, in order: each a world (which folders the settings name) and what
 #: the runner answers for the latest sources job and the latest build.
 STATES = ("zero", "empty", "partial", "downloading", "receiving", "building", "failed",
-          "cancelled", "interrupted")
+          "cancelled", "interrupted", "sending", "sent")
+#: The states only an operator's acts reach (`views` walks them for an operator only).
+OPERATOR_STATES = ("receiving", "sending", "sent")
+#: The file a walk sends for MONDO from this computer (`views`' sending and sent states).
+SENT_NAME = "mondo-2026-11-03.obo"
 
 #: **A long error** (the A17 state): a download refused as an HTML page after three hops,
 #: and a build refused by the shared allocation rule, each in the server's own words.
@@ -230,17 +238,19 @@ _FOLDERS = {
                 "SHEPHERD_REGISTRY": "registry", "SHEPHERD_INTAKE_DIR": "intake"},
 }
 _FOLDERS["downloading"] = _FOLDERS["receiving"] = _FOLDERS["partial"]
+_FOLDERS["sending"] = _FOLDERS["sent"] = _FOLDERS["partial"]
 for _state in ("building", "failed", "cancelled", "interrupted"):
     _FOLDERS[_state] = {**_FOLDERS["partial"], "SHEPHERD_SOURCES_DIR": "sources"}
 
 
 @contextmanager
-def use_state(state: str, world: Mapping[str, Any]) -> Iterator[None]:
+def use_state(state: str, world: Mapping[str, Any]) -> Iterator[Dict[str, Any]]:
     """**The service in `state`** while the block runs: its settings name the state's folders
     (`SHEPHERD_DEPLOYMENT_MODE=M1`: D8 allows a request on this machine, refuses a
     forwarded one), the runner answers as `runner_answers` says, the served model reads the
     demo workspace (configured states), and in ``partial`` MONDO's saved address is not in
-    effect yet."""
+    effect yet. Yields what `views` needs of the state: in ``sent``, the receiver's answer
+    for a MONDO file the real receiver staged in this process (``sent``), else nothing."""
     import pytest
 
     from src.api.services import data_locations
@@ -274,7 +284,15 @@ def use_state(state: str, world: Mapping[str, Any]) -> Iterator[None]:
                 return found
 
             mp.setattr(data_locations, "source_settings_view", pending)
-        yield
+        found: Dict[str, Any] = {}
+        if state == "sent":
+            from tests.fixtures.uploads import send
+
+            staged = send("mondo", SENT_NAME, (SOURCE_FIXTURE / "mondo.obo").read_bytes())
+            found["sent"] = {"upload_id": staged.upload_id, "kind": staged.kind,
+                             "name": staged.name, "size_bytes": staged.size_bytes,
+                             "sha256": staged.sha256}
+        yield found
 
 
 # ---------------------------------------------------------------------------
@@ -308,9 +326,24 @@ STALE_PREVIEW = [
     {"wait": "#shep-ds-ev-preview-out .shep-ds-stale"}]
 
 
-def views(state: str, *, read_only: bool) -> List[Tuple[str, List[Dict[str, Any]]]]:
+#: Add a file › This computer for MONDO (Sources' details), and its control.
+_SEND = "#shep-ds-src-send-mondo"
+THIS_COMPUTER = [{"click": "#shep-ds-src-from label:has(input[value='upload'])"},
+                 {"wait": f"{_SEND}-choose"}]
+
+
+def _sending(answer: Any, size: int) -> List[Dict[str, Any]]:
+    """MONDO's file sent from this computer, the page's request to the receiver held
+    (``answer`` "hold") or answered with ``answer`` (`browser.UI_WALK_JS`' ``uploads``)."""
+    return [*SOURCES, *_role("mondo"), *THIS_COMPUTER, {"uploads": answer},
+            {"send": f"{_SEND} .shep-intake-input", "name": SENT_NAME, "bytes": size}]
+
+
+def views(state: str, *, read_only: bool,
+          found: Optional[Mapping[str, Any]] = None) -> List[Tuple[str, List[Dict[str, Any]]]]:
     """The views `state` changes, in walk order, each ``(tag, steps)``: the steps that reach
-    it from the view the one before left. The page opens on Workspaces."""
+    it from the view the one before left. The page opens on Workspaces. `found`: what
+    `use_state` yielded for the state (``sent``'s receiver answer)."""
     out: List[Tuple[str, List[Dict[str, Any]]]] = []
     if state in ("zero", "empty"):
         out = [("workspaces", []), ("sources", SOURCES), ("evaluation", EVALUATION)]
@@ -327,6 +360,13 @@ def views(state: str, *, read_only: bool) -> List[Tuple[str, List[Dict[str, Any]
                     ("stale-preview", STALE_PREVIEW)]
     elif state in ("downloading", "receiving"):
         out = [("sources", SOURCES), ("workspaces", WORKSPACES)]
+    elif state == "sending":
+        out = [("sources", [*_sending("hold", 2_000_000),
+                            {"wait": f'{_SEND} [data-act="cancel"]'}])]
+    elif state == "sent":
+        answer = {"status": 201, "body": dict((found or {}).get("sent") or {})}
+        out = [("sources", [*_sending(answer, int(answer["body"].get("size_bytes") or 1)),
+                            {"wait": f"{_SEND} .shep-intake-held"}])]
     else:
         out = [("workspaces", []), ("sources", [*SOURCES, *_role("mondo")])]
     return [(f"{state}-{tag}", steps) for tag, steps in out]
@@ -339,13 +379,13 @@ def views(state: str, *, read_only: bool) -> List[Tuple[str, List[Dict[str, Any]
 FOCUS_SIZES = ((1850, 960), (1280, 720))
 
 
-def state_stops(state: str, sizes: Tuple[Tuple[int, int], ...], *,
-                read_only: bool) -> List[Dict[str, Any]]:
+def state_stops(state: str, sizes: Tuple[Tuple[int, int], ...], *, read_only: bool,
+                found: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """The walk's stops for `state` (`browser.walk_ui`): each of its views (`views`) at each
     of `sizes`, the layout rules alone (the view's steps taken at its first stop, every
     region at its top), then its focus walked at `FOCUS_SIZES`."""
     stops: List[Dict[str, Any]] = []
-    for tag, steps in views(state, read_only=read_only):
+    for tag, steps in views(state, read_only=read_only, found=found):
         for n, (w, h) in enumerate(sizes):
             stops.append({"size": [w, h], "page": "datasets", "tag": tag, "focus": False,
                           "act": [{"top": True}, *steps] if n == 0 else [{"top": True}]})
@@ -399,5 +439,6 @@ def drawn(browser: Any, event: str, fn: Any, elem_id: str) -> Any:
 
 
 __all__ = ["BUILD_JOB", "BUILT", "DEMO", "FOCUS_SIZES", "LONG_BUILD_ERROR", "LONG_DOWNLOAD_ERROR",
-           "SOURCES_JOB", "STATES", "build_world", "clicked", "drawn", "join_data", "listener",
-           "runner_answers", "state_stops", "use_state", "views"]
+           "OPERATOR_STATES", "SENT_NAME", "SOURCES_JOB", "STATES", "THIS_COMPUTER", "build_world",
+           "clicked", "drawn", "join_data", "listener", "runner_answers", "state_stops",
+           "use_state", "views"]

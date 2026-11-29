@@ -1640,6 +1640,9 @@ on `claude/datasets-pipeline` itself.
   (`BUILD_COMMAND`, `DEMO_COMMAND`, `COMMANDS`, `commands_html`, `BUILD_STEP`, `BUILD_LINE`,
   `build_line_html` and their tests in `test_webui_datasets.py`, left drawn by L-intake-eval until the
   build form exists: §5.5, 2026-11-29).
+- *2026-11-29, L-gui stage G4:* **Sources' Add a file › This computer is built**, on the intake lane's one
+  control (`file_intake`, merged at `81bce93`), with the sending state S9 and the sent state walked at every
+  layout size (A17). What it is and where it differs from the mockups: §5.6.1's dated G4 block.
 
 ### 5.6.1 Mockup changes, and spec changes the mockups caused
 
@@ -1838,6 +1841,70 @@ found, and the built screens against the CP0 mockups:*
 
 - Firefox is not installed here: every browser check ran in Chromium only.
 
+*2026-11-29, L-gui stage G4 (Sources' Add a file › This computer, on the intake lane's `file_intake`), what
+is built and where it differs from the mockups S2, S9, S10 and §5.6.1 item 2 (this block takes the place of
+the G1 block's "Add a file shows the import folder only" and the G3 table's Add a file row):*
+
+- **From** (`sources_view.FROM_CHOICES`): **Import folder**, then **This computer**, a segmented control under
+  "Add a file", Import folder chosen when the page opens; the mockups drew This computer first and chosen.
+  The order and the default are Evaluation data's "Case file from" (one control, one order on the page) and
+  G1's group as it stood. A role chosen opens Add a file where its choice was made (a sent file on This
+  computer, a pick on Import folder), else where the reader left it (`origin_for`).
+- **One control a role.** Each role has the one "This computer" control (`file_intake.create_file_intake`)
+  of its own kind, posting to the receiver's route for that kind, its limit beside Choose a file… ("Up to
+  1 GB. Checked as MONDO before it is kept.", §4.4; the mockups put it under the button). Only the selected
+  role's is shown, and only with This computer chosen, by a class (`add_classes`, `PAGE_CSS`), never by
+  ``visible``: Gradio 6.30 unmounts what ``visible`` hides (measured: the view's script runs again, a fresh
+  control). So a send goes on, drawn, while another role is chosen, and its answer is its own role's: one
+  listener a role (`_on_sent` with that role), never the role shown. Trade-off: four controls in the page
+  for one shown, against a send that would otherwise draw itself under the wrong role or lose its line.
+- **The answer** is taken by the step Evaluation data's case file used inline, moved into `file_intake`
+  (`take_sent`, `discard`, `Taken`) and called by both views (§5.8 row): D8 asked again by the handler, the
+  id resolved by the receiver (`uploads.resolve_upload`) for the role's kind, so a forged id, one of another
+  role or a case file's is refused in the receiver's words, and the name and size drawn are the server's.
+- **The sent file is the role's choice** exactly as a pick is (§5.6.1 item 2): ticked, its row "○ Sent, not
+  checked yet" (§4.4), the details "Chosen for the next Get: the file sent from this computer. A file sent
+  after it takes its place." with "Use the configured source"; the name and size are said once, by the
+  control ("● mondo-2026-11-03.obo sent, 53.4 MB."). Get's line counts it ("1 downloaded, 1 sent from this
+  computer.", §4.4) and Get submits `RequestItem(role, "upload", upload_id=…)` through
+  `source_acquisition.start`, nothing else of it.
+- **The file a role holds** (the phase B review's B-R2, as Evaluation data keeps it, said in the page by the
+  details' line): it stays the role's choice while another role is chosen (each role holds its own), and
+  stays said beside a later send the browser refuses, that fails or that is cancelled; a later file the
+  receiver takes replaces it and the one replaced is removed; an answer the receiver refuses leaves the role
+  holding none (the step's one rule, both views); Use the configured source, an import-folder pick (Add) and
+  Check take its place and remove it; Get gives it to its job (spent, not removed: the job owns it). Sources
+  has no form to close; a reload ends the page's session and the receiver's sweep removes an unused file
+  after a day (§2.3).
+- **A send uses no data slot**, so nothing waits for it and nothing dims (A09): Get stays pressable and
+  submits the batch drawn; a file still being sent joins the batch when it arrives (its role ticked). An
+  answer asked before Get is drawn before Get starts (the answer runs in the Datasets selection group, where
+  Get first waits: A18, "Get right after a send").
+- **S9** is the control's own: the spinner and "Sending <name>", the bar with its figures, "Keep this page
+  open until the file is sent." and Cancel sending, Choose a file… dimmed meanwhile. "It is checked when you
+  press Get." (item 2's S9 words) is not drawn while a file is sent: once sent, the row's "Sent, not checked
+  yet" and Get's line say it where the reader looks next (the mockups README's dated G4 line).
+- **Found and fixed at the root (`file_intake`, §5.8 row):** the control dimmed its own Choose a file…
+  while a file was sent with no shared reason beside it (the walk's ``disabled-reason`` rule at 1850 × 960
+  and 1280 × 720): its sending line is now drawn as the shared reason line (`shep-reason`), so "◌ Sending
+  <name>" is the dimmed button's reason, for Evaluation data's case file too.
+- **Read-only**: Choose a file… is locked with D8's phrase under it (`send_note_html`); From still shows
+  either way (it changes the view only).
+- **Known limit, recorded:** switching the Datasets view, opening Change source… or another page during a
+  send unmounts the Sources panels (they are switched by ``visible``, as G1 built them): the send goes on and
+  its answer is still taken when it arrives (probed: a closure's ``trigger`` reaches the server after its
+  component was unmounted), but its line is not drawn again on return and Choose a file… is usable again.
+  Evaluation data's "Case file from" hides its control by ``visible`` too, the same way (L-intake-eval's
+  view, unchanged). "Keep this page open until the file is sent." stays the control's words.
+- **Tests**: `test_webui_sources.py` (the control a role with its limit, D8, the server's name, forged and
+  other kinds' ids refused, Get's exact upload id, the held file's life, escaping, the listeners in the
+  selection group; A18: Get right after a send, a role chosen while an answer is taken, and in a real
+  browser a send going on while another role is shown and Cancel sending keeping the held file; the real-app
+  look through the service's own receiver); `test_webui_shell.py`'s A17 walk with two states added,
+  ``sending`` and ``sent`` (an operator's only); `test_operator_access.py` (`_on_sent` gated). Nine
+  deliberately broken variants each fail their test (the lane's evidence, `ev/g4/mutations.txt`).
+- Firefox is not installed here: every browser check ran in Chromium only.
+
 ### 5.7 L-integration (T07, T08 preparation)
 
 - **Owns:**
@@ -1908,6 +1975,8 @@ found, and the built screens against the CP0 mockups:*
 | `tests/unit/test_acquire_sources.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-sources → L-intake-eval for its `sent` fixture only, which stood in for the receiver until it merged and now sends the file through the real one (`tests/fixtures/uploads.py`); its tests take the upload id from the sent file's name. Nothing else in it changes |
 | `src/utils/deployment_view.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-settings → L-intake-eval for one phrase, the import folder's purpose, which named the retired Test › Import drawer; it names Datasets › Evaluation data. Nothing else in it changes |
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
+
+| `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` | Added 2026-11-29 by L-gui (stage G4), which needs them: L-intake-eval (merged and closed) → L-gui for two things only. (1) The step that takes the control's answer (`sent_id`, `uploads.resolve_upload`, the held file replaced and removed, a refused answer leaving none), which Evaluation data's `_on_sent` did inline, moved into `file_intake` (`take_sent`, `discard`, `Taken`) so Sources' Add a file calls the same one; `evaluation_import._on_sent` and `_discard` call it, their behaviour unchanged. (2) The control's script draws its line (`lead`) as the shared reason line (`shep-reason`): found by G4's walk of the sending state, Choose a file…, which the control dims while a file is sent, had no shared reason beside it (R-WHY). Nothing else in them changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

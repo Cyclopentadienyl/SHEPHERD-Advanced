@@ -804,10 +804,12 @@ def state_src_sent_failed() -> str:
 def state_src_upload() -> str:
     left = src_left(src_table(ACQUIRED, "mondo"), src_foot(
         n=0, disabled=True, reason=need("tick a file to get")))
+    # 2026-11-29 (GUI lane, G4): the words the built control draws (`file_intake`): the lead
+    # naming the file, the bar with its figures, "Keep this page open until the file is sent."
+    # and Cancel sending; that a sent file is checked by Get is said by its row once it is sent.
     sending = (f'<p class="shep-ds-lead shep-ds-send">{running("Sending mondo-2026-11-03.obo")}</p>'
                f'<p class="shep-ds-sub2">{bar(58.4)} 31.2 of 53.4 MB</p>'
-               + '<p class="shep-ds-sub2"><b>Keep this page open until the file is sent.</b> '
-                 "It is checked when you press Get.</p>"
+               + '<p class="shep-ds-sub2">Keep this page open until the file is sent.</p>'
                + row(btn("Cancel sending", eid="shep-ds-cancel-send"), "shep-bar"))
     right = src_details("mondo", MONDO_FILES, add=add_group(sending=sending))
     return page("Sources", left, right)

@@ -55,6 +55,7 @@ A row is closed only with its scope, its tests and the screen it was seen on; a 
 - **At H01's merge (2026-11-28, product head `a95a258`)**: 372 rows, the same; wt/h01 merged at `c81f506` (the UI lane) and `a95a258` and pushed; the three page files of the cut regions run at the merged tree (267 passed); a dated line on OWN-SW10, and its Done when line names the least band H01-R1 set. By state, unchanged: 3 to do, 14 partly done, 263 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 17 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope; the UI-SW section 91 rows. No full suite after `77602e6`. The external recheck of `8322e1a..a95a258`, the owner's look (H01), Firefox at 1550x830 included, and H02 are pending.
 - **At the external recheck of `da30bd0` (2026-11-29, UI lane `wt/h01b`)**: 372 rows, the same; the recheck (`SHEPHERD_Codex_recheck_da30bd0_20261129`) accepted H01's product code and found one P3 in a test (UI-H01-R1), fixed in the test; dated lines on OWN-SW10. By state, unchanged: 3 to do, 14 partly done, 263 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 17 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope; the UI-SW section 91 rows. No full suite after `77602e6`. The owner's look (H01), Firefox at 1550x830 included, and H02 are pending.
 - **At the Datasets round's GUI (2026-11-29, lane `wt/gui`, local, stage G3 after `3be32bf`)**: 381 rows: the 372 above and nine for the Datasets round's UI work (UI-DS: DS-1 to DS-9): its three views as built (DS-1 Sources, DS-2 the build and Workspaces, DS-3 the view switch and Evaluation data), every state walked at every layout size (DS-4), a race G3's walk of the event order found and fixed (DS-5), a walk rule's false finding fixed (DS-6), R-ALIGN's note fix in `style.py` with Diagnosis' Reference cohort note it repaired (DS-7), Data locations' fifth row scrolling at the owner's window (DS-8) and Sources' long failure lead (DS-9); a dated line on R-ALIGN. By state: 4 to do, 15 partly done, 267 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 20 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged or reviewed; the owner's look (H01), Firefox included, is pending for every new screen.
+- **At the Datasets round's GUI stage G4 (2026-11-29, lane `wt/gui`, local, after `b071781`)**: 382 rows: the 381 above and DS-10, Sources' Add a file › This computer and its sending state (S9), built on the intake lane's one control; dated lines on DS-1 and DS-4. By state: 4 to do, 15 partly done, 267 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 21 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged or reviewed; the owner's look (H01), Firefox included, is pending.
 
 ## Rows by task
 
@@ -4268,6 +4269,8 @@ The owner's direction of 2026-11-28, relayed with the external recheck of `ffb14
 
 9 rows: 1 to do, 1 partly done, 3 awaiting owner acceptance, 4 code-verified.
 
+*2026-11-29, stage G4:* 10 rows: 1 to do, 1 partly done, 4 awaiting owner acceptance, 4 code-verified (DS-10 added).
+
 The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5.6, §5.6.1, §2.10, §4.4), on the GUI lane `wt/gui` (local): G1 `7e703f6` (the Sources view), G2 `3be32bf` (the build, Workspaces' Sources group, Data locations' Holds entry) and G3, the commit after `3be32bf` (the walks, the races, the records); L-intake-eval's phase A (`cfc0c7d`..`7540b94`, merged at `64fcf26`) drew the view switch and Evaluation data. The CP0 mockups (`docs/working/datasets-pipeline/mockups/`, self-checked, not owner-approved) are the design; the spec's dated G1, G2 and G3 blocks record where the built screens differ. Evidence: scratchpad/c6a5/D2/gui/ev/g1, g2 and g3.
 
 #### DS-1 · Datasets › Sources: the four source files, their job and their settings, built to S1-S10
@@ -4279,6 +4282,7 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Tests**: `test_webui_sources.py` (renderers, handlers, D8, escaping, reattach, exact ids and digests, A03 drafts, A09, T02.3, the A18 races and the browser looks); `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding` (DS-4)
 - **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/ (`<access>/datasets_<state>-sources*_<WxH>.png`: zero, empty, partial, downloading, receiving, building, failed, cancelled, interrupted; 1850x960, 1280x720, 1100x1050, 1080x1920)
 - **Left**: This computer and the sending state (S9) wait for the intake lane's `file_intake` (seam `sources_view._add_group`); "Another URL…" not built; Firefox not run here; the owner's look (H01).
+- *2026-11-29, stage G4:* This computer and S9 are built (DS-10); "Another URL…", Firefox and the owner's look are left.
 
 #### DS-2 · Datasets › Workspaces: New workspace…, the build drawn as its stages, and each workspace's sources, built to B1-B5 and W1-W3
 
@@ -4309,6 +4313,7 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Tests**: `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding[<state>-<access>]` (17 cases; a download's job line not drawn fails it)
 - **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/
 - **Left**: sending a file (S9) waits for the intake lane; Firefox not installed here (Chromium only).
+- *2026-11-29, stage G4:* two states added and walked, `sending` (S9) and `sent`, an operator's only (19 cases); Firefox is left.
 
 #### DS-5 · Get right after a tick, Check or Add started the batch drawn before it
 
@@ -4355,6 +4360,16 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Done when**: The lead ends at a sentence or within 20 words, the whole reason under Details ›.
 - **Sources**: scratchpad/c6a5/D2/gui/ev/g3/shots/operator/datasets_failed-sources_1850x960.png
 - **Left**: all (recorded for the owner's look; no change in G3).
+
+#### DS-10 · Datasets › Sources: Add a file › This computer and its sending state (S9)
+
+- **State**: awaiting owner acceptance · found by the Datasets round's plan (T06, T02.3, 2026-11-29) · severity medium · page: datasets
+- **Problem**: Sources' Add a file took a file from the server's import folder only; a role's file on the reader's own computer could not be added from the GUI (the mockups' S2, S9 and S10 drew This computer).
+- **Done when**: Add a file offers From: Import folder · This computer; the one "This computer" control (`file_intake`) is drawn for the selected role, of its kind, its limit beside Choose a file…; a file sent is the server's (name and size from the receiver), becomes the role's choice as a pick does, its row "Sent, not checked yet", and the next Get submits exactly its upload id; the file a role holds stays until another choice takes its place (the one replaced removed); the sending state is the control's own and nothing else waits for it; a read-only viewer sees Choose a file… locked with D8's phrase; every state at every layout size with no finding; the owner has looked (H01).
+- **Fixed**: G4 on `wt/gui` (`sources_view.py`: From, one control a role shown by class, `_on_sent`, the held file's life; `file_intake.take_sent`/`discard`, the answer's step moved there from Evaluation data and called by both; the control's sending line drawn as the shared reason line, which G4's walk found missing beside the dimmed Choose a file…; INTERFACE_SPEC §5.6.1's dated G4 block and a §5.8 row).
+- **Tests**: `test_webui_sources.py` (`test_this_computer_is_one_control_a_role_*`, `test_a_sent_file_is_the_servers_*`, `test_get_submits_exactly_the_upload_id_*`, `test_a_held_file_stays_the_roles_*`, `test_a_sent_files_name_is_drawn_as_text`, the A18 `test_get_right_after_a_send_*`, `test_a_role_chosen_while_a_send_is_taken_keeps_both`, `test_in_a_browser_a_send_goes_on_while_another_role_is_shown_*`, and the real-app look `test_in_a_browser_this_computer_sends_a_role_file_through_the_receiver`); `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding[sending-operator, sent-operator]`; `test_operator_access.py` (`_on_sent` gated); nine broken variants caught (scratchpad/c6a5/D2/gui/ev/g4/mutations.txt)
+- **Screens**: scratchpad/c6a5/D2/gui/ev/g4/shots/look-final/ (`operator/datasets_{computer,sending,sent,refused}[-shown]_<WxH>.png`, `read_only/datasets_read-only*`; 1850x960 and 1280x720) and ev/g4/shots/a17-final/ (`datasets_{sending,sent}-sources_<WxH>.png` at every layout size); before: ev/g3/shots/ and ev/g1/shots/states/S3_acquired_mondo_* (the import folder only)
+- **Left**: a view switch, Change source… or another page during a send unmounts the Sources panels: the file is still taken when it arrives, but its line is not drawn again (recorded in the spec's G4 block); Firefox not run here; the owner's look (H01).
 
 ## Commit IDs rewritten by the rebase (2026-11-17)
 

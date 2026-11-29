@@ -1036,7 +1036,8 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-lead {{ margin: 0; font-size: var(--shep-body-size); }}
 /* The build's own rules, in the Workspaces view's details' place (`build_form.PAGE_CSS`). */
 {bf.PAGE_CSS}
-/* "This computer", the control that sends a file (`file_intake.CSS`): this page's two views use it. */
+/* "This computer", the one control that sends a file (`file_intake.CSS`): Evaluation data's case
+   file and Sources' Add a file, one control a source role. */
 {file_intake.CSS}"""
 
 

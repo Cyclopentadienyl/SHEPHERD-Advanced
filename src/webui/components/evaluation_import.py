@@ -1062,12 +1062,9 @@ _ROLE_PICK = 8
 
 
 def _discard(sent: Any) -> None:
-    """The case file this form sent from this computer, removed by its receiver."""
-    from src.api.services import uploads
-
-    upload_id = sent.get("upload_id") if isinstance(sent, Mapping) else None
-    if upload_id:
-        uploads.discard_upload(CASES, upload_id)
+    """The case file this form sent from this computer, removed by its receiver
+    (`file_intake.discard`, the step Sources' Add a file shares)."""
+    file_intake.discard(CASES, sent)
 
 
 def _send_view(sent: Any = None, refused: Optional[str] = None) -> Dict[str, Any]:
@@ -1178,25 +1175,15 @@ def _on_sent(sent: Any, evt: gr.EventData, request: gr.Request) -> List[Any]:
     in effect now (`uploads.resolve_upload`); its name and size are the server's. It takes
     the place of a file this form sent before, which is removed. Refused by the receiver,
     the refusal is said in the control and the form holds no sent file; refused by D8, the
-    form keeps the file it held, said above the refusal (`file_intake.view_html`)."""
-    from src.api.services import uploads
-
+    form keeps the file it held, said above the refusal (`file_intake.view_html`). The
+    answer is taken by the step Sources' Add a file shares (`file_intake.take_sent`)."""
     decision = operator_access(request)
     if not decision.allowed:
         return [gr.update(), _send_view(sent, refused=decision.refusal)]
-    upload_id = file_intake.sent_id(evt)
-    if upload_id is None:
+    taken = file_intake.take_sent(CASES, sent, evt)
+    if taken is None:
         return [gr.update(), gr.update()]
-    previous = sent.get("upload_id") if isinstance(sent, Mapping) else None
-    try:
-        staged = uploads.resolve_upload(CASES, upload_id)
-    except uploads.UploadRefused as exc:
-        _discard(sent)
-        return [None, _send_view(refused=exc.words)]
-    if previous and previous != staged.upload_id:
-        _discard(sent)
-    held = {"upload_id": staged.upload_id, "name": staged.name, "size_bytes": staged.size_bytes}
-    return [held, _send_view(held)]
+    return [taken.held, _send_view(taken.held, refused=taken.refused)]
 
 
 def _on_close(sent: Any, request: gr.Request) -> List[Any]:
