@@ -1759,7 +1759,7 @@ def prepare_generated_import(
 
     split_files = _split_files(manifest_section(manifest.manifest, manifest.identity.path,
                                                 "artifacts"))
-    if f"{role}_samples" not in split_files or role not in GENERATED_SPLITS:
+    if role not in _generated_roles_of(split_files):
         held = ", ".join(name[: -len("_samples")] for name in split_files) or "none"
         raise CohortVersionRefused(
             f"the workspace {data_dir} holds no generated {role} split this revision can "
@@ -1817,6 +1817,29 @@ def prepare_generated_import(
                       task_fixture_note=fixture_note)
 
 
+def _generated_roles_of(split_files: Mapping[str, Any]) -> Tuple[str, ...]:
+    """**The one rule of which generated splits a workspace offers** (G8): the
+    splits its split manifest binds (`_split_files`) that the generator writes
+    and the verifiers read (`cohort.GENERATED_SPLITS`), in that order. The
+    preview's refusal (`prepare_generated_import`) and the import form's role
+    choices (`generated_roles`) both ask it, so ``test`` is never offered as a
+    generated split and never refused for another reason than this."""
+    return tuple(split for split in GENERATED_SPLITS if f"{split}_samples" in split_files)
+
+
+def generated_roles(data_dir: Path) -> Tuple[str, ...]:
+    """The generated splits `data_dir`'s split manifest binds that a generated
+    split version can keep (`_generated_roles_of`), read by the workspace's one
+    split-manifest reader. A manifest that cannot be read raises as that
+    reader does (`ValueError`, `OSError`), so a caller says why none is
+    offered rather than offering none in silence."""
+    from src.kg.artifacts import manifest_section, read_split_manifest
+
+    manifest = read_split_manifest(Path(data_dir))
+    return _generated_roles_of(_split_files(manifest_section(
+        manifest.manifest, manifest.identity.path, "artifacts")))
+
+
 def _workspace_task_fixture(
     data_dir: Path, split_manifest_sha256: str, kg: str, role: str, samples_sha256: str,
 ) -> Tuple[Optional[Dict[str, Any]], List[Tuple[str, str]], Optional[str]]:
@@ -1865,6 +1888,75 @@ def _workspace_task_fixture(
     return (block, [(f"{FIXTURE_DIR.as_posix()}/{FIXTURE_RECORD}", fixture.identity.sha256),
                     (f"{FIXTURE_DIR.as_posix()}/{record['files'][role]['name']}",
                      fixture.samples[role].identity.sha256)], None)
+
+
+# ---------------------------------------------------------------------------
+# One dispatch for the three kinds (the Datasets round's shared import flow)
+# ---------------------------------------------------------------------------
+def prepare_version(kind: str, *, registry: Any, data_dir: Path, label: str, role: str,
+                    source_path: Optional[Path] = None, partial_policy: Optional[str] = None,
+                    checkpoint: Optional[Path] = None) -> ImportPlan:
+    """**Prepare a version of any kind, the one entry every importer calls**
+    (the command line, `scripts/import_cohort.py`; the WebUI's import flow,
+    `src/webui/components/evaluation_import.py`): a supplied cohort
+    (`prepare_import`: `source_path`, `partial_policy`, the default policy
+    when none is given), a KG edge set (`prepare_kg_edges_import`:
+    `checkpoint`) or a generated split (`prepare_generated_import`: neither).
+    An input of another kind is refused, never ignored, so a caller cannot
+    believe a value was used that was not. Writes nothing; each kind's own
+    refusals stand as they are.
+
+    Raises:
+        CohortVersionRefused: an unknown kind, or an input the kind does not
+            take or lacks.
+        and every refusal of the kind's own prepare.
+    """
+    given = {"a case file": source_path, "a lost-terms policy": partial_policy,
+             "a checkpoint": checkpoint}
+    takes = {SUPPLIED: ("a case file", "a lost-terms policy"), KG_EDGES: ("a checkpoint",),
+             GENERATED: ()}
+    if kind not in takes:
+        raise CohortVersionRefused(
+            f"{kind!r} is not a data kind this revision imports; it imports "
+            f"{', '.join(VERSION_KINDS)}.")
+    extra = [what for what, value in given.items() if value is not None and what not in takes[kind]]
+    if extra:
+        raise CohortVersionRefused(
+            f"{' and '.join(extra)} do{'es' if len(extra) == 1 else ''} not apply to a "
+            f"{kind} version, so nothing was prepared.")
+    if kind == SUPPLIED:
+        if source_path is None:
+            raise CohortVersionRefused("a supplied cohort needs its case file.")
+        return prepare_import(registry, data_dir, Path(source_path), label, role,
+                              DEFAULT_PARTIAL_PHENOTYPES if partial_policy is None
+                              else partial_policy)
+    if kind == KG_EDGES:
+        if checkpoint is None:
+            raise CohortVersionRefused("a KG edge set is taken from a checkpoint; none was "
+                                       "given.")
+        return prepare_kg_edges_import(registry, data_dir, Path(checkpoint), label, role)
+    return prepare_generated_import(registry, data_dir, label, role)
+
+
+def nothing_to_commit(plan: ImportPlan) -> Optional[str]:
+    """**Why a preview offers no commit, or None** (G10: the rule, moved here
+    from the command line so every importer asks the same one): a version
+    nothing would be measured on. A KG edge set whose part has no pair, a
+    generated split with no sample, a supplied cohort with no case eligible
+    for ranking against the graph."""
+    manifest = plan.manifest
+    if plan.kind == KG_EDGES:
+        if manifest["counts"]["pairs"]:
+            return None
+        return (f"no edge of the {plan.role} part has a negative tail, so there is nothing to "
+                "commit.")
+    if plan.kind == GENERATED:
+        if manifest["samples"]["n"]:
+            return None
+        return f"the {plan.role} split holds no sample, so there is nothing to commit."
+    if manifest["samples"]["n"]:
+        return None
+    return "no case is eligible for ranking against this graph, so there is nothing to commit."
 
 
 def _utc(now: datetime, pattern: str) -> str:
@@ -3726,12 +3818,15 @@ __all__ = [
     "kept_contents",
     "list_report_runs",
     "list_versions",
+    "generated_roles",
     "map_cases",
+    "nothing_to_commit",
     "not_a_supplied_cohort",
     "parse_source",
     "prepare_generated_import",
     "prepare_import",
     "prepare_kg_edges_import",
+    "prepare_version",
     "preview_id",
     "read_generated_task_fixture",
     "read_kg_edge_pairs",

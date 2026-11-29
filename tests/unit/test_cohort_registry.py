@@ -1315,3 +1315,107 @@ def test_a_check_of_unchanged_files_is_answered_without_hashing_them(registered,
 
     _flip_one_byte(version.samples_path)
     assert cr.kept_contents(version).state == cr.DIFFERS and len(hashed) == 4
+
+
+# ---------------------------------------------------------------------------
+# One dispatch for the three kinds (the Datasets round's §2.9, G8, G10)
+# ---------------------------------------------------------------------------
+def _copied_workspace(registered, root: Path) -> Path:
+    """A copy of the module's workspace a test may change."""
+    import shutil
+
+    return Path(shutil.copytree(registered.data_dir, root / "ws"))
+
+
+def test_prepare_version_is_each_kinds_own_prepare(registered, registry):
+    """The one entry every importer calls gives, for each kind, the plan its own
+    prepare gives: the same manifest and preview id, so moving the CLI and the
+    WebUI onto it changes no version."""
+    from src.evaluation.cohort_registry import (
+        GENERATED,
+        SUPPLIED,
+        prepare_generated_import,
+        prepare_version,
+    )
+
+    supplied = prepare_version(SUPPLIED, registry=registry, data_dir=registered.data_dir,
+                               label="p1", role=ROLE, source_path=registered.source)
+    direct = prepare_import(registry, registered.data_dir, registered.source, "p1", ROLE, "keep")
+    assert (supplied.manifest, supplied.preview_id) == (direct.manifest, direct.preview_id)
+    assert supplied.source_bytes == direct.source_bytes
+    generated = prepare_version(GENERATED, registry=registry, data_dir=registered.data_dir,
+                                label="g1", role="val")
+    own = prepare_generated_import(registry, registered.data_dir, "g1", "val")
+    assert (generated.manifest, generated.preview_id) == (own.manifest, own.preview_id)
+    assert _tree(registry) == {}
+
+
+@pytest.mark.parametrize("kind, extra, words", [
+    ("supplied", {"checkpoint": Path("/x.pt")}, "a checkpoint does not apply"),
+    ("generated", {"source_path": Path("/x.json")}, "a case file does not apply"),
+    ("generated", {"partial_policy": "keep"}, "a lost-terms policy does not apply"),
+    ("kg_edges", {"source_path": Path("/x.json"), "partial_policy": "keep"},
+     "a case file and a lost-terms policy do not apply"),
+    ("kg_edges", {}, "taken from a checkpoint; none was given"),
+    ("supplied", {}, "needs its case file"),
+    ("cases", {}, "not a data kind this revision imports"),
+])
+def test_prepare_version_refuses_an_input_its_kind_does_not_take(registered, registry, kind,
+                                                                  extra, words):
+    """An input of another kind is refused, never ignored (a caller would
+    believe a checkpoint or a policy was used), and so is a missing one; nothing
+    is read or written."""
+    from src.evaluation.cohort_registry import prepare_version
+
+    with pytest.raises(CohortVersionRefused, match=re.escape(words)):
+        prepare_version(kind, registry=registry, data_dir=registered.data_dir, label="v1",
+                        role="val", **extra)
+    assert _tree(registry) == {}
+
+
+def test_generated_roles_is_the_rule_the_preview_refuses_by(registered, registry, tmp_path):
+    """G8: the roles the import form offers for a generated split and the roles
+    the preview accepts are one rule (`_generated_roles_of`): the splits the
+    split manifest binds that the generator writes. A workspace whose manifest
+    binds no val split offers train only, and its val is refused naming what it
+    holds; a bound ``test_samples`` is never offered, since the generator writes
+    no test split."""
+    from src.evaluation.cohort_registry import GENERATED, generated_roles, prepare_version
+
+    assert generated_roles(registered.data_dir) == ("train", "val")
+    data_dir = _copied_workspace(registered, tmp_path)
+    path = data_dir / "split_manifest.json"
+    manifest = json.loads(path.read_text())
+    digest = manifest["artifacts"].pop("val_samples")
+    manifest["artifacts"]["test_samples"] = digest
+    path.write_text(json.dumps(manifest))
+    assert generated_roles(data_dir) == ("train",)
+    for role in ("val", "test"):
+        with pytest.raises(CohortVersionRefused, match=f"holds no generated {role} split"):
+            prepare_version(GENERATED, registry=registry, data_dir=data_dir, label="g1",
+                            role=role)
+    assert _tree(registry) == {}
+
+
+def test_generated_roles_says_why_when_the_manifest_cannot_be_read(tmp_path):
+    """No split manifest is a refusal of the reader, never an empty offer."""
+    from src.evaluation.cohort_registry import generated_roles
+
+    with pytest.raises((ValueError, OSError)):
+        generated_roles(tmp_path)
+
+
+def test_nothing_to_commit_is_the_one_rule_for_every_importer(registered, registry, tmp_path):
+    """G10: why a preview offers no commit is the core's rule, asked by the CLI
+    and the WebUI alike: a supplied source nothing of which maps; None for one
+    that maps."""
+    from src.evaluation.cohort_registry import SUPPLIED, nothing_to_commit, prepare_version
+
+    plan = prepare_version(SUPPLIED, registry=registry, data_dir=registered.data_dir,
+                           label="p1", role=ROLE, source_path=registered.source)
+    assert nothing_to_commit(plan) is None
+    lost = write_source(tmp_path / "lost.json", [
+        {"case_id": "c1", "phenotypes": [UNKNOWN_HPO], "disease": UNKNOWN_MONDO}])
+    empty = prepare_version(SUPPLIED, registry=registry, data_dir=registered.data_dir,
+                            label="p2", role=ROLE, source_path=lost)
+    assert "nothing to commit" in nothing_to_commit(empty)
