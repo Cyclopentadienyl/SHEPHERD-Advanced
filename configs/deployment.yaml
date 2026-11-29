@@ -9,7 +9,10 @@
 #   - paths: directory structure
 #
 # Platform detection: OS + arch (e.g., linux_x86_64, linux_aarch64, windows_x86_64)
-# Environment variables can override any setting via SHEPHERD_<UPPERCASE_KEY>
+# No environment variable overrides a key of this file. The deployment's data
+# locations (SHEPHERD_WORKSPACES_ROOT and the others) are not read from here:
+# they are chosen in the dashboard's Settings › Data locations, and their
+# variables are src/config/server_settings.py's (docs/CONFIG_AUTHORITY.md).
 #
 # Vector Retrieval Backend Strategy (v3.2):
 #   - Linux (x86/ARM): cuVS (GPU) → Voyager (CPU fallback)
@@ -164,8 +167,13 @@ paths:
 # =============================================================================
 # Ontology sources (docs/working/PLAN_ONTOLOGY_PHASE2.md section 3.5, 3.6)
 # =============================================================================
-# These were a constant in src/ontology/loader.py, so a PURL that stopped
-# resolving was a code change. Editing them here is enough.
+# Where each source file is downloaded from is chosen in the dashboard:
+# Datasets › Sources › Change source…, saved with the data locations outside
+# the repository. `sources` below is read only for a deployment that set it
+# before the Datasets round (2026-11-29): the URLs saved in Datasets win over
+# it, and it wins over the built-in ones (src/ontology/settings.py,
+# DEFAULT_ONTOLOGY_SOURCES). Nothing writes it. `allowed_hosts` is still read
+# from here only.
 #
 # Two rules are enforced on every request, not only when this file is read,
 # because a PURL is a redirect and a check performed here has already passed
@@ -174,15 +182,16 @@ paths:
 #   - destination: every address the host resolves to must be globally
 #     routable, unless the host is listed under allowed_hosts below.
 #
-# Leave `sources` unset to use the four OBO Foundry PURLs the project ships
-# with. Listing an ontology here replaces its entry entirely.
+# Leave `sources` unset to use the OBO Foundry PURLs the project ships with.
+# Listing an ontology here replaces its entry entirely, unless Datasets saved
+# URLs for it.
 ontology:
   # sources:
   #   mondo:
-  #     - http://purl.obolibrary.org/obo/mondo.obo
-  #     - http://purl.obolibrary.org/obo/mondo.owl
+  #     - https://purl.obolibrary.org/obo/mondo.obo
+  #     - https://purl.obolibrary.org/obo/mondo.owl
   #   hpo:
-  #     - http://purl.obolibrary.org/obo/hp.obo
+  #     - https://purl.obolibrary.org/obo/hp.obo
   #
   # Hosts this server may fetch from even though they are inside the network.
   # An in-house mirror belongs here; the entry is what makes it deliberate.
