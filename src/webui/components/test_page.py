@@ -1,6 +1,6 @@
 """
-Research › Evaluate › Test: import a cohort version, run a test, keep and register its report (M5-2, UI-D).
-==========================================================================================================
+Research › Evaluate › Test: run a test on a data version, keep and register its report (M5-2, UI-D).
+=====================================================================================================
 Every data kind of the registry (research comparison Stage 7): a supplied
 cohort, a KG edge set and a generated split are listed, measured and
 registered here.
@@ -15,10 +15,12 @@ docstring. Three panels, as the mockup draws them (``test-wide.png``,
   each with its counts in its own units, `version_choices`, `version_html`;
   with whether it is mapped against this workspace's graph, a shared mark:
   ▲ with the refusal beside the version when it was mapped against another
-  graph, which Start's reason then points to, `ANOTHER_GRAPH`; when the
-  registry holds no KG edge set, the command that imports one on the
-  machine, `kg_edges_empty_html`), and "Import a new version…" (a supplied
-  cohort);
+  graph, which Start's reason then points to, `ANOTHER_GRAPH`), and
+  "Import a version…", which opens Datasets › Evaluation data on this
+  workspace (`PageContext.datasets_view`, ``return_to`` Test): every kind is
+  imported there (`evaluation_import`), and its "Back to Test ›" hands the
+  version back (`PageContext.test_model`'s ``version`` and
+  ``manifest_sha256``), Test keeping the checkpoint it had;
 - **Run**: the model as **Run → Checkpoint**, the shared cascading pair
   (`model_list.parents_update` over `model_parents`, nothing chosen until
   the operator picks a run: `model_list.run_choices` and
@@ -115,22 +117,11 @@ docstring. Three panels, as the mockup draws them (``test-wide.png``,
   screen the note form stays at the panel's foot above Register, outside the
   scrolling report, so "Add note" is in view without scrolling.
 
-**Import** (a drawer over Run and Result; D7): the files the operator placed
-in the server's intake directory (`server_lists.list_intake_files`; a request
-names a file and the server finds it in that listing again, refusing any other
-name or a link that leaves the directory); version label, role (the version's
-declared purpose) and the lost-terms policy; "Preview" runs the
-importer (`prepare_import`, in this process on the CPU; it reads the
-workspace's graph) and **shows only the exclusion reasons and their counts**
-(no case id reaches the browser: the CLI preview on the machine and the
-committed version keep them; a refused source is listed by case index,
-`import_refusal`, and the job's output without the ids a refusal names,
-`case_free`); "Commit" prepares again from the same inputs
-and commits under the preview id shown, so changed inputs are refused
-(`commit_import`). There is no upload control: Gradio's upload route is refused
-in front of the mount.
+**Import** moved to Datasets › Evaluation data (the Datasets round, N01): this page
+keeps no import form; the job card's output still shows no case id a refusal names
+(`evaluation_import.case_free`).
 
-**D8.** Every state-changing handler (import preview and commit, start,
+**D8.** Every state-changing handler (start,
 cancel, register, add a note) and every read that opens checkpoints (the model
 list, the registration's search for the checkpoint) asks D8's Gradio helper on
 its own triggering request first, then calls the shared service in process;
@@ -146,8 +137,8 @@ registry, the workspaces root, the intake directory, an evidence directory or
 the repository is shown under its name (``<registry>/versions/…``), any other
 reads "a server path" (`redact`).
 
-**Per browser session**: every listing, selection, preview and the job last
-seen are `gr.State`; the job is polled on the shell's slow timer (outside the
+**Per browser session**: every listing, selection and the job last seen
+are `gr.State`; the job is polled on the shell's slow timer (outside the
 tabs, ``queue=False``, every 5 s), doing work only while this page is shown.
 The poll writes the job (its title row, Cancel and Cancel's reason in the Run
 panel's foot, its details in the panel's body) and what the session saw of
@@ -158,7 +149,7 @@ here is module state.
 reports, the report shown, and the table, the result, Start and its reason
 drawn from them) runs in one queued group of one (`SELECTION_CONCURRENCY`):
 page open, the workspace, the version, the run, the checkpoint, the
-measurement, a report's row, ↻, the read after an act or an import, and the read after the poll saw
+measurement, a report's row, ↻, the read after an act, and the read after the poll saw
 the job or the GPU line change (the poll hands that over through a hidden
 component's ``.change``, naming what it saw before and what it sees now). Every choice
 joins it, also one made while an earlier one waits. So each starts from the
@@ -188,13 +179,13 @@ from src.evaluation import protocols
 from src.evaluation.caveats import (
     MEASUREMENT_NAMES,
     TASK_NAMES,
-    label_words,
     mode_label,
     mode_note,
     version_words,
 )
 from src.webui.components import renderers as r
 from src.webui.components.chips import LOCK, chips_on_change, gated
+from src.webui.components.evaluation_import import case_free, said
 from src.webui.components.help import help_button, sentence_items
 from src.webui.components import model_list as ml
 from src.webui.components.model_list import item_key
@@ -204,13 +195,12 @@ from src.webui.components.workspaces import (
     contents_reason,
     path_roots,
     redact_server as redact,
-    setting_notice,
     version_row,
     workspace_binding,
 )
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html, unread_choice
-from src.webui.style import SIDE, STACK
+from src.webui.style import SIDE
 
 logger = logging.getLogger(__name__)
 
@@ -223,10 +213,6 @@ BATCH_SIZE_SHOWN = 32
 
 #: Lines of a job's output shown (the runner keeps more).
 LOG_LINES_SHOWN = 12
-#: Unmappable terms the preview lists (the CLI preview's ten).
-TERMS_SHOWN = 10
-#: Problems of a refused import source the page lists (the CLI preview lists all).
-PROBLEMS_SHOWN = 10
 #: Report rows the list shows before "Show all N reports" (the running row and
 #: the selected report are always shown).
 ROWS_SHOWN = 8
@@ -239,10 +225,6 @@ SELECTION_CONCURRENCY = "shep-test-selection"
 #: The investigation note's fields are never narrower (px): "Who" holds a
 #: normal name whole.
 NOTE_FIELD_MIN_WIDTH = 240
-
-#: The lost-terms policy, as the select names it.
-POLICY_CHOICES = [("keep case", "keep"),
-                  ("exclude case", "exclude")]
 
 #: Each measurement this build describes, as this page names its result: from
 #: the one vocabulary (`caveats.MEASUREMENT_NAMES`), a task's measurement by
@@ -263,9 +245,6 @@ _PILLS = {
 _BUSY = ("running", "stopping")
 
 #: Field help, behind the shared ⓘ (each title is its component's label).
-#: The import source select's label: the folder by the name Settings › Data
-#: locations gives it (`deployment_view.FIELD_WORDS`), where it is chosen.
-INTAKE_LABEL = "File in the import folder (server)"
 #: The run option that registers the report as the run ends (R-79): the act
 #: is "Register" on the page, here and on the Result's "Register this report"
 #: (`GATED_LABELS`); the option says when, the button which report.
@@ -282,7 +261,7 @@ FIELD_HELP = {
     "shep-test-version": (
         "Data version",
         "A version in the server's results registry, listed by kind and role.\n\n"
-        "- A supplied cohort: source cases mapped to one graph's nodes (Import).\n"
+        "- A supplied cohort: source cases mapped to one graph's nodes.\n"
         "- A KG edge set: one part of a model's edge split, with fixed pairs.\n"
         "- A generated split: the workspace's own patients.\n"
         "- Immutable: named by its cohort.json digest, measured on its own graph only.",
@@ -328,31 +307,6 @@ FIELD_HELP = {
         "- Expected: its runs agree, and a difference asks for an investigation\n"
         "- Limit: guards known non-deterministic operations, certifies no number",
     ),
-    "shep-test-intake": (
-        INTAKE_LABEL,
-        "The case files placed in the server's import folder, one chosen to import.\n\n"
-        "- Folder: outside the repository, set in Settings › Data locations\n"
-        "- Checked: the server finds the chosen name there again\n"
-        "- Refused: any other name, a link leaving the folder included\n"
-        "- Upload: none, the operator places each file on the server\n"
-        "Ref: shepherd-cases/1 files (*.json)",
-    ),
-    "shep-test-label": (
-        "Version label",
-        "The version's name in the registry: lowercase letters, digits, '-' and '_'.\n\n"
-        "Versions are immutable, so a label is used once.",
-    ),
-    "shep-test-role": (
-        "Role",
-        "The cohort version's declared purpose.\n\n"
-        "For example mygene2, research_selection or institutional_acceptance.",
-    ),
-    "shep-test-partial": (
-        "Lost terms",
-        "What a case becomes when some, not all, of its terms fail to map.\n\n"
-        "- Ranked on the terms that map, or excluded.\n"
-        "- Recorded in the version.",
-    ),
     "shep-test-note-who": (
         "Who",
         "Your name as you want it recorded.\n\n"
@@ -371,14 +325,6 @@ FIELD_HELP = {
 #: Results too), laid out by `sentence_items` (its first sentence the lead),
 #: never reworded here.
 TOPIC_HELP = {
-    "test-preview-id": (
-        "Preview id",
-        "The first 16 hex digits of the SHA-256 of the would-be version manifest.\n\n"
-        "- Covers: the source's bytes and file name, the graph's digests\n"
-        "- Also: the dataset record, label, role, policy and every count\n"
-        "- Commit: prepares again from the same inputs, refused unless the id matches\n"
-        "- So: what is committed is what was previewed",
-    ),
     **{_MODE_HELP[mode]: (f"{words} result", sentence_items(mode_note(mode)))
        for mode, words in _RESULT_WORDS.items()},
     "test-batch": (
@@ -421,55 +367,6 @@ run_time = r.run_time
 _RUN_ID = re.compile(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-([0-9a-f]{12})-[0-9a-f]{8}$")
 
 
-#: A string literal as Python's ``repr``/``ascii`` writes one: quoted, its
-#: escapes kept, never a raw newline.
-_PY_STR = r"""(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")"""
-#: Where the importer's refusals name a case: ``cases[3] (case_id 'x'): …``
-#: and ``case_id 'x' is not printable`` (`cohort_registry.parse_source`).
-_CASE_IDS = (
-    (re.compile(r" \(case_id " + _PY_STR + r"\)"), ""),
-    (re.compile(r"\bcase_id " + _PY_STR + r"(?= is not printable)"), "case_id"),
-)
-
-
-def case_free(text: Any) -> str:
-    """`text` with the case ids the importer's refusals name taken out (D7:
-    the per-case detail stays on the machine): ``cases[3] (case_id 'x'):
-    missing …`` reads ``cases[3]: missing …``. Nothing else of an importer
-    refusal names a case: it describes a term or a disease by its type, never
-    its value."""
-    flat = str(text if text is not None else "")
-    for pattern, replacement in _CASE_IDS:
-        flat = pattern.sub(replacement, flat)
-    return flat
-
-
-def import_refusal(exc: BaseException) -> str:
-    """What the page says of a refused import, with no case id: a source that
-    does not fit the format lists its problems by case index only (at most
-    `PROBLEMS_SHOWN`), and says where the case ids are listed."""
-    from src.evaluation.cohort_registry import SOURCE_FORMAT, MalformedSource
-
-    if not isinstance(exc, MalformedSource):
-        return "Refused: " + said(case_free(exc), "Nothing was written.")
-    problems = []
-    for problem in exc.problems:
-        text = case_free(problem)
-        if re.search(r"\bcase_id ['\"]", text):  # a wording this filter does not know
-            where = re.match(r"cases\[\d+\]", text)
-            text = f"{where.group(0) if where else 'a case'}: a problem that names its case id"
-        problems.append(text)
-    count = len(problems)
-    more = count - PROBLEMS_SHOWN
-    listed = r.sentences([*problems[:PROBLEMS_SHOWN], *([f"… {more} more"] if more > 0 else [])])
-    return "Refused: " + said(
-        f"The file is not a {SOURCE_FORMAT} source ({count} problem{'s' if count != 1 else ''}). "
-        f"The import is refused as a whole: {listed} The problems are listed by case index: "
-        "case ids are not sent to the browser, and the command-line preview on the machine "
-        "(scripts/import_cohort.py) lists each one with its case id",
-        "Nothing was written.")
-
-
 def _access(request: Any) -> Dict[str, Any]:
     """D8's answer for this request, as the page keeps it."""
     decision = operator_access(request)
@@ -484,11 +381,14 @@ D8 = "d8"
 
 
 #: The page's gated buttons and their words, shown with no lock while the
-#: operator may use them (`chips.gated`; the WebUI skill's §3). Preview and
-#: Commit are in the import drawer, which opens only for a request D8 allowed,
-#: so they show none; each handler checks its own request again.
-GATED_LABELS = {"import": "Import a new version…", "start": "▶ Start test", "cancel": "Cancel",
+#: operator may use them (`chips.gated`; the WebUI skill's §3); each handler
+#: checks its own request again.
+GATED_LABELS = {"start": "▶ Start test", "cancel": "Cancel",
                 "reload": "↻", "note": "Add note", "register": "Register this report"}
+#: The way to a new version: Datasets › Evaluation data, opened on this page's
+#: workspace and returning here (a cross-link, never an act: every request may
+#: follow it; the import there is gated).
+IMPORT_LABEL = "Import a version…"
 
 
 def gated_update(name: str, page: Mapping[str, Any], *, interactive: bool = True) -> Any:
@@ -545,14 +445,6 @@ def utc_time(iso: Any) -> Optional[str]:
 def _pill(status: str) -> str:
     text, kind = _PILLS.get(status, (status, "grey"))
     return f'<span class="shep-tag shep-tag-{kind} shep-test-pill" data-status="{e(status)}">{e(text)}</span>'
-
-
-def said(text: Any, tail: str) -> str:
-    """`text` as a sentence, then `tail` ("Nothing was started.")."""
-    body = " ".join(str(text or "").split()).rstrip()
-    if body and not body.endswith((".", "!", "?")):
-        body += "."
-    return f"{body} {tail}".strip()
 
 
 def _count(value: Any) -> str:
@@ -959,52 +851,12 @@ def model_parents(models: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
     return {item_key(item): item for item in models.get("items") or []}
 
 
-def _kind_words(version: Mapping[str, Any]) -> Optional[str]:
-    """A version of another kind than a supplied cohort by its kind and role,
-    as its option names it: "KG edge set (test)", "Generated split (val)"
-    (`caveats.version_words` as a label, `caveats.label_words`), or None for
-    a supplied cohort. Such a version has no source cases or ranked-eligible
-    count, so it is never described in a supplied cohort's words."""
-    kind = version.get("kind")
-    if kind in (None, protocols.SUPPLIED):
-        return None
-    return label_words(version_words(kind, version.get("role")))
-
-
-#: The order the version select lists the kinds in: supplied cohorts, then KG
-#: edge sets, then generated splits, then any other kind; each kind's versions
-#: in the registry's order.
-_KIND_ORDER = (protocols.SUPPLIED, protocols.KG_EDGES, protocols.GENERATED)
-
-
-def _by_kind(versions: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    """`versions` in `_KIND_ORDER`, each kind's in the order given (a stable
-    sort); a version whose kind was not read stays with the supplied ones,
-    as it always listed."""
-    order = {kind: n for n, kind in enumerate(_KIND_ORDER)}
-    return sorted(versions, key=lambda version: order.get(
-        version.get("kind") if version.get("kind") is not None else protocols.SUPPLIED,
-        len(order)))
-
-
 def version_choices(page: Mapping[str, Any]) -> List[Tuple[str, str]]:
-    """The version select's options, by kind (`_KIND_ORDER`) and role, each
-    its label first and at most 40 characters with one separator (skill §8:
-    `renderers.fit_options`): a supplied cohort by its role ("mygene2-2026-09
-    · role test"), a KG edge set or a generated split by its kind and role
-    ("kg-test · KG edge set (test)", "gen-val · Generated split (val)"); one
-    that cannot be read says so. Its counts, in its own units, are the chosen
-    version's details (`version_html`), as is whether it was mapped against
-    this workspace's graph (its tag there, and Start's reason), never its
-    option's text. The values are the labels, whatever the words."""
-    entries = []
-    for version in _by_kind(page.get("versions") or []):
-        label = str(version.get("label"))
-        if version.get("problem"):
-            entries.append((label, "cannot be read", label))
-            continue
-        entries.append((label, _kind_words(version) or f"role {version.get('role')}", label))
-    return r.fit_options(entries)
+    """The version select's options: the registry's listed versions by the one
+    rendering of a version select (`renderers.version_choices`: by kind and
+    role, its label first, at most 40 characters). The values are the
+    labels."""
+    return r.version_choices(page.get("versions") or [])
 
 
 def find(rows: Sequence[Mapping[str, Any]], field: str, value: Any) -> Optional[Mapping[str, Any]]:
@@ -1029,14 +881,35 @@ def default_version(page: Mapping[str, Any], binding: Optional[Mapping[str, Any]
                     current: Any) -> Optional[str]:
     """The version chosen: `current` while it is listed; otherwise the first
     one mapped against this workspace's graph, else the first listed, in the
-    order the select shows them (`_by_kind`), so the version chosen is the
+    order the select shows them (`renderers.versions_by_kind`), so the version chosen is the
     first option of its kind."""
-    versions = _by_kind(page.get("versions") or [])
+    versions = r.versions_by_kind(page.get("versions") or [])
     labels = [v["label"] for v in versions]
     if current in labels:
         return current
     bound = [v["label"] for v in versions if binding_state(v, binding)[0] == "bound"]
     return (bound or labels or [None])[0]
+
+
+#: **A version handed over that is not listed as it was chosen** (another page's
+#: "Open in Test ›" or "Back to Test ›", `ctx.test_model`): its label gone, or
+#: listed with another manifest digest (a label imported again after a manual
+#: removal), so the version chosen here stays as it was.
+VERSION_CHANGED = "That version changed since it was chosen."
+
+
+def handed_version(page: Mapping[str, Any], handed: Any) -> Tuple[Optional[str], str]:
+    """The version another page handed over (`ctx.test_model`'s ``version`` and
+    ``manifest_sha256``), as (the label to choose, a line to say): its label
+    while the registry lists it with the digest it was chosen with; else no
+    label and `VERSION_CHANGED` (▲), said above the version's details. With no
+    version handed, ``(None, "")``."""
+    if not isinstance(handed, Mapping) or not handed.get("version"):
+        return None, ""
+    listed = find(page.get("versions") or [], "label", handed.get("version"))
+    if listed is not None and listed.get("manifest_sha256") == handed.get("manifest_sha256"):
+        return str(handed["version"]), ""
+    return None, f'<p class="shep-test-handed">{r.status_mark("warn", VERSION_CHANGED)}</p>'
 
 
 # ---------------------------------------------------------------------------
@@ -1051,7 +924,7 @@ TESTING_WAITS = {1: "Testing waits for it.", 2: "Testing waits for both."}
 #: results registry", never the notice again, the skill's §9) or the page's
 #: own words led by the need (`renderers.need_words`: "Choose a data
 #: version."), beside the control they dim.
-IMPORT_ID = "shep-test-import-open"
+IMPORT_ID = "shep-test-import-version"
 START_ID = "shep-test-start"
 REGISTER_ID = "shep-test-register"
 CANCEL_ID = "shep-test-cancel"
@@ -1060,11 +933,6 @@ NOTE_ID = "shep-test-note-add"
 #: choose one in Data, or there is none yet (the Workspace select says so).
 RUN_ID = "shep-test-model-run"
 RUN_RELOAD_ID = "shep-test-model-reload"
-#: Why the import drawer's Commit is off (L7: a dimmed primary action says
-#: why beside it in the shared form, the skill's §9): no preview yet, or one
-#: that maps no case.
-COMMIT_NO_PREVIEW = r.need_words("prepare a preview first")
-COMMIT_NO_CASES = r.need_words("the preview maps no case")
 RUN_CHOOSE_WORKSPACE = r.need_words("choose a workspace in Data first")
 RUN_NO_WORKSPACE = r.need_words("no workspace yet")
 #: Register's cause while no report is chosen (`register_state`): a report to
@@ -1148,89 +1016,28 @@ def workspace_html(page: Mapping[str, Any], workspace: Optional[str]) -> str:
             f'{r.dataset_identity_html(row, digits=digits, name=False, marks=note)}</div>')
 
 
-#: The import command a page names when the registry holds no KG edge set:
-#: a KG edge set is made on the machine, from a checkpoint's recorded split
-#: (`scripts/import_cohort.py --kind kg_edges`; the deployment guide §4.9),
-#: never from the browser. Its role is the part asked, train, val or test.
-KG_EDGES_IMPORT = "scripts/import_cohort.py --kind kg_edges --from-checkpoint <checkpoint>"
-
-
-def kg_edges_empty_html(page: Mapping[str, Any]) -> str:
-    """The empty state of the KG edge sets (the skill's §9): when the registry
-    lists none, one line saying what a KG edge set is for, and under "Details ›"
-    the command that makes one on the machine (`KG_EDGES_IMPORT`, a row of its
-    own: never a command in a sentence, the text brief's §8) and the guide's
-    section on the Ref line; "" when it lists one, or the registry is not
-    available."""
-    if page.get("registry_problem") or any(
-            v.get("kind") == protocols.KG_EDGES for v in page.get("versions") or []):
-        return ""
-    command = r.summary_list([("Import one on the machine", f"<code>{e(KG_EDGES_IMPORT)}</code>")],
-                             wide=("Import one on the machine",))
-    return ('<div class="shep-test-kgempty"><p class="shep-sub">No KG edge set in the registry '
-            'yet. KG link prediction measures one.</p>'
-            f'<details class="shep-more"><summary>{e(r.DETAILS_WORD)}</summary>{command}'
-            '<p class="shep-test-ref">Ref: deployment guide §4.9</p></details></div>')
-
-
-def _version_counts(version: Mapping[str, Any]) -> str:
-    """A KG edge set's or a generated split's counts, each in its own unit:
-    the counts that say what it holds first, in words, then the unit its
-    manifest records for every count, one click away ("Counts and units
-    (N)"), with the value of each count the words above do not give, so no
-    count is shown twice (skill §1.2)."""
-    counts = version.get("counts") if isinstance(version.get("counts"), Mapping) else {}
-    units = version.get("count_units") if isinstance(version.get("count_units"), Mapping) else {}
-    if version.get("kind") == protocols.KG_EDGES:
-        said: Tuple[str, ...] = ("pairs", "positive_edges", "message_passing_edges")
-        lead = (f"{_count(counts.get('pairs'))} pairs from {_count(counts.get('positive_edges'))} "
-                f"positive edges, message passing over "
-                f"{_count(counts.get('message_passing_edges'))} edges")
-    elif version.get("kind") == protocols.GENERATED:
-        said = ("samples", "diseases", protocols.GENERATED_FIXTURE_COUNT)
-        diseases = counts.get("diseases")
-        fixture = counts.get(protocols.GENERATED_FIXTURE_COUNT)
-        lead = (f"{_count(counts.get('samples'))} generated patients of {_count(diseases)} "
-                f"disease{'' if diseases == 1 else 's'}, "
-                + (f"{_count(fixture)} gene fixture rows" if protocols.GENERATED_FIXTURE_COUNT
-                   in counts else "no gene fixture kept"))
-    else:
-        said = tuple(counts)
-        lead = ", ".join(f"{name} {_count(value)}" for name, value in counts.items())
-    rows = "".join(f"<div><code>{e(name)}</code>"
-                   f"{'' if name in said else ' ' + e(_count(value))}: "
-                   f"{e(units.get(name) or 'unit not recorded')}</div>"
-                   for name, value in counts.items())
-    return (f"<div>{e(lead)}</div>"
-            f'<details class="shep-test-units"><summary>Counts and units ({len(counts)})'
-            f"</summary>{rows}</details>")
-
-
 def version_html(page: Mapping[str, Any], label: Optional[str],
                  binding: Optional[Mapping[str, Any]]) -> str:
     """The chosen version, in the one summary list
     (`renderers.summary_list`): its counts, its digest, and whether it was
     mapped against this workspace's graph, when it was imported and from
     what format. A supplied cohort by its case counts; a KG edge set or a
-    generated split by its counts in its own units (`_version_counts`),
+    generated split by its counts in its own units (`renderers.version_counts_html`),
     never in a supplied cohort's words: its kind and role are its option's
     (`version_choices`), not repeated under it (skill §1.2; R-70), unless
-    the option had to cut a long role, which then has a row. Under it, the
-    KG edge sets' empty state when the registry holds none
-    (`kg_edges_empty_html`)."""
+    the option had to cut a long role, which then has a row."""
     if page.get("registry_problem"):
         return ""
-    empty = kg_edges_empty_html(page)
     version = find(page.get("versions") or [], "label", label)
     if version is None:
         why = page.get("versions_problem") or (
-            "No data version is in the registry yet: import a cohort with “Import a new "
-            "version…”." if not page.get("versions") else "No data version is chosen.")
-        return _reason_html(redact(why, page.get("roots") or [])) + empty
+            "No data version is in the registry yet: import one with “Import a version…”."
+            if not page.get("versions") else "No data version is chosen.")
+        return _reason_html(redact(why, page.get("roots") or []))
     roots = page.get("roots") or []
     if version.get("problem"):
         return _reason_html("This version cannot be read: "
-                            + redact(version["problem"], roots)) + empty
+                            + redact(version["problem"], roots))
     counts = version.get("counts") or {}
     state, words = binding_state(version, binding)
     # The binding's state by the shared mark (the skill's §6): bound a filled
@@ -1247,8 +1054,8 @@ def version_html(page: Mapping[str, Any], label: Optional[str],
     excluded = counts.get("excluded") if isinstance(counts.get("excluded"), Mapping) else {}
     reasons = ", ".join(f"{str(k).replace('_', ' ')} {_count(v)}" for k, v in excluded.items())
     imported = str(version.get("imported_at") or "").replace("T", " ").replace("Z", " UTC")
-    if _kind_words(version):
-        rows = [("Holds", _version_counts(version))]
+    if r.version_kind_words(version):
+        rows = [("Holds", r.version_counts_html(version))]
     else:
         # Its role is its option's (R-70, BACKLOG 51 (b)); a row of its own
         # only where the option had to cut it.
@@ -1271,7 +1078,7 @@ def version_html(page: Mapping[str, Any], label: Optional[str],
                    reason=contents_reason(version) or "a kept file is not the bytes recorded"))
                if state == "changed" else "")
     reason = f'<div class="shep-reason shep-test-vd-why">{refusal}</div>' if refusal else ""
-    return f'<div class="shep-test-vd">{r.summary_list(rows)}{reason}</div>{empty}'
+    return f'<div class="shep-test-vd">{r.summary_list(rows)}{reason}</div>'
 
 
 #: **The words of a result's or a model's relation to what is chosen now**
@@ -1860,30 +1667,6 @@ def measure_refusal(item: Mapping[str, Any], version: Optional[Mapping[str, Any]
         return reason if not names else CHOOSE_A_MEASUREMENT
     return protocols.refusal(protocol, model, (version or {}).get("kind"),
                              (version or {}).get("counts"))
-
-
-def import_reason_html(page: Mapping[str, Any], workspace: Optional[str]) -> str:
-    """Why "Import a new version…" is off, under it: a request D8 refuses,
-    the lock and D8's words; a setting the Data panel's notice names, the
-    button's relation to it (`IMPORT_DISABLED`: the registry first, a version
-    is written there; then the workspaces folder, a version is mapped against
-    one of its workspaces); else no workspace chosen; "" while it can be
-    used."""
-    access = page.get("access") or {}
-    if not access.get("allowed"):
-        return _reason_html(D8, kind="lock", control=IMPORT_ID)
-    registry, folder = _notice(page, "registry_notice"), _notice(page, "workspaces_notice")
-    if registry is not None:
-        return relation_html(IMPORT_ID, registry)
-    if page.get("registry_problem"):
-        return _reason_html(r.need_words("no cohort registry is available"), kind="off")
-    if workspace:
-        return ""
-    if folder is not None:
-        return relation_html(IMPORT_ID, folder)
-    return _reason_html(r.need_words("choose a workspace to import against"
-                                     if page.get("workspaces")
-                                     else "no workspace to import against"), kind="off")
 
 
 def start_notice(page: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
@@ -2536,179 +2319,6 @@ def notes_visible(reports: Mapping[str, Any], run_id: Optional[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Rendering: Import
-# ---------------------------------------------------------------------------
-def intake_choices(listing: Mapping[str, Any]) -> List[Tuple[str, str]]:
-    choices = []
-    for item in listing.get("items") or []:
-        if item.get("problem"):
-            continue
-        size = item.get("size_bytes")
-        kb = f"{max(1, round(size / 1024))} KB" if isinstance(size, int) else ""
-        when = str(item.get("modified_at") or "").replace("T", " ").replace("Z", " UTC")
-        choices.append((" · ".join(x for x in (item["name"], kb, f"modified {when}" if when else "")
-                                   if x), item["name"]))
-    return choices
-
-
-def intake_note_html(listing: Mapping[str, Any], roots: Sequence[Tuple[str, str]]) -> str:
-    """What the import drawer says under its select: the import folder's
-    notice when it is unset or refused (one line, its link to Settings › Data
-    locations, the rest under "Details ›"), else the listing's own problem,
-    else what the folder offers and why any file in it is not offered."""
-    if listing.get("notice"):
-        return r.notice_block(listing["notice"])
-    if listing.get("problem"):
-        return _reason_html(redact(listing["problem"], roots))
-    items = listing.get("items") or []
-    offered = [i for i in items if not i.get("problem")]
-    notes = [f'<span class="shep-sub">server list · {len(offered)} file{"s" if len(offered) != 1 else ""} '
-             "· shepherd-cases/1 (*.json)</span>"]
-    for item in items:
-        if item.get("problem"):
-            notes.append(f'<div class="shep-sub shep-amber-t">{e(redact(item["problem"], roots))}</div>')
-    if not offered:
-        notes.append(_reason_html("No import file is in the import folder: place a "
-                                  "shepherd-cases/1 file there on the server, then open this "
-                                  "again."))
-    return "".join(notes)
-
-
-def role_line(role: Any) -> str:
-    """The import form's note under Role: with no role chosen, what to choose;
-    for a chosen role, no note."""
-    if not isinstance(role, str) or not role.strip():
-        return ("Choose the version's role: its declared purpose (for example mygene2, "
-                "research_selection or institutional_acceptance).")
-    return ""
-
-
-def role_choices(page: Mapping[str, Any]) -> List[str]:
-    """The import form's Role choices: the listed supplied cohorts' own roles,
-    then mygene2 and institutional_acceptance, each once (a role may also be
-    typed). A KG edge set's role (``train``, ``val``, ``test``) is a part of an
-    edge split, and a generated split's the split it is; a supplied import
-    refuses ``train`` and ``val``, so neither is offered."""
-    roles: List[str] = []
-    supplied = (v.get("role") for v in page.get("versions") or []
-                if v.get("kind") == protocols.SUPPLIED)
-    for role in [*supplied, "mygene2", "institutional_acceptance"]:
-        if isinstance(role, str) and role and role not in roles:
-            roles.append(role)
-    return roles
-
-
-def preview_summary(plan: Any, inputs: Mapping[str, Any]) -> Dict[str, Any]:
-    """What the page keeps of a preview: the inputs it was made from, its id
-    and the manifest's aggregates. Never its exclusions by case (D7: case ids
-    stay on the machine)."""
-    manifest = plan.manifest
-    return {
-        "preview_id": plan.preview_id, "inputs": dict(inputs),
-        "label": manifest.get("label"), "role": manifest.get("role"),
-        "source": {k: manifest["source"].get(k) for k in ("filename", "format", "sha256", "n_cases")},
-        "counts": dict(manifest.get("counts") or {}),
-        "unmappable_terms": dict(manifest.get("unmappable_terms") or {}),
-        "mapping": dict(manifest.get("mapping") or {}),
-        "graph": dict(manifest.get("graph") or {}),
-        "dataset_record": dict(manifest.get("dataset_record") or {}),
-        "samples_n": (manifest.get("samples") or {}).get("n"),
-    }
-
-
-def _source_entry(entry: Any) -> str:
-    if not isinstance(entry, Mapping):
-        return "not recorded"
-    return ("digest " + r.fingerprint_value(entry.get("digest"), what="source digest",
-                                            copy=False)
-            + f", declared version {e(entry.get('declared_version') or 'none')}")
-
-
-def _gene_rows(genes: Any) -> List[Tuple[str, str]]:
-    """The preview's gene counts, when the source lists genes (README §8): the
-    operator's check, before commit, that the identifiers map."""
-    if not isinstance(genes, Mapping):
-        return []
-    return [
-        ("Gene identifiers", f"<b>{e(_count(genes.get('identifiers_listed')))}</b> listed: "
-                             f"{e(_count(genes.get('identifiers_unmappable')))} name no gene "
-                             f"of the graph, {e(_count(genes.get('identifiers_repeated')))} "
-                             "repeat an earlier one"),
-        ("Cases with genes", f"{e(_count(genes.get('cases_with_causal_genes')))} with causal "
-                             f"genes ({e(_count(genes.get('cases_with_unmapped_causal_genes')))} "
-                             f"with some unmapped), "
-                             f"{e(_count(genes.get('cases_with_candidate_genes')))} with "
-                             "candidate genes"),
-    ]
-
-
-def preview_html(preview: Optional[Mapping[str, Any]]) -> str:
-    """The preview card: counts with their denominators, exclusion reasons and
-    their counts, the unmappable terms with how many cases list each, what the
-    version binds. No case id."""
-    if not preview:
-        return ""
-    counts = preview.get("counts") or {}
-    source = preview.get("source") or {}
-    record = preview.get("dataset_record") or {}
-    mapping = preview.get("mapping") or {}
-    n = counts.get("source_cases")
-    excluded = counts.get("excluded") if isinstance(counts.get("excluded"), Mapping) else {}
-    reasons = " · ".join(f"{str(k).replace('_', ' ')} {_count(v)}" for k, v in excluded.items())
-    terms = preview.get("unmappable_terms") or {}
-    top = sorted(terms.items(), key=lambda item: (-item[1], item[0]))[:TERMS_SHOWN]
-    term_list = "".join(f'<span class="shep-nowrap"><code>{e(t)}</code> listed by {e(_count(c))} '
-                        f'case{"s" if c != 1 else ""}</span>' for t, c in top)
-    if len(terms) > len(top):
-        term_list += f'<span class="shep-muted">… {len(terms) - len(top)} more, every one recorded in the version</span>'
-    graph = preview.get("graph") or {}
-    rows = [
-        ("Source", f'{e(source.get("filename"))} ({e(source.get("format"))}) · sha256 '
-                   + r.fingerprint_value(source.get("sha256"), what="source fingerprint",
-                                         full=True, copy=False)),
-        ("Source cases", f"<b>{e(_count(n))}</b>"),
-        ("Ranked-eligible", f"<b>{e(_count(counts.get('ranked_eligible')))}</b> of {e(_count(n))}"),
-        ("Excluded", f"<b>{e(_count(counts.get('n_excluded')))}</b> of {e(_count(n))}"
-                     f"{': ' + e(reasons) if reasons else ''} "
-                     '<span class="shep-muted">(by category)</span>'
-                     '<div class="shep-sub">Case ids are not sent to the browser. The '
-                     "command-line preview on the machine lists them, and the committed "
-                     "version records them.</div>"),
-        ("Terms unmappable", f"<b>{e(_count(counts.get('terms_unmappable')))}</b> distinct"
-                             + (f'<div class="shep-test-terms">{term_list}</div>' if term_list else "")),
-        ("Cases with lost terms", f"{e(_count(counts.get('cases_with_lost_terms')))} of "
-                                  f"{e(_count(counts.get('ranked_eligible')))} ranked (scored on fewer "
-                                  "terms than listed)"),
-        ("Repeats removed", f"{e(_count(counts.get('repeats_removed')))} in "
-                            f"{e(_count(counts.get('cases_with_repeats')))} case(s) (phenotype "
-                            f"normalisation v{e(mapping.get('phenotype_normalisation_version'))})"),
-        ("Partial phenotypes", e(mapping.get("partial_phenotypes"))),
-        *_gene_rows(counts.get("genes")),
-        ("Graph", "the workspace manifest’s digests: " + ", ".join(
-            f"{e(role)} " + r.fingerprint_value(d, what=f"{role} digest", copy=False)
-            for role, d in graph.items())),
-        ("Dataset record", ('origin <b class="shep-amber-t">synthetic</b>' if record.get("origin") == "synthetic"
-                            else f"origin {e(record.get('origin'))}")
-                           + ", sha256 " + r.fingerprint_value(record.get("sha256"),
-                                                               what="dataset record digest",
-                                                               copy=False)),
-        ("HPO · MONDO", f"HPO {_source_entry(record.get('hpo'))} · MONDO {_source_entry(record.get('mondo'))}"),
-    ]
-    warn = ""
-    if record.get("origin") == "synthetic":
-        warn += ('<div class="shep-notice shep-notice-amber"><b>SYNTHETIC WORKSPACE:</b> this '
-                 "graph was not built from real files.</div>")
-    if not preview.get("samples_n"):
-        warn += _reason_html("No case of the source is eligible for ranking against this graph, "
-                             "so there is nothing to commit.")
-    return (f'<div class="shep-card shep-test-preview"><div class="shep-card-hd">Preview '
-            f'<code>{e(preview.get("preview_id"))}</code> {r.chip("nothing written", "grey")}'
-            f'{help_button("test-preview-id", "Preview id")}'
-            f'<span class="shep-muted"> label {e(preview.get("label"))} · role {e(preview.get("role"))}'
-            f'</span></div>{r.summary_list(rows)}{warn}</div>')
-
-
-# ---------------------------------------------------------------------------
 # The operator controls (each: D8 on its own request first)
 # ---------------------------------------------------------------------------
 def _outcome_box(kind: str, text: str, roots: Sequence[Tuple[str, str]] = ()) -> str:
@@ -2782,16 +2392,21 @@ def start_test_run(page: Mapping[str, Any], models: Mapping[str, Any], workspace
     return manager.start_test(inputs)
 
 
-def cancel_test_run(request: Any, *, manager: Any = None) -> Dict[str, Any]:
+def cancel_test_run(request: Any, *, job_id: Any = None, manager: Any = None) -> Dict[str, Any]:
     """"Cancel": D8 on this request; the runner's stop for test runs only (a
-    training job is never stopped by it). Returns once the run has ended, with
-    what it left."""
+    training job is never stopped by it), **bound to the run the page shows**
+    (`job_id`, the job its card drew): a run that ended is not cancelled, and a
+    run started since is never reached by a Cancel that arrives late (A08; the
+    runner's `cancel_test(job_id=…)`). Without a run shown, nothing is
+    cancelled. Returns once the run has ended, with what it left."""
     access = operator_access(request)
     if not access.allowed:
         return {"success": False, "error": access.refusal}
+    if not isinstance(job_id, str) or not job_id:
+        return {"success": False, "error": "No test run is shown here, so nothing was cancelled."}
     if manager is None:
         from src.api.services.training_manager import training_manager as manager
-    return manager.cancel_test()
+    return manager.cancel_test(job_id=job_id)
 
 
 def register_selected(page: Mapping[str, Any], reports: Mapping[str, Any],
@@ -2903,114 +2518,6 @@ def add_note(reports: Mapping[str, Any], run_id: Any, who: Any, what: Any, reque
     return True, "The note was kept with this group's reports. It records what was found and changes nothing."
 
 
-#: The import drawer's title and what the import is, under it (two short
-#: sentences, never a chain beside Close; the workspace by its relation, its
-#: name being its select's in Data): Close stands on the title's line.
-IMPORT_TITLE_HTML = ('<h2>Import a new cohort version</h2><p class="shep-sub">Mapped against the '
-                     'selected workspace and read on the CPU by this service. Nothing is written '
-                     'before Commit.</p>')
-
-
-def open_import(request: Any, *, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """"Import a new version…": D8 on this request (the intake directory holds
-    patient-level data), then the server's intake listing; when nothing is
-    listed because the import folder is unset or refused, its notice
-    (`workspaces.setting_notice`, chosen by the setting's flags, never by the
-    listing's words), which the drawer says in place of the sentence."""
-    from src.api.services.server_lists import list_intake_files
-    from src.config import server_settings
-
-    access = operator_access(request)
-    if not access.allowed:
-        return {"refused": access.refusal, "items": [], "problem": None, "notice": None}
-    listing = list_intake_files(environ=environ)
-    notice = (setting_notice(server_settings.intake_directory(environ)) if listing.problem
-              else None)
-    return {"refused": None, "items": [asdict(i) for i in listing.items], "problem": listing.problem,
-            "notice": notice}
-
-
-def _import_inputs(workspace: Any, file: Any, label: Any, role: Any, policy: Any) -> Dict[str, Any]:
-    return {"workspace": workspace, "file": file,
-            "label": (label or "").strip() if isinstance(label, str) else label,
-            "role": (role or "").strip() if isinstance(role, str) else role, "policy": policy}
-
-
-def _prepare(inputs: Mapping[str, Any], environ: Optional[Mapping[str, str]]) -> Any:
-    """The importer's preview from server-resolved inputs: the registry from
-    its setting, the workspace and the source found in the server's lists."""
-    from src.api.services.server_lists import resolve_intake_file, resolve_workspace
-    from src.config import server_settings
-    from src.evaluation.cohort_registry import prepare_import
-
-    registry = server_settings.cohort_registry(environ)
-    if not registry.available:
-        raise ValueError(registry.problem)
-    data_dir = resolve_workspace(inputs["workspace"], environ=environ)
-    source = resolve_intake_file(inputs["file"], environ=environ)
-    return prepare_import(registry.value, data_dir, source, inputs["label"], inputs["role"],
-                          inputs["policy"])
-
-
-def preview_import(workspace: Any, file: Any, label: Any, role: Any, policy: Any,
-                   request: Any, *, environ: Optional[Mapping[str, str]] = None
-                   ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """"Preview": D8 on this request; the importer's `prepare_import` on the
-    server-resolved inputs (it writes nothing); the page keeps the aggregates
-    only (`preview_summary`)."""
-    access = operator_access(request)
-    if not access.allowed:
-        return None, access.refusal
-    inputs = _import_inputs(workspace, file, label, role, policy)
-    if not inputs["file"]:
-        return None, "Choose a file from the import folder. Nothing was written."
-    try:
-        plan = _prepare(inputs, environ)
-    except (OSError, ValueError) as exc:  # ServerListRefused, RegistryRefused, MalformedSource, …
-        return None, import_refusal(exc)
-    return preview_summary(plan, inputs), None
-
-
-def commit_import_ui(preview: Optional[Mapping[str, Any]], workspace: Any, file: Any, label: Any,
-                     role: Any, policy: Any, request: Any, *,
-                     environ: Optional[Mapping[str, str]] = None) -> Tuple[bool, str, Optional[str]]:
-    """"Commit": D8 on this request; the form must be the one previewed; the
-    importer prepares again from fresh reads of the same server-resolved inputs
-    and commits only under the preview id shown (`commit_import` recomputes it
-    and refuses changed inputs). Returns (done, message, committed label)."""
-    from src.config import server_settings
-    from src.evaluation.cohort_registry import commit_import
-
-    access = operator_access(request)
-    if not access.allowed:
-        return False, access.refusal, None
-    if not preview:
-        return False, "Preview first: Commit publishes only what a preview showed. Nothing was written.", None
-    inputs = _import_inputs(workspace, file, label, role, policy)
-    if inputs != preview.get("inputs"):
-        return False, ("The form changed since the preview (file, label, role, policy or "
-                       "workspace): preview again. Nothing was written."), None
-    try:
-        plan = _prepare(inputs, environ)
-    except (OSError, ValueError) as exc:
-        return False, import_refusal(exc), None
-    registry = server_settings.cohort_registry(environ)
-    try:
-        version = commit_import(plan, registry.value, preview["preview_id"])
-    except OSError as exc:
-        return False, (f"Failed while writing: {exc}. The version was not committed (cohort.json "
-                       "is written last). A version directory left without it is an interrupted "
-                       "import, refused by every reader. Remove it before reusing the label."), None
-    except ValueError as exc:
-        # As the importer says it: a refusal after the source copy was kept
-        # says so, so "Nothing was written." is not added here.
-        return False, f"Refused: {exc}", None
-    manifest = version.manifest
-    return True, (f"Committed cohort version {manifest['label']} (role {manifest['role']}): "
-                  f"{manifest['samples']['n']} ranked of {manifest['counts']['source_cases']} "
-                  f"source cases, version {version.identity.sha256[:12]}."), manifest["label"]
-
-
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
@@ -3037,20 +2544,6 @@ element.addEventListener('keydown', function (e) {
   if (!row || e.target !== row) { return; }
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trigger('click', {key: row.getAttribute('data-key')}); }
 });
-"""
-
-#: When the import drawer opens, its title takes the focus: at narrow sizes the
-#: drawer is an overlay, and a keyboard or screen-reader user starts in it.
-_IMPORT_FOCUS_JS = r"""
-() => {
-  setTimeout(function () {
-    var title = document.querySelector('#shep-test-import-title h2');
-    if (title && title.offsetParent !== null) {
-      title.setAttribute('tabindex', '-1');
-      title.focus({preventScroll: true});
-    }
-  }, 60);
-}
 """
 
 _EMPTY_MODELS = {"workspace": None, "items": [], "problem": None, "refused": False}
@@ -3089,7 +2582,8 @@ def create_test_page(ctx: Any) -> None:
     model_state = gr.State(None)
     # What this session saw of the job: the poll's alone (`_poll`).
     job_state = gr.State({})
-    preview_state = gr.State(None)
+    # The run the job card shows, which its Cancel is bound to (A08, `_job_outputs`).
+    cancel_job = gr.State(None)
 
     with gr.Row(elem_classes=["shep-page", "shep-test"], elem_id="shep-test-row", equal_height=False):
         # ------------------------------------------------------------ Cohort
@@ -3109,50 +2603,9 @@ def create_test_page(ctx: Any) -> None:
                                       elem_classes=["shep-test-select"])
                 version_info = plain_html("", elem_id="shep-test-version-info")
                 with gr.Row(elem_classes=["shep-test-actions"]):
-                    import_open = gr.Button(GATED_LABELS["import"], variant="secondary",
-                                            interactive=False, elem_id="shep-test-import-open",
+                    # A cross-link to Datasets › Evaluation data (`_to_import`).
+                    import_open = gr.Button(IMPORT_LABEL, variant="secondary", elem_id=IMPORT_ID,
                                             scale=0)
-                import_reason = plain_html("", elem_id="shep-test-import-reason")
-                import_msg = plain_html("", elem_id="shep-test-import-msg")
-        # ------------------------------------------------------------ Import (a drawer)
-        with gr.Column(visible=False, elem_classes=["shep-panel", "shep-test-drawer"],
-                       elem_id="shep-test-import") as drawer:
-            with gr.Row(elem_classes=["shep-panel-hd", "shep-test-drawer-hd"]):
-                drawer_title = plain_html(IMPORT_TITLE_HTML, elem_id="shep-test-import-title")
-                import_close = gr.Button("✕ Close", variant="secondary", size="sm", scale=0,
-                                         elem_id="shep-test-import-close")
-            with gr.Column(elem_classes=["shep-test-bd"]):
-                intake = gr.Dropdown(label=INTAKE_LABEL, choices=[],
-                                     value=None, elem_id="shep-test-intake", interactive=True,
-                                     elem_classes=["shep-test-select"])
-                intake_note = plain_html("", elem_id="shep-test-intake-note")
-                with gr.Row(elem_classes=["shep-test-form"]):
-                    new_label = gr.Textbox(label="Version label", elem_id="shep-test-label",
-                                           placeholder="for example mygene2-2026-10", max_lines=1)
-                    new_role = gr.Dropdown(label="Role", choices=[], value=None,
-                                           allow_custom_value=True, elem_id="shep-test-role",
-                                           elem_classes=["shep-test-select"])
-                    new_policy = gr.Dropdown(label="Lost terms", choices=POLICY_CHOICES,
-                                             value="keep", elem_id="shep-test-partial",
-                                             elem_classes=["shep-test-select"])
-                role_note = plain_html(_reason_html(role_line(None)), elem_id="shep-test-role-note")
-                with gr.Row(elem_classes=["shep-test-actions"]):
-                    preview_btn = gr.Button("Preview", variant="secondary",
-                                            elem_id="shep-test-preview", scale=0)
-                preview_out = plain_html("", elem_id="shep-test-preview-card")
-            # A bar: Commit, then its notes each a line of its own under it (the
-            # skill's §2: a message never shares a row with a button; L7: the
-            # reason Commit is off wrapped to two lines beside it).
-            with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
-                with gr.Row(elem_classes=["shep-grp"]):
-                    commit_btn = gr.Button("Commit", variant="primary", interactive=False,
-                                           elem_id="shep-test-commit", scale=0)
-                commit_out = plain_html("", elem_id="shep-test-commit-out",
-                                        elem_classes=["shep-bar-note"])
-                plain_html(
-                    '<span class="shep-note">Commit prepares again and refuses if the preview id '
-                    "changed.</span>", elem_id="shep-test-commit-note",
-                    elem_classes=["shep-bar-note"])
         # ------------------------------------------------------------ Run
         # Three rows at wide sizes: the title; the body, the panel's one
         # scroll region, with the choices and then the job's details; and the
@@ -3326,9 +2779,9 @@ def create_test_page(ctx: Any) -> None:
     def _job_outputs(page, job, gpu):
         """The job's title row, Cancel and Cancel's reason (the Run panel's
         foot) and its card (in the panel's body), from the job alone
-        (`job_outputs`). Cancel is drawn only while a run is busy (R-81);
-        refused, it shows the lock then, and its reason beside it
-        (`chips.gated`)."""
+        (`job_outputs`), and the run Cancel is bound to: the one drawn (A08).
+        Cancel is drawn only while a run is busy (R-81); refused, it shows the
+        lock then, and its reason beside it (`chips.gated`)."""
         roots = page.get("roots") or []
         allowed = bool((page.get("access") or {}).get("allowed"))
         status = job.get("status") or "idle"
@@ -3338,7 +2791,8 @@ def create_test_page(ctx: Any) -> None:
         return [job_head_html(job), job_body_html(job, roots, gpu),
                 gr.update(**gated(GATED_LABELS["cancel"], allowed, interactive=can_cancel),
                           visible=busy),
-                _reason_html(cancel_why, kind="lock", control=CANCEL_ID)]
+                _reason_html(cancel_why, kind="lock", control=CANCEL_ID),
+                job.get("job_id") if busy else None]
 
     def _run_outputs(page, models, binding, ws, label, key, protocol, job, gpu):
         allowed = bool((page.get("access") or {}).get("allowed"))
@@ -3369,7 +2823,7 @@ def create_test_page(ctx: Any) -> None:
     # wrote the card too, a tick that read the job before an act's read and
     # answered after it brought back the older card).
     start_outputs = [start, start_reason]
-    job_outputs = [job_head, job_out, cancel, cancel_reason]
+    job_outputs = [job_head, job_out, cancel, cancel_reason, cancel_job]
     run_outputs = [run_select, model, model_reload, model_why, model_info, measurement, evidence,
                    fixed, *start_outputs, *job_outputs, record, deterministic, measurement_state,
                    model_state]
@@ -3414,20 +2868,17 @@ def create_test_page(ctx: Any) -> None:
         run_id = _select_report(reports, current_report, job, prefer_outcome=prefer_outcome)
         return refine_registration(page, reports, run_id, models, request=request), run_id
 
-    def _cohort_outputs(page, binding, ws, label):
+    def _cohort_outputs(page, binding, ws, label, note=""):
         registry_ok = not page.get("registry_problem")
         return [
             cohort_header_html(page),
             _dd(r.workspace_choices(page.get("workspaces") or []), ws),
             workspace_html(page, ws),
             _dd(version_choices(page), label, interactive=registry_ok),
-            version_html(page, label, binding),
-            gated_update("import", page, interactive=registry_ok and bool(ws)),
-            import_reason_html(page, ws),
+            note + version_html(page, label, binding),
         ]
 
-    cohort_outputs = [cohort_hd, workspace, workspace_info, version, version_info, import_open,
-                      import_reason]
+    cohort_outputs = [cohort_hd, workspace, workspace_info, version, version_info]
 
     def _select_report(reports: Mapping[str, Any], current: Any, job: Mapping[str, Any],
                        *, prefer_outcome: bool = False) -> Any:
@@ -3470,7 +2921,7 @@ def create_test_page(ctx: Any) -> None:
     every_one = {"trigger_mode": "multiple"}
 
     # ------------------------------------------------------------------ page open
-    def _read(ws, label, key, protocol, current_models, current_report, request):
+    def _read(ws, label, key, protocol, current_models, current_report, request, handed=None):
         """Everything read again for the selection: the states
         (`state_outputs`) and the panels (`cohort_outputs`, `run_outputs`,
         `result_outputs`), apart, for the page's opening and the read after a
@@ -3479,28 +2930,34 @@ def create_test_page(ctx: Any) -> None:
         page = read_page(request)
         ws = default_workspace(page, ws)
         binding = _binding_for(page, ws)
-        label = default_version(page, binding, label)
+        given, note = handed_version(page, handed)
+        label = default_version(page, binding, given or label)
         models = _models_for(page, current_models, ws, request)
         key = chosen_model(models, key)
         job = read_job()
         gpu = _gpu(page)
         reports, run_id = _reports(page, models, label, current_report, job, request)
         return ([page, models, binding, reports, run_id],
-                [*_cohort_outputs(page, binding, ws, label),
+                [*_cohort_outputs(page, binding, ws, label, note),
                  *_run_outputs(page, models, binding, ws, label, key, protocol, job, gpu),
                  *_result_outputs(page, reports, models, run_id, job, binding, ws, label, key)])
 
     def _refresh(ws, label, key, protocol, current_models, current_report, handed,
                  request: gr.Request):
         """The page shown: everything read again for the selection (`_read`).
-        A model another page handed over as it opened this one
-        (`ctx.test_model`: Models' "Test this model ›", R-68) is the
-        selection's workspace and checkpoint, chosen as a pick would (while it
-        is listed), and the hand-off is cleared, so a later opening keeps the
-        reader's choice."""
-        if isinstance(handed, Mapping) and handed.get("workspace"):
-            ws, key = handed["workspace"], handed.get("key")
-        states, panels = _read(ws, label, key, protocol, current_models, current_report, request)
+        What another page handed over as it opened this one (`ctx.test_model`:
+        Models' "Test this model ›", R-68; Datasets' "Open in Test ›" and
+        "Back to Test ›") is chosen as a pick would (while it is listed): its
+        workspace, its checkpoint when it names one (a hand-off with no
+        ``key`` changes no model, so "Back to Test ›" keeps the checkpoint
+        Test had), and its version while it is listed with the digest it was
+        chosen with (`handed_version`). The hand-off is cleared, so a later
+        opening keeps the reader's choice."""
+        if isinstance(handed, Mapping):
+            ws = handed.get("workspace") or ws
+            key = handed["key"] if "key" in handed else key
+        states, panels = _read(ws, label, key, protocol, current_models, current_report, request,
+                               handed)
         return [*states, None, *panels]
 
     state_outputs = [page_state, models_state, binding_state_, reports_state, selected_report]
@@ -3518,15 +2975,14 @@ def create_test_page(ctx: Any) -> None:
     def _on_workspace(page, ws, label, key, protocol, current_models, current_report,
                       request: gr.Request):
         if not page:
-            return [gr.update()] * (6 + len(cohort_outputs) + len(run_outputs) + len(result_outputs))
+            return [gr.update()] * (4 + len(cohort_outputs) + len(run_outputs) + len(result_outputs))
         binding = _binding_for(page, ws)
         label = default_version(page, binding, label)
         models = _models_for(page, current_models, ws, request)
         key = chosen_model(models, key)
         job = read_job()
         reports, run_id = _reports(page, models, label, current_report, job, request)
-        # An import is made against one workspace: its drawer closes, its preview goes.
-        return [models, binding, reports, run_id, None, gr.update(visible=False),
+        return [models, binding, reports, run_id,
                 *_cohort_outputs(page, binding, ws, label),
                 *_run_outputs(page, models, binding, ws, label, key, protocol, job, _gpu(page)),
                 *_result_outputs(page, reports, models, run_id, job, binding, ws, label, key)]
@@ -3535,8 +2991,7 @@ def create_test_page(ctx: Any) -> None:
                       inputs=[page_state, workspace, version, model_state, measurement_state,
                               models_state, selected_report],
                       outputs=[models_state, binding_state_, reports_state, selected_report,
-                               preview_state, drawer, *cohort_outputs, *run_outputs,
-                               *result_outputs],
+                               *cohort_outputs, *run_outputs, *result_outputs],
                       show_progress="minimal", **one_at_a_time, **every_one) \
         .then(**ctx.chip_refresh)
 
@@ -3715,15 +3170,16 @@ def create_test_page(ctx: Any) -> None:
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
 
-    def _on_cancel(page, request: gr.Request):
-        result = cancel_test_run(request)
+    def _on_cancel(page, shown, request: gr.Request):
+        result = cancel_test_run(request, job_id=shown)
         roots = (page or {}).get("roots") or []
         if result.get("success"):
             summary = ((result.get("outcome") or {}).get("summary") or "")
             return _outcome_box("grey", f"The test run ended: {result.get('status')}. {summary}", roots)
         return _outcome_box("amber", str(result.get("error") or "Nothing was cancelled."), roots)
 
-    cancel.click(_on_cancel, inputs=[page_state], outputs=[action_out], show_progress="minimal") \
+    cancel.click(_on_cancel, inputs=[page_state, cancel_job], outputs=[action_out],
+                 show_progress="minimal") \
         .then(_after_act, inputs=after_inputs, outputs=after_outputs, show_progress="hidden",
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
@@ -3838,85 +3294,15 @@ def create_test_page(ctx: Any) -> None:
         .then(**ctx.chip_refresh)
 
     # ------------------------------------------------------------------ import
-    def _on_open_import(page, ws, request: gr.Request):
-        listing = open_import(request)
-        roots = (page or {}).get("roots") or []
-        if listing["refused"]:
-            return (gr.update(), gr.update(), gr.update(), gr.update(), gr.update(), gr.update(),
-                    gr.update(), _outcome_box("amber", listing["refused"]), gr.update(),
-                    gr.update())
-        return (gr.update(visible=True), _dd(intake_choices(listing), None),
-                intake_note_html(listing, roots), IMPORT_TITLE_HTML,
-                gr.update(choices=role_choices(page or {})), None,
-                gr.update(interactive=False, value="Commit"), "", "",
-                _reason_html(COMMIT_NO_PREVIEW, kind="off"))
+    def _to_import(ws):
+        """**Import a version…**: Datasets › Evaluation data opened on this
+        workspace, returning here (`ctx.datasets_view`, which Datasets takes as
+        it opens). Test's own choices stay as they are, for "Back to Test ›"."""
+        return ({"view": "evaluation", "workspace": ws, "return_to": PAGE},
+                *ctx.go("datasets"))
 
-    import_open.click(_on_open_import, inputs=[page_state, workspace],
-                      outputs=[drawer, intake, intake_note, drawer_title, new_role, preview_state,
-                               commit_btn, import_msg, preview_out, commit_out],
-                      show_progress="minimal") \
-        .then(**ctx.chip_refresh) \
-        .then(fn=None, inputs=None, outputs=None, js=_IMPORT_FOCUS_JS)
-
-    import_close.click(lambda: (gr.update(visible=False), None, "", gr.update(interactive=False),
-                                ""),
-                       outputs=[drawer, preview_state, preview_out, commit_btn, commit_out],
-                       show_progress="hidden")
-
-    new_role.change(lambda role: _reason_html(role_line(role)), inputs=[new_role],
-                    outputs=[role_note], show_progress="hidden")
-
-    def _on_preview(page, ws, file, label, role, policy, request: gr.Request):
-        preview, refusal = preview_import(ws, file, label, role, policy, request)
-        roots = (page or {}).get("roots") or []
-        if preview is None:
-            return None, _outcome_box("amber", refusal or "Nothing was written.", roots), \
-                gr.update(interactive=False, value="Commit"), \
-                _reason_html(COMMIT_NO_PREVIEW, kind="off")
-        can = bool(preview.get("samples_n"))
-        return preview, preview_html(preview), gr.update(
-            interactive=can, value=f"Commit as version {preview.get('label')}"), \
-            "" if can else _reason_html(COMMIT_NO_CASES, kind="off")
-
-    preview_btn.click(_on_preview, inputs=[page_state, workspace, intake, new_label, new_role,
-                                           new_policy],
-                      outputs=[preview_state, preview_out, commit_btn, commit_out],
-                      show_progress="minimal",
-                      concurrency_id="shep-test-import", concurrency_limit=1) \
-        .then(**ctx.chip_refresh)
-
-    def _on_commit(page, preview, ws, file, label, role, policy, request: gr.Request):
-        done, said, committed = commit_import_ui(preview, ws, file, label, role, policy, request)
-        roots = (page or {}).get("roots") or []
-        box = _outcome_box("ok" if done else "amber", said, roots)
-        if not done:
-            return box, gr.update(), gr.update(), None, gr.update(), gr.update()
-        # Done: the drawer closes and the new version is chosen; the message
-        # stays under "Import a new version…".
-        return ("", None, gr.update(interactive=False, value="Commit"), committed,
-                gr.update(visible=False), box)
-
-    def _after_commit(committed, ws, label, key, protocol, current_models, current_report,
-                      request: gr.Request):
-        """The page read again, as a page open reads it (`_read`), with the
-        version just committed chosen. A commit hands no model over, so it
-        neither reads nor clears the opening's hand-off (`ctx.test_model`)."""
-        states, panels = _read(ws, committed or label, key, protocol, current_models,
-                               current_report, request)
-        return [*states, *panels]
-
-    committed_label = gr.State(None)
-    commit_btn.click(_on_commit, inputs=[page_state, preview_state, workspace, intake, new_label,
-                                         new_role, new_policy],
-                     outputs=[commit_out, preview_state, commit_btn, committed_label, drawer,
-                              import_msg],
-                     show_progress="minimal", concurrency_id="shep-test-import",
-                     concurrency_limit=1) \
-        .then(_after_commit, inputs=[committed_label, workspace, version, model_state,
-                                     measurement_state, models_state, selected_report],
-              outputs=[*state_outputs, *cohort_outputs, *run_outputs, *result_outputs],
-              show_progress="hidden", **one_at_a_time) \
-        .then(**ctx.chip_refresh)
+    import_open.click(_to_import, inputs=[workspace],
+                      outputs=[ctx.datasets_view, *ctx.nav_outputs], show_progress="hidden")
 
 
 _PAGE = "#" + page_elem_id(PAGE)
@@ -3939,7 +3325,7 @@ _PAGE = "#" + page_elem_id(PAGE)
 PAGE_CSS = f"""
 {_PAGE} #shep-test-row {{ position: relative; gap: 12px; }}
 {_PAGE} .shep-test-bd {{ padding: var(--shep-space-3) var(--shep-inset) !important; gap: 10px !important; }}
-{_PAGE} .shep-test-bd > *, {_PAGE} .shep-test-col > *, {_PAGE} .shep-test-drawer > * {{ flex-shrink: 0 !important; }}
+{_PAGE} .shep-test-bd > *, {_PAGE} .shep-test-col > * {{ flex-shrink: 0 !important; }}
 {_PAGE} .shep-test-bd-flush {{ padding: 0 !important; }}
 {_PAGE} .shep-test-pad {{ padding: var(--shep-space-3) var(--shep-inset); display: flex; flex-direction: column; gap: 10px; }}
 {_PAGE} .shep-test-reason {{ margin: 2px 0; }}
@@ -3960,6 +3346,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-res-hd {{ display: flex; align-items: baseline; gap: 10px; }}
 {_PAGE} .shep-test-res-hd h3 {{ margin: 0; font-size: 15px; font-weight: 600; }}
 {_PAGE} .shep-test-vd-why {{ margin-top: 6px; }}
+{_PAGE} .shep-test-handed {{ margin: 0 0 var(--shep-space-1); }}
 {_PAGE} .shep-test-job {{ border: 1px solid var(--shep-border); border-radius: 10px; background: var(--shep-panel-2); padding: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }}
 {_PAGE} .shep-test-job-top {{ align-items: center !important; }}
 {_PAGE} #shep-test-job-head {{ --shep-grp-basis: 12rem; min-width: 0; }}
@@ -3971,27 +3358,12 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-job-ft {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 14px 0; }}
 {_PAGE} .shep-test-log {{ margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--shep-border); border-radius: 6px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }}
 {_PAGE} .shep-test-fail {{ color: var(--shep-red-700); font-size: 15px; }}
-{_PAGE} .shep-test-units {{ font-size: 14px; color: var(--shep-text-2); }}
-{_PAGE} .shep-test-kgempty {{ display: flex; flex-direction: column; gap: var(--shep-space-1); margin-top: var(--shep-space-2); }}
-{_PAGE} .shep-test-kgempty .shep-kv {{ font-size: 14px; }}
-{_PAGE} .shep-test-ref {{ margin: var(--shep-space-1) 0 0; font-size: 14px; color: var(--shep-muted); }}
-{_PAGE} .shep-test-units > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; }}
+{r.version_units_css(_PAGE)}
 {_PAGE} .shep-test-outcome {{ display: flex; flex-direction: column; gap: 6px; font-size: 15px; }}
 {_PAGE} .shep-test-chips {{ display: flex; flex-wrap: wrap; gap: 6px 8px; }}
 {_PAGE} .shep-test-noteform {{ padding: 10px 16px 8px !important; gap: 6px !important; border-top: 1px solid var(--shep-border); }}
 {_PAGE} .shep-test-noterow {{ gap: 10px !important; flex-wrap: wrap !important; align-items: flex-start !important; }}
 {_PAGE} .shep-test-noteform .shep-test-actions > .block {{ flex: 1 1 200px !important; min-width: 0 !important; }}
-{_PAGE} .shep-test-terms {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13.75rem, 100%), 1fr)); gap: 1px 12px; font-size: 14px; margin-top: 2px; }}
-{_PAGE} .shep-test-preview .shep-kv {{ padding: 10px 12px; overflow-wrap: anywhere; }}
-{_PAGE} .shep-test-preview .shep-notice, {_PAGE} .shep-test-preview .shep-reason {{ margin: 0 12px 10px; }}
-{_PAGE} .shep-test-drawer {{ box-shadow: -8px 0 24px rgba(20, 24, 40, .14); }}
-{_PAGE} .shep-test-drawer-hd {{ flex-wrap: nowrap !important; align-items: flex-start !important; }}
-{_PAGE} .shep-test-drawer-hd > .block {{ flex: 1 1 auto !important; min-width: 0; }}
-{_PAGE} #shep-test-import-title h2 {{ margin: 0; font-size: var(--shep-title-size); font-weight: 600; }}
-{_PAGE} #shep-test-import-title .shep-sub {{ margin: var(--shep-space-head-below) 0 0; line-height: var(--shep-lh-prose); }}
-{_PAGE} #shep-test-import-close {{ flex: none !important; width: auto !important; min-width: max-content !important; white-space: nowrap; }}
-{_PAGE} .shep-test-form {{ gap: 10px !important; flex-wrap: wrap !important; }}
-{_PAGE} .shep-test-form > * {{ min-width: min(11.25rem, 100%) !important; }}
 {_PAGE} .shep-test-runft {{ padding: 10px 16px 12px !important; gap: 10px !important; border-top: 1px solid var(--shep-border); }}
 {_PAGE} .shep-test-select input {{ padding-right: 26px !important; }}
 {_PAGE} .shep-test-rep-old, {_PAGE} .shep-test-more-fewer {{ display: none !important; }}
@@ -4009,12 +3381,6 @@ PAGE_CSS = f"""
   {_PAGE} .shep-test-col > .shep-test-bd {{ flex: 1 1 auto !important; min-height: 0; overflow: auto !important; flex-wrap: nowrap !important; }}
   {_PAGE} #shep-test-noteform {{ max-height: 50%; overflow: auto !important; flex-wrap: nowrap !important; }}
   {_PAGE} #shep-test-runft {{ flex: none !important; }}
-  {_PAGE} .shep-test-drawer {{ position: absolute !important; top: 0; right: 0; bottom: 0; width: min(48rem, 62%) !important; z-index: 50; display: flex; flex-direction: column; max-height: 100%; }}
-  {_PAGE} .shep-test-drawer > .shep-test-bd {{ flex: 1 1 auto !important; min-height: 0; overflow: auto !important; flex-wrap: nowrap !important; }}
-}}
-{STACK} {{
-  {_PAGE} .shep-test-drawer {{ position: fixed !important; top: 0; right: 0; bottom: 0; width: min(40rem, 100%) !important; max-width: 100% !important; z-index: 60; display: flex; flex-direction: column; flex-wrap: nowrap !important; border-radius: 0 !important; }}
-  {_PAGE} .shep-test-drawer > .shep-test-bd {{ flex: 1 1 auto !important; min-height: 0; overflow: auto !important; flex-wrap: nowrap !important; }}
 }}
 """
 
@@ -4027,14 +3393,10 @@ __all__ = [
     "add_note",
     "binding_state",
     "cancel_test_run",
-    "commit_import_ui",
     "create_test_page",
     "job_body_html",
     "job_head_html",
     "job_html",
-    "open_import",
-    "preview_html",
-    "preview_import",
     "read_models",
     "read_page",
     "read_reports",
@@ -4043,7 +3405,9 @@ __all__ = [
     "register_state",
     "reports_html",
     "result_html",
-    "role_line",
     "start_state",
     "start_test_run",
+    "IMPORT_LABEL",
+    "VERSION_CHANGED",
+    "handed_version",
 ]

@@ -3724,7 +3724,10 @@ M5_CHECKPOINT = "last.pt"
 #: allowing, a route with a body refuses it in validation (422) before its
 #: handler; the training stop answers 409 with no training running, and the
 #: lists only list. A route any other way gated (`_gated_api_routes`) is asked
-#: too, where D8 refuses only.
+#: too, where D8 refuses only. (2026-11-29, the Datasets round's L-intake-eval:
+#: the browser receiver, ``POST /api/v1/uploads/{kind}``, refuses the probe's
+#: kind, ``probe-demo``, with 400 before it reads the body, so nothing is
+#: written; `src.api.services.uploads`.)
 OPERATOR_ROUTES: Tuple[Tuple[str, str, int], ...] = (
     ("POST", "/api/v1/pipeline/reload", 422),
     ("POST", "/api/v1/pipeline/stop", 422),
@@ -3735,6 +3738,7 @@ OPERATOR_ROUTES: Tuple[Tuple[str, str, int], ...] = (
     ("GET", "/api/v1/training/checkpoints", 200),
     ("GET", "/api/v1/workspaces/{name}/checkpoints", 200),
     ("GET", "/api/v1/workspaces/{name}/family", 200),
+    ("POST", "/api/v1/uploads/{kind}", 400),
 )
 #: The gated dashboard events called directly through Gradio's HTTP API, as a
 #: script or `gradio_client` would, each found by the handler it is registered

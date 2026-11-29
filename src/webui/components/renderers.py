@@ -47,6 +47,7 @@ from src.config.server_settings import (
     WORKSPACES_ROOT_NOTICE,
 )
 from src.evaluation.caveats import (
+    DATA_KIND_WORDS,
     EXPOSURE_EVIDENCE,
     EXPOSURE_NEGATIVES,
     EXPOSURE_NOT_EXHAUSTIVE,
@@ -54,15 +55,18 @@ from src.evaluation.caveats import (
     EXPOSURE_SCOPE,
     GENERATED_EXPOSURE_NOTE,
     LP_METRIC_WORDS,
+    MEASUREMENT_NAMES,
     R10_LABEL_TEXT,
     RELATION_DISPLAY_NAMES,
     R10_STATE_TEXT,
     R10_UNVERIFIABLE_REASON,
     TASK_NAMES,
     exposure_text,
+    label_words,
     metric_text,
     recorded_metric_lines,
     recorded_value_text,
+    version_words,
 )
 from src.utils.run_environment import native_identity_lines
 from src.utils.run_plan import recorded_frozen_parts
@@ -766,6 +770,24 @@ def count_text(value: Any) -> str:
     record holds none (never "—", the skill's §6)."""
     return (f"{value:,}" if isinstance(value, int) and not isinstance(value, bool)
             else NOT_RECORDED.lower())
+
+
+def size_words(size: Any) -> Optional[str]:
+    """**A file's size in decimal units**, as every size limit and file the GUI names one
+    (MB = 10**6 bytes, the Datasets round's §4.2, so the words beside a limit are exact):
+    "1.2 MB", "640 kB", "12 bytes", "1.3 GB"; None for no size. One decimal under 100 units,
+    none from 100, **rounded half up on the exact count** (whole numbers only, so the browser's
+    control, `file_intake`, says the same words for the same size: 2026-11-29, it rounded a
+    binary fraction's tie to even)."""
+    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+        return None
+    for unit, scale in (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3)):
+        if size >= scale:
+            if size < 100 * scale:
+                whole, tenth = divmod((size * 10 + scale // 2) // scale, 10)
+                return f"{whole}.{tenth} {unit}" if tenth else f"{whole} {unit}"
+            return f"{(size + scale // 2) // scale} {unit}"
+    return f"{size} byte{'' if size == 1 else 's'}"
 
 
 def dataset_details_html(row: Mapping[str, Any], facts: Optional[Mapping[str, Any]], *,
@@ -3124,6 +3146,162 @@ def data_kind_lines(view: Mapping[str, Any], *, version_counts: bool = True) -> 
 
 
 # ---------------------------------------------------------------------------
+# A data version (G11): one rendering for the Test page's select and details
+# and Datasets › Evaluation data's list and details
+# ---------------------------------------------------------------------------
+#: The order a list of versions shows the kinds in: supplied cohorts, then KG
+#: edge sets, then generated splits, then any other kind; each kind's versions
+#: in the registry's order.
+VERSION_KIND_ORDER = ("supplied", "kg_edges", "generated")
+
+
+def versions_by_kind(versions: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    """`versions` in `VERSION_KIND_ORDER`, each kind's in the order given (a
+    stable sort); a version whose kind was not read stays with the supplied
+    ones, as it always listed."""
+    order = {kind: n for n, kind in enumerate(VERSION_KIND_ORDER)}
+    return sorted(versions, key=lambda version: order.get(
+        version.get("kind") if version.get("kind") is not None else "supplied", len(order)))
+
+
+def version_kind_words(version: Mapping[str, Any]) -> Optional[str]:
+    """A version of another kind than a supplied cohort by its kind and role,
+    as its option names it: "KG edge set (test)", "Generated split (val)"
+    (`caveats.version_words` as a label, `caveats.label_words`), or None for
+    a supplied cohort. Such a version has no source cases or ranked-eligible
+    count, so it is never described in a supplied cohort's words."""
+    kind = version.get("kind")
+    if kind in (None, "supplied"):
+        return None
+    return label_words(version_words(kind, version.get("role")))
+
+
+def kind_label(kind: Any) -> str:
+    """**A data kind as a label names it** (escaped HTML): "Supplied cohort
+    version", "KG edge set", "Generated split" (`caveats.DATA_KIND_WORDS`, the
+    one wording of a kind), or Unknown beside its recorded name for a kind this
+    build does not read."""
+    if kind in DATA_KIND_WORDS:
+        return e(label_words(DATA_KIND_WORDS[kind]))
+    return f'{status_mark("neutral", UNKNOWN)} {ident_html(kind)}'
+
+
+def version_choices(versions: Sequence[Mapping[str, Any]]) -> List[Tuple[str, Any]]:
+    """**A version select's options**, by kind (`versions_by_kind`) and role,
+    each its label first and at most 40 characters with one separator (skill
+    §8: `fit_options`): a supplied cohort by its role ("mygene2-2026-09 · role
+    test"), a KG edge set or a generated split by its kind and role ("kg-test ·
+    KG edge set (test)", "gen-val · Generated split (val)"); one that cannot be
+    read says so. Its counts, in its own units, are the chosen version's
+    details, never its option's text. The values are the labels, whatever the
+    words."""
+    entries = []
+    for version in versions_by_kind(versions or []):
+        label = str(version.get("label"))
+        if version.get("problem"):
+            entries.append((label, "cannot be read", label))
+            continue
+        entries.append((label, version_kind_words(version) or f"role {version.get('role')}",
+                        label))
+    return fit_options(entries)
+
+
+def version_size_text(version: Mapping[str, Any]) -> str:
+    """**What a version holds, in one count and its unit** (a list's Size
+    column): a supplied cohort's ranked cases, a KG edge set's pairs, a
+    generated split's generated patients; "not recorded" where its counts hold
+    none (`count_text`)."""
+    counts = version.get("counts") if isinstance(version.get("counts"), Mapping) else {}
+    kind = version.get("kind")
+    if kind == "kg_edges":
+        return f"{count_text(counts.get('pairs'))} pairs"
+    if kind == "generated":
+        return f"{count_text(counts.get('samples'))} patients"
+    ranked = counts.get("ranked_eligible")
+    return f"{count_text(ranked)} case{'' if ranked == 1 else 's'}"
+
+
+def version_counts_html(version: Mapping[str, Any]) -> str:
+    """**A KG edge set's or a generated split's counts**, each in its own
+    unit: the counts that say what it holds first, in words, then the unit its
+    manifest records for every count, one click away ("Counts and units
+    (N)"), with the value of each count the words above do not give, so no
+    count is shown twice (skill §1.2)."""
+    from src.evaluation.protocols import GENERATED_FIXTURE_COUNT
+
+    counts = version.get("counts") if isinstance(version.get("counts"), Mapping) else {}
+    units = version.get("count_units") if isinstance(version.get("count_units"), Mapping) else {}
+    if version.get("kind") == "kg_edges":
+        said: Tuple[str, ...] = ("pairs", "positive_edges", "message_passing_edges")
+        lead = (f"{count_text(counts.get('pairs'))} pairs from "
+                f"{count_text(counts.get('positive_edges'))} positive edges, message passing "
+                f"over {count_text(counts.get('message_passing_edges'))} edges")
+    elif version.get("kind") == "generated":
+        said = ("samples", "diseases", GENERATED_FIXTURE_COUNT)
+        diseases = counts.get("diseases")
+        fixture = counts.get(GENERATED_FIXTURE_COUNT)
+        lead = (f"{count_text(counts.get('samples'))} generated patients of "
+                f"{count_text(diseases)} disease{'' if diseases == 1 else 's'}, "
+                + (f"{count_text(fixture)} gene fixture rows" if GENERATED_FIXTURE_COUNT
+                   in counts else "no gene fixture kept"))
+    else:
+        said = tuple(counts)
+        lead = ", ".join(f"{name} {count_text(value)}" for name, value in counts.items())
+    rows = "".join(f"<div><code>{e(name)}</code>"
+                   f"{'' if name in said else ' ' + e(count_text(value))}: "
+                   f"{e(units.get(name) or 'unit not recorded')}</div>"
+                   for name, value in counts.items())
+    return (f"<div>{e(lead)}</div>"
+            f'<details class="shep-version-units"><summary>Counts and units ({len(counts)})'
+            f"</summary>{rows}</details>")
+
+
+def version_units_css(scope: str) -> str:
+    """**The style of `version_counts_html`'s units**, one rule for every page that draws
+    them (Test's version, Datasets › Evaluation data's details), scoped to the page
+    (`scope`, its page's selector): its key-and-meta size, and its disclosure's title a
+    24 px target as wide as its words."""
+    return (f"{scope} .shep-version-units {{ font-size: 14px; color: var(--shep-text-2); }}\n"
+            f"{scope} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; "
+            "line-height: 24px; width: max-content; max-width: 100%; }")
+
+
+def admitted_measurements(version: Mapping[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """The measurements a version's data admits and, for each other one that
+    measures its kind, why not: the data side of Test's one rule
+    (`protocols.inputs_refusal`, which Start's reason and the run apply too),
+    in definition order, each by its plain words (`caveats.MEASUREMENT_NAMES`).
+    The model chosen on Test decides the rest (`protocols.available`)."""
+    from src.evaluation import protocols
+
+    kind, counts = version.get("kind"), version.get("counts")
+    admitted, refused = [], []
+    for name in protocols.names():
+        reason = protocols.inputs_refusal(name, kind, counts)
+        if reason is None:
+            admitted.append(MEASUREMENT_NAMES.get(name, name))
+        elif kind in protocols.PROTOCOLS[name].data_kinds:
+            refused.append((MEASUREMENT_NAMES.get(name, name), reason))
+    return admitted, refused
+
+
+def measurements_html(version: Mapping[str, Any]) -> str:
+    """**The measurements a version admits** (`admitted_measurements`), its
+    names, and the others that measure its kind one click away, each with why
+    not ("Not admitted: … ›"). Each name whole and the chevron joined to the
+    last one: the label wraps only between names, never at a name's own
+    hyphen, never "›" alone on a line."""
+    admitted, refused = admitted_measurements(version)
+    cell = e(", ".join(admitted)) if admitted else status_mark("neutral", "None admitted")
+    if refused:
+        names = ", ".join(name for name, _why in refused)
+        reasons = "".join(f"<p><b>{e(name)}</b>: {e(why)}</p>" for name, why in refused)
+        cell += (f'<details class="shep-more"><summary>Not admitted: {whole_words(names)}'
+                 f"\u00a0›</summary>{reasons}</details>")
+    return cell
+
+
+# ---------------------------------------------------------------------------
 # One recorded result (R-82): the record the Test page and Models both draw
 # ---------------------------------------------------------------------------
 #: The KG link-prediction measurement's mode (`caveats.MEASUREMENT_NAMES`).
@@ -3858,4 +4036,15 @@ __all__ = [
     "warning_html",
     "word_groups",
     "workspace_choices",
+    "VERSION_KIND_ORDER",
+    "admitted_measurements",
+    "kind_label",
+    "measurements_html",
+    "version_choices",
+    "version_counts_html",
+    "version_kind_words",
+    "version_size_text",
+    "version_units_css",
+    "versions_by_kind",
+    "size_words",
 ]

@@ -513,42 +513,17 @@ class TestThroughTheRunner:
 
 
 @pytest.fixture
-def sent(service, monkeypatch):
-    """A file sent from the browser into the source files folder's
-    ``.incoming`` (the receiver's ``up-<uuid>``), and that receiver's
-    `resolve_upload`. The receiver, `src.api.services.uploads`, is the browser
-    intake lane's (INTERFACE_SPEC §2.3); until it has merged, a module of the
-    same names answers for it here."""
-    import types
-    from typing import NamedTuple
+def sent(service):
+    """A file sent from the browser into the source files folder: received by
+    the real receiver (`src.api.services.uploads`, INTERFACE_SPEC §2.3) under
+    its own id, the name of its file in ``.incoming``. (Until the receiver
+    merged, a module of the same names stood in for it here; replaced
+    2026-11-29 by L-intake-eval, §5.8.)"""
+    from tests.fixtures.uploads import send
 
-    import src.api.services as services_package
-
-    path = service["root"] / ".incoming" / "up-1234"
-    path.parent.mkdir()
-    path.write_bytes((FIXTURE / "hp.obo").read_bytes())
-
-    class StagedUpload(NamedTuple):
-        upload_id: str
-        kind: str
-        name: str
-        root: Path
-        path: Path
-        size_bytes: int
-        sha256: str
-
-    class UploadRefused(Exception):
-        def __init__(self, words):
-            super().__init__(words)
-            self.words, self.status = words, 400
-
-    receiver = types.ModuleType("src.api.services.uploads")
-    receiver.StagedUpload, receiver.UploadRefused = StagedUpload, UploadRefused
-    receiver.resolve_upload = lambda kind, upload_id, environ=None: StagedUpload(
-        upload_id, kind, "my hp.obo", service["root"], path, path.stat().st_size, _sha(path))
-    monkeypatch.setitem(sys.modules, "src.api.services.uploads", receiver)
-    monkeypatch.setattr(services_package, "uploads", receiver, raising=False)
-    return path
+    staged = send("hpo", "my hp.obo", (FIXTURE / "hp.obo").read_bytes())
+    assert staged.path.name == staged.upload_id
+    return staged.path
 
 
 class TestASentFile:
@@ -579,15 +554,15 @@ class TestASentFile:
             raise OSError(errno.EMFILE, "Too many open files")
 
         monkeypatch.setattr(runner_module.subprocess, "Popen", cannot_start)
-        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id="up-1234")])
+        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
 
         assert not answer["success"] and "could not be started" in answer["error"], answer
         assert sent.read_bytes() == data, "the sent file is gone"
-        assert sorted(p.name for p in sent.parent.iterdir()) == ["up-1234"]
+        assert sorted(p.name for p in sent.parent.iterdir()) == [sent.name]
         assert source_store.list_store(service["root"]) == []
 
     def test_a_started_job_takes_the_sent_file_with_it(self, service, runner, sent, links):
-        started = source_acquisition.start([RequestItem("hpo", "upload", upload_id="up-1234")])
+        started = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
         assert started["success"], started
         assert not sent.exists(), "the sent file stayed behind for a job that started"
         assert _ended(runner, started["job_id"])["status"] == "completed"

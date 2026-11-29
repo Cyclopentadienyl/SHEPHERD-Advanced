@@ -2453,11 +2453,15 @@ _CONTINUE_DRAWER = {"click": "#shep-train-continue", "shown": "#shep-train-drawe
                     "close": "#shep-train-drawer-close"}
 #: The drawers the layout walks open (`_layout_walk_stops`), as a reader first sees each: the
 #: Diagnosis Load drawer (no row chosen), and where a run and a registry let them open
-#: (configured), Training's Continue drawer and the Test page's import drawer.
+#: (configured), Training's Continue drawer, and Datasets' Evaluation data view (by its view
+#: switch, left shown) and then its import form in the details' place, closed by its Close
+#: (the Datasets round: the import moved there from Test's drawer, N01).
 _LOAD_DRAWER = {"click": "#shep-dx-change-btn", "shown": "#shep-dx-change",
                 "close": "#shep-dx-change-close button"}
-_IMPORT_DRAWER = {"click": "#shep-test-import-open", "shown": "#shep-test-import",
-                  "close": "#shep-test-import-close"}
+_EVAL_VIEW = {"click": "#shep-ds-view label:has(input[value='evaluation'])",
+              "shown": "#shep-ds-ev-main"}
+_IMPORT_FORM = {"click": "#shep-ds-ev-open", "shown": "#shep-ds-ev-form",
+                "close": "#shep-ds-ev-close"}
 #: The windows a drawer is opened at in a layout walk: the owner's, a laptop, the display floor,
 #: one window below it (drawn as at the floor: its marks compared with the floor's; the layout
 #: sizes' 1280 x 640, R-ARR) and the two portrait windows (stacked: the owner's decision of
@@ -2485,7 +2489,8 @@ def _layout_walk_stops(configured: bool):
     at 390 x 844)."""
     from tests.fixtures.browser import LAYOUT_SIZES, UI_PAGES, layout_stops
 
-    drawers = [("clinical", _LOAD_DRAWER)] + ([("training", _CONTINUE_DRAWER), ("test", _IMPORT_DRAWER)]
+    drawers = [("clinical", _LOAD_DRAWER)] + ([("training", _CONTINUE_DRAWER),
+                                              ("datasets", _EVAL_VIEW), ("datasets", _IMPORT_FORM)]
                                              if configured else [])
     picked = ([{"size": [w, h], "page": "clinical", "open": _CHANGE_DRAWER, "focus": False}
                for w, h in _PICKED_SIZES] + [{"size": [w, h], "page": "models", "open": _MODELS_PICK,
@@ -5945,6 +5950,91 @@ def test_the_row_rules_find_a_note_between_a_label_and_its_control(tmp_path):
     assert seen["order"][1:] == ["info-text", "input-container"], seen["order"]
 
 
+#: Gradio's own fields served with the dashboard's head (`app.mount_options`: every style sheet,
+#: `style.SHELL_CSS` among them), each measured where the browser draws it: a field's note (its
+#: ``info=``, `.info-text`) against its field's box (the `.block`, which hides what runs past
+#: it), under its control, and in a row of fields its control's top against its neighbour's.
+_NOTE_IN_FIELD_JS = r"""
+const { chromium } = require('playwright');
+const [,, url, sizes] = process.argv;
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  for (const [w, h] of JSON.parse(sizes)) {
+    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForSelector('#nt-role .info-text', { timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    out[`${w}x${h}`] = await page.evaluate(() => {
+      const control = (block) => {
+        const box = block.querySelector('.info-text') ? block.querySelector('.info-text').parentElement
+          : block.querySelector('[data-testid="block-info"]').parentElement;
+        const kid = [...box.children].find((c) => !c.matches('.info-text, [data-testid="block-info"], button.shep-i'));
+        return kid.getBoundingClientRect();
+      };
+      const fields = {};
+      for (const block of document.querySelectorAll('[id^="nt-"].block')) {
+        const b = block.getBoundingClientRect(), c = control(block), note = block.querySelector('.info-text');
+        const n = note ? note.getBoundingClientRect() : null;
+        fields[block.id] = { block: [b.top, b.bottom], control: [c.top, c.bottom],
+                             note: n && [n.top, n.bottom], inForm: block.parentElement.classList.contains('form') };
+      }
+      return fields;
+    });
+    await page.close();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_selects_note_is_drawn_whole_inside_its_field(tmp_path):
+    """R-ALIGN's note rule (`style.SHELL_CSS`: the box that holds a field's label, note and
+    control drawn as a table, the note its caption), in Gradio's own fields: a select's note was
+    cut by its field (the Datasets round, 2026-11-29: Datasets' Role select beside Lost terms
+    134 px tall with 177 px drawn, its two-line note shown by 6 px; Diagnosis' Reference cohort
+    note by 2 px of 20). Gradio sets a select's box to ``height: 100%``; drawn as a table, that
+    height went to the table itself wherever its field's height was fixed (a row of fields
+    stretches each to the tallest), and the caption was laid out under the whole field. Each
+    note is now inside its field's box, under its control, and the row's two controls start on
+    one top, at the owner's window and the display floor; a text box's note, which never had
+    the percentage height, stays as it was."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    two_lines = ("Its declared purpose, for example mygene2 or research_selection, typed or "
+                 "chosen from the roles the registry's other versions take.")
+    with gr.Blocks() as demo:
+        with gr.Row():
+            gr.Dropdown(label="Role", choices=["mygene2", "research_selection"], value=None,
+                        allow_custom_value=True, info=two_lines, elem_id="nt-role")
+            gr.Dropdown(label="Lost terms", choices=[("keep case", "keep")], value="keep",
+                        elem_id="nt-policy")
+        with gr.Column():
+            gr.Dropdown(label="Case file", choices=["cases.json"], value=None,
+                        info="From the server’s import folder.", elem_id="nt-source")
+            gr.Textbox(label="Version label", info="A new label.", elem_id="nt-label")
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_NOTE_IN_FIELD_JS, tmp_path, base[:-len("gradio_api")],
+                        json.dumps([[1850, 960], [1280, 720]]), timeout=180)
+    for size, fields in seen.items():
+        assert fields["nt-role"]["inForm"] and fields["nt-source"]["inForm"], (size, fields)
+        for name in ("nt-role", "nt-source", "nt-label"):
+            field = fields[name]
+            (_top, bottom), (_ctl_top, ctl_bottom), (note_top, note_bottom) = (
+                field["block"], field["control"], field["note"])
+            assert note_bottom <= bottom + 0.5, (size, name, "the note runs past its field", field)
+            assert note_top >= ctl_bottom - 0.5, (size, name, "the note is not under its control",
+                                                  field)
+        role, policy = fields["nt-role"]["control"][0], fields["nt-policy"]["control"][0]
+        assert abs(role - policy) <= 2, (size, "the controls of one row start on two tops", fields)
+
+
 #: A static page for R-WHY's walk rules (`browser.LOOK_JS`: ``reasons``, ``pointer``, ``dimmed``):
 #: a header D8 chip refusing a forwarded request, then one page in panels, each rule's bad case
 #: beside its good one (each named in its test).
@@ -6254,8 +6344,8 @@ def test_every_page_of_every_state_has_no_layout_finding(state, request):
     below the floor, then the owner's again), at first use (no workspaces folder, no results registry: the owner's six
     screenshots), with an empty workspaces folder and registry, and configured (the demo
     workspace, a child served), and its drawers open as a reader first sees them (the Diagnosis
-    Load drawer in every state; Training's Continue drawer and the Test page's import drawer
-    configured), has none of the layout rules' findings (`browser.layout_problems`: beside,
+    Load drawer in every state; Training's Continue drawer and, since the Datasets round,
+    Datasets' Evaluation data view and its import form configured), has none of the layout rules' findings (`browser.layout_problems`: beside,
     narrow-box, overlap, orphan, centred, split-group, edge, clipped, empty-region,
     help-on-page, notice-repeat, tab-groups, and since L7 scroll-cue, wrap-end,
     disabled-reason, token-break, sep-end, chain-break, row-top, row-height, and with the display
@@ -6769,7 +6859,8 @@ def _walk_coverage(seen: list, state: str) -> list:
     if missing:
         problems.append(f"pages not measured: {sorted(missing)}")
     drawers = set() if state == "read_only" else {"#shep-dx-change"} | (
-        {"#shep-train-drawer", "#shep-test-import", _MODELS_PICK["shown"]} if state == "configured" else set())
+        {"#shep-train-drawer", _EVAL_VIEW["shown"], _IMPORT_FORM["shown"], _MODELS_PICK["shown"]}
+        if state == "configured" else set())
     opened = {s["open"] for s in seen if s.get("open")}
     if opened != drawers:
         problems.append(f"drawers opened {sorted(opened)}, wanted {sorted(drawers)}")
@@ -6816,7 +6907,8 @@ def test_the_walks_coverage_names_a_row_chosen_stop_that_did_not_run():
              for page in UI_PAGES for w, h in LAYOUT_SIZES]
     drawers = [{"page": page, "size": "1850x960", "open": shown}
                for page, shown in (("clinical", "#shep-dx-change"), ("training", "#shep-train-drawer"),
-                                   ("test", "#shep-test-import"), ("models", _MODELS_PICK["shown"]))]
+                                   ("datasets", _EVAL_VIEW["shown"]), ("datasets", _IMPORT_FORM["shown"]),
+                                   ("models", _MODELS_PICK["shown"]))]
     picked = [{"page": "clinical", "size": f"{w}x{h}", "open": "#shep-dx-change", "picked": "a/b.pt"}
               for w, h in _PICKED_SIZES]
     assert _walk_coverage(pages + drawers + picked, "configured") == []

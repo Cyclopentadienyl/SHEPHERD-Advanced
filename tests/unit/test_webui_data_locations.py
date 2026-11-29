@@ -705,7 +705,10 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
     import folder. A folder that holds something says how much, with no next step. Fails on
     9adb3c4: the parenthesis. (Since the Datasets round, 2026-11-29, the GUI builds a
     workspace, so these words no longer have to name no builder: that check is retired with
-    `HOLDS`' old reason, INTERFACE_SPEC §5.2.)"""
+    `HOLDS`' old reason, INTERFACE_SPEC §5.2. And since that round's import flow, 2026-11-29,
+    a version is imported, and a case file placed in the import folder offered, in Datasets ›
+    Evaluation data: the words named Research › Test and Test › Import, the retired drawer,
+    §5.8.)"""
     from html.parser import HTMLParser
 
     class Lines(HTMLParser):
@@ -723,8 +726,8 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
             if self.lines:
                 self.lines[-1]["text"] += data
 
-    places = {"workspaces_root": "Datasets", "registry": "Research › Test",
-              "intake_dir": "Test › Import"}
+    places = {"workspaces_root": "Datasets", "registry": "Datasets › Evaluation data",
+              "intake_dir": "Datasets › Evaluation data"}
     for key, place in places.items():
         folder = tmp_path / f"empty-{key}"
         folder.mkdir(mode=0o700)

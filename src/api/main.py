@@ -1381,7 +1381,9 @@ async def log_requests(request: Request, call_next):
 # =============================================================================
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
-    """Handle HTTP exceptions"""
+    """Handle HTTP exceptions: the service's one error shape, with the headers the
+    exception carries (D8's ``connection: close``, `src.api.operator_access`;
+    2026-11-29, they were dropped)."""
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -1389,6 +1391,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
             "status_code": exc.status_code,
             "path": str(request.url.path),
         },
+        headers=exc.headers,
     )
 
 
@@ -1464,6 +1467,7 @@ async def readiness_check() -> Dict[str, Any]:
 # Import and Register Routes
 # =============================================================================
 from src.api.routes import diagnose, search, disease, training, system, pipeline, evaluations, lists
+from src.api.routes import uploads
 
 app.include_router(diagnose.router, prefix="/api/v1", tags=["Diagnosis"])
 app.include_router(pipeline.router, prefix="/api/v1", tags=["Pipeline"])
@@ -1477,6 +1481,7 @@ app.include_router(system.router, prefix="/api/v1", tags=["System"])
 # The server's lists (M5-1): workspaces and cohort versions, open; a workspace's
 # checkpoints, behind D8's dependency (SPEC_4 C3; routes/lists.py).
 app.include_router(lists.router, prefix="/api/v1", tags=["Lists"])
+app.include_router(uploads.router, prefix="/api/v1", tags=["Uploads"])
 
 
 # =============================================================================

@@ -59,8 +59,9 @@ def test_process_recording_is_refused(path):
     "/ui/gradio_api/upload_progress",
 ])
 def test_the_upload_routes_are_refused(path):
-    """The dashboard has no upload control, and another site's page can post
-    to the upload route with no preflight (M5-1)."""
+    """The dashboard sends a file only to the service's own receiver (``POST
+    /api/v1/uploads/{kind}``, the Datasets round), and another site's page can
+    post to Gradio's upload route with no preflight (M5-1)."""
     for method in ("POST", "GET", "OPTIONS"):
         assert GUARD.refusal(_scope(path, method=method)) == "upload"
 
