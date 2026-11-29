@@ -1,0 +1,1548 @@
+# Datasets round: interface spec and lane split (T00, CP0)
+
+The builders' contract for the Datasets round. Read it with `PLAN_FOR_CLAUDE.txt` and `ACCEPTANCE.txt` from the
+owner's package. Where this file and the package disagree, §1.3 says which one is right and why. Every line number
+is at `f5f7f28`.
+
+## CP0 status
+
+CP0 closes T00 (PLAN T00 and checkpoint CP0). It is a review point, not an approval gate: the lanes start from it.
+
+| T00 / CP0 requires | Where it is met | State |
+|---|---|---|
+| T00.1 The real base and head; if not the package's baseline, the difference and the newer wiring | §1.1: both branches at `f5f7f28`, the package's baseline. The datasets branch is stacked on ops-wiring, not on `main` (§5.0) | met |
+| T00.2 Every IMPLEMENTATION_MAP item with its real caller and tests | §1.2: M01–M35, each with its code, production caller and tests | met |
+| T00.3 This round's current state revised by BLUEPRINT_RECONCILIATION, dated history kept | §1.3 (C1–C23); B01–B09 below, each with the document and lane that carries it | met as a plan; the document edits land at integration (§5.7, T07.6) |
+| T00.4 Static mockups of the three views, at least zero setup, sources obtained, working, build done and evaluation preview, in the existing shell, panels, hints and scrolling | [`mockups/`](mockups/README.md): 26 states and their states table (the HTML and PNGs are made again from its sources). Zero setup W1, S1, E1; sources obtained S3; working B3, S4, S5, S9; build done B5; preview E4. Built from the app's own CSS, scripts and renderers. Self-checked only, not owner-approved, and H01 stays open | met. The spec changes they caused are in §2.10 and §4.4; the changes they still need are in §5.6.1 |
+| T00.5 Entry → common service → artifact → reader, marking the only new persistent things | §3, with every new public name and its caller in §3.1 | met |
+| CP0: why the new raw-source directory is not a second registry | §3, "Why the source store is not a second registry" | met |
+
+**B01–B09**, where each lands:
+
+- B01: a dated link from `medical-kg-blueprint.md` to the current architecture, nothing in it marked done.
+- B02: `ARCHITECTURE.md`, with "checked branch" kept apart from "merged into main" (§5.0).
+- B03: the `PLAN_ONTOLOGY_PROVENANCE.md` dated status table.
+- B04: §2.1, and the `PLAN_ONTOLOGY_PHASE2.md` §3.6 follow-up.
+- B05: `CONFIG_AUTHORITY.md` (L-settings, C19).
+- B06: the `PLAN_TEST_RESULTS.md` M5 follow-up.
+- B07: BACKLOG 19.13 closed with tests; 25 and 29 partly; the stale lines of C20.
+- B08: no new identity. Receipts join provenance by digest (§2.6, §3).
+- B09: a follow-up note in `docs/working/ops-wiring-and-ui-ux/` that its "no source or build GUI" exclusion is taken
+  over, with H01 and H02 still pending.
+
+**Record.**
+
+- Base: `f5f7f28`. T00's one repository change is this folder, `docs/working/datasets-pipeline/` (this spec, the
+  round's README and the mockups' sources and measurements), in one docs commit on `claude/datasets-pipeline`
+  (2026-11-29). No product code changed.
+- Done: T00.1–T00.5.
+- Checks run: the four maps' tests at `f5f7f28` (§1.1); the renameat2 and dependency-order probes and the 19.13
+  repro (end of file); the mockups' self-check over 52 screenshots.
+- Limits: the mockups' contrast, keyboard focus, Firefox and stacked sizes are not checked. This spec has had one
+  completeness review and no external review.
+- Next: the lanes of §5, from that docs commit, in §5's merge order.
+
+---
+
+**Working rules for every lane**
+
+- **Ownership.** At any moment, exactly one lane edits a file. A later lane edits a file another lane owns only after
+  that owner has merged, and only for the entries this spec lists (§5.8). Nothing else is a hand-off. A file no lane
+  lists is edited by nobody this round.
+- **Merge order.** `jobs → settings → sources → build → intake-eval → gui`, then the integration lane works on the
+  branch itself. Every lane starts at once from the CP0 docs commit (product code `f5f7f28`). Each one codes against the signatures here, rebases onto
+  `claude/datasets-pipeline` as the earlier lanes merge into it, and merges in that order. Nothing is rebased onto
+  `main`: the branch is stacked on ops-wiring (§5.0).
+- **Never** add a second downloader, builder, registry, settings writer, runner or upload path. No stub or dummy
+  API: every new public name has a production caller **at the integrated head**, and none is called only by tests.
+  A lane may merge a name whose caller arrives in a later lane only when §3.1 names that caller. A22 checks the
+  whole of §3.1.
+- **Tests.** A test for a fixed defect must fail on `f5f7f28` first. A test for a new guard must fail against a
+  deliberately broken variant of that guard, recorded in the lane's evidence. Real IO, processes and HTTP are used
+  where §5 says so. Each lane runs its own related tests plus `lint-imports`. The full suite runs once, at
+  integration.
+- **Hashing and JSON pins.** A new `read_once`, `hashlib.*`, `file_sha256` or `json.loads` call site in `src/**`, or
+  in a scanned script, needs an entry in `tests/unit/test_provenance_pins.py::ALLOWED` with its reason. Hash while
+  writing through `fingerprint.DigestingFile` or `file_modes.publish_chunks` where possible; these add no site.
+
+---
+
+## 1. Baseline
+
+### 1.1 Facts
+
+- `claude/datasets-pipeline` = `claude/ops-wiring-and-ui-ux` = `f5f7f28e9800d37622f04cb5dd697f57439b688e`, locally
+  and on `origin`. The datasets branch is stacked on ops-wiring and has no commits of its own yet, so there is no
+  diff to reconcile. The package names ops-wiring as its base, and the code is the same.
+- `origin/main` is `30e8ae1`, 1,013 commits behind this head; the local `main` ref is a stale `0e64666`. Ops-wiring
+  is not merged: it still awaits H01, H02 and its external re-review, so it may gain commits during this round. §5.0
+  gives the rules for a stacked branch.
+- The package's `SHA256SUMS` verifies (`sha256sum -c`: the five evidence files are OK).
+- The four maps' test runs passed at `f5f7f28`; none failed:
+  - settings: 191 + 121 + 52 tests;
+  - sources and build: 268;
+  - jobs and intake: 220;
+  - evaluation and UI: 75.
+
+### 1.2 Already done: reuse it, do not rebuild it
+
+Every IMPLEMENTATION_MAP item (M01–M35), with its code, its production caller and its tests at `f5f7f28` (T00.2,
+A01). "Caller" is production code or a real CLI; tests are listed apart.
+
+| ID | Item | Code | Production caller | Tests | This round |
+|---|---|---|---|---|---|
+| M01 | Ontology settings resolution | `src/ontology/settings.py:203` `load_ontology_settings` | `loader.py:181` (`OntologyLoader`); `build_knowledge_graph.py:138`; `probe_deployment.py:9348` | `test_ontology_download_policy.py`; `test_ontology_selection_cli.py` | extend (§2.1, C7) |
+| M02 | One explicit-or-unique ontology choice, never "latest" by stealth | `resolver.py:584-657` `select_ontology_file`; candidates top-level only (`:509-581`, `iterdir`) | `loader.py:373`; `build_knowledge_graph.py:158` | `test_ontology_resolver.py::TestSelection`; `test_ontology_selection_cli.py::TestThePrecedenceTable` | reuse |
+| M03 | One guarded HTTP transfer | `download.py:330-421`: destination check on every hop (`:173-258`, `:318-327`), `MAX_REDIRECTS=5`, short-read check (`:395-402`), stage then `os.replace`, cleanup on `BaseException` (`:406-418`) | `loader.py:512` (`_download_ontology`, reached from `_fetch_ontology` `:586`) | `test_ontology_download_policy.py` (55 tests, real urllib with a canned handler) | extend (§2.2) |
+| M04 | Ontology parse, digest of the parsed handle, role check, imports refused | `loader.py:189-302` `load(path, expect=)`; `roles.py:75-150` | `build_knowledge_graph.py:168` (through `_select_and_load`); `loader.py:592` | `test_ontology_imports_and_role.py::TestTheDigestIsOfWhatWasParsed`, `TestTheRoleCheck` | reuse |
+| M05 | The "latest"-only version boundary | `loader.py:139-170` | `loader.py:354` | `test_ontology_version_promise.py` | reuse; boundary kept (G5) |
+| M06 | Four-role build entry | `scripts/build_knowledge_graph.py:171-456` | its `main` (`:564`); `probe_deployment.py:9134`, `:9184` (phase F) | `test_data_pipeline.py`; `test_workspace_producer.py`; `test_dataset_record_required.py:541-561`; `test_ontology_selection_cli.py:871`; `tests/integration/test_build_provenance.py` | moves to `src/kg/workspace_build.py`; the function stays the thin entry (§2.8, C11) |
+| M07 | phenotype.hpoa parser | `hpo_annotations.py:138-226` | `build_knowledge_graph.py:291` | `test_data_pipeline.py:193-217` | same-read fix (§2.5, C12, BACKLOG 19.13) |
+| M08 | genes_to_phenotype parser | `hpo_annotations.py:228-297` | `build_knowledge_graph.py:298` | `test_data_pipeline.py` | same as M07 |
+| M09 | The one workspace writer and its pre-write refusals | `src/kg/workspace.py:124-363` `write_workspace` | `build_knowledge_graph.py`; `setup_demo.py` (the probe and test fixtures call it in their own roots, §2.8) | `test_workspace_producer.py:78-131` (the sole-producer guard) | reuse; staged publish added (§2.8, C13) |
+| M10 | Source identity in provenance | `src/kg/provenance.py:99-140` `source_entry`; `SOURCE_ROLES` `:60` | `provenance.py:200` (the writer's entries) | `test_kg_provenance.py:171`, `:370` | reuse; receipts stay outside (§2.6, C14) |
+| M11 | Workspace readers | `src/kg/artifacts.py` (`read_split_manifest :105`, `verify_dataset_record :490`, …) | `server_lists.py:481`; `cohort_registry.py:1007`; `inference/pipeline.py:655`; `train_model.py:712`; `webui/components/workspaces.py:259` | `test_kg_provenance.py`; `test_graph_artifact_binding.py`; every consumer's tests | reuse; the full check moves into `src` (§2.8, C15) |
+| M12 | The settings file | `src/config/deployment_settings.py:76` `FORMAT` (compared exactly `:319`; unknown keys kept by `_merged :382-392`) | `settings_store`; `deployment_view`; `server_settings` | `test_server_settings.py` | new keys, `FORMAT` kept (§2.1, C10) |
+| M13 | One writer, one lock, atomic save | `src/utils/settings_store.py:138-178`; `src/config/atomic_json.py:96-149` | `data_locations.py:78` (`save_and_apply`); `scripts/deployment_settings.py` | `test_server_settings.py::TestSavingApplyingAndRepairing` (including `test_concurrent_saves_never_lose_a_value`) | per-key checks (C8) |
+| M14 | Apply, gated by locations and locks | `src/api/services/data_locations.py:52` `apply_saved` | `main.py:1223-1240` (`_apply_saved_settings`, at startup); the Data locations panel's Save and Apply | `test_backend_control.py:615-641`; `test_webui_data_locations.py` | per-key gates (§2.1, C9) |
+| M15 | Job types | `training_manager.py:216-221` `JOB_TYPES`; `JobType :193-213` (no resource field) | `start_training`, `start_finetune`, `start_test` (`:1424`, `:1648`, `:1789`) | `test_job_runner.py` | resource field (§2.7) |
+| M16 | Slot refusal | `training_manager.py:1128` `_slot_refusal_locked`, which **reads** `lock_state()` (`:1151`) | `:1424`, `:1648`, `:1724`, `:1789` | `test_job_runner.py`; `test_gpu_lock.py` | by slot (§2.7, C2, C3) |
+| M17 | Runner process groups, SIGINT then SIGTERM then SIGKILL, the shutdown stop | `training_manager.py:1189-1248`, `:1940-2126`; `src/api/main.py:1133-1200` | `_spawn_locked` from `:1472`, `:1694`, `:1806`; the lifespan's shutdown | `test_job_runner.py`; `test_job_process_group.py`; `tests/integration/test_backend_stops_its_job.py` | reuse, shared by both slots |
+| M18 | Stop service and Restart | `backend_control.py:268` `stop_backend`; both refuse while a job runs (`:290`, `:169`) | `runtime_settings.py:403`, `:350` | `test_backend_control.py`; `test_backend_shutdown.py`; `test_service_unit.py:222` | see every slot (C4) |
+| M19 | Cross-process CUDA lock | `src/utils/gpu_lock.py` (its place is the workspaces root, `:27-41`, `lock_location :164`) | taken by `train_model.py:1800`, `measure_scorer.py:2015` and serving (`main.py:542-557`); read by `training_manager.py:1151` | `test_gpu_lock.py` | kept; data jobs never read or take it (§2.7) |
+| M20 | The Gradio upload route refused before its body is read | `src/api/middleware/gradio_routes.py:73-77`, `:114-120` | mounted by `main.py:76` | `test_gradio_routes_guard.py`; `test_dashboard_mount.py:274,286` (a real app, `receive_calls == 0`) | kept; a separate controlled receiver (§2.3) |
+| M21 | Server intake by name only, confined, re-checked | `server_lists.py:1393-1470` (`list_intake_files :1442`; `*.json` only, `:120`, `:1405`) | `test_page.py:2926`, `:2950` | `test_server_lists_intake.py` | list by kind (§2.4, C5) |
+| M22 | The shared version list | `server_lists.py:1259` `list_cohort_versions` | `test_page.py:586`; `models_page.py:427`; `datasets_page.py:205`; `diagnosis_card.py:419`; `routes/lists.py:94`; `probe_deployment.py:4615` | `test_server_lists.py`; `test_generated_versions.py`; `test_kg_edge_versions.py` | reuse (it has no workspace name and no kg_edges `taken_from`: map-evaluation-ui §5) |
+| M23 | Supplied import | `cohort_registry.py:1238` `prepare_import` | `test_page.py:2951`; `import_cohort.py:427` | `test_cohort_registry.py:519-789` | through `prepare_version` (§2.9, C22) |
+| M24 | Graph edges import | `cohort_registry.py:1410` `prepare_kg_edges_import` | `import_cohort.py:422` | `test_kg_edge_versions.py` | its first GUI path (§2.9) |
+| M25 | Generated import | `cohort_registry.py:1680` `prepare_generated_import` (refuses `test`, `:1762-1767`) | `import_cohort.py:425` | `test_generated_versions.py` | `generated_roles` (§2.9) |
+| M26 | The one commit and schema | `cohort_registry.py:1908-2007` `commit_import` | `test_page.py:2999`; `import_cohort.py:448` | `test_cohort_registry.py`; `test_import_cohort_cli.py` | reuse; the registry joins the preview binding (§2.9) |
+| M27 | Test's import drawer | `test_page.py:2955` `preview_import` | `test_page.py:3870` (the drawer's Preview) | `test_webui_test_page.py` | retired into `evaluation_import` (§2.9, N01) |
+| M28 | The Datasets read | `datasets_page.py:169` `read_datasets` | `datasets_page.py:656` (open and refresh) | `test_webui_datasets.py` (41 tests) | three views, one selection group (§2.10, C17) |
+| M29 | Workspace identity and source display | `src/webui/components/workspaces.py` | `datasets_page`, `training_console`, `finetune_page`, `test_page`, `models_page`, `model_list`, `diagnosis_card`, `diagnosis_panel` | `test_training_page.py`; `test_generated_versions.py`; `test_diagnosis_card.py` | reuse; one new phrase (§5.6) |
+| M30 | Cross-page hand-offs | `src/webui/shell.py:458-474` `PageContext` (`training_workspace`, `test_model`) | `shell.py:546`, `:710` (built once per app) | `test_webui_models_page.py:1628`; `test_webui_datasets.py:440`; `test_webui_shell.py` | a version and a reverse hand-off (§2.10, C16) |
+| M31 | The Data locations panel: rows from `KEYS`, drafts kept, Create suggested folder | `src/webui/components/data_locations.py:790-888` | `runtime_settings.py:589` | `test_webui_data_locations.py` (including the browser test of drafts) | one row added (§2.1) |
+| M32 | Selection, generation and stale-response guard | `src/webui/components/model_list.py` (`ListClock`) | `models_page`, `diagnosis_card`, `diagnosis_panel`, `test_page`, `training_console`, `results_segment` | `test_webui_model_list.py` | not Datasets' guard: one Datasets concurrency group (C17) |
+| M33 | The evaluation import CLI, three kinds | `scripts/import_cohort.py:416-476` | its `main`; `probe_deployment.py:3347` (`_import_cohort`) | `test_import_cohort_cli.py` | onto `prepare_version` (§2.9) |
+| M34 | The synthetic demo | `scripts/setup_demo.py` (takes the GPU lock even with `--device cpu`, `:585-592`) | its `main`; `probe_deployment.py:1356`, `:1867` (`build_demo_kg`, `demo_task_training`) | `test_setup_demo.py` | staged publish (§2.8, C18) |
+| M35 | The deployment probe | `scripts/probe_deployment.py` (`verify_workspace :618-660`; phase F `:9120-9190`; download phase `:9325-9390`) | run by hand for the GB10 acceptance (`docs/working/ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md`) | `test_probe_*.py` (download, workspace, serving, m2, …) | `verify_workspace` moves (§2.8); T08 adds data-flow checks |
+
+Also reused, outside the map:
+
+| Item | Code evidence | Test evidence |
+|---|---|---|
+| Hidden `.name` entries invisible to every workspace lister | `server_lists.py:415-436` | `test_server_lists.py:177`, `:274-313` |
+| No-clobber publish of a file; same-read primitive; credential stripping | `src/utils/file_modes.py:143-283` (`publish_chunks(replace=False)`, `_place_new :256-276`); `src/utils/fingerprint.py:195` `read_once`, `:281` `DigestingFile`; `src/utils/pyg_native_check.py:429` `strip_credentials` | `test_provenance_pins.py` pins them; `test_pyg_install_identity.py:282` |
+| Ontology Phase 2 landed (B03): resolver, roles, download, loader | M02–M05 | as above |
+
+### 1.3 What the package got wrong or left out, and the correction
+
+| # | Package | At `f5f7f28` | Correction for this round |
+|---|---|---|---|
+| C1 | Base branch is `claude/ops-wiring-and-ui-ux` | Work happens on the stacked `claude/datasets-pipeline`, at the same commit; ops-wiring is not on `main` | Record both names and the stacked base in A01; every diff is against ops-wiring (§5.0) |
+| C2 | T03: "`_slot_refusal_locked` takes the GPU lock for every job" | It **reads** `lock_state()` (`training_manager.py:1151`). The children take the lock (`train_model.py:1800`, `measure_scorer.py:2015`). The read refuses **every** kind when no workspaces root is set. | Data jobs never read or take the GPU lock (§2.7) |
+| C3 | M15/M16: one GPU slot | GPU-only assumptions also sit in `serving_refusal` (`:1164`), `run_while_idle`/`busy_reason` (`:1094-1127`, the Apply of data locations), `active_job`/`gpu_state` (`:1250`, `:1263`; the GPU chip), `close_if_idle` (`:1038`) and `end_active_job` (`:2036`) | All of these are reworked by slot (§2.7) |
+| C4 | M18 names only `backend_control.py` | Stop service and Restart **refuse** while a job runs; they never stop one. Jobs are stopped at shutdown by `main.py:1133-1200`. `TimeoutStopSec=150` is pinned by `test_service_unit.py:222` against `END_ACTIVE_JOB_SECONDS=110`. | Stop the two slots in parallel; the bound stays 110 s |
+| C5 | M21: the intake listing is reusable as it is | It lists `*.json` only (`server_lists.py:120`, `:1405`). The folder is declared patient-level (`server_settings.py:644`). Its words say "case file". | List by kind (§2.4) and reword the Holds line |
+| C6 | T02.3: refuse a read-only request before its body | `OPERATOR_ONLY` runs **after** FastAPI has read a JSON or multipart body (measured on FastAPI 0.136.1; `probe/dep_order.py`: JSON 1 of 1 `receive()` calls, `UploadFile` 21 of 21, `Request`-only 0) | The receiver takes only `Request` plus path and query parameters (§2.3) |
+| C7 | M01: the GUI save is missing | Also missing: an environment layer, a deployment.json layer, any production caller of `config_path`, per-role attribution, and defaults for the two annotation roles. One build reads the settings 2-3 times (`build_knowledge_graph.py:138`, `loader.py:181`), so it takes no snapshot. | §2.1 |
+| C8 | M13: reuse `save` as it is | `save` refuses every key outside `KEYS` (`settings_store.py:151`). A URL check cannot import `src.ontology` (layers). | Per-key checks in `src.config` (§2.1) |
+| C9 | M14: apply checks locations and locks | Apply is all-or-nothing over every pending key and gated by the GPU slot only. `save_and_apply` also applies other rows' pending changes. | Per-key gates; a save applies only its own keys (§2.1) |
+| C10 | M12: extend `FORMAT` | `FORMAT` is compared exactly (`deployment_settings.py:319`). Bumping it makes the other A/B slot, which shares the per-account file, read it as unreadable. | Keep `shepherd-deployment-settings/1`; unknown keys survive (`_merged :382-392`) |
+| C11 | M06: four-role entry | The annotation roles have no path flags (fixed names in `--external-dir`, `:219-235`). The script calls the private `_fetch_ontology` (`:155`, `:166`). Its exits are untyped, and it has import side effects (`:41`, `:49-52`). `src` may not import `scripts`. | Move it to `src/kg/workspace_build.py` (§2.8) |
+| C12 | M07/M08: only the hash gap | An HTML page or a role-swapped file parses to zero rows **silently**. The gene-file header check (`gene_id`, `:253`) does not match the current `ncbi_gene_id`. Without MONDO the hpoa parser maps almost nothing, so a full mapping parse cannot be the per-file role check. | Structural scan in the parser (§2.5) |
+| C13 | M09: no whole-directory transaction | Worse: an existing directory without checkpoints is overwritten in place, and POSIX `rename` silently replaces an **empty** directory | Kernel no-replace publish (§2.8) |
+| C14 | M10: receipts are missing | `validate_record` refuses any extra field in a source entry (`provenance.py:262-272`) | Receipts live outside the workspace and join it by digest (§2.6) |
+| C15 | M11: reuse the readers for the publish check | The only full workspace check is the probe's `verify_workspace` (`probe_deployment.py:618-660`), and it needs `src.evaluation` | Move it to `src/evaluation/workspace_check.py` (§2.8) |
+| C16 | M30: hand-offs exist | None carries a version, and no reverse hand-off (Test → Datasets) exists | §2.10 |
+| C17 | M32: the model list's guard | `ListClock` belongs to the model list. Test and Training use serialized concurrency groups. The Datasets page has none (G4: `_refresh`, `_select` and `_run_bar_changed` each run in their own group). | Use one Datasets selection group (§2.10) |
+| C18 | M34 | `setup_demo` takes the GPU lock even with `--device cpu` (`:585-592`) and writes a workspace in place | It moves onto the staged publish (§2.8) |
+| C19 | B05: precedence is documented | `CONFIG_AUTHORITY.md` says nothing about ontology settings. `configs/deployment.yaml:12` promises `SHEPHERD_<KEY>` overrides that nothing implements. | The settings lane writes the section and removes the claim |
+| C20 | B07 19.13 line references | They are stale: the hash is now at `:350-351` (not `:342-343`), the ontology digest at `:328-330`, the loader hash at `:243-246` | Fixed in the BACKLOG row at integration |
+| C21 | Official annotation URLs | The code holds none, only hints (`build_knowledge_graph.py:220`, `hpo_annotations.py:11`) | Checked live today (§4.1) |
+| C22 | Preview binding (A16) | The registry is in neither layer of the binding (G2). The supplied basename is inside the preview id (G3, `cohort_registry.py:1276`). | §2.9 |
+| C23 | T06.5: carry kind, version and workspace to Test | The kind is a property of the listed version. Carrying it separately would be a second truth. | Carry the version label, `manifest_sha256` and the workspace; read the kind on arrival |
+
+---
+
+## 2. The one pipeline as code
+
+```
+ official URL ─┐ download_first → download_ontology (+limits, progress; cancel is SIGINT)
+ browser file ─┼→ uploads.receive_upload (staged) ────┐  one batch per Get
+ import folder ┘  server_lists.resolve_intake_file ───┴→ kg.acquire: verify_source (loader / parser)
+                                                          → kg.source_store.publish (digest dir + receipt)
+                                                                    ↓ (role → sha256, chosen in the GUI or by CLI path)
+                         kg.workspace_build.build_workspace → write_workspace(staging) → verify_workspace
+                                                          → file_modes.publish_directory (no replace)
+                                                                    ↓
+                                     server_lists.list_workspaces → Training / Fine-tune → Models / Diagnosis
+ workspace + split / checkpoint / supplied case file → cohort_registry.prepare_version → commit_import → registry → Test
+ support, once each: settings_store, load_ontology_settings, TrainingManager (slots), D8, server_lists, renderers
+```
+
+### 2.1 Sources settings and resolution (settings lane)
+
+**Owners.** `src/ontology/settings.py` resolves the source URLs. `src/config/server_settings.py` resolves the
+sources folder. `settings_store` is the one writer.
+
+**New settings keys** (`src/config/deployment_settings.py`; `FORMAT` unchanged):
+
+```python
+KEY_SOURCES_DIR = "sources_dir"           # path; in PATH_KEYS and KEYS, so Data locations gets a row
+KEY_SOURCE_URLS = "source_urls"           # {role: [url, ...]}; NOT in KEYS (no Data locations row)
+SOURCE_KEYS: Tuple[str, ...] = (KEY_SOURCE_URLS,)
+SETTING_KEYS: Tuple[str, ...] = KEYS + SOURCE_KEYS   # what parse/compose/pending/save cover
+SUGGESTED[KEY_SOURCES_DIR] = "sources"     # ~/SHEPHERD-data/sources
+```
+
+The file then reads:
+`{"format": "shepherd-deployment-settings/1", "applied": {…, "sources_dir": "/abs", "source_urls": {"hpo": ["https://…"]}}, "saved": {…}}`.
+A role that is absent from `source_urls` has no GUI value. An empty list is never stored: clearing a role removes
+its key.
+
+**The new module `src/config/kg_sources.py`** (lowest layer, so config, utils, ontology and kg all import one
+definition):
+
+```python
+SOURCE_ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")   # provenance.SOURCE_ROLES re-exports this
+ALLOWED_SCHEMES = ("http", "https")       # download.ALLOWED_SCHEMES imports this (one definition)
+MAX_URLS_PER_ROLE = 4; MAX_URL_CHARS = 2048
+def check_source_url(url: str) -> str     # http(s) and a host; no user name, password, query or fragment; ValueError
+def normalise_source_urls(value: Any) -> Dict[str, Tuple[str, ...]]   # ValueError naming the role and URL
+```
+
+**A source URL carries no credentials.** `check_source_url`, which `normalise_source_urls` calls for each URL,
+refuses a user name or password, a query and a fragment, and names the URL without them. It runs wherever a URL
+enters this round's paths: the GUI save, the one-off URL, `acquire_sources.py ROLE=URL`, and the acquisition
+snapshot of every layer, so a legacy YAML URL with credentials is refused for a job (§6 question 2). The CLI build's
+own download path reads the YAML as today. So no argv, job record, progress file or child log can hold a credential
+(A06, T02.5), and nothing has to be stripped after the fact. §2.2 covers the server-chosen redirect hops.
+
+**Sources folder** (`server_settings.py`):
+
+- `ENV_SOURCES_DIR = "SHEPHERD_SOURCES_DIR"`, with an `_FIELDS` entry.
+- `SOURCES_FOLDER = "Source files folder"`, `SOURCES_DIR_NOT_SET`, `SOURCES_DIR_NOTICE`.
+- `sources_directory(environ=None) -> Setting`, by `_directory_setting` with
+  `check=partial(check_operator_directory, what="the source files folder", holds="the source files", outside_repository=True)`.
+- Entries in `check_data_location` and `all_settings`.
+- Its precedence is the existing data-location rule: an environment variable at start, else the applied value, else
+  unset. The variable is named only in a "Ref:" line, never as an instruction.
+- **It is kept apart from the other folders.** It may not be, lie inside or contain the workspaces root or the
+  registry, as saved or applied. Inside the workspaces root it would list as a broken workspace, because
+  `server_lists._workspace_entries` lists every visible subdirectory. The check runs at the save of `sources_dir`,
+  and at the save of either of the other two while a sources folder is set. The same overlap between the registry
+  and the workspaces root is possible today; it is left as it is and becomes a BACKLOG row (§5.7).
+
+**URL resolution** (`src/ontology/settings.py`; the signature `load_ontology_settings(config_path=None)` is
+unchanged, so the four monkeypatched `lambda config_path=None:` stand-ins keep working):
+
+1. **Explicit.** A one-job URL (the GUI "Another URL…" choice, or the CLI `ROLE=URL`; §2.6) wins for that job. It
+   never passes through this function.
+2. **GUI applied.** `deployment_settings.read_saved().applied["source_urls"][role]`.
+3. **Legacy YAML.** `ontology.sources.<role>` in `configs/deployment.yaml`, read only for compatibility (N05).
+   Nothing writes it.
+4. **Built-in.** `DEFAULT_ONTOLOGY_SOURCES`, now with all four roles (§4.1) plus the existing go and mp.
+
+An explicit `config_path` is an explicit input: the YAML it names provides layer 1 for the roles it sets, and the
+roles it leaves out fall back to layer 2, then 4 (the default YAML is not read). An unreadable deployment.json raises
+`OntologySettingsError` naming it: the service fails closed and never ignores a saved value it cannot read.
+Attribution is a new field:
+
+```python
+@dataclass(frozen=True)
+class OntologySettings:          # existing fields kept
+    ...
+    url_layers: Mapping[str, str]   # role -> "config_path" | "settings" | "deployment.yaml" | "built-in"
+```
+
+**Save and apply** (`settings_store.py`, `data_locations.py`):
+
+```python
+# settings_store
+def save(values, environ=None) -> SaveOutcome            # over SETTING_KEYS; per-key check: data locations ->
+                                                         # check_data_location, source_urls -> normalise_source_urls
+APPLY_GATES = {  # key -> resources that must be idle; "gpu_locks" is checked here as today (_old_lock_files)
+    KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
+    KEY_REGISTRY: ("gpu", "gpu_locks", "uploads"), KEY_INTAKE_DIR: ("gpu", "gpu_locks"),
+    KEY_TRAINING_EVIDENCE_DIRS: ("gpu", "gpu_locks"),    # existing keys keep every check they have today
+    KEY_SOURCES_DIR: ("data", "uploads"), KEY_SOURCE_URLS: (),   # a URL waits for nothing: the next job snapshots it
+}   # "uploads" (a file streaming into that folder, §2.3) is added by L-intake-eval with its answer (§5.8)
+def apply_saved(environ=None, *, keys: Optional[Iterable[str]] = None,
+                busy: Optional[Callable[[str], Optional[str]]] = None) -> ApplyOutcome
+class ApplyOutcome(NamedTuple):           # the existing three fields keep their types and meaning
+    applied: bool; pending: bool; message: str
+    applied_keys: Tuple[str, ...] = ()    # added
+    pending_reasons: Mapping[str, str] = {}   # added: key -> its own reason
+# api/services/data_locations
+def apply_saved(keys: Optional[Iterable[str]] = None) -> ApplyOutcome   # via training_manager.run_with_slots
+def save_and_apply(values) -> SaveOutcome                 # applies only values.keys() (C9)
+def save_source_urls(role: str, urls: Sequence[str]) -> SaveOutcome    # [] removes the role's GUI value
+def source_settings_view() -> Dict[str, SourceSetting]    # role -> urls, layer, saved_but_pending, problem
+```
+
+**Public shapes are kept.** `ApplyOutcome` keeps `applied`, `pending` and `message` as they are, so
+`main.py:1223-1240` (`_apply_saved_settings`) and `test_backend_control.py:615-641` need no edit. `deployment_view`
+keeps its one `pending_reason` sentence, which `GET /api/v1/settings/deployment` and `scripts/deployment_settings.py
+--json` give (`deployment_view.py:379-381`), and adds `pending_reasons` (key → its own reason); the panel shows each
+row's own reason. No existing key loses a gate. Startup and the Apply button still apply every pending key.
+
+**Snapshot rule.** A job's URLs, folders and paths are resolved once, by the service that starts it, and passed in
+argv or a plan file. A child never reads settings. The CLI resolves once at its own start. `OntologyLoader` takes
+`settings=` (build lane) so that one build reads its settings once.
+
+### 2.2 Source transfer (sources lane)
+
+The one transfer stays `src/ontology/download.py::download_ontology`. **It is not renamed**: no caller gains from a
+new name, and a rename would churn about 15 stand-ins. Its messages name the file, not "ontology". New optional
+keyword arguments are added; the default behaviour is unchanged.
+
+```python
+# src/ontology/download.py
+@dataclass class TransferResult: final_url: str; hops: Tuple[str, ...]; size_bytes: int; sha256: str  # URLs credential-stripped
+def download_ontology(url, destination, *, policy=None, opener_factory=None, timeout=60.0,
+                      max_bytes: Optional[int] = None,          # over it -> OntologyDownloadError(reason="too_large")
+                      deadline_seconds: Optional[float] = None, # whole transfer; -> reason="timed_out"
+                      progress: Optional[Callable[[int, Optional[int]], None]] = None,  # (received, declared|None)
+                      result: Optional[TransferResult] = None) -> Path
+# src/ontology/loader.py (beside FetchAttempt and OntologyFetchError, which it raises)
+class Delivered(NamedTuple): staged: Path; target: Path; result: TransferResult; attempts: Tuple[FetchAttempt, ...]
+def download_first(name: str, urls: Sequence[str], target_for: Callable[[str], Path], *, policy, **transfer) -> Delivered
+```
+
+- The hooks sit in the read loop (`:380-385`). Staging writes go through `DigestingFile`, so the digest is of the
+  bytes written.
+- A 4xx or 5xx status becomes `reason="http_status"` with the code.
+- **Cancel needs no new exception.** A runner cancel reaches the child as SIGINT (`KeyboardInterrupt`), and an
+  orphaned child's progress hook raises `JobOrphaned` (§2.7). Both are `BaseException`s, which the existing path at
+  `:414-418` already cleans up. (An earlier draft added a `TransferCancelled` that only a test raised; it is
+  dropped.)
+- **`download_first` is the URL-list loop of `OntologyLoader._download_ontology` (`loader.py:495-546`), moved
+  unchanged.** The method calls it, so the rule is defined once:
+  - a policy refusal (`OntologyDestinationRefused`) is recorded, and the next URL is tried;
+  - any other `OntologyDownloadError` is recorded, and the next URL is tried;
+  - the first URL that delivers a whole file ends the list;
+  - any other `BaseException` removes the staging and propagates;
+  - if every URL was refused by policy and none failed otherwise, it raises `OntologyFetchError(reason="refused_by_policy")`;
+    otherwise the existing "nothing delivered" error. Both carry the attempts.
+  - `tests/unit/test_probe_download_phase.py:179-189` (two attempts, both `refused_by_policy`) passes unchanged.
+- **Verification follows the list, as today** (`loader.py:586-598`). A file that arrived whole and then fails its
+  check is refused, and the next URL is **not** tried. So an HTML page answered for `mondo.obo` does not fall back to
+  `mondo.owl`. A change to that rule would be a behaviour change; none is made.
+- **URLs in words.** `download.py` and `loader.py` name every URL, in an exception text or a log line, through
+  `strip_credentials`. A redirect hop's signed query (the final hop of a GitHub release asset), or a legacy YAML
+  URL's user name, therefore never reaches a refusal, a progress reason or a log. Today the redirect check names the
+  whole hop (`download.py:189-251`), and the loader logs it (`loader.py:519`, `:530`).
+- `strip_credentials` **stays** in `src/utils/pyg_native_check.py`, which imports only the standard library.
+  Ontology and kg import it from there. No move is needed, and so `test_pyg_install_identity.py:58` is untouched.
+- The signed final hop is never stored or shown. Inputs carry no credentials at all (§2.1, `check_source_url`).
+
+### 2.3 Browser intake route (intake-eval lane)
+
+An upload only **stages** a file and returns its id, for a source role as for a case file. No upload starts a job.
+A role's sent file becomes that role's choice in the Sources view, and the next **Get** checks it in one batch with
+the other roles (§2.6, G6). So four local files can be sent one after another, or at once, while a build runs: only
+Get waits for the data slot.
+
+```
+POST /api/v1/uploads/{kind}?name=<original basename>     dependencies=OPERATOR_ONLY
+     body: the raw file bytes (application/octet-stream), Content-Length required
+     kind ∈ UPLOAD_KINDS (the four roles and "cases")
+     -> 201 {"upload_id", "kind", "name", "size_bytes", "sha256"}
+     refusals -> {"detail": words}: 400 kind/name, 403 D8, 409 root not set, 411 no length, 413 over limit, 507 no space
+```
+
+```python
+# src/api/services/uploads.py
+UPLOAD_KINDS = SOURCE_ROLES + ("cases",)
+UPLOAD_LIMITS = {**source_store.SIZE_LIMITS, "cases": 64 * MB}      # MB = 10**6 (§4.2); the GUI's size words read it
+class UploadRefused(Exception): status: int; words: str
+class StagedUpload(NamedTuple): upload_id: str; kind: str; name: str; root: Path; path: Path; size_bytes: int; sha256: str
+async def receive_upload(request: Request, kind: str, name: str) -> StagedUpload
+def resolve_upload(kind: str, upload_id: str, environ=None) -> StagedUpload   # refuses a root that is no longer applied
+def discard_upload(kind: str, upload_id: str, environ=None) -> None
+def sweep_uploads(root: Path, *, older_than_seconds: float = 86400) -> int     # only .incoming/up-* entries
+def open_upload_reason(root: Path) -> Optional[str]   # "A file is being sent into this folder", while one streams
+# src/api/routes/uploads.py
+router = APIRouter(); @router.post("/uploads/{kind}", dependencies=OPERATOR_ONLY)
+async def upload(kind: str, request: Request, name: str = Query(...)) -> JSONResponse
+```
+
+**Checks before the first `receive()`, in this order:**
+
+1. D8.
+2. The kind.
+3. The name, by the plain-name rule: one component, not `.`/`..`, no leading dot, no `/` `\` NUL or control
+   character, at most 255 UTF-8 bytes.
+4. The destination root is set and usable: `sources_directory()` for a role, `cohort_registry()` for cases. The root
+   is **captured** here: the upload is registered as open under it (in process, until it ends), and its id is bound
+   to it.
+5. `Content-Length` is present and at most the kind's limit.
+6. `shutil.disk_usage(root).free >= length + 512 MB`.
+
+The data slot is not checked: staging a file needs no job.
+
+**Streaming.**
+
+- The body is read with `async for chunk in request.stream()` into a server-named file, created `O_EXCL` inside
+  `<root>/.incoming/`:
+  - for a role: `up-<uuid>.part`, then renamed to `up-<uuid>`;
+  - for cases: `up-<uuid>/<name>.part`, then renamed to `<name>` inside a server-named directory, so that
+    `prepare_import` records the user's basename (G3). The preview id rule is unchanged.
+- Each chunk is written in a worker thread through `DigestingFile`.
+- The transfer is aborted, and its file removed, when:
+  - more bytes arrive than `Content-Length`, or the stream ends short of it (a client disconnect);
+  - no chunk arrives for 60 s;
+  - any exception or cancellation occurs.
+- Only that one file is removed. The registry's `.incoming` lies outside `versions/`, so `list_versions` never sees
+  it. Sources' `.incoming` holds no store layout.
+- A browser refresh during an upload aborts it (a browser limit), with nothing left behind. The UI says "Keep this
+  page open until the file is sent."
+
+**Using a staged file.**
+
+- `resolve_upload` re-reads the root of its kind and refuses an upload whose bound root is no longer that root:
+  "The source files folder changed after this file was sent. Send it again." It then discards the file. This is what
+  keeps a crossing Apply correct.
+- An Apply of the folder an upload streams into waits while it is open (`APPLY_GATES` resource `"uploads"`, §2.1), so
+  a long upload is not wasted. The binding above covers the moment the two cross.
+- A role's sent file is used by the next Get: `source_acquisition.start` takes `RequestItem(role, "upload",
+  upload_id=…)`, resolves it, and renames it into the job's own `<sources_dir>/.incoming/<job_id>/` before the child
+  starts. The job owns it from then on and removes it at its end, published or not (§2.7).
+- A sent file never used is removed by `sweep_uploads` after 24 h; a sweep runs at each upload, on the root it
+  receives into. A file left in a folder that is no longer applied stays until that folder is in use again. It is
+  this system's own `.incoming/up-*`, never a user file.
+
+**Uploaded case files.** One is removed after its Commit (the core keeps its own copy, `_keep_source`), when the
+flow's source changes, or by `sweep_uploads` after 24 h.
+
+**Browser side** (`src/webui/components/file_intake.py`):
+
+- An `<input type=file>` plus XHR with `upload.onprogress`, posting to the route. The size limit is said beside
+  Choose a file…, before a file is chosen (T02.3, §4.4).
+- On success it writes the JSON answer into a hidden Gradio Textbox and fires `input`. The handler re-checks D8.
+- `gradio_api/upload` stays refused. Its `REFUSALS["upload"]` words and the docstrings at `gradio_routes.py:26-28`
+  and `webui/app.py:282-291` now point to this receiver.
+
+### 2.4 Server intake pick (sources lane)
+
+```python
+INTAKE_SUFFIXES = {"cases": (".json",), "hpo": (".obo", ".owl"), "mondo": (".obo", ".owl"),
+                   "phenotype_hpoa": (".hpoa",), "genes_to_phenotype": (".txt", ".tsv")}
+def list_intake_files(environ=None, *, kind: str = "cases") -> Listing        # default keeps every caller as is
+def resolve_intake_file(name: str, environ=None, *, kind: str = "cases") -> Path
+```
+
+- The rules stay the same: listed by name only, confined (`_inside`), regular files, a stat and no read, and resolve
+  re-checks the name.
+- A picked source file is **copied**, read once while hashed, into the job's own staging. The user's file is never
+  moved or linked.
+- Legacy files (`data/external/*`, `~/.shepherd/ontologies/*`) are adopted by placing them in the import folder and
+  picking them. Their receipt says `server_file` with an unknown origin.
+
+### 2.5 Role validation and verification levels (sources lane, which also owns the parser)
+
+`source_store.LEVELS = ("received", "format_ok", "buildable")`:
+
+| Level | Ontology (`hpo`, `mondo`) | Annotation (`phenotype_hpoa`, `genes_to_phenotype`) |
+|---|---|---|
+| `received` (downloaded, uploaded or copied) | Every byte arrived: the declared length matched, the size is within the limit, and the SHA-256 is of the bytes written | same |
+| `format_ok` | The content is OBO (`format-version:`) or OWL/RDF (`<?xml` / `<rdf:RDF`). An HTML page is refused here. | Not HTML, and valid UTF-8. A header recognised as the **other** annotation role is refused with that name. |
+| `buildable` | `OntologyLoader().load(path, expect=role)` passes: the build's own parse, role check and imports refusal | `HPOAnnotationParser().scan(role, path)` finds at least one annotation row in the build parser's structural form |
+
+- Only `buildable` is published.
+- A failure keeps the level reached and its reason in the job's progress: "Received 35.8 MB; this is an HTML page,
+  not an annotation file." A truncated download is refused at `received`.
+- "Buildable" means that one file reads as its role. The MONDO pairing (the OMIM/ORPHA mapping) is checked by the
+  build. The existing counters say how many rows did not map.
+
+**Parser changes** (`src/data_sources/hpo_annotations.py`; they also fix BACKLOG 19.13 at its shared root):
+
+```python
+class AnnotationFormatError(ValueError)                       # names the file, the role and why
+class AnnotationRead(NamedTuple): sha256: str; size_bytes: int; declared_version: Optional[str]
+class HPOAnnotationParser:
+    last_reads: Dict[str, AnnotationRead]                     # set by every parse_* and scan
+    def parse_phenotype_hpoa(self, path) -> List[Dict]        # return unchanged; read_once, then parse those bytes
+    def parse_genes_to_phenotype(self, path) -> Tuple[List, List]
+    def scan(self, role: str, path) -> AnnotationScan         # rows, rows_with_hp_id, declared_version; no MONDO needed
+```
+
+- There is one structural row generator, used by `parse_*` and `scan`. It reads the bytes of `read_once` with
+  `io.TextIOWrapper(io.BytesIO(read.data), encoding="utf-8")`, the same text semantics as `open(path, "r")`.
+- **It keeps today's row rule exactly** (`hpo_annotations.py:160-170`, `:250-261`): a line starting `#` is skipped,
+  and in genes_to_phenotype one starting `gene_id` too; then `line.strip()`; an empty line is skipped; the line is
+  split on tabs; fewer than 4 fields is skipped. So the same files give the same graph and the same fingerprint (G8,
+  T04.4), and a test pins that (§5.4). The header recognition of `format_ok` is a separate check in `scan`. It does
+  not change which rows a parse keeps.
+- `scripts/audit_generator_fidelity.py:410-430` **keeps its own reader**. It audits the generator's output against
+  the raw file under its own documented rule (`rstrip("\r\n")`, for the leading-tab case), and an audit that reused
+  the code it checks would prove less. It is listed as retained in §3 for A22.
+- An HTML start or zero structural annotation rows raises `AnnotationFormatError`, in the build as well (no more
+  silent empty graphs). Rows that do not map to MONDO stay counted, as today, and are not a refusal.
+- The declared version comes from `#version:` (or `#date:`) in phenotype.hpoa. genes_to_phenotype.txt declares none,
+  so it is `None`.
+- The build records `parser.last_reads[role].sha256`. The `file_sha256(path)` calls at
+  `build_knowledge_graph.py:350-351` are deleted.
+
+### 2.6 Managed source store and receipts (sources lane)
+
+**Layout.** Content-addressed, immutable, under the sources folder. Never an ontology root: candidate search is
+top-level only, and the files sit two levels down.
+
+```
+<sources_dir>/
+  .incoming/                      staging this system owns: up-<uuid>[.part] (sent, not yet used),
+                                  <job_id>/ (a job's own staging, its sent files included; removed at its end)
+  <role>/<sha256>/<canonical name>     hp.obo|hp.owl, mondo.obo|mondo.owl, phenotype.hpoa, genes_to_phenotype.txt
+  <role>/<sha256>/receipt-<YYYYmmddTHHMMSSZ>-<job_id>.json     one per acquisition, never rewritten
+```
+
+- Canonical names keep the provenance `filename` the same as a CLI build's, and no user-given name becomes a server
+  path (A06).
+- Identical bytes are one file with several receipts (A07).
+- Different bytes are a new directory, and the old one is untouched.
+
+**Receipt.** JSON, mode 0644, written with `write_json_atomic` under a name unique to the job (timestamp and job
+id), and never rewritten:
+
+```json
+{"format": "shepherd-source-receipt/1", "role": "phenotype_hpoa",
+ "sha256": "<64 hex>", "size_bytes": 35816037, "filename": "phenotype.hpoa",
+ "declared_version": "2026-09-02",            "verification": "buildable",
+ "method": "download",                         "locator": "https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa",
+ "resolved": ["https://github.com/obophenotype/human-phenotype-ontology/releases/download/v2026-09-01/phenotype.hpoa",
+              "https://release-assets.githubusercontent.com/github-production-release-asset/41063438/30a4…"],
+ "counts": {"rows": 270000, "rows_with_hp_id": 269000},
+ "acquired_at": "2026-11-29T07:15:05Z", "job_id": "sources-20261129-071505-ab12cd"}
+```
+
+- `method` is one of `download`, `upload`, `server_file` or `adopted`.
+- `locator`:
+  - for a download, the requested URL through `strip_credentials`;
+  - for an upload, the plain-checked original basename;
+  - for a server file, its import-folder name;
+  - for an adoption, `null`.
+- `resolved` holds the redirect hops through `strip_credentials`. The signed query is dropped.
+- The release tag in a hop is a **locator**, not a declared version.
+
+```python
+# src/kg/source_store.py
+SIZE_LIMITS = {"hpo": 250 * MB, "mondo": 1 * GB, "phenotype_hpoa": 250 * MB, "genes_to_phenotype": 250 * MB}  # decimal, §4.2
+@dataclass(frozen=True) class Receipt: ...fields above...
+@dataclass(frozen=True) class StoredSource: role; sha256; path; size_bytes; receipts: Tuple[Receipt, ...]; problem: Optional[str]
+def list_store(root: Path) -> List[StoredSource]       # stats and small receipt reads only; never hashes
+def resolve(root: Path, role: str, sha256: str) -> Path   # needs a buildable receipt, else SourceRefused
+def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSource
+def read_receipt(path: Path) -> Receipt                # json.loads: one pin entry
+# src/kg/acquire.py
+@dataclass(frozen=True) class AcquireItem: role: str; method: str; urls: Tuple[str, ...] = (); path: Optional[Path] = None; locator: Optional[str] = None
+def verify_source(role: str, path: Path) -> Verified   # §2.5; raises SourceRefused(level_reached, reason)
+def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy, progress: JobProgress) -> List[ItemResult]
+```
+
+**`publish`, in order:**
+
+1. `file_modes.place_new(staged, <dir>/<name>)`: the existing no-clobber placement (`_place_new`,
+   `file_modes.py:256-276`, made public), a hard link, or on a filesystem without hard links an exclusive claim then
+   a replace. A raw `os.link` would lack that fallback. If the file is already there (`EEXIST`), it must match the
+   size, and only a receipt is added.
+2. Write the receipt. The receipt is the commit point for "usable".
+3. Remove the staged name.
+
+A crash between steps 1 and 2 leaves a complete, digest-named file without a receipt. It is listed as
+"Origin unknown · Not checked" and can be adopted with **Check**: a sources job with `method="adopted"`. That job
+re-verifies the file and its digest against the directory name, then adds a receipt with an unknown origin. Nothing
+fabricates history.
+
+**Thin wrappers.**
+
+- `server_lists.list_sources(environ=None) -> Listing` wraps `list_store` (items with `role`, `sha256`,
+  `size_bytes`, `filename`, `declared_version`, `receipts`, `problem`).
+- `server_lists.resolve_source(role, sha256, environ=None) -> Path` wraps `resolve`.
+
+**Service and child.**
+
+```python
+# src/api/services/source_acquisition.py
+@dataclass(frozen=True) class RequestItem: role: str; method: str; url: Optional[str] = None   # url = explicit one-off
+    intake_name: Optional[str] = None; upload_id: Optional[str] = None; sha256: Optional[str] = None  # sha256: Check
+def start(items: Sequence[RequestItem]) -> Dict[str, Any]   # one batch: resolves the snapshot once, writes the plan,
+                                                            # moves sent files into the job's staging, start_data_job
+def retry(job_id: str) -> Dict[str, Any]                    # a new job for the failed items of job_id, from its record
+```
+
+The job record's `inputs` hold each item's **choice** (`configured`, `url`, `server_file`, `upload` or `adopted`) beside
+the snapshot resolved from it. **Retry** starts a new job, with a new id (T02.8), for the failed items:
+
+- a configured item takes the URLs configured **now**: a retry is the next job, and a new job takes a new snapshot
+  (T01.4);
+- a one-off URL is reused as recorded;
+- an import-folder file is resolved again by its name (refused if it is gone);
+- a Check is repeated on the same digest;
+- an upload item is **not** retried, because its bytes left with its job. The GUI offers "Send the file again".
+
+`retry` refuses, with the job's words, a job that is still running or that has no failed item. A build has no retry
+function: **Build again** submits the build form through the same `start_build` (§2.8). The form keeps its values
+after a failure, and after a refresh it is refilled from the record (`BuildForm.from_inputs(job["inputs"])`), so the
+user can change the name or the budgets before building again.
+
+```
+scripts/acquire_sources.py --sources-dir DIR [--job-id ID] [--progress-file F] ROLE=SOURCE [ROLE=SOURCE ...]
+   SOURCE: an http(s) URL (repeat the role for fallbacks, in order), an absolute file path, or "default"
+           (the configured URLs, resolved once at start; the runner never passes "default")
+   exit 0 every item buildable; 1 any item failed (the others are published); 2 settings error; 130 cancelled
+```
+
+The runner's plan is the same argv. `start` renames each sent file from `.incoming/up-<uuid>` into the job's own
+`<sources_dir>/.incoming/<job_id>/` before the child starts (§2.3). A path there is an upload, recorded as `upload`,
+and removed with the job's staging at its end, published or not. Any other path is copied, read once while hashed,
+and recorded as `server_file`. Items run one after another, in role order. A cancelled job publishes nothing more.
+
+### 2.7 Job runner: resource classes, records and projections (jobs lane)
+
+**One runner and one lifecycle** (spawn, process group, monitor, log tail, stop escalation, shutdown), with two
+slots:
+
+```python
+GPU, DATA = "gpu", "data"
+@dataclass(frozen=True) class JobType: ...existing...; resource: str = GPU
+# The two data rows are added by the lanes that add their scripts (L-sources, L-build; §5.8):
+JOB_TYPES["sources"] = JobType("sources", "A source download", "No source download is running",
+                               "scripts/acquire_sources.py", "cancelled", resource=DATA)
+JOB_TYPES["build"]   = JobType("build", "A workspace build", "No workspace build is running",
+                               "scripts/build_knowledge_graph.py", "cancelled", resource=DATA)
+self._slots: Dict[str, Optional[_Job]] = {GPU: None, DATA: None}
+_active = property(lambda self: self._slots[GPU])       # read-only: never a second truth (N06)
+```
+
+**How the slots behave.**
+
+- `_slot_refusal_locked(kind)` refuses when the runner is closed or `_slots[kind.resource]` is busy. It reads
+  `lock_state()` **only** for `resource == GPU`.
+- A data job does not read or take the GPU lock, does not block `serving_refusal`, does not show on the GPU chip
+  (`active_job` and `gpu_state` read the GPU slot), and runs without CUDA or a workspaces root. For a download, only
+  the sources folder is needed. For a build, the workspaces root and the sources folder are needed.
+- There is one data slot per service: one download batch or one build at a time. A second data request is refused
+  with the running job's noun.
+
+**New public methods** (`TrainingManager`):
+
+```python
+def new_job_id(self, kind: str) -> str                                     # f"{kind}-{YYYYmmdd-HHMMSS}-{6 hex}"
+def start_data_job(self, kind: str, *, job_id: str, args: Sequence[str], inputs: Mapping[str, Any],
+                   owned_paths: Sequence[Path]) -> Dict[str, Any]          # {"success","job_id","status","error"}
+def cancel_job(self, job_id: str) -> Dict[str, Any]                         # exact id; another or ended job: refused
+def job_status(self, job_id: str) -> Optional[Dict[str, Any]]
+def last_job(self, kind: str) -> Optional[Dict[str, Any]]                   # memory, else the newest record
+def get_log(self, job_type: str, job_id: Optional[str] = None) -> Dict[str, Any]
+    # unchanged {"job_type", "job_id", "lines"} (readers: test_page.py:937, probe :4666, :5418, :5555,
+    # tests/integration/test_job_runner_measure.py, test_job_runner.py:1107); job_id picks that job, or refuses
+def busy_reason(self, resource: str = GPU) -> Optional[str]
+def run_with_slots(self, action: Callable[[Callable[[str], Optional[str]]], T]) -> T
+    # run_while_idle stays as its projection until L-settings switches its one caller, then is deleted (§5.8)
+def stop_training(self, job_id: Optional[str] = None); def cancel_test(self, job_id: Optional[str] = None)
+def close_if_idle(self) -> bool                                             # every slot idle
+def end_running_jobs(self) -> List[Dict[str, Any]]                          # replaces end_active_job; parallel
+def open_records(self, directory: Optional[Path]) -> List[str]              # startup: mark interrupted
+def job_records_directory(environ=None) -> Optional[Path]   # state_directory()/jobs/<instance_key(PROJECT_ROOT, settings file)>
+```
+
+**Data job status** (`job_status` and `last_job`):
+
+`{"job_id", "kind", "noun", "resource", "status", "started", "ended", "elapsed_seconds", "exit_code",
+"error_message", "inputs", "progress", "after_publish"}`
+
+`status` is one of `running`, `stopping`, `completed`, `failed`, `cancelled` or `interrupted`.
+
+**The child contract.**
+
+- The runner appends `--job-id <id> --progress-file <records>/<id>.progress.json`.
+- The child reports through `src/utils/job_progress.py`:
+
+  ```python
+  class JobOrphaned(BaseException)
+  class JobProgress:                       # path None = no file (CLI by hand)
+      def __init__(self, path: Optional[Path], *, min_interval: float = 0.5)
+      def stage(self, name: str, *, role: Optional[str] = None, total: Optional[int] = None, unit: Optional[str] = None)
+      def advance(self, done: int, total: Optional[int] = None)     # throttled; calls check_parent
+      def item(self, role: str, level: str, *, reason=None, sha256=None, size_bytes=None)
+      def check_parent(self)               # os.getppid() changed -> JobOrphaned
+  def read_progress(path: Path) -> Optional[Dict[str, Any]]        # json.loads: one pin entry
+  ```
+
+  The progress file is
+  `{"format": "shepherd-job-progress/1", "job_id", "updated_at", "stage", "role", "done", "total", "unit", "items": {role: {"level", "reason", "sha256", "size_bytes"}}}`.
+  It is written atomically. `total` is `null` when unknown. There are no fake percentages and no ETA.
+- `check_parent()` runs at every tick **and immediately before every publish**. An orphaned child (the service
+  died) cleans its own staging and exits before it publishes anything.
+- **Publishing is the commit point.** After a successful publish, the child ignores SIGINT, writes the stage
+  `published`, and exits 0.
+
+**Job records** (only what restart recovery needs; this is not a history database).
+
+- Each record is `<records>/<job_id>.json`, mode 0600, written with `write_json_atomic`. The newest 50 per kind are
+  kept.
+- The record is written **before** `Popen` (status `starting`), updated with the pid after it, and closed at the
+  end:
+
+  ```json
+  {"format": "shepherd-job-record/1", "job_id": "build-20261129-071505-ab12cd", "kind": "build", "resource": "data",
+   "status": "running", "owner_pid": 1234, "pid": 5678, "started": "…Z", "ended": null, "exit_code": null,
+   "error_message": null, "inputs": {…plain data…}, "owned_paths": ["/…/workspaces/.build-build-20261129-071505-ab12cd"]}
+  ```
+
+- **Startup** (`main.py` `lifespan`, after `_open_the_gpu_slot`): `open_records(job_records_directory())`.
+  - Every record in `starting`, `running` or `stopping` whose owner process is gone (`owner_pid` not alive and not
+    this process) becomes `interrupted`. The launcher's instance lock makes a live second owner impossible in a
+    normal start, and the liveness check keeps a hand-started second service safe.
+  - Its `owned_paths` are removed.
+  - If its progress reached `published`, the record says "Interrupted after the workspace was published; it is
+    complete."
+  - Nothing is relaunched.
+- **Removal safety.** An owned path is removed only when its name contains the job id and its parent is a
+  `.incoming` directory, or the workspaces root **recorded in the job's own record** (`inputs`), compared by resolved
+  path. The setting as it reads now is never the judge, so an Apply between a job's start and its end changes
+  nothing about what is removed.
+- A job's record `inputs` are plain data. They hold no credential, because no URL that enters a job can carry one
+  (§2.1).
+- The runner also removes the owned paths after any non-completed end, once the process group is gone. This covers
+  a SIGKILLed child.
+- Tests and the probe construct `TrainingManager()` without records (`open_records` is never called). Only the
+  service persists records.
+
+**Projections kept for existing clients.** These are unchanged in shape and still read the GPU slot and `_last`:
+`get_status()`, `get_test_status()`, `get_job_status_word()`, `get_log()`, `active_job()`, `gpu_state()`,
+`GET /api/v1/training/status` (`TrainingStatusResponse`), and `serving_refusal`. They never consult the records, so
+after a restart training still reads `idle` as today. No new job HTTP route is added: the WebUI reads the runner in
+process, as Training and Test do.
+
+**Stop service and Restart.**
+
+- `close_if_idle` and `is_training_active` count every slot.
+- The refusal words name the running job's noun. "A workspace build is running" replaces "A GPU job (training or a
+  test run) is in progress" whenever the data slot is the busy one.
+- `end_running_jobs` stops both slots in **parallel** threads, so `END_ACTIVE_JOB_SECONDS` (110 s) still fits
+  `TimeoutStopSec=150`.
+
+### 2.8 Build service and publish (build lane)
+
+```python
+# src/kg/workspace_build.py   (the orchestration moved out of scripts/build_knowledge_graph.py; no copy remains)
+@dataclass(frozen=True) class SourceInput: path: Path; expect_sha256: Optional[str] = None
+@dataclass(frozen=True) class WorkspaceBuildRequest:
+    target: Path                                   # <parent>/<name>; must not exist
+    sources: Mapping[str, SourceInput]             # GUI: all four; CLI may leave mondo/hpo to roots or a download
+    feature_dim: int = 128; samples: Optional[SampleBudget] = None    # None = graph-only (CLI only)
+    val_disease_fraction: float = 0.15; sample_seed: int = 42
+    settings: Optional[OntologySettings] = None    # snapshot; read once, only if a role has no path
+    ontology_cache_dir: Optional[Path] = None; force_download: bool = False
+    staging_name: Optional[str] = None             # ".build-<job_id>"; default ".build-<pid>-<8 hex>"
+class BuildRefused(Exception)                      # typed: name taken, budgets, unidentified source, digest mismatch
+def build_workspace(request, *, verify: Callable[[Path], Any],
+                    progress: Optional[JobProgress] = None) -> WorkspaceBuildResult
+def select_and_load(loader, ontology, explicit_path, cache_dir, force_download)   # moved _select_and_load
+def verify_graph_only(directory: Path, written: WorkspaceWrite) -> None            # graph readers, CLI graph-only
+# src/evaluation/workspace_check.py
+def verify_workspace(directory: Path)   # moved unchanged from probe_deployment.py:618-660; the probe imports it
+# src/ontology/loader.py
+class OntologyLoader: def __init__(self, cache_dir=None, *, settings: Optional[OntologySettings] = None)
+    def fetch_ontology(self, name, *, force_download, roots=()) -> Ontology      # public; was _fetch_ontology
+```
+
+**Order inside `build_workspace`:**
+
+1. Run the phase-one checks before reading anything: the target is absent, `validate_feature_dim`,
+   `validate_sample_budgets`, the fraction is in (0, 1), and the seed is an integer.
+2. Create `<target.parent>/<staging_name>` with `mkdir(exist_ok=False)`.
+3. Load MONDO, then HPO, through `select_ontology_file(explicit_path=…)` and `load(expect=role)`. Check each digest
+   against `expect_sha256`.
+4. Parse the annotations with the same-read parser and check their digests.
+5. Build the graph.
+6. `write_workspace(kg, staging, …)`, unchanged.
+7. `verify(staging)`: `verify_workspace` for a sampled build, `verify_graph_only` otherwise.
+8. `publish_directory(staging, target)`.
+9. Report the stage `published` and return.
+
+**Failures, cancel and interruption.**
+
+- Any `BaseException` before step 8 removes the staging directory.
+- A name taken at step 8 is refused: nothing is replaced, the staging is removed, and the reason names the
+  workspace that appeared.
+- Disk full (`ENOSPC`) is a failure with its own words. Nothing is published.
+- `--force-download` is never passed by the GUI. Every GUI build is from four explicit store paths. The CLI keeps
+  roots and downloads (the retained path of §3).
+
+**`publish_directory(staged: Path, target: Path) -> None`** goes in `src/utils/file_modes.py`, beside
+`publish_chunks`:
+
+- **Linux.** `renameat2(AT_FDCWD, staged, AT_FDCWD, target, RENAME_NOREPLACE)` through `ctypes` (the glibc ≥ 2.28
+  symbol), then an fsync of the parent.
+- **What guarantees no overwrite under concurrency on Linux.** The kernel checks for the name and performs the
+  rename as one operation under the parent directory's lock. If any entry named `target` exists (a file, a link, an
+  empty directory or a full one), the call fails with `EEXIST` and changes nothing. So of N concurrent publishers to
+  one name, exactly one succeeds. Measured in this container (an ext-family filesystem, kernel 6.18): 50 threads gave 1 winner and 49 `EEXIST`; an empty target
+  directory gave `EEXIST`, where `os.rename` replaced it silently (`probe/rn_probe.py`).
+- **Preconditions, and how far the guarantee reaches.**
+  - Staging is created beside the target, so both are on one filesystem.
+  - What holds for any writer: `RENAME_NOREPLACE` never replaces an existing name, and no workspace path or name is
+    recorded in a workspace's artifacts, so a published directory is the same bytes under its new name.
+  - **Among the producers of this code** (the GUI build, the CLI build and `setup_demo`), `write_workspace` writes
+    only into a fresh staging directory. So no two of them publish one name, and none writes into a published
+    directory.
+  - The probe and the test fixtures call `write_workspace` directly (`probe_deployment.py:1434`, `:1628`, `:1707`,
+    `:8065`, `:8185`; `tests/fixtures/registered_cohort.py:129`; …), into their own temporary roots, never a
+    configured workspaces root. They stay as they are.
+  - **Not covered:** the other A/B slot's older code. It shares this account's `deployment.json`, and so the
+    workspaces root (C10), and its `build_knowledge_graph.py --workspace` and `setup_demo.py` still rebuild a
+    checkpoint-free workspace in place (C13). T08 and the H sheet say not to run them on the shared root until both
+    slots carry this code (§6, risk 12). Training also writes checkpoints into a published workspace, by design; that
+    is not a producer.
+- **Fallback.**
+  - Used when the symbol is missing, or the call answers `EINVAL` or `ENOSYS` (for example on NFS), and on other
+    POSIX systems: `os.mkdir(target)` as an exclusive claim, then `os.rename(staged, target)` onto that empty claim.
+    `rename(2)` refuses a non-empty directory, so content is never overwritten. The cost is one rename during which
+    an empty directory is visible.
+  - Windows: `os.rename`, which refuses an existing target.
+
+**CLI** (`scripts/build_knowledge_graph.py`, a thin entry with no algorithm):
+
+- New flags: `--phenotype-hpoa-path`, `--genes-to-phenotype-path` (falling back to `--external-dir/<fixed name>`),
+  `--expect-sha256 ROLE=HEX` (repeatable), `--job-id`, `--progress-file`.
+- An existing `--workspace` is refused before anything is read. **This is a behaviour change**: rebuilding into a
+  directory in place is gone (G4, A13). The guides are updated at integration.
+- Exits: 0 published; 1 refused or failed; 2 settings error; 130 cancelled.
+- **`build_knowledge_graph()` keeps its signature** and its refusal as `SystemExit`, now with `BuildRefused`'s words.
+  It is the thin entry with real callers: its `main`, the probe's phase F (`probe_deployment.py:9134`, `:9184`) and
+  the tests (`test_data_pipeline.py`, `test_workspace_producer.py`, `test_dataset_record_required.py`,
+  `test_ontology_selection_cli.py`, `tests/integration/test_build_provenance.py`). It builds a
+  `WorkspaceBuildRequest` and calls `build_workspace`.
+- **The retained CLI download.** `--force-download` and the no-candidate fallback (`:153-166`) still fetch into the
+  ontology cache through `OntologyLoader.fetch_ontology`, with no receipt. That is the automation path (§3). The GUI
+  never passes them and never reads the cache. The script's annotation hints (`:219-221`, hpo.jax.org) name
+  `DEFAULT_ONTOLOGY_SOURCES` instead, so the CLI, the service and the UI share one list (T02.1).
+- `scripts/setup_demo.py` builds `demo` through `publish_directory` and refuses an existing target, like every
+  producer.
+
+**Start service** (`src/api/services/workspace_builds.py`):
+
+```python
+@dataclass(frozen=True) class BuildForm: name: str; sources: Mapping[str, str]     # role -> sha256
+    feature_dim: int; num_train: Optional[int]; num_val: Optional[int]; val_disease_fraction: float; sample_seed: int
+    @classmethod
+    def from_inputs(cls, inputs: Mapping[str, Any]) -> "BuildForm"      # the form a build job recorded (Build again)
+def check_build_form(form: BuildForm, environ=None) -> Dict[str, str]   # field -> problem; {} = startable
+def start_build(form: BuildForm) -> Dict[str, Any]                       # check, resolve_source x4, start_data_job
+```
+
+The job's record `inputs` hold the form as plain data and the workspaces root it was started against (the removal
+rule of §2.7 reads that root).
+
+- One function decides every phase-one field problem. The GUI shows its answers beside the fields, and the runner
+  start refuses with the same words (A14).
+- A new name follows the existing identifier rule, `cohort.validate_split_name`, worded for a workspace. The rule is
+  not applied to existing names or to CLI paths (G8).
+- Allocation minimums are known only after the graph is built. They are reported by the shared
+  `require_budget_coverage` refusal, and nothing is published.
+
+### 2.9 Shared evaluation import flow (intake-eval lane)
+
+**Core** (`cohort_registry.py`; the CLI moves onto the same dispatch):
+
+```python
+def prepare_version(kind: str, *, registry, data_dir, label: str, role: str, source_path=None,
+                    partial_policy=None, checkpoint=None) -> ImportPlan   # supplied | generated | kg_edges
+def generated_roles(data_dir) -> Tuple[str, ...]    # G8: the one rule (split files ∩ GENERATED_SPLITS)
+def nothing_to_commit(plan: ImportPlan) -> Optional[str]   # G10: moved from scripts/import_cohort.py
+```
+
+**UI** (`src/webui/components/evaluation_import.py`, a non-page module, G6):
+
+- `create_evaluation_view(ctx, page) -> EvaluationView`.
+- It also takes over `case_free` (G13; Test imports it) and the preview renderer, which reads both
+  `dataset_record` shapes.
+
+**The form.**
+
+- Kind: "Supplied cases", "Generated split" or "Graph edges".
+- Source: for Supplied, a file in the import folder (`kind="cases"`) or one sent from the browser (§2.3, cases).
+- Workspace: the Datasets selection.
+- Checkpoint: Graph edges only, operator only, from `model_list.checkpoint_choices`. It is dimmed with a reason when
+  the workspace has none, and it never blocks the other kinds.
+- Role: generated roles come from `generated_roles`. `test` is never offered as generated.
+- Lost terms (the partial policy) and label.
+- Actions: **Preview**, then **Import**.
+
+**Binding.** A preview is bound to `{kind, registry (resolved, G2), workspace name + dataset fingerprint, source
+(intake name or upload id + basename), checkpoint key, role, policy, label}` plus the core's `preview_id`.
+
+- Import prepares again from fresh reads. It refuses when the form or the resolved registry differs, then calls
+  `commit_import(plan, registry, expected_preview_id)`.
+- There is one server-wide import concurrency group, `shep-eval-import` (renamed from `shep-test-import`), limit 1.
+  The follow-up read runs in the Datasets selection group.
+- Graph edges stays in the request, like the CLI (G9). The lane measures it on the demo and on the largest workspace
+  available, and records the time.
+
+**Test page.**
+
+- The drawer, its form, callbacks, state, CSS and tests retire (N01).
+- "Import a version…" navigates to Datasets › Evaluation data, with the workspace and `return_to="test"`.
+- Test reads `version` from `ctx.test_model` (§2.10).
+- `cancel_test(job_id=<shown job>)` replaces the unbound Cancel (A08).
+
+### 2.10 Datasets page: three views and cross-page context
+
+- **View switch** (level 3 segmented, `gr.Radio(elem_classes=["shep-seg"])`, `elem_id="shep-ds-view"`):
+  **Workspaces** (the default) · **Sources** · **Evaluation data**. The intake-eval lane adds Workspaces and
+  Evaluation data. The gui lane adds Sources.
+- **One selection group.** `DATASETS_SELECTION = "shep-ds-selection"`, limit 1, `trigger_mode="multiple"`. Every
+  writer of the selected workspace or view uses it: refresh, row select, run-bar change, an arriving hand-off, a
+  commit follow-up and a job-end refresh (fixes G4). The three views share the workspace selection. Raw sources are
+  never shown as belonging to a workspace.
+- **Hand-offs** (`shell.py`):
+  - `ctx.test_model` gains the optional keys `version` (the label) and `manifest_sha256`. Test keeps the version
+    while it is listed with that digest. Otherwise it says "That version changed since it was chosen."
+  - **Back to Test ›** hands over the version only. Test then keeps the checkpoint it had when "Import a version…"
+    was pressed (T05.1, "return to the original test selection"): a hand-off without a model key changes no model.
+  - The new `ctx.datasets_view: gr.State`, `{"view", "workspace", "return_to"}`, is read and cleared by Datasets on
+    its next open.
+  - "Use for training" is unchanged (`ctx.training_workspace`).
+- **Data jobs, drawn where their items are** (the CP0 mockups' form, §5.6.1).
+  - Sources draws `training_manager.last_job("sources")` in the role rows it fills (bytes received, with a bar only
+    when the total is declared) and one job line with **Cancel download** in its footer.
+  - Workspaces draws `last_job("build")` in the details' place, as its stages, with **Cancel build**.
+  - The other view says only why its own action waits, as a need line beside the dimmed control ("A source download
+    is running."). The page is never made read-only by a running job (A09).
+  - Both use the shell's fast timer while Datasets is shown, change-detecting with a hidden hand-off into the
+    selection group.
+  - Cancel carries the job id drawn (`cancel_job(id)`).
+  - A refresh, a page change or reopening Datasets re-reads the real job, so the browser holds no job (A08).
+- **Gating.** Every new handler calls `operator_access(request)` first and draws its controls with `chips.gated`.
+  A missing folder dims only the actions that need it, with the notice phrase beside them (R-WHY):
+  - Get and Add a file need the sources folder.
+  - Build needs the workspaces root and the sources folder.
+  - Import needs the registry.
+
+---
+
+## 3. Entry → common service → artifact → reader
+
+| Entry | Common service | Artifact | Readers |
+|---|---|---|---|
+| Settings › Data locations: "Source files folder" | `data_locations.save_and_apply` → `settings_store` | deployment.json `sources_dir` | `server_settings.sources_directory`: acquisition start, build start, upload route, the Sources view |
+| Sources: "Change source…" | `data_locations.save_source_urls` → `settings_store` | deployment.json `source_urls` | `load_ontology_settings` (layered): the acquisition snapshot, the CLI build download, the probe |
+| Sources: **Get**, **Retry**; CLI `acquire_sources.py` | `source_acquisition.start`/`retry` → runner `sources` → `kg.acquire` → `download_first` → `download_ontology` → `verify_source` → `source_store.publish` | `<sources>/<role>/<sha>/<file>` + receipt | `server_lists.list_sources`; `source_store.resolve` (build); the Workspaces view (join by digest) |
+| Sources: "Add a file" › This computer | `POST /api/v1/uploads/{role}` → `uploads.receive_upload` (staged in `<sources>/.incoming/up-*`), then the next **Get** → the same acquisition | same | same |
+| Sources: "Add a file" › Import folder | the role's choice; the next **Get** → `server_lists.resolve_intake_file(kind=role)` → the same acquisition | same | same |
+| Workspaces: **Build workspace**; CLI `build_knowledge_graph.py`; `setup_demo.py` | `workspace_builds.start_build` → runner `build` → CLI → `build_workspace` → `write_workspace` → `verify_workspace` → `publish_directory` | `<workspaces_root>/<name>` (existing format) | `server_lists.list_workspaces`/`resolve_workspace`; training, measurement, serving |
+| Evaluation data: **Import**; Test's shortcut; CLI `import_cohort.py` | `cohort_registry.prepare_version` → `commit_import` | `<registry>/versions/<label>` (existing) | `list_cohort_versions`: Test, Models, Results, Diagnosis |
+| Browser case file | `POST /api/v1/uploads/cases` → `prepare_import(source_path=…)` | `<registry>/.incoming/up-*/<name>` (transient) | the preview only; removed after Commit or after 24 h |
+| Every data job | `TrainingManager` slots | `<state>/jobs/<instance>/<job_id>.json` + `.progress.json` | `job_status`/`last_job`: the Sources and Workspaces views; `open_records` at startup |
+
+**The only new persistent things:**
+
+1. The source store (digest directories and their receipts).
+2. Job records (and each job's progress file beside its record).
+3. Two settings fields, `sources_dir` and `source_urls`.
+
+Transient staging (`.incoming/`, `.build-<job_id>`) is owned by a job id and removed by it.
+
+Unchanged:
+
+- the workspace format, `kg.provenance.json` (schema 1);
+- the manifest (schema 3);
+- the registry, the ledger and every rule version.
+
+**Why the source store is not a second registry:**
+
+- It holds raw inputs, one layer below workspaces. The registry holds evaluation versions, which sit above
+  workspaces.
+- It has no labels, kinds, roles of use, ledger or commit protocol. Its identity is the content digest that
+  provenance already records.
+- Nothing in the registry, a ledger, a checkpoint or a workspace refers to it. A workspace keeps its sources'
+  digests whether the store keeps the files or not.
+- Receipts only add acquisition facts (how, from where, when), joined to provenance by digest. A missing receipt
+  reads as "unknown".
+- It never versions, migrates or deletes anything.
+
+**Retained on purpose, each with its consumer** (for A22):
+
+- **The CLI build's own download into the ontology cache** (`--force-download` and the no-candidate fallback,
+  `build_knowledge_graph.py:153-166`): automation and the probe's download phase. It writes no receipt. The GUI never
+  passes it and never reads the cache. The script's annotation hints and `data/external/README.md` name
+  `DEFAULT_ONTOLOGY_SOURCES`, so there is one list of sources (T02.1).
+- **The legacy YAML read of `ontology.sources`** (layer 3): deployments that set it (N05). Nothing writes it.
+- **`build_knowledge_graph()` as the thin entry:** its `main`, the probe's phase F and the tests (§5.4).
+- **`scripts/audit_generator_fidelity.py`'s own row reader:** an independent audit under its own documented rule
+  (§2.5).
+- **`tests/fixtures/workspace_reads.verify_workspace_reads`:** the graph-and-cohorts check without the record. It
+  answers a different question, pinned by `test_kg_provenance.py::TestTheGraphCheckIsItsOwnQuestion`, composes the
+  same shared verifiers, and adds no rule.
+- **`server_lists.list_sources` and `resolve_source`:** thin wrappers with real users (the Sources view, the build
+  form and `start_build`).
+
+### 3.1 New public names and their production callers (A01, A22)
+
+Each new public name has a production caller at the integrated head, and none is called only by tests.
+
+| New name | Production caller |
+|---|---|
+| `kg_sources.SOURCE_ROLES`, `ALLOWED_SCHEMES`, `normalise_source_urls`, `check_source_url` | `settings_store.save`; `ontology.settings`; `download.py`; `provenance` (re-export); `source_acquisition.start` |
+| `server_settings.sources_directory` and its notice | `source_acquisition.start`; `workspace_builds.start_build`; `uploads.receive_upload`; the Sources view; Data locations |
+| `OntologySettings.url_layers` | `data_locations.source_settings_view` |
+| `data_locations.save_source_urls`, `source_settings_view` | the Sources view's Change source… |
+| `settings_store.apply_saved(keys=, busy=)`, `APPLY_GATES`, `ApplyOutcome.applied_keys`/`pending_reasons` | `data_locations.apply_saved`, `deployment_view` |
+| `TrainingManager.new_job_id`, `start_data_job` | `source_acquisition.start`; `workspace_builds.start_build` |
+| `cancel_job`, `job_status`, `last_job` | the Sources view; the Workspaces view (a build) |
+| `busy_reason(resource)`, `run_with_slots` | `data_locations.apply_saved` and `view`; the need lines beside Get and Build |
+| `end_running_jobs`, `open_records`, `job_records_directory` | `main.py` (shutdown; lifespan) |
+| `job_progress.JobProgress`, `JobOrphaned`; `read_progress` | `acquire_sources.py`, `build_knowledge_graph.py` (child side); `TrainingManager.job_status` |
+| `download_ontology(max_bytes=, deadline_seconds=, progress=, result=)`, `TransferResult` | `kg.acquire` |
+| `loader.download_first`, `Delivered` | `OntologyLoader._download_ontology`; `kg.acquire` |
+| `HPOAnnotationParser.last_reads`, `scan`, `AnnotationFormatError` | `workspace_build`; `acquire.verify_source` |
+| `source_store.list_store`, `resolve`, `publish`, `read_receipt`, `SIZE_LIMITS` | `server_lists.list_sources`/`resolve_source`; `kg.acquire`; `uploads.UPLOAD_LIMITS` |
+| `file_modes.place_new` | `source_store.publish`; `file_modes.publish_bytes` |
+| `acquire.verify_source`, `acquire` | `acquire_sources.py` |
+| `source_acquisition.start`, `retry` | the Sources view's Get and Retry |
+| `server_lists.list_intake_files(kind=)`, `resolve_intake_file(kind=)` | the Sources view's Add a file; `source_acquisition.start` |
+| `server_lists.list_sources`, `resolve_source` | the Sources view; the build form; `workspace_builds.start_build`; the Workspaces details (join by digest) |
+| `workspace_build.build_workspace`, `WorkspaceBuildRequest`, `SourceInput`, `BuildRefused`, `select_and_load`, `verify_graph_only` | `build_knowledge_graph.py`; `setup_demo.py`; the probe (`select_and_load`) |
+| `workspace_check.verify_workspace` | `workspace_build` (its verify step); the probe |
+| `OntologyLoader(settings=)`, `fetch_ontology` | `workspace_build.select_and_load` |
+| `file_modes.publish_directory` | `workspace_build`; `setup_demo.py` |
+| `workspace_builds.BuildForm` (with `from_inputs`), `check_build_form`, `start_build` | the build form (Build workspace, Build again) |
+| `uploads.receive_upload`, `resolve_upload`, `discard_upload`, `sweep_uploads`, `open_upload_reason`, `UPLOAD_LIMITS` | `routes/uploads`; `source_acquisition.start`; `evaluation_import`; `data_locations.apply_saved`; the size words |
+| `cohort_registry.prepare_version`, `generated_roles`, `nothing_to_commit` | `evaluation_import`; `import_cohort.py` |
+| `evaluation_import.create_evaluation_view`, `case_free` | `datasets_page`; `test_page` (`case_free`) |
+| `file_intake` | the Sources view; `evaluation_import` |
+| `ctx.datasets_view`; `ctx.test_model["version"]`, `["manifest_sha256"]` | `test_page` (Import a version…, its opening); `datasets_page` (Back to Test ›, Open in Test ›) |
+
+---
+
+## 4. Defaults chosen
+
+### 4.1 Official URLs, checked live today (2026-11-29, `curl -sS -I -L`, max 5 redirects)
+
+| Role | Default URL list (in order) | Final host and status | Size | Release in hop 2 | Declared in the file |
+|---|---|---|---|---|---|
+| `hpo` | `https://purl.obolibrary.org/obo/hp.obo`, then `…/hp.owl` | release-assets.githubusercontent.com, 200 | 10,863,613 (OWL 76,854,086) | `v2026-09-01` | `data-version: hp/releases/2026-09-01` |
+| `mondo` | `https://purl.obolibrary.org/obo/mondo.obo`, then `…/mondo.owl` | release-assets.githubusercontent.com, 200 | 53,442,278 (OWL 255,163,272) | `v2026-11-03` | `data-version: releases/2026-11-03` |
+| `phenotype_hpoa` | `https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa` | release-assets.githubusercontent.com, 200 | 35,816,037 | `v2026-09-01` | `#version: 2026-09-02` |
+| `genes_to_phenotype` | `https://purl.obolibrary.org/obo/hp/hpoa/genes_to_phenotype.txt` | release-assets.githubusercontent.com, 200 | 20,821,704 | `v2026-09-01` | none (unknown) |
+
+- **The chain.**
+  `purl.obolibrary.org` 302 → `github.com/<org>/<repo>/releases/latest/download/<file>` 302 →
+  `…/releases/download/<tag>/<file>` 302 → `release-assets.githubusercontent.com` 200. That is three hops, within
+  the limit of 5. Every host is public and admitted by the default policy.
+- **The repositories:** obophenotype/human-phenotype-ontology and monarch-initiative/mondo.
+- **The headers seen** (the first 700 bytes, by a ranged GET):
+  - phenotype.hpoa: `database_id\tdisease_name\tqualifier\thpo_id\t…`
+  - genes_to_phenotype.txt: `ncbi_gene_id\tgene_symbol\thpo_id\thpo_name\tfrequency\tdisease_id`
+- **Why these.** They are the PURLs the existing code and docs point to (C21), and the products named on the
+  official MONDO download page and in the HPO annotation documentation (package B-file).
+- **Why https.** The defaults move from `http://` to `https://` for all six entries, go and mp included. A plaintext
+  first hop lets an on-path party redirect anywhere public. The https form gives the same chain, and no test pins
+  the http form.
+- **Total.** About 121 MB for the four OBO and annotation files.
+
+### 4.2 Limits, timeouts, retries
+
+Sizes are decimal (MB = 10⁶ bytes, GB = 10⁹), as the GUI shows them, so the words beside Choose a file… are exact.
+
+| What | Value | Why |
+|---|---|---|
+| Size limit: hpo / mondo / phenotype_hpoa / genes_to_phenotype | 250 MB / 1 GB / 250 MB / 250 MB | At least 3× today's largest product per role, the OWL fallback included (77 MB, 255 MB). It bounds disk and parse memory. It applies alike to download, upload and import-folder copies. |
+| Size limit: supplied case file | 64 MB | `prepare_import` reads the whole file into memory. That is about 60k cases at ~1 KB, far above the synthetic cohorts this round uses. |
+| Free space before a transfer | declared length + 512 MB | Keeps the disk usable. With no declared length, `ENOSPC` while writing fails the item and removes its staging. |
+| Free space before a build | 1 GB, plus `ENOSPC` handling | There is no measured workspace size, so no tighter number is invented. |
+| Socket timeout | 60 s per operation (existing) | unchanged |
+| Whole-transfer deadline | 30 min per URL | 1 GB at ~0.6 MB/s. It stops a slow-drip server holding the slot. |
+| Upload idle timeout | 60 s with no bytes | the same rule as the socket timeout |
+| Unused sent file | removed after 24 h | the sweep at each upload (§2.3) |
+| Redirects | 5 (existing) | the official chains take 3 |
+| Automatic retries | 0 | The configured list is the fallback (OBO, then OWL), under the existing rule (§2.2). **Retry** is a new job from the failed items' recorded choices (§2.6), so the record stays honest. A sent file is sent again. |
+| Stop escalation | SIGINT 30 s, SIGTERM 10 s, SIGKILL 10 s, then 60 s wait (existing) | Both slots stop in parallel: 110 s ≤ `TimeoutStopSec=150` |
+| Job records kept | the newest 50 per kind | Enough for a restart; this is not a history |
+
+### 4.3 Suggested sources folder
+
+`~/SHEPHERD-data/sources` (`SUGGESTED["sources_dir"] = "sources"`).
+
+- It is created by the existing Create suggested folder.
+- It is **not** in `PRIVATE_KEYS`: public ontologies are not patient-level, so the default mode is fine.
+- It must lie outside the repository, so the store never lands in git's tree.
+- It is not an ontology root, and needs no exclusion: candidate search is top-level and the store is two levels
+  down.
+
+### 4.4 Names in the UI (front-loaded, plain)
+
+These agree with the CP0 mockups (§5.6.1 lists what the mockups still change). Navigation buttons keep the app's
+"›" (today's "Use for training ›").
+
+| Where | Name |
+|---|---|
+| Datasets view switch | **Workspaces** · **Sources** · **Evaluation data** |
+| Role names | **HPO**, **MONDO**, **Disease annotations** (phenotype.hpoa), **Gene annotations** (genes_to_phenotype.txt); the file name is secondary |
+| Sources: primary action | **Get N files**: one batch over the roles ticked in the table's **Get** column (by default those with no ready file); its line says where from ("From each configured source, one after another." or "2 downloaded, 1 sent from this computer.") |
+| Sources: secondary actions | **Add a file** (From: **This computer**, then Choose a file…; or **Import folder**, a pick, then **Add**), **Change source…** (in a role's details; operator), the source choice "Configured" / **Another URL…** (this batch only), **Check** (adopt a file without a receipt), **Cancel sending**, **Cancel download** |
+| Sources: states | **None yet**, **Received**, **Format checked**, **Ready to build**, **Not kept** (its reason in the details), **Not checked**, **Origin unknown**; a sent file: **Sent, not checked yet**. The Version column gives the declared version, or **Not declared**, never "—" |
+| Size limits, before a file is chosen | "Up to 1 GB. Checked as MONDO before it is kept." (250 MB for the other roles, 64 MB for a case file), read from `uploads.UPLOAD_LIMITS` |
+| Data job states | running ("◌ Downloading 1 of 2: MONDO"; a build's current stage), stopping, done ("● Downloaded 2 files at 07:44 UTC."), failed ("✕ Download ended: 1 of 2 files not kept."), cancelled ("○ Cancelled at 07:45 UTC. Nothing was kept."), interrupted ("○ Interrupted when the service stopped. Nothing was kept."; after a publish, "Interrupted after the workspace was published; it is complete."); while sending, "Keep this page open until the file is sent." |
+| Retry | Sources: **Retry MONDO** (one role) or **Retry N files**, a new job from the record (§2.6); a sent file: **Send the file again**. Workspaces: **Build again** (the form, kept or refilled from the record). **Cancel build** |
+| Workspaces | **New workspace…**, then the form's primary **Build workspace**; the existing **Use for training ›**. A role with one ready file is preselected; with several, the user picks (no default). The table's Sources cell names the two ontology releases ("HPO 2026-09-01, MONDO 2026-11-03"); the details list all four by role, version, digest and how each was acquired |
+| Evaluation data | **Import version…**; Kind **Supplied cases** / **Generated split** / **Graph edges**; Role; **Lost terms** (the partial policy); Version label; **Preview**, then **Import**; **Open in Test ›**; after a hand-off, **Back to Test ›** |
+| Test | **Import a version…** (opens Datasets › Evaluation data) |
+| Settings › Data locations | Row **Source files folder**: "Ontology and annotation files that Datasets downloads or adds, kept once by content. Needed to download, add or build." Unset: "No source files folder is set." (`SOURCES_DIR_NOTICE`); beside a dimmed action: "Needs a source files folder" (the `REASONS` phrase) |
+
+---
+
+## 5. Lanes
+
+Each lane has a worktree on its own branch from `claude/datasets-pipeline` at the CP0 docs commit (product code
+`f5f7f28`): `wt/jobs`, `wt/settings`,
+`wt/sources`, `wt/build`, `wt/intake-eval`, then `wt/gui` (no branch of these names exists yet). Integration happens
+on `claude/datasets-pipeline` itself.
+
+### 5.0 A stacked branch: base, diffs and words
+
+`claude/datasets-pipeline` is stacked on `claude/ops-wiring-and-ui-ux`, which is not merged into `main` (§1.1).
+
+- **Base.** Every diff, review package and changed-file list of this round uses `claude/ops-wiring-and-ui-ux` at
+  `f5f7f28` as its base, named by commit, never `main`. (`origin/main` `30e8ae1` would count ops-wiring's 1,013
+  commits as this round's; the local `main` ref is a stale `0e64666`.)
+- **If ops-wiring moves** (its H01 or H02 fixes, its re-review), it is merged into `claude/datasets-pipeline` once, at
+  integration, by a merge commit. The checks that its changed files touch are run again and recorded, and the diff
+  base becomes that ops-wiring commit, named. Nothing is rebased onto `main`, and no lane merges ops-wiring by itself.
+- **Words.** `ARCHITECTURE.md`, this round's README, the indexes and the package say "stacked on ops-wiring, not on
+  main" (B02). No `main` status column claims this round.
+- A01 records the base, the head, both branch names, and the ops-wiring merge if one happened.
+
+### 5.1 L-jobs (T03); merges first
+
+- **Owns:**
+  - `src/api/services/training_manager.py`, `src/api/services/backend_control.py`;
+  - `src/api/main.py` (lifespan, shutdown and router block);
+  - `src/utils/job_progress.py` (new);
+  - `src/webui/components/chips.py`, `src/webui/components/runtime_settings.py`;
+  - `src/webui/components/training_console.py`, only `confirm_stop`, which passes the job id it shows;
+  - `tests/unit/test_job_runner.py`, `test_job_process_group.py`, `test_backend_control.py`,
+    `test_backend_shutdown.py`, `test_service_unit.py`, `test_serving_lifecycle.py` (`:61` calls `end_active_job`);
+  - `tests/integration/test_backend_stops_its_job.py`;
+  - new `tests/unit/test_job_slots.py`, `test_job_records.py` and `test_job_progress.py`;
+  - first owner of `tests/unit/test_provenance_pins.py`.
+- **Must not touch:** settings, ontology, kg and data_sources modules, `server_lists.py`, any page builder except
+  `confirm_stop`, the probe.
+- **Provides:** §2.7 in full, plus `job_progress`: the `resource` field, the two slots and the data-job methods. The
+  two data `JOB_TYPES` rows are added by the lanes that add their scripts (§5.8), so no merged state names a script
+  that does not exist.
+- **Keeps for one merge:** `run_while_idle`, as a projection over `run_with_slots`. Its one caller
+  (`data_locations.py:57`) and its fake (`test_webui_data_locations.py:64`) are L-settings' files; L-settings deletes
+  it once it has switched them. `get_log` keeps its dict (§2.7).
+- **Needs:** nothing.
+- **Tests (each fails on `f5f7f28` first):**
+
+  | Test | A item | Fails at baseline because |
+  |---|---|---|
+  | With a fake CUDA holder holding the GPU lock and no workspaces root, a data job starts (a test job type with `resource=DATA`, through the real `_spawn_locked`); `serving_refusal` stays None while only the data slot is busy; a second data job is refused with the first one's noun; a GPU job is still refused while a GPU job runs | A09 | the lock read refuses every kind |
+  | Job A ends and B starts; `cancel_test(job_id=A)` and `cancel_job(A)` refuse, and B runs on | A08 | the unbound cancel kills B |
+  | Stop service and Restart refuse while a data job runs. Real short processes in both slots at shutdown: both end within `END_ACTIVE_JOB_SECONDS`, and no process from either group is left | A10 | data jobs are not seen; stops run one after another |
+  | A record left `running` by a dead owner reads `interrupted` after `open_records`, its staging is removed, and nothing respawns. A record in `starting` (the just-submitted window). A record whose progress says `published` (the publishing window) | A10 | no records exist |
+  | A real child that reports through `JobProgress`, its parent SIGKILLed: its next check, and the one before its publish, raise `JobOrphaned`; it removes its own staging and publishes nothing | A10 | there is no progress module |
+  | Owned paths are removed against the root recorded in the job's record, not the current setting: an Apply between start and end changes nothing about what is removed | A10 | no records exist |
+  | Existing projections: `get_status`, `get_test_status`, the training status route and `get_log` (`{"job_type","job_id","lines"}`), with the same keys; `get_log(kind, job_id=…)` gives that job's tail or refuses an unknown id | regression | n/a |
+
+- **Retires:** `end_active_job` (`main.py:1191`, its tests, `test_serving_lifecycle.py:61`), the GPU-only
+  `STOP_BUSY_JOB` words, and the module docstring's stale "Called by" list. (`run_while_idle` is retired by
+  L-settings.)
+
+### 5.2 L-settings (T01); merges second
+
+- **Owns:**
+  - `src/config/kg_sources.py` (new), `src/config/deployment_settings.py`, `src/config/server_settings.py`;
+  - `src/utils/settings_store.py`, `src/utils/deployment_view.py`;
+  - `src/api/services/data_locations.py`, `src/api/operator_access.py` (the env tuple at `:102-104`);
+  - `src/ontology/settings.py`;
+  - `src/webui/components/data_locations.py` (phase 1);
+  - `configs/deployment.yaml` (comments: remove the stale `:12` claim; the sources block says the GUI is the place);
+  - `docs/CONFIG_AUTHORITY.md` (the ontology-settings concern and its four layers);
+  - `tests/unit/test_server_settings.py`, `test_webui_data_locations.py`, new `test_source_settings.py`.
+- **Hand-off edit:** `training_manager.py`: deletes `run_while_idle` after switching `data_locations.apply_saved` and
+  the fake to `run_with_slots` (§5.8).
+- **Must not touch:** `download.py`, `loader.py`, `renderers.py`, `workspaces.py`, any Datasets or Test module, the
+  runner (but that one deletion).
+- **Provides:** §2.1. That is `kg_sources.*` (with `check_source_url`), `sources_directory()` and its notice and
+  nesting rule, `OntologySettings.url_layers`, `save_source_urls`, `source_settings_view`, per-key `apply_saved`
+  (with `ApplyOutcome` and `pending_reason` kept), and `HOLDS` made optional per key (a row with no lister shows no
+  Holds line).
+- **Needs:** `run_with_slots` and `busy_reason(resource)` (L-jobs).
+- **Tests:**
+
+  | Test | A item | Fails at baseline because |
+  |---|---|---|
+  | A table test of the four layers, each attributed: explicit `config_path` over GUI applied, GUI applied over the default YAML, YAML over built-in, and a role missing from an explicit YAML falls back | A03 | there is no GUI layer and no attribution |
+  | `SHEPHERD_SOURCES_DIR` set at start: the Source files folder row, and `sources_directory()` as the Sources view reads it, say the environment provides the value (a "Ref:" line, never an instruction); a saved value is held back as for the other folders | A03 | there is no such variable |
+  | A source-URL save is applied while a GPU job holds the slot and a CUDA holder holds the lock | A03 | `save` refuses the key; apply waits for the GPU |
+  | Saving one row leaves another row's pending change pending, and leaves the draft typed in it (browser test) | A03 | `save_and_apply` applies every pending key |
+  | A `workspaces_root` apply waits while a data job runs (a FakeProcess data job) | A03 | data jobs are invisible |
+  | `check_source_url` refuses a user name or password, a query, a fragment, another scheme, a fifth URL and a 2,049-character one, naming the role and the URL without its credentials; the acquisition snapshot refuses a legacy YAML URL that carries them | A06 | there is no check |
+  | A sources folder that is, lies inside or contains the workspaces root or the registry is refused at its save, and at the save of either of those while it is set | fail-closed | n/a |
+  | `ApplyOutcome.applied/.pending/.message` and `pending_reason` (in `GET /api/v1/settings/deployment` and `scripts/deployment_settings.py --json`) keep their shapes; `applied_keys` and `pending_reasons` are added | regression | n/a |
+  | Existing keys keep every GPU check | regression | n/a |
+  | Restart reads the same settings (a real subprocess; the launcher part is L-integration's A02) | A02 | n/a |
+  | Concurrent saves of URL and path keys lose nothing (real `flock`) | A03 | n/a |
+  | An unreadable file refuses the URL read | fail-closed | n/a |
+
+- **Retires:**
+  - `run_while_idle`;
+  - the stale YAML-only and env-only GUI guidance, including the loader refusal text at `loader.py:537-546` (whose
+    words move to the sources lane);
+  - the all-or-nothing apply;
+  - `HOLDS`' "the dashboard builds no graph".
+
+### 5.3 L-sources (T02, except the browser receiver); merges third
+
+- **Owns:**
+  - `src/ontology/download.py`;
+  - `src/ontology/loader.py` (phase 1: `download_first`, URLs through `strip_credentials`, the refusal words);
+  - `src/data_sources/hpo_annotations.py` (§2.5; its `:11` hint names `DEFAULT_ONTOLOGY_SOURCES`);
+  - `src/kg/source_store.py`, `src/kg/acquire.py` (new);
+  - `src/api/services/source_acquisition.py` (new, with `retry`);
+  - `src/api/services/server_lists.py` (intake by kind, `list_sources`, `resolve_source`);
+  - `src/utils/file_modes.py`, first owner (`_place_new` made public as `place_new`);
+  - `scripts/acquire_sources.py` (new);
+  - `tests/fixtures/sources/` (new: the four-file synthetic source set, below);
+  - `tests/unit/test_ontology_download_policy.py`, `test_server_lists_intake.py`, `test_probe_download_phase.py`;
+  - new `test_source_store.py`, `test_acquire_sources.py`, `test_annotation_format.py`;
+  - new `tests/integration/test_acquire_http.py`, with a real `http.server` on 127.0.0.1, admitted by
+    `allowed_hosts`.
+- **Hand-off edit:** `training_manager.py`: the `JOB_TYPES["sources"]` row (§2.7).
+- **Must not touch:** settings modules, the runner (but that row), the build modules and CLI, any WebUI module,
+  `cohort_registry`.
+- **The fixture.** `tests/fixtures/sources/` holds `mondo.obo`, `hp.obo`, `phenotype.hpoa` and
+  `genes_to_phenotype.txt`: small text files sized from `setup_demo.build_demo_kg` (10 phenotypes, 8 genes, 5
+  diseases). MONDO terms carry the OMIM and ORPHA xrefs the annotations use, HPO terms their `is_a`, phenotype.hpoa a
+  `#version:` line, and genes_to_phenotype.txt today's `ncbi_gene_id` header. A short README states the budget it
+  supports. L-sources serves these bytes over its HTTP fixture; L-build proves they allocate (§5.4); L-integration
+  reuses them for A20 and the H sheet (T08's "independent test data"). It is not a demo pipeline: it goes through the
+  same acquisition and build as any file.
+- **Provides:** §2.2, §2.4, §2.5, §2.6, and the parser's `last_reads`/`scan` for the build lane.
+- **Needs:**
+  - from L-settings: `sources_directory`, `kg_sources`, `load_ontology_settings` layers;
+  - from L-jobs: `start_data_job`, `new_job_id`, `job_progress`.
+- **Tests:**
+
+  | Test | A item | Fails at baseline because |
+  |---|---|---|
+  | Each of the four roles from the real-socket HTTP fixture (200, the 3-hop chain), from a server-folder file and from a staged upload gives one store entry with one digest. The same bytes twice give one file and two receipts. | A04, A07 | n/a |
+  | Through the real transfer: a 404/500, a body shorter than Content-Length, an HTML 200, a wrong role (hp.obo as mondo; a gene file as disease annotations), unparsable bytes, a redirect to a private address, a body over the limit, and a stall past the deadline. Each is refused at its level with its reason, publishes nothing, and leaves an earlier entry untouched. | A05 | for annotations, an HTML 200 and a role swap are accepted as zero rows |
+  | A policy refusal of the first URL still moves on to the next (`test_probe_download_phase.py:179-189` unchanged); an HTML page delivered for `mondo.obo` is refused and `mondo.owl` is not tried | regression | n/a |
+  | Cancel: SIGINT to the real `acquire_sources.py` child during a slow fixture body gives exit 130, no staging left, the OWL URL not tried and nothing published | A05, A08 | there is no acquisition child |
+  | No credentials or signed query anywhere: the HTTP fixture redirects to an asset URL with a signed query and, in a second case, to a refused address carrying one. The runner's log line, the record's `inputs`, the progress file, the child's log tail, the receipt and the refusal words hold neither | A06 | the redirect refusal names the whole hop (`download.py:189-251`) |
+  | One batch from four staged uploads and one download | A04 | n/a |
+  | Retry gives a new job id: a configured item uses the URLs configured now, a one-off URL is reused, an import-folder file is resolved again by name, and an upload item is refused with "Send the file again" | A08 | there is no retry |
+  | Changing the saved URL during a job: the job's plan is unchanged and the next job uses the new value | A03 | there is no snapshot |
+  | The parser's digest is of the bytes it parsed even when the file is replaced right after its read | A12 (parser level) | it reads in text mode and is hashed later; the repro is `repro/test_repro_19_13.py` |
+  | Offline: an existing entry resolves with the network refused | A07 | n/a |
+  | An unreceipted store file is listed as origin unknown and **Check** adopts it without inventing history | A07 | n/a |
+  | Each fixture file reaches `buildable` as its role | A04 | n/a |
+
+- **Retires:** the `_download_ontology` loop body (now `download_first`), the GUI-facing YAML hint in the refusal
+  text, the annotation parsers' separate text open, and the second source hint at `hpo_annotations.py:11`.
+
+### 5.4 L-build (T04); merges fourth
+
+- **Owns:**
+  - `src/kg/workspace_build.py` (new), `src/kg/provenance.py` (re-export `SOURCE_ROLES`);
+  - `src/utils/file_modes.py`, second (`publish_directory`);
+  - `src/evaluation/workspace_check.py` (new);
+  - `src/api/services/workspace_builds.py` (new);
+  - `src/ontology/loader.py` (phase 2: `settings=`, public `fetch_ontology`);
+  - `scripts/build_knowledge_graph.py` (the thin entry; its `:219-221` hints name `DEFAULT_ONTOLOGY_SOURCES`),
+    `scripts/setup_demo.py`;
+  - `scripts/probe_deployment.py`: the moved `verify_workspace` and `_select_and_load` imports, and phase F's two
+    build calls (`:9120-9190`);
+  - `tests/unit/test_workspace_producer.py`, `test_data_pipeline.py`, `test_ontology_selection_cli.py`,
+    `test_setup_demo.py`, `test_workspace_build_record.py`, `test_dataset_record_required.py` (it monkeypatches
+    `_select_and_load` on the script module, `:541-561`);
+  - `tests/integration/test_build_provenance.py`;
+  - new `tests/unit/test_workspace_publish.py` and `tests/integration/test_workspace_build_job.py`.
+- **Hand-off edits:** `training_manager.py`: the `JOB_TYPES["build"]` row; `tests/fixtures/sources/`: a resize only
+  if its allocation test needs one (§5.8).
+- **`build_knowledge_graph()` keeps its signature** and its refusal as `SystemExit`, now with `BuildRefused`'s words.
+  It is the thin entry that its `main`, the probe (`:9134`, `:9184`) and the tests call: it builds a
+  `WorkspaceBuildRequest` and calls `build_workspace`. Tests that stubbed its stages stub them on
+  `src.kg.workspace_build`.
+- **Must not touch:** the parser, download, store, settings and runner modules (but the one row), any WebUI module.
+- **Provides:** §2.8.
+- **Needs:**
+  - `parser.last_reads`, `source_store.resolve`, `loader` phase 1 and the fixture (L-sources);
+  - `job_progress` and `start_data_job` (L-jobs);
+  - `kg_sources.SOURCE_ROLES` (L-settings).
+- **Tests:**
+
+  | Test | A item | Fails at baseline because |
+  |---|---|---|
+  | `tests/fixtures/sources/` through the CLI and through `start_build` (a real child process): both outputs are accepted by `verify_workspace` and `server_lists`, with the budget the fixture's README states. The content contracts are compared (graph digests, provenance sources, manifest bindings), not timestamps. | A11, A20 | n/a |
+  | An annotation file replaced right after the parser's read, through the real build entry: the record holds the parsed bytes' digest | A12 | it records the replacement |
+  | A store file rewritten in place after the form chose it: `expect_sha256` mismatch, `BuildRefused`, nothing published (through `start_build` and a real child) | A12 (GUI path) | there is no store |
+  | The `test_data_pipeline` fixtures build the graph digests recorded at `f5f7f28`, pinned in the test: the same-read parser keeps every row | G8, T04.4 | it passes at baseline by design; it is shown to fail against a variant that drops the `strip()` |
+  | Two real processes publish one name: exactly one wins, and the other is refused with nothing replaced | A13 | n/a |
+  | An existing workspace, an existing workspace with checkpoints, and an empty directory squatting the name: all refused | A13 | `rename` replaces an empty directory; in-place writes |
+  | An `OSError` and an `ENOSPC` injected in the tensor write; SIGINT mid-build; SIGKILL mid-build (runner cleanup by the record) | A13 | a failure after `mkdir` leaves a half directory under the final name |
+  | A real build child whose parent is SIGKILLed before its publish publishes nothing and removes its staging | A10 | n/a |
+  | `null`, non-integer, out-of-domain and insufficient budgets: the same field words from `check_build_form`, the runner start and the CLI. Insufficient coverage is refused before publish. | A14 | n/a |
+  | Probe phase F into a fresh `--work` builds as before; into a re-used one, the existing `real_workspace` is refused by name before anything is read | A13 | in-place rebuild |
+  | Every old workspace reader still passes | regression | n/a |
+
+- **Retires:**
+  - the orchestration body in `scripts/build_knowledge_graph.py` (N03);
+  - the `file_sha256` annotation hashing;
+  - the in-place CLI rebuild and the in-place `setup_demo` write;
+  - the probe's own copy of `verify_workspace`;
+  - the script's second set of source hints (`:219-221`).
+
+### 5.5 L-intake-eval (T02.3 browser receiver, T05); merges fifth
+
+- **Owns:**
+  - `src/api/services/uploads.py`, `src/api/routes/uploads.py` (new);
+  - `src/api/middleware/gradio_routes.py` (words only);
+  - `src/evaluation/cohort_registry.py` (§2.9 helpers), `scripts/import_cohort.py` (onto `prepare_version`);
+  - `src/webui/components/evaluation_import.py`, `src/webui/components/file_intake.py` (new);
+  - `src/webui/components/test_page.py`;
+  - `src/webui/components/datasets_page.py` (phase 1: the view switch with two views and the selection group);
+  - `src/webui/shell.py` (phase 1: the hand-off fields);
+  - `src/webui/components/renderers.py` (phase 1: the shared version rendering moved from Test and Datasets, G11);
+  - `src/webui/app.py` (phase 1: CSS and the upload docstring);
+  - `tests/unit/test_webui_test_page.py`, `test_webui_datasets.py`, `test_cohort_registry.py`,
+    `test_import_cohort_cli.py`, `test_gradio_routes_guard.py`;
+  - new `test_uploads_route.py`, `test_evaluation_import.py`;
+  - first owner of `tests/unit/test_operator_access.py` (`:425` route set, `GATED_HANDLERS`) and of
+    `tests/unit/test_webui_shell.py` (walk stops).
+- **Hand-off edits (§5.8):** `settings_store.py` and `data_locations.py` (the `"uploads"` gate, two lines);
+  `data_locations.py` `HOLDS` words for the registry and the import folder, with their pins in
+  `test_webui_data_locations.py:663-700`; `main.py` (the router, two lines); `operator_access.py` (the docstring's
+  route list).
+- **Must not touch:** the runner, settings (but those lines), the sources and build modules, `server_lists.py`.
+- **Provides:** §2.3, §2.9, §2.10 (phase 1), `file_intake` for the gui lane, and `ctx.datasets_view`. It builds the
+  Workspaces and Evaluation data views to the CP0 mockups (W1–W3, E1–E8).
+- **Needs:**
+  - `source_acquisition.start` with upload items and the intake listing default (L-sources);
+  - the registry setting (it exists).
+- **Tests:**
+
+  | Test | A item | Fails at baseline because |
+  |---|---|---|
+  | Real app in a subprocess (the `test_dashboard_mount.py:286` pattern): a read-only request, a bad name, an over-limit length, a missing length and an unset root each get their status with `receive_calls == 0`. Each guard is also shown to fail against a variant that reads the body first. | A06 | variant only |
+  | Over-limit streaming, a disconnect mid-body, an injected `ENOSPC`: only that upload's file is removed, and other `.incoming` and user files are untouched | A06 | n/a |
+  | Two concurrent uploads with one name and different bytes: two upload ids, two digests, no overwrite | A06 | n/a |
+  | The user's filename never appears in a server path except as the basename leaf of a case upload | A06 | n/a |
+  | An Apply of the sources folder waits while an upload into it is open; a folder applied after the bytes arrived makes the start refuse the upload with its words, and discards it | A06 | n/a |
+  | One test, one set of bytes: through the real route, the HTTP fixture and the server folder, they give one store entry, one digest and three receipts | A04 | there is no route |
+  | Supplied (intake file and browser file), generated val and graph edges with the real trained fixture: each through the flow's handlers, in the registry, read by Test, Models and Results with one identity. A supplied import's output is byte-for-byte the old flow's. | A15 | there is no GUI path for two kinds |
+  | Preview, then a change of workspace, source, role, content **or registry**: Import refuses and writes nothing | A16 | a registry change commits elsewhere (G2) |
+  | A committed version is unchanged after a later upload of different bytes with the same basename: its files and manifest digest are equal | A16 | n/a |
+  | Test → Datasets → Import → Back to Test: Test keeps the checkpoint it had when "Import a version…" was pressed and shows the imported version (label and digest). A late Cancel on Test never cancels a newer run. | A19, A08 | no version hand-off; unbound cancel |
+  | The Datasets selection under a slow refresh with a click in between (controlled event order, no sleeps) | A18 | G4 |
+  | The case file's size limit is said before a file is chosen | T02.3 | n/a |
+
+- **Retires (N01):**
+  - the Test import drawer: `preview_summary`, `_prepare`, `preview_import`, `commit_import_ui`, `open_import`, the
+    drawer components and states, its CSS, `_IMPORT_FOCUS_JS`, `KG_EDGES_IMPORT` and the CLI-only empty state;
+  - the tests that pin them (moved to the flow or removed with the drawer); `test_the_import_is_one_at_a_time_and_there_is_no_upload`
+    is rewritten to pin "only the controlled receiver, never Gradio's upload";
+  - `IMPORT_LINE` and `BUILD_COMMAND`/`commands_html`, as shown words (the CLI stays documented in the guides);
+  - the import-flow branches of `scripts/import_cohort.py`, which now go through `prepare_version`.
+
+### 5.6 L-gui (T06); after the five lanes merge
+
+- **Owns** (the phase-2 owner of every shared UI file):
+  - `datasets_page.py`;
+  - new `sources_view.py` and `build_form.py`;
+  - `workspaces.py` (`NOTICES`/`NOT_USABLE`: "Needs a source files folder");
+  - `renderers.py` (`REASONS`, the source rows, a data job's state, one size-words helper);
+  - `data_locations.py` (`HOLDS["sources_dir"]` → `list_sources`) and its pin in `test_webui_data_locations.py`;
+  - `shell.py`, `app.py` CSS;
+  - `test_webui_datasets.py`, new `test_webui_sources.py`;
+  - `test_webui_shell.py` walk stops, `tests/fixtures/browser.py`;
+  - the `test_operator_access.py` handlers;
+  - `docs/working/datasets-pipeline/mockups/` and the `UI_LEDGER.md` rows.
+- **Must not touch:** back-end modules. A defect found there is fixed by its owner lane, on a fix branch.
+- **The mockups exist already.** T00 made them (CP0) and committed their README, states table, measurements and
+  sources in [`mockups/`](mockups/README.md); the HTML and the PNGs are not committed, as the ops-wiring mockups'
+  PNGs were not, and are made again from the sources. L-gui makes the changes of §5.6.1 and builds to them. They stay self-checked, never owner-approved, and H01 stays open.
+- **Provides:** the Sources view (§2.10), the source settings UI over `save_source_urls`, the build form over
+  `check_build_form`/`start_build`, and the data jobs drawn by kind over `last_job`/`cancel_job`.
+- **Needs:** everything above.
+- **Tests:**
+  - **A17, every state rendered** in the layout walk at the skill's sizes, operator and read-only: zero setup, empty
+    sources, partial sources, an empty workspaces folder, a workspace with a model, one with results, downloading,
+    sending, building, failed, cancelled, interrupted, a long error, unknown version, and one- and two-line warnings.
+  - **A18:** a slow download completing, a slow workspace read, search, clear and paste in the lists, a fast
+    workspace switch, a click during a Sources refresh, and Get or Build right after a source change. Controlled event
+    order; Build submits exactly the selected digests.
+  - **A19:** the three views share one workspace identity; Use for training changes no served model; a new build
+    changes no served identity.
+  - **A08:** a refresh, a page change and reopening Datasets reattach to the same job id; Cancel carries it.
+  - **A09:** while a data job runs the page stays operable; only the actions that wait on the data slot are dimmed,
+    each with its need line.
+  - **A03:** a Save in Change source… keeps the other roles' drafts.
+  - **T02.3:** each role's size limit is said beside Choose a file….
+  - **Firefox** where available, recorded separately.
+- **Retires:** the read-only Datasets docstring ("Nothing here is gated") and the CLI-only build words.
+
+### 5.6.1 Mockup changes, and spec changes the mockups caused
+
+The GUI lane makes these changes when it commits the mockups:
+
+1. **S6, Details › "Then".** "the OWL address was not tried: a refused file stops the list" states a rule the code
+   does not have. The real rule (§2.2): a policy refusal or a failed transfer moves on, and a file that arrives whole
+   and then fails its check does not. The words become "Not tried: the first address answered with a whole file, and
+   a file that fails its check is not followed by the next address."
+2. **S9 and Add a file.** Sending only stages the file (§2.3). Once sent, the role's row shows it as that role's
+   choice, "Sent, not checked yet", and the next Get checks it. S9's "The check then runs on the server." becomes "It
+   is checked when you press Get." An import-folder pick likewise sets the role's choice and starts nothing.
+3. **The Sources primary is the one batch** (G6). "Download 4 files" (S2, S4, S7) becomes "Get N files", matching the
+   table's "Get" column, with its line saying where from.
+4. **Two states the table lacks:** interrupted (a sources job, and a build interrupted after its publish), and a
+   failed sent file, whose action is "Send the file again", not Retry (§2.6).
+5. **Size words** use §4.2's decimal limits ("Up to 1 GB" for MONDO, "Up to 250 MB" for the other roles, "Up to 64 MB"
+   for a case file). The mockups already read so for MONDO.
+
+The spec changed to agree with the mockups:
+
+- A data job is drawn by kind, in its own view, not as one card over both panels (§2.10). It uses the same reader
+  (`last_job`, `cancel_job(id)`), and it does not repeat the facts the rows and stages already show.
+- §4.4's names: Not declared, Not kept, None yet, Cancel download / Cancel build / Cancel sending, Retry MONDO, Build
+  again, the "›" on navigation buttons, Lost terms, the Workspaces table's Sources cell, and the sources folder's
+  notice words (the mockups' open point 7).
+
+Left to L-gui (the mockups README's open points): 2, Preview spans its panel (kept); 3, Sources at zero setup shows
+only the notice (kept: T06.2); 4, a third `.shep-link` copy. That last one is a shell candidate, not a decision here:
+`renderers.py` and `model_list.py` also draw the class, so a SHELL_CSS rule changes other pages, and L-gui moves it
+only if the shared walk shows no change elsewhere. Also 5, `#shep-ds-table` `flex: 1 1 auto`; and 6, a named
+renderer for a job's state.
+
+### 5.7 L-integration (T07, T08 preparation)
+
+- **Owns:**
+  - the merges and their conflict resolution, on the stacked base (§5.0), including the one ops-wiring merge if it
+    moved;
+  - the full suite and `lint-imports` once at the integrated head;
+  - **A02:** the real launcher (`launch_shepherd.sh`) on an isolated settings file (`SHEPHERD_SETTINGS_FILE`), with no
+    `SHEPHERD_WORKSPACES_ROOT`, `SHEPHERD_REGISTRY` or YAML edit. The GUI creates the suggested folders, a restart
+    keeps them, and the user's own settings file is untouched. Two starts are recorded, zero setup and kept settings
+    (B02);
+  - the real-launcher CPU flow (A20) on an isolated synthetic root, from `tests/fixtures/sources/`;
+  - the official-source smoke (A21: the four PURLs through `acquire_sources.py`, then the parser and builder; if the
+    network is refused, recorded as blocked with the actual error);
+  - **A22:**
+    - the retirement audit, by grep evidence for every item retired above;
+    - every new public name with its production caller (§3.1);
+    - the retained items of §3, each with its consumer;
+    - the diff of goldens, schema and rule constants against `f5f7f28` (`FORMAT`, provenance schema 1, manifest
+      schema 3, registry, ledger and rule versions), which must be empty;
+  - the docs:
+    - `ARCHITECTURE.md` (`:397`, `:633`, new rows; "checked branch" apart from "merged into main", B02);
+    - `BACKLOG.md` (19.13 closed with tests; 25 and 29 partly; the registry/workspaces-root overlap of §2.1 as a new
+      row);
+    - the `PLAN_ONTOLOGY_PROVENANCE.md` dated status table (B03), the `PLAN_ONTOLOGY_PHASE2.md` §3.6 follow-up (B04),
+      the `PLAN_TEST_RESULTS.md` M5 follow-up (B06);
+    - a dated link at the top of `medical-kg-blueprint.md` to `ARCHITECTURE.md` and this round's plan, nothing in it
+      marked done (B01);
+    - a dated follow-up note in `docs/working/ops-wiring-and-ui-ux/README.md` that its "no source or build GUI"
+      exclusion is taken over by this round, with H01 and H02 still pending, and a §12 Record row for the base this
+      round stacks on (B09);
+    - this round's README (its plan, its status line and its record rows), and the indexes `docs/README.md` and
+      `docs/working/README.md` (T07.6);
+    - `deployment-guide.en.md`/`deployment-guide.md` (the GUI paths, the CLI kept for automation, the no-overwrite
+      `--workspace`);
+    - `data/external/README.md`, which names `DEFAULT_ONTOLOGY_SOURCES` instead of its hpo.jax.org links;
+  - T08: the probe's data-flow checks (acquisition and build CLIs into the existing report schema), the H01-H11 sheet
+    with the real button names, the evidence template, and the package (< 30 MB). The sheet and T08's environment
+    step say: until both A/B slots carry this code, do not run the other slot's `build_knowledge_graph.py
+    --workspace` or `setup_demo.py` on the shared workspaces root (§2.8).
+- **Must not:** add features. A defect found is fixed in the lane that owns the file, on a fix branch, then
+  re-merged.
+
+### 5.8 Shared-file hand-offs (edit only after the earlier owner has merged)
+
+| File | Owner, then the later editor and exactly what it adds |
+|---|---|
+| `src/api/services/training_manager.py` | L-jobs → L-settings (deletes `run_while_idle`, after switching its caller and its fake) → L-sources (the `JOB_TYPES["sources"]` row) → L-build (the `JOB_TYPES["build"]` row) |
+| `tests/unit/test_provenance_pins.py` | L-jobs (job record and progress reads) → L-sources (receipt read, parser `read_once`) → L-build (sites moved from scripts into `src`, `workspace_check` from the probe) |
+| `src/api/main.py` | L-jobs → L-intake-eval (the `uploads` router in the `:1440-1453` block, two lines). `_apply_saved_settings` (`:1223-1240`) needs no edit: `ApplyOutcome` keeps its fields (§2.1) |
+| `tests/unit/test_backend_control.py` | L-jobs only. Its `:615-641` assertions stay valid, because `ApplyOutcome` and `pending_reason` keep their shapes |
+| `src/utils/settings_store.py`, `src/api/services/data_locations.py` | L-settings → L-intake-eval (`"uploads"` in `APPLY_GATES` for `sources_dir` and `registry`, and its busy answer from `uploads.open_upload_reason`: two lines) |
+| `src/webui/components/data_locations.py`, `tests/unit/test_webui_data_locations.py` | L-settings → L-intake-eval (`HOLDS` words for the registry and the import folder, "appears in Datasets › Evaluation data", and their pins at `:663-700`) → L-gui (the `sources_dir` Holds entry and its pin) |
+| `src/ontology/loader.py` | L-sources (`download_first`, URL words, refusal words) → L-build (`settings=`, `fetch_ontology`) |
+| `src/ontology/download.py` | L-sources; it imports `ALLOWED_SCHEMES` from L-settings' `kg_sources` after that lane merged |
+| `src/utils/file_modes.py` | L-sources (`place_new` made public) → L-build (`publish_directory`) |
+| `tests/fixtures/sources/` | L-sources → L-build (a resize, only if its allocation test needs one) |
+| `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
+| `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
+| `scripts/probe_deployment.py` | L-build (imports, phase F) → L-integration (T08 checks) |
+| `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
+| `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
+
+A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
+
+---
+
+## 6. Risks and open questions
+
+**For the owner.** None of these blocks the build. Each default is stated and taken until the owner says otherwise.
+
+1. **A content-record choice.** Should `kg.provenance.json` record phenotype.hpoa's declared version
+   (`#version:`)? The default is **no**: the build keeps writing `null` for the annotation roles, as today, and the
+   UI shows the receipt's declared version, joined by digest. Recording it would change the record bytes, and so the
+   dataset fingerprint, of new builds against older builds of the same files.
+2. **Private mirrors and credentials.** The official PURLs need none. A private-network mirror stays admissible only
+   through `ontology.allowed_hosts` in the deployment configuration. The GUI says the address is refused and names
+   no YAML step. A source URL with a user name, password, query or fragment is refused where it enters (§2.1,
+   `check_source_url`), so nothing stores, passes or logs credentials. If the hospital needs an authenticated or
+   internal source, that is the owner's decision, for a later round.
+3. **The supplied case file limit** (64 MB) is sized for this round's synthetic cohorts. Institutional files are a
+   later data-validation round.
+
+**Real risks, decided here:**
+
+4. **renameat2 on the deployment filesystem.** On NFS-like filesystems the fallback has a visible empty-directory
+   window, and a crash in that window leaves an empty directory that lists as "not a workspace". T08 records the GB10
+   filesystem type.
+5. **Parse time and memory.** Verification parses MONDO with pronto (53 MB OBO; 255 MB OWL if the OBO fails), and
+   the build parses it again. That is correct: the build must read what it records. It costs about one minute on the
+   container, and the measured times go into the evidence. There is no shared cache of parsed ontologies. Because
+   uploads only stage (§2.3), this minute is spent once per Get, not once per file sent.
+6. **Graph edges import inside a request** (G9) on a real-size graph may hold a Gradio worker for minutes. The lane
+   measures it. Moving it into the data slot is a follow-up unless the measurement is unacceptable.
+7. **CLI behaviour change.** `--workspace` on an existing directory, and `setup_demo` over an existing `demo`, are
+   now refused. Automation that rebuilt in place breaks loudly, not silently. The guides say so, and the tests and
+   probe sites that re-run into one root use fresh roots.
+8. **A browser upload ends with the page.** A refresh during an upload cancels it, with nothing left behind. A sent
+   file waits on the server for the next Get, for up to 24 h.
+9. **The just-submitted and publishing windows** are covered by record-before-spawn, parent checks before every
+   publish, publish as the commit point, and the `published` stage. A data job's child that is still running after
+   an abrupt service death exits at its next check (tested with a really orphaned child, §5.1, §5.4). A long single
+   parse delays that, but never past a publish.
+10. **No suggested sample counts this round.** The minimums are data-dependent and known only after allocation, so
+    they come back in the shared refusal, and the form keeps its values for the retry. A "Suggest counts" action
+    driven by the same allocation is a follow-up candidate, not a promise.
+11. **The official-source smoke depends on this container's network.** The live HEAD checks passed today. A full
+    download may still be refused by the proxy, in which case A21 is recorded as blocked with its error.
+12. **The other A/B slot shares the workspaces root** (C10). Until both slots carry this code, that slot's
+    `build_knowledge_graph.py --workspace` and `setup_demo.py` still rebuild a checkpoint-free workspace in place
+    (C13), outside the no-overwrite guarantee (§2.8). T08 and the H sheet say not to run them on the shared root
+    during this round's acceptance. Nothing else of the old slot is affected: it ignores and keeps the new settings
+    keys (`deployment_settings.py:281-298`, `:382-392`).
+13. **Ops-wiring may move under this round** (§5.0). It is merged once, at integration, and the affected checks are
+    run again.
+
+Evidence files referenced (T00's scratch evidence, not in the repository; carried in the round's delivery package
+under `evidence/t00/`):
+
+- `probe/rn_probe.py`
+  (renameat2: EEXIST onto an empty directory; 1 of 50 concurrent publishers wins)
+- `probe/dep_order.py`
+  (dependency order versus the body)
+- `repro/test_repro_19_13.py`
+  (the annotation digest gap at `f5f7f28`)

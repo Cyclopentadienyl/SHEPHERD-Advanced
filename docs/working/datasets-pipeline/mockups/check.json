@@ -1,0 +1,650 @@
+{
+ "W1_workspaces_zero": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "W2_workspaces_empty": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "W3_workspaces_list": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 402,
+     "sh": 627
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "B1_build_form": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 768
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "B2_build_refused": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 403,
+     "sh": 744
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "B3_build_running": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 403,
+     "sh": 460
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "B4_build_failed_long": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 371,
+     "sh": 796
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "B5_build_done": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 402,
+     "sh": 660
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S1_sources_zero": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S2_sources_empty": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S3_sources_acquired": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 467,
+     "sh": 500
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S4_sources_running_known": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S5_sources_running_unknown": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S6_sources_failed_long": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S7_sources_cancelled": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S8_sources_done": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 467,
+     "sh": 510
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S9_sources_sending": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 467,
+     "sh": 611
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S10_sources_readonly": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 467,
+     "sh": 487
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E1_eval_zero": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Details ›",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Details ›",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E2_eval_list": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E3_eval_form": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 579
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E4_eval_preview": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 642,
+     "sh": 653
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 402,
+     "sh": 794
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E5_eval_stale_two_line": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 636,
+     "sh": 704
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 867
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E6_eval_edges_no_checkpoint": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 416
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E7_eval_generated": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "E8_eval_done_back_to_test": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "in the results registry",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ }
+}

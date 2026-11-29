@@ -1,0 +1,133 @@
+/* The Datasets round's proposed additions to `datasets_page.PAGE_CSS` (T00 mockup, self-checked,
+   not owner-approved). Tokens only: every colour, size and space is a `--shep-*` token of
+   `style.SHELL_CSS`; no new hex. Everything else on the page is the app's own CSS. */
+
+/* ---- The view switch: level 3 (`.shep-seg`), over both panels, on the page's ground. ---- */
+#shep-page-datasets .shep-ds-viewbar {
+  padding: 0 0 var(--shep-space-3) !important; margin: 0 !important; background: none !important;
+  border: 0 !important; box-shadow: none !important; flex: none !important;
+}
+#shep-page-datasets .shep-ds-viewbar > fieldset.shep-seg { padding: 0 !important; flex: none !important; }
+
+/* ---- Side by side: the switch over the panels, the panels the rest of the height, each panel
+   one scroll region between its header and its footer (the skill's §1, §2). ---- */
+:where(html[data-shep-layout="side"]) {
+  #shep-page-datasets > .column.shep-ds-frame {
+    height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 0 !important;
+  }
+  #shep-page-datasets .shep-ds-frame > .shep-page { flex: 1 1 auto; height: auto; min-height: 0; }
+  #shep-page-datasets #shep-ds-table, #shep-page-datasets .shep-ds-scroll {
+    flex: 1 1 auto !important; min-height: 0; overflow: auto !important;
+  }
+}
+/* The details panel takes the place of the old `#shep-ds-details` block: sized as it was. */
+#shep-page-datasets .shep-panel.shep-ds-details-panel {
+  --shep-panel-basis: 31rem; --shep-panel-grow: 1; --shep-panel-min: 31rem;
+}
+/* A view whose list is short (Sources' four roles, Evaluation data's versions) keeps the list's
+   share smaller: the details hold the long content there. */
+#shep-page-datasets .shep-panel.shep-ds-main.shep-ds-narrow {
+  --shep-panel-basis: 34rem; --shep-panel-grow: 2; --shep-panel-min: 32rem;
+}
+#shep-page-datasets .shep-panel.shep-ds-main.shep-ds-narrow:has(table) { --shep-panel-min: 32rem; }
+#shep-page-datasets .shep-ds-helps { display: none !important; }
+
+/* ---- Panel bodies ---- */
+#shep-page-datasets .shep-ds-bd { gap: var(--shep-space-3); }
+#shep-page-datasets .shep-ds-bd > .shep-kv,
+#shep-page-datasets .shep-ds-preview > .shep-kv { grid-template-columns: 11em minmax(0, 1fr); }
+#shep-page-datasets .shep-ds-lead { margin: 0; font-size: var(--shep-body-size); }
+#shep-page-datasets .shep-ds-what { margin: 0; color: var(--shep-text-2); }
+#shep-page-datasets .shep-ds-sub2 {
+  display: block; margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2);
+  line-height: var(--shep-lh-prose); max-width: var(--shep-measure); font-weight: 400;
+}
+#shep-page-datasets .shep-ds-vt { font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
+#shep-page-datasets .shep-ds-file { font-size: var(--shep-key-size); font-weight: 400; }
+#shep-page-datasets .shep-panel-hd h2 .shep-ds-file { font-size: var(--shep-body-size); }
+#shep-page-datasets .shep-ds-empty { padding: var(--shep-space-2) var(--shep-inset) var(--shep-space-3); }
+#shep-page-datasets .shep-ds-empty .shep-empty > p + p { margin-top: var(--shep-space-para); }
+#shep-page-datasets #shep-ds-table .shep-tbl-wrap { margin: 10px var(--shep-inset); }
+#shep-page-datasets .shep-ds-versions .shep-tbl-wrap { margin: 0; }
+#shep-page-datasets .shep-ds-versions { display: flex; flex-direction: column; gap: 6px; }
+#shep-page-datasets .shep-ds-manifest > summary { width: max-content; }
+#shep-page-datasets .shep-kv dd > .shep-ds-sub2 { margin-top: 2px; }
+
+/* ---- Footers: the one primary action, then its words (a reason or what it does). ---- */
+#shep-page-datasets .shep-panel-ft > .shep-ds-ftnote { flex: 1 1 14rem !important; min-width: 0 !important; }
+#shep-page-datasets .shep-panel-ft > .shep-ds-ftnote .shep-reason { margin: 0; }
+#shep-page-datasets .shep-ds-job { font-size: var(--shep-body-size); }
+
+/* ---- Tables of this round ---- */
+#shep-page-datasets .shep-ds-roles td, #shep-page-datasets .shep-ds-files td,
+#shep-page-datasets .shep-ds-srctbl td, #shep-page-datasets .shep-ds-evtbl td { padding-top: 7px; padding-bottom: 7px; }
+#shep-page-datasets .shep-ds-roles :is(th, td).shep-ds-ck { width: 1%; text-align: center; padding-right: 4px; }
+#shep-page-datasets .shep-ds-check {
+  width: 18px; height: 18px; margin: 0; vertical-align: middle; accent-color: var(--shep-accent);
+}
+#shep-page-datasets .shep-ds-check:disabled { opacity: 1; accent-color: var(--shep-grey-500); }
+#shep-page-datasets .shep-ds-files button.sm { margin-left: var(--shep-space-2); padding: 2px 10px !important; }
+#shep-page-datasets th .shep-i { margin-left: 4px; }
+
+/* ---- A quantity with its number (the skill's §4): the bar only where the total is known. ---- */
+#shep-page-datasets .shep-ds-prog {
+  display: block; width: 100%; max-width: 12rem; height: 4px; margin-top: 6px; border-radius: 2px;
+  background: var(--shep-grey-200); overflow: hidden;
+}
+#shep-page-datasets .shep-ds-prog > span { display: block; height: 100%; background: var(--shep-accent); }
+#shep-page-datasets .shep-ds-send .shep-ds-prog { max-width: 18rem; }
+#shep-page-datasets .shep-ds-wait { color: var(--shep-text-2); }
+
+/* ---- The build's stages: each a status mark and its word; a stage not reached is plain text
+   on the marks' word edge. ---- */
+#shep-page-datasets .shep-ds-stages {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--shep-space-item);
+}
+#shep-page-datasets .shep-ds-stages > li > .shep-ds-wait { padding-left: 20px; }
+
+/* ---- Forms in the details' place: the region is a column of Gradio blocks on the panel's one
+   content edge. ---- */
+#shep-page-datasets .shep-ds-form {
+  padding: var(--shep-space-2) var(--shep-inset) var(--shep-space-4) !important; gap: var(--shep-space-2) !important;
+}
+#shep-page-datasets .shep-ds-form > .block.padded,
+#shep-page-datasets .shep-ds-form > .row > .block.padded,
+#shep-page-datasets .shep-ds-form > fieldset.block { padding-inline: 0 !important; }
+#shep-page-datasets .shep-ds-form > .row { gap: var(--shep-space-2) var(--shep-space-4) !important; flex-wrap: wrap !important; }
+#shep-page-datasets .shep-ds-form .shep-ds-words { flex: none; }
+#shep-page-datasets .shep-ds-form .shep-ds-gt { margin-top: var(--shep-space-3); }
+#shep-page-datasets .shep-ds-form > .shep-bar { margin-top: var(--shep-space-1); }
+#shep-page-datasets .shep-ds-picks > .block { flex: 1 1 15rem !important; min-width: min(15rem, 100%) !important; }
+#shep-page-datasets .shep-ds-nums > .block { flex: 0 0 auto !important; width: calc(var(--shep-w-num) + 4ch) !important; min-width: 0 !important; }
+#shep-page-datasets .shep-ds-row > .block.shep-ds-pick { flex: 1 1 18rem !important; }
+#shep-page-datasets .shep-ds-row > .block.shep-w-name { flex: 0 1 20rem !important; }
+#shep-page-datasets .shep-ds-row > .block.shep-w-num2 { flex: 0 1 11rem !important; }
+#shep-page-datasets .shep-ds-addbar { align-items: flex-end !important; }
+#shep-page-datasets .shep-ds-addbar > .block.shep-ds-pick { flex: 1 1 16rem !important; padding: 0 !important; }
+#shep-page-datasets .shep-ds-addbar > fieldset.shep-seg { padding: 0 !important; }
+#shep-page-datasets .shep-ds-fielderr { font-size: var(--shep-key-size); }
+#shep-page-datasets .shep-ds-preview { display: flex; flex-direction: column; gap: var(--shep-space-2); }
+#shep-page-datasets .shep-ds-inline { display: inline; margin-left: var(--shep-space-2); }
+#shep-page-datasets .shep-ds-inline > summary { display: inline; }
+#shep-page-datasets .shep-ds-stale, #shep-page-datasets .shep-ds-itemfail { margin: 0; }
+#shep-page-datasets .shep-ds-itemfail { display: flex; flex-direction: column; gap: var(--shep-space-1); }
+
+/* ---- Evaluation data's workspace choice: the one shared selection, on the panel's edge. ---- */
+#shep-page-datasets .shep-ds-evws { padding: var(--shep-space-2) var(--shep-inset) 0 !important; flex: none !important; }
+#shep-page-datasets .shep-ds-evws > .block { padding-inline: 0 !important; flex: 0 1 24rem !important; }
+#shep-page-datasets .shep-ds-evintro { padding-top: var(--shep-space-1); }
+
+/* A link-styled button (the rule Fine-tune and Models each define for their page). */
+#shep-page-datasets .shep-link {
+  border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+#shep-page-datasets .shep-link:hover { text-decoration: underline; }
+#shep-page-datasets .shep-link:disabled { color: var(--shep-disabled-text); cursor: default; text-decoration: none; }
+#shep-page-datasets .shep-ds-addbar > fieldset.shep-seg { flex: none !important; }
+
+/* A form's region holds its blocks at their own heights: it scrolls, they never shrink. */
+#shep-page-datasets .shep-ds-form > * { flex: none !important; }
+#shep-page-datasets .shep-ds-form > .row, #shep-page-datasets .shep-ds-evws { justify-content: flex-start !important; }
+#shep-page-datasets .shep-ds-form .block, #shep-page-datasets .shep-ds-evws > .block { margin-inline: 0 !important; }
+#shep-page-datasets .shep-ds-evintro code { font-size: 14px; }
