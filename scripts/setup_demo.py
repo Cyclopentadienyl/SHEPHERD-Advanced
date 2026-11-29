@@ -682,9 +682,12 @@ Ref: the API alone, with no dashboard, serving this disease model:
 
         step = "\n".join(training_step_lines(output_dir))
         steps = "\n".join(dashboard_lines(output_dir, args.device, trained=False))
-        # The command trains this workspace, wherever it was written: without
-        # --output-dir it would build and train the default one instead.
-        again = f"python scripts/setup_demo.py --train-model --output-dir {output_dir}"
+        # **Only commands that work on this workspace, wherever it was
+        # written.** A second `setup_demo.py --train-model` into it is refused
+        # (a demo is never rebuilt over), so it is not offered: the training
+        # entry point trains this workspace as it is. *Review of wt/build
+        # (BUILD-R2, 2026-11-29): the steps still printed that command, which
+        # rebuilt the demo in place and trained it until the Datasets round.*
         print(f"""
 No model was trained, so this workspace has nothing to serve yet: the API
 answers diagnoses only with a trained model, and refuses them (503) until one
@@ -696,9 +699,8 @@ Train the demo in the dashboard, then load its disease model:
 Or train on the command line; training takes the GPU lock and refuses without
 it (deployment guide §4.11):
 {step}
-  {again}
-  # or the production entry point at the reference recipe's full size: a base,
-  # then its disease model fine-tuned from the base run's checkpoint
+  # the production entry point at the reference recipe's size: a base, then
+  # its disease model fine-tuned from the base run's checkpoint
   python scripts/train_model.py --data-dir {output_dir} --stage base
   python scripts/train_model.py --data-dir {output_dir} --stage finetune \\
       --task disease --finetune-from <base run>/checkpoints/last.pt

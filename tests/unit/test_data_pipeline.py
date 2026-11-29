@@ -1121,30 +1121,58 @@ class TestSharedBudgetDomain:
         validate_sample_budgets(0, 0)
         validate_sample_budgets(10, 5)
 
+    @staticmethod
+    def _external(tmp_path):
+        """The two annotation files the build's phase one checks are there."""
+        for name in ("phenotype.hpoa", "genes_to_phenotype.txt"):
+            (tmp_path / name).write_text("")
+        return tmp_path
+
     @pytest.mark.parametrize(
-        "num_train,num_val",
-        [(None, 5), (10, None), (50000.0, 5), (10, 5.0), (True, 5), (10, True),
-         (-1, 5), (10, -1)],
+        "num_train,num_val,message",
+        [
+            (None, 5, "num_train is required"),
+            (10, None, "num_val is required"),
+            (50000.0, 5, "num_train must be an integer"),
+            (10, 5.0, "num_val must be an integer"),
+            (True, 5, "num_train must be an integer"),
+            (10, True, "num_val must be an integer"),
+            (-1, 5, "num_train must be >= 0"),
+            (10, -1, "num_val must be >= 0"),
+        ],
     )
-    def test_the_script_refuses_the_same_set(self, num_train, num_val):
+    def test_the_script_refuses_the_same_set(self, tmp_path, num_train, num_val, message):
         """Phase one delegates rather than restating, so the sets cannot drift.
 
         Parametrised identically to the library case on purpose: were the script
         to grow its own copy of the rules, one of these pairs would diverge.
+        *Since the Datasets round (review of wt/build, BUILD-R4, 2026-11-29)
+        the script has no budget check of its own: its refusal is the build's
+        phase one (`BuildRefused`, the field's problem in the library's words).*
         """
         import scripts.build_knowledge_graph as build
+        from src.kg.workspace_build import BuildRefused
 
-        with pytest.raises(SystemExit, match="must both be supplied with --generate-samples"):
-            build.require_usable_budgets(num_train, num_val)
+        with pytest.raises(SystemExit, match=message) as refused:
+            build.build_knowledge_graph(
+                external_dir=self._external(tmp_path), workspace=tmp_path / "ws",
+                generate_samples=True, num_train=num_train, num_val=num_val)
+        assert isinstance(refused.value.__cause__, BuildRefused)
+        field = "num_train" if message.startswith("num_train") else "num_val"
+        assert list(refused.value.__cause__.problems) == [field]
 
     def test_the_script_accepts_what_the_library_accepts(self):
-        import scripts.build_knowledge_graph as build
+        """The build's phase one, which the script refuses by, has no problem
+        with a budget the library accepts."""
+        from src.kg.workspace import SampleBudget
+        from src.kg.workspace_build import check_values
 
-        build.require_usable_budgets(0, 0)
-        build.require_usable_budgets(10, 5)
+        for num_train, num_val in ((0, 0), (10, 5)):
+            assert check_values(128, SampleBudget(num_train=num_train, num_val=num_val,
+                                                  val_disease_fraction=0.15)) == {}
 
     def test_both_entry_points_route_through_the_one_validator(
-        self, monkeypatch, demo_kg
+        self, monkeypatch, demo_kg, tmp_path
     ):
         """Not "both refuse the same inputs" — both run the *same code*.
 
@@ -1175,8 +1203,11 @@ class TestSharedBudgetDomain:
                 demo_kg, allocation, num_train=4, num_val=2
             )
         with pytest.raises(_Sentinel):
-            build.require_usable_budgets(7, 3)
-        assert seen == [(4, 2), (7, 3)]
+            build.build_knowledge_graph(
+                external_dir=self._external(tmp_path), workspace=tmp_path / "ws",
+                generate_samples=True, num_train=7, num_val=3)
+        # The build's phase one checks each budget by itself (`check_values`).
+        assert seen == [(4, 2), (7, 0)]
 
 
 class TestBudgetPreflight:
@@ -1374,7 +1405,8 @@ class TestBuildPathOrdering:
     @pytest.mark.parametrize(
         "num_train,num_val,expected",
         [
-            (None, None, "must both be supplied"),
+            # Both said at once, by the build's phase one (BUILD-R4).
+            (None, None, "num_train is required.* num_val is required"),
             (50000.0, 5, "num_train must be an integer"),
             (5, 50000.0, "num_val must be an integer"),
             (True, 5, "num_train must be an integer"),
@@ -1433,7 +1465,7 @@ class TestBuildPathOrdering:
             monkeypatch.setattr(workspace_build, name, _MustNotRun)
         self._satisfy_input_validation(tmp_dir)
 
-        with pytest.raises(SystemExit, match="must both be supplied"):
+        with pytest.raises(SystemExit, match="num_train is required"):
             build.build_knowledge_graph(
                 external_dir=tmp_dir, workspace=tmp_dir / "ws", generate_samples=True,
                 num_train=None, num_val=None,

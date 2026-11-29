@@ -47,7 +47,9 @@ Usage:
 
 Exit status: 0 published; 1 refused or failed (nothing published); 2 an
 ontology selection or settings refusal (nothing published); 130 cancelled
-(SIGINT): nothing published, the staging removed.
+(SIGINT): nothing published, the staging removed. The publish is the commit
+point: a SIGINT from the last check before it on is held, and the build ends
+as published (0), its summary printed.
 
 Output files:
     <workspace>/kg.json             - Knowledge graph (JSON)
@@ -79,38 +81,6 @@ ANNOTATION_NAMES = {"phenotype_hpoa": "phenotype.hpoa",
 #: Exit statuses (module docstring).
 EXIT_PUBLISHED, EXIT_REFUSED, EXIT_SELECTION, EXIT_CANCELLED = 0, 1, 2, 130
 _ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
-
-
-def require_usable_budgets(num_train: Optional[int], num_val: Optional[int]) -> None:
-    """Preflight phase one: are these budgets numbers at all?
-
-    Runs before an ontology is opened, because it needs nothing but the two
-    arguments. **A default that cannot succeed is worse than no default** — full
-    coverage requires one sample per allocated disease, and the audited universe
-    allocates 8,990 training and 1,587 validation diseases at f = 0.15, so the
-    former 5,000 / 1,000 could never work on a real workspace.
-
-    Those two numbers were "roughly 8,990 and 1,586" until a build on the
-    deployment machine measured them: 10,577 eligible, cut 8,990 / 1,587.
-    ``withheld_count(10577, 0.15)`` is 1,587 — ``floor(1586.55 + 0.5)`` — so the
-    1,586 was arithmetic nobody had run.
-
-    The domain rules live in ``validate_sample_budgets``, shared with the
-    generator, so the entry point and the library cannot disagree about what a
-    budget is. This adds only what the library must not know: the flag names, and
-    the exit convention of a command-line tool.
-    """
-    from src.kg.sample_generator import validate_sample_budgets
-
-    try:
-        validate_sample_budgets(num_train, num_val)
-    except ValueError as exc:
-        raise SystemExit(
-            f"{exc}. --num-train and --num-val must both be supplied with "
-            "--generate-samples, as non-negative integers; their minimums are "
-            "the allocated disease counts, which this build reports once the "
-            "graph exists. Nothing was read or written."
-        ) from exc
 
 
 def _annotation_path(explicit: Optional[Path], external_dir: Path, role: str) -> Path:
@@ -150,6 +120,33 @@ def build_knowledge_graph(
     words (its `__cause__`); an ontology selection's refusal keeps its own
     type, as before.
 
+    **The phase-one checks are the build's own, whole** (`check_request`,
+    before anything is read): a taken name, the feature width, both budgets,
+    the fraction and the seed, every problem at once, in the words the
+    Datasets form and the runner's start give. *Review of wt/build (BUILD-R4,
+    2026-11-29): this entry checked its budgets on its own first
+    (`require_usable_budgets`, retired), so a taken name and every other
+    problem went unsaid behind the first bad budget, and its refusal carried
+    no `BuildRefused`.* The budgets have no default: full coverage needs a
+    sample per allocated disease, and the audited universe allocates 8,990
+    training and 1,587 validation diseases at f = 0.15 (measured on the
+    deployment machine: 10,577 eligible), so no fixed default would succeed.
+
+    **The budgets are named as the caller knows them** when the allocation
+    turns out larger than they cover (`require_budget_coverage`): by their
+    flags (``--num-train``) for a run by hand, by the form's fields
+    (``num_train``, the words of every other budget problem) for a Datasets
+    build, whose child reports its progress to the runner. *Review of
+    wt/build (BUILD-R7, 2026-11-29): a Datasets build was told about a
+    ``--num-train`` the form does not have.*
+
+    **An expected digest goes with its role** (``expect_sha256``), whether
+    the file is named here or the build chooses it (an ontology without
+    ``--mondo-path`` / ``--hpo-path``, from the roots, the cache or a
+    download): a file whose bytes are another's is refused, and nothing is
+    published. *Review of wt/build (BUILD-R1, 2026-11-29): an expectation for
+    an ontology with no path was dropped.*
+
     Order matters, and is the build's: MONDO (disease nodes), HPO (phenotype
     nodes), phenotype.hpoa (phenotype-disease edges), genes_to_phenotype.txt
     (gene nodes, gene-phenotype and gene-disease edges).
@@ -163,22 +160,21 @@ def build_knowledge_graph(
         build_workspace,
     )
 
-    # **Phase one of the budget preflight, before anything is read**, in this
-    # command's flags. The rule is the generator's own (and the build checks
-    # it again with every other phase-one check).
-    if generate_samples:
-        require_usable_budgets(num_train, num_val)
-
     expected = dict(expect_sha256 or {})
     named = {"mondo": mondo_path, "hpo": hpo_path,
              "phenotype_hpoa": _annotation_path(phenotype_hpoa_path, external_dir,
                                                 "phenotype_hpoa"),
              "genes_to_phenotype": _annotation_path(genes_to_phenotype_path, external_dir,
                                                     "genes_to_phenotype")}
+    # By hand, the flags; a Datasets build's child, the request's own names.
+    labels = (dict(train_label="--num-train", val_label="--num-val")
+              if getattr(progress, "path", None) is None else {})
     request = WorkspaceBuildRequest(
         target=Path(workspace),
-        sources={role: SourceInput(Path(path), expected.get(role))
-                 for role, path in named.items() if path is not None},
+        sources={role: SourceInput(Path(path) if path is not None else None,
+                                   expected.get(role))
+                 for role, path in named.items()
+                 if path is not None or expected.get(role) is not None},
         feature_dim=feature_dim,
         samples=(SampleBudget(num_train=num_train, num_val=num_val,
                               val_disease_fraction=val_disease_fraction, seed=sample_seed)
@@ -186,8 +182,7 @@ def build_knowledge_graph(
         ontology_cache_dir=ontology_cache_dir,
         force_download=force_download,
         staging_name=staging_name,
-        train_label="--num-train",
-        val_label="--num-val",
+        **labels,
     )
     try:
         result = build_workspace(request, verify=verify_workspace, progress=progress)
@@ -305,8 +300,9 @@ def main():
     parser.add_argument(
         "--expect-sha256", action="append", default=[], metavar="ROLE=HEX",
         help="The SHA-256 a source file must have (repeat per role: mondo, hpo, "
-             "phenotype_hpoa, genes_to_phenotype). A file whose bytes are another's is "
-             "refused, and nothing is published",
+             "phenotype_hpoa, genes_to_phenotype), whether its flag names it or the "
+             "build chooses it (an ontology from the roots, the cache or a download). "
+             "A file whose bytes are another's is refused, and nothing is published",
     )
     parser.add_argument(
         "--feature-dim",
@@ -399,8 +395,13 @@ def main():
         # while this process started, and from then on the parent is watched,
         # before any staging exists. A cancel that lands here, or while the
         # imports below run, ends the build as a cancel (exit 130, the words
-        # below), never as a traceback.
-        args.progress = JobProgress(Path(args.progress_file)) if args.progress_file else None
+        # below), never as a traceback. A run by hand has one too, with no
+        # file (it writes nothing and watches no parent): the publish is this
+        # process's commit point either way, so a SIGINT from the last check
+        # before it on is held and the build ends as published, never called
+        # cancelled (`workspace_build._hold_cancel`; review of wt/build,
+        # BUILD-R5, 2026-11-29).
+        args.progress = JobProgress(Path(args.progress_file) if args.progress_file else None)
         logging.basicConfig(
             level=logging.INFO,
             format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",

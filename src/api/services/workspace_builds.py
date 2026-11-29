@@ -14,9 +14,10 @@ function decides every problem that can be known before the build starts**
 name (the existing identifier rule, `src.evaluation.cohort.SPLIT_NAME`,
 worded for a workspace; it is not applied to existing names or to CLI paths),
 each chosen file (`server_lists.resolve_source`: kept, and checked as
-buildable), and the build's own phase-one checks
-(`workspace_build.check_request`: the name is free; the feature width, the
-budgets, the fraction and the seed, each by the rule the writer applies). The
+buildable), and the build's own phase-one checks (`workspace_build`: the
+feature width, the budgets, the fraction and the seed, each by the rule the
+writer applies, `check_values`, said whatever the name and the folder are;
+the name is free, `check_request`). The
 page shows its answers beside the fields, and `start_build` refuses with the
 same words. The budgets' minimums are known only once the graph is built:
 the build refuses them then (`require_budget_coverage`), and nothing is
@@ -105,7 +106,8 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]]) -> tuple:
     start (the workspaces root, the sources root, the build request)."""
     from src.evaluation.cohort import SPLIT_NAME
     from src.kg.workspace import SampleBudget
-    from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, check_request
+    from src.kg.workspace_build import (SourceInput, WorkspaceBuildRequest, check_request,
+                                        check_values)
 
     problems: Dict[str, str] = {}
     root = _folder(server_settings.workspaces_root(environ), WORKSPACES_ROOT, problems)
@@ -129,16 +131,17 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]]) -> tuple:
     extra = sorted(str(role) for role in (form.sources or {}) if role not in SOURCE_ROLES)
     if extra:
         problems["sources"] = f"{', '.join(extra)} is not a source role."
+    samples = SampleBudget(num_train=form.num_train, num_val=form.num_val,
+                           val_disease_fraction=form.val_disease_fraction, seed=form.sample_seed)
+    # **The numbers need no target**, so they are said whatever the name and
+    # the folder are (review of wt/build, BUILD-R3, 2026-11-29: a bad name or
+    # no workspaces folder hid them until it was fixed).
+    for key, words in check_values(form.feature_dim, samples).items():
+        problems.setdefault(key, words)
     request = None
     if root is not None and "name" not in problems:
-        request = WorkspaceBuildRequest(
-            target=root / form.name,
-            sources=chosen,
-            feature_dim=form.feature_dim,
-            samples=SampleBudget(num_train=form.num_train, num_val=form.num_val,
-                                 val_disease_fraction=form.val_disease_fraction,
-                                 seed=form.sample_seed),
-        )
+        request = WorkspaceBuildRequest(target=root / form.name, sources=chosen,
+                                        feature_dim=form.feature_dim, samples=samples)
         for key, words in check_request(request).items():
             problems.setdefault(key, words)
     return problems, root, sources_root, request

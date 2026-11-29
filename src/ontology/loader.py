@@ -267,22 +267,21 @@ class OntologyLoader:
     # two". They are gone rather than left to be edited by someone who
     # believes they still do something.
 
-    def __init__(self, cache_dir: Optional[Path] = None, *,
-                 settings: Optional["OntologySettings"] = None):
+    def __init__(self, cache_dir: Optional[Path] = None):
         """
         Args:
             cache_dir: 快取目錄，用於存放下載的本體檔案
-            settings: the deployment's ontology settings, as the caller read
-                them once (a build's snapshot, `src.kg.workspace_build`), so
-                one build reads its settings once (the Datasets round,
-                2026-11-29). None: read on first use, once per loader
-                (`settings`).
+
+        *Review of wt/build (BUILD-R7, 2026-11-29):* the ``settings=``
+        snapshot INTERFACE_SPEC §2.8 planned is not taken: no caller had one
+        to give. A build makes one loader and reads its settings through it,
+        once (`settings`).
         """
         self.cache_dir = cache_dir or default_cache_dir()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         self._loaded_ontologies: Dict[str, 'Ontology'] = {}
-        self._ontology_settings = settings
+        self._ontology_settings: Optional["OntologySettings"] = None
         #: What the most recent download tried, source by source, as
         #: `FetchAttempt`s — set on success as well as failure, so a report
         #: can say which configured source delivered without reading a URL.
@@ -326,13 +325,13 @@ class OntologyLoader:
 
     @property
     def settings(self) -> "OntologySettings":
-        """The deployment's ontology settings, read once per loader: the
-        snapshot given to the constructor, else read on first use.
+        """The deployment's ontology settings, read once per loader, on
+        first use.
 
         Read lazily rather than in `__init__`, so constructing a loader for a
         directory of files does not require a configuration file to exist.
         The build's selection (`src.kg.workspace_build.select_and_load`) takes
-        its roots from here, so a build and its loader read one snapshot.
+        its roots from here, so a build and its loader read them once.
         """
         if self._ontology_settings is None:
             from src.ontology.settings import load_ontology_settings

@@ -70,14 +70,14 @@ from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTupl
 
 from src.config.kg_sources import SOURCE_ROLES
 from src.core.types import DataSource, NodeType
-from src.data_sources.hpo_annotations import AnnotationFormatError, HPOAnnotationParser
+from src.data_sources.hpo_annotations import (ANNOTATION_ROLES, AnnotationFormatError,
+                                              HPOAnnotationParser)
 from src.kg.builder import KGBuilderConfig, KnowledgeGraphBuilder
 from src.kg.workspace import SampleBudget, WorkspaceRefusal, WorkspaceWrite, write_workspace
 from src.ontology.loader import OntologyLoader
 from src.utils.file_modes import publish_directory
 
 if TYPE_CHECKING:
-    from src.ontology.settings import OntologySettings
     from src.utils.job_progress import JobProgress
 
 logger = logging.getLogger(__name__)
@@ -96,15 +96,16 @@ __all__ = [
     "WorkspaceBuildResult",
     "build_workspace",
     "check_request",
+    "check_values",
     "select_and_load",
     "verify_graph_only",
     "write_and_publish",
 ]
 
-#: The roles loaded as ontologies, in the order a build loads them.
+#: The roles loaded as ontologies, in the order a build loads them. The
+#: roles read as annotation files, in the order a build parses them, are the
+#: parser's own (`ANNOTATION_ROLES`, imported above, not a copy).
 ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
-#: The roles read as annotation files, in the order a build parses them.
-ANNOTATION_ROLES: Tuple[str, ...] = ("phenotype_hpoa", "genes_to_phenotype")
 #: The least free space a build starts with (INTERFACE_SPEC §4.2): there is no
 #: measured workspace size, so no tighter number is invented; a disk that
 #: fills while writing is refused on its own (`no_space`).
@@ -155,9 +156,17 @@ class BuildRefused(Exception):
 class SourceInput:
     """One source file a build reads: its path, and the SHA-256 it was chosen
     by (a Datasets build names each file by its digest in the source store),
-    which the bytes the build parses must have; None checks nothing."""
+    which the bytes the build parses must have; None checks nothing.
 
-    path: Path
+    **An ontology role's path may be None** (the CLI only): the build then
+    chooses the file itself (`select_and_load`: the one candidate under the
+    roots or in the cache, else its download), and the expected digest, if
+    one is given, is checked on the file it took. *Review of wt/build
+    (BUILD-R1, 2026-11-29): an expectation for a role with no path was
+    dropped, so the file the selection took was built whatever its bytes.*
+    An annotation role always has a path."""
+
+    path: Optional[Path]
     expect_sha256: Optional[str] = None
 
 
@@ -170,29 +179,34 @@ class WorkspaceBuildRequest:
             there whole or not at all.
         sources: role -> `SourceInput`. A Datasets build names all four; the
             CLI may leave ``mondo`` and ``hpo`` to the configured roots or a
-            download (`select_and_load`). Both annotation roles are required.
+            download (`select_and_load`): no entry, or one with no path that
+            carries the digest the file must have. Both annotation roles are
+            required, by path.
         feature_dim: the width of the node features.
         samples: the cohort budgets, the validation fraction and the seed
             (`SampleBudget`); None for a graph export (the CLI only), which is
             not a trainable workspace.
-        settings: the ontology settings as the caller read them; read once,
-            by the loader, and only if an ontology role has no path or a
-            download is asked for.
         ontology_cache_dir: the CLI's ontology cache (a root, and where its
             download goes); None for the default.
         force_download: the CLI's ``--force-download``; refused with an
             explicit ontology path.
         staging_name: ``.build-<job_id>`` for a job; None for
             ``.build-<pid>-<8 hex>``.
-        train_label / val_label: how a coverage refusal names the two budgets
-            (the CLI's flags, or the form's fields).
+        train_label / val_label: how a coverage refusal names the two budgets:
+            the CLI's flags for a run by hand, the form's fields (the
+            defaults, which the phase-one words use too) for a Datasets
+            build's child (`scripts/build_knowledge_graph.py`).
+
+    *Review of wt/build (BUILD-R7, 2026-11-29):* the ``settings`` snapshot
+    of INTERFACE_SPEC §2.8 is gone: no caller had one to give (a Datasets
+    build names all four files and reads no settings; the CLI's one loader
+    reads them once, `OntologyLoader.settings`).
     """
 
     target: Path
     sources: Mapping[str, SourceInput] = field(default_factory=dict)
     feature_dim: int = 128
     samples: Optional[SampleBudget] = None
-    settings: Optional["OntologySettings"] = None
     ontology_cache_dir: Optional[Path] = None
     force_download: bool = False
     staging_name: Optional[str] = None
@@ -230,24 +244,52 @@ def _problem(check: Callable[[], Any]) -> Optional[str]:
     return None
 
 
+def check_values(feature_dim: Any, samples: Optional[SampleBudget]) -> Dict[str, str]:
+    """**The build's numbers, checked**: the feature width and, for a sampled
+    build, the two budgets, the validation fraction and the seed, each by the
+    rule the writer and the allocator apply later (`validate_feature_dim`,
+    `validate_sample_budgets`, `validate_val_fraction`,
+    `validate_allocation_seed`), never a copy. Field -> words; {} when all
+    are in their domains. They need no target, so the Datasets form
+    (`src.api.services.workspace_builds.check_build_form`) says them whatever
+    its name and folder are; `check_request` runs them for every build.
+    *Review of wt/build (BUILD-R3, 2026-11-29): they ran only inside
+    `check_request`, so a bad name or a missing workspaces folder hid
+    them.*"""
+    from src.kg.disease_allocation import validate_allocation_seed, validate_val_fraction
+    from src.kg.graph import validate_feature_dim
+    from src.kg.sample_generator import validate_sample_budgets
+
+    problems: Dict[str, str] = {}
+    found = _problem(lambda: validate_feature_dim(feature_dim))
+    if found:
+        problems["feature_dim"] = found
+    if samples is not None:
+        for key, check in (
+            ("num_train", lambda: validate_sample_budgets(samples.num_train, 0)),
+            ("num_val", lambda: validate_sample_budgets(0, samples.num_val)),
+            ("val_disease_fraction", lambda: validate_val_fraction(samples.val_disease_fraction)),
+            ("sample_seed", lambda: validate_allocation_seed(samples.seed)),
+        ):
+            found = _problem(check)
+            if found:
+                problems[key] = found
+    return problems
+
+
 def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
     """**The phase-one checks**, each field's own problem in words, or {} when
     a build can start: nothing is read but a stat of the target and of each
-    annotation file. Every rule is the one the writer and the allocator apply
-    later (`validate_feature_dim`, `validate_sample_budgets`,
-    `validate_val_fraction`, `validate_allocation_seed`), never a copy, so
-    the Datasets form (`src.api.services.workspace_builds.check_build_form`),
-    the runner's start and the CLI give the same words.
+    annotation file. The numbers are `check_values`; with them, the target
+    and the sources. So the Datasets form
+    (`src.api.services.workspace_builds.check_build_form`), the runner's
+    start and the CLI give the same words.
 
     Keys: ``name`` (the target is taken), ``staging_name``, ``feature_dim``,
     ``num_train``, ``num_val``, ``val_disease_fraction``, ``sample_seed``,
     and a role for a source problem (``sources`` for a role that is not
     one).
     """
-    from src.kg.disease_allocation import validate_allocation_seed, validate_val_fraction
-    from src.kg.graph import validate_feature_dim
-    from src.kg.sample_generator import validate_sample_budgets
-
     problems: Dict[str, str] = {}
     target = Path(request.target)
     if os.path.lexists(target):
@@ -260,20 +302,7 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
                              or name == target.name):
         problems["staging_name"] = (f"{str(name)[:80]!r} is not a staging name: one hidden "
                                     "plain name beside the target.")
-    found = _problem(lambda: validate_feature_dim(request.feature_dim))
-    if found:
-        problems["feature_dim"] = found
-    samples = request.samples
-    if samples is not None:
-        for key, check in (
-            ("num_train", lambda: validate_sample_budgets(samples.num_train, 0)),
-            ("num_val", lambda: validate_sample_budgets(0, samples.num_val)),
-            ("val_disease_fraction", lambda: validate_val_fraction(samples.val_disease_fraction)),
-            ("sample_seed", lambda: validate_allocation_seed(samples.seed)),
-        ):
-            found = _problem(check)
-            if found:
-                problems[key] = found
+    problems.update(check_values(request.feature_dim, request.samples))
     unknown = sorted(str(role) for role in request.sources if role not in SOURCE_ROLES)
     if unknown:
         problems["sources"] = (f"{', '.join(unknown)} is not a source role "
@@ -287,7 +316,7 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
         if role in problems:
             continue
         given = request.sources.get(role)
-        if given is None:
+        if given is None or given.path is None:
             problems[role] = f"No {_ROLE_WORDS[role]} is given; a build reads one."
         elif not Path(given.path).is_file():
             problems[role] = (f"{given.path} was not found: the {_ROLE_WORDS[role]} this build "
@@ -358,8 +387,8 @@ def select_and_load(loader: Any, ontology: str, explicit_path: Any, cache_dir: A
     no root is searched for it, so the configured roots are not read, and a
     build that names every file (a Datasets build always does) reads no
     settings at all. Otherwise the roots are the loader's settings
-    (`OntologyLoader.settings`, the snapshot the build gave it or one read
-    there, once) and its cache; the download is the loader's own
+    (`OntologyLoader.settings`, read there once per loader, so once per
+    build) and its cache; the download is the loader's own
     (`OntologyLoader.fetch_ontology`, into the cache, with no receipt): the
     CLI's automation path.
 
@@ -472,12 +501,21 @@ def _check_digest(role: str, path: Any, digest: Optional[str],
             "recorded no digest of its bytes. Its workspace would be refused by training, "
             "serving and measurement (contract M3b). Load it from a file. Nothing was "
             "written.", reason="unidentified_source")
-    if given is not None and given.expect_sha256 is not None and digest != given.expect_sha256:
+    if given is None or given.expect_sha256 is None or digest == given.expect_sha256:
+        return
+    if given.path is None:
+        # The file the build chose itself (an ontology role with no path, the
+        # CLI's selection), checked against the digest its caller expects.
         raise BuildRefused(
-            f"The {_ROLE_WORDS[role]} {path} is not the file chosen: its bytes have the "
-            f"SHA-256 {digest[:12]}…, and {given.expect_sha256[:12]}… was chosen, so it "
-            "changed after it was chosen. Choose the file again. Nothing was written.",
+            f"The {_ROLE_WORDS[role]} this build took, {path}, is not the one expected: its "
+            f"bytes have the SHA-256 {digest[:12]}…, and {given.expect_sha256[:12]}… was "
+            "expected. Name the expected file, or expect this one. Nothing was written.",
             reason="digest_mismatch")
+    raise BuildRefused(
+        f"The {_ROLE_WORDS[role]} {path} is not the file chosen: its bytes have the "
+        f"SHA-256 {digest[:12]}…, and {given.expect_sha256[:12]}… was chosen, so it "
+        "changed after it was chosen. Choose the file again. Nothing was written.",
+        reason="digest_mismatch")
 
 
 def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
@@ -502,22 +540,44 @@ def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
     return parsed
 
 
-def _hold_cancel(progress: Optional["JobProgress"]) -> Optional[Any]:
-    """Block SIGINT for the publish of a job's child (one the runner started,
-    `OWNER_ENV`), and return the previous mask; None where nothing is held (a
-    run by hand, another thread, a platform without signal masks).
+def _hold_cancel(progress: Optional["JobProgress"]) -> Optional[Callable[[], None]]:
+    """Hold SIGINT from the last check before a CLI build's publish on, and
+    return what lets it go again if the publish does not happen; None where
+    nothing is held (no progress: a build called as a function, by the probe
+    or a test; a thread other than the main one).
 
-    **Publishing is the commit point** (INTERFACE_SPEC §2.7): a cancel that
-    lands from the last parent check on stays pending, so the publish and
-    the stage `PUBLISHED` are never cut apart, and after a publish the child
-    ignores it and exits 0, read as completed."""
-    from src.utils.job_progress import OWNER_ENV
+    **Publishing is the commit point** (INTERFACE_SPEC §2.7) for every CLI
+    build, by hand as for a job's child (`scripts/build_knowledge_graph.py`
+    always gives a progress): a SIGINT that lands from the last parent check
+    on is noted, not raised, so the publish and the stage `PUBLISHED` are
+    never cut apart. If the publish does not happen, the returned release
+    puts the handler back and raises a held SIGINT again: a cancel. After a
+    publish the SIGINT stays held until the process ends, so the build ends
+    as published (exit 0, read as completed, its summary printed), never as
+    cancelled.
 
-    if (progress is None or getattr(progress, "path", None) is None
-            or OWNER_ENV not in os.environ or not hasattr(signal, "pthread_sigmask")
-            or threading.current_thread() is not threading.main_thread()):
+    **Held in Python, not by a signal mask** (as `src.utils.interrupts`
+    holds a cancel): a mask set in the main thread alone does not hold a
+    SIGINT the kernel gives another thread (the build has torch's at its
+    publish), whose handler then raises in the main thread all the same.
+    *Review of wt/build (BUILD-R5, 2026-11-29): the hold was such a mask,
+    and only for a job's child; a Ctrl-C after a build by hand had published
+    said "Cancelled: nothing was published".*"""
+    if progress is None or threading.current_thread() is not threading.main_thread():
         return None
-    return signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    held: List[int] = []
+
+    def note(signum: int, frame: Any) -> None:
+        held.append(signum)
+
+    previous = signal.signal(signal.SIGINT, note)
+
+    def release() -> None:
+        signal.signal(signal.SIGINT, previous if previous is not None else signal.SIG_DFL)
+        if held:
+            signal.raise_signal(signal.SIGINT)
+
+    return release
 
 
 def _no_space(exc: OSError, where: Path) -> BuildRefused:
@@ -564,7 +624,8 @@ def build_workspace(request: WorkspaceBuildRequest, *, verify: Callable[[Path], 
     # **Both slots checked before either is fetched.** Checking inside each
     # slot meant `--hpo-path` with `--force-download` was refused only after
     # MONDO had already been downloaded and the cached `mondo.obo` replaced.
-    named = [role for role in ONTOLOGY_ROLES if request.sources.get(role) is not None]
+    named = [role for role in ONTOLOGY_ROLES
+             if getattr(request.sources.get(role), "path", None) is not None]
     if request.force_download and named:
         from src.ontology.resolver import OntologyResolutionError
 
@@ -593,11 +654,12 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
     `target` must not exist; the free space is checked; the staging directory
     (`staging_name`, else ``.build-<pid>-<8 hex>``) is made beside it with
     ``mkdir(exist_ok=False)`` and handed to `write`, which writes and checks
-    the workspace there and returns what it wrote. Then, for a job's child,
-    SIGINT is held (`_hold_cancel`) and the parent checked once more, and
-    `publish_directory` renames the staging to `target` without replacing
-    anything; the stage `PUBLISHED` follows. Any exception before the
-    publish, a cancel or an orphaned job's among them, removes the staging.
+    the workspace there and returns what it wrote. Then, for a CLI build (one
+    given a progress), SIGINT is held from here on (`_hold_cancel`) and the
+    parent checked once more, and `publish_directory` renames the staging to
+    `target` without replacing anything; the stage `PUBLISHED` follows. Any
+    exception before the publish, a cancel or an orphaned job's among them,
+    removes the staging, and a SIGINT held by then is raised again.
 
     Returns:
         What `write` returned.
@@ -619,11 +681,11 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
     staging = target.parent / (staging_name
                                or f"{STAGING_PREFIX}{os.getpid()}-{secrets.token_hex(4)}")
     staging.mkdir(exist_ok=False)
-    held = None
+    release = None
     try:
         value = write(staging)
         _stage(progress, "publishing")
-        held = _hold_cancel(progress)
+        release = _hold_cancel(progress)
         if progress is not None:
             progress.check_parent()
         try:
@@ -636,8 +698,9 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
                 reason="name_taken") from None
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
-        if held is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, held)
+        if release is not None:
+            # Not published: a SIGINT held since the last check is a cancel.
+            release()
         raise
     if progress is not None:
         from src.utils.job_progress import PUBLISHED, JobOrphaned
@@ -666,7 +729,7 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
     # file, the configured roots are searched when none is given, and more than
     # one candidate refuses rather than picking.
     logger.info("Loading ontologies...")
-    loader = OntologyLoader(cache_dir=request.ontology_cache_dir, settings=request.settings)
+    loader = OntologyLoader(cache_dir=request.ontology_cache_dir)
     ontologies: Dict[str, Any] = {}
     for role in ONTOLOGY_ROLES:
         _stage(progress, "loading", role=role)

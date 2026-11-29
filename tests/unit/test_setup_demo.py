@@ -492,7 +492,13 @@ def test_the_command_line_route_trains_the_workspace_just_written(monkeypatch, c
     --train-model, the command-line route printed "python
     scripts/setup_demo.py --train-model" with no --output-dir, which builds
     and trains the default workspace (<root>/demo), not the one just written.
-    It now names that workspace, whichever it is. Fails on fcc3dea."""
+    It now names that workspace, whichever it is. Fails on fcc3dea.
+
+    *2026-11-29 (the Datasets round, BUILD-R2):* a demo is never rebuilt
+    over, so no `setup_demo.py` command can train the workspace just
+    written; the route that does is `train_model.py --data-dir` it, and no
+    `setup_demo.py` command is printed for it
+    (`test_every_printed_setup_demo_command_runs_as_printed`)."""
     from src.utils.gpu_lock import WORKSPACES_ROOT_ENV
 
     monkeypatch.delenv(WORKSPACES_ROOT_ENV, raising=False)
@@ -503,8 +509,38 @@ def test_the_command_line_route_trains_the_workspace_just_written(monkeypatch, c
     assert setup_demo.main() == 0
     printed = capsys.readouterr().out
     lines = [line.strip() for line in printed.splitlines()]
-    assert f"python scripts/setup_demo.py --train-model --output-dir {prior}" in lines, printed
-    assert "python scripts/setup_demo.py --train-model" not in lines
+    assert f"python scripts/train_model.py --data-dir {prior} --stage base" in lines, printed
+    assert not [line for line in lines if line.startswith("python scripts/setup_demo.py")]
+
+
+def test_every_printed_setup_demo_command_runs_as_printed(monkeypatch, capsys, tmp_path):
+    """Review of wt/build (BUILD-R2, 2026-11-29): after a run without
+    `--train-model` the steps printed "python scripts/setup_demo.py
+    --train-model --output-dir <the demo just made>", which a second run
+    rebuilt in place and trained at f5f7f28; since a build never replaces
+    anything, that command was refused every time. Every `setup_demo.py`
+    command the steps print is run here as printed (the GPU lock
+    configured, the training itself stood in for), and must not be
+    refused; the command-line route trains the workspace just written."""
+    import shlex
+
+    from src.utils.gpu_lock import WORKSPACES_ROOT_ENV
+
+    root = tmp_path / "workspaces"
+    root.mkdir()
+    monkeypatch.setenv(WORKSPACES_ROOT_ENV, str(root))
+    output = root / "demo"
+    monkeypatch.setattr(setup_demo, "train_demo_model",
+                        lambda workspace, *a: Path(workspace) / "runs" / "last.pt")
+    monkeypatch.setattr(sys, "argv", ["setup_demo.py", "--output-dir", str(output)])
+    assert setup_demo.main() == 0
+    printed = capsys.readouterr().out
+    lines = [line.strip() for line in printed.splitlines()]
+    assert f"python scripts/train_model.py --data-dir {output} --stage base" in lines, printed
+
+    for command in [line for line in lines if line.startswith("python scripts/setup_demo.py")]:
+        monkeypatch.setattr(sys, "argv", shlex.split(command)[1:])
+        assert setup_demo.main() == 0, f"the printed {command!r} is refused"
 
 
 @pytest.mark.parametrize("where", ["saved in Settings", "set for this command"])
@@ -563,7 +599,9 @@ def test_a_demo_with_no_model_leads_with_training_it_in_the_dashboard(
     assert dashboard < flat.index(cpu) < flat.index(train) < flat.index(load)
     assert load in flat[:flat.index("Or train on the command line")]
     cli = flat.index("Or train on the command line")
-    assert cli < flat.index("python scripts/setup_demo.py --train-model")
+    # No `setup_demo.py` command: a second run into the demo is refused by
+    # name (review of wt/build, BUILD-R2, 2026-11-29).
+    assert "python scripts/setup_demo.py" not in flat
     assert cli < flat.index("python scripts/train_model.py")
     assert "# on a host without CUDA, add --device cpu to each: auto refuses there" in printed
     assert "uvicorn" not in printed

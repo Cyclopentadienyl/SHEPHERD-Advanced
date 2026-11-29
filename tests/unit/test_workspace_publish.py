@@ -336,6 +336,67 @@ def test_a_sigint_in_the_middle_of_the_build_leaves_nothing(tmp_path):
     assert "Cancelled: nothing was published" in err
 
 
+#: The build CLI run by hand, with a SIGINT sent at one point after its
+#: publish's rename: right after the rename (`publish_directory`'s fsync of the
+#: parent) or while the summary is printed (`training_step_lines`); to the
+#: process, as Ctrl-C does, or to a thread started before the build (a signal
+#: mask held in the main thread alone does not hold it there).
+_INTERRUPTED_AFTER_PUBLISH = textwrap.dedent('''
+    import os, runpy, signal, sys, threading, time
+    sys.path.insert(0, sys.argv[1])
+    where, how = sys.argv[2], sys.argv[3]
+    helper = threading.Thread(target=threading.Event().wait, daemon=True)
+    helper.start()
+    def interrupt():
+        if how == "thread":
+            signal.pthread_kill(helper.ident, signal.SIGINT)
+        else:
+            os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(0.5)
+    if where == "rename":
+        from src.utils import file_modes
+        real = file_modes._sync_directory
+        def synced(directory):
+            real(directory)
+            interrupt()
+        file_modes._sync_directory = synced
+    else:
+        import src.utils.gpu_lock as gpu_lock
+        real = gpu_lock.training_step_lines
+        def lines(*args, **kwargs):
+            interrupt()
+            return real(*args, **kwargs)
+        gpu_lock.training_step_lines = lines
+    sys.argv = [sys.argv[4], *sys.argv[5:]]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+''')
+
+
+@pytest.mark.parametrize("where, how", [("rename", "process"), ("rename", "thread"),
+                                        ("summary", "process")])
+def test_a_sigint_after_the_publish_is_not_called_a_cancel(tmp_path, where, how):
+    """Review of wt/build (BUILD-R5, 2026-11-29): a CLI run by hand that took
+    a Ctrl-C after its publish's rename (the parent's fsync, the stage, the
+    summary) said "Cancelled: nothing was published" and exited 130, while
+    the workspace stood published under its name. The publish is the commit
+    point for every CLI build, by hand as for a job: a SIGINT from the last
+    check before it on is held, so the build ends as published (exit 0,
+    its summary printed) and is never called cancelled."""
+    sources = _sources(tmp_path)
+    target = tmp_path / "root" / "ws"
+    proc = subprocess.run([sys.executable, "-c", _INTERRUPTED_AFTER_PUBLISH, str(REPO), where,
+                           how, str(SCRIPT), *_cli_args(target, sources)],
+                          capture_output=True, text=True, timeout=300)
+
+    assert "nothing was published" not in proc.stderr, proc.stderr[-2000:]
+    assert proc.returncode == 0, (proc.returncode, proc.stderr[-2000:])
+    assert "Knowledge Graph Construction Complete" in proc.stdout
+    from src.evaluation.workspace_check import verify_workspace
+
+    verify_workspace(target)
+    assert _no_staging(target.parent) == []
+
+
 def test_an_annotation_file_replaced_after_its_parse_is_not_what_is_recorded(tmp_path,
                                                                           monkeypatch):
     """A12, through the real build entry. Each annotation file is replaced by
@@ -494,3 +555,18 @@ def test_probe_phase_f_into_a_re_used_work_directory_refuses_its_real_workspace(
     assert "fresh --work-dir" in again["F1"].detail
     assert _tree(work / "real_workspace") == before, "the earlier workspace was rewritten"
     assert _no_staging(work) == []
+    assert again["F2"].status == "skipped", (again["F2"].status, again["F2"].detail)
+
+    # Review of wt/build (BUILD-R6, 2026-11-29): with the earlier run's second
+    # workspace gone and an annotation file changed since, F2 compared a fresh
+    # build with the earlier run's `real_workspace` and reported the two
+    # different builds as non-reproducible. F2 compares only a first build of
+    # this run, so it is skipped when F1 did not build.
+    shutil.rmtree(work / "real_workspace_again")
+    hpoa = sources["external_dir"] / "phenotype.hpoa"
+    hpoa.write_bytes(b"".join(hpoa.read_bytes().splitlines(keepends=True)[:-1]))
+    changed = run()
+    assert changed["F1"].status == "failed"
+    assert changed["F2"].status == "skipped", (changed["F2"].status, changed["F2"].detail)
+    assert "this run" in changed["F2"].detail
+    assert not (work / "real_workspace_again").exists()

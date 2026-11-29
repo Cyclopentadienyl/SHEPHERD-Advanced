@@ -9082,6 +9082,9 @@ def phase_real_build(
     mondo_path: Optional[Path] = None, hpo_path: Optional[Path] = None,
 ) -> None:
     print("\nF. The real-data build")
+    #: The first build of this run, once it has published (F2 compares only
+    #: it; review of wt/build, BUILD-R6, 2026-11-29).
+    built: Dict[str, Path] = {}
 
     def _built(**kwargs: Any) -> None:
         """One build through the build's thin entry, its refusal reported as
@@ -9122,6 +9125,7 @@ def phase_real_build(
             val_disease_fraction=0.15, sample_seed=SEED,
             mondo_path=mondo_path, hpo_path=hpo_path,
         )
+        built["first"] = workspace
         elapsed = round(time.time() - started, 1)
 
         digests, cohorts, _, record = verify_workspace(workspace)
@@ -9161,9 +9165,16 @@ def phase_real_build(
         """
         from src.utils.fingerprint import file_sha256
 
-        first = work / "real_workspace"
-        if not (first / "kg.json").exists():
-            raise SkipProbe("the first build did not complete")
+        # **Only a first build of this run.** Since a build never replaces a
+        # name, a re-used work directory's `real_workspace` is the earlier
+        # run's (F1 is then refused by name), built from whatever files were
+        # there then; comparing a fresh build with it would call a change of
+        # inputs a non-reproducible build. *Review of wt/build (BUILD-R6,
+        # 2026-11-29): it checked only that `real_workspace/kg.json` was
+        # there.*
+        first = built.get("first")
+        if first is None:
+            raise SkipProbe("the first build did not complete in this run")
         second = work / "real_workspace_again"
         _built(
             external_dir=external, workspace=second,

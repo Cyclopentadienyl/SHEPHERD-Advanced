@@ -275,8 +275,68 @@ def test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere(
         build_knowledge_graph(external_dir=FIXTURE, workspace=world["tmp"] / "cli",
                               generate_samples=True, mondo_path=FIXTURE / "mondo.obo",
                               hpo_path=FIXTURE / "hp.obo", **cli)
-    assert words in str(refused.value)
+    # The CLI's refusal is the build's own phase one (review of wt/build,
+    # BUILD-R4): the same field's same words, carried by its BuildRefused.
+    from src.kg.workspace_build import BuildRefused
+
+    cause = refused.value.__cause__
+    assert isinstance(cause, BuildRefused) and cause.problems == problems, cause
+    assert str(refused.value) == str(cause)
     assert not (world["tmp"] / "cli").exists()
+
+
+def test_the_cli_says_every_phase_one_problem_a_taken_name_among_them(tmp_path):
+    """Review of wt/build (BUILD-R4, 2026-11-29): the CLI checked its budgets
+    on its own, ahead of the build's phase one, so a taken name and every
+    other field problem went unsaid, only the first bad budget was named,
+    and the refusal carried no `BuildRefused` (no reason, no problems).
+    It is now the build's phase one, whole."""
+    from scripts.build_knowledge_graph import build_knowledge_graph
+    from src.kg.workspace_build import BuildRefused
+
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    with pytest.raises(SystemExit) as refused:
+        build_knowledge_graph(external_dir=FIXTURE, workspace=taken, generate_samples=True,
+                              num_train=None, num_val=-1, feature_dim=0,
+                              mondo_path=FIXTURE / "mondo.obo", hpo_path=FIXTURE / "hp.obo")
+    cause = refused.value.__cause__
+    assert isinstance(cause, BuildRefused), cause
+    assert cause.reason == "name_taken"
+    assert sorted(cause.problems) == ["feature_dim", "name", "num_train", "num_val"]
+    assert str(refused.value) == str(cause)
+    assert list(taken.iterdir()) == []
+
+
+@pytest.mark.parametrize("where", ["a name that is not one", "no workspaces folder"])
+def test_every_field_problem_is_said_whatever_the_name_and_the_folder(tmp_path, monkeypatch,
+                                                                      where):
+    """Review of wt/build (BUILD-R3, 2026-11-29): the build's number checks
+    ran only once the workspaces folder was there and the name was valid, so
+    a bad name (or the zero-setup state, no folder) hid every numeric
+    field's problem until it was fixed. They need no target, and are said
+    in one round whatever the name and the folder are, in the same words."""
+    from src.api.services.workspace_builds import BuildForm, check_build_form
+
+    root, sources = tmp_path / "workspaces", tmp_path / "sources"
+    sources.mkdir()
+    root.mkdir()
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    numbers = dict(feature_dim=0, num_train=None, num_val=-1, val_disease_fraction=1.5,
+                   sample_seed="x")
+    reference = check_build_form(BuildForm(name="okname", sources={}, **numbers))
+    assert set(numbers) <= set(reference)
+
+    name = "okname"
+    if where == "a name that is not one":
+        name = "My Workspace"
+    else:
+        root.rmdir()
+    problems = check_build_form(BuildForm(name=name, sources={}, **numbers))
+    assert {field: problems.get(field) for field in numbers} == {
+        field: reference[field] for field in numbers}
+    assert ("name" if where == "a name that is not one" else "workspaces_root") in problems
 
 
 def test_a_name_that_is_not_a_workspace_name_or_is_taken_is_refused(world):
@@ -292,15 +352,20 @@ def test_a_name_that_is_not_a_workspace_name_or_is_taken_is_refused(world):
 def test_budgets_too_small_for_the_allocation_are_refused_before_the_publish(world):
     """A14: the allocation's minimums are known once the graph is built; the
     build refuses them then, in the shared coverage words, and publishes
-    nothing."""
+    nothing. *Review of wt/build (BUILD-R7, 2026-11-29):* a Datasets build
+    names the budgets as its form does (``num_train``, the words its other
+    budget problems use), not by the CLI's flags, which the form does not
+    have."""
     from src.api.services.workspace_builds import start_build
 
     manager, root = world["manager"], world["root"]
     started = start_build(_form(world, num_train=2))
     status = _wait(manager, started["job_id"])
 
+    log = _log(manager, started["job_id"])
     assert status["status"] == "failed"
-    assert "--num-train=2 cannot cover 4 allocated diseases" in _log(manager, started["job_id"])
+    assert "num_train=2 cannot cover 4 allocated diseases" in log, log
+    assert "--num-train" not in log
     assert not (root / "fixture").exists() and _hidden(root) == []
 
 

@@ -845,6 +845,37 @@ rule of §2.7 reads that root).
 - Allocation minimums are known only after the graph is built. They are reported by the shared
   `require_budget_coverage` refusal, and nothing is published.
 
+**2026-11-29, L-build (the code as built, and its review fixes BUILD-R1..R8).** Where the code differs from
+the blocks above:
+
+- `WorkspaceBuildRequest(target, sources, feature_dim, samples, ontology_cache_dir, force_download,
+  staging_name, train_label, val_label)`. The fraction and the seed are not request fields: they are in
+  `samples` (`kg.workspace.SampleBudget`, the writer's existing type: `val_disease_fraction`, `seed`).
+  `train_label`/`val_label` name the budgets in the coverage refusal: the flags for a CLI run by hand, the
+  form's fields (`num_train`, `num_val`, the defaults) for a Datasets build's child (BUILD-R7).
+- No `settings` snapshot, and no `OntologyLoader(settings=)`: no caller had one to give. A Datasets build
+  names all four files and reads no settings; a CLI build makes one loader, which reads them once through
+  `OntologyLoader.settings` (the property that replaced `_settings()`; callers `select_and_load` and the
+  loader itself) (BUILD-R7).
+- `SourceInput.path` is `Optional[Path]`: None for an ontology the CLI leaves to the selection, carrying
+  the digest it must have, which is checked on the file taken (BUILD-R1). An annotation role needs a path.
+- `BuildRefused(words, *, reason, problems)`; `reason` in `REFUSAL_REASONS`, `problems` field -> words for
+  the phase-one checks.
+- Phase one is `check_request(request)`; its numbers are `check_values(feature_dim, samples)`, which need
+  no target. `check_build_form` runs `check_values` whatever the name and the folders are, so a bad name or
+  a missing workspaces folder no longer hides them (BUILD-R3). The CLI has no budget check of its own any
+  more (`require_usable_budgets` retired): its refusal is `SystemExit(str(BuildRefused))` with the
+  `BuildRefused` as `__cause__`, every phase-one problem at once (BUILD-R4).
+- `write_and_publish(target, write, *, staging_name, progress)` is the one staged publish: steps 2 and 8-9
+  of `build_workspace`, and `setup_demo.py`'s producer.
+- The commit point holds for every CLI build, by hand as for a job's child: the CLI always builds a
+  `JobProgress` (no file by hand), and from the last check before the publish on a SIGINT is held by a
+  Python handler, not a signal mask (a mask in the main thread does not hold a SIGINT the kernel gives one
+  of torch's threads). After the publish the build ends as published, exit 0 (BUILD-R5).
+- `setup_demo.py` no longer prints a `setup_demo.py --train-model` command for the demo it just made (it is
+  refused by name); the command-line route is `train_model.py --data-dir` (BUILD-R2). The probe's F2
+  compares only a first build of the same run (BUILD-R6).
+
 ### 2.9 Shared evaluation import flow (intake-eval lane)
 
 **Core** (`cohort_registry.py`; the CLI moves onto the same dispatch):
@@ -1016,6 +1047,17 @@ Each new public name has a production caller at the integrated head, and none is
 | `evaluation_import.create_evaluation_view`, `case_free` | `datasets_page`; `test_page` (`case_free`) |
 | `file_intake` | the Sources view; `evaluation_import` |
 | `ctx.datasets_view`; `ctx.test_model["version"]`, `["manifest_sha256"]` | `test_page` (Import a version…, its opening); `datasets_page` (Back to Test ›, Open in Test ›) |
+
+2026-11-29, L-build (review fix BUILD-R8): the build lane's public names as built. Besides its row above:
+`workspace_build.check_request` (`build_workspace`; `workspace_builds.check_build_form`/`start_build`),
+`check_values` (`check_request`; `workspace_builds.check_build_form`), `write_and_publish`
+(`build_workspace`; `setup_demo.py`), `WorkspaceBuildResult` (what `build_workspace` returns; the CLI's
+summary), the module constants `ONTOLOGY_ROLES`, `MIN_FREE_BYTES`, `STAGING_PREFIX`, `REFUSAL_REASONS` (used
+by the module; `REFUSAL_REASONS` is what `BuildRefused.reason` holds, which the probe's phase F reads), and
+`ANNOTATION_ROLES`, the parser's own, re-exported; `OntologyLoader.settings` (`select_and_load`); and
+`disease_allocation.validate_val_fraction` (`allocate_diseases`; `check_values`; its §5.8 row).
+`workspace_builds` adds `JOB_KIND`, `NAME_RULE`, `WORKSPACES_ROOT`, `SOURCES_DIR` (its own refusals and
+problem keys). `OntologyLoader(settings=)` is not added: no caller had a snapshot to give (§2.8, dated line).
 
 ---
 
