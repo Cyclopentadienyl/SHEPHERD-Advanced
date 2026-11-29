@@ -349,3 +349,27 @@ def test_the_service_s_records_directory_is_one_per_configuration(monkeypatch, t
     other = tm.job_records_directory({**env, ENV_SETTINGS_FILE: str(tmp_path / "b.json")})
     assert other != directory
     assert tm.job_records_directory({}) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX processes")
+def test_the_service_s_startup_opens_its_records_and_recovers_them(monkeypatch, tmp_path):
+    """`src.api.main`'s lifespan, after the slots open: the runner keeps its
+    records in `job_records_directory()`, and a record a dead service left
+    running reads interrupted, its staging removed, before anything is
+    served."""
+    from fastapi.testclient import TestClient
+
+    import src.api.main as api
+
+    install_probe(monkeypatch, tmp_path)
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tm, "training_manager", manager)
+    records = tm.job_records_directory()
+    records.mkdir(parents=True)
+    job = _job_id(8)
+    staging = _staged(tmp_path / "sources" / ".incoming" / job)
+    _record(records, job, status="running", owner_pid=_dead_pid(), owned=[staging])
+    with TestClient(api.app):
+        assert manager.job_status(job)["status"] == "interrupted"
+        assert not staging.exists()
+        assert manager._records == records
