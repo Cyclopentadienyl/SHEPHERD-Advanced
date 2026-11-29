@@ -455,6 +455,35 @@ def test_every_state_changing_route_takes_the_one_dependency():
     assert not any(path == "/api/v1/pipeline/config" for _, path in gated | open_routes)
 
 
+def test_every_refusal_d8_makes_on_the_api_closes_its_connection(monkeypatch):
+    """B-R3 (the Datasets round's phase B review): every route D8 gates answers a request
+    it refuses 403, in the service's one error shape, with ``connection: close``. D8 runs
+    before the browser receiver reads its body, so a refused body is still on the wire;
+    kept open, the server went on reading and discarding all of it (40 MB measured on a
+    real server). Fails before: the service's error handler dropped the headers an
+    ``HTTPException`` carries, and D8's refusal set none."""
+    from fastapi.routing import APIRoute
+
+    from src.api.main import app
+    from src.api.operator_access import require_operator_access
+
+    operator_mode(monkeypatch)
+    seen = {}
+    with _app_client("http://192.0.2.10") as client:
+        for route in app.routes:
+            if not (isinstance(route, APIRoute) and [d.dependency for d in route.dependencies]
+                    == [require_operator_access]):
+                continue
+            path = route.path.replace("{name}", "demo").replace("{kind}", "cases")
+            for method in route.methods:
+                answer = client.request(method, path, params={"name": "c.json"},
+                                        content=b"{}" if method == "POST" else None)
+                seen[(method, route.path)] = (answer.status_code, answer.headers.get("connection"),
+                                              answer.json()["status_code"])
+    assert len(seen) == 10 and ("POST", "/api/v1/uploads/{kind}") in seen
+    assert set(seen.values()) == {(403, "close", 403)}, seen
+
+
 @pytest.mark.parametrize("path", [
     "/api/v1/hpo/search?q=seiz", "/api/v1/hpo/HP:0001250", "/api/v1/hpo/HP:0001250/ancestors",
     "/api/v1/hpo/HP:0001250/descendants", "/api/v1/disease/MONDO:0007947",

@@ -465,6 +465,24 @@ flow's source changes, or by `sweep_uploads` after 24 h.
   not through a hidden Textbox; the handler takes only the upload id, asks D8 again and resolves the id, so the
   name and size shown are the server's. The route is `../api/v1/uploads/<kind>` relative to the mount.
 
+*Phase B review fixes, 2026-11-29 (L-intake-eval, B-R1 to B-R3).*
+
+- **D8's 403 closes its connection too.** The service's error handler dropped the headers an `HTTPException`
+  carries, so D8's refusal of this route kept the connection open and the server read and discarded the
+  refused body (40 MB measured on a real server). `main.http_exception_handler` now passes them, and
+  `require_operator_access` answers `connection: close` on every route it gates (§5.8, `main.py` and
+  `operator_access.py`).
+- **The sending line is built once, then updated.** Each progress event changes only the bar, its value and its
+  figures, so Cancel sending stays the node under the pointer or the focus; drawn afresh at every event (about
+  every 50 ms), a press or the keyboard met a new node and nothing was cancelled. The live region says
+  "Sending <name>" once, then the outcome; the figures ("31.2 of 53.4 MB") stand beside the bar as its value
+  (`aria-valuetext`), outside the live region. Through this control, the mockups' S9 line "Sending …: 31.2 of
+  53.4 MB" becomes "Sending …" with "31.2 of 53.4 MB" beside its bar. When a send ends, the focus its Cancel
+  sending held goes to Choose a file….
+- **The file the form holds stays said** beside a later file that is refused, fails or is cancelled, and beside
+  a D8 refusal of the form's handler (`view_html(sent=…, refused=…)` draws both). The form went on using that
+  file while its line was gone.
+
 ### 2.4 Server intake pick (sources lane)
 
 ```python
@@ -1535,7 +1553,7 @@ renderer for a job's state.
 |---|---|
 | `src/api/services/training_manager.py` | L-jobs → L-settings (deletes `run_while_idle`, after switching its caller and its fake) → L-sources (the `JOB_TYPES["sources"]` row) → L-build (the `JOB_TYPES["build"]` row) |
 | `tests/unit/test_provenance_pins.py` | L-jobs (job record and progress reads) → L-sources (receipt read, parser `read_once`) → L-build (sites moved from scripts into `src`, `workspace_check` from the probe) |
-| `src/api/main.py` | L-jobs → L-intake-eval (the `uploads` router in the `:1440-1453` block, two lines). `_apply_saved_settings` (`:1223-1240`) needs no edit: `ApplyOutcome` keeps its fields (§2.1) |
+| `src/api/main.py` | L-jobs → L-intake-eval (the `uploads` router in the `:1440-1453` block, two lines). `_apply_saved_settings` (`:1223-1240`) needs no edit: `ApplyOutcome` keeps its fields (§2.1); and, added 2026-11-29 by L-intake-eval (phase B review, B-R3), which found it: `http_exception_handler` passes the `headers` an `HTTPException` carries (it dropped them, so D8's 403 could not close its connection), one argument |
 | `tests/unit/test_backend_control.py` | L-jobs only. Its `:615-641` assertions stay valid, because `ApplyOutcome` and `pending_reason` keep their shapes |
 | `src/utils/settings_store.py`, `src/api/services/data_locations.py` | L-settings → L-intake-eval (`"uploads"` in `APPLY_GATES` for `sources_dir` and `registry`, and its busy answer from `uploads.open_upload_reason`: two lines) |
 | `src/webui/components/data_locations.py`, `tests/unit/test_webui_data_locations.py` | L-settings → L-intake-eval (`HOLDS` words for the registry and the import folder, "appears in Datasets › Evaluation data", and their pins at `:663-700`) → L-gui (the `sources_dir` Holds entry and its pin) |
@@ -1543,7 +1561,7 @@ renderer for a job's state.
 | `src/ontology/download.py` | L-sources; it imports `ALLOWED_SCHEMES` from L-settings' `kg_sources` after that lane merged |
 | `src/utils/file_modes.py` | L-sources (`place_new` made public) → L-build (`publish_directory`) |
 | `tests/fixtures/sources/` | L-sources → L-build (a resize, only if its allocation test needs one) |
-| `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
+| `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`; and, added 2026-11-29 by L-intake-eval (phase B review, B-R3), which found it: `require_operator_access`'s 403 carries `connection: close`, one argument and its docstring sentence) |
 | `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
 | `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one; and, added 2026-11-29 by L-intake-eval (phase B), which found it, one row in `OPERATOR_ROUTES`, `("POST", "/api/v1/uploads/{kind}", 400)`: the probe asks every route D8 gates, and `test_probe_m5_acceptance.py::test_every_gated_api_route_is_d8_s_and_found` fails until the list names the receiver; allowed, it refuses the probe's kind before it reads the body, so nothing is written) → L-integration (T08 checks) |
 | `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |

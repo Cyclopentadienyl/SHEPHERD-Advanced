@@ -1381,7 +1381,9 @@ async def log_requests(request: Request, call_next):
 # =============================================================================
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
-    """Handle HTTP exceptions"""
+    """Handle HTTP exceptions: the service's one error shape, with the headers the
+    exception carries (D8's ``connection: close``, `src.api.operator_access`;
+    2026-11-29, they were dropped)."""
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -1389,6 +1391,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
             "status_code": exc.status_code,
             "path": str(request.url.path),
         },
+        headers=exc.headers,
     )
 
 

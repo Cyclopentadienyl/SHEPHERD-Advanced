@@ -19,7 +19,11 @@ to take the same dependency. Read-only routes (status, metrics, the lists of wor
 and cohort versions, the recorded results, diagnosis) stay open.
 
 The refusal's body names the condition that failed (`OperatorAccess.refusal`)
-and repeats no header value.
+and repeats no header value. **The refusal closes its connection** (``connection:
+close``; 2026-11-29, the Datasets round's phase B review, B-R3): the browser
+receiver reads its body only as it streams, after this check, so a refused
+body is still on the wire, and on a connection kept open the server went on
+reading and discarding all of it.
 
 **What an open read route answers** (`answer_for`, BACKLOG 53, D7): the status
 routes (``GET /pipeline/status``, ``GET /training/status``) and the server's
@@ -57,7 +61,8 @@ async def require_operator_access(request: Request) -> None:
     verification of I4)."""
     access = check_operator_access(request.scope)
     if not access.allowed:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=access.refusal)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=access.refusal,
+                            headers={"connection": "close"})
 
 
 #: The dependency list an operator route passes as ``dependencies=``.

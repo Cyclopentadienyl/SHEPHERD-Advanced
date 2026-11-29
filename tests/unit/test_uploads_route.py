@@ -195,8 +195,8 @@ def test_every_check_answers_before_the_body_is_read(probed):
         assert seen["written"] == [], (case, seen)
         assert seen["body"]["status_code"] == status, (case, seen)
         assert isinstance(seen["body"]["error"], str) and seen["body"]["error"], (case, seen)
-        if case != "read_only":
-            assert seen["connection"] == "close", (case, seen)
+        # D8's 403 too (B-R3, 2026-11-29: it kept the connection, and the server read on).
+        assert seen["connection"] == "close", (case, seen)
     assert real["read_only"]["body"]["error"].startswith("Refused: This request did not arrive "
                                                          "on this machine.")
     assert "not a plain file name" in real["name"]["body"]["error"]

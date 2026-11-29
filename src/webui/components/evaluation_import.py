@@ -1176,13 +1176,14 @@ def _on_sent(sent: Any, evt: gr.EventData, request: gr.Request) -> List[Any]:
     """**A case file sent from this computer** (the control's answer, `file_intake.sent_id`):
     D8 on this request, then the file as its receiver holds it for that id, in the registry
     in effect now (`uploads.resolve_upload`); its name and size are the server's. It takes
-    the place of a file this form sent before, which is removed. Refused, the refusal is
-    said in the control and the form holds no sent file."""
+    the place of a file this form sent before, which is removed. Refused by the receiver,
+    the refusal is said in the control and the form holds no sent file; refused by D8, the
+    form keeps the file it held, said above the refusal (`file_intake.view_html`)."""
     from src.api.services import uploads
 
     decision = operator_access(request)
     if not decision.allowed:
-        return [gr.update(), _send_view(refused=decision.refusal)]
+        return [gr.update(), _send_view(sent, refused=decision.refusal)]
     upload_id = file_intake.sent_id(evt)
     if upload_id is None:
         return [gr.update(), gr.update()]

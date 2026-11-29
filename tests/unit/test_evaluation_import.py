@@ -928,3 +928,177 @@ def test_the_controls_size_words_are_the_pages(tmp_path):
     said = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True,
                                      check=True, timeout=60).stdout)
     assert said == [r.size_words(n) for n in sizes]
+
+
+#: The control's view and script (`file_intake`) on a page of their own in a real browser, with
+#: a stand-in for the browser's ``XMLHttpRequest`` that reports progress every 50 ms (as Chromium
+#: does) and answers as `window.answer` says: never (null), a status with a JSON body, or a
+#: connection that ends. `empty.html` holds no file; `held.html` holds cohort-A.json (the server's
+#: line, `view_html(sent=…)`). It reports, for a pointer press held 150 ms on Cancel sending, for
+#: the keyboard, for the live region while bytes flow, and for each way a second file can fail
+#: beside the held one, what the page then says.
+_INTAKE_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const [dir] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  const big = dir + '/big.json', dotted = dir + '/.cohort-B.json', empty = dir + '/empty.json';
+  fs.writeFileSync(big, Buffer.alloc(2 * 1000 * 1000, 0x61));
+  fs.writeFileSync(dotted, '{"x": 1}');
+  fs.writeFileSync(empty, '');
+  // The control's text as read: a line per line drawn, a mark's no-break space as a space.
+  const text = () => document.querySelector('.shep-intake').innerText.replace(/\n+/g, '\n').replace(/\u00a0/g, ' ').trim();
+  const state = () => page.evaluate(text);
+  async function start(which, file, answer) {
+    await page.goto('file://' + dir + '/' + which + '.html');
+    await page.evaluate((a) => { window.answer = a; }, answer);
+    await page.setInputFiles('.shep-intake-input', file);
+  }
+  async function sending(which) {
+    await start(which, big, null);
+    await page.waitForSelector('[data-act="cancel"]');
+    await page.waitForTimeout(300);
+  }
+  const out = {};
+  // A press held 150 ms on Cancel sending (three progress events while it is down).
+  await sending('empty');
+  await page.evaluate(() => { window.first = document.querySelector('[data-act="cancel"]'); });
+  const box = await page.locator('[data-act="cancel"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await page.waitForTimeout(150);
+  const same = await page.evaluate(() => window.first === document.querySelector('[data-act="cancel"]'));
+  await page.mouse.up(); await page.waitForTimeout(100);
+  out.press = { aborted: await page.evaluate(() => window.aborted), same, said: await state() };
+  // The keyboard: Cancel sending focused, six progress events, then Enter.
+  await sending('empty');
+  await page.locator('[data-act="cancel"]').focus();
+  await page.waitForTimeout(300);
+  const kept = await page.evaluate(() => document.activeElement === document.querySelector('[data-act="cancel"]'));
+  await page.keyboard.press('Enter'); await page.waitForTimeout(100);
+  out.keys = { kept, aborted: await page.evaluate(() => window.aborted),
+               focus: await page.evaluate(() => document.activeElement.id || document.activeElement.tagName) };
+  // The live region while bytes flow: what changes in it, against what the bar says.
+  await sending('empty');
+  out.live = await page.evaluate(() => new Promise((resolve) => {
+    const live = document.querySelector('[aria-live]'), bar = document.querySelector('[role="progressbar"]');
+    const text = () => document.querySelector('.shep-intake').innerText.replace(/\n+/g, '\n').replace(/\u00a0/g, ' ').trim();
+    const before = bar.getAttribute('aria-valuenow'), said = text();
+    let changes = 0;
+    new MutationObserver((m) => { changes += m.length; }).observe(live, { subtree: true, childList: true, characterData: true });
+    setTimeout(() => resolve({ changes, bar: [before, document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')],
+                               figures: [said, text()] }), 500);
+  }));
+  // A second file that fails, each way, beside the file the form holds.
+  const refusal = "'.cohort-B.json' is not a plain file name: it starts with a dot. Nothing was written.";
+  out.held = {};
+  await start('held', dotted, { after: 2, status: 400, body: { error: refusal } });
+  await page.waitForFunction(() => /✕/.test(document.querySelector('.shep-intake').innerText));
+  out.held.refused = await state();
+  await start('held', dotted, { after: 2, error: true });
+  await page.waitForFunction(() => /✕/.test(document.querySelector('.shep-intake').innerText));
+  out.held.ended = await state();
+  await sending('held');
+  out.held.sending = await state();
+  await page.locator('[data-act="cancel"]').click(); await page.waitForTimeout(100);
+  out.held.cancelled = await state();
+  await start('held', empty, null);
+  out.held.empty = await state();
+  await page.goto('file://' + dir + '/held.html');
+  await page.evaluate(() => document.querySelector('.shep-intake').setAttribute('data-limit', '1000'));
+  await page.setInputFiles('.shep-intake-input', big);
+  out.held.over = await state();
+  out.triggered = await page.evaluate(() => window.triggered.length);
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+#: The stand-in for the browser's request (`_INTAKE_JS`).
+_STAND_IN_XHR = r"""
+window.aborted = 0; window.triggered = []; window.answer = null;
+var element = document.getElementById('host');
+function trigger(name, data) { window.triggered.push([name, data]); }
+function StandIn() { this.upload = {}; this.status = 0; this.responseText = ''; }
+StandIn.prototype.open = function () {};
+StandIn.prototype.setRequestHeader = function () {};
+StandIn.prototype.send = function (file) {
+  var self = this, done = 0, ticks = 0;
+  self.timer = setInterval(function () {
+    ticks += 1; done = Math.min(file.size, done + Math.ceil(file.size / 2000));
+    self.upload.onprogress({loaded: done, total: file.size});
+    var a = window.answer;
+    if (a && ticks >= a.after) {
+      clearInterval(self.timer);
+      if (a.error) { self.onerror.call(self); return; }
+      self.status = a.status; self.responseText = JSON.stringify(a.body); self.onload.call(self);
+    }
+  }, 50);
+};
+StandIn.prototype.abort = function () {
+  clearInterval(this.timer); window.aborted += 1; if (this.onabort) { this.onabort.call(this); }
+};
+window.XMLHttpRequest = StandIn;
+"""
+
+
+def test_cancel_sending_works_while_bytes_flow_and_a_failed_send_keeps_the_held_file(tmp_path):
+    """The control in a real browser (skipped without Node and Playwright), progress every
+    50 ms: **Cancel sending** answers a press held 150 ms and the keyboard, its node kept
+    while bytes flow (the phase B review's B-R1); the live region says "Sending <name>" once
+    and never the changing figures, which the bar says; the focus a send's end takes from
+    Cancel sending goes to Choose a file…. **A second file that fails** (the receiver's
+    refusal, a connection that ends, Cancel sending, an empty file, one over the limit)
+    leaves the file the form holds said beside it, never hidden (B-R2). Fails before: every
+    progress event drew the line afresh, so a press or the focus met a new node and nothing
+    was cancelled, and the live region changed with each event; any failure cleared the
+    held file's line, though the form went on using that file."""
+    from src.webui.components import file_intake as fi
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    held = {"name": "cohort-A.json", "size_bytes": 1_200_000}
+    for name, view in (("empty", fi.view_html("cases", choose="ch")),
+                       ("held", fi.view_html("cases", sent=held, choose="ch"))):
+        (tmp_path / f"{name}.html").write_text(
+            f'<!doctype html><html><head><meta charset="utf-8"><style>{fi.CSS}</style></head>'
+            f'<body><div class="gradio-container"><button id="ch">{fi.CHOOSE}</button>'
+            f'<div id="host">{view}</div></div><script>{_STAND_IN_XHR}{fi._VIEW_JS}</script>'
+            '</body></html>', encoding="utf-8")
+    seen = run_node(_INTAKE_JS, tmp_path, str(tmp_path))
+    assert seen["press"]["same"] and seen["press"]["aborted"] == 1, seen["press"]
+    assert "Sending big.json was cancelled. Nothing was kept." in seen["press"]["said"]
+    assert seen["keys"] == {"kept": True, "aborted": 1, "focus": "ch"}, seen["keys"]
+    live = seen["live"]
+    assert live["changes"] == 0, live
+    assert live["bar"][0] != live["bar"][1] and live["figures"][0] != live["figures"][1], live
+    assert "Sending big.json\n" in live["figures"][0] and " of 2 MB" in live["figures"][0], live
+    said = seen["held"]
+    for how, words in (("refused", "it starts with a dot. Nothing was written."),
+                       ("ended", "The connection to the server ended while .cohort-B.json was sent."),
+                       ("sending", "Sending big.json"),
+                       ("cancelled", "Sending big.json was cancelled. Nothing was kept."),
+                       ("empty", "empty.json is empty. Nothing was sent."),
+                       ("over", "big.json is 2 MB, over the 64 MB a file of this kind may be.")):
+        assert said[how].startswith("Up to 64 MB.\n● cohort-A.json sent, 1.2 MB.\n"), (how, said)
+        assert words in said[how], (how, said)
+    assert seen["triggered"] == 0
+
+
+def test_a_refusal_is_said_under_the_file_the_form_holds():
+    """B-R2 on the server's side: the control's view says the file the form holds and, under
+    it, a refusal (`file_intake.view_html`), and the form's handler refused by D8 keeps the
+    held file said, since the form keeps using it. Fails before: a refusal took the held
+    file's place in the view, though the form's state still held that file."""
+    from src.webui.components import file_intake as fi
+
+    held = {"upload_id": "up-" + "a" * 32, "name": "cohort-A.json", "size_bytes": 1_200_000}
+    view = fi.view_html("cases", sent=held, refused="Refused: the folder changed.")
+    assert 0 <= view.index("cohort-A.json sent, 1.2 MB.") < view.index("Refused: the folder changed.")
+    assert view.count("shep-intake-held") == 1
+    click = SimpleNamespace(_data={"sent": {"upload_id": "up-" + "b" * 32}})
+    kept, view = ev._on_sent(held, click, _readonly())
+    assert kept == gr.update()
+    assert 0 <= view["value"].index("cohort-A.json sent, 1.2 MB.") < view["value"].index("Refused: ")

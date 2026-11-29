@@ -17,14 +17,23 @@ browser path: Gradio's own upload route stays refused in front of the dashboard
   file of this kind may be ("Up to 64 MB.", from `uploads.UPLOAD_LIMITS` in the
   page's size words, `renderers.size_words`), with what follows ("Checked as
   MONDO before it is kept.") when the page gives it;
-- while it is sent, one line: the spinner, "Sending cases.json: 0.4 of 1.2 MB"
-  with a bar, "Keep this page open until the file is sent." and **Cancel
-  sending**. A refresh or a closed page ends the transfer, and the receiver
-  keeps nothing of it;
+- while it is sent: the spinner and "Sending cases.json"; the bar with its
+  figures ("0.4 of 1.2 MB"); "Keep this page open until the file is sent."; and
+  **Cancel sending**. A refresh or a closed page ends the transfer, and the
+  receiver keeps nothing of it;
 - once sent, "● cases.json sent, 1.2 MB." (drawn by the page from the
   receiver's record, `view_html`); refused, the receiver's own words, led by
   ✕. A file over the limit is refused here, before a byte is sent, in the
-  same words as the limit.
+  same words as the limit. **The file the form holds stays said** while
+  another is sent, and when that one is refused, fails or is cancelled: the
+  form goes on using it (the phase B review's B-R2, 2026-11-29).
+
+**Drawn once, then updated** (B-R1, 2026-11-29): a send's line is built when it
+starts, and each progress event changes only the bar's width, its value and
+its figures, so **Cancel sending** stays the node under the pointer or the
+focus. The control's live region (``role=status``) says "Sending <name>" once
+and the send's outcome; the figures, which change many times a second, are
+the bar's (its ``aria-valuetext``), outside it.
 
 **How the answer reaches the page**: the control's script posts the file's
 bytes (an ``XMLHttpRequest``, for its progress) and hands the receiver's answer
@@ -88,23 +97,29 @@ def view_html(kind: str, *, sent: Optional[Mapping[str, Any]] = None,
     """**The control's view for `kind`** (one of `UPLOAD_KINDS`): its file input,
     the limit beside the button (`limit_words`) and, for a file the receiver
     holds for this page (`sent`: its ``name`` and ``size_bytes``, as the server
-    resolved them), "● <name> sent, <size>."; or, for one its handler refused
-    (`refused`, in the receiver's or D8's words), "✕ <words>". The sending
-    line is the script's. `choose`: the elem_id of its **Choose a file…**, which
-    the script dims while a file is sent."""
+    resolved them), "● <name> sent, <size>." (``shep-intake-held``, which the
+    script keeps); and, for one its handler refused (`refused`, in the
+    receiver's or D8's words), "✕ <words>" under it. The sending line is the
+    script's (``shep-intake-sending``). `choose`: the elem_id of its **Choose a
+    file…**, which the script dims while a file is sent."""
     if kind not in UPLOAD_KINDS:
         raise ValueError(f"{kind!r} is not a kind of file the receiver takes")
     limit = UPLOAD_LIMITS[kind]
-    line = r.marked_line("error", refused) if refused else ""
-    if sent and not refused:
+    line = ""
+    if sent:
         size = r.size_words(sent.get("size_bytes"))
-        line = r.status_mark("ok", f"{sent.get('name')} sent" + (f", {size}." if size else "."))
+        line = ('<p class="shep-intake-held">'
+                + r.status_mark("ok", f"{sent.get('name')} sent" + (f", {size}." if size else "."))
+                + "</p>")
+    if refused:
+        line += r.marked_line("error", refused)
     chooser = f' data-choose="{r.e(choose)}"' if choose else ""
     return (f'<div class="shep-intake" data-kind="{r.e(kind)}" data-url="{r.e(ROUTE + kind)}" '
             f'data-limit="{limit}" data-limit-words="{r.e(r.size_words(limit))}"{chooser}>'
             '<input type="file" class="shep-intake-input" tabindex="-1" aria-hidden="true" hidden>'
             f'<span class="shep-note shep-intake-limit">{r.e(limit_words(kind, then))}</span>'
-            f'<div class="shep-intake-state" role="status" aria-live="polite">{line}</div></div>')
+            f'<div class="shep-intake-state" role="status" aria-live="polite">{line}</div>'
+            '<div class="shep-intake-sending"></div></div>')
 
 
 def sent_id(evt: Any) -> Optional[str]:
@@ -118,13 +133,13 @@ def sent_id(evt: Any) -> Optional[str]:
 
 
 #: The control's script (its view's ``js_on_load``): the chosen file checked
-#: against the limit, posted with its progress drawn, Cancel sending, and the
-#: answer handed to the page (module docstring). Sizes in the page's words
-#: (`renderers.size_words`' rule, on whole numbers, so the same figures:
+#: against the limit, posted with its progress drawn (built once, then updated in
+#: place), Cancel sending, and the answer handed to the page (module docstring).
+#: Sizes in the page's words (`renderers.size_words`' rule, on whole numbers, so the same figures:
 #: `test_evaluation_import.py::test_the_controls_size_words_are_the_pages`).
 _VIEW_JS = r"""
 (function () {
-  var xhr = null;
+  var xhr = null, line = null;
   function words(n) {
     var units = [['GB', 1e9], ['MB', 1e6], ['kB', 1e3]];
     for (var i = 0; i < units.length; i++) {
@@ -140,6 +155,7 @@ _VIEW_JS = r"""
     return n + (n === 1 ? ' byte' : ' bytes');
   }
   function box() { return element.querySelector('.shep-intake'); }
+  function part(cls) { var b = box(); return b ? b.querySelector('.' + cls) : null; }
   function chooser() {
     var b = box(), id = b && b.getAttribute('data-choose');
     var host = id ? document.getElementById(id) : null;
@@ -164,11 +180,16 @@ _VIEW_JS = r"""
     span.appendChild(node('span', 'shep-st-w', text));
     return span;
   }
-  function draw(parts) {
-    var b = box(); if (!b) { return; }
-    var state = b.querySelector('.shep-intake-state');
-    while (state.firstChild) { state.removeChild(state.firstChild); }
-    parts.forEach(function (p) { state.appendChild(p); });
+  function empty(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
+  function lead(kind, text) { var p = node('p', 'shep-intake-lead'); p.appendChild(mark(kind, text)); return p; }
+  // What the control says now, in its live region, under the file the form holds (the
+  // server's line, which stays: a send that fails leaves that file the form's).
+  function say(p) {
+    var state = part('shep-intake-state'); if (!state) { return; }
+    Array.prototype.slice.call(state.children).forEach(function (c) {
+      if (!c.classList.contains('shep-intake-held')) { state.removeChild(c); }
+    });
+    state.appendChild(p);
   }
   function busy(on) {
     var b = box(), c = chooser();
@@ -179,23 +200,42 @@ _VIEW_JS = r"""
       c.disabled = c.getAttribute('data-shep-was') === '1'; c.removeAttribute('data-shep-was');
     }
   }
+  // A send's line: "Sending <name>" said once in the live region; the bar with its figures,
+  // the note and Cancel sending outside it, built when the send starts (or when the page
+  // drew the view afresh) and then only updated, so Cancel sending stays the node the
+  // pointer or the focus is on.
   function sending(name, done, total) {
-    var lead = node('p', 'shep-intake-lead');
-    lead.appendChild(mark('running', 'Sending ' + name + ': ' + words(done) + ' of ' + words(total)));
-    var bar = node('span', 'shep-intake-bar');
-    bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-valuemin', '0');
-    bar.setAttribute('aria-valuemax', '100');
+    if (!line || !line.bar.isConnected) {
+      var block = part('shep-intake-sending'); if (!block) { return; }
+      say(lead('running', 'Sending ' + name));
+      var meter = node('p', 'shep-intake-meter'), bar = node('span', 'shep-intake-bar'), fill = node('i');
+      bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Sent');
+      bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
+      bar.appendChild(fill); meter.appendChild(bar);
+      // The bar's own value says the figures to a screen reader.
+      var figures = node('span', 'shep-intake-figures'); figures.setAttribute('aria-hidden', 'true');
+      meter.appendChild(figures);
+      var row = node('p', 'shep-intake-act'), cancel = node('button', 'shep-btn', 'Cancel sending');
+      cancel.type = 'button'; cancel.setAttribute('data-act', 'cancel'); row.appendChild(cancel);
+      empty(block);
+      [meter, node('p', 'shep-note', @KEEP_OPEN@), row].forEach(function (p) { block.appendChild(p); });
+      line = {bar: bar, fill: fill, figures: figures};
+    }
     var pct = total ? Math.min(100, Math.round(done * 100 / total)) : 0;
-    bar.setAttribute('aria-valuenow', String(pct)); bar.setAttribute('aria-label', 'Sent');
-    var fill = node('i'); fill.style.width = pct + '%'; bar.appendChild(fill);
-    var keep = node('p', 'shep-note', @KEEP_OPEN@);
-    var row = node('p', 'shep-intake-act');
-    var cancel = node('button', 'shep-btn', 'Cancel sending');
-    cancel.type = 'button'; cancel.setAttribute('data-act', 'cancel');
-    row.appendChild(cancel);
-    draw([lead, bar, keep, row]);
+    var amount = words(done) + ' of ' + words(total);
+    line.bar.setAttribute('aria-valuenow', String(pct)); line.bar.setAttribute('aria-valuetext', amount);
+    line.fill.style.width = pct + '%'; line.figures.textContent = amount;
   }
-  function said(kind, text) { var p = node('p', 'shep-intake-lead'); p.appendChild(mark(kind, text)); draw([p]); }
+  // A send's end, or a file refused before it is sent: its line goes, the outcome is said,
+  // and the focus its Cancel sending held goes to Choose a file… (enabled again by then).
+  function said(kind, text) {
+    var block = part('shep-intake-sending'), focused = !!block && block.contains(document.activeElement);
+    line = null;
+    if (block) { empty(block); }
+    say(lead(kind, text));
+    var c = chooser();
+    if (focused && c && !c.disabled) { c.focus(); }
+  }
   function send(file) {
     var b = box(); if (!b || !file) { return; }
     var limit = Number(b.getAttribute('data-limit'));
@@ -277,10 +317,12 @@ CSS = """
 .shep-intake-row { align-items: flex-start !important; gap: var(--shep-space-3) !important; flex-wrap: wrap !important; }
 .shep-intake-row > .shep-intake-view { flex: 1 1 16rem !important; min-width: min(16rem, 100%) !important; }
 .shep-intake { display: flex; flex-direction: column; gap: var(--shep-space-1); padding-top: 9px; }
-.shep-intake-state:empty { display: none; }
-.shep-intake-state { display: flex; flex-direction: column; gap: var(--shep-space-1); max-width: var(--shep-measure); }
-.gradio-container .shep-intake-state p { margin: 0; }
-.shep-intake-bar { display: block; width: 100%; max-width: 16rem; height: 8px; border-radius: 4px; background: var(--shep-grey-200); overflow: hidden; }
+.shep-intake-state:empty, .shep-intake-sending:empty { display: none; }
+.shep-intake-state, .shep-intake-sending { display: flex; flex-direction: column; gap: var(--shep-space-1); max-width: var(--shep-measure); }
+.gradio-container .shep-intake-state p, .gradio-container .shep-intake-sending p { margin: 0; }
+.shep-intake-meter { display: flex; align-items: center; gap: var(--shep-space-2); }
+.shep-intake-bar { display: block; flex: 0 1 16rem; min-width: 4rem; height: 8px; border-radius: 4px; background: var(--shep-grey-200); overflow: hidden; }
+.shep-intake-figures { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .shep-intake-bar > i { display: block; height: 100%; background: var(--shep-accent); }
 .gradio-container .shep-intake button.shep-btn { height: 32px; padding: 0 12px; font-size: 14px; color: var(--shep-text); }
 .gradio-container .shep-intake button.shep-btn:hover { background: var(--shep-grey-50); }
