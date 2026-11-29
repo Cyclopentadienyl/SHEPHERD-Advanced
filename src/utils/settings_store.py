@@ -95,15 +95,17 @@ APPLY_NOW = "press Apply, or it applies at the next start"
 #: every GPU lock the old values name, taken here (`_old_lock_files`). The
 #: existing keys keep every check they had; the workspaces folder also waits
 #: for a data job (a build writes into it), the source files folder for a data
-#: job only, and a source URL for nothing: the next job snapshots it. A file
-#: streaming into a folder (``"uploads"``) is added with its answer by the lane
-#: that adds the receiver.
+#: job only, and a source URL for nothing: the next job snapshots it. The two
+#: folders a browser sends files into, the source files folder and the registry,
+#: also wait while a file streams into them (``"uploads"``, asked of the caller's
+#: `busy` too: `data_locations` answers it from the receiver,
+#: `src.api.services.uploads.open_upload_reason`; added 2026-11-29 with the receiver).
 APPLY_GATES: Mapping[str, Tuple[str, ...]] = {
     KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
-    KEY_REGISTRY: ("gpu", "gpu_locks"),
+    KEY_REGISTRY: ("gpu", "gpu_locks", "uploads"),
     KEY_INTAKE_DIR: ("gpu", "gpu_locks"),
     KEY_TRAINING_EVIDENCE_DIRS: ("gpu", "gpu_locks"),
-    KEY_SOURCES_DIR: ("data",),
+    KEY_SOURCES_DIR: ("data", "uploads"),
     KEY_SOURCE_URLS: (),
 }
 #: The gate this module checks itself; every other one is the caller's `busy`.

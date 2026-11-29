@@ -70,6 +70,12 @@ export WS=data/workspaces/hpo_2026_v1      # name it per dataset version
 
 ## Step 0 — Download HPO annotation files (manual)
 
+> *2026-11-29 (the Datasets round, on `claude/datasets-pipeline`, not merged into `main`):* the one list of
+> sources is `src.ontology.settings.DEFAULT_ONTOLOGY_SOURCES`, the two annotation files' PURLs among them, and
+> `scripts/acquire_sources.py` gets all four files, each checked as its role, into the source files folder with a
+> receipt; [`data/external/README.md`](../data/external/README.md) says how a build takes them. A build refuses an
+> existing `--workspace`: each build of Step 1 is a new `$WS`.
+
 Download these two files from the HPO annotation page
 (<https://hpo.jax.org/data/annotations>) into `data/external/`:
 

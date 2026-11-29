@@ -251,7 +251,7 @@ def test_a_read_only_request_is_refused_before_anything_is_read(site, monkeypatc
     done, said, label = ev.import_version({"preview_id": "0" * 16, "binding": {}}, _supplied(),
                                           None, _readonly())
     assert done is False and said.startswith("Refused: ") and label is None
-    opened = ev._on_import_open({}, "demo", _readonly())
+    opened = ev._on_import_open({}, "demo", None, _readonly())
     assert opened[0] == gr.update() and "Operator controls only" in opened[-1]
     assert _tree(site.registry) == {}
 
@@ -426,11 +426,11 @@ def test_a_form_changed_after_its_preview_says_so_and_dims_import(site, monkeypa
     """E5: the preview stays, the change is said above it (▲), and Import waits for a new one;
     the reader's form changes are compared, the server's facts are Import's to check."""
     preview, _ = ev.preview_version(_supplied("v4"), None, operator_request(monkeypatch))
-    same = ev._on_form_change(preview, ev.SUPPLIED, "demo", "cases.json", None, "demo", None,
-                              "keep", "v4")
+    same = ev._on_form_change(preview, ev.SUPPLIED, "demo", ev.INTAKE, "cases.json", None, None,
+                              "demo", None, "keep", "v4")
     assert "no longer matches" not in same[0] and same[1]["interactive"] is True
-    html, update, note = ev._on_form_change(preview, ev.SUPPLIED, "other", "cases.json", None,
-                                            "demo", None, "keep", "v4")
+    html, update, note = ev._on_form_change(preview, ev.SUPPLIED, "other", ev.INTAKE,
+                                            "cases.json", None, None, "demo", None, "keep", "v4")
     assert "This preview no longer matches the form: the workspace changed" in html
     assert update["interactive"] is False and r.need_words("preview again first") in note
 
@@ -586,16 +586,16 @@ def test_the_form_follows_the_workspace_chosen_while_it_is_open(site, monkeypatc
     shutil.copytree(site.demo, site.ws / "plain", ignore=shutil.ignore_patterns("runs"))
     request = operator_request(monkeypatch)
     data = dsp.read_datasets()
-    models, *fields, label, filled = ev._on_kind(data, "demo", ev.KG_EDGES, {}, None, "", None,
-                                                 request)
-    checkpoint, why, preview, preview_why = fields[3], fields[4], fields[8], fields[9]
+    models, *fields, label, filled = ev._on_kind(data, "demo", ev.KG_EDGES, ev.INTAKE, {}, None,
+                                                 "", None, request)
+    checkpoint, why, preview, preview_why = fields[5], fields[6], fields[10], fields[11]
     assert models["items"] and checkpoint["choices"] and checkpoint["interactive"] is True
     assert why["value"] == "" and preview["interactive"] is True and preview_why["value"] == ""
     assert label["value"] == filled == "demo-test"
     # Another workspace chosen with the form open: its listing, its need lines, its label.
     models, *fields, label, filled = ev._on_form_workspace(
-        data, "plain", ev.KG_EDGES, {}, "test", filled, filled, True, request)
-    checkpoint, why, preview, preview_why = fields[3], fields[4], fields[8], fields[9]
+        data, "plain", ev.KG_EDGES, ev.INTAKE, {}, "test", filled, filled, True, request)
+    checkpoint, why, preview, preview_why = fields[5], fields[6], fields[10], fields[11]
     assert models == {"items": [], "problem": None}
     assert checkpoint["choices"] == [] and checkpoint["interactive"] is False
     assert ev.NO_CHECKPOINT in why["value"]
@@ -608,18 +608,18 @@ def test_the_form_follows_the_workspace_chosen_while_it_is_open(site, monkeypatc
     assert preview_ is None and "Choose a checkpoint of this workspace." in refusal
     # A label the reader typed stays; back on demo its checkpoints are listed again.
     models, *fields, label, kept = ev._on_form_workspace(
-        data, "demo", ev.KG_EDGES, {}, "test", "mine", filled, True, request)
-    assert models["items"] and fields[3]["interactive"] is True
+        data, "demo", ev.KG_EDGES, ev.INTAKE, {}, "test", "mine", filled, True, request)
+    assert models["items"] and fields[5]["interactive"] is True
     assert label == gr.update() and kept == filled
     # A generated split's roles are the workspace's own (`generated_roles`).
     _models, *fields, label, filled = ev._on_form_workspace(
-        data, "plain", ev.GENERATED, {}, None, "", None, True, request)
-    assert fields[6]["choices"] == ["train", "val"] and label["value"] == "plain-val"
+        data, "plain", ev.GENERATED, ev.INTAKE, {}, None, "", None, True, request)
+    assert fields[8]["choices"] == ["train", "val"] and label["value"] == "plain-val"
     # Closed, the form reads nothing and draws nothing.
     monkeypatch.setattr(server_lists, "list_checkpoints",
                         lambda *a, **k: pytest.fail("a closed form listed checkpoints"))
-    closed = ev._on_form_workspace(data, "plain", ev.KG_EDGES, {}, "test", "", None, False,
-                                   request)
+    closed = ev._on_form_workspace(data, "plain", ev.KG_EDGES, ev.INTAKE, {}, "test", "", None,
+                                   False, request)
     assert closed == [gr.update()] * len(closed) and len(closed) == ev._KIND_FIELDS
     # Wired to the shared selection itself, so every writer of it is followed.
     demo, fns = _view()
@@ -655,8 +655,8 @@ def test_a_field_edited_while_preview_runs_is_said_against_the_preview(site, mon
     assert compare.outputs == preview_fn.outputs[1:]               # its ▲, Import and its line
     # What that step draws for a label edited while the preview ran.
     preview, _ = ev.preview_version(_supplied("v5"), None, operator_request(monkeypatch))
-    html, update, note = compare.fn(preview, ev.SUPPLIED, "demo", "cases.json", None, "demo",
-                                    None, "keep", "v5-edited")
+    html, update, note = compare.fn(preview, ev.SUPPLIED, "demo", ev.INTAKE, "cases.json", None,
+                                    None, "demo", None, "keep", "v5-edited")
     assert "This preview no longer matches the form: the version label changed" in html
     assert update["interactive"] is False and ev.PREVIEW_AGAIN in note
 
@@ -707,16 +707,16 @@ def test_a_kg_edge_set_with_no_checkpoint_dims_preview_with_its_need(site, monke
     shutil.copytree(site.demo, site.ws / "plain", ignore=shutil.ignore_patterns("runs"))
     request = operator_request(monkeypatch)
     data = dsp.read_datasets()
-    _models, *fields, _label, _filled = ev._on_kind(data, "plain", ev.KG_EDGES, {}, None, "",
-                                                    None, request)
-    preview, why = fields[8], fields[9]
+    _models, *fields, _label, _filled = ev._on_kind(data, "plain", ev.KG_EDGES, ev.INTAKE, {},
+                                                    None, "", None, request)
+    preview, why = fields[10], fields[11]
     assert preview["interactive"] is False
     assert why["value"] == r.marked_line("neutral", ev.NO_CHECKPOINT_TO_PREVIEW)
     assert ev.NO_CHECKPOINT_TO_PREVIEW == "No checkpoint to take the edges from."
     for kind in (ev.SUPPLIED, ev.GENERATED):
-        _models, *fields, _label, _filled = ev._on_kind(data, "plain", kind, {}, None, "", None,
-                                                        request)
-        assert fields[8]["interactive"] is True and fields[9]["value"] == "", kind
+        _models, *fields, _label, _filled = ev._on_kind(data, "plain", kind, ev.INTAKE, {}, None,
+                                                        "", None, request)
+        assert fields[10]["interactive"] is True and fields[11]["value"] == "", kind
     # Drawn under Preview, in the form's column: the walk's ``disabled-reason`` reads it there.
     demo, _fns = _view()
     column = _block(demo, "shep-ds-ev-fields")
@@ -737,3 +737,368 @@ def test_the_pieces_test_and_evaluation_data_share_have_one_source():
         assert r.version_units_css(scope) in sheet
         assert sheet.count(".shep-version-units {") == 1
     assert "selection, preview and" not in (tp.__doc__ or "")
+
+
+# --------------------------------------------------------------------------- a case file sent from this computer
+def _sent(data: bytes, name: str = "cases.json"):
+    """`data` sent as a case file through the real receiver (`tests.fixtures.uploads`)."""
+    from tests.fixtures.uploads import send
+
+    return send("cases", name, data)
+
+
+def _from_computer(staged, label="sent-1", role="demo", workspace="demo"):
+    return ev.ImportForm(ev.SUPPLIED, workspace, source=staged.upload_id, role=role,
+                         policy="keep", label=label, origin=ev.UPLOAD)
+
+
+def test_a_case_file_sent_from_this_computer_imports_as_the_command_line_would(
+        site, monkeypatch, tmp_path):
+    """A15, the browser file: a case file sent through the receiver, then the flow's own
+    Preview and Import, lands in the registry byte for byte as the command line's flow
+    writes the same bytes under the same file name (G3: the receiver keeps the user's file
+    name as the source's), is read by Test with its one identity, and the sent file is
+    removed once the registry holds its own copy. Fails at f5f7f28: there is no receiver
+    and no browser path for a supplied cohort."""
+    from src.evaluation import cohort_registry as cr
+    from src.webui.components import test_page as tp
+    from tests.fixtures.registered_cohort import IMPORTED_AT
+
+    monkeypatch.setattr(cr, "commit_import", functools.partial(cr.commit_import, now=IMPORTED_AT))
+    data = (site.intake / "cases.json").read_bytes()
+    staged = _sent(data)
+    preview, _said, label = _import(_from_computer(staged), monkeypatch)
+    assert preview["binding"]["source"] == f"sent {staged.upload_id}"
+    assert preview["source"]["filename"] == "cases.json"
+    other = tmp_path / "other-registry"
+    other.mkdir()
+    plan = cr.prepare_import(other, site.demo, site.intake / "cases.json", "sent-1", "demo",
+                             "keep")
+    cr.commit_import(plan, other, plan.preview_id)
+    assert _tree(site.registry / "versions" / "sent-1") == _tree(other / "versions" / "sent-1")
+    assert _tree(site.registry / "sources") == _tree(other / "sources")
+    assert not staged.path.exists() and list((site.registry / ".incoming").iterdir()) == []
+    page = tp.read_page(operator_request(monkeypatch))
+    assert r.is_digest(tp.find(page["versions"], "label", label)["manifest_sha256"])
+
+
+def test_a_version_is_unchanged_by_a_later_upload_of_other_bytes_of_one_name(site, monkeypatch):
+    """A16: a version imported from a sent file keeps its files and its manifest digest after
+    another file of the same name, with other bytes, is sent and imported."""
+    from src.api.services.server_lists import list_cohort_versions
+
+    cases = json.loads((site.intake / "cases.json").read_text())
+    _import(_from_computer(_sent(json.dumps(cases).encode()), label="first"), monkeypatch)
+    before = _tree(site.registry / "versions" / "first")
+    digest = {i.label: i.manifest_sha256 for i in list_cohort_versions().items}["first"]
+    cases["cases"] = cases["cases"][:-2]
+    _import(_from_computer(_sent(json.dumps(cases).encode()), label="second"), monkeypatch)
+    assert _tree(site.registry / "versions" / "first") == before
+    listed = {i.label: i.manifest_sha256 for i in list_cohort_versions().items}
+    assert listed["first"] == digest and listed["second"] != digest
+
+
+@pytest.mark.parametrize("change", ["registry", "another file"])
+def test_import_refuses_a_sent_file_whose_registry_or_identity_changed(site, monkeypatch,
+                                                                       tmp_path, change):
+    """A16 (G2) for a sent file: its upload id is in the preview's binding, and the receiver
+    binds the id to the registry it was sent into. Another file sent after the preview is
+    another source, refused as one; a registry changed after the preview refuses the
+    Import with the receiver's words, discards the sent file, and writes nothing in
+    either registry."""
+    request = operator_request(monkeypatch)
+    staged = _sent((site.intake / "cases.json").read_bytes())
+    form = _from_computer(staged)
+    preview, refusal = ev.preview_version(form, None, request)
+    assert refusal is None, refusal
+    elsewhere = tmp_path / "elsewhere-registry"
+    elsewhere.mkdir()
+    if change == "registry":
+        monkeypatch.setenv("SHEPHERD_REGISTRY", str(elsewhere))
+        done, said, _ = ev.import_version(preview, form, None, request)
+        assert said == ("Refused: The results registry changed after this file was sent. Send "
+                        "it again. Nothing was written.")
+        assert not staged.path.exists()
+    else:
+        again = _sent((site.intake / "cases.json").read_bytes())
+        done, said, _ = ev.import_version(preview, _from_computer(again), None, request)
+        assert said.startswith("Refused: the case file changed since the preview.")
+    assert done is False
+    assert {k: v for k, v in _tree(site.registry).items() if ".incoming" not in k} == {}
+    assert _tree(elsewhere) == {}
+
+
+def test_the_form_takes_the_sent_file_from_its_receiver_and_removes_it_when_done(site,
+                                                                                 monkeypatch):
+    """The control's answer is only an upload id (`file_intake.sent_id`): D8 is asked again,
+    and the name and size the form shows are the receiver's for that id. A second file
+    takes the first one's place, which is removed; the form's Close removes the last. A
+    read-only request is refused and nothing is taken or removed."""
+    from types import SimpleNamespace
+
+    def click(upload_id):
+        return SimpleNamespace(_data={"sent": {"upload_id": upload_id, "name": "forged.json",
+                                               "size_bytes": 1}})
+
+    first = _sent(b'{"format": "shepherd-cases/1", "cases": []}', name="mine.json")
+    refused = ev._on_sent(None, click(first.upload_id), _readonly())
+    assert refused[0] == gr.update() and "Operator controls only" not in refused[1]["value"]
+    assert "Refused" in refused[1]["value"] and first.path.exists()
+    request = operator_request(monkeypatch)
+    held, view = ev._on_sent(None, click(first.upload_id), request)
+    assert held == {"upload_id": first.upload_id, "name": "mine.json",
+                    "size_bytes": first.size_bytes}
+    assert f"mine.json sent, {first.size_bytes} bytes." in view["value"]
+    assert "forged" not in view["value"]
+    second = _sent(b'{"format": "shepherd-cases/1", "cases": [1]}', name="other.json")
+    held, view = ev._on_sent(held, click(second.upload_id), request)
+    assert held["upload_id"] == second.upload_id and not first.path.exists()
+    assert ev._on_sent(held, click("up-" + "0" * 32), request)[0] is None
+    assert not second.path.exists(), "a refused answer leaves the form with no sent file"
+    third = _sent(b"{}", name="third.json")
+    held, _view = ev._on_sent(None, click(third.upload_id), request)
+    closed = ev._on_close(held, request)
+    assert closed[0] is False and closed[-1] is None and not third.path.exists()
+
+
+def test_the_case_files_limit_is_said_before_a_file_is_chosen(site, monkeypatch):
+    """T02.3: "Case file from" offers the import folder and this computer; this computer's
+    control says how large a case file may be ("Up to 64 MB.", the receiver's limit in the
+    page's size words) before a file is chosen, and the form's opening draws it afresh."""
+    from src.api.services.uploads import UPLOAD_LIMITS
+
+    assert UPLOAD_LIMITS["cases"] == 64 * 10 ** 6
+    demo, fns = _view()
+    view = _block(demo, ev.SEND_ID)
+    assert "Up to 64 MB." in view.value and "sent" not in r.e(view.value).lower().split("up to")[0]
+    assert _block(demo, ev.SEND_CHOOSE_ID).value == "Choose a file…"
+    origin = _block(demo, "shep-ds-ev-origin")
+    assert [c[1] for c in origin.choices] == [ev.INTAKE, ev.UPLOAD]
+    assert [c[0] for c in origin.choices] == ["Import folder", "This computer"]
+    opened = ev._on_import_open({"rows": []}, "demo", None, operator_request(monkeypatch))
+    assert len(opened) == ev._OPEN_OUTPUTS
+    assert "Up to 64 MB." in opened[-2]["value"] and opened[-3] is None
+
+
+def test_case_file_from_shows_one_source_at_a_time(site):
+    """The import folder's select and its note, or this computer's control: never both, and
+    neither for a kind that takes no case file."""
+    select, note, sent = ev._on_origin(ev.SUPPLIED, ev.UPLOAD, {})
+    assert (select["visible"], note["visible"], sent["visible"]) == (False, False, True)
+    select, note, sent = ev._on_origin(ev.SUPPLIED, ev.INTAKE, {"items": []})
+    assert (select["visible"], note["visible"], sent["visible"]) == (True, True, False)
+    for kind in (ev.GENERATED, ev.KG_EDGES):
+        assert [u["visible"] for u in ev._on_origin(kind, ev.UPLOAD, {})] == [False] * 3
+
+
+def test_a_file_reaches_the_server_only_through_the_receiver():
+    """Only the controlled receiver, never Gradio's upload (N01, §2.3): the Datasets page
+    holds no Gradio file control, and the one control that sends a file posts to the
+    receiver's route, relative to the dashboard's mount. Its script draws a file's name as
+    text, never as HTML."""
+    from src.api.main import DASHBOARD_PATH
+    from src.webui.components import file_intake as fi
+
+    demo, _fns = _view()
+    kinds = {type(b).__name__ for b in demo.blocks.values()}
+    assert not kinds & {"File", "UploadButton", "Files"}
+    assert 'data-url="../api/v1/uploads/cases"' in fi.view_html("cases")
+    assert DASHBOARD_PATH.count("/") == 1, "the route is one segment above the mount"
+    assert "innerHTML" not in fi._VIEW_JS and "insertAdjacentHTML" not in fi._VIEW_JS
+
+
+def test_the_controls_size_words_are_the_pages(tmp_path):
+    """The script says a file's size by the page's one rule (`renderers.size_words`): the
+    same words for the same sizes."""
+    import re as re_
+    import shutil as sh
+    import subprocess
+
+    from src.webui.components import file_intake as fi
+
+    node = sh.which("node") or "/opt/node22/bin/node"
+    if not Path(node).exists():
+        pytest.skip("Node is not installed")
+    words = re_.search(r"function words\(n\) \{.*?\n  \}\n", fi._VIEW_JS, re_.S).group(0)
+    sizes = [0, 1, 2, 999, 1000, 1499, 1500, 2250, 99949, 99950, 99999, 100000, 100500, 999999,
+             1000000, 1250000, 1750000, 3450000, 44000000, 64000000, 99950000, 250000000,
+             999999999, 10 ** 9, 1234567890]
+    script = tmp_path / "words.js"
+    script.write_text(words + f"console.log(JSON.stringify({sizes}.map(words)));")
+    said = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True,
+                                     check=True, timeout=60).stdout)
+    assert said == [r.size_words(n) for n in sizes]
+
+
+#: The control's view and script (`file_intake`) on a page of their own in a real browser, with
+#: a stand-in for the browser's ``XMLHttpRequest`` that reports progress every 50 ms (as Chromium
+#: does) and answers as `window.answer` says: never (null), a status with a JSON body, or a
+#: connection that ends. `empty.html` holds no file; `held.html` holds cohort-A.json (the server's
+#: line, `view_html(sent=…)`). It reports, for a pointer press held 150 ms on Cancel sending, for
+#: the keyboard, for the live region while bytes flow, and for each way a second file can fail
+#: beside the held one, what the page then says.
+_INTAKE_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const [dir] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  const big = dir + '/big.json', dotted = dir + '/.cohort-B.json', empty = dir + '/empty.json';
+  fs.writeFileSync(big, Buffer.alloc(2 * 1000 * 1000, 0x61));
+  fs.writeFileSync(dotted, '{"x": 1}');
+  fs.writeFileSync(empty, '');
+  // The control's text as read: a line per line drawn, a mark's no-break space as a space.
+  const text = () => document.querySelector('.shep-intake').innerText.replace(/\n+/g, '\n').replace(/\u00a0/g, ' ').trim();
+  const state = () => page.evaluate(text);
+  async function start(which, file, answer) {
+    await page.goto('file://' + dir + '/' + which + '.html');
+    await page.evaluate((a) => { window.answer = a; }, answer);
+    await page.setInputFiles('.shep-intake-input', file);
+  }
+  async function sending(which) {
+    await start(which, big, null);
+    await page.waitForSelector('[data-act="cancel"]');
+    await page.waitForTimeout(300);
+  }
+  const out = {};
+  // A press held 150 ms on Cancel sending (three progress events while it is down).
+  await sending('empty');
+  await page.evaluate(() => { window.first = document.querySelector('[data-act="cancel"]'); });
+  const box = await page.locator('[data-act="cancel"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await page.waitForTimeout(150);
+  const same = await page.evaluate(() => window.first === document.querySelector('[data-act="cancel"]'));
+  await page.mouse.up(); await page.waitForTimeout(100);
+  out.press = { aborted: await page.evaluate(() => window.aborted), same, said: await state() };
+  // The keyboard: Cancel sending focused, six progress events, then Enter.
+  await sending('empty');
+  await page.locator('[data-act="cancel"]').focus();
+  await page.waitForTimeout(300);
+  const kept = await page.evaluate(() => document.activeElement === document.querySelector('[data-act="cancel"]'));
+  await page.keyboard.press('Enter'); await page.waitForTimeout(100);
+  out.keys = { kept, aborted: await page.evaluate(() => window.aborted),
+               focus: await page.evaluate(() => document.activeElement.id || document.activeElement.tagName) };
+  // The live region while bytes flow: what changes in it, against what the bar says.
+  await sending('empty');
+  out.live = await page.evaluate(() => new Promise((resolve) => {
+    const live = document.querySelector('[aria-live]'), bar = document.querySelector('[role="progressbar"]');
+    const text = () => document.querySelector('.shep-intake').innerText.replace(/\n+/g, '\n').replace(/\u00a0/g, ' ').trim();
+    const before = bar.getAttribute('aria-valuenow'), said = text();
+    let changes = 0;
+    new MutationObserver((m) => { changes += m.length; }).observe(live, { subtree: true, childList: true, characterData: true });
+    setTimeout(() => resolve({ changes, bar: [before, document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')],
+                               figures: [said, text()] }), 500);
+  }));
+  // A second file that fails, each way, beside the file the form holds.
+  const refusal = "'.cohort-B.json' is not a plain file name: it starts with a dot. Nothing was written.";
+  out.held = {};
+  await start('held', dotted, { after: 2, status: 400, body: { error: refusal } });
+  await page.waitForFunction(() => /✕/.test(document.querySelector('.shep-intake').innerText));
+  out.held.refused = await state();
+  await start('held', dotted, { after: 2, error: true });
+  await page.waitForFunction(() => /✕/.test(document.querySelector('.shep-intake').innerText));
+  out.held.ended = await state();
+  await sending('held');
+  out.held.sending = await state();
+  await page.locator('[data-act="cancel"]').click(); await page.waitForTimeout(100);
+  out.held.cancelled = await state();
+  await start('held', empty, null);
+  out.held.empty = await state();
+  await page.goto('file://' + dir + '/held.html');
+  await page.evaluate(() => document.querySelector('.shep-intake').setAttribute('data-limit', '1000'));
+  await page.setInputFiles('.shep-intake-input', big);
+  out.held.over = await state();
+  out.triggered = await page.evaluate(() => window.triggered.length);
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+#: The stand-in for the browser's request (`_INTAKE_JS`).
+_STAND_IN_XHR = r"""
+window.aborted = 0; window.triggered = []; window.answer = null;
+var element = document.getElementById('host');
+function trigger(name, data) { window.triggered.push([name, data]); }
+function StandIn() { this.upload = {}; this.status = 0; this.responseText = ''; }
+StandIn.prototype.open = function () {};
+StandIn.prototype.setRequestHeader = function () {};
+StandIn.prototype.send = function (file) {
+  var self = this, done = 0, ticks = 0;
+  self.timer = setInterval(function () {
+    ticks += 1; done = Math.min(file.size, done + Math.ceil(file.size / 2000));
+    self.upload.onprogress({loaded: done, total: file.size});
+    var a = window.answer;
+    if (a && ticks >= a.after) {
+      clearInterval(self.timer);
+      if (a.error) { self.onerror.call(self); return; }
+      self.status = a.status; self.responseText = JSON.stringify(a.body); self.onload.call(self);
+    }
+  }, 50);
+};
+StandIn.prototype.abort = function () {
+  clearInterval(this.timer); window.aborted += 1; if (this.onabort) { this.onabort.call(this); }
+};
+window.XMLHttpRequest = StandIn;
+"""
+
+
+def test_cancel_sending_works_while_bytes_flow_and_a_failed_send_keeps_the_held_file(tmp_path):
+    """The control in a real browser (skipped without Node and Playwright), progress every
+    50 ms: **Cancel sending** answers a press held 150 ms and the keyboard, its node kept
+    while bytes flow (the phase B review's B-R1); the live region says "Sending <name>" once
+    and never the changing figures, which the bar says; the focus a send's end takes from
+    Cancel sending goes to Choose a file…. **A second file that fails** (the receiver's
+    refusal, a connection that ends, Cancel sending, an empty file, one over the limit)
+    leaves the file the form holds said beside it, never hidden (B-R2). Fails before: every
+    progress event drew the line afresh, so a press or the focus met a new node and nothing
+    was cancelled, and the live region changed with each event; any failure cleared the
+    held file's line, though the form went on using that file."""
+    from src.webui.components import file_intake as fi
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    held = {"name": "cohort-A.json", "size_bytes": 1_200_000}
+    for name, view in (("empty", fi.view_html("cases", choose="ch")),
+                       ("held", fi.view_html("cases", sent=held, choose="ch"))):
+        (tmp_path / f"{name}.html").write_text(
+            f'<!doctype html><html><head><meta charset="utf-8"><style>{fi.CSS}</style></head>'
+            f'<body><div class="gradio-container"><button id="ch">{fi.CHOOSE}</button>'
+            f'<div id="host">{view}</div></div><script>{_STAND_IN_XHR}{fi._VIEW_JS}</script>'
+            '</body></html>', encoding="utf-8")
+    seen = run_node(_INTAKE_JS, tmp_path, str(tmp_path))
+    assert seen["press"]["same"] and seen["press"]["aborted"] == 1, seen["press"]
+    assert "Sending big.json was cancelled. Nothing was kept." in seen["press"]["said"]
+    assert seen["keys"] == {"kept": True, "aborted": 1, "focus": "ch"}, seen["keys"]
+    live = seen["live"]
+    assert live["changes"] == 0, live
+    assert live["bar"][0] != live["bar"][1] and live["figures"][0] != live["figures"][1], live
+    assert "Sending big.json\n" in live["figures"][0] and " of 2 MB" in live["figures"][0], live
+    said = seen["held"]
+    for how, words in (("refused", "it starts with a dot. Nothing was written."),
+                       ("ended", "The connection to the server ended while .cohort-B.json was sent."),
+                       ("sending", "Sending big.json"),
+                       ("cancelled", "Sending big.json was cancelled. Nothing was kept."),
+                       ("empty", "empty.json is empty. Nothing was sent."),
+                       ("over", "big.json is 2 MB, over the 64 MB a file of this kind may be.")):
+        assert said[how].startswith("Up to 64 MB.\n● cohort-A.json sent, 1.2 MB.\n"), (how, said)
+        assert words in said[how], (how, said)
+    assert seen["triggered"] == 0
+
+
+def test_a_refusal_is_said_under_the_file_the_form_holds():
+    """B-R2 on the server's side: the control's view says the file the form holds and, under
+    it, a refusal (`file_intake.view_html`), and the form's handler refused by D8 keeps the
+    held file said, since the form keeps using it. Fails before: a refusal took the held
+    file's place in the view, though the form's state still held that file."""
+    from src.webui.components import file_intake as fi
+
+    held = {"upload_id": "up-" + "a" * 32, "name": "cohort-A.json", "size_bytes": 1_200_000}
+    view = fi.view_html("cases", sent=held, refused="Refused: the folder changed.")
+    assert 0 <= view.index("cohort-A.json sent, 1.2 MB.") < view.index("Refused: the folder changed.")
+    assert view.count("shep-intake-held") == 1
+    click = SimpleNamespace(_data={"sent": {"upload_id": "up-" + "b" * 32}})
+    kept, view = ev._on_sent(held, click, _readonly())
+    assert kept == gr.update()
+    assert 0 <= view["value"].index("cohort-A.json sent, 1.2 MB.") < view["value"].index("Refused: ")

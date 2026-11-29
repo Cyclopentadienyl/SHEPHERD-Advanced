@@ -111,6 +111,7 @@ import gradio as gr
 
 from src.webui.components import build_form as bf
 from src.webui.components import evaluation_import as ev
+from src.webui.components import file_intake
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
 from src.webui.components.help import help_button
@@ -1034,7 +1035,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-srctbl th .shep-i {{ margin-left: 4px; }}
 {_PAGE} .shep-ds-lead {{ margin: 0; font-size: var(--shep-body-size); }}
 /* The build's own rules, in the Workspaces view's details' place (`build_form.PAGE_CSS`). */
-{bf.PAGE_CSS}"""
+{bf.PAGE_CSS}
+/* "This computer", the control that sends a file (`file_intake.CSS`): this page's two views use it. */
+{file_intake.CSS}"""
 
 
 __all__ = [

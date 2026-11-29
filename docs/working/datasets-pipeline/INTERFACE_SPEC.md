@@ -30,6 +30,12 @@ CP0 closes T00 (PLAN T00 and checkpoint CP0). It is a review point, not an appro
 - B09: a follow-up note in `docs/working/ops-wiring-and-ui-ux/` that its "no source or build GUI" exclusion is taken
   over, with H01 and H02 still pending.
 
+*2026-11-29, at integration (T07, for the four merged back-end lanes, at `d73926d`):* B01, B02, B03, B04, B07 and B09
+are written; B05 is checked against `src/config/kg_sources.py` and `src/ontology/settings.py` and needed no
+correction; B08 holds as built (a receipt names the file's digest, and the A21 build's `kg.provenance.json` holds the
+same four digests). B06 waits for L-intake-eval's evaluation import. The parts these documents leave for the GUI and
+the evaluation views are added when those lanes merge (the round's README, "Not done here").
+
 **Record.**
 
 - Base: `f5f7f28`. T00's one repository change is this folder, `docs/working/datasets-pipeline/` (this spec, the
@@ -354,6 +360,22 @@ def download_first(name: str, urls: Sequence[str], target_for: Callable[[str], P
   Ontology and kg import it from there. No move is needed, and so `test_pyg_install_identity.py:58` is untouched.
 - The signed final hop is never stored or shown. Inputs carry no credentials at all (§2.1, `check_source_url`).
 
+*2026-11-29, at integration (L-sources, merged in `bf0273b`; the code as built, where it differs from the block
+above):*
+
+- `OntologyDownloadError` takes `reason=` and `status=` as keyword-only arguments, and `FetchAttempt` carries them as
+  its two optional last fields (`download_first` builds it positionally); the reasons add `no_space`
+  (the disk filled while the file was written). `TransferResult` is an out-parameter: `download_ontology(...,
+  result=TransferResult())` fills the one passed in.
+- `download.check_destination` refuses an address that carries a user name or password, a space or a control
+  character before the allowed-hosts list is read (review SRC-R1): an allowed host never fetched them. The probe and
+  the loader report these as `refused_by_policy`. The loader's refusal still names the key `ontology.allowed_hosts`,
+  the one place an in-house mirror is admitted (§6 question 2).
+- Open: `check_destination`'s refusal of an address the URL parser cannot read still carries the parser's own words
+  (`"... is not a well-formed URL ({exc})"`). L-settings' hand-off to use `kg_sources.check_url_scheme` there is not
+  done. A configured or command-line URL meets `check_source_url` or `check_url_scheme` before it gets there, so only
+  a server-chosen redirect hop can reach it.
+
 ### 2.3 Browser intake route (intake-eval lane)
 
 An upload only **stages** a file and returns its id, for a source role as for a case file. No upload starts a job.
@@ -441,6 +463,48 @@ flow's source changes, or by `sweep_uploads` after 24 h.
 - `gradio_api/upload` stays refused. Its `REFUSALS["upload"]` words and the docstrings at `gradio_routes.py:26-28`
   and `webui/app.py:282-291` now point to this receiver.
 
+*As built, 2026-11-29 (L-intake-eval, phase B).* Where the receiver differs from the text above, and why:
+
+- **The refusal's shape** is the service's one error shape, `{"error": words, "status_code", "path"}`
+  (`main.http_exception_handler`, which D8's 403 on this route already answers in), with `connection: close`;
+  the page's control reads `error`. A missing `?name=` is the receiver's 400 with its words, not FastAPI's 422.
+  Also refused: an empty file (400); no bytes for 60 s (408); more bytes than the length said (413).
+- **A case file's part file** is `up-<id>/.part`, a server name, renamed to `up-<id>/<name>`: `<name>.part` could
+  pass 255 bytes, and the user's name now names only that leaf.
+- **`UploadRefused(words, status=400)`**; **`discard_upload(kind, upload_id)`** takes no `environ`: it removes the
+  receiver's own entry wherever the id was received. A bound id lives in this process (the page that sent it
+  holds it in its session, which a restart ends too); a file sent before a restart is swept after a day.
+- **The `"uploads"` gate** names no folder (`busy` takes a resource only), so `data_locations` answers it for the
+  source files folder and the registry in effect together: a file streaming into either makes an Apply of
+  either wait, with words that name the folder. A send ends in minutes, and the precise gate would change
+  `settings_store`'s `busy` contract; recorded as a trade-off, not a defect.
+- **Sizes in the receiver's refusals** are exact bytes (the page says its own sizes, and checks the limit before
+  sending): no third size-words rule beside `renderers.size_words` and `kg.acquire`'s. `renderers.size_words`
+  now rounds half up on whole numbers, so the control's script says the same words for the same size.
+- **The browser side** is one `gr.Button` (Choose a file…, drawn and gated as every button) and one `gr.HTML` (the
+  file input, the limit, the sending line with its bar and Cancel sending, the sent or refused line). Its
+  script hands the answer to the page as that view's click (`trigger`, the app's one script-to-handler path),
+  not through a hidden Textbox; the handler takes only the upload id, asks D8 again and resolves the id, so the
+  name and size shown are the server's. The route is `../api/v1/uploads/<kind>` relative to the mount.
+
+*Phase B review fixes, 2026-11-29 (L-intake-eval, B-R1 to B-R3).*
+
+- **D8's 403 closes its connection too.** The service's error handler dropped the headers an `HTTPException`
+  carries, so D8's refusal of this route kept the connection open and the server read and discarded the
+  refused body (40 MB measured on a real server). `main.http_exception_handler` now passes them, and
+  `require_operator_access` answers `connection: close` on every route it gates (§5.8, `main.py` and
+  `operator_access.py`).
+- **The sending line is built once, then updated.** Each progress event changes only the bar, its value and its
+  figures, so Cancel sending stays the node under the pointer or the focus; drawn afresh at every event (about
+  every 50 ms), a press or the keyboard met a new node and nothing was cancelled. The live region says
+  "Sending <name>" once, then the outcome; the figures ("31.2 of 53.4 MB") stand beside the bar as its value
+  (`aria-valuetext`), outside the live region. Through this control, the mockups' S9 line "Sending …: 31.2 of
+  53.4 MB" becomes "Sending …" with "31.2 of 53.4 MB" beside its bar. When a send ends, the focus its Cancel
+  sending held goes to Choose a file….
+- **The file the form holds stays said** beside a later file that is refused, fails or is cancelled, and beside
+  a D8 refusal of the form's handler (`view_html(sent=…, refused=…)` draws both). The form went on using that
+  file while its line was gone.
+
 ### 2.4 Server intake pick (sources lane)
 
 ```python
@@ -456,6 +520,10 @@ def resolve_intake_file(name: str, environ=None, *, kind: str = "cases") -> Path
   moved or linked.
 - Legacy files (`data/external/*`, `~/.shepherd/ontologies/*`) are adopted by placing them in the import folder and
   picking them. Their receipt says `server_file` with an unknown origin.
+
+*2026-11-29, at integration (L-sources, merged in `bf0273b`):* `environ` is keyword-only in both,
+`list_intake_files(*, environ=None, kind="cases")` and `resolve_intake_file(name, *, environ=None, kind="cases")`;
+every caller at the merged head passes it by name.
 
 ### 2.5 Role validation and verification levels (sources lane, which also owns the parser)
 
@@ -501,6 +569,11 @@ class HPOAnnotationParser:
   so it is `None`.
 - The build records `parser.last_reads[role].sha256`. The `file_sha256(path)` calls at
   `build_knowledge_graph.py:350-351` are deleted.
+
+*2026-11-29, at integration (L-sources, merged in `bf0273b`):* `buildable` for an annotation file needs at least one
+row with an `HP:` term in the role's own column (`AnnotationScan.rows_with_hp_id`), not only a structural row. The
+build's parse refuses a file with no such row, and a file whose header is the other annotation role's, with
+`AnnotationFormatError`. The rows a parse keeps are unchanged (the row rule above).
 
 ### 2.6 Managed source store and receipts (sources lane)
 
@@ -615,6 +688,38 @@ The runner's plan is the same argv. `start` renames each sent file from `.incomi
 `<sources_dir>/.incoming/<job_id>/` before the child starts (§2.3). A path there is an upload, recorded as `upload`,
 and removed with the job's staging at its end, published or not. Any other path is copied, read once while hashed,
 and recorded as `server_file`. Items run one after another, in role order. A cancelled job publishes nothing more.
+
+*2026-11-29, at integration (L-sources, merged in `bf0273b`; the code as built, where it differs from §2.3 and this
+section):*
+
+- **The child's argv** adds `--allowed-host HOST` (repeatable: the deployment's `ontology.allowed_hosts`, which the
+  service reads in its snapshot and passes, so the child reads no settings) and `--name ROLE=NAME` (a sent file's
+  original basename, for its receipt). Run by hand without `--job-id`, `acquire_sources.py` takes an id from the
+  runner's own form (`training_manager.new_job_id("sources")`).
+- **A sent file is linked, not renamed**: `source_acquisition.start` hard-links it into the job's staging (a copy where
+  the folder's filesystem has no hard links, `_give_to_job`) and removes its `.incoming/up-<id>` name only after
+  `start_data_job` has started the job, so a start that is refused leaves the sent file where it was. The import of
+  `src.api.services.uploads` is lazy, inside `_plan`, and only for an upload item: until L-intake-eval merges, the
+  upload path is tested through a stand-in (`resolve_upload` and the sweep with the link are checked once it merges).
+- `SourceRefused` (the store's refusal, with the level reached) is defined in `src.kg.source_store`; `kg.acquire`
+  raises it, and `server_lists.resolve_source` catches the store's and raises `ServerListRefused` with its words. A
+  receipt is written by `write_json_atomic`, mode 0644.
+- **Check refuses a file that already has a buildable receipt** ("… is already checked; there is nothing to adopt.").
+- **Retry with sent files**: an upload item is not retried; `retry` answers `not_retried`, `{role: "Send the file
+  again"}` (`SEND_AGAIN`), beside the new job for the other failed items.
+- **The commit point is the batch, not the item.** The child writes the stage `published` once, after the batch, and
+  only when every item was kept (exit 0). A batch with an item not kept exits 1 with what was kept published, as the
+  exit table says.
+- **Exit 130 is also an orphaned child's** (`JobOrphaned`, its own words: "Stopped: …; this job's staging was
+  removed."), not only a cancel's. The build child exits 1 when orphaned (§2.8, dated line). The integrator kept both as
+  recorded: nothing reads the exit of a child whose service is gone.
+- **A narrow window, recorded, not closed:** a cancel that arrives while the last file is being published waits for
+  that publish (`src.utils.interrupts.interrupt_deferred`, so a file never lands without its receipt) and then ends
+  the job as `cancelled`, although every file was kept with its receipt. Nothing is lost; the job's words understate
+  what was kept. Closing it needs `src/utils/interrupts.py`, which no lane owns this round (§6, item 14).
+- The integration tests admit `127.0.0.1` through `ontology.allowed_hosts`, through a temporary `DEFAULT_CONFIG_PATH`;
+  the production policy is unchanged.
+- Not tested: the TLS paths of the whole-transfer deadline; Windows.
 
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
@@ -741,6 +846,38 @@ process, as Training and Test do.
   test run) is in progress" whenever the data slot is the busy one.
 - `end_running_jobs` stops both slots in **parallel** threads, so `END_ACTIVE_JOB_SECONDS` (110 s) still fits
   `TimeoutStopSec=150`.
+
+*2026-11-29, at integration (L-jobs, merged in `bbaa826`; the code as built, where it differs from the blocks above):*
+
+- **`check_parent` compares `os.getppid()` with the runner's own pid**, which the runner names to the child in
+  `SHEPHERD_JOB_OWNER_PID` (`job_progress.OWNER_ENV`, set by `TrainingManager._spawn_locked` for a data job). So a
+  child adopted before it built its `JobProgress` is orphaned at its first check. A child started by hand with a
+  progress file watches the parent it had when it built its `JobProgress`.
+- **A data child starts with SIGINT held** (`training_manager._started_with_sigint_held`, as a test run starts), and
+  `JobProgress` unblocks it when it is built: a cancel that arrives while the interpreter still starts waits and is
+  taken there. So each child builds its `JobProgress` first, before its staging and its long work.
+- `close()` returns the jobs that held a slot, read under the same lock as the closing; `src.api.main`'s
+  `_stop_the_running_jobs` stops those (`end_running_jobs`).
+- **A record carries `owner_identity`** beside `owner_pid` (on Linux the boot id and the process's start time,
+  `_process_identity`), so a pid given to another process after a reboot is not taken for the owner.
+- **A build's record `inputs` name the workspaces root under `"workspaces_root"`** (`INPUTS_WORKSPACES_ROOT`), the
+  key the removal rule reads; a path is removed only directly in that root or in a `.incoming` directory, and its
+  name must hold the job id (`_owned_path_problem`).
+- **The interruption words are the runner's, for any data job**: `INTERRUPTED` ("Interrupted when the service
+  stopped.") and `INTERRUPTED_AFTER_PUBLISH` ("Interrupted when the service stopped, after its result was published;
+  it is complete."); the view words of §4.4 ("after the workspace was published") are L-gui's, from `after_publish`.
+- Public in `src.utils.job_progress`: `progress_file(directory, job_id)`, `PUBLISHED`, `FORMAT`, `SUFFIX`. Every job
+  type's id is UTC (`new_job_id`).
+- `get_log(kind, job_id=…)` refuses an unknown id with an `"error"` key beside its unchanged keys.
+- **`busy(resource)`**, the answer `run_with_slots` passes, **raises `ValueError` for a resource it does not know**:
+  the `"uploads"` gate (§2.1) is answered by its caller before it (L-intake-eval's hand-off, not on the branch yet).
+- **Restart's and Stop service's words** name the running job (`backend_control.running_job_names`, `GPU_JOB_NAME`
+  for the GPU slot's job, a data job by its noun). Open (the review's JOBS-R3, residual): when the runner lists no job
+  at the moment the Settings note is drawn (a job that ended between the check and the words), the note keeps
+  `RESTART_BUSY`'s GPU words (`runtime_settings._restart_busy_words`). Changing that needs the stand-ins in
+  `tests/unit/test_webui_gradio6.py` (three tests; no owner this round) and `test_webui_data_locations.py` to put a
+  job in the runner; not done.
+- Not checked: Windows (the SIGINT hold and `OWNER_ENV`).
 
 ### 2.8 Build service and publish (build lane)
 
@@ -893,6 +1030,17 @@ the blocks above:
   refused by name); the command-line route is `train_model.py --data-dir` (BUILD-R2). The probe's F2
   compares only a first build of the same run (BUILD-R6).
 
+*2026-11-29, at integration (L-build, merged in `a8f6078`), beside the lane's own lines above:*
+
+- The CLI's exits as built: 0 published; 1 refused or failed, and an orphaned child (`JobOrphaned`, "Stopped: …
+  This build's files were removed."); 2 an ontology selection or settings refusal (`OntologyResolutionError`,
+  `OntologyRoleError`, `OntologyImportError`, `OntologyFetchError`, `OntologySettingsError`); 130 cancelled. The
+  sources child exits 130 when orphaned (§2.6, dated line); both are kept as recorded.
+- Open: `ONTOLOGY_ROLES` is defined twice, in `src/kg/acquire.py` and in `src/kg/workspace_build.py`, with the same
+  value. One home is the fix (a code change for the owning lanes' fix branch, not this docs round).
+- Not tested: a runner SIGTERM or SIGKILL exactly at the publish; Windows; a real `ENOSPC` (the tests inject it);
+  the fallback publish on the GB10's filesystem (§6 risk 4).
+
 ### 2.9 Shared evaluation import flow (intake-eval lane)
 
 **Core** (`cohort_registry.py`; the CLI moves onto the same dispatch):
@@ -919,6 +1067,12 @@ def nothing_to_commit(plan: ImportPlan) -> Optional[str]   # G10: moved from scr
   round, and a second set of names for one kind would make the version table, Test's version select and Models' rows
   disagree; renaming a kind is a change of that one wording, the owner's.
 - Source: for Supplied, a file in the import folder (`kind="cases"`) or one sent from the browser (§2.3, cases).
+  As built (2026-11-29, phase B): **Case file from** · Import folder / This computer (`ORIGIN_CHOICES`); the
+  binding's source is the import folder's name, or `sent <upload id>` for a sent file, whose name and registry the
+  receiver binds to the id. A sent case file is removed after its Import, when another is sent in its place, and
+  when the form opens again or closes. "Case file from" has a line of its own above the case file, as Kind has:
+  a segmented control draws its label beside its segments where the line has room, so beside the case file's
+  select its label sat lower than the select's (the walk's row-top finding at 1080x1920).
 - Workspace: the Datasets selection.
 - Checkpoint: Graph edges only, operator only, from `model_list.checkpoint_choices`. It is dimmed with a reason when
   the workspace has none, and it never blocks the other kinds.
@@ -1069,6 +1223,7 @@ Each new public name has a production caller at the integrated head, and none is
 | `cohort_registry.prepare_version`, `generated_roles`, `nothing_to_commit` | `evaluation_import`; `import_cohort.py` |
 | `evaluation_import.create_evaluation_view`, `case_free` | `datasets_page`; `test_page` (`case_free`) |
 | `file_intake` | the Sources view; `evaluation_import` |
+| *Added 2026-11-29 (L-intake-eval, phase B), not named above:* `uploads.CASES`, `StagedUpload`, `UPLOAD_KINDS`; `file_intake.FileIntake`, `create_file_intake`, `view_html`, `sent_id`, `CSS` | `evaluation_import` (`CASES`, `create_file_intake`, `view_html`, `sent_id`), `source_acquisition.start` (`StagedUpload`'s fields), `file_intake.view_html` (`UPLOAD_KINDS`), `datasets_page.PAGE_CSS` (`CSS`); the Sources view (L-gui) takes `create_file_intake` for Add a file |
 | `ctx.datasets_view`; `ctx.test_model["version"]`, `["manifest_sha256"]` | `test_page` (Import a version…, its opening); `datasets_page` (Back to Test ›, Open in Test ›) |
 
 2026-11-29, L-build (review fix BUILD-R8): the build lane's public names as built. Besides its row above:
@@ -1081,6 +1236,29 @@ by the module; `REFUSAL_REASONS` is what `BuildRefused.reason` holds, which the 
 `disease_allocation.validate_val_fraction` (`allocate_diseases`; `check_values`; its §5.8 row).
 `workspace_builds` adds `JOB_KIND`, `NAME_RULE`, `WORKSPACES_ROOT`, `SOURCES_DIR` (its own refusals and
 problem keys). `OntologyLoader(settings=)` is not added: no caller had a snapshot to give (§2.8, dated line).
+
+2026-11-29, at integration: the public names L-jobs and L-sources added beyond the rows above, each with its
+production caller at `d73926d` (A22 checks the whole list):
+
+- L-jobs: `TrainingManager.running_jobs` (`backend_control.is_training_active` and `running_job_names`);
+  `job_progress.OWNER_ENV` (`TrainingManager._spawn_locked`, and `JobProgress`, which reads it);
+  `job_progress.progress_file` (`TrainingManager`, a data job's progress path), `PUBLISHED` (`acquire_sources.py`,
+  `workspace_build`, and `TrainingManager.open_records`, which reads it), `FORMAT` and `SUFFIX` (the module's own
+  writer and reader); `backend_control.running_job_names` and `GPU_JOB_NAME` (`backend_control._job_busy_words`,
+  `runtime_settings._restart_busy_words` and `RESTART_BUSY`); `training_manager.INPUTS_WORKSPACES_ROOT`
+  (`workspace_builds.start_build`, the removal rule), `INTERRUPTED` and `INTERRUPTED_AFTER_PUBLISH`
+  (`TrainingManager.open_records`).
+- L-sources: `source_store.SourceRefused` (`kg.acquire` raises it; `server_lists.resolve_source` catches it),
+  `CANONICAL_NAMES`, `canonical_name`, `INCOMING`, `MB`, `Receipt`, `StoredSource` (`kg.acquire`; `Receipt` and
+  `StoredSource` also the store's own writer and readers), `LEVELS`, `METHODS`, `GB`, `RECEIPT_FORMAT` (the store's
+  own: `SIZE_LIMITS` and the receipt's validation; `kg.acquire` and the parser's scan name `LEVELS` and `METHODS` only
+  in docstrings); `kg.acquire.AcquireItem`, `ItemResult`,
+  `Verified` (`acquire_sources.py`, through `acquire`), `TRANSFER_DEADLINE_SECONDS`, `FREE_SPACE_MARGIN`,
+  `NOT_RECEIVED`, `ONTOLOGY_ROLES` (the module's own; `ONTOLOGY_ROLES` is defined twice, §2.8 dated line);
+  `HPOAnnotationParser`'s `AnnotationRead` and `AnnotationScan` (the values of `last_reads` and `scan`);
+  `server_lists.INTAKE_SUFFIXES` (`list_intake_files`, `resolve_intake_file`); `source_acquisition.JOB_KIND`,
+  `RequestItem`, `CHOICES`, `SEND_AGAIN`, `AcquisitionRefused` (`start` and `retry` themselves; their caller, the
+  Sources view's Get and Retry, is L-gui's and not on the branch, as this table's row for `start` says).
 
 ---
 
@@ -1708,7 +1886,7 @@ found, and the built screens against the CP0 mockups:*
 |---|---|
 | `src/api/services/training_manager.py` | L-jobs → L-settings (deletes `run_while_idle`, after switching its caller and its fake) → L-sources (the `JOB_TYPES["sources"]` row) → L-build (the `JOB_TYPES["build"]` row) |
 | `tests/unit/test_provenance_pins.py` | L-jobs (job record and progress reads) → L-sources (receipt read, parser `read_once`) → L-build (sites moved from scripts into `src`, `workspace_check` from the probe) |
-| `src/api/main.py` | L-jobs → L-intake-eval (the `uploads` router in the `:1440-1453` block, two lines). `_apply_saved_settings` (`:1223-1240`) needs no edit: `ApplyOutcome` keeps its fields (§2.1) |
+| `src/api/main.py` | L-jobs → L-intake-eval (the `uploads` router in the `:1440-1453` block, two lines). `_apply_saved_settings` (`:1223-1240`) needs no edit: `ApplyOutcome` keeps its fields (§2.1); and, added 2026-11-29 by L-intake-eval (phase B review, B-R3), which found it: `http_exception_handler` passes the `headers` an `HTTPException` carries (it dropped them, so D8's 403 could not close its connection), one argument |
 | `tests/unit/test_backend_control.py` | L-jobs only. Its `:615-641` assertions stay valid, because `ApplyOutcome` and `pending_reason` keep their shapes |
 | `src/utils/settings_store.py`, `src/api/services/data_locations.py` | L-settings → L-intake-eval (`"uploads"` in `APPLY_GATES` for `sources_dir` and `registry`, and its busy answer from `uploads.open_upload_reason`: two lines) |
 | `src/webui/components/data_locations.py`, `tests/unit/test_webui_data_locations.py` | L-settings → L-intake-eval (`HOLDS` words for the registry and the import folder, "appears in Datasets › Evaluation data", and their pins at `:663-700`) → L-gui (the `sources_dir` Holds entry and its pin) |
@@ -1716,9 +1894,9 @@ found, and the built screens against the CP0 mockups:*
 | `src/ontology/download.py` | L-sources; it imports `ALLOWED_SCHEMES` from L-settings' `kg_sources` after that lane merged |
 | `src/utils/file_modes.py` | L-sources (`place_new` made public) → L-build (`publish_directory`) |
 | `tests/fixtures/sources/` | L-sources → L-build (a resize, only if its allocation test needs one) |
-| `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
+| `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`; and, added 2026-11-29 by L-intake-eval (phase B review, B-R3), which found it: `require_operator_access`'s 403 carries `connection: close`, one argument and its docstring sentence) |
 | `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
-| `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one) → L-integration (T08 checks) |
+| `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one; and, added 2026-11-29 by L-intake-eval (phase B), which found it, one row in `OPERATOR_ROUTES`, `("POST", "/api/v1/uploads/{kind}", 400)`: the probe asks every route D8 gates, and `test_probe_m5_acceptance.py::test_every_gated_api_route_is_d8_s_and_found` fails until the list names the receiver; allowed, it refuses the probe's kind before it reads the body, so nothing is written) → L-integration (T08 checks) |
 | `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`). 2026-11-29, L-build: also its one call of the renamed `OntologyLoader.fetch_ontology` (was `_fetch_ontology`, `:202`); nothing else |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
 | `tests/unit/test_training_page.py`, `tests/unit/test_training_console_resume.py`, `tests/unit/test_webui_finetune_page.py` | Added 2026-11-29 by L-jobs, which found them: their `stop_training` stand-ins take the `job_id` that `confirm_stop` now passes (§5.1). Nothing else in them changes |
@@ -1727,6 +1905,8 @@ found, and the built screens against the CP0 mockups:*
 | `src/kg/disease_allocation.py` | Added 2026-11-29 by L-build, which found it: the fraction rule of `allocate_diseases` (`:334-340`) becomes `validate_val_fraction`, called by `allocate_diseases` and by the build's phase-one check (§2.8 step 1), so the check before reading anything is the allocator's own rule, not a copy. Words and behaviour unchanged; nothing else in it changes |
 | `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
 | `tests/unit/test_webui_renderers.py` (sources pins) | Added 2026-11-29 by L-gui (stage G2): `renderers.sources_html` draws each release as one fact of a chain (`chain_html`), so its two pins in `test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown` read the fact's markup. Nothing else in it changes |
+| `tests/unit/test_acquire_sources.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-sources → L-intake-eval for its `sent` fixture only, which stood in for the receiver until it merged and now sends the file through the real one (`tests/fixtures/uploads.py`); its tests take the upload id from the sent file's name. Nothing else in it changes |
+| `src/utils/deployment_view.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-settings → L-intake-eval for one phrase, the import folder's purpose, which named the retired Test › Import drawer; it names Datasets › Evaluation data. Nothing else in it changes |
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
@@ -1785,6 +1965,35 @@ L-integration's, §5.7) must name `SHEPHERD_SOURCES_DIR` in a Ref line, since
     keys (`deployment_settings.py:281-298`, `:382-392`).
 13. **Ops-wiring may move under this round** (§5.0). It is merged once, at integration, and the affected checks are
     run again.
+
+*2026-11-29, at integration (the merged lanes and the official-source run, A21, at `d73926d`; its evidence is kept
+outside the repository, in the round's scratch `a21/evidence/`, for the delivery package):*
+
+- Item 1, as the default: the A21 build's `kg.provenance.json` records `declared_version: null` for both annotation
+  roles (the contract as at `f5f7f28`), and the receipts carry what the files declare (phenotype.hpoa `2026-09-02`;
+  genes_to_phenotype.txt none). The four digests in the record equal the store's.
+- Item 5, measured on this container: `acquire_sources.py` with all four roles `default` took 15 s (the four
+  downloads and both ontology parses); the build from those four files, 10,000 / 2,500 samples at fraction 0.2,
+  seed 42, took 58 s with a peak resident memory of 3,050,008 KiB (about 3.1 GB), and wrote a 262 MB workspace
+  (`kg.json` 211 MB): 57,279 nodes (32,137 disease, 19,894 phenotype, 5,248 gene) and 619,826 edges. The GB10 is not
+  measured.
+- Item 10, measured: the demo's budget does not cover a real graph. The same build with `--num-train 200
+  --num-val 50` was refused before its publish, nothing written: "--num-train=200 cannot cover 8442 allocated
+  diseases; every allocated disease must receive at least one sample. Nothing was written." (8,442 training and
+  2,111 validation diseases allocated of 10,553 eligible at fraction 0.2). "Suggest counts" stays a follow-up
+  candidate (BACKLOG 76).
+- Item 11: the full download was not refused. A21 passed on this container's network (2026-11-29, 13:04-13:07 UTC).
+
+14. **A cancel during a batch's last publish reads "cancelled"** although every file was kept with its receipt (§2.6,
+    dated line). No data is lost; the job's words understate what was kept. Closing it needs `src/utils/interrupts.py`,
+    which no lane owns this round. Recorded, not closed (2026-11-29).
+15. **pronto's encoding warning on HPO `2026-09-01` is a false alarm** (found by A21, 2026-11-29; older than this
+    round; recorded that day as a mis-decoding, which the round's documentation check refuted). `OntologyLoader.load`
+    hands the file to pronto, which guesses its encoding: the release's `hp.obo` has 22 non-ASCII bytes in 10.9 MB,
+    and pronto warns "assuming ISO-8859-1 (73% confidence)" (MONDO: utf-8). The names are not mis-decoded: the
+    recoding wrapper pronto adds (`codecs.EncodedFile` inside a `BufferedReader`) recodes only an unsized read, and
+    fastobo reads in sized blocks, so it gets the bytes unchanged and reads them as UTF-8; A21's graph holds
+    `HP:5200418` as "Folie à deux". Nothing to decide and nothing changed (BACKLOG 75, closed 2026-11-29).
 
 Evidence files referenced (T00's scratch evidence, not in the repository; carried in the round's delivery package
 under `evidence/t00/`):

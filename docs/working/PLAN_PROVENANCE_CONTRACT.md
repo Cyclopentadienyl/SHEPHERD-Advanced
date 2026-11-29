@@ -1548,7 +1548,10 @@ each moves its callers before anything is removed.
        `read_once` and its rows counted from those bytes as they stream, so its recorded digest is
        the read's); `probe_deployment.py` (a script-local `verify_workspace` composing the shared
        readers as serving and training compose them, returning the read identities that C1's
-       listing now reports; D2 reads the checkpoint with `read_checkpoint`). No composition helper
+       listing now reports; D2 reads the checkpoint with `read_checkpoint`). *(2026-11-29, the
+       Datasets round, on `claude/datasets-pipeline`, not merged into `main`: that function moved,
+       unchanged, to `src/evaluation/workspace_check.py`; the probe imports it, and the build's
+       check before its publish calls it.)* No composition helper
        was added to `src/`; the tests' own composition is `tests/fixtures/workspace_reads.py`.
      - **The fidelity audit parses the tensors** to check the workspace binding it reports, as
        every graph consumer does; it measures nothing from them, and so now imports torch.

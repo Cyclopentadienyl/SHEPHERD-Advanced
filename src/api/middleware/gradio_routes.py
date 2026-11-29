@@ -23,12 +23,15 @@ files):
 * ``POST <mount>/gradio_api/upload`` and ``GET <mount>/gradio_api/upload_progress``
   (M5-1): the upload route writes every file of a multipart body into
   ``GRADIO_TEMP_DIR``, up to 1000 files a request, and nothing deletes them.
-  The dashboard has no upload control (its files go the other way, as exports,
-  and import sources come from the server's intake directory, never a
-  browser: D7), and CORS does not stop another site's page from sending such
-  a POST, which needs no preflight. ``max_file_size`` (`src/webui/app.py`)
-  bounds each file only, never the count or the requests, so the route itself
-  is refused.
+  The dashboard's files go the other way, as exports, except one it sends
+  from "This computer" (the Datasets round, 2026-11-29), which goes to the
+  service's one receiver, ``POST /api/v1/uploads/{kind}``
+  (`src.api.routes.uploads`): an operator route that checks D8, the kind, the
+  name, the length and the folder before it reads a byte, and stages the file
+  under an id it removes. CORS does not stop another site's page from sending
+  Gradio's route a POST, which needs no preflight, and ``max_file_size``
+  (`src/webui/app.py`) bounds each file only, never the count or the
+  requests, so the route itself is refused.
 
 This middleware answers each with 403, a one-line reason and
 ``connection: close``, and never calls ``receive()``: the request body is not
@@ -66,7 +69,8 @@ _PROTOCOL_OR_UNC = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+\-.]*://|//|\\\\|\\/|/\\)
 REFUSALS = {
     "file-url": "Refused: this server does not fetch external URLs through file=.",
     "process_recording": "Refused: screen-recording processing is disabled on this server.",
-    "upload": "Refused: the dashboard takes no file uploads; nothing was written.",
+    "upload": ("Refused: files are sent to this server through POST /api/v1/uploads/{kind} "
+               "only; nothing was written."),
 }
 
 #: The routes refused whole, after the API prefix, by the refusal each gets.

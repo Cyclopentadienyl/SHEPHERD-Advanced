@@ -12,7 +12,9 @@ locked writes (`src/utils/settings_store.py`) and the job runner's slots:
   only while nothing could be using its old value** (`settings_store.
   APPLY_GATES`): the runner's GPU slot and data slot, read under the
   runner's lock (`TrainingManager.run_with_slots`, as Restart Backend's
-  `close_if_idle` checks them, so a start cannot slip in), and the holders of
+  `close_if_idle` checks them, so a start cannot slip in), a file a browser
+  is sending into the source files folder or the registry (the receiver's
+  answer, `uploads.open_upload_reason`), and the holders of
   a GPU lock the old values name (a command started by hand, this service's
   CUDA inference; `settings_store.apply_saved`). A key that waits stays
   pending, with its own reason, and applies when Apply is pressed again or at
@@ -39,7 +41,7 @@ Module: src/api/services/data_locations.py
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from src.api.services.training_manager import training_manager
 from src.config import deployment_settings, kg_sources
@@ -59,6 +61,34 @@ class SaveAndApply(NamedTuple):
     apply: Optional[ApplyOutcome]
 
 
+#: The gate a file streaming into a folder sets (`settings_store.APPLY_GATES`),
+#: answered here from the receiver; every other resource is the runner's.
+_UPLOADS = "uploads"
+
+
+def _with_uploads(busy: Callable[[str], Optional[str]],
+                  environ: Optional[Mapping[str, str]]) -> Callable[[str], Optional[str]]:
+    """`busy` (the runner's answer, which refuses a resource it has not) with
+    ``"uploads"`` answered by the receiver (`uploads.open_upload_reason`): a
+    file being sent into the source files folder or the registry in effect now.
+    Either one makes both wait: the gate names no folder, and a send ends in
+    minutes (2026-11-29, recorded in INTERFACE_SPEC §2.3)."""
+    from src.api.services import uploads
+    from src.config import server_settings
+
+    def answer(resource: str) -> Optional[str]:
+        if resource != _UPLOADS:
+            return busy(resource)
+        for folder in (server_settings.sources_directory(environ),
+                       server_settings.cohort_registry(environ)):
+            reason = uploads.open_upload_reason(folder.value) if folder.available else None
+            if reason:
+                return reason
+        return None
+
+    return answer
+
+
 def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
                 keys: Optional[Iterable[str]] = None) -> ApplyOutcome:
     """Apply the saved values of `keys` (every pending key when None: the
@@ -68,15 +98,17 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
     # gates, and the file is read again under its own lock by the apply, so a
     # save made meanwhile is never applied past this check.
     return training_manager.run_with_slots(
-        lambda busy: settings_store.apply_saved(environ, keys=keys, busy=busy))
+        lambda busy: settings_store.apply_saved(environ, keys=keys,
+                                                busy=_with_uploads(busy, environ)))
 
 
 def view(environ: Optional[Mapping[str, str]] = None) -> deployment_view.DeploymentView:
     """The data locations as this service reads them, with why each pending
     change waits from the check `apply_saved` makes: this runner's slots
-    (`busy_reason`, its words, by resource), then the GPU locks (module
-    docstring)."""
-    return deployment_view.deployment_view(environ, busy=training_manager.busy_reason)
+    (`busy_reason`, its words, by resource) and a file being sent into a folder
+    (`_with_uploads`), then the GPU locks (module docstring)."""
+    return deployment_view.deployment_view(
+        environ, busy=_with_uploads(training_manager.busy_reason, environ))
 
 
 def save_and_apply(values: Mapping[str, Any],
