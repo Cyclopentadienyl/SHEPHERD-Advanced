@@ -23,18 +23,20 @@ from src.config.runtime_presets import ALLOCATOR_PRESETS, DEFAULT_ALLOCATOR
 
 
 # --------------------------------------------------------------------------- lock
-@pytest.mark.parametrize("job_type", ["training", "test"])
+@pytest.mark.parametrize("job_type, resource", [("training", "gpu"), ("test", "gpu"),
+                                                ("build", "data")])
 @pytest.mark.parametrize("status", ["running", "stopping"])
-def test_is_training_active_true_while_any_job_holds_the_gpu_slot(monkeypatch, job_type, status):
-    """The restart lock reads the job runner's one GPU slot (M5): a test run
-    is orphaned by a re-exec as surely as training is."""
-    job = {"job_type": job_type, "status": status}
-    monkeypatch.setattr(bc.training_manager, "active_job", lambda: job)
+def test_is_training_active_true_while_any_job_holds_a_slot(monkeypatch, job_type, resource,
+                                                            status):
+    """The restart lock reads every slot of the job runner (M5; §2.7): a test
+    run and a data job are orphaned by a re-exec as surely as training is."""
+    job = {"job_type": job_type, "status": status, "resource": resource, "noun": "A job"}
+    monkeypatch.setattr(bc.training_manager, "running_jobs", lambda: [job])
     assert bc.is_training_active() is True
 
 
 def test_is_training_active_false_when_no_job_holds_the_slot(monkeypatch):
-    monkeypatch.setattr(bc.training_manager, "active_job", lambda: None)
+    monkeypatch.setattr(bc.training_manager, "running_jobs", lambda: [])
     assert bc.is_training_active() is False
 
 
@@ -61,7 +63,7 @@ def test_is_training_active_swallows_errors(monkeypatch):
     def boom():
         raise RuntimeError("status backend down")
 
-    monkeypatch.setattr(bc.training_manager, "active_job", boom)
+    monkeypatch.setattr(bc.training_manager, "running_jobs", boom)
     assert bc.is_training_active() is False  # UI default: fail open
 
 
@@ -69,7 +71,7 @@ def test_is_training_active_fail_closed_on_error(monkeypatch):
     def boom():
         raise RuntimeError("status backend down")
 
-    monkeypatch.setattr(bc.training_manager, "active_job", boom)
+    monkeypatch.setattr(bc.training_manager, "running_jobs", boom)
     # Destructive-restart path passes default_on_error=True -> treat as busy.
     assert bc.is_training_active(default_on_error=True) is True
     assert bc.is_training_active(default_on_error=False) is False
@@ -179,13 +181,71 @@ def test_build_restart_argv_non_uvicorn_verbatim():
 
 
 # --------------------------------------------------------------------------- restart
-def test_restart_backend_refused_while_training(monkeypatch):
-    monkeypatch.setattr(bc, "is_training_active", lambda **_: True)
+def test_restart_backend_refused_while_training(runner, tmp_path):
+    assert _start(runner, tmp_path)["success"]
     calls = []
     res = bc.restart_backend(_scheduler=lambda fn: calls.append(fn))
-    assert res["success"] is False
-    assert "A GPU job (training or a test run) is in progress" in res["error"]
+    assert res == {"success": False, "error": "A GPU job (training or a test run) is in "
+                                              "progress — restart is locked."}
     assert calls == []  # nothing scheduled
+
+
+def test_a_refusal_whose_job_cannot_be_read_says_so(monkeypatch):
+    """Fail closed, in words that do not guess: an unreadable runner refuses
+    a restart and a stop, and says it could not be read."""
+    def boom():
+        raise RuntimeError("status backend down")
+
+    monkeypatch.setattr(bc.training_manager, "running_jobs", boom)
+    assert bc.restart_backend(_scheduler=lambda fn: None)["error"] == (
+        "The job runner could not be read, so a job may be in progress — restart is locked.")
+    assert bc.stop_backend(_scheduler=lambda fn: None)["error"] == (
+        "The job runner could not be read, so a job may be in progress — Stop service is "
+        "locked.")
+
+
+_GPU = {"job_type": "training", "job_id": "t", "status": "running", "pid": 1,
+        "start_time": "", "resource": "gpu", "noun": "Training"}
+_BUILD = {"job_type": "build", "job_id": "b", "status": "running", "pid": 2,
+          "start_time": "", "resource": "data", "noun": "A workspace build"}
+
+
+@pytest.mark.parametrize("running, refusal, note", [
+    ([_GPU], "A GPU job (training or a test run) is in progress",
+     "Restart and Stop service are off while a GPU job (training or a test run) runs."),
+    ([_BUILD], "A workspace build is running",
+     "Restart and Stop service are off while a workspace build runs."),
+    ([_GPU, _BUILD],
+     "A GPU job (training or a test run) is in progress, and a workspace build is running",
+     "Restart and Stop service are off while a GPU job (training or a test run) and a "
+     "workspace build run."),
+    # Listed none (the job ended since): the note keeps its GPU words, which
+    # other pages' tests pin through an `is_training_active` stand-in.
+    ([], "A job is in progress",
+     "Restart and Stop service are off while a GPU job (training or a test run) runs."),
+    (None, "The job runner could not be read, so a job may be in progress",
+     "Restart and Stop service are off: the job runner could not be read, so a job may be "
+     "running."),
+])
+def test_the_settings_note_names_the_jobs_the_refusal_names(monkeypatch, running, refusal,
+                                                            note):
+    """JOBS-R3: the backend's refusal and the Settings note beside Restart and
+    Stop service name the running jobs by one rule
+    (`backend_control.running_job_names`). The note used to have a copy of
+    its own, which named only the GPU job when a workspace build ran beside
+    it, and said a GPU job ran when the runner could not be read."""
+    pytest.importorskip("gradio")
+    from src.webui.components import runtime_settings as rs
+
+    def boom():
+        raise RuntimeError("status backend down")
+
+    monkeypatch.setattr(bc.training_manager, "running_jobs",
+                        boom if running is None else (lambda: running))
+    assert bc._job_busy_words() == refusal
+    assert rs._restart_busy_words() == note
+    if running == [_GPU]:
+        assert note == rs.RESTART_BUSY, "the GPU job's words are the note pinned elsewhere"
 
 
 @pytest.fixture
@@ -201,8 +261,7 @@ def runner(monkeypatch):
     monkeypatch.setattr(bc, "training_manager", manager)
     with patch("subprocess.Popen", side_effect=lambda *a, **k: FakeProcess(pid=4321)):
         yield manager
-    if manager.active_job() is not None:
-        manager.end_active_job()
+    manager.end_running_jobs()
 
 
 def _start(manager, tmp_path):
@@ -227,7 +286,7 @@ def test_restart_backend_aborts_if_a_job_starts_during_delay(runner, tmp_path):
     assert _start(runner, tmp_path)["success"]
     worker_box[0]()  # run the worker — it should abort at the slot
     assert executed == []  # execve never called
-    runner.end_active_job()
+    runner.end_running_jobs()
     assert _start(runner, tmp_path)["success"], "the aborted restart left the slot closed"
 
 
@@ -270,12 +329,12 @@ def test_a_failed_exec_opens_the_slot_again(runner, tmp_path):
 
 def _the_backend_stops(monkeypatch, runner):
     """The backend's own stop, as its shutdown signal runs it
-    (`src.api.main._stop_the_active_job`), on the test's runner."""
+    (`src.api.main._stop_the_running_jobs`), on the test's runner."""
     import src.api.main as api
     import src.api.services.training_manager as tm
 
     monkeypatch.setattr(tm, "training_manager", runner)
-    api._stop_the_active_job()
+    api._stop_the_running_jobs()
 
 
 def test_a_stop_during_the_restart_delay_is_never_overridden_by_the_exec(
@@ -310,7 +369,7 @@ def test_a_failed_exec_never_opens_a_slot_the_stop_closed_meanwhile(
     stopping = []
 
     def execv(executable, argv, env):
-        stop = threading.Thread(target=api._stop_the_active_job)
+        stop = threading.Thread(target=api._stop_the_running_jobs)
         stop.start()
         stopping.append(stop)
         raise OSError("exec format error")
@@ -364,7 +423,7 @@ def test_a_stop_signal_aborts_the_restart_before_its_stop_has_closed_the_slot(
 
     monkeypatch.setattr(tm, "training_manager", runner)
     held = threading.Event()
-    monkeypatch.setattr(api, "_stop_the_active_job", lambda: held.wait(10))
+    monkeypatch.setattr(api, "_stop_the_running_jobs", lambda: held.wait(10))
     monkeypatch.setattr(api, "_end_dashboard_streams", lambda application: None)
     seen = []
     previous = signal.getsignal(signal.SIGTERM)
@@ -636,7 +695,7 @@ def test_an_apply_waits_while_a_job_holds_the_runner_s_slot(locations, runner, t
         f"{busy[:1].upper()}{busy[1:]}, so the change applies when it ends: press Apply then, "
         "or it applies at the next start.")
     assert server_settings.workspaces_root().value == old
-    runner.end_active_job()
+    runner.end_running_jobs()
     assert runner.busy_reason() is None
     assert locations.view().pending_reason == "Press Apply, or it applies at the next start."
     assert locations.apply_saved().applied
@@ -695,15 +754,18 @@ def test_a_restart_reads_the_saved_file_again_never_a_derived_environment(
 
 
 # --------------------------------------------------------------------------- Stop service (UI-06e)
-def test_stop_backend_is_refused_while_a_job_runs(monkeypatch):
+def test_stop_backend_is_refused_while_a_job_runs(runner, tmp_path):
     """A service started from the desktop entry has no terminal to stop it
     from, so Settings offers Stop service; like a restart it is refused while
-    a GPU job runs (an unreadable status counts as one), with nothing
+    a job runs, named (an unreadable status counts as one:
+    `test_a_refusal_whose_job_cannot_be_read_says_so`), with nothing
     scheduled."""
-    monkeypatch.setattr(bc, "is_training_active", lambda **kwargs: kwargs["default_on_error"])
+    assert _start(runner, tmp_path)["success"]
     scheduled = []
     result = bc.stop_backend(_scheduler=scheduled.append, _signal=lambda: None)
-    assert result == {"success": False, "error": bc.STOP_BUSY_JOB} and scheduled == []
+    assert result == {"success": False, "error": "A GPU job (training or a test run) is in "
+                                                 "progress — Stop service is locked."}
+    assert scheduled == []
 
 
 def test_stop_backend_is_refused_while_a_load_or_stop_of_inference_runs(monkeypatch, runner):
@@ -737,7 +799,7 @@ def test_a_job_started_during_the_stop_s_delay_aborts_it(runner, tmp_path):
     assert _start(runner, tmp_path)["success"]
     worker_box[0]()
     assert signals == [], "the stop was sent while a job ran"
-    runner.end_active_job()
+    runner.end_running_jobs()
     assert _start(runner, tmp_path)["success"], "the aborted stop left the slot closed"
 
 

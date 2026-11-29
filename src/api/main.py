@@ -855,8 +855,9 @@ async def lifespan(app: FastAPI):
     P2-3), so a Ctrl-C, a Ctrl-\\ or a hangup of the terminal the backend
     runs in no longer reaches it, and neither does a SIGTERM sent to the
     backend alone (`JOB_DETACHED_SIGNALS`).
-    So the backend stops the job its runner holds (`end_active_job`: SIGINT,
-    then SIGTERM, then SIGKILL to its group) **from the signal on**, and ends
+    So the backend stops the jobs its runner holds (`end_running_jobs`: each
+    slot's job, in parallel, SIGINT, then SIGTERM, then SIGKILL to its group)
+    **from the signal on**, and ends
     the dashboard's heartbeat streams at the same signal (`_ShutdownSignals`):
     uvicorn waits for every open connection to close before it runs the
     lifespan's end, and an open dashboard tab keeps one open, so a stop begun
@@ -864,11 +865,11 @@ async def lifespan(app: FastAPI):
     terminal) and a Ctrl-\\ (SIGQUIT), which uvicorn does not handle, are
     routed to its SIGTERM handler while the application runs, so it shuts
     down the same way (the backend still ends by SIGQUIT after it). **The
-    stop closes the job runner's GPU slot first** (`TrainingManager.close`,
+    stop closes the job runner's slots first** (`TrainingManager.close`,
     root-cause review P23-1), so no job starts while uvicorn waits for its
     connections: a start still under way at the signal is refused, by every
-    route. The lifespan's end waits for that stop, then closes the slot and
-    stops its job itself when no signal began the shutdown (an in-process
+    route. The lifespan's end waits for that stop, then closes the slots and
+    stops their jobs itself when no signal began the shutdown (an in-process
     client, a server off the main thread). A second Ctrl-C (uvicorn's forced
     quit, which stops waiting for connections and skips the lifespan's
     shutdown event) leaves no job either: the stop began at the first, and
@@ -912,6 +913,10 @@ async def lifespan(app: FastAPI):
     # (`TrainingManager.serving_refusal`), and an in-process client's earlier
     # lifespan left it closed.
     _open_the_gpu_slot()
+    # **Then the data jobs' records** (§2.7): a job a service that died left
+    # running reads interrupted, and the paths it owned are removed; nothing
+    # is relaunched.
+    _open_job_records()
     # **A saved change of the data locations applies at the start** (UI-06),
     # before anything reads them, when nothing holds the old GPU lock.
     _apply_saved_settings()
@@ -1027,8 +1032,8 @@ class _ShutdownSignals:
     hands the event loop `begin` with the signal's number: it logs the signal
     and its likely source (`stop_signal_words`, FL-SVC; in the loop, never in
     the handler, which takes no lock), and the first time, the job's stop starts in a
-    thread of its own (it closes the GPU slot, then stops the job that held
-    it: `_stop_the_active_job`), and every time, the dashboard's
+    thread of its own (it closes the slots, then stops the jobs that held
+    them: `_stop_the_running_jobs`), and every time, the dashboard's
     heartbeat streams end (`_end_dashboard_streams`), so an open tab holds up
     neither the job nor the backend. The thread is not a daemon, so the
     interpreter waits for it before it exits, after a forced quit too.
@@ -1125,24 +1130,24 @@ class _ShutdownSignals:
             logger.warning("%s", stop_signal_words(signum, again=self._stopping is not None,
                                                    asked_by=stop_asked_by()))
         if self._stopping is None:
-            self._stopping = threading.Thread(target=_stop_the_active_job, daemon=False,
-                                              name="backend-stops-its-job")
+            self._stopping = threading.Thread(target=_stop_the_running_jobs, daemon=False,
+                                              name="backend-stops-its-jobs")
             self._stopping.start()
         _end_dashboard_streams(self._application)
 
     def end_jobs(self) -> None:
         """At the lifespan's end, **one stop per shutdown** (round 3 of the
         review fixes, P3-4): the stop a signal began is waited for, never
-        repeated; only when no signal began the shutdown are the slot closed
-        and its job stopped here. After a signal's `close` no job can start,
-        so the only job that can still hold the slot is the one that stop
-        ended or gave up on (one that SIGKILL cannot end) and said so; a
-        second stop would only wait `END_ACTIVE_JOB_SECONDS` more for it.
-        Blocks; call it from a thread."""
+        repeated; only when no signal began the shutdown are the slots
+        closed and their jobs stopped here. After a signal's `close` no job
+        can start, so the only jobs that can still hold a slot are the ones
+        that stop ended or gave up on (one that SIGKILL cannot end) and said
+        so; a second stop would only wait `END_ACTIVE_JOB_SECONDS` more for
+        them. Blocks; call it from a thread."""
         if self._stopping is not None:
             self._stopping.join()
             return
-        _stop_the_active_job()
+        _stop_the_running_jobs()
 
     def restore(self) -> None:
         """Put back each handler replaced here that is still ours; at the
@@ -1172,31 +1177,31 @@ def _end_dashboard_streams(application: FastAPI) -> None:
             stop_event.set()
 
 
-def _stop_the_active_job() -> None:
-    """At shutdown: the job runner's GPU slot closed, so no job starts from
-    here on, whatever request is still being handled (root-cause review,
-    P23-1), and the job that held it stopped, or one an operator is already
-    stopping waited for (`TrainingManager.close`, `end_active_job`), bounded
-    by the stop's escalation; said in the log either way. The slot is closed
-    and its job read in one step, so a start either came first and is the
-    job stopped here, or comes after and is refused."""
+def _stop_the_running_jobs() -> None:
+    """At shutdown: the job runner's slots closed, so no job starts from here
+    on, whatever request is still being handled (root-cause review, P23-1),
+    and the jobs that held them stopped, in parallel, or one an operator is
+    already stopping waited for (`TrainingManager.close`,
+    `end_running_jobs`), bounded by one stop's escalation; said in the log
+    either way. The slots are closed and their jobs read in one step, so a
+    start either came first and is among the jobs stopped here, or comes
+    after and is refused."""
     from src.api.services.training_manager import training_manager
 
-    active = training_manager.close()
-    if active is None:
+    running = training_manager.close()
+    if not running:
         return
-    logger.warning("The backend is stopping, so it stops the %s job %s it runs (pid %s): "
-                   "SIGINT, then SIGTERM, then SIGKILL to its process group.",
-                   active["job_type"], active["job_id"], active["pid"])
-    ended = training_manager.end_active_job()
-    if ended is None:
-        return
-    if ended.get("success"):
-        logger.info("The %s job %s ended as %s.", ended["job_type"], ended["job_id"],
-                    ended.get("status"))
-    else:
-        logger.warning("The %s job %s: %s", ended["job_type"], ended["job_id"],
-                       ended.get("error") or f"still {ended.get('status')}")
+    for job in running:
+        logger.warning("The backend is stopping, so it stops the %s job %s it runs (pid %s): "
+                       "SIGINT, then SIGTERM, then SIGKILL to its process group.",
+                       job["job_type"], job["job_id"], job["pid"])
+    for ended in training_manager.end_running_jobs():
+        if ended.get("success"):
+            logger.info("The %s job %s ended as %s.", ended["job_type"], ended["job_id"],
+                        ended.get("status"))
+        else:
+            logger.warning("The %s job %s: %s", ended["job_type"], ended["job_id"],
+                           ended.get("error") or f"still {ended.get('status')}")
 
 
 def _stop_serving_at_shutdown() -> None:
@@ -1213,12 +1218,33 @@ def _stop_serving_at_shutdown() -> None:
 
 
 def _open_the_gpu_slot() -> None:
-    """At startup: the job runner's GPU slot open. A shutdown closes it
-    (`_stop_the_active_job`), and the runner is a process-wide singleton, so
-    an in-process client's next lifespan would otherwise find it closed."""
+    """At startup: the job runner's slots open. A shutdown closes them
+    (`_stop_the_running_jobs`), and the runner is a process-wide singleton, so
+    an in-process client's next lifespan would otherwise find them closed."""
     from src.api.services.training_manager import training_manager
 
     training_manager.open()
+
+
+def _open_job_records() -> None:
+    """At startup: the data jobs' records opened in this service's own
+    directory (`job_records_directory`: the state directory, one per
+    configuration), and what a service that died left recovered
+    (`TrainingManager.open_records`: interrupted, its staging removed, nothing
+    relaunched). Never stops the start: a directory that cannot be used is
+    logged, and data jobs then run without records."""
+    from src.api.services.training_manager import job_records_directory, training_manager
+
+    try:
+        interrupted = training_manager.open_records(job_records_directory())
+    except Exception as exc:  # noqa: BLE001 - a start never fails on this
+        logger.error("The job records could not be opened, so data jobs run without them "
+                     "(a restart cannot recover one): %s", exc)
+        training_manager.open_records(None)
+        return
+    if interrupted:
+        logger.warning("%d data job(s) left by a service that stopped were marked "
+                       "interrupted: %s", len(interrupted), ", ".join(interrupted))
 
 
 def _apply_saved_settings() -> None:

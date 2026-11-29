@@ -1378,7 +1378,7 @@ def test_stop_asks_with_the_training_pages_stop_logic(monkeypatch):
     operator_mode(monkeypatch)
     text, mode = fp._on_finetune_stop_request(gradio_request(), {})
     assert mode["confirm"] == "j2" and "The queued Fine-tune children (Gene) will not start." in text
-    monkeypatch.setattr(tc.training_manager, "stop_training", lambda: {
+    monkeypatch.setattr(tc.training_manager, "stop_training", lambda job_id=None: {
         "success": True, "outcome": None, "cancelled_children": ["gene"]})
     notice, mode = fp._on_finetune_stop(gradio_request(), mode)
     assert "(Gene) were cancelled" in notice and mode["confirm"] is None
@@ -1393,7 +1393,7 @@ def test_the_cards_stop_never_reaches_another_pages_job(monkeypatch):
     base = {"status": "running", "job_id": "base-job-9", "finetune": None}
     monkeypatch.setattr(tc.training_manager, "get_status", lambda: base)
     monkeypatch.setattr(tc.training_manager, "stop_training",
-                        lambda: pytest.fail("the card's Stop stopped another page's job"))
+                        lambda job_id=None: pytest.fail("the card's Stop stopped another page's job"))
     text, mode = fp._on_finetune_stop_request(gradio_request(), {})
     assert mode["confirm"] is None and "Nothing to stop: no Fine-tune child is running." in text
     assert not tc.confirming(base, mode)

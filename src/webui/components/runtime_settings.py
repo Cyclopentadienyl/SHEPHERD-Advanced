@@ -57,8 +57,9 @@ Operator controls (D8, M5-1):
     fields too, so each dimmed control is described by it (`RUNTIME_ACTIONS`).
     No line above the fields points at it (the owner's D6 of 2026-11-24:
     never words that point at a reason drawn elsewhere). Restart and Stop
-    service are also off while a GPU job runs, and Restart while no saved
-    allocator waits for it, each said beside them. A disabled control is a
+    service are also off while any job runs (a GPU job, or a data job named
+    by its noun: `_restart_busy_words`), and Restart while no saved allocator
+    waits for it, each said beside them. A disabled control is a
     display, never the control.
 
 Module: src/webui/components/runtime_settings.py
@@ -66,11 +67,17 @@ Module: src/webui/components/runtime_settings.py
 from __future__ import annotations
 
 import os
-from typing import Any, Mapping, Optional
+from typing import Any, List, Mapping, Optional
 
 import gradio as gr
 
-from src.api.services.backend_control import is_training_active, restart_backend, stop_backend
+from src.api.services.backend_control import (
+    GPU_JOB_NAME,
+    is_training_active,
+    restart_backend,
+    running_job_names,
+    stop_backend,
+)
 from src.config.runtime_presets import (
     ALLOCATOR_PRESETS,
     load_runtime_settings,
@@ -121,10 +128,36 @@ RESTART_QUESTION = ("Restart the backend? Every open page reconnects in a few se
 #: Why Restart Backend is off while nothing waits for it (`restart_applies`).
 RESTART_IDLE = "Restart Backend is off: a restart would run the same allocator."
 
+
+def _off_while(names: List[str]) -> str:
+    """Restart and Stop service are off while the jobs `names` run."""
+    return (f"Restart and Stop service are off while {' and '.join(names)} "
+            f"{'runs' if len(names) == 1 else 'run'}.")
+
+
 #: Why Restart and Stop service are off while a GPU job runs (the backend
 #: refuses both too: a re-exec or a stop would end the job's process), said
-#: beside the buttons.
-RESTART_BUSY = "Restart and Stop service are off while a GPU job (training or a test run) runs."
+#: beside the buttons; whatever runs is named by `_restart_busy_words`.
+RESTART_BUSY = _off_while([GPU_JOB_NAME])
+#: The same, when the job runner cannot be read now.
+RESTART_UNREAD = ("Restart and Stop service are off: the job runner could not be read, so a "
+                  "job may be running.")
+
+
+def _restart_busy_words() -> str:
+    """Why Restart and Stop service are off, read when a job was found
+    running (`is_training_active`): the jobs that run now, named as the
+    backend's refusal names them (`backend_control.running_job_names`, the
+    one rule): `RESTART_BUSY` while a GPU job runs, "… off while a workspace
+    build runs" while a data job does, and both when both run, so a job that
+    runs is never left out (§2.7); `RESTART_UNREAD` when the runner cannot
+    be read. When it lists none (the job found has ended since, until the
+    next refresh) the words stay `RESTART_BUSY`, as they always were: the
+    pages' tests stand a lock in for a GPU job that way."""
+    names = running_job_names()
+    if names is None:
+        return RESTART_UNREAD
+    return _off_while(names) if names else RESTART_BUSY
 
 #: Stop service (UI-06e): a service started from its desktop entry has no
 #: terminal to stop it from. Asked once before it stops
@@ -309,7 +342,7 @@ def _restart_refusal(access: Any) -> Optional[str]:
     if not access.allowed:
         return r.status_mark("error", access.refusal)
     if is_training_active():
-        return r.status_mark("neutral", RESTART_BUSY)
+        return r.status_mark("neutral", _restart_busy_words())
     if not restart_applies(os.environ, load_runtime_settings()):
         return r.status_mark("neutral", RESTART_IDLE)
     return None
@@ -388,7 +421,7 @@ def _on_stop_service_request(request: gr.Request):
     if not access.allowed:
         return _ask(said=r.status_mark("error", access.refusal))
     if is_training_active():
-        return _ask(said=r.status_mark("neutral", RESTART_BUSY))
+        return _ask(said=r.status_mark("neutral", _restart_busy_words()))
     return _ask(STOP)
 
 
@@ -442,7 +475,7 @@ def _refresh_restart_lock(request: gr.Request):
     idle = not restart_applies(os.environ, load_runtime_settings())
     reason = "" if access.allowed else data_locations.reason_line(
         phrase=operator_only(control=RUNTIME_ACTIONS))
-    why = RESTART_BUSY if locked else RESTART_IDLE if idle and access.allowed else None
+    why = _restart_busy_words() if locked else RESTART_IDLE if idle and access.allowed else None
     return (
         gr.update(**gated(APPLY_LABEL, access.allowed)),
         gr.update(**gated(RESTART_LABEL, access.allowed, interactive=not (locked or idle))),
