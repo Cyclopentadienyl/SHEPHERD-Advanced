@@ -696,8 +696,8 @@ into `main`):* a role's URLs are read in four layers, role by role
 (`src/ontology/settings.py`, `load_ontology_settings`; `docs/CONFIG_AUTHORITY.md`):
 a URL given for one run (`acquire_sources.py ROLE=URL`), the URLs saved for the
 role in the deployment's settings file (`source_urls`, beside the data locations;
-nothing on that branch writes it yet, since the dashboard's page for it is still
-being built), the `ontology.sources` block above (read for a deployment that set it, written by
+written by Datasets › Sources' **Change source…** since `3175bff`, §4.14, "Datasets:
+Workspaces, Sources and Evaluation data"), the `ontology.sources` block above (read for a deployment that set it, written by
 nothing), and the built-in list, `DEFAULT_ONTOLOGY_SOURCES`. The built-in list now
 names the two annotation files too (`phenotype_hpoa`, `genes_to_phenotype`), and
 every entry is `https`: a plaintext first hop lets anyone on the path redirect it
@@ -733,7 +733,10 @@ download-and-verify entry point that a UI and the CLI would share — but the
 interface itself is outside this programme's scope. Until it exists, editing the
 file is the way. *(2026-11-29: the Datasets round builds that interface; its back
 end, the `source_urls` layer above, is on `claude/datasets-pipeline`, and its page
-is not on that branch yet.)*
+is not on that branch yet.)* *(2026-11-29, at `3175bff`, on that branch, not merged
+into `main`: it is, as Datasets › Sources' **Change source…**, which saves a role's
+addresses through the one settings writer; §4.14, "Datasets: Workspaces, Sources and
+Evaluation data".)*
 
 **Changing a source does not change what is being served.** Editing a URL,
 downloading a file and building a workspace are three separate things, and only
@@ -784,11 +787,11 @@ or roots it reports which location and how many files, not their names.
 
 ### Source files and a build from them (since the Datasets round, 2026-11-29)
 
-**Where this stands.** Checked on `claude/datasets-pipeline`, which is stacked on
-`claude/ops-wiring-and-ui-ux`; neither is merged into `main`, and nothing of it is
-reviewed externally, accepted on the GB10 or deployed. This section describes the
-command line, which stays for automation. The dashboard's Datasets views that run
-the same code are still being built and are not described here.
+**Where this stands.** Checked on `claude/datasets-pipeline` (at `3175bff`), which is
+stacked on `claude/ops-wiring-and-ui-ux`; neither is merged into `main`, and nothing of
+it is reviewed externally, accepted on the GB10 or deployed. This section describes the
+command line, which stays for automation. The dashboard's Datasets views run the same
+code: §4.14, "Datasets: Workspaces, Sources and Evaluation data".
 
 **The source files folder** (`SHEPHERD_SOURCES_DIR`, `sources_dir`; Settings › Data
 locations, "Source files folder"; §4.12) keeps each of the four files a build reads
@@ -1464,7 +1467,11 @@ acceptance — and its result is recorded beside the checkpoint. The flow is:
 The commands run on the machine, by the operator. Since M5-2 the dashboard's Research ›
 Evaluate › Test page runs the same import, measurement and registration from a browser, each an
 operator control D8 checks (§4.13, §4.14); no API request imports, measures or records
-anything.
+anything. *(2026-11-29, the Datasets round, on `claude/datasets-pipeline`, not merged into `main`:
+the import moved to Datasets › Evaluation data, for every kind below, with a supplied cohort's
+case file from the Import folder or sent from this computer; Test keeps the measurement and the
+registration, and its **Import a version…** opens that view; §4.14, "Datasets: Workspaces,
+Sources and Evaluation data".)*
 
 ### The registry
 
@@ -1643,7 +1650,9 @@ The server's lists (`GET /cohorts`) give a KG edge set with its kind, role and c
 edge; the Test page lists it by label, kind and role ("kg-test · KG edge set (test)", after the
 supplied cohorts), with its counts in their own units, never with a supplied cohort's counts
 (since research comparison Stage 7). With no KG edge set in the registry, the Test page names the
-command that imports one (this section). The KG link-prediction protocol measures it (below); a task protocol
+command that imports one (this section). *(2026-11-29, on `claude/datasets-pipeline`: that line is
+retired with Test's import; Datasets › Evaluation data imports a KG edge set from a checkpoint the
+workspace lists, §4.14.)* The KG link-prediction protocol measures it (below); a task protocol
 naming one, from `measure_scorer.py --cohort` or the Test page's Start, is refused with that
 protocol's reason ("the disease measurement does not measure a KG edge set; ..."), and nothing is
 written.
@@ -2473,7 +2482,12 @@ request (`src/api/middleware/gradio_routes.py`):
 - **`/ui/gradio_api/upload`** and its progress stream `upload_progress` (since M5-1). The
   dashboard has no upload control, and another site's page can post files there with no
   preflight: Gradio writes up to 1000 files a request into its temporary directory and never
-  removes them.
+  removes them. *(2026-11-29, the Datasets round, on `claude/datasets-pipeline`, not merged into
+  `main`: the dashboard now sends a file from "This computer" in Datasets, to the service's own
+  receiver, `POST /api/v1/uploads/{kind}` (an operator route that checks the kind, the name, the
+  length and the folder before it reads a byte; §4.14), never through this route. This route stays
+  refused, and its refusal now names the receiver: "Refused: files are sent to this server through
+  POST /api/v1/uploads/{kind} only; nothing was written.")*
 
 A refusal is `403` with a one-line reason and `connection: close`. The request body is not
 read, and the request log shows the refusal like any other response. The dashboard's own
@@ -2785,8 +2799,10 @@ after a publish, "Interrupted when the service stopped, after its result was pub
 staging it owned is removed; nothing is relaunched. A data job's process whose service is gone stops at its next check,
 or at the one just before it publishes, and publishes nothing. A stop of the backend ends the jobs of both slots in
 parallel, within the same bound as before (`TimeoutStopSec=150`), and Restart Backend and Stop service are refused
-while either slot holds a job, naming it ("A workspace build is running"). The dashboard's views that start data jobs
-are still being built; the scripts run by hand outside the runner, as before.
+while either slot holds a job, naming it ("A workspace build is running"). The dashboard starts data jobs from
+Datasets (since `3175bff`, on that branch): Sources' **Get N files** and **Retry** a sources job, Workspaces' **Build
+workspace** a build, each stopped by **Cancel download** or **Cancel build** sent to the exact job id drawn (§4.14,
+"Datasets: Workspaces, Sources and Evaluation data"); the scripts run by hand outside the runner, as before.
 
 ---
 
@@ -2876,7 +2892,9 @@ Stop service), then start again. A Save and Apply in the running one never makes
 sets nothing refuse. Since the review of 6a2d52e; before, such a start opened the running one
 and reported success). The
 **Data locations** panel has one row per location (Workspaces folder, Results registry, Import
-folder, Training evidence folders): what needs it, what is in effect and where it came from
+folder, Training evidence folders; on `claude/datasets-pipeline` since 2026-11-29 also the Source
+files folder, "Ontology and annotation files that Datasets downloads or adds, kept once by
+content. Needed to download, add or build."): what needs it, what is in effect and where it came from
 ("Saved in Settings", "Set when the service started"), and a path box. A row with nothing in
 effect keeps its box open ("Set to"): that is the next step. A set row shows its value with
 **Change…** in the box's place (since 2026-11-24), which opens the box there ("Change to"), the
@@ -2890,10 +2908,14 @@ line of its own (since 2026-11-25). With the box:
   then on a line of its own what the server's own lists find in it ("Holds 1 workspace."); a
   folder that holds none yet says so, then where its contents will appear ("Holds no workspace
   yet. Each workspace built in it appears in Datasets.", or for the registry "Holds no cohort
-  version yet. Each one imported into it appears in Research › Test.");
+  version yet. Each one imported into it appears in Datasets › Evaluation data."; *2026-11-29, on
+  `claude/datasets-pipeline`: the registry's and the Import folder's next step names Datasets ›
+  Evaluation data, where the import moved (before, "… appears in Research › Test."), and the
+  Source files folder's "Each file got or added appears in Datasets › Sources."*);
 - **Save**: saves it and applies it at once (below); a refused value saves nothing and says why;
 - **Create suggested folder**, for a required folder that is not set: `~/SHEPHERD-data/workspaces`,
-  `~/SHEPHERD-data/registry` or `~/SHEPHERD-data/import` under the service account's home,
+  `~/SHEPHERD-data/registry` or `~/SHEPHERD-data/import` (on `claude/datasets-pipeline` also
+  `~/SHEPHERD-data/sources`, since 2026-11-29) under the service account's home,
   created only by that click (the registry and the import folder `0700`), then saved. Nothing
   is guessed: no old folder or slot is offered as data. A page that needs a folder not set names
   the same one ("its Create suggested folder makes SHEPHERD-data/workspaces in the service
@@ -2925,6 +2947,15 @@ in the job runner and no holder of the GPU lock the old workspaces folder names 
 hand, this service's CUDA inference). Otherwise the change stays pending: the panel says why
 ("▲ Saved, not in effect yet …") with **Apply**, and it also applies at the next start. So a
 job's view of the locations never changes under it, and the GPU lock is never split.
+*(2026-11-29, the Datasets round, on `claude/datasets-pipeline`: an Apply goes key by key, each
+location when nothing could be using its old value, the others staying pending with their own
+reason (`settings_store.APPLY_GATES`): the workspaces folder waits for a job of either slot and
+the GPU locks; the registry, the Import folder and the training evidence folders for a GPU job
+and the GPU locks; the Source files folder for a data job. The Source files folder and the
+registry also wait while a file is being sent from a browser into either of them ("a file is
+being sent from a browser into …"): the gate names no folder, so a send into one holds both, and
+a send ends in minutes. A source URL saved in Datasets › Sources waits for nothing: a job takes
+the addresses in effect when it starts.)*
 
 **A start-time setting wins**: a row set by an environment variable reads "Set when the service
 started"; its box and Save change only the saved value, which reads "Saved, applies when the
@@ -3135,8 +3166,8 @@ below: each request is still checked, and no route skips them.
 
 | Where | Controls |
 |---|---|
-| API | `POST /api/v1/pipeline/reload`, `POST /api/v1/pipeline/stop`, `POST /api/v1/training/start`, `POST /api/v1/training/finetune`, `POST /api/v1/training/branch`, `POST /api/v1/training/stop`, `GET /api/v1/training/checkpoints`, `GET /api/v1/workspaces/{name}/checkpoints`, `GET /api/v1/workspaces/{name}/family` |
-| Dashboard | Diagnosis: Change model… (its list of checkpoints and its Load; since M5-2) and Stop inference (its question and its confirmation; since the ops-wiring round). ⚙ Settings: Restart Backend, Apply Settings and Stop service (its question and its confirmation; since 2026-11-16); Data locations' Check, Save, Create suggested folder, Apply and Replace the unreadable file (since 2026-11-16; §4.12). Research › Training: Start, Stop (its confirmation reads the run's last checkpoint), Continue… (it lists the parents), the parent list's Refresh, Check checkpoint, and Continue Training or Start branch |
+| API | `POST /api/v1/pipeline/reload`, `POST /api/v1/pipeline/stop`, `POST /api/v1/training/start`, `POST /api/v1/training/finetune`, `POST /api/v1/training/branch`, `POST /api/v1/training/stop`, `GET /api/v1/training/checkpoints`, `GET /api/v1/workspaces/{name}/checkpoints`, `GET /api/v1/workspaces/{name}/family`; *on `claude/datasets-pipeline` since 2026-11-29,* `POST /api/v1/uploads/{kind}` (§4.14, "Datasets: Workspaces, Sources and Evaluation data") |
+| Dashboard | Diagnosis: Change model… (its list of checkpoints and its Load; since M5-2) and Stop inference (its question and its confirmation; since the ops-wiring round). ⚙ Settings: Restart Backend, Apply Settings and Stop service (its question and its confirmation; since 2026-11-16); Data locations' Check, Save, Create suggested folder, Apply and Replace the unreadable file (since 2026-11-16; §4.12). Research › Training: Start, Stop (its confirmation reads the run's last checkpoint), Continue… (it lists the parents), the parent list's Refresh, Check checkpoint, and Continue Training or Start branch. *On `claude/datasets-pipeline` since 2026-11-29,* Datasets: in Sources a tick, Get, Retry, Cancel download, Check, Add, a file sent from this computer, Change source… and Save; in Workspaces New workspace…, a field's check, Build workspace and Cancel build; in Evaluation data Import version…, its fields and their checkpoint list, a case file sent, Preview, Import and Close (§4.14) |
 
 The three checkpoint lists (the family view among them), and Check checkpoint, open checkpoint files, which SPEC_4 classes as
 checkpoint inspection (C3), so they are checked like the controls. So are the reads that open a
@@ -3144,7 +3175,9 @@ checkpoint for display: the Diagnosis card's "trained on" line (the served check
 Training page's run header (the run's checkpoint). A read-only browser is told "not shown ·
 reading the checkpoint is an operator control" on the card, and "dataset not shown · operator
 control" in the run header. Research › Test (§4.14)
-uses the same check for its import (the intake list, Preview and Commit), Start test, Cancel,
+uses the same check for its import (the intake list, Preview and Commit; *on `claude/datasets-pipeline`
+since 2026-11-29 the import is Datasets › Evaluation data's, checked the same way, and Test's Import a
+version… only opens that view*), Start test, Cancel,
 Register this report, Add note and its model list, and Research › Models for its checkpoint
 list, its Load and its Results segment (reading, showing, comparing and exporting the results,
 since research comparison Stage 8b; §4.14). Everything else stays open:
@@ -3289,7 +3322,10 @@ reaches the server: that is why the operator controls are checked by D8, not by 
 same reason Gradio's upload route is refused in front of the dashboard, before the request body
 is read (§4.10, the route guard): the dashboard has no upload control (import sources come from
 the Import folder, §4.12), and another site's page could otherwise write up to 1000 files a request
-into Gradio's temporary directory. Gradio's limit of 1 MB per file stays as a second line of
+into Gradio's temporary directory. *(2026-11-29, on `claude/datasets-pipeline`: the dashboard's
+"This computer" sends a file to `POST /api/v1/uploads/{kind}` instead, an operator route D8
+checks before the body is read, which refuses a request D8 does not allow with 403 and closes its
+connection; Gradio's route stays refused.)* Gradio's limit of 1 MB per file stays as a second line of
 defence; it bounds each file, not their number.
 
 ## 4.14 Finding your way in the dashboard (since M5-2, 2026-10-20)
@@ -3302,10 +3338,10 @@ help control for every field. Nothing an operator sets changed; what moved is wh
 | Where | What is there |
 |---|---|
 | **Diagnosis (clinical)** | Patient phenotypes, the results and the selected candidate's details, with the model in use on a card (below). It is the first screen |
-| **Research (pre-clinical)** › Prepare › **Datasets** | The server's workspaces, and the chosen one's registered data versions with what each admits (below); nothing on it changes the server |
+| **Research (pre-clinical)** › Prepare › **Datasets** | The server's workspaces, and the chosen one's registered data versions with what each admits (below); nothing on it changes the server. *On `claude/datasets-pipeline` since 2026-11-29:* three views, Workspaces (and New workspace…, which builds one), Sources (the four source files: Get, Add a file, Change source…) and Evaluation data (the registry's versions, and Import version…); its acts are operator controls (below, "Datasets: Workspaces, Sources and Evaluation data") |
 | **Research (pre-clinical)** › Prepare › **Training** | The run bar, the parameters for the next run, Continue… and the run view with its charts (below). It is the research page shown first |
 | **Research (pre-clinical)** › Prepare › **Fine-tune** | A base's task models (since K6): one listed base, one to three tasks (Disease, Gene, Patients-like-me), each trained as its own run in order, with Epochs, Seed and Graph backbone (Trained, or Frozen for the frozen-backbone control) for every child, the rest of what every chosen task reads under More settings and the task's own settings for one task (below), and a job card with the start's graph backbone, each task's status, Stop and products |
-| **Research (pre-clinical)** › Evaluate › **Test** | Import a cohort version from the server's intake directory, run a test, keep and register its report (below) |
+| **Research (pre-clinical)** › Evaluate › **Test** | Import a cohort version from the server's intake directory, run a test, keep and register its report (below). *On `claude/datasets-pipeline` since 2026-11-29 the import is Datasets › Evaluation data's; Test's Import a version… opens it* |
 | **Research (pre-clinical)** › Evaluate › **Models** | The server's checkpoints of a workspace, their recorded test results, newest first or by family, and Load (below); the results of a model's family or the workspace, compared and exported (Results, since research comparison Stage 8b) |
 | **⚙ Settings**, at the right of the header | Runtime Settings: the memory allocator running against the one saved, the allocator and torch.compile, then Apply Settings and Restart Backend (below). For a read-only browser the two fields cannot be changed and the buttons (with Stop service) are dimmed with the lock, with the phrase "Operator controls only" once, beside them in their row; it names the two fields too and opens D8's reason (since 2026-11-24). Display: this browser's own choice of how Training's Parameters start where Training stacks its panels, open to every viewer (since 2026-11-25) |
 
@@ -3662,7 +3698,9 @@ edge set). A measurement of the version's kind that its data does not admit is n
 the table, the versions mapped against other graphs and those that cannot be read are counted.
 With no registry the page says why; a workspace whose manifest cannot be read says it was not
 checked; with none mapped yet it says where a version is imported: Test's **Import a new
-version…** or `scripts/import_cohort.py` on the server (this page imports nothing).
+version…** or `scripts/import_cohort.py` on the server (this page imports nothing). *(2026-11-29,
+on `claude/datasets-pipeline`: this table moved to Evaluation data, which imports a version of any
+kind; next section.)*
 
 **Use for training ›** opens Research › Training with that workspace chosen in its run bar, for
 this browser tab only (the line beside it says so). Nothing changes on the server; Start is still
@@ -3676,7 +3714,192 @@ JSON files, never a checkpoint, so a read-only browser sees the same page. With 
 the page says so. Datasets are still built on the server with the CLI
 (`scripts/build_knowledge_graph.py --generate-samples`; the demo with `scripts/setup_demo.py`). *(2026-11-29, on
 `claude/datasets-pipeline`: each build is a new `--workspace`, and its source files come from the source files folder,
-§4.5, "Source files and a build from them".)*
+§4.5, "Source files and a build from them".)* *(Since `3175bff`, on that branch: builds start from
+the page too, and the page imports evaluation data: next section.)*
+
+### Datasets: Workspaces, Sources and Evaluation data (the Datasets round, 2026-11-29)
+
+**Where this stands.** Checked on `claude/datasets-pipeline` at `3175bff`, which is stacked on
+`claude/ops-wiring-and-ui-ux`; neither is merged into `main`. Nothing of it is reviewed
+externally, accepted by the owner, run on the GB10 or deployed, and every browser check ran in
+Chromium only (Firefox is not installed where it was built). On that branch the Datasets page is
+no longer read-only: it gets the four source files, builds a workspace and imports evaluation
+data, each an operator control D8 checks (§4.13), through the same code as the command line
+(§4.5, §4.9), which stays for automation. The section above still describes its Workspaces view,
+but for three things: the data versions are listed in Evaluation data (a workspace's details say
+how many are mapped against its graph); the command-line build words under the list are gone (an
+empty folder says "No workspace in this folder yet. Next, build one from the four source files
+with New workspace."); and "Nothing on this page is an operator control" no longer holds.
+
+**One page, three views.** A switch over both panels: **Workspaces** (shown first) · **Sources**
+· **Evaluation data**. Each view is a list on the left and the selected item's details on the
+right, and the three share the workspace selected. A running data job never makes the page
+read-only: only what waits for the job runner's data slot (§4.11) is dimmed, its reason beside it
+("A source download is running.", "A workspace build is running."). The page reads the job again
+at each opening, change of view and tick of the shell's fast timer, so a reload, another page and
+back, or another browser tab shows the same job (the browser holds none), and its Cancel names
+that job's exact id.
+
+**The path, from nothing to a model in use:**
+
+1. **Settings › Data locations** (§4.12): set the **Source files folder** (its Create suggested
+   folder makes `SHEPHERD-data/sources` in the service account's home), the Workspaces folder and
+   the Results registry; the Import folder only to take files from the server.
+2. **Datasets › Sources**: tick the roles, then **Get N files**; or add a file from the import
+   folder or from this computer, then Get.
+3. **Datasets › Workspaces**: **New workspace…**, a ready file of each role and the samples, then
+   **Build workspace**; once it is published, **Use for training ›**.
+4. Research › Prepare › Training and Fine-tune, as before.
+5. **Datasets › Evaluation data**: **Import version…**, Preview, then Import; **Open in Test ›**.
+6. Research › Evaluate › Test and Models, then Load, as before. Nothing on the Datasets page
+   changes the model being served.
+
+**Sources.** The list, "Source files · kept once by their content", has a row for each of the
+four roles, in the order a Get runs them: **MONDO** (mondo.obo), **HPO** (hp.obo), **Disease
+annotations** (phenotype.hpoa) and **Gene annotations** (genes_to_phenotype.txt). Its columns:
+**Get**, a tick for the next batch (by default the roles with no ready file); the role; **Ready to
+build**, how many kept files a build may use ("+1 not checked" for a file placed under its digest
+with no receipt); **Version**, what the newest ready file declares, or "Not declared".
+
+- **Get N files** ("Get 1 file", "Get 4 files"), the view's one primary, gets the ticked roles in
+  one batch as the runner's sources data job, each file as `acquire_sources.py` gets it (§4.5:
+  received whole, checked by the build's own readers, kept with a receipt only when a build can
+  read it). The line beside it says where from ("From each configured source, one after
+  another.", "1 downloaded, 1 sent from this computer."). While the batch runs, each row it fills
+  shows the bytes received ("23.4 of 53.4 MB", with a bar only when the server declared the size;
+  "12.1 MB received" otherwise; never a percentage or a time left), a role not reached yet reads
+  "Waiting", and the job line beside Get reads "◌ Downloading 1 of 2: MONDO", with **Cancel
+  download**. It ends as "● Downloaded 2 files at 07:44 UTC.", "✕ Download ended: 1 of 2 files
+  not kept.", "○ Cancelled at 07:45 UTC. Nothing was kept." (or how many were kept), or "○
+  Interrupted when the service stopped. …" (§4.11).
+- **Retry MONDO**, or **Retry N files**, stands in Get's place after a failed batch while nothing
+  was changed: a new job for the files not kept, from the failed job's record. A file sent from
+  this computer is not retried: its details say "Send the file again from this computer."
+- **A role selected** shows its details: what it is; its configured addresses in order and where
+  they come from ("Set in Datasets.", "From the deployment configuration.", "Built-in.": §4.5's
+  layers); and **Change source…**, which opens the form "Change source" in the details' place:
+  **Addresses**, "One address a line, tried in order. At most 4.", each checked as it is typed by
+  the rule the save applies (`http` or `https`, a host, no user name, password, query or
+  fragment), then **Save**, which saves them and applies them at once (a job takes the addresses
+  in effect when it starts; one running keeps its own), and **Close**. Each role keeps its draft
+  while another is chosen. Then **Files (n)**: each kept file's digest (12 hex, with Copy), the
+  version it declares, how far it was checked and how it was acquired, its receipt behind
+  "Details ›". A file with no receipt has **Check**, which makes checking it that role's part of
+  the next Get. A file the latest job did not keep reads "✕ Not kept. …", why and the addresses
+  tried behind "Details ›".
+- **Add a file**, From **Import folder** (a pick among the import folder's files of that role,
+  `.obo` or `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations, then **Add**;
+  "Up to 1 GB. Copied, never moved, and checked as MONDO before it is kept.") or **This computer**
+  (**Choose a file…**; "Up to 1 GB. Checked as MONDO before it is kept."). The limit is said
+  under the control before a file is chosen (1 GB for MONDO, 250 MB for the other roles; MB =
+  10^6 bytes). Either makes that file the role's part of the next Get and starts nothing: its row
+  reads "Picked, not checked yet" or "Sent, not checked yet", and Get checks it with the others.
+  Sending shows "Sending <name>", a bar with its figures ("31.2 of 53.4 MB"), "Keep this page
+  open until the file is sent." and **Cancel sending**, then "● mondo.obo sent, 53.4 MB.", the
+  name and size as the server received them. A reload or a closed tab ends the send, and the
+  server keeps nothing of it. A sent file stays the role's choice until something takes its place
+  (a later file sent, a pick, Check or "Use the configured source"), which removes it; Get gives
+  it to its job; one never used is removed after a day. A send needs no data slot, so it goes on
+  while a build runs. *Known limit:* changing the view, opening Change source… or another page
+  while a file is being sent hides its line: the file is still taken when it arrives, but its
+  sending line is not drawn again (BACKLOG 79).
+- **With no source files folder** the list's place shows the folder's notice, which links to
+  Settings › Data locations, and Get is dimmed beside "Needs a source files folder".
+
+**Workspaces.** The list and the details above, with the **Sources** cell naming the two ontology
+releases a build from the four files read ("MONDO 2026-11-03 · HPO 2026-09-01"), and in a
+selected workspace's details **Sources (4)**: each file by role, declared version, digest and how
+it was acquired, found again in the source files folder by its digest ("Unknown" for a file the
+folder does not keep; a synthetic build has none).
+
+- **New workspace…**, in the list's footer, opens the form "New workspace · from four source
+  files" in the details' place: **Name** ("Lowercase letters, digits, "-", "_" and ".". Nothing is
+  replaced."); one select for each role's ready files, each option its release and 12-hex digest
+  ("2026-11-03 · 4f1c2e9a07bd"), with a role's one ready file chosen and none of several ("2 files
+  are ready: choose one. A build never picks for you."); and the samples: **Train samples**,
+  **Val samples** (no default), **Val fraction** (0.15), **Sample seed** (42) and **Feature size**
+  (128), "Checked by the same rules as the command line. How many the graph can hold is known
+  once it is built." A field's problem stands under it once you change it; until then the form's
+  first need stands beside the dimmed **Build workspace** ("○ Name the workspace first.").
+- **Build workspace** starts the runner's build data job with exactly the files chosen, by their
+  digests (§4.5: checked again, staged, checked whole, published under a name nothing holds). The
+  details' place then shows its stages (Check the form, Load MONDO, Load HPO, Read the
+  annotations, Build the graph, Write the files, Check the workspace, Publish), "It runs on the
+  server: leaving or refreshing this page does not stop it. Nothing is listed until it is checked
+  and published.", what it was built from (its name, its start in UTC, each role's release and
+  digest, the samples) and **Cancel build** ("Removes its unfinished files. Nothing is
+  published."). A workspace chosen in the list meanwhile shows its details, and "○ A workspace
+  build is running. Show it ›" brings the build back.
+- **Published**: a build this tab started or watched selects its new workspace, whose details open
+  with "● New: your build published it."; **Use for training ›** then selects it in this tab's
+  Training run bar, and nothing on the server changes. **Not built**: "✕ Not built: <the reason's
+  first sentence>.", then "Nothing was published. The form keeps its values: change what the
+  reason names, then build again.", the stage it reached, the whole reason and the job behind
+  "Details ›", and **Build again**. The sample counts must cover every allocated disease, known
+  only once the graph is built (§4.5): the demo's counts cannot cover a graph built from the
+  official sources. A cancelled or interrupted build reads grey, with "Nothing was published."
+- New workspace… and Build workspace need the workspaces folder and the source files folder
+  ("Needs a workspaces folder", "Needs a source files folder"), and wait while a source download
+  runs.
+
+**Evaluation data.** "Data versions (N) · in the results registry": the **Workspace** select (the
+page's workspace) with its dataset fingerprint, "The versions mapped against its graph: Test
+measures a model on one of them.", and a table of the registry's versions mapped against that
+graph: Version, Kind (Supplied cohort version, Generated split, KG edge set), Role, Size and
+Imported (UTC). A selected version's details give its counts in their own units, its version
+fingerprint with Copy, the graph it is mapped against, when it was imported and the measurements
+its data admits; its primary, **Open in Test ›**, opens Test with that workspace and version
+chosen.
+
+- **Import version…** opens the form "Import a version · into the results registry" in the
+  details' place: the import of `scripts/import_cohort.py` (§4.9), for all three kinds. **Kind**;
+  for a supplied cohort, **Case file from** · Import folder (the **Case file** select: the import
+  folder's `*.json` files) or This computer (**Choose a file…**, "Up to 64 MB."); for a KG edge
+  set, the checkpoint as **Run** → **Checkpoint** (an operator's list; with no checkpoint in the
+  workspace it is dimmed, "Train a base on Research › Training first", and Preview with it);
+  **Role** (a supplied cohort's declared purpose, typed or chosen; a KG edge set's part of the
+  split; a generated split's split, from the workspace, never `test`); **Lost terms** (keep case,
+  the default, or exclude case; a supplied cohort's); **Version label** ("A new label. The
+  registry never replaces one."; filled for a generated split or a KG edge set, for example
+  `demo-val`). **Preview** runs in the service, on the CPU, and writes nothing: the counts, the
+  exclusion reasons and their counts, the unmappable terms and what the version binds; no case id
+  reaches the browser (a refused source is listed by case index, at most 10 problems; the
+  command-line preview lists case ids). **Import** reads every input again and commits under the
+  preview id shown; it refuses, writing nothing, when the kind, the results registry, the
+  workspace, the case file, the checkpoint, the role, the policy or the label changed since the
+  preview, or the content did. A form changed after its preview says so with ▲ above the
+  preview, and Import is dimmed beside "Preview again first.". One Preview or Import runs at a
+  time, on the whole server. After an Import the list is read again, the new version chosen. A
+  case file sent from this computer is removed after its Import, when another is sent in its
+  place, or when the form opens again or closes; one left is removed after a day.
+- Import version… is dimmed beside "Needs a results registry" or "Needs a workspaces folder". A
+  KG edge set's import runs inside the request, as the command line's does: measured on the demo
+  workspace (0.05 s), not yet on a graph built from the official sources (BACKLOG 81).
+- **From Test**: Research › Evaluate › Test's **Import a version…** opens this view on Test's
+  workspace; **Back to Test ›** then takes the version back to Test, which keeps the checkpoint
+  it had.
+
+**A read-only browser** sees every list, detail and job; every control above is dimmed with the
+lock and "Operator controls only" beside it, which opens D8's reason. The import folder is not
+listed (it is patient-level), Check is not drawn, and the import form does not open.
+
+**Sending a file: `POST /api/v1/uploads/{kind}`.** The one way a browser sends this server a file,
+used by "This computer" only; Gradio's own upload route stays refused (§4.10). An operator route
+(D8, §4.13), for the four roles and `cases`, with `?name=<file name>` and the file's raw bytes as
+the body, `Content-Length` required. Before a byte is read it checks the kind, the name (one plain
+file name: no `/`, `\`, control character or leading dot, at most 255 UTF-8 bytes), that the
+folder of its kind is set and usable (the source files folder for a role, the results registry
+for a case file), the length against the kind's limit (1 GB for MONDO, 250 MB for the other
+roles, 64 MB for a case file), and free space for the length plus 512 MB. It streams the bytes,
+hashing them, into a file of its own under that folder's `.incoming/` (a case file's own name is
+only the last part of its path), and answers 201 `{"upload_id", "kind", "name", "size_bytes",
+"sha256"}`. A sent file only waits: it starts no job, and nothing checks its content until a Get
+or a Preview takes it. A refusal is the service's error shape, `{"error", "status_code",
+"path"}`, with `connection: close`: 400 (the kind, the name, an empty file, a transfer that ended
+short), 403 (D8), 408 (no bytes for 60 s), 409 (the folder is not set or not usable), 411 (no
+length), 413 (over the limit, or more bytes than the length said) or 507 (no space); only that
+one file is removed. An Apply of the source files folder or the results registry waits while a
+file is being sent into either (§4.12).
 
 ### Research › Prepare › Training
 
@@ -4160,7 +4383,9 @@ it. Three panels:
   the ops-wiring round's B3). With no KG
   edge set in the registry, a line under it names the command that imports one on the machine (the
   importer's `--kind kg_edges` with `--from-checkpoint`, §4.9); the page's Import makes supplied
-  cohorts only.
+  cohorts only. *(2026-11-29, on `claude/datasets-pipeline`: that line and Test's own Import are
+  gone; **Import a version…**, under the Data version, opens Datasets › Evaluation data on this
+  workspace, where every kind is imported, and its **Back to Test ›** brings the version back.)*
 - **Run.** The model, chosen as **Run → Checkpoint** (since the ops-wiring round's B3; one select
   of every checkpoint before, each option up to 91 characters): the two cascading selects
   Training's Continue… and Fine-tune use, the runs latest first by their name or start time, the
@@ -4217,7 +4442,10 @@ it. Three panels:
   Cancelled in grey: never green for a failed or cancelled run) and the elapsed time or its end
   time; with no test run since the server started it is one muted line, "No test run since the
   server started.", and there is no job card. **Cancel**, beside the state while a run is busy
-  and not drawn otherwise, stops the test run only, never a training job. The job card, headed
+  and not drawn otherwise, stops the test run only, never a training job. *(2026-11-29, on
+`claude/datasets-pipeline`: it carries the job id of the run its card shows, so a Cancel that
+arrives after that run ended never reaches a run started since, and with no run shown nothing is
+cancelled.)* The job card, headed
   "Latest test run", says first what an ended run left ("Its report was kept: Result shows it
   and its registration.", or "No report kept"; a failed run's first error line), then what the
   run was given as one list, a row each (its version and its model by their own fingerprints,
@@ -4305,6 +4533,11 @@ it. Three panels:
   When the notes file cannot be read, the page says so (a note may be missing), never "no
   note is kept".
 
+*2026-11-29, the Datasets round, on `claude/datasets-pipeline`, not merged into `main`: the drawer
+this paragraph describes is retired there (N01). Test's **Import a version…** opens Datasets ›
+Evaluation data on Test's workspace, where the same preview and import run for every kind, and a
+supplied cohort's case file comes from the Import folder or from this computer (§4.14, "Datasets:
+Workspaces, Sources and Evaluation data"). The paragraph stays as the record of `main`.*
 **Import a new version…** opens a drawer over Run and Result: the file in the intake directory
 (the Import folder, §4.12: its `*.json` files by name, size and modification time; one that
 is a link leaving the directory is listed and not offered; nothing is uploaded from the
