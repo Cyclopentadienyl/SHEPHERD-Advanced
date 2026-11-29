@@ -137,8 +137,8 @@ registry, the workspaces root, the intake directory, an evidence directory or
 the repository is shown under its name (``<registry>/versions/…``), any other
 reads "a server path" (`redact`).
 
-**Per browser session**: every listing, selection, preview and the job last
-seen are `gr.State`; the job is polled on the shell's slow timer (outside the
+**Per browser session**: every listing, selection and the job last seen
+are `gr.State`; the job is polled on the shell's slow timer (outside the
 tabs, ``queue=False``, every 5 s), doing work only while this page is shown.
 The poll writes the job (its title row, Cancel and Cancel's reason in the Run
 panel's foot, its details in the panel's body) and what the session saw of
@@ -185,7 +185,7 @@ from src.evaluation.caveats import (
 )
 from src.webui.components import renderers as r
 from src.webui.components.chips import LOCK, chips_on_change, gated
-from src.webui.components.evaluation_import import case_free
+from src.webui.components.evaluation_import import case_free, said
 from src.webui.components.help import help_button, sentence_items
 from src.webui.components import model_list as ml
 from src.webui.components.model_list import item_key
@@ -445,14 +445,6 @@ def utc_time(iso: Any) -> Optional[str]:
 def _pill(status: str) -> str:
     text, kind = _PILLS.get(status, (status, "grey"))
     return f'<span class="shep-tag shep-tag-{kind} shep-test-pill" data-status="{e(status)}">{e(text)}</span>'
-
-
-def said(text: Any, tail: str) -> str:
-    """`text` as a sentence, then `tail` ("Nothing was started.")."""
-    body = " ".join(str(text or "").split()).rstrip()
-    if body and not body.endswith((".", "!", "?")):
-        body += "."
-    return f"{body} {tail}".strip()
 
 
 def _count(value: Any) -> str:
@@ -3357,8 +3349,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-job-ft {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 14px 0; }}
 {_PAGE} .shep-test-log {{ margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--shep-border); border-radius: 6px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }}
 {_PAGE} .shep-test-fail {{ color: var(--shep-red-700); font-size: 15px; }}
-{_PAGE} .shep-version-units {{ font-size: 14px; color: var(--shep-text-2); }}
-{_PAGE} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; }}
+{r.version_units_css(_PAGE)}
 {_PAGE} .shep-test-outcome {{ display: flex; flex-direction: column; gap: 6px; font-size: 15px; }}
 {_PAGE} .shep-test-chips {{ display: flex; flex-wrap: wrap; gap: 6px 8px; }}
 {_PAGE} .shep-test-noteform {{ padding: 10px 16px 8px !important; gap: 6px !important; border-top: 1px solid var(--shep-border); }}

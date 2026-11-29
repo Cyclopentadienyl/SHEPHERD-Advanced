@@ -22,16 +22,20 @@ commit live here, for all three kinds, through the registry's one entry
   when it was imported and the measurements its data admits
   (`renderers.measurements_html`). Its footer's primary is **Open in Test ›** (the
   workspace and the version handed to Test, `ctx.test_model`), or **Back to Test ›** after
-  Test's "Import a version…" opened this view (`ctx.datasets_view`'s ``return_to``): the
-  version only, so Test keeps the checkpoint it had.
+  Test's "Import a version…" opened this view (`ctx.datasets_view`'s ``return_to``, for
+  that visit while Test's workspace stays chosen): the version only, so Test keeps the
+  checkpoint it had. The footer stands while the list holds a version to choose, and the
+  Workspace select while no setting empties the list (`view_controls`, E1).
 
 **The form** takes the details' place (no drawer over the list): **Kind** (the three
 kinds by the one wording of a kind, `renderers.kind_label`), the case file from the
 import folder (a supplied cohort), the checkpoint as the shared Run → Checkpoint pair
 (a KG edge set; operator only, listing opens every checkpoint; dimmed with its need line
-when the workspace has none, never blocking the other kinds), the role (a supplied
-cohort's purpose, typed or chosen; a KG edge set's part; a generated split's split,
-from `cohort_registry.generated_roles`, so ``test`` is never offered as generated),
+when the workspace has none, Preview dimmed with it, never blocking the other kinds; the
+form's choices follow the workspace chosen while it is open, `_on_form_workspace`), the
+role (a supplied cohort's purpose, typed or chosen; a KG edge set's part; a generated
+split's split, from `cohort_registry.generated_roles`, so ``test`` is never offered as
+generated),
 **Lost terms** (a supplied cohort's partial policy) and the **Version label**; then
 **Preview**, then **Import**.
 
@@ -45,11 +49,12 @@ under the preview id shown (`commit_import` recomputes it, so changed content is
 refused too). Preview and Import run in one server-wide group of one
 (`IMPORT_CONCURRENCY`); the read after an Import runs in the Datasets selection group.
 A form changed after its preview says so above the preview (▲) and dims Import with
-"Preview again first." (E5). No case id reaches the browser (D7): the preview keeps
+"Preview again first." (E5), a field edited while Preview ran included (the preview is
+compared with the form once it is drawn). No case id reaches the browser (D7): the preview keeps
 aggregates only, and a refused source is listed by case index (`import_refusal`).
 
 **D8.** Every handler that acts or opens checkpoints (`_on_import_open`, `_on_kind`,
-`_on_run`, `_on_preview`, `_on_import`) asks D8 on its own request first
+`_on_form_workspace`, `_on_run`, `_on_preview`, `_on_import`) asks D8 on its own request first
 (`operator_access`); the form opens only for an operator. A read-only viewer sees the
 versions and their details, never a checkpoint list.
 
@@ -137,6 +142,9 @@ PREVIEW_AGAIN = r.need_words("preview again first")
 CHOOSE_A_VERSION = r.need_words("choose a version in the list first")
 #: A KG edge set's checkpoint field, dimmed with no checkpoint in the workspace.
 NO_CHECKPOINT = r.need_words("train a base on Research › Training first")
+#: Preview, dimmed with it (E6: only the Checkpoint field and Preview are dimmed), its need
+#: beside it (R-WHY).
+NO_CHECKPOINT_TO_PREVIEW = r.need_words("no checkpoint to take the edges from")
 CHOOSE_A_WORKSPACE = r.need_words("choose a workspace first")
 NO_WORKSPACE = r.need_words("no workspace is listed yet")
 #: The field names a changed binding is said by (`binding_changes`).
@@ -436,6 +444,15 @@ def test_state(data: Mapping[str, Any], name: Any, label: Any, return_to: Any
                 r.marked_line("neutral", CHOOSE_A_VERSION))
     note = BACK_TO_TEST_NOTE if back else OPEN_IN_TEST_NOTE
     return {"value": words, "interactive": True}, f'<span class="shep-note">{e(note)}</span>'
+
+
+def view_controls(data: Mapping[str, Any], name: Any) -> Dict[str, bool]:
+    """**Which of the view's controls are drawn** (`draw`): the Workspace select while no
+    setting empties the list (the setting's notice then stands alone, as the CP0 mockup E1
+    draws it), and the details' footer, Open in Test › or Back to Test ›, while the list
+    holds a version to choose. Neither stands dimmed with a need the reader cannot meet in
+    this view (R-WHY: a setting's cause is its notice's, never "Choose a version")."""
+    return {"workspace": not setting_cause(data), "test": bool(bound_versions(data, name))}
 
 
 def test_hand_off(data: Mapping[str, Any], name: Any, label: Any, return_to: Any
@@ -921,19 +938,14 @@ element.addEventListener('keydown', function (e) {
 """
 
 
-def _access(request: Any) -> Dict[str, Any]:
-    decision = operator_access(request)
-    return {"allowed": decision.allowed, "reason": decision.reason}
-
-
 def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping[str, Any],
                   models: Mapping[str, Any], role: Any, *, reset: bool = False,
                   environ: Optional[Mapping[str, str]] = None) -> List[Any]:
     """The form's fields for `kind` (`kind_outputs`' order): each kind's own shown, the
     others hidden; the role's choices by kind; the checkpoint pair from the session's
-    listing, dimmed with its need line when the workspace has none (a KG edge set only:
-    it never blocks the other kinds). The reader's values stay, unless `reset` (the form
-    opened)."""
+    listing, dimmed with its need line when the workspace has none, and Preview dimmed
+    with its own (a KG edge set only: it never blocks the other kinds, E6). The reader's
+    values stay, unless `reset` (the form opened)."""
     supplied, edges, generated = kind == SUPPLIED, kind == KG_EDGES, kind == GENERATED
     parents = {ml.item_key(i): i for i in (models or {}).get("items") or []}
     run_update, checkpoint_update = ml.parents_update(parents, None, first=True, interactive=True)
@@ -942,6 +954,7 @@ def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping
         checkpoint_why = r.marked_line("error", models["problem"])
     elif edges and not parents:
         checkpoint_why = r.marked_line("neutral", NO_CHECKPOINT)
+    no_checkpoint = edges and not parents
     if generated:
         roles, why = generated_role_choices(name, environ=environ)
         pick = gr.update(visible=True, choices=roles,
@@ -963,11 +976,17 @@ def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping
         gr.update(visible=supplied, choices=supplied_roles(data), **kept),
         pick,
         gr.update(visible=supplied, **({"value": "keep"} if reset else {})),
+        gr.update(interactive=not no_checkpoint),
+        gr.update(value=r.marked_line("neutral", NO_CHECKPOINT_TO_PREVIEW) if no_checkpoint
+                  else ""),
     ]
 
 
-#: How many components the form's opening writes (`_on_import_open`).
-_OPEN_OUTPUTS = 20
+#: How many components the form's opening writes (`_on_import_open`), and a kind's or a
+#: workspace's choice (`_kind_fields`: the listing, the kind's fields, the label and the
+#: label filled).
+_OPEN_OUTPUTS = 23
+_KIND_FIELDS = 13
 
 
 def _on_import_open(data: Mapping[str, Any], name: Any, request: gr.Request) -> List[Any]:
@@ -983,17 +1002,21 @@ def _on_import_open(data: Mapping[str, Any], name: Any, request: gr.Request) -> 
     return [True, gr.update(visible=False), gr.update(visible=True),
             gr.update(value=SUPPLIED), intake, {"items": [], "problem": None},
             *_form_updates(SUPPLIED, data, name, intake, {}, None, reset=True),
-            gr.update(value=""), None, "", gr.update(**update), note, ""]
+            gr.update(value=""), None, None, "", gr.update(**update), note, ""]
 
 
-def _on_kind(data: Mapping[str, Any], name: Any, kind: Any, intake: Mapping[str, Any],
-             role: Any, label: Any, request: gr.Request) -> List[Any]:
-    """A kind chosen: its fields. A KG edge set's checkpoints are listed now, for an
-    operator only (listing opens every checkpoint). An empty label is filled with one the
-    registry does not hold (the workspace and the role, `default_label`)."""
+def _kind_fields(decision: Any, data: Mapping[str, Any], name: Any, kind: Any,
+                 intake: Mapping[str, Any], role: Any, label: Any, filled: Any) -> List[Any]:
+    """**The form's fields for `kind` on the workspace `name`** (`_form_updates`), with a
+    KG edge set's checkpoints listed now, for an operator only (`decision`: D8 on the
+    request; listing opens every checkpoint), and the label the form fills itself: an
+    empty label, or the one it filled before (`filled`), takes one the registry does not
+    hold for this workspace and kind (`default_label`; a supplied cohort's has none); a
+    label the reader typed stays. Returns the listing, the fields (`kind_outputs`), the
+    label and the label filled, in the order `_on_kind` and `_on_form_workspace` write
+    them."""
     from src.api.services.server_lists import list_checkpoints
 
-    decision = operator_access(request)
     models: Dict[str, Any] = {"items": [], "problem": None}
     if kind == KG_EDGES:
         if not decision.allowed:
@@ -1002,11 +1025,36 @@ def _on_kind(data: Mapping[str, Any], name: Any, kind: Any, intake: Mapping[str,
             listing = list_checkpoints(name)
             models = {"items": [asdict(i) for i in listing.items], "problem": listing.problem}
     fields = _form_updates(kind, data, name, intake or {}, models, role)
+    typed = label.strip() if isinstance(label, str) else ""
+    if typed and typed != filled:
+        return [models, *fields, gr.update(), filled]
     pick = fields[6]
     picked_role = pick.get("value") if isinstance(pick, dict) else None
-    fill = (gr.update(value=default_label(data, name, kind, picked_role))
-            if kind != SUPPLIED and not (isinstance(label, str) and label.strip()) else gr.update())
-    return [models, *fields, fill]
+    fill = default_label(data, name, kind, picked_role) if kind != SUPPLIED else ""
+    return [models, *fields, gr.update(value=fill), fill or None]
+
+
+def _on_kind(data: Mapping[str, Any], name: Any, kind: Any, intake: Mapping[str, Any],
+             role: Any, label: Any, filled: Any, request: gr.Request) -> List[Any]:
+    """A kind chosen: its fields (`_kind_fields`, after D8 on this request)."""
+    decision = operator_access(request)
+    return _kind_fields(decision, data, name, kind, intake, role, label, filled)
+
+
+def _on_form_workspace(data: Mapping[str, Any], name: Any, kind: Any,
+                       intake: Mapping[str, Any], role: Any, label: Any, filled: Any,
+                       opened: Any, request: gr.Request) -> List[Any]:
+    """**Another workspace chosen while the form is open** (the Workspace select, a row of
+    Workspaces, a hand-off; E5): what the form offers for it, as a kind's choice draws it
+    (`_kind_fields`, after D8 on this request): a KG edge set's checkpoints are the new
+    workspace's, so Preview never resolves another workspace's listing under this one; a
+    generated split's roles are its; the label the form filled is its. The reader's other
+    values stay, and a preview made before is kept with ▲ (`_on_form_change`). Nothing
+    while the form is closed: opening it reads afresh."""
+    if not opened:
+        return [gr.update()] * _KIND_FIELDS
+    decision = operator_access(request)
+    return _kind_fields(decision, data, name, kind, intake, role, label, filled)
 
 
 def _on_run(run: Any, models: Mapping[str, Any], current: Any, request: gr.Request) -> Any:
@@ -1081,13 +1129,16 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
     models_state = gr.State({"items": [], "problem": None})
     preview_state = gr.State(None)
     imported = gr.State(None)
+    # The label the form filled itself (`_kind_fields`), so a kind's or a workspace's choice
+    # fills it again while the reader has not typed another.
+    filled = gr.State(None)
 
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-main",
                                                 "shep-ds-ev-main"],
                    elem_id="shep-ds-ev-main") as main:
         header = plain_html(list_header_html({}, None), elem_id="shep-ds-ev-header")
         with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-evbody"], elem_id="shep-ds-ev-body"):
-            with gr.Row(elem_classes=["shep-ds-evws"]):
+            with gr.Row(elem_classes=["shep-ds-evws"]) as ws_row:
                 workspace_select = gr.Dropdown(label="Workspace", choices=[], value=None,
                                                interactive=True, elem_id="shep-ds-ev-workspace",
                                                elem_classes=["shep-w-name"])
@@ -1102,7 +1153,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                    elem_id="shep-ds-ev-side") as side:
         details = plain_html(details_html({}, None, None), elem_id="shep-ds-ev-details",
                              elem_classes=["shep-ds-scroll"])
-        with gr.Row(elem_classes=["shep-panel-ft"]):
+        with gr.Row(elem_classes=["shep-panel-ft"]) as test_ft:
             test_btn = gr.Button(OPEN_IN_TEST, variant="primary", interactive=False,
                                  elem_id=TEST_ID, scale=0)
             test_note = plain_html("", elem_id="shep-ds-ev-test-note",
@@ -1135,6 +1186,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                                elem_id="shep-ds-ev-label", elem_classes=["shep-w-name"])
             preview_btn = gr.Button("Preview", variant="secondary", elem_id="shep-ds-ev-preview",
                                     scale=0)
+            preview_why = plain_html("", elem_id="shep-ds-ev-preview-why")
             preview_out = plain_html("", elem_id="shep-ds-ev-preview-out")
         with gr.Row(elem_classes=["shep-panel-ft"]):
             import_btn = gr.Button("Import", variant="primary", interactive=False,
@@ -1145,22 +1197,26 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
 
     def draw(data: Mapping[str, Any], name: Any, label_: Any, access: Mapping[str, Any],
              return_to: Any, done: Optional[Mapping[str, Any]] = None) -> List[Any]:
-        """Every component a selection writer redraws, in `outputs`' order."""
+        """Every component a selection writer redraws, in `outputs`' order: the Workspace
+        select only while a setting does not empty the list (E1: the notice alone), and the
+        details' footer only while the list holds a version to choose (`shown`), so no
+        control waits for a need the reader cannot meet there."""
         chosen = default_version(data, name, label_)
         open_update, why = open_state(data, name, access or {})
         test_update, note = test_state(data, name, chosen, return_to)
         at = (done or {}).get("at") if (done or {}).get("label") == chosen else None
         names = [x["name"] for x in data.get("rows") or []]
-        return [chosen, list_header_html(data, name),
+        shown = view_controls(data, name)
+        return [chosen, list_header_html(data, name), gr.update(visible=shown["workspace"]),
                 gr.update(choices=r.workspace_choices(data.get("rows") or []),
                           value=name if name in names else None,
                           interactive=bool(names) and not setting_cause(data)),
                 workspace_line_html(data, name), versions_table_html(data, name, chosen),
                 gr.update(**open_update), why, details_html(data, name, chosen, done=at),
-                gr.update(**test_update), note]
+                gr.update(visible=shown["test"]), gr.update(**test_update), note]
 
-    outputs = [version, header, workspace_select, line, table, open_btn, open_why, details,
-               test_btn, test_note]
+    outputs = [version, header, ws_row, workspace_select, line, table, open_btn, open_why,
+               details, test_ft, test_btn, test_note]
 
     # ---------------------------------------------------------------- the list
     def _pick_version(data, name, access, return_to, done, evt: gr.EventData):
@@ -1175,10 +1231,11 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
     # ---------------------------------------------------------------- the form
     form_fields = [kind, page.workspace, source, checkpoint, role_text, role_pick, policy, label]
     kind_outputs = [source, source_note, run, checkpoint, checkpoint_why, role_text, role_pick,
-                    policy]
+                    policy, preview_btn, preview_why]
     open_outputs = [form_open, side, form, kind, intake_state, models_state, *kind_outputs,
-                    label, preview_state, preview_out, import_btn, import_note, open_why]
-    assert len(open_outputs) == _OPEN_OUTPUTS
+                    label, filled, preview_state, preview_out, import_btn, import_note, open_why]
+    field_outputs = [models_state, *kind_outputs, label, filled]
+    assert len(open_outputs) == _OPEN_OUTPUTS and len(field_outputs) == _KIND_FIELDS
     open_btn.click(_on_import_open, inputs=[page.data, page.workspace],
                    outputs=open_outputs, show_progress="minimal").then(**ctx.chip_refresh)
 
@@ -1189,17 +1246,34 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
 
     close_btn.click(_close, outputs=[form_open, side, form, preview_state, preview_out, import_btn,
                                      import_note], show_progress="hidden")
-    kind.input(_on_kind, inputs=[page.data, page.workspace, kind, intake_state, role_pick, label],
-               outputs=[models_state, *kind_outputs, label], show_progress="minimal") \
+    kind.input(_on_kind, inputs=[page.data, page.workspace, kind, intake_state, role_pick, label,
+                                 filled],
+               outputs=field_outputs, show_progress="minimal") \
         .then(**ctx.chip_refresh)
+    # Every writer of the shared selection (the Workspace select, a row of Workspaces, a
+    # hand-off, the page's opening) changes the workspace the form imports into: what the
+    # form offers follows it (IE-1), and a preview is then compared with the form as it is
+    # (a step after it: compared beside it, the form's old checkpoint met the new listing).
+    page.workspace.change(_on_form_workspace,
+                          inputs=[page.data, page.workspace, kind, intake_state, role_pick, label,
+                                  filled, form_open],
+                          outputs=field_outputs, show_progress="hidden",
+                          trigger_mode="always_last") \
+        .then(_on_form_change, inputs=[preview_state, *form_fields],
+              outputs=[preview_out, import_btn, import_note], show_progress="hidden")
     picked(run)(_on_run, inputs=[run, models_state, checkpoint], outputs=[checkpoint],
                 show_progress="hidden")
     preview_btn.click(_on_preview, inputs=[models_state, *form_fields],
                       outputs=[preview_state, preview_out, import_btn, import_note],
                       show_progress="minimal", concurrency_id=IMPORT_CONCURRENCY,
-                      concurrency_limit=1).then(**ctx.chip_refresh)
-    gr.on([kind.change, page.workspace.change, source.change, checkpoint.change,
-           role_text.change, role_pick.change, policy.change, label.change],
+                      concurrency_limit=1) \
+        .then(_on_form_change, inputs=[preview_state, *form_fields],
+              outputs=[preview_out, import_btn, import_note], show_progress="hidden") \
+        .then(**ctx.chip_refresh)
+    # A preview is compared with the form as it is once it is drawn (the step above: a field
+    # edited while Preview ran is said by ▲, E5), and again at each edit after it.
+    gr.on([kind.change, source.change, checkpoint.change, role_text.change, role_pick.change,
+           policy.change, label.change],
           _on_form_change, inputs=[preview_state, *form_fields],
           outputs=[preview_out, import_btn, import_note], show_progress="hidden",
           trigger_mode="always_last")
@@ -1242,8 +1316,7 @@ PAGE_CSS = f"""
 {_PAGE} #shep-ds-ev-table .shep-empty {{ margin: var(--shep-space-3) 0; }}
 {_PAGE} .shep-ds-evtbl td {{ padding-top: 7px; padding-bottom: 7px; }}
 {_PAGE} .shep-ds-done {{ margin: 0 0 var(--shep-space-2); }}
-{_PAGE} .shep-version-units {{ font-size: 14px; color: var(--shep-text-2); }}
-{_PAGE} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; }}
+{r.version_units_css(_PAGE)}
 {_PAGE} .shep-ds-preview {{ display: flex; flex-direction: column; gap: var(--shep-space-2); }}
 {_PAGE} .shep-ds-preview .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}
 {_PAGE} .shep-ds-preview p {{ margin: 0; }}
@@ -1276,7 +1349,9 @@ __all__ = [
     "preview_summary",
     "preview_version",
     "resolved_inputs",
+    "said",
     "test_hand_off",
     "test_state",
     "versions_table_html",
+    "view_controls",
 ]

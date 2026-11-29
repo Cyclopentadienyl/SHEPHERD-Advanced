@@ -19,7 +19,8 @@ footer, the footer holding its one primary action.
 - **A view asked by another page** (`PageContext.datasets_view`:
   ``{"view", "workspace", "return_to"}``) is taken, and cleared, by the page's
   next opening: Test's "Import a version…" opens Evaluation data on its
-  workspace, with "Back to Test ›".
+  workspace, with "Back to Test ›" for that visit while Test's workspace stays
+  chosen (an opening without a request, or another workspace chosen, ends it).
 
 **Workspaces**: the server's workspace list, the same list Training, Test and
 Models choose from (`server_lists.list_workspaces`), drawn with the shared
@@ -629,12 +630,15 @@ def view_updates(view: Any, form_open: Any) -> List[Any]:
             gr.update(visible=evaluation and bool(form_open))]
 
 
-def handed_view(handed: Any, view: Any, name: Any, return_to: Any) -> Tuple[Any, Any, Any]:
+def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
     """**The view another page asked for** (`PageContext.datasets_view`), taken as
     the page opens: its view, its workspace while it is a name, its return; with
-    none, the view, workspace and return as they were."""
+    none, the view and workspace as they were, and no return. A return belongs to
+    the visit another page opened (Test's "Import a version…" asks for "Back to Test
+    ›"), so the page opened again any other way has none: kept, it handed a version
+    without its workspace to a Test page that never asked for it (IE-8)."""
     if not isinstance(handed, Mapping):
-        return view, name, return_to
+        return view, name, None
     view = handed.get("view") if handed.get("view") in (WORKSPACES, EVALUATION) else view
     name = handed.get("workspace") or name
     return view, name, handed.get("return_to")
@@ -683,11 +687,12 @@ def create_datasets_page(ctx: Any) -> None:
         return [header_html(data), table_html(data, run_bar, name), details_html(data, name),
                 _use_update(data, name), use_note_html(data, name)]
 
-    def _refresh(current, run_bar, shown, label, back, handed, form_open, request: gr.Request):
+    def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request):
         """The page shown: everything read again (`read_datasets`) and D8's answer for
-        this request; a view another page asked for taken and cleared."""
+        this request; a view another page asked for taken and cleared, its return
+        with it (`handed_view`)."""
         data = read_datasets()
-        shown, current, back = handed_view(handed, shown, current, back)
+        shown, current, back = handed_view(handed, shown, current)
         names = [x["name"] for x in data["rows"]]
         chosen = current if current in names else (names[0] if names else None)
         decision = operator_access(request)
@@ -701,35 +706,40 @@ def create_datasets_page(ctx: Any) -> None:
                        *workspaces_outputs, *evaluation.outputs]
     ctx.on_page_open("datasets", {
         "fn": _refresh,
-        "inputs": [selected, ctx.training_workspace, view, evaluation.version, return_to,
+        "inputs": [selected, ctx.training_workspace, view, evaluation.version,
                    ctx.datasets_view, evaluation.form_open],
         "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION})
 
-    def _select(data, run_bar, label, allowed, back, evt: gr.EventData):
-        raw = getattr(evt, "_data", None)
-        key = raw.get("key") if isinstance(raw, Mapping) else None
-        names = [x["name"] for x in data.get("rows") or []]
-        if key not in names:
-            return [gr.update()] * (1 + len(workspaces_outputs) + len(evaluation.outputs))
-        return [key, *_workspaces(data, key, run_bar),
-                *evaluation.draw(data, key, label, allowed, back)]
-
-    select_outputs = [selected, *workspaces_outputs, *evaluation.outputs]
-    table.click(_select, inputs=[data_state, ctx.training_workspace, evaluation.version, access,
-                                 return_to],
-                outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
-
-    def _pick_workspace(data, name, run_bar, label, allowed, back):
-        """Evaluation data's Workspace select: the shared selection, as a row's choice."""
+    def _chosen(data, name, current, run_bar, label, allowed, back):
+        """A workspace chosen in the page (a row, the Workspace select): the selection
+        and everything drawn from it. Another workspace than the one chosen ends a
+        return to Test: "Back to Test ›" hands a version only, for Test's own
+        workspace, so with another one chosen the version goes with its workspace
+        ("Open in Test ›", IE-8)."""
         names = [x["name"] for x in data.get("rows") or []]
         if name not in names:
-            return [gr.update()] * (1 + len(workspaces_outputs) + len(evaluation.outputs))
-        return [name, *_workspaces(data, name, run_bar),
+            return [gr.update()] * (2 + len(workspaces_outputs) + len(evaluation.outputs))
+        back = back if name == current else None
+        return [name, back, *_workspaces(data, name, run_bar),
                 *evaluation.draw(data, name, label, allowed, back)]
 
+    def _select(data, current, run_bar, label, allowed, back, evt: gr.EventData):
+        raw = getattr(evt, "_data", None)
+        key = raw.get("key") if isinstance(raw, Mapping) else None
+        return _chosen(data, key, current, run_bar, label, allowed, back)
+
+    select_outputs = [selected, return_to, *workspaces_outputs, *evaluation.outputs]
+    table.click(_select, inputs=[data_state, selected, ctx.training_workspace, evaluation.version,
+                                 access, return_to],
+                outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
+
+    def _pick_workspace(data, name, current, run_bar, label, allowed, back):
+        """Evaluation data's Workspace select: the shared selection, as a row's choice."""
+        return _chosen(data, name, current, run_bar, label, allowed, back)
+
     picked(evaluation.workspace_select)(
-        _pick_workspace, inputs=[data_state, evaluation.workspace_select, ctx.training_workspace,
-                                 evaluation.version, access, return_to],
+        _pick_workspace, inputs=[data_state, evaluation.workspace_select, selected,
+                                 ctx.training_workspace, evaluation.version, access, return_to],
         outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
 
     def _switch(data, name, run_bar, shown, label, allowed, back, form_open):

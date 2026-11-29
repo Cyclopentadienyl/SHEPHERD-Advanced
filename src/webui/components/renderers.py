@@ -3252,6 +3252,16 @@ def version_counts_html(version: Mapping[str, Any]) -> str:
             f"</summary>{rows}</details>")
 
 
+def version_units_css(scope: str) -> str:
+    """**The style of `version_counts_html`'s units**, one rule for every page that draws
+    them (Test's version, Datasets › Evaluation data's details), scoped to the page
+    (`scope`, its page's selector): its key-and-meta size, and its disclosure's title a
+    24 px target as wide as its words."""
+    return (f"{scope} .shep-version-units {{ font-size: 14px; color: var(--shep-text-2); }}\n"
+            f"{scope} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; "
+            "line-height: 24px; width: max-content; max-width: 100%; }")
+
+
 def admitted_measurements(version: Mapping[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
     """The measurements a version's data admits and, for each other one that
     measures its kind, why not: the data side of Test's one rule
@@ -4030,6 +4040,7 @@ __all__ = [
     "version_counts_html",
     "version_kind_words",
     "version_size_text",
+    "version_units_css",
     "versions_by_kind",
     "size_words",
 ]

@@ -459,7 +459,7 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     _serving(monkeypatch, str(root / "demo"))
     demo, ctx, fns = _page()
     refresh = fns["_refresh"]
-    answer = refresh.fn(None, None, dsp.WORKSPACES, None, None, None, False,
+    answer = refresh.fn(None, None, dsp.WORKSPACES, None, None, False,
                         operator_request(monkeypatch))
     data, chosen, allowed, back, handed, shown = answer[:6]
     header, table, details, use, note = answer[11:16]
@@ -474,9 +474,9 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Event:
         _data = {"key": "scratch_ws"}
 
-    key, _header, table, details, use, note, *_evaluation = select.fn(data, None, None, allowed,
-                                                                      None, Event())
-    assert key == "scratch_ws" and use["interactive"] is False
+    key, back, _header, table, details, use, note, *_evaluation = select.fn(
+        data, chosen, None, None, allowed, None, Event())
+    assert key == "scratch_ws" and back is None and use["interactive"] is False
     # Its reason once in the details: the line that says the manifest was not
     # read, not again as a "Not trainable" row.
     why = next(x for x in data["rows"] if x["name"] == "scratch_ws")["not_trainable"]
@@ -488,7 +488,7 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Forged:
         _data = {"key": "../../etc"}
 
-    assert select.fn(data, None, None, allowed, None, Forged()) == [gr.update()] * 16
+    assert select.fn(data, chosen, None, None, allowed, None, Forged()) == [gr.update()] * 19
 
 
 def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, monkeypatch):
@@ -1581,16 +1581,122 @@ def test_a_view_another_page_asks_for_is_taken_once_as_the_page_opens(root, monk
     _serving(monkeypatch, None)
     demo, ctx, fns = _page()
     refresh = fns["_refresh"]
+    return_to = refresh.outputs[3]
     assert ctx.datasets_view in refresh.inputs and ctx.datasets_view in refresh.outputs
     asked = {"view": dsp.EVALUATION, "workspace": "resampled", "return_to": "test"}
-    answer = refresh.fn("demo", None, dsp.WORKSPACES, None, None, asked, False,
+    answer = refresh.fn("demo", None, dsp.WORKSPACES, None, asked, False,
                         operator_request(monkeypatch))
     _data, chosen, _allowed, back, cleared, shown = answer[:6]
     assert (chosen, back, cleared, shown) == ("resampled", "test", None, dsp.EVALUATION)
     ws_main, ws_side, ev_main, ev_side, ev_form = answer[6:11]
     assert ws_main["visible"] is False and ev_main["visible"] is True
     assert ev_side["visible"] is True and ev_form["visible"] is False
-    again = refresh.fn("resampled", None, dsp.EVALUATION, None, "test", None, False,
+    # IE-8: the page opened again with no request (the reader left Datasets another way and
+    # came back) keeps its view and workspace, and the return ended with the visit Test
+    # opened: kept, "Back to Test ›" handed a version alone to a Test page that never asked.
+    again = refresh.fn("resampled", None, dsp.EVALUATION, None, None, False,
                        operator_request(monkeypatch))
-    assert again[5] == dsp.EVALUATION and again[3] == "test"
-    assert dsp.handed_view(None, dsp.WORKSPACES, "demo", None) == (dsp.WORKSPACES, "demo", None)
+    assert again[5] == dsp.EVALUATION and again[1] == "resampled" and again[3] is None
+    assert return_to not in refresh.inputs
+    assert dsp.handed_view(None, dsp.WORKSPACES, "demo") == (dsp.WORKSPACES, "demo", None)
+
+
+def _elem(demo, elem_id):
+    return next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == elem_id)
+
+
+def test_another_workspace_chosen_ends_the_return_to_test(root, monkeypatch):
+    """IE-8: "Back to Test ›" hands Test a version alone, for Test's own workspace (Test keeps
+    its workspace and checkpoint). The return was kept for the session, so with another
+    workspace chosen in Datasets it handed that workspace's version to Test's old workspace,
+    whose Start then refused it. Choosing another workspace (a row, the Workspace select) now
+    ends the return: the primary reads "Open in Test ›" and hands the workspace too. The same
+    workspace chosen again keeps it."""
+    from tests.fixtures.operator_access import operator_request
+
+    _serving(monkeypatch, None)
+    demo, _ctx, fns = _page()
+    request = operator_request(monkeypatch)
+    asked = {"view": dsp.EVALUATION, "workspace": "demo", "return_to": "test"}
+    data, chosen, allowed, back = fns["_refresh"].fn("demo", None, dsp.WORKSPACES, None, asked,
+                                                     False, request)[:4]
+    assert (chosen, back) == ("demo", "test")
+    select, pick = fns["_select"], fns["_pick_workspace"]
+    button = select.outputs.index(_elem(demo, ev.TEST_ID))
+
+    class Row:
+        def __init__(self, key):
+            self._data = {"key": key}
+
+    same = select.fn(data, "demo", None, None, allowed, back, Row("demo"))
+    assert same[1] == "test" and same[button]["value"] == ev.BACK_TO_TEST
+    other = select.fn(data, "demo", None, None, allowed, back, Row("resampled"))
+    assert other[:2] == ["resampled", None] and other[button]["value"] == ev.OPEN_IN_TEST
+    picked = pick.fn(data, "resampled", "demo", None, None, allowed, back)
+    assert picked[:2] == ["resampled", None] and picked[button]["value"] == ev.OPEN_IN_TEST
+    assert select.outputs[1] is pick.outputs[1] is fns["_refresh"].outputs[3]   # the return
+
+
+def test_a_slow_opening_never_writes_back_the_selection_over_a_choice_made_meanwhile(
+        root, monkeypatch):
+    """A18 / G4, through the page served by Gradio (§5.5's test: the Datasets selection under
+    a slow refresh with a click in between, the event order controlled, no sleep): the page's
+    opening is held inside its read while a row is clicked, then while the Workspace select is
+    picked. In the selection's one group the choice waits for the opening asked before it and
+    is the last one written, its workspace's details drawn last. Each listener in a group of
+    its own (the G4 defect), the choice ran during the held read and the opening, ending last,
+    wrote back the workspace it had started from."""
+    import threading
+
+    from tests.fixtures.served_page import ServedSession, served
+
+    _serving(monkeypatch, None)
+    real = dsp.read_datasets
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+
+    def read_datasets(*args, **kwargs):
+        if hold.is_set():
+            hold.clear()
+            entered.set()
+            assert release.wait(30), "never released"
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dsp, "read_datasets", read_datasets)
+    demo, _ctx, fns = _page()
+    refresh, select, pick = fns["_refresh"], fns["_select"], fns["_pick_workspace"]
+    selected, details = select.outputs[0], _elem(demo, "shep-ds-details")
+    workspace_select = _elem(demo, "shep-ds-ev-workspace")
+
+    def opening():
+        data = [None] * len(refresh.inputs)
+        data[refresh.inputs.index(_elem(demo, "shep-ds-view"))] = dsp.WORKSPACES
+        return browser.join(refresh, data)
+
+    def held(act):
+        """The opening asked and held in its read; `act` asked meanwhile and left 1.5 s to
+        answer before the opening goes on (in the group it cannot: the opening came first)."""
+        hold.set()
+        entered.clear()
+        release.clear()
+        events = [opening()]
+        assert entered.wait(30), "the held opening did not start"
+        events.append(act())
+        assert not browser.wait(events[1], timeout=1.5), "the choice ran beside the opening"
+        release.set()
+        assert browser.wait(*events)
+        assert browser.order.index(events[0]) < browser.order.index(events[1])
+        return browser.done[events[1]]["output"]["data"]
+
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        assert browser.wait(opening())
+        first = browser.state(selected)
+        other = "resampled" if first != "resampled" else "demo"
+        drawn = held(lambda: browser.join(select, [None] * len(select.inputs), {"key": other}))
+        assert browser.state(selected) == other, "the click was undone"
+        assert r.keep_as(other) in drawn[select.outputs.index(details)]
+        data = [None] * len(pick.inputs)
+        data[pick.inputs.index(workspace_select)] = first
+        drawn = held(lambda: browser.join(pick, data))
+        assert browser.state(selected) == first, "the pick was undone"
+        assert r.keep_as(first) in drawn[pick.outputs.index(details)]

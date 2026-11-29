@@ -497,7 +497,7 @@ def test_test_and_datasets_hand_the_version_over_and_test_keeps_its_checkpoint(s
     request = operator_request(monkeypatch)
     refresh = next(fn for fn in demo.fns.values()
                    if fn.name == "_refresh" and "create_datasets_page" in fn.fn.__qualname__)
-    answer = refresh.fn("other", None, dsp.WORKSPACES, None, None, asked, False, request)
+    answer = refresh.fn("other", None, dsp.WORKSPACES, None, asked, False, request)
     data, chosen, _allowed, back, cleared, shown = answer[:6]
     assert (chosen, back, cleared, shown) == ("demo", "test", None, dsp.EVALUATION)
     _import(_supplied("sup-1"), monkeypatch)
@@ -511,12 +511,32 @@ def test_test_and_datasets_hand_the_version_over_and_test_keeps_its_checkpoint(s
     test_refresh = next(fn for fn in demo.fns.values()
                         if fn.name == "_refresh" and "create_test_page" in fn.fn.__qualname__)
     key = f"gatv2/{CHILD_RUNS['disease']}/last.pt"
+    model_state = test_refresh.inputs[2]                            # the checkpoint chosen
+    checkpoint = next(b for b in test_refresh.outputs
+                      if getattr(b, "elem_id", None) == "shep-test-model")
+
+    def kept(out):
+        """The checkpoint Test draws and keeps after a hand-off, its select's and its state's."""
+        return (out[test_refresh.outputs.index(checkpoint)]["value"],
+                out[test_refresh.outputs.index(model_state)])
+
     out = test_refresh.fn("demo", None, key, None, {"workspace": None, "items": []}, None,
                           handed, request)
     states = out[:5]
     assert states[0]["versions"] and out[5] is None                 # the hand-off is cleared
     version_update = out[6 + 3]
     assert version_update["value"] == "sup-1"
+    # IE-2: the checkpoint it had is the one it keeps, drawn in its select and kept as chosen
+    # (of the demo's two checkpoints Test never picks one itself: a hand-off that took the
+    # key away would leave both empty).
+    assert kept(out) == (key, key)
+    # "Open in Test ›" hands the workspace too, and no key: on Test's own workspace the
+    # checkpoint stays as well.
+    opened = ev.test_hand_off(data, "demo", "sup-1", None)
+    assert "key" not in opened and opened["workspace"] == "demo"
+    again = test_refresh.fn("demo", None, key, None, {"workspace": None, "items": []}, None,
+                            opened, request)
+    assert kept(again) == (key, key) and again[6 + 3]["value"] == "sup-1"
     # A version listed with another digest than the one chosen is said, never chosen.
     stale = {**handed, "manifest_sha256": "0" * 64}
     assert tp.handed_version(page, stale)[0] is None
@@ -531,3 +551,189 @@ def test_open_in_test_hands_the_workspace_too():
     assert ev.test_hand_off(data, "demo", "v", "test") == {"version": "v",
                                                            "manifest_sha256": "a" * 64}
     assert ev.test_hand_off(data, "demo", "gone", None) is None
+
+
+# --------------------------------------------------------------------------- the form's wiring
+def _view():
+    """The Datasets page built alone (its Evaluation data view's form wired as the page wires
+    it), its listeners by name."""
+    from src.webui.components import datasets_page as dsp
+    from src.webui.shell import standalone_context
+
+    with gr.Blocks() as demo:
+        ctx = standalone_context(demo)
+        dsp.create_datasets_page(ctx)
+    return demo, {fn.name: fn for fn in demo.fns.values()}
+
+
+def _block(demo, elem_id):
+    return next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == elem_id)
+
+
+def test_the_form_follows_the_workspace_chosen_while_it_is_open(site, monkeypatch):
+    """IE-1: with the form open, another workspace chosen (the Workspace select, a row of
+    Workspaces, a hand-off: every writer of the shared selection) left the form's
+    workspace-dependent choices as they were. A KG edge set kept the old workspace's Run and
+    Checkpoint listing, enabled, and its "Train a base first" line unsaid; Preview then
+    resolved that listing's (arch, run, file) under the new workspace; the filled label
+    stayed the old workspace's. The selection's change now draws the form for the new
+    workspace as a kind's choice does (`_on_form_workspace`): its own listing (none here:
+    the Checkpoint field and Preview dimmed, each with its need line, E6), its own label;
+    a label the reader typed stays, and nothing is read while the form is closed."""
+    from src.api.services import server_lists
+    from src.webui.components import datasets_page as dsp
+
+    shutil.copytree(site.demo, site.ws / "plain", ignore=shutil.ignore_patterns("runs"))
+    request = operator_request(monkeypatch)
+    data = dsp.read_datasets()
+    models, *fields, label, filled = ev._on_kind(data, "demo", ev.KG_EDGES, {}, None, "", None,
+                                                 request)
+    checkpoint, why, preview, preview_why = fields[3], fields[4], fields[8], fields[9]
+    assert models["items"] and checkpoint["choices"] and checkpoint["interactive"] is True
+    assert why["value"] == "" and preview["interactive"] is True and preview_why["value"] == ""
+    assert label["value"] == filled == "demo-test"
+    # Another workspace chosen with the form open: its listing, its need lines, its label.
+    models, *fields, label, filled = ev._on_form_workspace(
+        data, "plain", ev.KG_EDGES, {}, "test", filled, filled, True, request)
+    checkpoint, why, preview, preview_why = fields[3], fields[4], fields[8], fields[9]
+    assert models == {"items": [], "problem": None}
+    assert checkpoint["choices"] == [] and checkpoint["interactive"] is False
+    assert ev.NO_CHECKPOINT in why["value"]
+    assert preview["interactive"] is False and ev.NO_CHECKPOINT_TO_PREVIEW in preview_why["value"]
+    assert label["value"] == filled == "plain-test"
+    # So Preview resolves this workspace's listing: demo's checkpoint key is not in it.
+    form = ev.ImportForm(ev.KG_EDGES, "plain", checkpoint=site.base_key, role="test",
+                         label=filled)
+    preview_, refusal = ev.preview_version(form, models, request)
+    assert preview_ is None and "Choose a checkpoint of this workspace." in refusal
+    # A label the reader typed stays; back on demo its checkpoints are listed again.
+    models, *fields, label, kept = ev._on_form_workspace(
+        data, "demo", ev.KG_EDGES, {}, "test", "mine", filled, True, request)
+    assert models["items"] and fields[3]["interactive"] is True
+    assert label == gr.update() and kept == filled
+    # A generated split's roles are the workspace's own (`generated_roles`).
+    _models, *fields, label, filled = ev._on_form_workspace(
+        data, "plain", ev.GENERATED, {}, None, "", None, True, request)
+    assert fields[6]["choices"] == ["train", "val"] and label["value"] == "plain-val"
+    # Closed, the form reads nothing and draws nothing.
+    monkeypatch.setattr(server_lists, "list_checkpoints",
+                        lambda *a, **k: pytest.fail("a closed form listed checkpoints"))
+    closed = ev._on_form_workspace(data, "plain", ev.KG_EDGES, {}, "test", "", None, False,
+                                   request)
+    assert closed == [gr.update()] * len(closed) and len(closed) == ev._KIND_FIELDS
+    # Wired to the shared selection itself, so every writer of it is followed.
+    demo, fns = _view()
+    follow = fns["_on_form_workspace"]
+    selected = follow.inputs[1]
+    assert (selected._id, "change") in follow.targets
+    assert _block(demo, ev.CHECKPOINT_ID) in follow.outputs
+    assert _block(demo, "shep-ds-ev-label") in follow.outputs
+    assert {fns["_select"].outputs[0], fns["_pick_workspace"].outputs[0],
+            fns["_refresh"].outputs[1]} == {selected}
+    # A preview is compared with the form after that redraw, never beside it: beside it, the
+    # form's old checkpoint was sent against the new workspace's listing and refused by the
+    # select ("not in the list of choices", seen in the real app).
+    assert [fn.name for fn in demo.fns.values() if fn.trigger_after == follow._id] == [
+        "_on_form_change"]
+    assert [fn.name for fn in demo.fns.values() if (selected._id, "change") in fn.targets
+            and _block(demo, ev.CHECKPOINT_ID) in fn.inputs] == []
+
+
+def test_a_field_edited_while_preview_runs_is_said_against_the_preview(site, monkeypatch):
+    """IE-3: Preview's answer drew its preview as current and Import enabled, though a field
+    was edited while it ran (G9 keeps a KG edge set's preview inside the request); Import
+    then refused on the server, against E5. Once drawn, the preview is compared with the
+    form as it is then (`_on_form_change`, a step after Preview's), so the edit is said by
+    ▲ and Import waits for a new preview."""
+    demo, fns = _view()
+    preview_fn = fns["_on_preview"]
+    after = [fn for fn in demo.fns.values() if fn.trigger_after == preview_fn._id]
+    assert [fn.name for fn in after] == ["_on_form_change"], [fn.name for fn in after]
+    (compare,) = after
+    assert compare.inputs[0] in preview_fn.outputs                 # the preview just drawn
+    assert compare.inputs[1:] == preview_fn.inputs[1:]             # the form as it is now
+    assert compare.outputs == preview_fn.outputs[1:]               # its ▲, Import and its line
+    # What that step draws for a label edited while the preview ran.
+    preview, _ = ev.preview_version(_supplied("v5"), None, operator_request(monkeypatch))
+    html, update, note = compare.fn(preview, ev.SUPPLIED, "demo", "cases.json", None, "demo",
+                                    None, "keep", "v5-edited")
+    assert "This preview no longer matches the form: the version label changed" in html
+    assert update["interactive"] is False and ev.PREVIEW_AGAIN in note
+
+
+def test_without_a_version_to_choose_no_control_waits_for_one(site, monkeypatch):
+    """IE-6 (E1, R-WHY): with no results registry, Open in Test › stood dimmed with "Choose
+    a version in the list first.", a need the reader cannot meet (its cause is the registry
+    setting, whose notice the list says), and an empty, dimmed Workspace select stood with
+    nothing beside it. As the CP0 mockup E1 draws it: the notice alone, and Import version…
+    dimmed with its phrase; the details' footer stands while the list holds a version to
+    choose, the Workspace select while no setting empties the list."""
+    from src.webui.components import datasets_page as dsp
+
+    demo, fns = _view()
+    refresh = fns["_refresh"]
+    ws_row = refresh.outputs[refresh.outputs.index(_block(demo, "shep-ds-ev-workspace")) - 1]
+    test_ft = refresh.outputs[refresh.outputs.index(_block(demo, ev.TEST_ID)) - 1]
+    assert ws_row.elem_classes == ["shep-ds-evws"] and test_ft.elem_classes == ["shep-panel-ft"]
+    request = operator_request(monkeypatch)
+
+    def drawn():
+        out = refresh.fn(None, None, dsp.EVALUATION, None, None, False, request)
+        return (out[refresh.outputs.index(ws_row)]["visible"],
+                out[refresh.outputs.index(test_ft)]["visible"], out)
+
+    # A registry with no version mapped against demo's graph yet: the select, no footer.
+    assert drawn()[:2] == (True, False)
+    _import(_supplied("sup-1"), monkeypatch)
+    assert drawn()[:2] == (True, True)                              # a version to choose
+    monkeypatch.delenv("SHEPHERD_REGISTRY")
+    ws_shown, test_shown, out = drawn()
+    assert (ws_shown, test_shown) == (False, False)
+    why = out[refresh.outputs.index(_block(demo, "shep-ds-ev-open-why"))]
+    assert "Needs a results registry" in why
+    line = out[refresh.outputs.index(_block(demo, "shep-ds-ev-line"))]
+    assert line.count('data-notice="registry"') == 1
+    assert ev.view_controls({"rows": [], "notice": {"key": "workspaces_root"}}, None) == {
+        "workspace": False, "test": False}
+
+
+def test_a_kg_edge_set_with_no_checkpoint_dims_preview_with_its_need(site, monkeypatch):
+    """IE-7 (E6: only the Checkpoint field and Preview are dimmed): with no trained base in
+    the workspace, a KG edge set dimmed only the Run and Checkpoint selects; Preview stayed
+    usable and refused when pressed ("Choose a checkpoint of this workspace."). Now Preview
+    is dimmed too, its need line under it (R-WHY), and the other kinds never are."""
+    from src.webui.components import datasets_page as dsp
+
+    shutil.copytree(site.demo, site.ws / "plain", ignore=shutil.ignore_patterns("runs"))
+    request = operator_request(monkeypatch)
+    data = dsp.read_datasets()
+    _models, *fields, _label, _filled = ev._on_kind(data, "plain", ev.KG_EDGES, {}, None, "",
+                                                    None, request)
+    preview, why = fields[8], fields[9]
+    assert preview["interactive"] is False
+    assert why["value"] == r.marked_line("neutral", ev.NO_CHECKPOINT_TO_PREVIEW)
+    assert ev.NO_CHECKPOINT_TO_PREVIEW == "No checkpoint to take the edges from."
+    for kind in (ev.SUPPLIED, ev.GENERATED):
+        _models, *fields, _label, _filled = ev._on_kind(data, "plain", kind, {}, None, "", None,
+                                                        request)
+        assert fields[8]["interactive"] is True and fields[9]["value"] == "", kind
+    # Drawn under Preview, in the form's column: the walk's ``disabled-reason`` reads it there.
+    demo, _fns = _view()
+    column = _block(demo, "shep-ds-ev-fields")
+    kids = [b.elem_id for b in column.children if getattr(b, "elem_id", None)]
+    assert kids.index("shep-ds-ev-preview-why") == kids.index("shep-ds-ev-preview") + 1
+
+
+def test_the_pieces_test_and_evaluation_data_share_have_one_source():
+    """IE-10: `said` was copied verbatim into this module from Test's, `_access` was defined
+    here and never called, and the style of the shared version rendering
+    (`renderers.version_counts_html`) was copied into both pages' sheets. Each now has one
+    source: Test takes `said` from here (as it takes `case_free`), the dead helper is gone,
+    and both sheets draw the units' style from its renderer (`renderers.version_units_css`)."""
+    from src.webui.components import test_page as tp
+
+    assert tp.said is ev.said and not hasattr(ev, "_access")
+    for sheet, scope in ((tp.PAGE_CSS, tp._PAGE), (ev.PAGE_CSS, ev._PAGE)):
+        assert r.version_units_css(scope) in sheet
+        assert sheet.count(".shep-version-units {") == 1
+    assert "selection, preview and" not in (tp.__doc__ or "")

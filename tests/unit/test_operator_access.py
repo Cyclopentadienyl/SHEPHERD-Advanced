@@ -923,8 +923,10 @@ GATED_HANDLERS = {
                                               "_on_results_export"),
     # Datasets › Evaluation data (the Datasets round's T05): the import form opens over the
     # import folder (patient-level data), a KG edge set's checkpoints are listed (every
-    # checkpoint opened), and Preview and Import read and write the registry.
-    "src.webui.components.evaluation_import": ("_on_import_open", "_on_kind", "_on_run",
+    # checkpoint opened, for a kind chosen and for a workspace chosen with the form open),
+    # and Preview and Import read and write the registry.
+    "src.webui.components.evaluation_import": ("_on_import_open", "_on_kind",
+                                               "_on_form_workspace", "_on_run",
                                                "_on_preview", "_on_import"),
 }
 
