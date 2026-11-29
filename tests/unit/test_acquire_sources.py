@@ -20,9 +20,11 @@ The acquisition: the checks by level, the batch, the command and the service.
   (A06), a saved URL changed after the plan changes nothing about it and the
   next plan takes it (A03), an import-folder file is found by its role's
   kind, and Check takes only a file with no receipt;
-- **through the job runner** (`start`, `retry`, a cancel, the progress file):
-  these need the runner's data slot (`TrainingManager.start_data_job`, the
-  jobs lane) and the ``sources`` job type, and run once those have merged.
+- **through the job runner** (`start` and `retry` over
+  `TrainingManager.start_data_job` and `job_status`, the ``sources`` job
+  type): a Get is one data job that keeps its files, and Retry is a new job
+  from the record's choices; the real-socket runs (a cancel, the progress
+  file, A03, A06) are in the integration file.
 
 Module: tests/unit/test_acquire_sources.py
 """
@@ -406,9 +408,8 @@ class TestTheSnapshot:
 
 
 # ---------------------------------------------------------------------------
-# Through the job runner: needs `TrainingManager.new_job_id`, `start_data_job`,
-# `job_status` and `cancel_job` (the jobs lane, INTERFACE_SPEC §2.7) and the
-# runner's ``sources`` job type (this lane's hand-off row, §5.8). Phase B.
+# Through the job runner: `TrainingManager.new_job_id`, `start_data_job` and
+# `job_status` (INTERFACE_SPEC §2.7), with the runner's ``sources`` job type.
 # ---------------------------------------------------------------------------
 @pytest.fixture
 def runner(monkeypatch):

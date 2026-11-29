@@ -41,8 +41,21 @@ Items run one after another, in role order; each is published only when it
 reads as its role, with a receipt. Nothing printed names a credential or a
 signed query: every URL is said through `strip_credentials`.
 
+**As a data job** (`TrainingManager.start_data_job`, INTERFACE_SPEC §2.7) the
+runner appends ``--job-id`` and ``--progress-file``. The command builds its
+`JobProgress` before anything else (the runner starts it with SIGINT held, and
+a cancel that came while it started is taken there), reports each role's
+stage, bytes and level through it, checks that its service still runs
+immediately before each publish (`src.kg.acquire`), and once the batch is over
+ignores SIGINT: nothing more can be published, so a cancel that comes later
+changes nothing. A batch that kept every file writes the stage ``published``
+(`job_progress.PUBLISHED`), its commit point, so a service that dies after it
+reads the job as complete. Run by hand, without ``--job-id``, it takes an id
+from the runner's own form (`TrainingManager.new_job_id`).
+
 Exit status: 0 every item kept; 1 an item was not kept (the others were); 2 an
-argument or a settings error, nothing done; 130 cancelled (SIGINT): nothing
+argument or a settings error, nothing done; 130 cancelled (SIGINT), or
+stopped because the service that started it is gone (`JobOrphaned`): nothing
 more is published, the job's staging is removed, and what was kept before
 stays.
 
@@ -53,9 +66,8 @@ from __future__ import annotations
 import argparse
 import logging
 import re
-import secrets
+import signal
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -79,12 +91,6 @@ _WORDS = {"mondo": "MONDO", "hpo": "HPO", "phenotype_hpoa": "Disease annotations
 
 class UsageError(ValueError):
     """An argument this command cannot act on; nothing was done."""
-
-
-def _by_hand_job_id() -> str:
-    """A job id for a run by hand, in the runner's form
-    (``sources-<YYYYmmdd>-<HHMMSS>-<6 hex>``, UTC)."""
-    return f"sources-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
 
 
 def _pairs(values: Sequence[str], what: str) -> List[Tuple[str, str]]:
@@ -200,6 +206,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="the source files folder (absolute; it must exist)")
     parser.add_argument("--job-id", default=None,
                         help="names this job's staging and receipts (the runner gives it)")
+    parser.add_argument("--progress-file", default=None, type=Path,
+                        help="where this job reports its progress (the runner gives it)")
     parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
                         help="a host the destination rule admits although it is not public")
     parser.add_argument("--name", action="append", default=[], metavar="ROLE=NAME",
@@ -209,42 +217,73 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s",
                         stream=sys.stderr)
 
+    from src.utils.job_progress import PUBLISHED, JobOrphaned, JobProgress
+
     try:
-        root = args.sources_dir
-        if not root.is_absolute() or not root.is_dir():
-            raise UsageError(f"--sources-dir {root} is not an absolute path to a folder")
-        job_id = args.job_id or _by_hand_job_id()
-        if not _JOB_ID.fullmatch(job_id):
-            raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
-        names = {role: _plain_name(name) for role, name in _pairs(args.name, "a name")}
-        items, defaults = plan(args.items, root=root, job_id=job_id, names=names)
-        allowed = tuple(args.allowed_host)
-        if defaults:
-            from src.ontology.settings import OntologySettingsError
+        # First, before the staging and the long work (module docstring): a
+        # cancel the runner held while this command started is taken here.
+        progress = JobProgress(args.progress_file)
+        try:
+            root, job_id, items, allowed = _arguments(args)
+        except UsageError as exc:
+            print(f"acquire_sources: {exc}. Nothing was done.", file=sys.stderr)
+            return EXIT_USAGE
 
-            try:
-                items, configured_hosts = _configured(items)
-            except OntologySettingsError as exc:
-                raise UsageError(f"the settings cannot be read: {exc}") from None
-            allowed = allowed + tuple(h for h in configured_hosts if h not in allowed)
-    except UsageError as exc:
-        print(f"acquire_sources: {exc}. Nothing was done.", file=sys.stderr)
-        return EXIT_USAGE
+        from src.kg.acquire import acquire
+        from src.ontology.download import DestinationPolicy
 
-    from src.kg.acquire import acquire
-    from src.ontology.download import DestinationPolicy
-
-    print(f"Getting {len(items)} source file(s) into {root} (job {job_id}).", flush=True)
-    try:
+        print(f"Getting {len(items)} source file(s) into {root} (job {job_id}).", flush=True)
         results = acquire(root, items, job_id=job_id,
-                          policy=DestinationPolicy(allowed_hosts=allowed))
+                          policy=DestinationPolicy(allowed_hosts=allowed), progress=progress)
+        # The batch is over: nothing more can be published, so a cancel from
+        # here on changes nothing (the runner reads this exit as it is).
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        kept = all(r.kept for r in results)
+        if kept:
+            progress.stage(PUBLISHED)
     except KeyboardInterrupt:
         print("Cancelled: nothing more was kept, and this job's staging was removed.",
               flush=True)
         return EXIT_CANCELLED
+    except JobOrphaned as exc:
+        print(f"Stopped: {exc}; this job's staging was removed.", flush=True)
+        return EXIT_CANCELLED
     for result in results:
         print(_say(result), flush=True)
-    return EXIT_KEPT if all(r.kept for r in results) else EXIT_NOT_KEPT
+    return EXIT_KEPT if kept else EXIT_NOT_KEPT
+
+
+def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ...]]:
+    """The folder, the job id, the batch and the allowed hosts the command
+    line names, the ``default`` roles' URLs read once from the settings.
+
+    Raises:
+        UsageError: an argument this command cannot act on, or settings that
+            cannot be read; nothing was done.
+    """
+    root = args.sources_dir
+    if not root.is_absolute() or not root.is_dir():
+        raise UsageError(f"--sources-dir {root} is not an absolute path to a folder")
+    if args.job_id is None:
+        from src.api.services.training_manager import training_manager
+
+        job_id = training_manager.new_job_id("sources")
+    else:
+        job_id = args.job_id
+    if not _JOB_ID.fullmatch(job_id):
+        raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
+    names = {role: _plain_name(name) for role, name in _pairs(args.name, "a name")}
+    items, defaults = plan(args.items, root=root, job_id=job_id, names=names)
+    allowed = tuple(args.allowed_host)
+    if defaults:
+        from src.ontology.settings import OntologySettingsError
+
+        try:
+            items, configured_hosts = _configured(items)
+        except OntologySettingsError as exc:
+            raise UsageError(f"the settings cannot be read: {exc}") from None
+        allowed = allowed + tuple(h for h in configured_hosts if h not in allowed)
+    return root, job_id, items, allowed
 
 
 if __name__ == "__main__":
