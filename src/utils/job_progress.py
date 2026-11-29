@@ -20,17 +20,31 @@ time estimate. A CLI run by hand passes no file (`path=None`): nothing is
 written, and the parent is not watched.
 
 **The parent is watched** (`check_parent`): the runner is the child's parent,
-and a child whose parent changed (the service died, and the child was
-adopted) raises `JobOrphaned`, a `BaseException` like the SIGINT a cancel
-sends (`KeyboardInterrupt`), so the child's cleanup paths that already end a
-cancel end it too: it removes its own staging and exits **before it publishes
-anything**. The check runs at every tick (`stage`, `advance`, `item`), and the
-child calls it once more immediately before each publish. What it cannot see:
-a parent that died before the child built its `JobProgress` (the first second
-of the child's start), since the parent is the one the child had then; the
-service's next start marks such a job interrupted and removes its staging
-(`TrainingManager.open_records`), so the child's own publish then finds
-nothing to publish.
+and a child whose parent is no longer the runner (the service died, and the
+child was adopted) raises `JobOrphaned`, a `BaseException` like the SIGINT a
+cancel sends (`KeyboardInterrupt`), so the child's cleanup paths that already
+end a cancel end it too: it removes its own staging and exits **before it
+publishes anything**. The check runs at every tick (`stage`, `advance`,
+`item`), and the child calls it once more immediately before each publish.
+**The runner names itself**: it starts the child with its own pid in
+`OWNER_ENV`, and that pid is the parent the child must have. So a child
+adopted before it built its `JobProgress` (the service died during the
+child's imports, which take about a second for a build) is seen as orphaned
+at its first check too, and never publishes the staging it makes after the
+service's next start has removed what the job owned then
+(`TrainingManager.open_records`). A child started otherwise with a progress
+file (by hand) watches the parent it had when it built its `JobProgress`.
+
+**A cancel that lands while the child starts waits for it**: the runner
+starts the child with SIGINT blocked (`training_manager._started_with_sigint_held`,
+as it starts a test run), so a cancel's SIGINT that arrives while the
+interpreter still starts stays pending instead of ending the start with an
+ordinary exit status (Python turns it into a KeyboardInterrupt there and exits
+1, which reads as the job's own failure). `JobProgress` unblocks it when it is
+built, and a pending one is taken there, as the KeyboardInterrupt of any
+cancel. So a child builds its `JobProgress` first, before its staging and
+before its long work: until then a cancel waits (up to the stop's SIGINT
+grace, after which SIGTERM ends it).
 
 **Publishing is the commit point.** After a successful publish the child
 writes the stage `PUBLISHED` and exits 0; a record the service finds
@@ -50,6 +64,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import signal
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -67,9 +82,12 @@ PUBLISHED = "published"
 SUFFIX = ".progress.json"
 #: The file's mode: the job record's (0600), beside which it sits.
 FILE_MODE = 0o600
+#: The environment variable in which the runner names its own pid to the
+#: child it starts: the parent that child must have (`check_parent`).
+OWNER_ENV = "SHEPHERD_JOB_OWNER_PID"
 
-__all__ = ["FORMAT", "JobOrphaned", "JobProgress", "PUBLISHED", "SUFFIX", "progress_file",
-           "read_progress"]
+__all__ = ["FORMAT", "JobOrphaned", "JobProgress", "OWNER_ENV", "PUBLISHED", "SUFFIX",
+           "progress_file", "read_progress"]
 
 
 class JobOrphaned(BaseException):
@@ -77,6 +95,17 @@ class JobOrphaned(BaseException):
     removes its staging and exits before it publishes anything. A
     `BaseException`, as a cancel's `KeyboardInterrupt` is, so the cleanup that
     ends a cancel ends this too."""
+
+
+def _runner_pid() -> Optional[int]:
+    """The pid the runner named in `OWNER_ENV`, or None (not started by the
+    runner, or not a pid)."""
+    raw = os.environ.get(OWNER_ENV, "")
+    try:
+        pid = int(raw)
+    except ValueError:
+        return None
+    return pid if pid > 1 else None
 
 
 def progress_file(directory: Path, job_id: str) -> Path:
@@ -88,6 +117,11 @@ def progress_file(directory: Path, job_id: str) -> Path:
 class JobProgress:
     """What a data job's child is doing, written to its progress file.
 
+    Built first, before the child's staging and long work: with a progress
+    file it takes the SIGINT the runner held while the child started (a
+    pending cancel ends the child here, as a KeyboardInterrupt), and from then
+    on the parent is watched.
+
     Args:
         path: the file the runner named (``--progress-file``); None for a CLI
             run by hand, which writes nothing and watches no parent.
@@ -98,8 +132,9 @@ class JobProgress:
     def __init__(self, path: Optional[Path], *, min_interval: float = 0.5) -> None:
         self.path = Path(path) if path is not None else None
         self.min_interval = float(min_interval)
-        #: The parent this child had when it began to report: the runner.
-        self._parent = os.getppid()
+        #: The parent this child must have: the runner, by the pid it named
+        #: (`OWNER_ENV`); else the parent it had when it began to report.
+        self._parent = _runner_pid() or os.getppid()
         name = self.path.name if self.path is not None else ""
         self._state: Dict[str, Any] = {
             "format": FORMAT,
@@ -109,11 +144,16 @@ class JobProgress:
             "unit": None, "items": {},
         }
         self._written_at: Optional[float] = None
+        if self.path is not None and hasattr(signal, "pthread_sigmask"):
+            # The runner started this child with SIGINT blocked; a cancel
+            # that came while it started is pending, and is taken here.
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
 
     def check_parent(self) -> None:
-        """Raise `JobOrphaned` when the parent this child began with is no
-        longer its parent (the service died, and the child was adopted).
-        Nothing is checked for a CLI run by hand (no progress file)."""
+        """Raise `JobOrphaned` when this child's parent is not the runner
+        that started it (the service died, and the child was adopted; also
+        before this `JobProgress` was built). Nothing is checked for a CLI run
+        by hand (no progress file)."""
         if self.path is None:
             return
         now = os.getppid()

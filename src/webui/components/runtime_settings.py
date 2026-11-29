@@ -67,12 +67,17 @@ Module: src/webui/components/runtime_settings.py
 from __future__ import annotations
 
 import os
-from typing import Any, Mapping, Optional
+from typing import Any, List, Mapping, Optional
 
 import gradio as gr
 
-from src.api.services.backend_control import is_training_active, restart_backend, stop_backend
-from src.api.services.training_manager import GPU, training_manager
+from src.api.services.backend_control import (
+    GPU_JOB_NAME,
+    is_training_active,
+    restart_backend,
+    running_job_names,
+    stop_backend,
+)
 from src.config.runtime_presets import (
     ALLOCATOR_PRESETS,
     load_runtime_settings,
@@ -123,26 +128,36 @@ RESTART_QUESTION = ("Restart the backend? Every open page reconnects in a few se
 #: Why Restart Backend is off while nothing waits for it (`restart_applies`).
 RESTART_IDLE = "Restart Backend is off: a restart would run the same allocator."
 
+
+def _off_while(names: List[str]) -> str:
+    """Restart and Stop service are off while the jobs `names` run."""
+    return (f"Restart and Stop service are off while {' and '.join(names)} "
+            f"{'runs' if len(names) == 1 else 'run'}.")
+
+
 #: Why Restart and Stop service are off while a GPU job runs (the backend
 #: refuses both too: a re-exec or a stop would end the job's process), said
-#: beside the buttons; while only a data job runs, `_restart_busy_words` names
-#: it instead.
-RESTART_BUSY = "Restart and Stop service are off while a GPU job (training or a test run) runs."
+#: beside the buttons; whatever runs is named by `_restart_busy_words`.
+RESTART_BUSY = _off_while([GPU_JOB_NAME])
+#: The same, when the job runner cannot be read now.
+RESTART_UNREAD = ("Restart and Stop service are off: the job runner could not be read, so a "
+                  "job may be running.")
 
 
 def _restart_busy_words() -> str:
     """Why Restart and Stop service are off, read when a job was found
-    running (`is_training_active`): `RESTART_BUSY` while a GPU job runs, or
-    when none can be read now; while only a data job runs, that job by its
-    type's noun ("… off while a workspace build runs"), so the words never
-    say a GPU job runs when none does (§2.7)."""
-    try:
-        running = training_manager.running_jobs()
-    except Exception:  # noqa: BLE001 - words beside a button already turned off
-        return RESTART_BUSY
-    if not running or any(job["resource"] == GPU for job in running):
-        return RESTART_BUSY
-    return f"Restart and Stop service are off while {running[0]['noun'].lower()} runs."
+    running (`is_training_active`): the jobs that run now, named as the
+    backend's refusal names them (`backend_control.running_job_names`, the
+    one rule): `RESTART_BUSY` while a GPU job runs, "… off while a workspace
+    build runs" while a data job does, and both when both run, so a job that
+    runs is never left out (§2.7); `RESTART_UNREAD` when the runner cannot
+    be read. When it lists none (the job found has ended since, until the
+    next refresh) the words stay `RESTART_BUSY`, as they always were: the
+    pages' tests stand a lock in for a GPU job that way."""
+    names = running_job_names()
+    if names is None:
+        return RESTART_UNREAD
+    return _off_while(names) if names else RESTART_BUSY
 
 #: Stop service (UI-06e): a service started from its desktop entry has no
 #: terminal to stop it from. Asked once before it stops

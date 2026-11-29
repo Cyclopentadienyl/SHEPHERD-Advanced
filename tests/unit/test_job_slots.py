@@ -18,6 +18,8 @@ Module: tests/unit/test_job_slots.py
 """
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -206,12 +208,64 @@ def test_a_data_job_starts_with_no_workspaces_root_and_never_blocks_serving(prob
                                "one data job runs at a time, so a probe data job cannot start "
                                "until it has ended. Nothing was started.")
     assert probe.job_status(second["job_id"]) is None, "the refused job left nothing"
+    # JOBS-R4: the refusal's status is the refused job's own (it never
+    # started), not the running job's ("running").
+    assert second["status"] == "idle", second
 
     cancelled = probe.cancel_job(started["job_id"])
     assert cancelled["success"] is True and cancelled["status"] == "cancelled", cancelled
     status = probe.job_status(started["job_id"])
     assert status["status"] == "cancelled" and status["exit_code"] == 130
     assert status["kind"] == KIND and status["noun"] == NOUN and status["resource"] == tm.DATA
+
+
+#: Imported by `site` while the data job's interpreter starts, before its
+#: script's first line, with Python's own SIGINT handler already in place: it
+#: says so, then holds the start until the cancel's SIGINT is either delivered
+#: here (a KeyboardInterrupt ends the start, exit 1) or pending (held).
+STARTING = """
+import os, pathlib, signal, time
+marker = os.environ.get("SHEPHERD_TEST_STARTING")
+if marker:
+    pathlib.Path(marker).write_text("starting")
+    while signal.SIGINT not in signal.sigpending():
+        time.sleep(0.01)
+"""
+
+
+@POSIX
+def test_a_cancel_that_lands_while_a_data_job_s_interpreter_starts_is_a_cancel(
+        probe, monkeypatch, tmp_path):
+    """JOBS-R2, as K8-13 for a test run: a cancel's SIGINT that landed while
+    a data job's interpreter still started ended the start with exit status
+    1 ("Fatal Python error: init_import_site ... KeyboardInterrupt"), which
+    reads as the job's own failure. The child now starts with SIGINT held
+    and takes it when it builds its JobProgress, so the cancel is a cancel:
+    ended by the SIGINT, never escalated. The cancel is sent once the child
+    is provably inside its start."""
+    hold = tmp_path / "hold"
+    hold.mkdir()
+    (hold / "sitecustomize.py").write_text(STARTING)
+    marker = tmp_path / "starting.txt"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        part for part in (str(hold), os.environ.get("PYTHONPATH")) if part))
+    monkeypatch.setenv("SHEPHERD_TEST_STARTING", str(marker))
+    monkeypatch.setattr(tm, "STOP_GRACE_SECONDS", 60.0)
+    started = start_probe(probe, "sleep")
+    assert started["success"], started
+    deadline = time.monotonic() + 60
+    while not marker.exists():
+        assert time.monotonic() < deadline, "the probe's interpreter did not start"
+        time.sleep(0.02)
+    answer = probe.cancel_job(started["job_id"])
+    job = probe._last[KIND]
+    said = job.tail()
+    assert answer["status"] == "cancelled", (job.exit_code, said[-6:])
+    status = probe.job_status(started["job_id"])
+    assert status["status"] == "cancelled" and status["exit_code"] in (130, -signal.SIGINT), (
+        status, said[-6:])
+    assert job.stop_signal == "SIGINT", job.stop_signal
+    assert not any("Fatal Python error" in line for line in said), said[-6:]
 
 
 @POSIX
@@ -367,7 +421,6 @@ def test_stop_service_and_restart_refuse_while_a_data_job_runs(probe, monkeypatc
     import src.webui.components.runtime_settings as rs
 
     monkeypatch.setattr(bc, "training_manager", probe)
-    monkeypatch.setattr(rs, "training_manager", probe)
     started = start_probe(probe, "sleep")
     wait_ready(probe)
     scheduled = []

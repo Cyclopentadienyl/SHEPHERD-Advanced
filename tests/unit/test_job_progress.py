@@ -5,7 +5,9 @@ A data job's progress, as its child reports it (INTERFACE_SPEC §2.7)
 `JobProgress` and the runner reads with `read_progress`; and the parent check,
 **with a real child whose parent is SIGKILLed** (A10): its next tick, and the
 check immediately before its publish, raise `JobOrphaned`, so it removes its
-own staging and publishes nothing.
+own staging and publishes nothing. Also when the service dies before the
+child has built its `JobProgress` (during its imports): the runner names
+itself to the child (`OWNER_ENV`), so the child knows the parent it must have.
 
 Module: tests/unit/test_job_progress.py
 """
@@ -23,13 +25,14 @@ import pytest
 
 from src.utils.job_progress import (
     FORMAT,
+    OWNER_ENV,
     PUBLISHED,
     JobOrphaned,
     JobProgress,
     progress_file,
     read_progress,
 )
-from tests.fixtures.job_processes import live
+from tests.fixtures.job_processes import live, process_stat
 
 REPO = Path(__file__).resolve().parents[2]
 JOB_ID = "build-20261129-071505-ab12cd"
@@ -203,3 +206,113 @@ def test_a_real_child_whose_parent_is_killed_publishes_nothing(tmp_path, mode):
         if child_pid is not None and live(child_pid):
             os.kill(child_pid, signal.SIGKILL)
 
+
+
+# --------------------------------------------------------------- adopted during its imports
+#: The service: a job runner that starts the ``probe`` data job (its script
+#: argv[2], given the work folder) through the one data start, prints the
+#: child's pid, and sleeps until it is killed.
+SERVICE = r"""
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import src.api.services.training_manager as tm
+tm.JOB_TYPES["probe"] = tm.JobType("probe", "A probe data job", "No probe data job is running",
+                                   sys.argv[2], "cancelled", resource=tm.DATA)
+manager = tm.TrainingManager()
+job_id = manager.new_job_id("probe")
+started = manager.start_data_job("probe", job_id=job_id, args=[sys.argv[3]], inputs={},
+                                 owned_paths=[])
+assert started["success"], started
+print(manager.running_jobs()[0]["pid"], flush=True)
+time.sleep(600)
+"""
+
+#: The data job's child, slow to start as a build's is (its imports take
+#: about a second before it can build its JobProgress): it says LOADING, and
+#: waits for GO before it imports the progress module. Then, as a build does,
+#: it makes its staging, checks its parent immediately before its publish,
+#: and publishes; JobOrphaned removes the staging instead. Nothing is printed
+#: after LOADING (its output pipe dies with the service).
+LATE_CHILD = r"""
+import os, shutil, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+work, progress_path = Path(args[0]), Path(args[args.index("--progress-file") + 1])
+(work / "LOADING").write_text(str(os.getppid()))
+while not (work / "GO").exists():          # its imports, while the service dies
+    time.sleep(0.02)
+sys.path.insert(0, {repo!r})
+from src.utils.job_progress import JobOrphaned, JobProgress
+progress = JobProgress(progress_path)
+staging = work / ".build-x"
+try:
+    staging.mkdir()                        # made after the service died
+    (staging / "kg.json").write_text("{{}}")
+    progress.check_parent()                # immediately before the publish
+    os.rename(staging, work / "published")
+    progress.stage("published")
+    (work / "OUTCOME").write_text("published")
+except JobOrphaned as exc:
+    shutil.rmtree(staging, ignore_errors=True)
+    (work / "OUTCOME").write_text(f"orphaned: {{exc}}")
+    raise SystemExit(3)
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="POSIX parents, /proc")
+def test_a_child_adopted_before_it_built_its_progress_publishes_nothing(tmp_path):
+    """JOBS-R1: the service (a real job runner) is SIGKILLed while its data
+    job's child is still in its imports, before it has built its
+    JobProgress, so the parent it sees then is already the adopter. The
+    runner named itself to the child (`OWNER_ENV`), so the check immediately
+    before the publish raises `JobOrphaned`: the staging the child made after
+    the service's death is removed, and nothing is published. It used to
+    compare against the parent it had when it built its JobProgress, the
+    adopter, and published."""
+    pytest.importorskip("fastapi")
+    scripts, work, tmp = tmp_path / "scripts", tmp_path / "work", tmp_path / "tmp"
+    for folder in (scripts, work, tmp):
+        folder.mkdir()
+    (scripts / "service.py").write_text(SERVICE)
+    (scripts / "late_child.py").write_text(LATE_CHILD.format(repo=str(REPO)))
+    # The runner's own progress folder (no records) lands in this test's tmp.
+    service = subprocess.Popen([sys.executable, str(scripts / "service.py"), str(REPO),
+                                str(scripts / "late_child.py"), str(work)],
+                               stdout=subprocess.PIPE, text=True, cwd=str(REPO),
+                               env={**os.environ, "TMPDIR": str(tmp)})
+    child_pid = None
+    try:
+        child_pid = int(service.stdout.readline())
+        _wait(lambda: (work / "LOADING").exists(), 60)
+        assert int((work / "LOADING").read_text()) == service.pid
+        service.send_signal(signal.SIGKILL)
+        service.wait(10)
+        _wait(lambda: int(process_stat(child_pid)[1]) != service.pid)  # adopted
+        (work / "GO").write_text("")
+        _wait(lambda: (work / "OUTCOME").exists())
+        assert (work / "OUTCOME").read_text().startswith(
+            f"orphaned: the service that started this job (pid {service.pid}) is gone")
+        assert not (work / ".build-x").exists(), "the child removed its own staging"
+        assert not (work / "published").exists(), "nothing was published"
+        _wait(lambda: not live(child_pid))
+    finally:
+        if service.poll() is None:
+            service.kill()
+            service.wait(10)
+        if child_pid is not None and live(child_pid):
+            os.kill(child_pid, signal.SIGKILL)
+
+
+def test_the_parent_a_child_must_have_is_the_one_the_runner_named(tmp_path, monkeypatch):
+    """The pid in `OWNER_ENV` is the parent `check_parent` holds the child
+    to, not the parent it has when it builds its JobProgress; without one
+    (a hand run that names a progress file) that parent is."""
+    path = progress_file(tmp_path, JOB_ID)
+    monkeypatch.setenv(OWNER_ENV, str(os.getppid() + 1))
+    with pytest.raises(JobOrphaned, match=rf"\(pid {os.getppid() + 1}\)"):
+        JobProgress(path).check_parent()
+    for unnamed in ("", "not a pid", "1"):
+        monkeypatch.setenv(OWNER_ENV, unnamed)
+        JobProgress(path).check_parent()
+    monkeypatch.setenv(OWNER_ENV, str(os.getppid()))
+    JobProgress(path).check_parent()

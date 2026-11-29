@@ -204,6 +204,50 @@ def test_a_refusal_whose_job_cannot_be_read_says_so(monkeypatch):
         "locked.")
 
 
+_GPU = {"job_type": "training", "job_id": "t", "status": "running", "pid": 1,
+        "start_time": "", "resource": "gpu", "noun": "Training"}
+_BUILD = {"job_type": "build", "job_id": "b", "status": "running", "pid": 2,
+          "start_time": "", "resource": "data", "noun": "A workspace build"}
+
+
+@pytest.mark.parametrize("running, refusal, note", [
+    ([_GPU], "A GPU job (training or a test run) is in progress",
+     "Restart and Stop service are off while a GPU job (training or a test run) runs."),
+    ([_BUILD], "A workspace build is running",
+     "Restart and Stop service are off while a workspace build runs."),
+    ([_GPU, _BUILD],
+     "A GPU job (training or a test run) is in progress, and a workspace build is running",
+     "Restart and Stop service are off while a GPU job (training or a test run) and a "
+     "workspace build run."),
+    # Listed none (the job ended since): the note keeps its GPU words, which
+    # other pages' tests pin through an `is_training_active` stand-in.
+    ([], "A job is in progress",
+     "Restart and Stop service are off while a GPU job (training or a test run) runs."),
+    (None, "The job runner could not be read, so a job may be in progress",
+     "Restart and Stop service are off: the job runner could not be read, so a job may be "
+     "running."),
+])
+def test_the_settings_note_names_the_jobs_the_refusal_names(monkeypatch, running, refusal,
+                                                            note):
+    """JOBS-R3: the backend's refusal and the Settings note beside Restart and
+    Stop service name the running jobs by one rule
+    (`backend_control.running_job_names`). The note used to have a copy of
+    its own, which named only the GPU job when a workspace build ran beside
+    it, and said a GPU job ran when the runner could not be read."""
+    pytest.importorskip("gradio")
+    from src.webui.components import runtime_settings as rs
+
+    def boom():
+        raise RuntimeError("status backend down")
+
+    monkeypatch.setattr(bc.training_manager, "running_jobs",
+                        boom if running is None else (lambda: running))
+    assert bc._job_busy_words() == refusal
+    assert rs._restart_busy_words() == note
+    if running == [_GPU]:
+        assert note == rs.RESTART_BUSY, "the GPU job's words are the note pinned elsewhere"
+
+
 @pytest.fixture
 def runner(monkeypatch):
     """A job runner of the test's own in place of the singleton, its processes

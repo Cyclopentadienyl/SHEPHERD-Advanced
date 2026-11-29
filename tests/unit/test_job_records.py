@@ -321,17 +321,21 @@ def test_a_data_start_that_breaks_a_rule_starts_nothing(runner, tmp_path, monkey
                                     args=change.get("args", ["sleep"]),
                                     inputs=change.get("inputs", {}), owned_paths=owned)
     assert result["success"] is False and words in result["error"], result
-    assert result["error"].endswith("Nothing was started.")
+    assert result["error"].endswith("Nothing was started.") and result["status"] == "idle"
     assert list(records.glob("*.json")) == [], "a refused start writes no record"
 
 
 def test_a_job_id_is_used_once(runner, monkeypatch):
+    """A start under an id a record holds is refused; its answer's status is
+    that job's own, as `job_status` reads it (JOBS-R4), not whichever job of
+    its type is in memory."""
     manager, records = runner
     job_id = manager.new_job_id(KIND)
     _record(records, job_id, status="completed", owner_pid=_dead_pid())
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: FakeProcess())
     result = start_probe(manager, "sleep", job_id=job_id)
     assert result["success"] is False and "was started before" in result["error"]
+    assert result["status"] == manager.job_status(job_id)["status"] == "completed", result
 
 
 def test_the_service_s_records_directory_is_one_per_configuration(monkeypatch, tmp_path):

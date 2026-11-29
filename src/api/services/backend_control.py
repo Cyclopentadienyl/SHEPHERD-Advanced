@@ -81,7 +81,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional
 
-from src.api.services.training_manager import training_manager
+from src.api.services.training_manager import GPU, training_manager
 from src.config.runtime_presets import (
     ALLOC_SOURCE_ENV,
     allocator_env,
@@ -114,30 +114,47 @@ def is_training_active(default_on_error: bool = False) -> bool:
         return default_on_error
 
 
-#: How a refusal names a GPU job (training or a test run), as it always has;
-#: the words when the runner cannot be read (a destructive action fails
-#: closed: `is_training_active(default_on_error=True)`); and when the job the
-#: refusal was decided on has ended since.
-_GPU_JOB_BUSY = "A GPU job (training or a test run) is in progress"
+#: How Restart's and Stop service's words name a GPU job (training or a test
+#: run), as they always have (`running_job_names`).
+GPU_JOB_NAME = "a GPU job (training or a test run)"
+#: A refusal's words when the runner cannot be read (a destructive action
+#: fails closed: `is_training_active(default_on_error=True)`), and when the
+#: job the refusal was decided on has ended since.
 _UNREAD_JOB_BUSY = "The job runner could not be read, so a job may be in progress"
 _ANY_JOB_BUSY = "A job is in progress"
 
 
-def _job_busy_words() -> str:
-    """**The running job, as Restart's and Stop service's refusals name it**
-    (§2.7): `_GPU_JOB_BUSY` for the GPU slot's job; the data job by its
-    type's noun ("A workspace build is running") for the data slot's; both,
-    joined, when both run."""
+def running_job_names() -> Optional[List[str]]:
+    """**The jobs running now, as Restart and Stop service name them** (§2.7),
+    the GPU slot's first: `GPU_JOB_NAME` for the GPU slot's job, the data
+    job by its type's noun ("a workspace build") for the data slot's. [] when
+    none runs now (the one a refusal was decided on has ended since), None
+    when the job runner cannot be read. The one rule both the backend's
+    refusals (`_job_busy_words`) and the Settings note beside the buttons
+    read."""
     try:
         running = training_manager.running_jobs()
     except Exception:  # noqa: BLE001 - words for a refusal already decided
         logger.debug("The running jobs could not be read for a refusal", exc_info=True)
-        return _UNREAD_JOB_BUSY
-    said = [_GPU_JOB_BUSY if job["resource"] == "gpu" else f"{job['noun']} is running"
+        return None
+    return [GPU_JOB_NAME if job["resource"] == GPU else job["noun"][:1].lower() + job["noun"][1:]
             for job in running]
-    if not said:
+
+
+def _job_busy_words() -> str:
+    """**The running job, as Restart's and Stop service's refusals name it**
+    (`running_job_names`): "A GPU job (training or a test run) is in
+    progress" for the GPU slot's job; the data job by its type's noun ("A
+    workspace build is running") for the data slot's; both, joined, when both
+    run."""
+    names = running_job_names()
+    if names is None:
+        return _UNREAD_JOB_BUSY
+    if not names:
         return _ANY_JOB_BUSY
-    return ", and ".join([said[0], *(words[0].lower() + words[1:] for words in said[1:])])
+    said = ", and ".join(f"{name} is in progress" if name == GPU_JOB_NAME else
+                         f"{name} is running" for name in names)
+    return said[:1].upper() + said[1:]
 
 
 def resolve_restart_env(env: Dict[str, str]) -> Dict[str, str]:

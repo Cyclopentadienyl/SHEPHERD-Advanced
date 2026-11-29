@@ -149,7 +149,7 @@ import yaml
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
-from src.utils.job_progress import PUBLISHED, progress_file, read_progress
+from src.utils.job_progress import OWNER_ENV, PUBLISHED, progress_file, read_progress
 
 logger = logging.getLogger(__name__)
 
@@ -1081,16 +1081,19 @@ def _signal_name(returncode: int) -> str:
 
 @contextlib.contextmanager
 def _started_with_sigint_held() -> Iterator[None]:
-    """A test run's process is started with SIGINT blocked (POSIX): a child
-    inherits its parent thread's signal mask through fork and exec, so this
-    thread blocks it only while the process is started. A cancel's SIGINT that
-    arrives while the interpreter still starts (importing `site`, before
-    measure_scorer's first line runs) then stays pending, instead of ending
-    the start with an ordinary exit status (Python turns it into a
-    KeyboardInterrupt there and exits 1 or 2, which `_ended_by_stop` must read
-    as the run's own ending); measure_scorer unblocks it once its cancel
-    handler is in place, and the pending SIGINT is taken there. Elsewhere
-    (Windows: the stop is CTRL_BREAK_EVENT) nothing is blocked."""
+    """A test run's process, and a data job's, is started with SIGINT
+    blocked (POSIX): a child inherits its parent thread's signal mask through
+    fork and exec, so this thread blocks it only while the process is
+    started. A cancel's SIGINT that arrives while the interpreter still starts
+    (importing `site`, before the program's first line runs) then stays
+    pending, instead of ending the start with an ordinary exit status (Python
+    turns it into a KeyboardInterrupt there and exits 1 or 2, which
+    `_ended_by_stop` and `_data_ended_by_stop` must read as the job's own
+    ending). The program unblocks it once its cancel handling is in place,
+    and the pending SIGINT is taken there: measure_scorer once its handler is
+    installed, a data job's child when it builds its `JobProgress`
+    (`src.utils.job_progress`). Elsewhere (Windows: the stop is
+    CTRL_BREAK_EVENT) nothing is blocked."""
     if not hasattr(signal, "pthread_sigmask"):
         yield
         return
@@ -1507,16 +1510,20 @@ class TrainingManager:
         Called under the lock, after `_slot_refusal_locked` found the slot
         free.
 
-        The child inherits the backend's environment (no `env=`): the CUDA
-        allocator (tests/unit/test_train_allocator.py) and the GPU lock's
-        settings, so it takes the lock the runner checked. With `sigint_held`
-        (a test run) the process starts with SIGINT blocked until its program
-        takes it (`_started_with_sigint_held`). A data job (`start_data_job`)
-        passes its own id, the paths it owns, its progress file and its
-        record, which is written **before** the process is started (status
-        ``starting``) and again with its pid after: a service that dies in
-        between leaves a record its next start reads as interrupted. A record
-        that cannot be written refuses the start, nothing started.
+        The child inherits the backend's environment: the CUDA allocator
+        (tests/unit/test_train_allocator.py) and the GPU lock's settings, so
+        it takes the lock the runner checked. A child with a progress file (a
+        data job's) is also told this process's pid (`OWNER_ENV`): the parent
+        it must have, so one adopted before it built its `JobProgress` still
+        publishes nothing (`JobProgress.check_parent`). With `sigint_held` (a
+        test run, a data job) the process starts with SIGINT blocked until its
+        program takes it (`_started_with_sigint_held`). A data job
+        (`start_data_job`) passes its own id, the paths it owns, its progress
+        file and its record, which is written **before** the process is
+        started (status ``starting``) and again with its pid after: a service
+        that dies in between leaves a record its next start reads as
+        interrupted. A record that cannot be written refuses the start,
+        nothing started.
         """
         job_id = job_id or _new_job_id(kind.name)
         started = datetime.now()
@@ -1536,11 +1543,16 @@ class TrainingManager:
                 logger.error(error)
                 return None, error
         logger.info("Starting %s job %s: %s", kind.name, job_id, " ".join(argv))
+        # No `env=` but for a child that reports progress: the backend's own
+        # environment, with the runner named in it.
+        named = ({"env": {**os.environ, OWNER_ENV: str(os.getpid())}}
+                 if progress_path is not None else {})
         try:
             with _started_with_sigint_held() if sigint_held else contextlib.nullcontext():
                 process = subprocess.Popen(
                     argv,
                     cwd=str(PROJECT_ROOT),
+                    **named,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -2232,6 +2244,14 @@ class TrainingManager:
         data; an owned path breaks the rule; the slots are closed; or the data
         slot is busy (named by the running job's noun). The GPU lock is never
         read: a data job needs no CUDA and no workspaces root of the runner's.
+        **A refusal's status is job `job_id`'s own**, as `job_status` reads
+        it: ``idle`` for a job that never started, never the status of
+        another job (the one running, say); ``failed`` for one whose process
+        could not be started.
+
+        The child starts with SIGINT held until it builds its `JobProgress`
+        (`_started_with_sigint_held`), so a cancel that lands while its
+        interpreter starts ends it as a cancel.
 
         **Once started, the job owns its paths**: after any end but
         completed, the runner removes them once its process group is gone
@@ -2241,9 +2261,16 @@ class TrainingManager:
         file is kept in a directory of the job's own, removed at its end."""
         kind_row = JOB_TYPES.get(kind)
 
-        def refused(why: str, status: Optional[str] = None) -> Dict[str, Any]:
-            return {"success": False, "job_id": job_id, "status": status or "idle",
-                    "error": f"{why} Nothing was started."}
+        def answer(error: str) -> Dict[str, Any]:
+            """A refusal, with job `job_id`'s own status (read outside the
+            lock: a record may be read)."""
+            known = self.job_status(job_id) if _job_id_kind(job_id) is not None else None
+            return {"success": False, "job_id": job_id,
+                    "status": known["status"] if known is not None else "idle",
+                    "error": error}
+
+        def refused(why: str) -> Dict[str, Any]:
+            return answer(f"{why} Nothing was started.")
 
         if kind_row is None or kind_row.resource != DATA:
             return refused(f"{kind!r} is not a data job type.")
@@ -2267,40 +2294,48 @@ class TrainingManager:
                 return refused(f"The job may not own that path: {problem}.")
 
         with self._lock:
-            refusal = self._slot_refusal_locked(kind_row)
-            if refusal:
-                return {"success": False, "job_id": job_id, "error": refusal,
-                        "status": self._status_locked(kind)}
-            if self._known_locked(job_id):
-                return refused(f"Job {job_id} was started before; each job has its own id.",
-                               self._status_locked(kind))
+            error = self._data_start_locked(kind_row, job_id, args, plain, owned)
             records = self._records
-            cleanup: List[Path] = []
-            if records is not None:
-                record_path = _record_path(records, job_id)
-                progress = progress_file(records, job_id)
-            else:
-                record_path = None
-                try:
-                    own = Path(tempfile.mkdtemp(prefix="shepherd-data-job-"))
-                except OSError as exc:
-                    return refused(f"A directory for the job's progress could not be made "
-                                   f"({exc}).", self._status_locked(kind))
-                cleanup.append(own)
-                progress = progress_file(own, job_id)
-            argv = [sys.executable, str(PROJECT_ROOT / kind_row.script), *args,
-                    "--job-id", job_id, "--progress-file", str(progress)]
-            job, error = self._spawn_locked(kind_row, argv, inputs=plain, cleanup=cleanup,
-                                            job_id=job_id, owned_paths=owned,
-                                            progress_path=progress, record_path=record_path)
-            if job is None:
-                for path in cleanup:
-                    _remove(path)
-                return {"success": False, "job_id": job_id, "error": error,
-                        "status": self._status_locked(kind)}
+        if error:
+            return answer(error)
         if records is not None:
             self._prune_records(records, kind)
         return {"success": True, "job_id": job_id, "status": "running", "error": None}
+
+    def _data_start_locked(self, kind: JobType, job_id: str, args: List[str],
+                           inputs: Dict[str, Any], owned: List[Path]) -> str:
+        """`start_data_job`'s start, under the lock, its checks before it
+        passed: why it was refused (a sentence ending "Nothing was
+        started."), or "" once the job is started."""
+        refusal = self._slot_refusal_locked(kind)
+        if refusal:
+            return refusal
+        if self._known_locked(job_id):
+            return (f"Job {job_id} was started before; each job has its own id. "
+                    "Nothing was started.")
+        records = self._records
+        cleanup: List[Path] = []
+        if records is not None:
+            record_path: Optional[Path] = _record_path(records, job_id)
+            progress = progress_file(records, job_id)
+        else:
+            record_path = None
+            try:
+                own = Path(tempfile.mkdtemp(prefix="shepherd-data-job-"))
+            except OSError as exc:
+                return (f"A directory for the job's progress could not be made ({exc}). "
+                        "Nothing was started.")
+            cleanup.append(own)
+            progress = progress_file(own, job_id)
+        argv = [sys.executable, str(PROJECT_ROOT / kind.script), *args,
+                "--job-id", job_id, "--progress-file", str(progress)]
+        job, error = self._spawn_locked(kind, argv, inputs=inputs, cleanup=cleanup,
+                                        sigint_held=True, job_id=job_id, owned_paths=owned,
+                                        progress_path=progress, record_path=record_path)
+        if job is None:
+            for path in cleanup:
+                _remove(path)
+        return error
 
     def _known_locked(self, job_id: str) -> bool:
         """Whether `job_id` names a job this runner has seen: in memory, or a
@@ -2876,9 +2911,12 @@ class TrainingManager:
             # ended on its own as the cancel arrived keeps that ending
             # (completed, or failed with its failure text): calling it
             # cancelled would not be true, and would hide a failure. A data job
-            # likewise: its child exits 130 on a cancel, and 0 once it has
-            # published (publishing is its commit point, after which it
-            # ignores SIGINT), so a cancel that came too late reads completed.
+            # likewise: its child exits 130 on a cancel (or by the SIGINT,
+            # -2), also one that landed while its interpreter started (held
+            # until its JobProgress takes it, `_started_with_sigint_held`),
+            # and 0 once it has published (publishing is its commit point,
+            # after which it ignores SIGINT), so a cancel that came too late
+            # reads completed.
             if job.kind.resource == DATA:
                 if TrainingManager._data_ended_by_stop(returncode):
                     return job.kind.stopped_status
@@ -2890,7 +2928,10 @@ class TrainingManager:
     def _data_ended_by_stop(returncode: Optional[int]) -> bool:
         """Whether a data job's exit status can be a stop's doing: the
         child's own cancelled exit (130, the SIGINT it was sent), or a signal's
-        (SIGTERM, SIGKILL), or not waited for (None)."""
+        (SIGINT, SIGTERM, SIGKILL), or not waited for (None). An ordinary
+        status of 1 or 2 is never a stop's: the SIGINT that would end the
+        interpreter's start that way is held until the child takes it
+        (`_started_with_sigint_held`)."""
         return returncode is None or returncode == 130 or returncode < 0
 
     @staticmethod
