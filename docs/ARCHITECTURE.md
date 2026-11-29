@@ -741,9 +741,12 @@ it replaces an old entry**.
 - **No framework ahead of a user**: no plugin system, general job framework or free drag-and-drop
   dashboard as a prerequisite.
 - *(2026-11-29, the Datasets round, on `claude/datasets-pipeline`, not merged into `main`.)* **One acquisition, one
-  build, one publish.** A source file is obtained only through `kg.acquire` (the CLI `acquire_sources.py` and the
-  service `source_acquisition` run the same code); a workspace is built only by `workspace_build.build_workspace`
-  (`build_knowledge_graph.py` is its thin entry, and `workspace_builds` starts that as a job), the demo by
+  build, one publish.** A file enters the source files folder only through `kg.acquire` (the CLI `acquire_sources.py`
+  and the service `source_acquisition` run the same code; a build that names no files still takes the annotation
+  files from `--external-dir` and the ontologies from the roots, the cache or a download into the cache through
+  `loader.download_first`, none of which writes a receipt); a workspace is built only by
+  `workspace_build.build_workspace` (`build_knowledge_graph.py` is its thin entry, and `workspace_builds` starts that
+  as a job), the demo by
   `setup_demo.py`, and both are published only through `workspace_build.write_and_publish` and
   `file_modes.publish_directory`, never in place (the probe and the test fixtures still call the writer into their own
   temporary roots). One runner with two slots runs both kinds of data job beside the GPU

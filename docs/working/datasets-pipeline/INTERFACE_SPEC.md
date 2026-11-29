@@ -363,7 +363,8 @@ def download_first(name: str, urls: Sequence[str], target_for: Callable[[str], P
 *2026-11-29, at integration (L-sources, merged in `bf0273b`; the code as built, where it differs from the block
 above):*
 
-- `OntologyDownloadError` and `FetchAttempt` carry `reason=` and `status=` as keywords; the reasons add `no_space`
+- `OntologyDownloadError` takes `reason=` and `status=` as keyword-only arguments, and `FetchAttempt` carries them as
+  its two optional last fields (`download_first` builds it positionally); the reasons add `no_space`
   (the disk filled while the file was written). `TransferResult` is an out-parameter: `download_ontology(...,
   result=TransferResult())` fills the one passed in.
 - `download.check_destination` refuses an address that carries a user name or password, a space or a control
@@ -658,8 +659,9 @@ section):*
   `start_data_job` has started the job, so a start that is refused leaves the sent file where it was. The import of
   `src.api.services.uploads` is lazy, inside `_plan`, and only for an upload item: until L-intake-eval merges, the
   upload path is tested through a stand-in (`resolve_upload` and the sweep with the link are checked once it merges).
-- `SourceRefused` (the store's refusal, with the level reached) is defined in `src.kg.source_store`; `kg.acquire` and
-  `server_lists.resolve_source` raise it. A receipt is written by `write_json_atomic`, mode 0644.
+- `SourceRefused` (the store's refusal, with the level reached) is defined in `src.kg.source_store`; `kg.acquire`
+  raises it, and `server_lists.resolve_source` catches the store's and raises `ServerListRefused` with its words. A
+  receipt is written by `write_json_atomic`, mode 0644.
 - **Check refuses a file that already has a buildable receipt** ("… is already checked; there is nothing to adopt.").
 - **Retry with sent files**: an upload item is not retried; `retry` answers `not_retried`, `{role: "Send the file
   again"}` (`SEND_AGAIN`), beside the new job for the other failed items.
@@ -1192,9 +1194,11 @@ production caller at `d73926d` (A22 checks the whole list):
   `runtime_settings._restart_busy_words` and `RESTART_BUSY`); `training_manager.INPUTS_WORKSPACES_ROOT`
   (`workspace_builds.start_build`, the removal rule), `INTERRUPTED` and `INTERRUPTED_AFTER_PUBLISH`
   (`TrainingManager.open_records`).
-- L-sources: `source_store.SourceRefused` (`kg.acquire`, `server_lists.resolve_source`), `LEVELS`, `CANONICAL_NAMES`,
-  `canonical_name`, `INCOMING`, `METHODS`, `MB`, `GB` (`kg.acquire`; `LEVELS` also the parser's scan), `Receipt`,
-  `StoredSource`, `RECEIPT_FORMAT` (the store's own writer and readers); `kg.acquire.AcquireItem`, `ItemResult`,
+- L-sources: `source_store.SourceRefused` (`kg.acquire` raises it; `server_lists.resolve_source` catches it),
+  `CANONICAL_NAMES`, `canonical_name`, `INCOMING`, `MB`, `Receipt`, `StoredSource` (`kg.acquire`; `Receipt` and
+  `StoredSource` also the store's own writer and readers), `LEVELS`, `METHODS`, `GB`, `RECEIPT_FORMAT` (the store's
+  own: `SIZE_LIMITS` and the receipt's validation; `kg.acquire` and the parser's scan name `LEVELS` and `METHODS` only
+  in docstrings); `kg.acquire.AcquireItem`, `ItemResult`,
   `Verified` (`acquire_sources.py`, through `acquire`), `TRANSFER_DEADLINE_SECONDS`, `FREE_SPACE_MARGIN`,
   `NOT_RECEIVED`, `ONTOLOGY_ROLES` (the module's own; `ONTOLOGY_ROLES` is defined twice, §2.8 dated line);
   `HPOAnnotationParser`'s `AnnotationRead` and `AnnotationScan` (the values of `last_reads` and `scan`);
@@ -1751,12 +1755,13 @@ outside the repository, in the round's scratch `a21/evidence/`, for the delivery
 14. **A cancel during a batch's last publish reads "cancelled"** although every file was kept with its receipt (§2.6,
     dated line). No data is lost; the job's words understate what was kept. Closing it needs `src/utils/interrupts.py`,
     which no lane owns this round. Recorded, not closed (2026-11-29).
-15. **HPO's encoding is guessed, and was guessed wrong for HPO `2026-09-01`** (found by A21, 2026-11-29; older than
-    this round). `OntologyLoader.load` hands the file to pronto, which guesses its encoding: the release's `hp.obo` has
-    22 non-ASCII bytes in 10.9 MB and was guessed ISO-8859-1 (73 % confidence), so those term names are mis-decoded in
-    a built graph (MONDO was guessed UTF-8). The digest is of the bytes and is right. Forcing UTF-8 would change node
-    names in built graphs, a content-contract change, so it is the owner's decision (BACKLOG 75). Nothing is changed
-    this round.
+15. **pronto's encoding warning on HPO `2026-09-01` is a false alarm** (found by A21, 2026-11-29; older than this
+    round; recorded that day as a mis-decoding, which the round's documentation check refuted). `OntologyLoader.load`
+    hands the file to pronto, which guesses its encoding: the release's `hp.obo` has 22 non-ASCII bytes in 10.9 MB,
+    and pronto warns "assuming ISO-8859-1 (73% confidence)" (MONDO: utf-8). The names are not mis-decoded: the
+    recoding wrapper pronto adds (`codecs.EncodedFile` inside a `BufferedReader`) recodes only an unsized read, and
+    fastobo reads in sized blocks, so it gets the bytes unchanged and reads them as UTF-8; A21's graph holds
+    `HP:5200418` as "Folie à deux". Nothing to decide and nothing changed (BACKLOG 75, closed 2026-11-29).
 
 Evidence files referenced (T00's scratch evidence, not in the repository; carried in the round's delivery package
 under `evidence/t00/`):

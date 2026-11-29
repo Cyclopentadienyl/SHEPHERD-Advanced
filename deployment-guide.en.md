@@ -672,7 +672,9 @@ demanding a fresh copy are two different instructions.
   whatever file happens to be on disk.
 
 Every refusal in this section is printed as a message, not a traceback, and
-the build exits with status **2**.
+the build exits with status **2**. *(2026-11-29: these are the ontology
+selection refusals; the build's own refusals in "Source files and a build from
+them" below exit 1, as its exit table says.)*
 
 ### Two refusals a build can now hit
 
@@ -861,9 +863,10 @@ github.com to the release's asset in three hops:
 | `genes_to_phenotype` | declares none | 20,821,704 bytes |
 
 These are that day's releases; the sizes change with each one. HPO `2026-09-01`
-has 22 non-ASCII bytes that the ontology parser's encoding guess reads as
-ISO-8859-1, so those term names are mis-decoded in a built graph; whether to force
-UTF-8, which would change node names, is the owner's decision (BACKLOG 75).
+has 22 non-ASCII bytes, and loading it prints pronto's warning "unsound encoding,
+assuming ISO-8859-1 (73% confidence)". The names are still read as UTF-8 and come
+out right (that run's graph holds `HP:5200418` as "Folie à deux"), so the warning
+needs nothing done (BACKLOG 75).
 
 **Building a workspace: `scripts/build_knowledge_graph.py`, what changed.**
 
@@ -902,8 +905,8 @@ UTF-8, which would change node names, is the owner's decision (BACKLOG 75).
 | Exit | Meaning |
 |---|---|
 | 0 | published |
-| 1 | refused or failed; nothing was published |
-| 2 | an ontology selection or settings refusal (the refusals above in this section); nothing was published |
+| 1 | refused or failed, this section's refusals among them (an existing `--workspace`, a file whose digest is not the one given, budgets that cannot cover the allocated diseases); nothing was published |
+| 2 | an ontology selection or settings refusal (§4.5's subsections before this one), or a command line the argument parser rejects; nothing was published |
 | 130 | cancelled (Ctrl-C) before the commit point; nothing was published and the staging was removed |
 
 A build from the source files folder names every file and its digest:

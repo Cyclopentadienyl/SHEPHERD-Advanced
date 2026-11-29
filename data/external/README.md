@@ -25,8 +25,8 @@ own download share; the URLs are tried in the order given.
 |------|------|------------------------------------------|---------------|
 | `mondo` | `mondo.obo` | `https://purl.obolibrary.org/obo/mondo.obo`, then `.../mondo.owl` | MONDO, the disease ontology |
 | `hpo` | `hp.obo` | `https://purl.obolibrary.org/obo/hp.obo`, then `.../hp.owl` | HPO, the phenotype ontology |
-| `phenotype_hpoa` | `phenotype.hpoa` | `https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa` | Phenotype-disease annotations (286,652 rows in the release of 2026-09-01) |
-| `genes_to_phenotype` | `genes_to_phenotype.txt` | `https://purl.obolibrary.org/obo/hp/hpoa/genes_to_phenotype.txt` | Gene-phenotype and gene-disease links (333,984 rows in that release) |
+| `phenotype_hpoa` | `phenotype.hpoa` | `https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa` | Phenotype-disease annotations (286,651 rows in the file fetched on 2026-11-29, `#version: 2026-09-02`) |
+| `genes_to_phenotype` | `genes_to_phenotype.txt` | `https://purl.obolibrary.org/obo/hp/hpoa/genes_to_phenotype.txt` | Gene-phenotype and gene-disease links (333,983 rows in the file fetched that day) |
 
 Each PURL redirects through github.com to the release's asset (three hops). On 2026-11-29 the four OBO and
 annotation files were 53.4 MB (MONDO `releases/2026-11-03`), 10.9 MB (HPO `hp/releases/2026-09-01`), 35.8 MB
@@ -79,7 +79,7 @@ python scripts/build_knowledge_graph.py \
     --genes-to-phenotype-path $S/genes_to_phenotype/<sha256>/genes_to_phenotype.txt \
     --expect-sha256 mondo=<sha256> --expect-sha256 hpo=<sha256> \
     --expect-sha256 phenotype_hpoa=<sha256> --expect-sha256 genes_to_phenotype=<sha256> \
-    --generate-samples --num-train 10000 --num-val 2500
+    --generate-samples --num-train 10000 --num-val 2500 --val-disease-fraction 0.2
 ```
 
 - **`--workspace` must not exist.** The build writes into a hidden staging folder beside it, checks the workspace
@@ -92,7 +92,8 @@ python scripts/build_knowledge_graph.py \
   built. On the files of 2026-11-29, with `--val-disease-fraction 0.2`, 8,442 diseases went to training and 2,111 to
   validation, so `--num-train 200 --num-val 50` (the demo's budget) was refused: "--num-train=200 cannot cover 8442
   allocated diseases; every allocated disease must receive at least one sample. Nothing was written." The build
-  above, 10,000 and 2,500, built 57,279 nodes and 619,826 edges in about a minute on a CPU container.
+  above (10,000 and 2,500, at that fraction) built 57,279 nodes and 619,826 edges in about a minute on a CPU
+  container.
 
 The deployment guide (§4.5) has the build's other flags, its exit codes and what each refusal means.
 
