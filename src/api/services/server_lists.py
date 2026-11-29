@@ -62,12 +62,24 @@ runs' states are read is scanned once per call: each kept report read once
 more, on an open route (the trade BACKLOG 36 accepted for the loaded-model
 view).
 
-**Import sources** (M5-2, the Test page; D7): the ``*.json`` files the operator
-placed directly in ``SHEPHERD_INTAKE_DIR`` (`list_intake_files`), by file name;
-a request names one and `resolve_intake_file` finds it in that listing again,
+**Import sources** (M5-2, the Test page; D7): the files the operator placed
+directly in ``SHEPHERD_INTAKE_DIR`` (`list_intake_files`), by file name and by
+kind (`INTAKE_SUFFIXES`: a case file is ``*.json``, and since the Datasets
+round a source file is its role's suffixes, ``*.obo``/``*.owl`` for an
+ontology, ``*.hpoa`` and ``*.txt``/``*.tsv`` for the annotation files); a
+request names one and `resolve_intake_file` finds it in that listing again,
 refusing any other name and a link that leaves the directory. Nothing is read
 from a file to list it (its size and modification time come from the
-directory); the importer reads it once when the operator previews or commits.
+directory); the importer reads it once when the operator previews or commits,
+and a source file is copied, read once while hashed, into a job's own staging
+(`src.kg.acquire`), never moved or linked.
+
+**Source files** (the Datasets round, INTERFACE_SPEC §2.6): the store under
+the source files folder (`server_settings.sources_directory`), listed by role
+and digest with each file's receipts (`list_sources`, over
+`src.kg.source_store.list_store`, which hashes nothing), and one stored file
+found again by role and digest for a build (`resolve_source`, which needs a
+receipt saying it was checked as buildable).
 **One cohort version by its label** (`resolve_cohort_version`,
 `cohort_version_item`) and **one run's report** (`resolve_report`) are found the
 same way: through the registry's one reader and the version's listed run
@@ -85,6 +97,7 @@ from src.config import server_settings
 
 __all__ = [
     "FAMILY_GROUPS",
+    "INTAKE_SUFFIXES",
     "CheckpointItem",
     "CohortVersionItem",
     "FamilyRow",
@@ -93,6 +106,7 @@ __all__ = [
     "ParentLookup",
     "ReportItem",
     "ServerListRefused",
+    "SourceItem",
     "WorkspaceItem",
     "cohort_version_item",
     "family_rows",
@@ -101,6 +115,7 @@ __all__ = [
     "list_cohort_versions",
     "list_family",
     "list_intake_files",
+    "list_sources",
     "list_workspaces",
     "listed_runs",
     "locate_checkpoint",
@@ -109,6 +124,7 @@ __all__ = [
     "resolve_cohort_version",
     "resolve_intake_file",
     "resolve_report",
+    "resolve_source",
     "resolve_workspace",
     "resolve_workspaces",
     "stored_report_state",
@@ -116,8 +132,16 @@ __all__ = [
     "version_item",
 ]
 
-#: The files an intake listing offers: shepherd-cases/1 sources are JSON.
-_INTAKE_SUFFIX = ".json"
+#: The files an intake listing offers, by kind (compared in lower case): a
+#: case file (shepherd-cases/1) is JSON, and a source file has its role's
+#: suffixes (the Datasets round).
+INTAKE_SUFFIXES: Dict[str, Tuple[str, ...]] = {
+    "cases": (".json",),
+    "hpo": (".obo", ".owl"),
+    "mondo": (".obo", ".owl"),
+    "phenotype_hpoa": (".hpoa",),
+    "genes_to_phenotype": (".txt", ".tsv"),
+}
 
 #: The sample files a generated workspace's manifest binds beside the graph.
 _SAMPLE_FILES: Tuple[str, ...] = ("train_samples.json", "val_samples.json")
@@ -1397,12 +1421,22 @@ def _intake_directory(environ: Optional[Mapping[str, str]]) -> Path:
     return setting.value
 
 
-def _intake_entries(directory: Path) -> List[Path]:
-    """The intake directory's ``*.json`` entries, by name; hidden ones (an
-    editor's or a copy tool's, named with a leading dot) are left out."""
+def _intake_suffixes(kind: Any) -> Tuple[str, ...]:
+    suffixes = INTAKE_SUFFIXES.get(kind) if isinstance(kind, str) else None
+    if suffixes is None:
+        raise ServerListRefused(f"{_echo(kind)} is not a kind of import file "
+                                f"({', '.join(INTAKE_SUFFIXES)})")
+    return suffixes
+
+
+def _intake_entries(directory: Path, kind: str = "cases") -> List[Path]:
+    """The intake directory's entries of `kind` (`INTAKE_SUFFIXES`), by name;
+    hidden ones (an editor's or a copy tool's, named with a leading dot) are
+    left out."""
+    suffixes = _intake_suffixes(kind)
     try:
         entries = [p for p in directory.iterdir()
-                   if not p.name.startswith(".") and p.name.lower().endswith(_INTAKE_SUFFIX)]
+                   if not p.name.startswith(".") and p.name.lower().endswith(suffixes)]
     except OSError as exc:
         raise ServerListRefused(
             f"the intake directory {directory} cannot be listed "
@@ -1439,37 +1473,40 @@ def _intake_item(directory: Path, entry: Path) -> IntakeFileItem:
     return IntakeFileItem(name, info.st_size, modified.strftime("%Y-%m-%dT%H:%M:%SZ"), None)
 
 
-def list_intake_files(*, environ: Optional[Mapping[str, str]] = None) -> Listing:
+def list_intake_files(*, environ: Optional[Mapping[str, str]] = None,
+                      kind: str = "cases") -> Listing:
     """The import sources the operator placed in `SHEPHERD_INTAKE_DIR`: its
-    ``*.json`` files, by name, each with its size and modification time, or why
-    it is not offered (`IntakeFileItem`). Reads no file's content.
+    files of `kind` (`INTAKE_SUFFIXES`; case files, ``*.json``, by default), by
+    name, each with its size and modification time, or why it is not offered
+    (`IntakeFileItem`). Reads no file's content.
 
-    No intake directory configured, or one that cannot be listed: no item, and
-    why.
+    No intake directory configured, one that cannot be listed, or a kind that
+    is not one: no item, and why.
     """
     try:
         directory = _intake_directory(environ)
-        entries = _intake_entries(directory)
+        entries = _intake_entries(directory, kind)
     except ServerListRefused as exc:
         return Listing((), str(exc))
     return Listing(tuple(_intake_item(directory, entry) for entry in entries))
 
 
-def resolve_intake_file(name: Any, *, environ: Optional[Mapping[str, str]] = None) -> Path:
-    """The path of the import source the server lists as `name`, found in the
-    intake directory's listing again and checked again (inside the directory,
-    a regular file); any other name, a path, or a link that leaves the
-    directory is refused. Returns the listed entry (``<intake>/<name>``), so the
-    version manifest records the name the operator chose. Reads nothing; the
-    check is not atomic with the importer's read (one writer: the operator's
-    machine).
+def resolve_intake_file(name: Any, *, environ: Optional[Mapping[str, str]] = None,
+                        kind: str = "cases") -> Path:
+    """The path of the import source of `kind` the server lists as `name`,
+    found in the intake directory's listing of that kind again and checked
+    again (inside the directory, a regular file); any other name, a path, or
+    a link that leaves the directory is refused. Returns the listed entry
+    (``<intake>/<name>``), so the version manifest records the name the
+    operator chose. Reads nothing; the check is not atomic with the importer's
+    read (one writer: the operator's machine).
 
     Raises:
-        ServerListRefused: no intake directory, or `name` is not an offered
-            source.
+        ServerListRefused: no intake directory, a kind that is not one, or
+            `name` is not an offered source of that kind.
     """
     directory = _intake_directory(environ)
-    for entry in _intake_entries(directory):
+    for entry in _intake_entries(directory, kind):
         if entry.name == name:
             item = _intake_item(directory, entry)
             if item.problem is not None:
@@ -1478,3 +1515,75 @@ def resolve_intake_file(name: Any, *, environ: Optional[Mapping[str, str]] = Non
     raise ServerListRefused(
         f"{_echo(name)} is not an import source the server lists in the intake directory "
         f"{directory}")
+
+
+# ---------------------------------------------------------------------------
+# Source files: the source store under the source files folder (Datasets)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class SourceItem:
+    """One stored source file: its role and content digest (what a request
+    names), its size and store file name, the version it declares (from its
+    newest receipt; None: none declared, or no receipt), whether a build may
+    use it (`buildable`), its receipts as plain data (oldest first; none: of
+    unknown origin, for Check to adopt), and why it is not usable
+    (`problem`)."""
+
+    role: str
+    sha256: str
+    size_bytes: Optional[int]
+    filename: Optional[str]
+    declared_version: Optional[str]
+    buildable: bool
+    receipts: Tuple[Dict[str, Any], ...]
+    problem: Optional[str]
+
+
+def _sources_directory(environ: Optional[Mapping[str, str]]) -> Path:
+    setting = server_settings.sources_directory(environ)
+    if not setting.available:
+        raise ServerListRefused(setting.problem)
+    return setting.value
+
+
+def list_sources(environ: Optional[Mapping[str, str]] = None) -> Listing:
+    """The source files kept in the source files folder, by role and digest
+    (`SourceItem`), from the store's one lister (`source_store.list_store`:
+    stats and receipts, nothing hashed). No folder set, or one that cannot be
+    listed: no item, and why."""
+    from src.kg import source_store
+
+    try:
+        root = _sources_directory(environ)
+        stored = source_store.list_store(root)
+    except ServerListRefused as exc:
+        return Listing((), str(exc))
+    except OSError as exc:
+        return Listing((), f"the source files folder cannot be listed "
+                           f"({type(exc).__name__}: {exc.strerror or exc})")
+    return Listing(tuple(
+        SourceItem(role=entry.role, sha256=entry.sha256, size_bytes=entry.size_bytes,
+                   filename=entry.filename, declared_version=entry.declared_version,
+                   buildable=entry.buildable,
+                   receipts=tuple(receipt.as_json() for receipt in entry.receipts),
+                   problem=entry.problem)
+        for entry in stored))
+
+
+def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] = None) -> Path:
+    """The path of the stored `role` file with digest `sha256` in the source
+    files folder, for a build (`source_store.resolve`: one regular file in its
+    digest directory, with a receipt saying it was checked as buildable).
+    Hashes nothing: the build compares the bytes it parses with `sha256`.
+
+    Raises:
+        ServerListRefused: no folder set, or no usable file of that role and
+            digest (why).
+    """
+    from src.kg import source_store
+
+    root = _sources_directory(environ)
+    try:
+        return source_store.resolve(root, role, sha256)
+    except source_store.SourceRefused as exc:
+        raise ServerListRefused(str(exc)) from None

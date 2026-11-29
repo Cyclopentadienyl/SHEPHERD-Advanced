@@ -312,9 +312,16 @@ class TestTheOneFetchPath:
             "the loader fetches directly again, bypassing the scheme and "
             "destination rules"
         )
-        body = inspect.getsource(loader.OntologyLoader._download_ontology)
-        calls = [line for line in body.splitlines() if "download_ontology(url" in line]
+        # The URL-list loop is `download_first` (the Datasets round): one
+        # fetch call there, and the cache download goes through it, not
+        # beside it.
+        body = inspect.getsource(loader.download_first)
+        calls = [line for line in body.splitlines() if "download_ontology(" in line
+                 and not line.strip().startswith(("#", "`"))]
         assert len(calls) == 1, f"more than one fetch call in the download path: {calls}"
+        method = inspect.getsource(loader.OntologyLoader._download_ontology)
+        assert "download_first(" in method
+        assert "download_ontology(" not in method.replace("_download_ontology(", "")
 
 
 class TestTheSettingsContract:
@@ -970,3 +977,206 @@ class TestTheSettingsFindings:
         config.write_text(f"ontology:\n  allowed_hosts:\n    - \"{entry}\"\n")
 
         assert load_ontology_settings(config).allowed_hosts == (stored,)
+
+
+# ---------------------------------------------------------------------------
+# The Datasets round (INTERFACE_SPEC §2.2): what one transfer reports, the
+# limits a caller may set, and no credential or signed query in any word.
+# ---------------------------------------------------------------------------
+SECRET = "X-Amz-Signature=0123456789abcdefSECRET"
+
+
+def _ok(body: bytes, *, length: bool = True) -> bytes:
+    head = (b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n"
+            if length else b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+    return head + body
+
+
+def _redirect(to: str) -> bytes:
+    return (b"HTTP/1.1 302 Found\r\nLocation: " + to.encode()
+            + b"\r\nContent-Length: 0\r\n\r\n")
+
+
+class TestWhatOneTransferReports:
+
+    def _policy(self):
+        return DestinationPolicy(
+            resolver=lambda host: {"inside.example": [PRIVATE]}.get(host, [PUBLIC]),
+            proxies={})
+
+    def test_the_result_has_the_hops_the_size_and_the_digest_of_the_bytes_written(self, tmp_path):
+        import hashlib
+
+        from src.ontology.download import TransferResult
+
+        body = b"format-version: 1.2\n" * 50
+        asset = f"https://assets.example/hp.obo?{SECRET}"
+        transport = _CannedTransport({
+            "https://purl.example/hp.obo": _redirect("https://github.example/latest/hp.obo"),
+            "https://github.example/latest/hp.obo": _redirect("https://github.example/v1/hp.obo"),
+            "https://github.example/v1/hp.obo": _redirect(asset),
+            asset: _ok(body),
+        })
+        result = TransferResult()
+        seen = []
+        download_ontology("https://purl.example/hp.obo", tmp_path / "hp.obo",
+                          policy=self._policy(), opener_factory=_opener_with(transport),
+                          progress=lambda got, declared: seen.append((got, declared)),
+                          result=result)
+
+        assert result.sha256 == hashlib.sha256(body).hexdigest()
+        assert result.size_bytes == len(body)
+        assert result.hops == ("https://github.example/latest/hp.obo",
+                               "https://github.example/v1/hp.obo",
+                               "https://assets.example/hp.obo")
+        assert result.final_url == "https://assets.example/hp.obo"
+        assert seen[0] == (0, len(body)) and seen[-1] == (len(body), len(body))
+
+    @pytest.mark.parametrize("status", [404, 500])
+    def test_a_4xx_or_5xx_answer_is_its_own_reason(self, tmp_path, status):
+        transport = _CannedTransport({
+            "https://purl.example/m.obo":
+                f"HTTP/1.1 {status} Nope\r\nContent-Length: 4\r\n\r\nnope".encode()})
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                              policy=self._policy(), opener_factory=_opener_with(transport))
+        assert caught.value.reason == "http_status" and caught.value.status == status
+        assert f"HTTP {status}" in str(caught.value)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_declared_length_over_the_limit_is_refused_before_the_body(self, tmp_path):
+        class Body:
+            headers = {"Content-Length": "5000"}
+            reads = 0
+
+            def read1(self, n):
+                Body.reads += 1
+                return b"x" * 100
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class Opener:
+            def open(self, url, timeout=None):
+                return Body()
+
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                              policy=policy(), opener_factory=lambda *h: Opener(), max_bytes=1000)
+        assert caught.value.reason == "too_large" and Body.reads == 0
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_body_that_grows_past_the_limit_is_stopped(self, tmp_path):
+        transport = _CannedTransport({"https://purl.example/m.obo": _ok(b"y" * 5000, length=False)})
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                              policy=self._policy(), opener_factory=_opener_with(transport),
+                              max_bytes=1000)
+        assert caught.value.reason == "too_large"
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_transfer_past_its_deadline_is_stopped(self, tmp_path, monkeypatch):
+        import src.ontology.download as download_module
+
+        clock = iter(range(0, 1000, 10))
+        monkeypatch.setattr(download_module.time, "monotonic", lambda: next(clock))
+        transport = _CannedTransport({"https://purl.example/m.obo": _ok(b"z" * 300)})
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                              policy=self._policy(), opener_factory=_opener_with(transport),
+                              deadline_seconds=5)
+        assert caught.value.reason == "timed_out"
+        assert list(tmp_path.iterdir()) == []
+
+    def test_what_the_progress_hook_raises_ends_the_transfer(self, tmp_path):
+        def full(received, declared):
+            raise OntologyDownloadError("no room", reason="no_space")
+
+        transport = _CannedTransport({"https://purl.example/m.obo": _ok(b"z" * 300)})
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                              policy=self._policy(), opener_factory=_opener_with(transport),
+                              progress=full)
+        assert caught.value.reason == "no_space"
+        assert list(tmp_path.iterdir()) == []
+
+    def test_each_error_type_keeps_its_reason(self):
+        from src.ontology.download import (
+            OntologyDestinationRefused,
+            OntologyHostUnresolved,
+            OntologyTruncatedError,
+        )
+
+        assert OntologyDownloadError("x").reason == "transfer_failed"
+        assert OntologyDestinationRefused("x").reason == "refused_by_policy"
+        assert OntologyHostUnresolved("x").reason == "host_unresolved"
+        assert OntologyTruncatedError("x").reason == "truncated"
+        with pytest.raises(ValueError):
+            OntologyDownloadError("x", reason="made_up")
+
+
+class TestNoCredentialOrSignedQueryInAnyWord:
+    """A06 at the transfer: a redirect hop's signed query, or a legacy YAML
+    URL's user name and password, never reach a refusal or a log line."""
+
+    def _policy(self):
+        return DestinationPolicy(
+            resolver=lambda host: {"inside.example": [PRIVATE]}.get(host, [PUBLIC]),
+            proxies={})
+
+    def test_a_refused_redirect_target_is_named_without_its_query(self, tmp_path, caplog):
+        transport = _CannedTransport({
+            "https://purl.example/m.obo": _redirect(f"https://inside.example/asset?{SECRET}")})
+        with caplog.at_level("DEBUG"):
+            with pytest.raises(OntologyDownloadError) as caught:
+                download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                                  policy=self._policy(), opener_factory=_opener_with(transport))
+        assert "https://inside.example/asset" in str(caught.value)
+        assert "SECRET" not in str(caught.value) and "Signature" not in str(caught.value)
+        assert "SECRET" not in caplog.text
+
+    def test_a_too_long_chain_names_no_hop(self, tmp_path):
+        hops = {f"https://h{i}.example/m.obo": _redirect(f"https://h{i + 1}.example/m.obo?{SECRET}")
+                for i in range(8)}
+        hops.update({f"https://h{i}.example/m.obo?{SECRET}":
+                     _redirect(f"https://h{i + 1}.example/m.obo?{SECRET}") for i in range(8)})
+        with pytest.raises(OntologyDownloadError, match="redirects") as caught:
+            download_ontology("https://h0.example/m.obo", tmp_path / "m.obo",
+                              policy=self._policy(), opener_factory=_opener_with(_CannedTransport(hops)))
+        assert "SECRET" not in str(caught.value)
+
+    def test_the_loader_names_a_legacy_yaml_url_without_its_credentials(
+            self, tmp_path, monkeypatch, caplog):
+        """The build's own download reads the YAML as it did (its scheme
+        checked only), so a URL with a user name, a password and a token can
+        reach the loader; its words and its log lines never repeat them."""
+        import src.ontology.settings as settings_module
+        from src.ontology import download as download_module
+        from src.ontology.loader import OntologyFetchError, OntologyLoader
+
+        config = tmp_path / "c.yaml"
+        config.write_text("ontology:\n  sources:\n    mondo:\n"
+                          "      - https://reader:hunter2@purl.example/mondo.obo?token=tok42\n")
+        genuine = settings_module.load_ontology_settings
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: genuine(config))
+        transport = _CannedTransport({
+            "https://reader:hunter2@purl.example/mondo.obo?token=tok42":
+                b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n"})
+        real = download_module.download_ontology
+        monkeypatch.setattr(download_module, "download_ontology",
+                            lambda url, target, **kw: real(url, target,
+                                                           opener_factory=_opener_with(transport),
+                                                           **kw))
+
+        with caplog.at_level("DEBUG"):
+            with pytest.raises(OntologyFetchError) as caught:
+                OntologyLoader(cache_dir=tmp_path / "cache")._download_ontology("mondo", False)
+
+        said = str(caught.value) + caplog.text
+        assert "https://purl.example/mondo.obo" in said
+        for secret in ("hunter2", "reader", "tok42"):
+            assert secret not in said, secret

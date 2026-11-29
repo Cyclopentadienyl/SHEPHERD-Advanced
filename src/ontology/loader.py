@@ -24,12 +24,16 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, NamedTuple, Optional, Sequence, Tuple
 import pronto
 
 from src.core.types import DataSource
 from src.ontology.roles import check_ontology_role
 from src.utils.file_modes import create_staging_file
+from src.utils.pyg_native_check import strip_credentials
+
+if TYPE_CHECKING:
+    from src.ontology.download import DestinationPolicy, TransferResult
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +58,18 @@ class FetchAttempt:
     `index` is the source's 1-based position in the configured list and
     `format` the file type it was to deliver; the URL itself is deliberately
     not here, so a record of what happened names no host. `outcome` is one of
-    `FETCH_ATTEMPT_OUTCOMES`.
+    `FETCH_ATTEMPT_OUTCOMES`. `reason` is the transfer's own finer reason
+    (`src.ontology.download.DOWNLOAD_FAILURE_REASONS`; None when it
+    delivered) and `status` a 4xx or 5xx answer's HTTP status, so a Datasets
+    progress line can say what happened without a host or a URL (the
+    Datasets round, 2026-11-29; the probe's report reads the first three).
     """
 
     index: int
     format: str
     outcome: str
+    reason: Optional[str] = None
+    status: Optional[int] = None
 
 
 #: What one attempt came to, decided by the downloader's exception type and
@@ -92,6 +102,142 @@ class OntologyFetchError(RuntimeError):
         super().__init__(message)
         self.reason = reason
         self.attempts = tuple(attempts)
+
+
+class Delivered(NamedTuple):
+    """What `download_first` obtained: the staging file the bytes are in, the
+    target it was named for (`target_for` of the URL that delivered), what
+    the transfer delivered (`src.ontology.download.TransferResult`), and every
+    attempt made, in order."""
+
+    staged: Path
+    target: Path
+    result: "TransferResult"
+    attempts: Tuple[FetchAttempt, ...]
+
+
+#: A download sits under a name ending in this until it has passed its checks:
+#: hidden and not `.obo`/`.owl`, so the resolver never lists a half-verified
+#: file as a candidate (`OntologyLoader._STAGED`, `download_first`).
+STAGED_SUFFIX = ".staged"
+
+
+def download_first(
+    name: str,
+    urls: Sequence[str],
+    target_for: Callable[[str], Path],
+    *,
+    policy: "DestinationPolicy",
+    **transfer: object,
+) -> Delivered:
+    """Try `urls` in order through the one transfer and return the first file
+    that arrives whole. **The URL-list rule, defined once**: the build's cache
+    download (`OntologyLoader._download_ontology`) and a Datasets download
+    (`src.kg.acquire`) both go through it.
+
+    - A policy refusal (`OntologyDestinationRefused`) is recorded and the next
+      URL is tried; so is any other `OntologyDownloadError`.
+    - The first URL that delivers a whole file ends the list. **What it
+      delivered is checked by the caller, after the list**, and a file that
+      arrived whole and then fails its check is refused: the next URL is not
+      tried (an HTML page answered for ``mondo.obo`` does not fall back to
+      ``mondo.owl``).
+    - Any other `BaseException` (a cancel's SIGINT, an orphaned job's
+      `JobOrphaned`) removes the staging and propagates.
+
+    Each attempt is staged under a name of its own beside
+    ``target_for(url)`` (``.<target name>.<random>.staged``), created with the
+    mode a plain open() would give the target, so two fetches never share a
+    staging file and the verified file can be renamed into place keeping it.
+    `transfer` goes to `download_ontology` as it is (``max_bytes``,
+    ``deadline_seconds``, ``progress``); ``result`` is this function's own.
+
+    Every URL in a word this writes (a log line, a refusal) goes through
+    `strip_credentials`.
+
+    Raises:
+        OntologyFetchError: nothing delivered, with every attempt; its reason
+            ``refused_by_policy`` when every URL was refused by policy and
+            none failed otherwise, else ``transfer_failed``; ``no_source``
+            when `urls` is empty.
+    """
+    from src.ontology import download as transfer_module
+    from src.ontology.download import (
+        OntologyDestinationRefused,
+        OntologyDownloadError,
+        OntologyHostUnresolved,
+        OntologyTruncatedError,
+    )
+
+    if "result" in transfer:
+        raise TypeError("download_first fills its own TransferResult (Delivered.result)")
+    if not urls:
+        raise OntologyFetchError(f"no download source is given for {name}, so nothing was "
+                                 "attempted", reason="no_source")
+    refused: list = []
+    failed: list = []
+    attempts: list = []
+    for index, url in enumerate(urls, start=1):
+        target = Path(target_for(url))
+        kind = target.suffix.lstrip(".")
+        named = strip_credentials(url)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Reserved with the mode a plain open() would give `target`, not
+        # mkstemp's 0600: the download replaces this name keeping its mode,
+        # and the verified file is renamed over `target`, so the mode set
+        # here is the one the target publishes.
+        handle, staging_name = create_staging_file(
+            target, prefix=f".{target.name}.", suffix=STAGED_SUFFIX
+        )
+        handle.close()
+        staged = Path(staging_name)
+        result = transfer_module.TransferResult()
+        logger.info("Downloading %s from %s", name, named)
+        try:
+            # Looked up at the call, so the one transfer is what runs (and
+            # what a test that replaces it sees).
+            delivered = Path(transfer_module.download_ontology(
+                url, staged, policy=policy, result=result, **transfer))
+        except OntologyDestinationRefused as exc:
+            staged.unlink(missing_ok=True)
+            attempts.append(FetchAttempt(index, kind, "refused_by_policy", exc.reason, exc.status))
+            refused.append(f"  {named}\n    {exc}")
+            logger.error("policy refused %s (%s)", named, exc)
+        except OntologyDownloadError as exc:
+            staged.unlink(missing_ok=True)
+            outcome = (
+                "host_unresolved" if isinstance(exc, OntologyHostUnresolved)
+                else "truncated" if isinstance(exc, OntologyTruncatedError)
+                else "transfer_failed"
+            )
+            attempts.append(FetchAttempt(index, kind, outcome, exc.reason, exc.status))
+            failed.append(f"  {named}: {exc}")
+            logger.warning("could not fetch %s (%s)", named, exc)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+        else:
+            attempts.append(FetchAttempt(index, kind, "delivered"))
+            return Delivered(delivered, target, result, tuple(attempts))
+
+    if refused and not failed:
+        raise OntologyFetchError(
+            f"every configured source for {name} was refused by the destination "
+            "policy, so nothing was fetched:\n"
+            + "\n".join(refused)
+            + "\n\nThis is a configuration decision, not a transient failure: "
+            "change the source, or have an administrator admit the host among "
+            "the deployment's allowed hosts (`ontology.allowed_hosts`) if it is "
+            "an in-house mirror.",
+            reason="refused_by_policy",
+            attempts=tuple(attempts),
+        )
+    raise OntologyFetchError(
+        f"no source delivered {name}:\n" + "\n".join(refused + failed)
+        + "\n\n  The sources may be unreachable from this machine, or out of date.",
+        reason="transfer_failed",
+        attempts=tuple(attempts),
+    )
 
 
 class OntologyImportError(ValueError):
@@ -395,9 +541,8 @@ class OntologyLoader:
     }
 
     #: A download sits under a name ending in this until it has passed the
-    #: imports policy and the role check. Hidden and not `.obo`/`.owl`, so the
-    #: resolver never lists a half-verified file as a candidate.
-    _STAGED = ".staged"
+    #: imports policy and the role check (`STAGED_SUFFIX`, `download_first`).
+    _STAGED = STAGED_SUFFIX
 
     def _download_ontology(
         self,
@@ -421,7 +566,11 @@ class OntologyLoader:
 
         **Every attempt uses `download_ontology`, the OWL fallback included.**
         A fallback with its own fetch is the gate not existing, and the
-        fallback is the path a rotted PURL leads to.
+        fallback is the path a rotted PURL leads to. *Since the Datasets round
+        (2026-11-29) the list itself is `download_first`, which a Datasets
+        download (`src.kg.acquire`) shares, so the rule is defined once; this
+        method checks the cache's targets first and adds what it searched to
+        the words.*
 
         **Nothing already on disk is overwritten before it has been judged.**
         The first version wrote straight to `<cache>/<name>.obo`. When that file
@@ -442,12 +591,7 @@ class OntologyLoader:
         """
         from urllib.parse import urlsplit
 
-        from src.ontology.download import (
-            DestinationPolicy,
-            OntologyDestinationRefused,
-            OntologyDownloadError,
-            download_ontology,
-        )
+        from src.ontology.download import DestinationPolicy
         from src.ontology.resolver import enumerate_candidates, scan_identity
 
         settings = self._settings()
@@ -488,79 +632,33 @@ class OntologyLoader:
                     reason="target_occupied",
                 )
 
-        from src.ontology.download import OntologyHostUnresolved, OntologyTruncatedError
-
         policy = DestinationPolicy(allowed_hosts=settings.allowed_hosts)
-        refused: list = []
-        failed: list = []
-        attempts: list = []
-        for index, url in enumerate(urls, start=1):
-            target = target_for(url)
-            kind = target.suffix.lstrip(".")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            # Reserved with the mode a plain open() would give `target`, not
-            # mkstemp's 0600: the download replaces this name keeping its
-            # mode, and the verified file is renamed over `target`, so the
-            # mode set here is the one the cache publishes.
-            handle, name = create_staging_file(
-                target, prefix=f".{target.name}.", suffix=self._STAGED
-            )
-            handle.close()
-            staged = Path(name)
-            logger.info(f"Downloading {ontology_name} ontology from {url}")
-            try:
-                delivered = Path(download_ontology(url, staged, policy=policy))
-                attempts.append(FetchAttempt(index, kind, "delivered"))
-                self.last_fetch_attempts = tuple(attempts)
-                return delivered, target
-            except OntologyDestinationRefused as exc:
-                staged.unlink(missing_ok=True)
-                attempts.append(FetchAttempt(index, kind, "refused_by_policy"))
-                refused.append(f"  {url}\n    {exc}")
-                logger.error("policy refused %s (%s)", url, exc)
-            except OntologyDownloadError as exc:
-                staged.unlink(missing_ok=True)
-                outcome = (
-                    "host_unresolved" if isinstance(exc, OntologyHostUnresolved)
-                    else "truncated" if isinstance(exc, OntologyTruncatedError)
-                    else "transfer_failed"
-                )
-                attempts.append(FetchAttempt(index, kind, outcome))
-                failed.append(f"  {url}: {exc}")
-                logger.warning("could not fetch %s (%s)", url, exc)
-            except BaseException:
-                staged.unlink(missing_ok=True)
+        try:
+            delivered = download_first(ontology_name, urls, target_for, policy=policy)
+        except OntologyFetchError as exc:
+            self.last_fetch_attempts = exc.attempts
+            if exc.reason != "transfer_failed":
                 raise
-
-        self.last_fetch_attempts = tuple(attempts)
-        if refused and not failed:
-            raise OntologyFetchError(
-                f"every configured source for {ontology_name} was refused by "
-                "the destination policy, so nothing was fetched:\n"
-                + "\n".join(refused)
-                + "\n\nThis is a configuration decision, not a transient "
-                "failure: fix the sources or add the host to "
-                "`ontology.allowed_hosts` in configs/deployment.yaml.",
-                reason="refused_by_policy",
-                attempts=tuple(attempts),
+            # The list's own words, with what this build searched first and
+            # where a file can be had by hand.
+            what = (
+                "a fresh copy was requested and no source delivered one"
+                if force_download else
+                f"no {ontology_name} file was found under {searched} and no source "
+                "delivered one"
             )
-
-        what = (
-            "a fresh copy was requested and no source delivered one"
-            if force_download else
-            f"no {ontology_name} file was found under {searched} and no source "
-            "delivered one"
-        )
-        raise OntologyFetchError(
-            f"{what}:\n" + "\n".join(refused + failed)
-            + "\n\n  The sources may be unreachable from this machine, or out "
-            "of date. Download the file manually"
-            + (f" from {manual_hint}" if manual_hint else "")
-            + f",\n  place it under one of the roots ({searched}), or name it "
-            "explicitly. Nothing already on disk has been used in its place.",
-            reason="transfer_failed",
-            attempts=tuple(attempts),
-        )
+            listed = str(exc).split("\n", 1)[1] if "\n" in str(exc) else str(exc)
+            raise OntologyFetchError(
+                f"{what}:\n{listed}"
+                + "\n  Download the file manually"
+                + (f" from {manual_hint}" if manual_hint else "")
+                + f",\n  place it under one of the roots ({searched}), or name it "
+                "explicitly. Nothing already on disk has been used in its place.",
+                reason=exc.reason,
+                attempts=exc.attempts,
+            ) from None
+        self.last_fetch_attempts = delivered.attempts
+        return delivered.staged, delivered.target
 
     def _fetch_ontology(
         self,

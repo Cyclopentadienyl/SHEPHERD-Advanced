@@ -36,51 +36,123 @@ actually exposed to.
 (§3.3) and the role check (§3.4) are what look at the content, and a permitted
 destination does not excuse either.
 
+**What one transfer reports, and what it may say** (the Datasets round,
+2026-11-29; `docs/working/datasets-pipeline/INTERFACE_SPEC.md` §2.2). The
+same function fetches every source file a build or a Datasets download takes,
+an ontology or an annotation file, so its words name "the file", not "an
+ontology". A caller may bound a transfer (`max_bytes`, `deadline_seconds`),
+watch it (`progress`) and keep what it delivered (`TransferResult`: the
+final address, the redirect hops, the size and the SHA-256 of the bytes
+written, hashed as they are written through `DigestingFile`). Every failure is
+an `OntologyDownloadError` whose `reason` (`DOWNLOAD_FAILURE_REASONS`) says
+what happened without its words; a 4xx or 5xx answer carries its `status`.
+**No address is ever said with its credentials**: every URL in a refusal, a
+log line or a `TransferResult` goes through
+`src.utils.pyg_native_check.strip_credentials`, so a redirect hop's signed
+query (the last hop of a release asset) is never stored or shown. A cancel
+needs no exception of its own: the runner's SIGINT (`KeyboardInterrupt`) and
+an orphaned job's `JobOrphaned` are `BaseException`s, and the cleanup below
+already removes the staging for those.
+
 Module: src/ontology/download.py
 
-Dependencies: the standard library only. No torch, no pronto.
+Dependencies: the standard library, `src.config.kg_sources` (the schemes) and
+`src.utils` (staging, digesting, credential stripping). No torch, no pronto.
 """
 from __future__ import annotations
 
+import errno
 import ipaddress
 import logging
 import os
 import socket
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
+from src.config.kg_sources import ALLOWED_SCHEMES
 from src.utils.file_modes import create_staging_file
+from src.utils.fingerprint import DigestingFile
+from src.utils.pyg_native_check import strip_credentials
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "ALLOWED_SCHEMES",
+    "DOWNLOAD_FAILURE_REASONS",
     "DestinationPolicy",
     "OntologyDestinationRefused",
     "OntologyDownloadError",
     "OntologyHostUnresolved",
     "OntologyTruncatedError",
+    "TransferResult",
     "check_destination",
     "download_ontology",
 ]
 
-#: The only schemes a source may use. `urlretrieve` itself would accept
-#: `file://`, `ftp://` and `data:` — its opener carries `FileHandler`,
-#: `FTPHandler` and `DataHandler` — so a field named "download URL" has to say
-#: what it means rather than inherit whatever the library supports.
-ALLOWED_SCHEMES = ("http", "https")
+# `ALLOWED_SCHEMES` is imported above from `src.config.kg_sources`, the one
+# definition the settings' read-time check names too. The only schemes a source
+# may use: `urlretrieve` itself would accept `file://`, `ftp://` and `data:` —
+# its opener carries `FileHandler`, `FTPHandler` and `DataHandler` — so a field
+# named "download URL" has to say what it means rather than inherit whatever
+# the library supports.
 
 #: How many redirects to follow before giving up. Bounded because each hop is a
 #: fresh destination decision and an unbounded chain is an unbounded number of
 #: them.
 MAX_REDIRECTS = 5
 
+#: How much one read of a response may return. A read returns what one receive
+#: gave (`read1`), so the deadline and the progress hook see a slow server
+#: between its packets, not only once a whole block has arrived.
+_CHUNK = 1 << 20
+
+#: Why a transfer delivered nothing, `OntologyDownloadError.reason`: decided by
+#: what happened, never read back from the words.
+DOWNLOAD_FAILURE_REASONS = (
+    "refused_by_policy",   # the destination rule said no (`OntologyDestinationRefused`)
+    "host_unresolved",     # no local answer for the name (`OntologyHostUnresolved`)
+    "truncated",           # fewer bytes than the response declared (`OntologyTruncatedError`)
+    "too_large",           # more than the caller's `max_bytes`, declared or received
+    "timed_out",           # the whole transfer passed `deadline_seconds`, or a socket timed out
+    "http_status",         # the server answered 4xx or 5xx (`status` holds the code)
+    "no_space",            # the disk filled while the file was written
+    "transfer_failed",     # anything else
+)
+
+
+def _named(url: str) -> str:
+    """`url` as a refusal or a log line may name it: without its user name,
+    password, query or fragment (`strip_credentials`). An address too
+    malformed to take apart is named as such, never repeated."""
+    try:
+        return strip_credentials(str(url))
+    except ValueError:
+        return "(an address that cannot be read)"
+
 
 class OntologyDownloadError(RuntimeError):
-    """A fetch was refused or failed. Never a silent fallback to something else."""
+    """A fetch was refused or failed. Never a silent fallback to something else.
+
+    `reason` is one of `DOWNLOAD_FAILURE_REASONS` (each subclass has its own);
+    `status` is the HTTP status of a 4xx or 5xx answer, else None. Both are
+    keyword arguments, so every existing ``OntologyDownloadError("words")``
+    stays a ``transfer_failed``."""
+
+    reason = "transfer_failed"
+
+    def __init__(self, message: str = "", *, reason: Optional[str] = None,
+                 status: Optional[int] = None):
+        super().__init__(message)
+        if reason is not None:
+            if reason not in DOWNLOAD_FAILURE_REASONS:
+                raise ValueError(f"{reason!r} is not one of {DOWNLOAD_FAILURE_REASONS}")
+            self.reason = reason
+        self.status = status
 
 
 class OntologyDestinationRefused(OntologyDownloadError):
@@ -94,9 +166,13 @@ class OntologyDestinationRefused(OntologyDownloadError):
     defect this type exists to make impossible to write.
     """
 
+    reason = "refused_by_policy"
+
 
 class OntologyTruncatedError(OntologyDownloadError):
     """Fewer bytes arrived than the response declared."""
+
+    reason = "truncated"
 
 
 class OntologyHostUnresolved(OntologyDownloadError):
@@ -109,6 +185,25 @@ class OntologyHostUnresolved(OntologyDownloadError):
     `urlretrieve` fetched through that proxy without a local lookup; this
     downloader must not do less.
     """
+
+    reason = "host_unresolved"
+
+
+@dataclass
+class TransferResult:
+    """What one whole transfer delivered, filled by `download_ontology` once
+    the file is in place (a caller passes an empty one as `result=`).
+
+    `final_url` is the address that answered with the file and `hops` the
+    redirect targets followed, in order; both through `strip_credentials`, so
+    a signed query is never kept. `size_bytes` and `sha256` are of the bytes
+    written, hashed as they were written (`DigestingFile`), never of the file
+    read back. None until filled."""
+
+    final_url: Optional[str] = None
+    hops: Tuple[str, ...] = ()
+    size_bytes: Optional[int] = None
+    sha256: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -178,7 +273,8 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
     arrives.
 
     Raises:
-        OntologyDownloadError: naming the URL and which rule refused it.
+        OntologyDownloadError: naming the URL (without its credentials, query
+            or fragment) and which rule refused it.
     """
     try:
         parts = urlsplit(url)
@@ -186,19 +282,20 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
         parts.port  # raises for a port that is not a number
     except ValueError as exc:
         raise OntologyDestinationRefused(
-            f"the {why} {url!r} is not a well-formed URL ({exc})"
+            f"the {why} is not a well-formed URL ({exc})"
         ) from None
+    named = _named(url)
     scheme = (parts.scheme or "").lower()
     if scheme not in ALLOWED_SCHEMES:
         raise OntologyDestinationRefused(
-            f"the {why} {url!r} uses the scheme {scheme or '(none)'!r}; only "
+            f"the {why} {named!r} uses the scheme {scheme or '(none)'!r}; only "
             f"{', '.join(ALLOWED_SCHEMES)} are permitted. urlretrieve would "
             "otherwise accept file://, ftp:// and data: URLs, which is more "
             "than a download URL should mean."
         )
 
     if not host:
-        raise OntologyDestinationRefused(f"the {why} {url!r} names no host")
+        raise OntologyDestinationRefused(f"the {why} {named!r} names no host")
 
     if policy.permits_host(host):
         logger.info("%s: %s is on the configured allow list", why, host)
@@ -216,7 +313,7 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
     except ValueError:
         literal = None
     if literal is not None:
-        _require_global(literal, host, url, why)
+        _require_global(literal, host, named, why)
         return
 
     try:
@@ -239,7 +336,7 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
         raise
     if not addresses:
         raise OntologyDestinationRefused(
-            f"the {why} {url!r} resolved to no address at all, so where a "
+            f"the {why} {named!r} resolved to no address at all, so where a "
             "request to it would go is unknown"
         )
 
@@ -248,14 +345,14 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
             address = ipaddress.ip_address(raw)
         except ValueError:
             raise OntologyDestinationRefused(
-                f"the {why} {url!r} resolved to {raw!r}, which is not an "
+                f"the {why} {named!r} resolved to {raw!r}, which is not an "
                 "address this policy can classify"
             ) from None
         # **Every answer, not one of them.** A name resolving to a public
         # address and a private one is a name that can reach the private one,
         # and admitting it because the first answer was acceptable is the whole
         # gap in one line.
-        _require_global(address, host, url, why)
+        _require_global(address, host, named, why)
 
 
 def _declared_length(response: Any) -> Optional[int]:
@@ -290,7 +387,8 @@ def _declared_length(response: Any) -> Optional[int]:
 
 
 def _require_global(address, host: str, url: str, why: str) -> None:
-    """One classification, so a literal and a resolved answer are judged alike."""
+    """One classification, so a literal and a resolved answer are judged alike.
+    `url` is already as a refusal names it (`_named`)."""
     if address.is_global:
         return
     raise OntologyDestinationRefused(
@@ -320,8 +418,8 @@ class _GuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         self.hops.append(newurl)
         if len(self.hops) > MAX_REDIRECTS:
             raise OntologyDownloadError(
-                f"more than {MAX_REDIRECTS} redirects while fetching an "
-                "ontology; each hop is a separate destination decision and the "
+                f"more than {MAX_REDIRECTS} redirects while fetching a source "
+                "file; each hop is a separate destination decision and the "
                 "chain is bounded on purpose"
             )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -334,26 +432,46 @@ def download_ontology(
     policy: Optional[DestinationPolicy] = None,
     opener_factory: Optional[Callable[..., Any]] = None,
     timeout: float = 60.0,
+    max_bytes: Optional[int] = None,
+    deadline_seconds: Optional[float] = None,
+    progress: Optional[Callable[[int, Optional[int]], None]] = None,
+    result: Optional[TransferResult] = None,
 ) -> Path:
-    """Fetch one ontology file through the one guarded path.
+    """Fetch one source file through the one guarded path.
 
     **Every fetch goes through here**, the OBO attempt and the OWL fallback
-    alike. A fallback with its own fetch is the gate not existing: the rules
-    would hold for the path that is usually taken and not for the one taken when
-    something has already gone wrong.
+    alike, an ontology or an annotation file. A fallback with its own fetch is
+    the gate not existing: the rules would hold for the path that is usually
+    taken and not for the one taken when something has already gone wrong.
 
     Written whole to a temporary file beside the destination and moved into
     place, so a failed or refused fetch leaves whatever was there untouched
     rather than truncated.
 
+    Args:
+        max_bytes: the most the file may be. A response that declares more is
+            refused before its body is read, and one that sends more is
+            stopped at the first byte past it (``reason="too_large"``).
+        deadline_seconds: the most the whole transfer may take, redirects and
+            body included (``reason="timed_out"``). Each socket operation then
+            waits at most this long too, so a server that stops sending
+            cannot hold the transfer past it.
+        progress: called with ``(received, declared)`` once the response has
+            arrived (``received`` 0) and after every read; ``declared`` is
+            the response's length, or None when it declares none. Whatever it
+            raises ends the transfer, with the staging removed.
+        result: filled with what was delivered once the file is in place.
+
     Returns:
         The path written.
 
     Raises:
-        OntologyDownloadError: refused by policy, or the transfer failed.
+        OntologyDownloadError: refused by policy, or the transfer failed; its
+            `reason` says which (`DOWNLOAD_FAILURE_REASONS`).
     """
     policy = policy or DestinationPolicy()
     destination = Path(destination)
+    named = _named(url)
 
     check_destination(url, policy, why="source")
 
@@ -365,6 +483,9 @@ def download_ontology(
         handlers.append(urllib.request.ProxyHandler(policy.proxies))
     opener = factory(*handlers)
 
+    deadline_at = None if deadline_seconds is None else time.monotonic() + deadline_seconds
+    wait = timeout if deadline_seconds is None else min(timeout, deadline_seconds)
+
     destination.parent.mkdir(parents=True, exist_ok=True)
     # `NamedTemporaryFile` created this 0600, and `urlretrieve` before it wrote
     # with a plain open(), so the published file used to carry the umask's mode
@@ -374,15 +495,44 @@ def download_ontology(
     staged = Path(name)
     try:
         with handle:
-            with opener.open(url, timeout=timeout) as response:
+            # **The digest is of the bytes written**, as they are written: the
+            # file is never read back to be identified.
+            sink = DigestingFile(handle)
+            with opener.open(url, timeout=wait) as response:
                 declared = _declared_length(response)
+                if max_bytes is not None and declared is not None and declared > max_bytes:
+                    raise OntologyDownloadError(
+                        f"{named} declares {declared:,} bytes, more than the {max_bytes:,} "
+                        "this file may be; nothing was kept",
+                        reason="too_large",
+                    )
+                read = getattr(response, "read1", None) or response.read
                 received = 0
+                if progress is not None:
+                    progress(0, declared)
                 while True:
-                    chunk = response.read(1 << 20)
+                    if deadline_at is not None and time.monotonic() > deadline_at:
+                        raise OntologyDownloadError(
+                            f"{named} did not arrive within {deadline_seconds:g} s "
+                            f"({received:,} bytes had arrived); nothing was kept",
+                            reason="timed_out",
+                        )
+                    chunk = read(_CHUNK)
                     if not chunk:
                         break
                     received += len(chunk)
-                    handle.write(chunk)
+                    if max_bytes is not None and received > max_bytes:
+                        raise OntologyDownloadError(
+                            f"{named} sent more than the {max_bytes:,} bytes this file may "
+                            "be; the transfer was stopped and nothing was kept",
+                            reason="too_large",
+                        )
+                    sink.write(chunk)
+                    if progress is not None:
+                        progress(received, declared)
+                # urllib sets `url` on the response it returns: the address
+                # that answered, after the redirects.
+                final_url = getattr(response, "url", None) or url
             # **A short read ends the loop exactly like a complete one.**
             # `HTTPResponse.read(amt)` returns b"" when the connection closes
             # early; it does not raise. `urlretrieve`, which this replaced,
@@ -394,10 +544,10 @@ def download_ontology(
             # and has its digest recorded as the input.
             if declared is not None and received < declared:
                 raise OntologyTruncatedError(
-                    f"{url} declared {declared} bytes and delivered {received}. "
+                    f"{named} declared {declared} bytes and delivered {received}. "
                     "The transfer ended early; nothing has been written, and "
                     "whatever was already in place is untouched. A truncated "
-                    "ontology can still parse — it would simply be missing "
+                    "file can still parse — it would simply be missing "
                     "everything after the cut."
                 )
             handle.flush()
@@ -406,16 +556,41 @@ def download_ontology(
     except OntologyDownloadError:
         staged.unlink(missing_ok=True)
         raise
+    except urllib.error.HTTPError as exc:
+        staged.unlink(missing_ok=True)
+        exc.close()
+        raise OntologyDownloadError(
+            f"{named} answered HTTP {exc.code} ({exc.reason}); nothing was kept",
+            reason="http_status", status=exc.code,
+        ) from None
     except Exception as exc:
         staged.unlink(missing_ok=True)
+        cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        if isinstance(cause, TimeoutError):
+            raise OntologyDownloadError(
+                f"fetching {named} timed out (no answer within {wait:g} s); nothing was kept",
+                reason="timed_out",
+            ) from None
+        if isinstance(cause, OSError) and cause.errno == errno.ENOSPC:
+            raise OntologyDownloadError(
+                f"the disk filled while {named} was written beside {destination}; "
+                "nothing was kept",
+                reason="no_space",
+            ) from None
         raise OntologyDownloadError(
-            f"fetching {url} failed ({type(exc).__name__}: {exc})"
+            f"fetching {named} failed ({type(exc).__name__}: {exc})"
         ) from exc
     except BaseException:
-        # Ctrl-C mid-transfer is not an Exception and used to leave the
-        # `.part` file behind.
+        # Ctrl-C mid-transfer (a runner's cancel) and an orphaned job's
+        # `JobOrphaned` are not Exceptions; the `.part` file used to be left
+        # behind.
         staged.unlink(missing_ok=True)
         raise
 
-    logger.info("fetched %s to %s", url, destination)
+    if result is not None:
+        result.final_url = _named(final_url)
+        result.hops = tuple(_named(hop) for hop in handler.hops)
+        result.size_bytes = received
+        result.sha256 = sink.sha256
+    logger.info("fetched %s to %s", named, destination)
     return destination

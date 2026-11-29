@@ -1,0 +1,489 @@
+"""
+Getting source files into the store: one batch, each file checked as its role
+=============================================================================
+The Datasets round (T02; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
+§2.5, §2.6). One acquisition takes a batch of roles, each from a download (a
+list of URLs tried in order), a file sent from the browser, a file in the
+import folder, or a stored file with no receipt (Check), and for each one:
+
+1. **receives** it whole into the job's own staging,
+   ``<sources_dir>/.incoming/<job_id>/``: a download through the one transfer
+   (`src.ontology.loader.download_first` over
+   `src.ontology.download.download_ontology`, with the role's size limit and
+   the whole-transfer deadline), a local file copied and hashed as it is
+   written (`src.utils.fingerprint.DigestingFile`; the user's file is never
+   moved or linked), a sent file where the service put it;
+2. **verifies** it (`verify_source`): its format, then the build's own reader
+   (`OntologyLoader.load(path, expect=role)`, `HPOAnnotationParser.scan`), so
+   "buildable" means what a build would do with it;
+3. **publishes** it (`src.kg.source_store.publish`), only when buildable, with
+   a receipt saying how it was acquired.
+
+Items run one after another, in role order. A file that fails keeps the level
+it reached and why ("Received 35.8 MB; this is an HTML page, not an annotation
+file."), publishes nothing, and leaves an earlier stored file untouched; the
+next item still runs. **A cancel publishes nothing more**: the runner's SIGINT
+(`KeyboardInterrupt`) and an orphaned job's `JobOrphaned` are `BaseException`s
+that stop the batch where it is, and the job's staging is removed on every
+way out. A publish already under way finishes first (`interrupt_deferred`),
+so a cancel never lands between a file and its receipt.
+
+**What a progress report holds** (`progress`, the child's
+`src.utils.job_progress.JobProgress`): the stage, the bytes received of a
+declared total (no total, no made-up percentage), and per role the level
+reached, its reason, digest and size. No URL or path is in it, so no
+credential and no signed query can be.
+
+**The URL list's rule is the build's**: a refused or failed address moves on
+to the next, and a file that arrived whole and then fails its check is not
+followed by the next address (`download_first`).
+
+Module: src/kg/acquire.py
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, List, Mapping, Optional, Sequence, Tuple
+
+from src.config.deployment_settings import utc_stamp
+from src.config.kg_sources import SOURCE_ROLES
+from src.data_sources.hpo_annotations import ANNOTATION_ROLES, AnnotationFormatError, HPOAnnotationParser
+from src.kg import source_store
+from src.kg.source_store import (
+    INCOMING,
+    MB,
+    SIZE_LIMITS,
+    Receipt,
+    SourceRefused,
+    StoredSource,
+    canonical_name,
+)
+from src.utils.file_modes import create_staging_file
+from src.utils.fingerprint import DigestingFile
+from src.utils.interrupts import interrupt_deferred
+from src.utils.pyg_native_check import strip_credentials
+
+__all__ = [
+    "AcquireItem",
+    "FREE_SPACE_MARGIN",
+    "ItemResult",
+    "NOT_RECEIVED",
+    "ONTOLOGY_ROLES",
+    "TRANSFER_DEADLINE_SECONDS",
+    "Verified",
+    "acquire",
+    "verify_source",
+]
+
+#: The two ontology roles; the other two are the annotation files.
+ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
+#: The most one URL's whole transfer may take (INTERFACE_SPEC §4.2): 1 GB at
+#: about 0.6 MB/s. It stops a slow-drip server holding the data slot.
+TRANSFER_DEADLINE_SECONDS = 30 * 60
+#: The free space kept beyond a file's size before it is received (§4.2).
+FREE_SPACE_MARGIN = 512 * MB
+#: The level a progress report gives a file of which nothing arrived whole.
+NOT_RECEIVED = "none"
+#: How words name each role.
+_ROLE_WORDS = {"hpo": "HPO", "mondo": "MONDO", "phenotype_hpoa": "disease annotation",
+               "genes_to_phenotype": "gene annotation"}
+#: A download error's reason, in words without a host (`FetchAttempt.reason`).
+_TRANSFER_WORDS = {
+    "refused_by_policy": "the address, or a redirect it gave, is refused: only public "
+                         "http and https addresses are fetched",
+    "host_unresolved": "its host name has no answer from this machine",
+    "truncated": "it ended before all of its bytes arrived",
+    "too_large": "it is larger than the size limit",
+    "timed_out": "it did not arrive in time",
+    "no_space": "the disk is too full to keep it",
+    "transfer_failed": "the transfer failed",
+}
+
+
+@dataclass(frozen=True)
+class AcquireItem:
+    """One role of a batch: how its file is had. `method` is one of
+    `source_store.METHODS`: ``download`` takes `urls` (tried in order); the
+    others take `path` (``upload``: a sent file already in the job's staging;
+    ``server_file``: a file in the import folder, copied; ``adopted``: a stored
+    file with no receipt, re-verified against its digest). `locator` is what
+    its receipt says it came from when that is not the URL (a sent file's
+    original name, an import-folder name)."""
+
+    role: str
+    method: str
+    urls: Tuple[str, ...] = ()
+    path: Optional[Path] = None
+    locator: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Verified:
+    """A file that reads as its role (`verify_source`): its form and store
+    name, the SHA-256 and size of the bytes the check read, the version the
+    file declares, and what the check counted (``terms``; ``rows`` and
+    ``rows_with_hp_id``)."""
+
+    role: str
+    form: str
+    filename: str
+    sha256: str
+    size_bytes: int
+    declared_version: Optional[str]
+    counts: Mapping[str, int] = field(default_factory=dict)
+    level: str = "buildable"
+
+
+@dataclass(frozen=True)
+class ItemResult:
+    """What one item came to: `kept` (published, `stored` its store entry), or
+    the level it reached (`level`, `NOT_RECEIVED` when nothing arrived whole)
+    and why it was not kept (`reason`)."""
+
+    role: str
+    method: str
+    kept: bool
+    level: str
+    reason: Optional[str] = None
+    sha256: Optional[str] = None
+    size_bytes: Optional[int] = None
+    stored: Optional[StoredSource] = None
+
+
+def _size_words(size: int) -> str:
+    """A size in decimal units, as the GUI says it (MB = 10**6)."""
+    if size < 1000:
+        return f"{size} bytes"
+    for unit, scale in (("kB", 10 ** 3), ("MB", 10 ** 6), ("GB", 10 ** 9)):
+        if size < scale * 1000 or unit == "GB":
+            return f"{size / scale:.1f} {unit}"
+    return f"{size} bytes"  # pragma: no cover
+
+
+def _received(size: int, why: str) -> str:
+    return f"Received {_size_words(size)}; {why}."
+
+
+def _ontology_form(head: bytes) -> Tuple[Optional[str], str]:
+    """The ontology format the file's first bytes are (``"obo"``, ``"owl"``),
+    or None and why not."""
+    text = head.lstrip(b"\xef\xbb\xbf \t\r\n")
+    lowered = text[:256].lower()
+    if lowered.startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
+        return None, "this is an HTML page, not an ontology file"
+    if lowered.startswith((b"<?xml", b"<rdf:rdf")):
+        return "owl", ""
+    for line in text.decode("utf-8", errors="replace").splitlines()[:50]:
+        if line.startswith("format-version:"):
+            return "obo", ""
+    return None, "this is neither an OBO nor an OWL file"
+
+
+def verify_source(role: str, path: Path) -> Verified:
+    """Check that the file at `path` reads as `role`, level by level
+    (`source_store.LEVELS`):
+
+    - **received**: it is a regular file, not empty and within the role's size
+      limit (`SIZE_LIMITS`); the transfer or the copy has already checked that
+      every byte arrived;
+    - **format_ok**: an ontology is OBO (``format-version:``) or OWL/RDF
+      (``<?xml``, ``<rdf:RDF``), never an HTML page; an annotation file is not
+      markup, is UTF-8 text and does not have the other annotation role's
+      header (`HPOAnnotationParser.scan`);
+    - **buildable**: the build's own reader reads it as `role`:
+      `OntologyLoader().load(path, expect=role)` (the parse, the role check
+      and the refusal of imports) or `HPOAnnotationParser().scan(role, path)`
+      (at least one annotation row; no MONDO needed).
+
+    The digest is the reader's own, of the bytes it parsed.
+
+    Raises:
+        SourceRefused: with the level reached and why it stopped there.
+        ValueError: `role` is not a source role.
+    """
+    if role not in SOURCE_ROLES:
+        raise ValueError(f"{role!r} is not a source role ({', '.join(SOURCE_ROLES)})")
+    path = Path(path)
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        raise SourceRefused(f"The file cannot be read ({exc.strerror or exc}).") from None
+    if not stat.S_ISREG(info.st_mode):
+        raise SourceRefused("This is not a regular file.")
+    size = info.st_size
+    if size == 0:
+        raise SourceRefused("The file is empty.")
+    limit = SIZE_LIMITS[role]
+    if size > limit:
+        raise SourceRefused(f"The file is {_size_words(size)}, more than the "
+                            f"{_size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
+
+    if role in ANNOTATION_ROLES:
+        parser = HPOAnnotationParser()
+        try:
+            scan = parser.scan(role, path)
+        except AnnotationFormatError as exc:
+            reached = "received" if exc.level == "format_ok" else "format_ok"
+            raise SourceRefused(_received(size, exc.why), level_reached=reached) from None
+        read = parser.last_reads[role]
+        return Verified(role=role, form=next(iter(source_store.CANONICAL_NAMES[role])),
+                        filename=canonical_name(role), sha256=read.sha256,
+                        size_bytes=read.size_bytes, declared_version=scan.declared_version,
+                        counts={"rows": scan.rows, "rows_with_hp_id": scan.rows_with_hp_id})
+
+    with path.open("rb") as handle:
+        head = handle.read(4096)
+    form, why = _ontology_form(head)
+    if form is None:
+        raise SourceRefused(_received(size, why), level_reached="received")
+    from src.ontology.loader import OntologyImportError, OntologyLoader
+    from src.ontology.roles import OntologyRoleError
+
+    try:
+        # The build's own parse: the role check and the refusal of imports
+        # run before it returns. Its cache is the staging the file is in, so
+        # nothing is created elsewhere.
+        ontology = OntologyLoader(cache_dir=path.parent).load(path, expect=role)
+    except OntologyRoleError as exc:
+        first = str(exc).replace(str(path), "the file").split(". ", 1)[0].rstrip(".")
+        raise SourceRefused(_received(size, f"it is not the {_ROLE_WORDS[role]} ontology: {first}"),
+                            level_reached="format_ok") from None
+    except OntologyImportError:
+        raise SourceRefused(_received(size, "it declares imports, and a source file must be "
+                                            "self-contained"),
+                            level_reached="format_ok") from None
+    except Exception as exc:  # noqa: BLE001 - pronto's parse errors have no one type
+        raise SourceRefused(_received(size, f"it cannot be read as {form.upper()} "
+                                            f"({type(exc).__name__})"),
+                            level_reached="format_ok") from None
+    digest = ontology.source_digest
+    if not digest:  # pragma: no cover - the loader always takes one
+        raise SourceRefused(_received(size, "its parse recorded no digest"),
+                            level_reached="format_ok")
+    return Verified(role=role, form=form, filename=canonical_name(role, form), sha256=digest,
+                    size_bytes=size, declared_version=ontology.declared_version,
+                    counts={"terms": ontology.num_terms})
+
+
+def _fetch_words(attempts: Sequence[Any]) -> str:
+    """Why no URL delivered, from each attempt's reason: no host, no URL."""
+    def words(attempt: Any) -> str:
+        if attempt.reason == "http_status" and attempt.status is not None:
+            return f"the address answered HTTP {attempt.status}"
+        return _TRANSFER_WORDS.get(attempt.reason or attempt.outcome, _TRANSFER_WORDS["transfer_failed"])
+
+    if len(attempts) == 1:
+        return f"Nothing was received: {words(attempts[0])}."
+    listed = "; ".join(f"{a.index} ({a.format.upper()}) {words(a)}" for a in attempts)
+    return f"Nothing was received from the {len(attempts)} addresses: {listed}."
+
+
+def _require_space(directory: Path, size: int) -> None:
+    free = shutil.disk_usage(directory).free
+    if free < size + FREE_SPACE_MARGIN:
+        raise SourceRefused(f"Not received: the file is {_size_words(size)} and "
+                            f"{_size_words(free)} is free; {_size_words(FREE_SPACE_MARGIN)} more "
+                            "than the file is kept free.")
+
+
+#: What receiving an item gives: the staged path, the SHA-256 of the bytes
+#: written (None for a sent file, whose check takes it), the size, the redirect
+#: hops and the receipt's locator.
+_Obtained = Tuple[Path, Optional[str], int, Tuple[str, ...], Optional[str]]
+
+
+def _download(item: AcquireItem, staging: Path, policy: Any,
+              progress: Optional[Any]) -> _Obtained:
+    from src.ontology.download import OntologyDownloadError
+    from src.ontology.loader import OntologyFetchError, download_first
+
+    role = item.role
+
+    def target_for(url: str) -> Path:
+        if role in ONTOLOGY_ROLES:
+            form = "owl" if url.split("?", 1)[0].lower().endswith(".owl") else "obo"
+            return staging / canonical_name(role, form)
+        return staging / canonical_name(role)
+
+    def hook(received: int, declared: Optional[int]) -> None:
+        if received == 0 and declared is not None:
+            free = shutil.disk_usage(staging).free
+            if free < declared + FREE_SPACE_MARGIN:
+                raise OntologyDownloadError(
+                    f"{declared:,} bytes are declared and {free:,} are free", reason="no_space")
+        if progress is not None:
+            progress.advance(received, declared)
+
+    try:
+        delivered = download_first(role, item.urls, target_for, policy=policy,
+                                   max_bytes=SIZE_LIMITS[role],
+                                   deadline_seconds=TRANSFER_DEADLINE_SECONDS, progress=hook)
+    except OntologyFetchError as exc:
+        raise SourceRefused(_fetch_words(exc.attempts) if exc.attempts else str(exc)) from None
+    result = delivered.result
+    url = item.urls[delivered.attempts[-1].index - 1]
+    return (delivered.staged, result.sha256, int(result.size_bytes or 0), tuple(result.hops),
+            strip_credentials(url))
+
+
+def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obtained:
+    """A local file copied into the staging, read once and hashed as it is
+    written. The user's file is never moved or linked."""
+    role, source = item.role, Path(item.path)
+    limit = SIZE_LIMITS[role]
+    try:
+        reader = source.open("rb")
+    except OSError as exc:
+        raise SourceRefused(f"Not received: the file cannot be opened ({exc.strerror or exc}).") from None
+    with reader:
+        info = os.fstat(reader.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise SourceRefused("Not received: this is not a regular file.")
+        if info.st_size > limit:
+            raise SourceRefused(f"Not received: the file is {_size_words(info.st_size)}, more than "
+                                f"the {_size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
+        _require_space(staging, info.st_size)
+        handle, name = create_staging_file(staging / canonical_name(role, _form_of(role, source)),
+                                           prefix=f".{role}.", suffix=".copy")
+        staged = Path(name)
+        try:
+            with handle:
+                sink = DigestingFile(handle)
+                copied = 0
+                while True:
+                    chunk = reader.read(1 << 20)
+                    if not chunk:
+                        break
+                    copied += len(chunk)
+                    if copied > limit:
+                        raise SourceRefused(f"Not received: the file grew past the "
+                                            f"{_size_words(limit)} limit while it was copied.")
+                    sink.write(chunk)
+                    if progress is not None:
+                        progress.advance(copied, info.st_size)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if copied != info.st_size:
+                raise SourceRefused("Not received: the file changed while it was copied.")
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+    locator = None if item.method == "adopted" else (item.locator or source.name)
+    return staged, sink.sha256, copied, (), locator
+
+
+def _form_of(role: str, path: Path) -> Optional[str]:
+    """The form a local file's name suggests, for its staging name only; the
+    check decides the form from the content."""
+    if role in ONTOLOGY_ROLES:
+        return "owl" if path.name.lower().endswith(".owl") else "obo"
+    return None
+
+
+def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, policy: Any,
+                 progress: Optional[Any]) -> ItemResult:
+    role = item.role
+    staged: Optional[Path] = None
+    sha256: Optional[str] = None
+    size: Optional[int] = None
+    try:
+        if progress is not None:
+            progress.stage("receiving", role=role, unit="bytes")
+        if item.method == "download":
+            staged, sha256, size, hops, locator = _download(item, staging, policy, progress)
+        elif item.method == "upload":
+            # A sent file is the job's own already: the service moved it into
+            # this staging before the job started. One anywhere else is not
+            # this job's to publish (a link to it would let its owner change a
+            # stored file).
+            staged, sha256, hops, locator = Path(item.path), None, (), item.locator
+            if staging not in staged.parents or staged.is_symlink():
+                staged = None
+                raise SourceRefused("Not received: a sent file must be in this job's own staging.")
+            size = staged.lstat().st_size if staged.exists() else None
+        elif item.method in ("server_file", "adopted"):
+            staged, sha256, size, hops, locator = _copy_in(item, staging, progress)
+        else:
+            raise SourceRefused(f"{item.method!r} is not a way to acquire a file")
+        if progress is not None:
+            progress.item(role, "received", sha256=sha256, size_bytes=size)
+            progress.stage("checking", role=role)
+        verified = verify_source(role, staged)
+        if sha256 is not None and verified.sha256 != sha256:
+            raise SourceRefused(_received(verified.size_bytes, "the file changed while it was "
+                                          "checked, so what was checked is not what arrived"),
+                                level_reached="received")
+        sha256, size = verified.sha256, verified.size_bytes
+        if item.method == "adopted" and Path(item.path).parent.name != sha256:
+            raise SourceRefused(_received(size, "its bytes are not the digest its directory is "
+                                          "named for, so it is not adopted"),
+                                level_reached="format_ok")
+        receipt = Receipt(role=role, sha256=sha256, size_bytes=size, filename=verified.filename,
+                          declared_version=verified.declared_version, verification="buildable",
+                          method=item.method, locator=locator, resolved=hops,
+                          counts=dict(verified.counts), acquired_at=utc_stamp(), job_id=job_id)
+        if progress is not None:
+            # The service may have died since the check began: nothing is
+            # published by an orphaned job (`JobOrphaned`).
+            progress.check_parent()
+        with interrupt_deferred():
+            stored = source_store.publish(root, role, staged, receipt)
+            if progress is not None:
+                progress.item(role, "buildable", sha256=sha256, size_bytes=size)
+        return ItemResult(role, item.method, True, "buildable", None, sha256, size, stored)
+    except SourceRefused as exc:
+        level = exc.level_reached or NOT_RECEIVED
+        if progress is not None:
+            progress.item(role, level, reason=exc.reason, sha256=sha256, size_bytes=size)
+        return ItemResult(role, item.method, False, level, exc.reason, sha256, size)
+    finally:
+        if staged is not None and staged.parent == staging and item.method != "upload":
+            staged.unlink(missing_ok=True)
+
+
+def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: Any,
+            progress: Optional[Any] = None) -> List[ItemResult]:
+    """Receive, verify and publish each item into the store at `root`, one
+    after another in role order (the module docstring), and say what each
+    came to. The job's staging, ``<root>/.incoming/<job_id>/`` (where the
+    service put any sent files), is removed on every way out, published or
+    not.
+
+    Args:
+        root: the source files folder (the store's root), resolved by the
+            caller; a child never reads settings.
+        items: one per role at most.
+        job_id: names the staging and each receipt.
+        policy: the download's destination policy
+            (`src.ontology.download.DestinationPolicy`).
+        progress: the job's progress (`src.utils.job_progress.JobProgress`),
+            or None to report nothing.
+
+    Raises:
+        ValueError: an unknown role, or a role listed twice; nothing is done.
+        BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
+            (`JobOrphaned`), after the staging is removed; what was published
+            before it stays.
+    """
+    root = Path(root)
+    roles = [item.role for item in items]
+    unknown = [role for role in roles if role not in SOURCE_ROLES]
+    if unknown:
+        raise ValueError(f"{unknown[0]!r} is not a source role ({', '.join(SOURCE_ROLES)})")
+    if len(set(roles)) != len(roles):
+        raise ValueError("a role is listed twice; a batch gets one file per role")
+    staging = root / INCOMING / job_id
+    staging.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(items, key=lambda item: SOURCE_ROLES.index(item.role))
+    results: List[ItemResult] = []
+    try:
+        for item in ordered:
+            results.append(_acquire_one(root, staging, item, job_id=job_id, policy=policy,
+                                        progress=progress))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return results

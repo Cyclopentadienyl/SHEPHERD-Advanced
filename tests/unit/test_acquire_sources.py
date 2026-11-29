@@ -1,0 +1,534 @@
+"""
+The acquisition: the checks by level, the batch, the command and the service.
+=============================================================================
+`src/kg/acquire.py`, `scripts/acquire_sources.py` and
+`src/api/services/source_acquisition.py` (the Datasets round, INTERFACE_SPEC
+§2.5, §2.6). The real-socket transfers are in
+`tests/integration/test_acquire_http.py`; these are the parts around them:
+
+- **`verify_source` by level**: each fixture file reaches ``buildable`` as its
+  role (A04); an HTML page, the wrong ontology, imports, unparsable bytes, an
+  empty file and one over its limit are refused at the level each reaches;
+- **a batch** copies an import-folder file (never moves or links it), keeps a
+  sent file only from the job's own staging, removes the staging on every way
+  out, and keeps going after one item fails;
+- **the command's arguments**: a credential in a URL, a relative path, a role
+  given a file and a URL, an unknown role: exit 2 with nothing done, and no
+  credential repeated;
+- **the service's snapshot** (`_plan`): resolved once, from every layer, each
+  URL checked, so a legacy YAML URL carrying credentials is refused for a job
+  (A06), a saved URL changed after the plan changes nothing about it and the
+  next plan takes it (A03), an import-folder file is found by its role's
+  kind, and Check takes only a file with no receipt;
+- **through the job runner** (`start`, `retry`, a cancel, the progress file):
+  these need the runner's data slot (`TrainingManager.start_data_job`, the
+  jobs lane) and the ``sources`` job type, and run once those have merged.
+
+Module: tests/unit/test_acquire_sources.py
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("pronto")
+
+from src.api.services import source_acquisition  # noqa: E402
+from src.api.services.source_acquisition import AcquisitionRefused, RequestItem  # noqa: E402
+from src.config import server_settings  # noqa: E402
+from src.kg import source_store  # noqa: E402
+from src.kg.acquire import AcquireItem, acquire, verify_source  # noqa: E402
+from src.kg.source_store import SourceRefused  # noqa: E402
+from src.ontology.download import DestinationPolicy  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+FIXTURE = REPO / "tests" / "fixtures" / "sources"
+SCRIPT = REPO / "scripts" / "acquire_sources.py"
+FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+         "genes_to_phenotype": "genes_to_phenotype.txt"}
+POLICY = DestinationPolicy(allowed_hosts=("127.0.0.1",), proxies={})
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def root(tmp_path):
+    directory = tmp_path / "sources"
+    directory.mkdir()
+    return directory
+
+
+# ---------------------------------------------------------------------------
+class TestVerifySourceByLevel:
+
+    @pytest.mark.parametrize("role", list(FILES))
+    def test_each_fixture_file_is_buildable_as_its_role(self, role):
+        path = FIXTURE / FILES[role]
+        verified = verify_source(role, path)
+        assert verified.level == "buildable" and verified.filename == FILES[role]
+        assert verified.sha256 == _sha(path) and verified.size_bytes == path.stat().st_size
+
+    def test_what_the_check_counts(self):
+        assert verify_source("hpo", FIXTURE / "hp.obo").counts == {"terms": 12}
+        assert verify_source("phenotype_hpoa", FIXTURE / "phenotype.hpoa").counts == {
+            "rows": 25, "rows_with_hp_id": 24}
+
+    def test_an_owl_file_is_named_as_owl(self, tmp_path):
+        owl = tmp_path / "m.owl"
+        owl.write_text(
+            '<?xml version="1.0"?>\n<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
+            ' xmlns:owl="http://www.w3.org/2002/07/owl#">\n'
+            '<owl:Ontology rdf:about="http://purl.obolibrary.org/obo/mondo.owl"/>\n'
+            '<owl:Class rdf:about="http://purl.obolibrary.org/obo/MONDO_0000001"/>\n</rdf:RDF>\n')
+        verified = verify_source("mondo", owl)
+        assert (verified.form, verified.filename) == ("owl", "mondo.owl")
+
+    @pytest.mark.parametrize("role,content,level,words", [
+        ("mondo", b"<!DOCTYPE html><html>no</html>", "received", "HTML page"),
+        ("hpo", b"just some text\n", "received", "neither an OBO nor an OWL"),
+        ("mondo", (FIXTURE / "hp.obo").read_bytes(), "format_ok", "not the MONDO ontology"),
+        ("hpo", b"format-version: 1.2\nontology: hp\nimport: http://example.org/x.owl\n\n"
+                b"[Term]\nid: HP:0000001\nname: All\n", "format_ok", "declares imports"),
+        ("phenotype_hpoa", b"<html>", "received", "HTML page"),
+        ("genes_to_phenotype", (FIXTURE / "phenotype.hpoa").read_bytes(), "received",
+         "disease annotation file"),
+        ("phenotype_hpoa", b"#only a comment\n", "format_ok", "no annotation row"),
+        ("hpo", b"", None, "empty"),
+    ], ids=["html-ontology", "not-obo", "hp-as-mondo", "imports", "html-annotation",
+            "diseases-as-genes", "no-rows", "empty"])
+    def test_each_refusal_keeps_the_level_reached(self, tmp_path, role, content, level, words):
+        path = tmp_path / "file"
+        path.write_bytes(content)
+        with pytest.raises(SourceRefused) as caught:
+            verify_source(role, path)
+        assert caught.value.level_reached == level
+        assert words in caught.value.reason
+        assert str(path) not in caught.value.reason, "a progress line names no server path"
+
+    def test_a_refusal_after_the_bytes_arrived_says_how_much_arrived(self, tmp_path):
+        path = tmp_path / "file"
+        path.write_bytes(b"<!DOCTYPE html>" + b" " * 35_800_000)
+        with pytest.raises(SourceRefused) as caught:
+            verify_source("phenotype_hpoa", path)
+        assert caught.value.reason.startswith("Received 35.8 MB; this is an HTML page")
+
+    def test_a_file_over_its_limit_is_refused_before_it_is_read(self, tmp_path, monkeypatch):
+        monkeypatch.setitem(source_store.SIZE_LIMITS, "hpo", 100)
+        path = tmp_path / "hp.obo"
+        path.write_bytes((FIXTURE / "hp.obo").read_bytes())
+        with pytest.raises(SourceRefused, match="more than the 100 bytes") as caught:
+            verify_source("hpo", path)
+        assert caught.value.level_reached is None
+
+
+# ---------------------------------------------------------------------------
+class TestABatch:
+
+    def test_import_folder_files_are_copied_and_kept(self, root, tmp_path):
+        intake = tmp_path / "intake"
+        intake.mkdir()
+        items = []
+        for role, name in FILES.items():
+            (intake / name).write_bytes((FIXTURE / name).read_bytes())
+            items.append(AcquireItem(role, "server_file", path=intake / name, locator=name))
+        results = acquire(root, items, job_id="sources-1", policy=POLICY)
+
+        assert [r.role for r in results] == ["mondo", "hpo", "phenotype_hpoa",
+                                             "genes_to_phenotype"], "role order"
+        assert all(r.kept for r in results)
+        for name in FILES.values():
+            assert (intake / name).stat().st_nlink == 1, "a user's file was linked"
+            assert (intake / name).read_bytes() == (FIXTURE / name).read_bytes()
+        assert not (root / ".incoming" / "sources-1").exists()
+
+    def test_one_failure_does_not_stop_the_others(self, root, tmp_path):
+        bad = tmp_path / "bad.hpoa"
+        bad.write_bytes(b"<html>")
+        results = acquire(root, [
+            AcquireItem("phenotype_hpoa", "server_file", path=bad),
+            AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo"),
+        ], job_id="sources-1", policy=POLICY)
+        assert [(r.role, r.kept, r.level) for r in results] == [
+            ("hpo", True, "buildable"), ("phenotype_hpoa", False, "received")]
+        assert [e.role for e in source_store.list_store(root)] == ["hpo"]
+
+    def test_a_sent_file_is_kept_only_from_the_jobs_own_staging(self, root, tmp_path):
+        outside = tmp_path / "elsewhere.obo"
+        outside.write_bytes((FIXTURE / "hp.obo").read_bytes())
+        [result] = acquire(root, [AcquireItem("hpo", "upload", path=outside, locator="hp.obo")],
+                           job_id="sources-1", policy=POLICY)
+        assert not result.kept and "own staging" in result.reason
+        assert outside.exists() and source_store.list_store(root) == []
+
+        staging = root / ".incoming" / "sources-2"
+        staging.mkdir(parents=True)
+        (staging / "hpo.sent").write_bytes((FIXTURE / "hp.obo").read_bytes())
+        [result] = acquire(root, [AcquireItem("hpo", "upload", path=staging / "hpo.sent",
+                                              locator="my hp.obo")],
+                           job_id="sources-2", policy=POLICY)
+        assert result.kept
+        [receipt] = source_store.list_store(root)[0].receipts
+        assert (receipt.method, receipt.locator) == ("upload", "my hp.obo")
+        assert not staging.exists()
+
+    def test_the_staging_is_removed_on_a_cancel_and_nothing_more_is_kept(self, root, monkeypatch):
+        from src.kg import acquire as acquire_module
+
+        calls = []
+        real = acquire_module.verify_source
+
+        def cancelled_on_the_second(role, path):
+            calls.append(role)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            return real(role, path)
+
+        monkeypatch.setattr(acquire_module, "verify_source", cancelled_on_the_second)
+        with pytest.raises(KeyboardInterrupt):
+            acquire(root, [AcquireItem(r, "server_file", path=FIXTURE / n)
+                           for r, n in FILES.items()], job_id="sources-1", policy=POLICY)
+        assert [e.role for e in source_store.list_store(root)] == ["mondo"]
+        assert not (root / ".incoming" / "sources-1").exists()
+
+    def test_a_role_twice_or_an_unknown_role_is_refused_before_anything(self, root):
+        with pytest.raises(ValueError, match="twice"):
+            acquire(root, [AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo")] * 2,
+                    job_id="sources-1", policy=POLICY)
+        with pytest.raises(ValueError, match="not a source role"):
+            acquire(root, [AcquireItem("go", "server_file", path=FIXTURE / "hp.obo")],
+                    job_id="sources-1", policy=POLICY)
+        assert list(root.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+def _command(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=str(REPO),
+                          capture_output=True, text=True, timeout=120)
+
+
+class TestTheCommand:
+
+    @pytest.mark.parametrize("items,words", [
+        (["mondo=https://reader:hunter2@purl.example/mondo.obo"], "user name or password"),
+        (["mondo=https://purl.example/mondo.obo?token=hunter2"], "a query"),
+        (["mondo=relative/mondo.obo"], "absolute path"),
+        (["mondo=/abs/a.obo", "mondo=https://purl.example/mondo.obo"], "not all URLs"),
+        (["go=https://purl.example/go.obo"], "not a source role"),
+        (["mondo"], "not a source"),
+    ], ids=["credentials", "query", "relative", "mixed", "role", "malformed"])
+    def test_an_argument_it_cannot_act_on_is_exit_2_with_nothing_done(self, root, items, words):
+        done = _command("--sources-dir", str(root), *items)
+        assert done.returncode == 2, done.stdout + done.stderr
+        assert words in done.stderr and "Nothing was done" in done.stderr
+        assert "hunter2" not in done.stdout + done.stderr
+        assert list(root.iterdir()) == []
+
+    def test_kept_is_0_and_not_kept_is_1(self, root, tmp_path):
+        done = _command("--sources-dir", str(root), f"hpo={FIXTURE / 'hp.obo'}")
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "HPO: kept" in done.stdout
+        bad = tmp_path / "bad.hpoa"
+        bad.write_bytes(b"<html>")
+        done = _command("--sources-dir", str(root), f"phenotype_hpoa={bad}",
+                        f"mondo={FIXTURE / 'mondo.obo'}")
+        assert done.returncode == 1
+        assert "MONDO: kept" in done.stdout and "Disease annotations: not kept" in done.stdout
+
+    def test_a_sources_dir_that_is_not_a_folder_is_exit_2(self, tmp_path):
+        done = _command("--sources-dir", str(tmp_path / "missing"), f"hpo={FIXTURE / 'hp.obo'}")
+        assert done.returncode == 2
+
+    def test_a_path_in_the_store_is_a_check_and_one_in_the_staging_is_sent(self, root):
+        spec = importlib.util.spec_from_file_location("acquire_sources_cli", SCRIPT)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        digest = "a" * 64
+        items, defaults = cli.plan([
+            f"hpo={root / 'hpo' / digest / 'hp.obo'}",
+            f"mondo={root / '.incoming' / 'sources-1' / 'mondo.sent'}",
+            f"phenotype_hpoa={FIXTURE / 'phenotype.hpoa'}",
+            "genes_to_phenotype=default",
+        ], root=root, job_id="sources-1", names={"mondo": "my.obo"})
+        assert defaults is True
+        assert [(i.role, i.method, i.locator) for i in items] == [
+            ("mondo", "upload", "my.obo"), ("hpo", "adopted", None),
+            ("phenotype_hpoa", "server_file", None), ("genes_to_phenotype", "download", None)]
+
+
+# ---------------------------------------------------------------------------
+class _Settings:
+    """What `load_ontology_settings` gives, for the snapshot tests."""
+
+    def __init__(self, sources, allowed=()):
+        self.sources, self.allowed_hosts = dict(sources), tuple(allowed)
+        self.url_layers = {role: "deployment.yaml" for role in sources}
+
+    def urls_for(self, role):
+        return tuple(self.sources.get(role, ()))
+
+
+@pytest.fixture
+def service(root, tmp_path, monkeypatch):
+    """The service's settings: a source files folder and an import folder."""
+    intake = tmp_path / "intake"
+    intake.mkdir()
+    monkeypatch.setenv(server_settings.ENV_SOURCES_DIR, str(root))
+    monkeypatch.setenv(server_settings.ENV_INTAKE_DIR, str(intake))
+    return {"root": root, "intake": intake}
+
+
+def _with_settings(monkeypatch, settings):
+    import src.ontology.settings as settings_module
+
+    monkeypatch.setattr(settings_module, "load_ontology_settings",
+                        lambda config_path=None: settings)
+
+
+class TestTheSnapshot:
+
+    def test_the_plan_is_the_childs_command_line_and_the_records_inputs(self, service, monkeypatch):
+        _with_settings(monkeypatch, _Settings(
+            {"mondo": ("https://purl.example/mondo.obo", "https://purl.example/mondo.owl")},
+            allowed=("mirror.internal",)))
+        (service["intake"] / "hp.obo").write_bytes((FIXTURE / "hp.obo").read_bytes())
+        plan = source_acquisition._plan([
+            RequestItem("hpo", "server_file", intake_name="hp.obo"),
+            RequestItem("mondo", "configured"),
+            RequestItem("phenotype_hpoa", "url", url="https://mirror.internal/p.hpoa"),
+        ], job_id="sources-20261129-000000-abcdef")
+
+        root = service["root"]
+        assert plan.args == [
+            "--sources-dir", str(root), "--allowed-host", "mirror.internal",
+            "mondo=https://purl.example/mondo.obo", "mondo=https://purl.example/mondo.owl",
+            f"hpo={service['intake'] / 'hp.obo'}", "phenotype_hpoa=https://mirror.internal/p.hpoa"]
+        assert plan.inputs == {
+            "sources_dir": str(root), "allowed_hosts": ["mirror.internal"],
+            "items": [
+                {"role": "mondo", "choice": "configured", "layer": "deployment.yaml",
+                 "urls": ["https://purl.example/mondo.obo", "https://purl.example/mondo.owl"]},
+                {"role": "hpo", "choice": "server_file", "intake_name": "hp.obo"},
+                {"role": "phenotype_hpoa", "choice": "url",
+                 "urls": ["https://mirror.internal/p.hpoa"]},
+            ]}
+        json.dumps(plan.inputs)  # plain data
+        assert plan.staging == root / ".incoming" / "sources-20261129-000000-abcdef"
+        assert not plan.staging.exists(), "planning moves or creates nothing"
+
+    def test_a_legacy_yaml_url_with_credentials_is_refused_for_a_job(self, service, monkeypatch):
+        """A06: the build's own download still reads the YAML as it did, and a
+        job snapshot refuses what the source-URL rule refuses."""
+        _with_settings(monkeypatch, _Settings(
+            {"mondo": ("https://reader:hunter2@purl.example/mondo.obo",)}))
+        with pytest.raises(AcquisitionRefused) as caught:
+            source_acquisition._plan([RequestItem("mondo", "configured")], job_id="sources-1")
+        assert "user name or password" in str(caught.value)
+        assert "hunter2" not in str(caught.value) and "reader" not in str(caught.value)
+
+    def test_a_saved_url_changed_after_the_plan_changes_nothing_about_it(self, service):
+        """A03 at the snapshot: the plan holds the URLs it resolved, and the
+        next plan takes the one saved since (the real settings file, through
+        its one writer; a URL waits for nothing to apply)."""
+        from src.config.deployment_settings import KEY_SOURCE_URLS
+        from src.utils import settings_store
+
+        def saved(url):
+            assert settings_store.save({KEY_SOURCE_URLS: {"hpo": [url]}}).saved
+            assert KEY_SOURCE_URLS in settings_store.apply_saved(keys=[KEY_SOURCE_URLS]).applied_keys
+
+        first_url, second_url = "https://one.example/hp.obo", "https://two.example/hp.obo"
+        saved(first_url)
+        first = source_acquisition._plan([RequestItem("hpo", "configured")], job_id="sources-1")
+        before = list(first.args)
+        saved(second_url)
+        second = source_acquisition._plan([RequestItem("hpo", "configured")], job_id="sources-2")
+
+        assert first.args == before and f"hpo={first_url}" in first.args
+        assert f"hpo={second_url}" in second.args and f"hpo={first_url}" not in second.args
+        assert first.inputs["items"][0]["layer"] == "settings"
+
+    def test_an_import_folder_file_is_found_by_its_roles_kind(self, service):
+        (service["intake"] / "cases.json").write_text("{}")
+        (service["intake"] / "notes.txt").write_text("a gene file by its suffix")
+        with pytest.raises(AcquisitionRefused, match="not an import source"):
+            source_acquisition._plan([RequestItem("hpo", "server_file", intake_name="cases.json")],
+                                     job_id="sources-1")
+        plan = source_acquisition._plan(
+            [RequestItem("genes_to_phenotype", "server_file", intake_name="notes.txt")],
+            job_id="sources-1")
+        assert plan.args[-1] == f"genes_to_phenotype={service['intake'] / 'notes.txt'}"
+
+    def test_check_takes_only_a_file_with_no_receipt(self, service):
+        root = service["root"]
+        data = (FIXTURE / "hp.obo").read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        (root / "hpo" / digest).mkdir(parents=True)
+        (root / "hpo" / digest / "hp.obo").write_bytes(data)
+        plan = source_acquisition._plan([RequestItem("hpo", "adopted", sha256=digest)],
+                                        job_id="sources-1")
+        assert plan.args[-1] == f"hpo={root / 'hpo' / digest / 'hp.obo'}"
+        assert plan.inputs["items"] == [{"role": "hpo", "choice": "adopted", "sha256": digest}]
+
+        acquire(root, [AcquireItem("hpo", "adopted", path=root / "hpo" / digest / "hp.obo")],
+                job_id="sources-1", policy=POLICY)
+        with pytest.raises(AcquisitionRefused, match="already checked"):
+            source_acquisition._plan([RequestItem("hpo", "adopted", sha256=digest)],
+                                     job_id="sources-2")
+        with pytest.raises(AcquisitionRefused, match="No hpo file"):
+            source_acquisition._plan([RequestItem("hpo", "adopted", sha256="b" * 64)],
+                                     job_id="sources-2")
+
+    @pytest.mark.parametrize("items,words", [
+        ([], "No file is chosen"),
+        ([RequestItem("hpo", "configured"), RequestItem("hpo", "url", url="https://a.example/x")],
+         "chosen twice"),
+        ([RequestItem("go", "configured")], "not a source role"),
+        ([RequestItem("hpo", "telepathy")], "not a way to get a file"),
+        ([RequestItem("hpo", "url", url="ftp://a.example/hp.obo")], "scheme"),
+    ])
+    def test_a_batch_that_cannot_start(self, service, items, words):
+        with pytest.raises(AcquisitionRefused, match=words):
+            source_acquisition._plan(items, job_id="sources-1")
+
+    def test_no_source_files_folder_no_plan(self, monkeypatch):
+        monkeypatch.delenv(server_settings.ENV_SOURCES_DIR, raising=False)
+        with pytest.raises(AcquisitionRefused, match=server_settings.NO_SOURCES_FOLDER):
+            source_acquisition._plan([RequestItem("hpo", "configured")], job_id="sources-1")
+
+
+# ---------------------------------------------------------------------------
+# Through the job runner: needs `TrainingManager.new_job_id`, `start_data_job`,
+# `job_status` and `cancel_job` (the jobs lane, INTERFACE_SPEC §2.7) and the
+# runner's ``sources`` job type (this lane's hand-off row, §5.8). Phase B.
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def runner(monkeypatch):
+    from src.api.services.training_manager import TrainingManager
+
+    manager = TrainingManager()
+    monkeypatch.setattr(source_acquisition, "training_manager", manager)
+    return manager
+
+
+def _ended(manager, job_id, timeout=120):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = manager.job_status(job_id)
+        if status and status["status"] not in ("starting", "running", "stopping"):
+            return status
+        time.sleep(0.1)
+    raise AssertionError(f"job {job_id} did not end")
+
+
+class TestThroughTheRunner:
+
+    def test_a_get_is_one_data_job_that_keeps_its_files(self, service, runner):
+        for name in FILES.values():
+            (service["intake"] / name).write_bytes((FIXTURE / name).read_bytes())
+        started = source_acquisition.start(
+            [RequestItem(role, "server_file", intake_name=name) for role, name in FILES.items()])
+        assert started["success"], started
+        status = _ended(runner, started["job_id"])
+
+        assert status["status"] == "completed" and status["kind"] == "sources"
+        assert {role: item["level"] for role, item in status["progress"]["items"].items()} == \
+            {role: "buildable" for role in FILES}
+        assert len(source_store.list_store(service["root"])) == 4
+        assert not (service["root"] / ".incoming" / started["job_id"]).exists()
+        said = json.dumps(status)
+        assert "hunter2" not in said
+
+    def test_retry_is_a_new_job_from_the_records_choices(self, service, runner, monkeypatch):
+        """A08: a configured item takes the URLs configured now, a one-off URL
+        is reused, an import-folder file is resolved again by its name, and a
+        sent file asks to be sent again."""
+        (service["intake"] / "phenotype.hpoa").write_bytes(b"<html>")
+        _with_settings(monkeypatch, _Settings({"hpo": ("http://127.0.0.1:9/hp.obo",)},
+                                              allowed=("127.0.0.1",)))
+        first = source_acquisition.start([
+            RequestItem("hpo", "configured"),
+            RequestItem("mondo", "url", url="http://127.0.0.1:9/mondo.obo"),
+            RequestItem("phenotype_hpoa", "server_file", intake_name="phenotype.hpoa"),
+        ])
+        assert first["success"], first
+        assert _ended(runner, first["job_id"])["status"] == "failed"
+
+        (service["intake"] / "phenotype.hpoa").write_bytes(
+            (FIXTURE / "phenotype.hpoa").read_bytes())
+        _with_settings(monkeypatch, _Settings({"hpo": ("http://127.0.0.1:10/hp.obo",)},
+                                              allowed=("127.0.0.1",)))
+        again = source_acquisition.retry(first["job_id"])
+        assert again["success"], again
+        assert again["job_id"] != first["job_id"]
+        status = _ended(runner, again["job_id"])
+        items = {item["role"]: item for item in status["inputs"]["items"]}
+        assert items["hpo"]["urls"] == ["http://127.0.0.1:10/hp.obo"]
+        assert items["mondo"]["urls"] == ["http://127.0.0.1:9/mondo.obo"]
+        assert items["phenotype_hpoa"]["intake_name"] == "phenotype.hpoa"
+        assert status["progress"]["items"]["phenotype_hpoa"]["level"] == "buildable"
+
+    def test_retry_refuses_a_running_job_and_one_with_nothing_failed(self, service, runner):
+        (service["intake"] / "hp.obo").write_bytes((FIXTURE / "hp.obo").read_bytes())
+        started = source_acquisition.start([RequestItem("hpo", "server_file", intake_name="hp.obo")])
+        _ended(runner, started["job_id"])
+        refused = source_acquisition.retry(started["job_id"])
+        assert not refused["success"] and "no failed item" in refused["error"]
+        assert not source_acquisition.retry("sources-20990101-000000-abcdef")["success"]
+
+
+class TestRetryReadsTheRecord:
+    """`retry`'s choices from a job's record (§2.7's `job_status` shape), for
+    what needs no start: a sent file is never retried, and a job with nothing
+    failed or still running is refused."""
+
+    class _Runner:
+        def __init__(self, status):
+            self.status = status
+
+        def job_status(self, job_id):
+            return self.status
+
+    def _status(self, **changes):
+        status = {
+            "job_id": "sources-20261129-000000-abcdef", "kind": "sources",
+            "noun": "A source download", "status": "failed",
+            "inputs": {"sources_dir": "/srv/sources", "allowed_hosts": [], "items": [
+                {"role": "hpo", "choice": "upload", "upload_id": "up-1", "name": "hp.obo"},
+                {"role": "mondo", "choice": "configured", "urls": ["https://a.example/m.obo"]}]},
+            "progress": {"items": {"hpo": {"level": "received", "reason": "HTML"},
+                                   "mondo": {"level": "buildable"}}},
+        }
+        status.update(changes)
+        return status
+
+    def test_a_sent_file_asks_to_be_sent_again(self, monkeypatch):
+        monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(self._status()))
+        answer = source_acquisition.retry("sources-20261129-000000-abcdef")
+        assert not answer["success"]
+        assert answer["not_retried"] == {"hpo": source_acquisition.SEND_AGAIN}
+        assert "Send the file again" in answer["error"]
+
+    @pytest.mark.parametrize("changes,words", [
+        ({"status": "running"}, "still running"),
+        ({"kind": "build"}, "not a source download"),
+        ({"progress": {"items": {"hpo": {"level": "buildable"}, "mondo": {"level": "buildable"}}}},
+         "no failed item"),
+    ])
+    def test_what_is_refused(self, monkeypatch, changes, words):
+        monkeypatch.setattr(source_acquisition, "training_manager",
+                            self._Runner(self._status(**changes)))
+        answer = source_acquisition.retry("sources-20261129-000000-abcdef")
+        assert not answer["success"] and words in answer["error"]
+
+    def test_an_unknown_job(self, monkeypatch):
+        monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(None))
+        assert "No job" in source_acquisition.retry("sources-x")["error"]

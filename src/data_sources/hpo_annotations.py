@@ -8,17 +8,183 @@ Supports:
   - phenotype.hpoa: phenotype-disease annotations
   - genes_to_phenotype.txt: gene-phenotype and gene-disease links
 
-Data files available from: http://purl.obolibrary.org/obo/hp/hpoa/
+Where the files come from is configured in one place, the source list of
+`src.ontology.settings` (`DEFAULT_ONTOLOGY_SOURCES`, the ``phenotype_hpoa``
+and ``genes_to_phenotype`` roles), which a build's download and Datasets ›
+Sources both read; this module names no address of its own.
+
+**One read, then the parse of those bytes** (the Datasets round, 2026-11-29;
+BACKLOG 19.13). Each `parse_*` and `scan` reads its file once through
+`src.utils.fingerprint.read_once` and parses the bytes of that read, so the
+digest a build records (`last_reads[role].sha256`) is of the bytes it parsed,
+whatever replaces the file afterwards. The rows come from one structural row
+generator (`_structural_rows`) with today's row rule kept exactly, and the
+bytes are read as text with the semantics ``open(path, "r",
+encoding="utf-8")`` gave (`io.TextIOWrapper`, universal newlines), so the same
+file gives the same rows, the same graph and the same fingerprint as before.
+
+**A file that is not an annotation file is refused, not parsed to nothing.**
+An HTML page, or a file with no annotation row at all, raises
+`AnnotationFormatError` in a build too (it used to parse to zero rows and
+build an empty graph silently). `scan` is the per-file check a Datasets
+download makes before it keeps a file (`src.kg.acquire.verify_source`): it
+also refuses bytes that are not UTF-8 text and a header recognised as the
+other annotation role's, and it needs no MONDO, since rows that do not map to
+MONDO are counted by the build (`last_hpoa_counts`), never refused.
 """
 from __future__ import annotations
 
+import io
 import math
 import csv
 import logging
+import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
+
+from src.utils.fingerprint import FileRead, read_once
 
 logger = logging.getLogger(__name__)
+
+#: The two annotation roles, as a build and its record name them
+#: (`src.config.kg_sources.SOURCE_ROLES`).
+PHENOTYPE_HPOA = "phenotype_hpoa"
+GENES_TO_PHENOTYPE = "genes_to_phenotype"
+ANNOTATION_ROLES: Tuple[str, ...] = (PHENOTYPE_HPOA, GENES_TO_PHENOTYPE)
+
+#: How a refusal names each role's file.
+_ROLE_WORDS = {
+    PHENOTYPE_HPOA: "a disease annotation file (phenotype.hpoa)",
+    GENES_TO_PHENOTYPE: "a gene annotation file (genes_to_phenotype.txt)",
+}
+
+#: The column a row's HPO term is in, by role (`parse_*` below).
+_HPO_COLUMN = {PHENOTYPE_HPOA: 3, GENES_TO_PHENOTYPE: 2}
+
+#: The lines a role's parse skips before the row rule: comments, and in
+#: genes_to_phenotype.txt the old ``gene_id`` header (the current file's
+#: ``ncbi_gene_id`` header is left to the row rule, whose HPO column it fails).
+_SKIPPED = {PHENOTYPE_HPOA: ("#",), GENES_TO_PHENOTYPE: ("#", "gene_id")}
+
+#: The first header field that names each role, in the current files and the
+#: older ones (``#DatabaseID``, ``#Format: entrez-gene-id``), compared without
+#: a leading ``#`` and in lower case.
+_HEADER_FIELDS = {
+    PHENOTYPE_HPOA: ("database_id", "databaseid"),
+    GENES_TO_PHENOTYPE: ("ncbi_gene_id", "gene_id", "entrez-gene-id", "format: entrez-gene-id"),
+}
+
+#: A declared version as a record may carry it: a date or a release label.
+_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z._:/+-]{0,63}")
+#: The comment keys that declare phenotype.hpoa's version, in order.
+_VERSION_KEYS = ("#version:", "#date:")
+
+
+class AnnotationFormatError(ValueError):
+    """The file is not the annotation file it is being read as. Names the file,
+    the role and why; `why` is the reason alone (no path), for a progress line,
+    and `level` the verification level it failed to reach (``"format_ok"``:
+    not annotation text, or the other role's file; ``"buildable"``: no
+    annotation row; the levels of `src.kg.source_store.LEVELS`)."""
+
+    def __init__(self, path: Any, role: str, why: str, *, level: str):
+        self.path = Path(path)
+        self.role = role
+        self.why = why
+        self.level = level
+        super().__init__(f"{self.path} is not {_ROLE_WORDS.get(role, role)}: {why}")
+
+
+class AnnotationRead(NamedTuple):
+    """What one read of an annotation file was: the SHA-256 and size of the
+    bytes read, and the version the file declares (phenotype.hpoa's
+    ``#version:`` or ``#date:``; None where it declares none, as
+    genes_to_phenotype.txt never does)."""
+
+    sha256: str
+    size_bytes: int
+    declared_version: Optional[str]
+
+
+class AnnotationScan(NamedTuple):
+    """`HPOAnnotationParser.scan`'s answer: how many rows have the parser's
+    structural form (`_structural_rows`), how many of them carry an HPO term
+    in the role's column, and the declared version."""
+
+    rows: int
+    rows_with_hp_id: int
+    declared_version: Optional[str]
+
+
+def _markup(data: bytes) -> Optional[str]:
+    """What a file that starts as markup is, in words, or None: an annotation
+    file is tab-separated text and never starts with ``<``."""
+    head = data[:512].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if head.startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
+        return "this is an HTML page, not an annotation file"
+    if head.startswith(b"<"):
+        return "this is an XML or HTML document, not an annotation file"
+    return None
+
+
+def _head_lines(data: bytes, limit: int = 64) -> List[str]:
+    """The file's first lines, decoded leniently: the header and the comment
+    block above it, for the version and the header checks only."""
+    text = data[:65536].decode("utf-8", errors="replace")
+    return text.splitlines()[:limit]
+
+
+def _declared_version(data: bytes) -> Optional[str]:
+    """phenotype.hpoa's ``#version:`` line, else its ``#date:`` line, from the
+    comment block at the top; None when it has neither or the value is not a
+    plain date or label."""
+    found: Dict[str, str] = {}
+    for line in _head_lines(data):
+        if not line.startswith("#"):
+            break
+        lowered = line.lower()
+        for key in _VERSION_KEYS:
+            if lowered.startswith(key) and key not in found:
+                found[key] = line[len(key):].strip()
+    for key in _VERSION_KEYS:
+        value = found.get(key)
+        if value is not None:
+            return value if _VERSION.fullmatch(value) else None
+    return None
+
+
+def _header_role(data: bytes) -> Optional[str]:
+    """The annotation role whose header the file's header line is, or None
+    when no line before the first row is a header either role's file has."""
+    for line in _head_lines(data):
+        first = line.lstrip("#").split("\t", 1)[0].strip().lower()
+        for role, fields in _HEADER_FIELDS.items():
+            if first in fields:
+                return role
+        if not line.startswith("#") and line.strip():
+            return None
+    return None
+
+
+def _structural_rows(data: bytes, role: str) -> Iterator[List[str]]:
+    """The rows a parse of `role` reads from `data`, by **today's row rule
+    exactly**: a line starting with a skipped prefix (`_SKIPPED`) is skipped;
+    then ``line.strip()``; an empty line is skipped; the line is split on
+    tabs; fewer than 4 fields is skipped. Read as text the way
+    ``open(path, "r", encoding="utf-8")`` read it (universal newlines; a
+    byte that is not UTF-8 raises `UnicodeDecodeError` as it did)."""
+    skipped = _SKIPPED[role]
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8") as text:
+        for line in text:
+            if line.startswith(skipped):
+                continue
+            line = line.strip()
+            if not line:
+                continue
+            parts = line.split("\t")
+            if len(parts) < 4:
+                continue
+            yield parts
 
 
 def _valid_frequency(value: float) -> float:
@@ -54,6 +220,10 @@ class HPOAnnotationParser:
         """
         self._omim_to_mondo: Dict[str, str] = {}
         self._orpha_to_mondo: Dict[str, str] = {}
+        #: What the latest `parse_*` or `scan` of each role read: the digest
+        #: and size of the bytes parsed, and the declared version. A build
+        #: records this digest, never a hash of the path taken later.
+        self.last_reads: Dict[str, AnnotationRead] = {}
         if mondo_ontology is not None:
             self._omim_to_mondo = self.build_omim_to_mondo_map(mondo_ontology)
             self._orpha_to_mondo = self.build_orpha_to_mondo_map(mondo_ontology)
@@ -135,6 +305,72 @@ class HPOAnnotationParser:
         # DECIPHER is not mapped for now (only 296 annotations / 47 diseases)
         return None
 
+    def _read(self, role: str, path: Path | str) -> FileRead:
+        """Read `path` once as `role`'s file and note what was read
+        (`last_reads`); the caller parses these bytes and no others."""
+        read = read_once(path)
+        self.last_reads[role] = AnnotationRead(
+            sha256=read.sha256, size_bytes=len(read.data),
+            declared_version=_declared_version(read.data) if role == PHENOTYPE_HPOA else None,
+        )
+        return read
+
+    def scan(self, role: str, path: Path | str) -> AnnotationScan:
+        """Check that `path` reads as `role`'s annotation file, without MONDO:
+        the per-file check a Datasets download makes before it keeps a file.
+
+        In order: the file is not markup (an HTML page answered for a file
+        URL), its bytes are UTF-8 text, its header is not the other
+        annotation role's (``level="format_ok"`` for these three), and at
+        least one row of the parser's structural form carries an HPO term in
+        the role's column (``level="buildable"``). Rows that would not map to
+        MONDO are not looked at: the build counts those.
+
+        Raises:
+            AnnotationFormatError: naming the file, the role and why.
+            ValueError: `role` is not an annotation role.
+        """
+        if role not in ANNOTATION_ROLES:
+            raise ValueError(f"{role!r} is not an annotation role ({', '.join(ANNOTATION_ROLES)})")
+        path = Path(path)
+        read = self._read(role, path)
+        data = read.data
+        markup = _markup(data)
+        if markup is not None:
+            raise AnnotationFormatError(path, role, markup, level="format_ok")
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise AnnotationFormatError(
+                path, role, f"its bytes are not UTF-8 text (the first bad byte is at {exc.start:,})",
+                level="format_ok") from None
+        header = _header_role(data)
+        if header is not None and header != role:
+            raise AnnotationFormatError(
+                path, role, f"its header is the header of {_ROLE_WORDS[header]}",
+                level="format_ok")
+        column = _HPO_COLUMN[role]
+        rows = with_hp_id = 0
+        for parts in _structural_rows(data, role):
+            rows += 1
+            if parts[column].startswith("HP:"):
+                with_hp_id += 1
+        if not with_hp_id:
+            raise AnnotationFormatError(
+                path, role,
+                f"it has no annotation row ({rows:,} tab-separated rows, none with an HPO term "
+                f"in column {column + 1})",
+                level="buildable")
+        return AnnotationScan(rows, with_hp_id, self.last_reads[role].declared_version)
+
+    @staticmethod
+    def _refuse_unparsable(path: Path, role: str, data: bytes) -> None:
+        """The build's own refusal (no more silent empty graphs): a file that
+        is markup."""
+        markup = _markup(data)
+        if markup is not None:
+            raise AnnotationFormatError(path, role, markup, level="format_ok")
+
     def parse_phenotype_hpoa(
         self, path: Path | str
     ) -> List[Dict[str, Any]]:
@@ -148,6 +384,10 @@ class HPOAnnotationParser:
 
         Returns:
             List of {"phenotype_id": "HP:...", "disease_id": "MONDO:...", "frequency": float}
+
+        Raises:
+            AnnotationFormatError: the file is markup, or has no row of the
+                structural form at all.
         """
         path = Path(path)
         logger.info(f"Parsing phenotype.hpoa from {path}")
@@ -157,50 +397,46 @@ class HPOAnnotationParser:
         skipped_unmapped = 0
         seen: Set[Tuple[str, str]] = set()
 
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("#"):
-                    continue
-                line = line.strip()
-                if not line:
-                    continue
+        read = self._read(PHENOTYPE_HPOA, path)
+        self._refuse_unparsable(path, PHENOTYPE_HPOA, read.data)
+        rows = 0
+        for parts in _structural_rows(read.data, PHENOTYPE_HPOA):
+            rows += 1
+            database_id = parts[0]     # e.g. OMIM:101200 or MONDO:0007037
+            qualifier = parts[2] if len(parts) > 2 else ""
+            hpo_id = parts[3]          # e.g. HP:0001250
 
-                parts = line.split("\t")
-                if len(parts) < 4:
-                    continue
+            # Skip negated annotations
+            if qualifier == "NOT":
+                skipped_not += 1
+                continue
 
-                database_id = parts[0]     # e.g. OMIM:101200 or MONDO:0007037
-                qualifier = parts[2] if len(parts) > 2 else ""
-                hpo_id = parts[3]          # e.g. HP:0001250
+            if not hpo_id.startswith("HP:"):
+                continue
 
-                # Skip negated annotations
-                if qualifier == "NOT":
-                    skipped_not += 1
-                    continue
+            # Resolve disease ID to MONDO
+            disease_id = self._resolve_disease_id(database_id)
+            if disease_id is None:
+                skipped_unmapped += 1
+                continue
 
-                if not hpo_id.startswith("HP:"):
-                    continue
+            # Deduplicate (same phenotype-disease pair)
+            pair = (hpo_id, disease_id)
+            if pair in seen:
+                continue
+            seen.add(pair)
 
-                # Resolve disease ID to MONDO
-                disease_id = self._resolve_disease_id(database_id)
-                if disease_id is None:
-                    skipped_unmapped += 1
-                    continue
+            # Parse frequency if available (column 7)
+            frequency = self.parse_frequency(parts[7] if len(parts) > 7 else "")
 
-                # Deduplicate (same phenotype-disease pair)
-                pair = (hpo_id, disease_id)
-                if pair in seen:
-                    continue
-                seen.add(pair)
-
-                # Parse frequency if available (column 7)
-                frequency = self.parse_frequency(parts[7] if len(parts) > 7 else "")
-
-                annotations.append({
-                    "phenotype_id": hpo_id,
-                    "disease_id": disease_id,
-                    "frequency": frequency,
-                })
+            annotations.append({
+                "phenotype_id": hpo_id,
+                "disease_id": disease_id,
+                "frequency": frequency,
+            })
+        if not rows:
+            raise AnnotationFormatError(path, PHENOTYPE_HPOA, "it has no annotation row",
+                                        level="buildable")
 
         logger.info(
             f"Parsed {len(annotations)} phenotype-disease annotations "
@@ -239,6 +475,10 @@ class HPOAnnotationParser:
             (gene_phenotype_list, gene_disease_list) where:
             - gene_phenotype_list: [{"gene_id": "CLN3", "phenotype_id": "HP:..."}]
             - gene_disease_list: [{"gene_id": "CLN3", "disease_id": "MONDO:...", "score": 1.0}]
+
+        Raises:
+            AnnotationFormatError: the file is markup, or has no row of the
+                structural form at all.
         """
         path = Path(path)
         logger.info(f"Parsing genes_to_phenotype.txt from {path}")
@@ -248,47 +488,43 @@ class HPOAnnotationParser:
         seen_gp: Set[Tuple[str, str]] = set()
         seen_gd: Set[Tuple[str, str]] = set()
 
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("#") or line.startswith("gene_id"):
-                    continue
-                line = line.strip()
-                if not line:
-                    continue
+        read = self._read(GENES_TO_PHENOTYPE, path)
+        self._refuse_unparsable(path, GENES_TO_PHENOTYPE, read.data)
+        rows = 0
+        for parts in _structural_rows(read.data, GENES_TO_PHENOTYPE):
+            rows += 1
+            gene_symbol = parts[1]     # HGNC symbol
+            hpo_id = parts[2]          # HP:XXXXXXX
 
-                parts = line.split("\t")
-                if len(parts) < 4:
-                    continue
+            if not gene_symbol or not hpo_id.startswith("HP:"):
+                continue
 
-                gene_symbol = parts[1]     # HGNC symbol
-                hpo_id = parts[2]          # HP:XXXXXXX
+            # Gene-phenotype link
+            gp_key = (gene_symbol, hpo_id)
+            if gp_key not in seen_gp:
+                seen_gp.add(gp_key)
+                gene_pheno.append({
+                    "gene_id": gene_symbol,
+                    "phenotype_id": hpo_id,
+                })
 
-                if not gene_symbol or not hpo_id.startswith("HP:"):
-                    continue
-
-                # Gene-phenotype link
-                gp_key = (gene_symbol, hpo_id)
-                if gp_key not in seen_gp:
-                    seen_gp.add(gp_key)
-                    gene_pheno.append({
-                        "gene_id": gene_symbol,
-                        "phenotype_id": hpo_id,
-                    })
-
-                # Gene-disease link (from disease_id column, index 5)
-                if len(parts) > 5:
-                    raw_disease_id = parts[5]
-                    disease_id = self._resolve_disease_id(raw_disease_id)
-                    if disease_id:
-                        gd_key = (gene_symbol, disease_id)
-                        if gd_key not in seen_gd:
-                            seen_gd.add(gd_key)
-                            gene_disease.append({
-                                "gene_id": gene_symbol,
-                                "gene_symbol": gene_symbol,
-                                "disease_id": disease_id,
-                                "score": 1.0,
-                            })
+            # Gene-disease link (from disease_id column, index 5)
+            if len(parts) > 5:
+                raw_disease_id = parts[5]
+                disease_id = self._resolve_disease_id(raw_disease_id)
+                if disease_id:
+                    gd_key = (gene_symbol, disease_id)
+                    if gd_key not in seen_gd:
+                        seen_gd.add(gd_key)
+                        gene_disease.append({
+                            "gene_id": gene_symbol,
+                            "gene_symbol": gene_symbol,
+                            "disease_id": disease_id,
+                            "score": 1.0,
+                        })
+        if not rows:
+            raise AnnotationFormatError(path, GENES_TO_PHENOTYPE, "it has no annotation row",
+                                        level="buildable")
 
         logger.info(
             f"Parsed {len(gene_pheno)} gene-phenotype and "
