@@ -1,0 +1,197 @@
+"""
+Building a workspace: the service behind Datasets › Workspaces' Build workspace
+==============================================================================
+The Datasets round (T04; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
+§2.8). One **Build workspace** (and **Build again**) is one data job: the
+build CLI (`scripts/build_knowledge_graph.py`) in the job runner's data slot
+(`TrainingManager.start_data_job`), which builds through the one build
+(`src.kg.workspace_build.build_workspace`) and publishes the workspace whole.
+
+**The form** (`BuildForm`) names a new workspace, a ready file of each source
+role by its digest in the source store, and the build's numbers. **One
+function decides every problem that can be known before the build starts**
+(`check_build_form`): the workspaces folder and the source files folder, the
+name (the existing identifier rule, `src.evaluation.cohort.SPLIT_NAME`,
+worded for a workspace; it is not applied to existing names or to CLI paths),
+each chosen file (`server_lists.resolve_source`: kept, and checked as
+buildable), and the build's own phase-one checks
+(`workspace_build.check_request`: the name is free; the feature width, the
+budgets, the fraction and the seed, each by the rule the writer applies). The
+page shows its answers beside the fields, and `start_build` refuses with the
+same words. The budgets' minimums are known only once the graph is built:
+the build refuses them then (`require_budget_coverage`), and nothing is
+published; the form keeps its values, and after a refresh is refilled from the
+job's record (`BuildForm.from_inputs`), so the user can build again.
+
+**The snapshot is taken once, here** (INTERFACE_SPEC §2.1): both folders and
+each file's path are resolved when the job is started and passed in its
+command line, with each file's digest (``--expect-sha256``), so the child
+reads no settings and parses only the bytes that were chosen: a file rewritten
+in place after it was chosen is refused. The job's record keeps the form as
+plain data and the workspaces root it was started against
+(`INPUTS_WORKSPACES_ROOT`), which the runner's removal of the job's staging,
+``<root>/.build-<job_id>``, reads.
+
+Module: src/api/services/workspace_builds.py
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional
+
+from src.api.services import server_lists
+from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
+from src.config import server_settings
+from src.config.kg_sources import SOURCE_ROLES
+
+__all__ = ["BuildForm", "JOB_KIND", "check_build_form", "start_build"]
+
+#: The runner's job type for a build (its `JOB_TYPES` row).
+JOB_KIND = "build"
+#: A workspace name, in words: the identifier rule of a cohort name
+#: (`src.evaluation.cohort.SPLIT_NAME`), worded for a workspace.
+NAME_RULE = ("A workspace name is 1 to 64 lowercase letters, digits, underscores, hyphens or "
+             "dots, starting with a letter or a digit.")
+#: How a sentence names each role's file (INTERFACE_SPEC §4.4).
+_ROLE_NAMES = {"mondo": "MONDO", "hpo": "HPO", "phenotype_hpoa": "Disease annotations",
+               "genes_to_phenotype": "Gene annotations"}
+#: The keys of a form's problems that are not its own fields: the folders.
+WORKSPACES_ROOT, SOURCES_DIR = "workspaces_root", "sources_dir"
+
+
+@dataclass(frozen=True)
+class BuildForm:
+    """What the build form says: the new workspace's `name`, a ready file of
+    each source role by its SHA-256 in the source store (`sources`, role ->
+    digest), and the build's numbers. Values are kept as given, so a form
+    with a problem is still a form (`check_build_form` says what)."""
+
+    name: str
+    sources: Mapping[str, str] = field(default_factory=dict)
+    feature_dim: int = 128
+    num_train: Optional[int] = None
+    num_val: Optional[int] = None
+    val_disease_fraction: float = 0.15
+    sample_seed: int = 42
+
+    @classmethod
+    def from_inputs(cls, inputs: Mapping[str, Any]) -> "BuildForm":
+        """The form a build job recorded (its record's `inputs`, `start_build`),
+        for **Build again** after a refresh: the values as they were
+        submitted; a field the record does not hold keeps the form's default.
+        Nothing is checked here (`check_build_form` does)."""
+        recorded = inputs.get("form") if isinstance(inputs, Mapping) else None
+        recorded = recorded if isinstance(recorded, Mapping) else {}
+        sources = recorded.get("sources")
+        values = {key: recorded[key] for key in ("name", "feature_dim", "num_train",
+                                                 "num_val", "val_disease_fraction",
+                                                 "sample_seed") if key in recorded}
+        values.setdefault("name", "")
+        values["sources"] = ({str(role): str(digest) for role, digest in sources.items()}
+                             if isinstance(sources, Mapping) else {})
+        return cls(**values)
+
+
+def _folder(setting: Any, key: str, problems: Dict[str, str]) -> Optional[Path]:
+    if not setting.available:
+        problems[key] = setting.problem
+        return None
+    return Path(setting.value)
+
+
+def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]]) -> tuple:
+    """`check_build_form`'s work: the problems, and what was resolved for a
+    start (the workspaces root, the sources root, the build request)."""
+    from src.evaluation.cohort import SPLIT_NAME
+    from src.kg.workspace import SampleBudget
+    from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, check_request
+
+    problems: Dict[str, str] = {}
+    root = _folder(server_settings.workspaces_root(environ), WORKSPACES_ROOT, problems)
+    sources_root = _folder(server_settings.sources_directory(environ), SOURCES_DIR, problems)
+    if not isinstance(form.name, str) or not SPLIT_NAME.fullmatch(form.name):
+        problems["name"] = f"{str(form.name)[:80]!r} is not a workspace name. {NAME_RULE}"
+    chosen: Dict[str, SourceInput] = {}
+    for role in SOURCE_ROLES:
+        digest = form.sources.get(role) if isinstance(form.sources, Mapping) else None
+        if not digest:
+            problems[role] = f"Choose a ready {_ROLE_NAMES[role]} file."
+            continue
+        if sources_root is None:
+            continue
+        try:
+            path = server_lists.resolve_source(role, digest, environ=environ)
+        except server_lists.ServerListRefused as exc:
+            problems[role] = f"{_ROLE_NAMES[role]}: {exc}."
+            continue
+        chosen[role] = SourceInput(Path(path), digest)
+    extra = sorted(str(role) for role in (form.sources or {}) if role not in SOURCE_ROLES)
+    if extra:
+        problems["sources"] = f"{', '.join(extra)} is not a source role."
+    request = None
+    if root is not None and "name" not in problems:
+        request = WorkspaceBuildRequest(
+            target=root / form.name,
+            sources=chosen,
+            feature_dim=form.feature_dim,
+            samples=SampleBudget(num_train=form.num_train, num_val=form.num_val,
+                                 val_disease_fraction=form.val_disease_fraction,
+                                 seed=form.sample_seed),
+        )
+        for key, words in check_request(request).items():
+            problems.setdefault(key, words)
+    return problems, root, sources_root, request
+
+
+def check_build_form(form: BuildForm, environ: Optional[Mapping[str, str]] = None
+                     ) -> Dict[str, str]:
+    """**Every problem of `form` that can be known before the build starts**,
+    field -> words; {} when it can start. Keys: ``name``, ``feature_dim``,
+    ``num_train``, ``num_val``, ``val_disease_fraction``, ``sample_seed``,
+    each source role, and the folders it needs (``workspaces_root``,
+    ``sources_dir``). Reads stats and the store's small receipts; hashes
+    nothing (the build compares the bytes it parses with each digest)."""
+    return _resolved(form, environ)[0]
+
+
+def _form_inputs(form: BuildForm) -> Dict[str, Any]:
+    """The form as plain data, as the job's record keeps it (`from_inputs`)."""
+    return {"name": form.name, "sources": dict(form.sources), "feature_dim": form.feature_dim,
+            "num_train": form.num_train, "num_val": form.num_val,
+            "val_disease_fraction": form.val_disease_fraction, "sample_seed": form.sample_seed}
+
+
+def _refused(error: str, problems: Mapping[str, str]) -> Dict[str, Any]:
+    return {"success": False, "job_id": None, "status": "idle", "error": error,
+            "problems": dict(problems)}
+
+
+def start_build(form: BuildForm) -> Dict[str, Any]:
+    """**Build workspace** (and **Build again**): check `form`
+    (`check_build_form`), resolve each chosen file once, and start the build
+    job (`TrainingManager.start_data_job`), which owns its staging,
+    ``<workspaces root>/.build-<job_id>``. Returns the runner's ``{"success",
+    "job_id", "status", "error"}``; a form with a problem starts nothing and
+    answers with ``problems`` (field -> words) beside the error."""
+    problems, root, sources_root, request = _resolved(form, None)
+    if problems:
+        return _refused(" ".join(problems.values()) + " Nothing was started.", problems)
+    job_id = training_manager.new_job_id(JOB_KIND)
+    args = ["--workspace", str(request.target)]
+    for role in SOURCE_ROLES:
+        given = request.sources[role]
+        flag = {"mondo": "--mondo-path", "hpo": "--hpo-path",
+                "phenotype_hpoa": "--phenotype-hpoa-path",
+                "genes_to_phenotype": "--genes-to-phenotype-path"}[role]
+        args += [flag, str(given.path), "--expect-sha256", f"{role}={given.expect_sha256}"]
+    args += ["--feature-dim", str(form.feature_dim), "--generate-samples",
+             "--num-train", str(form.num_train), "--num-val", str(form.num_val),
+             "--val-disease-fraction", repr(float(form.val_disease_fraction)),
+             "--sample-seed", str(form.sample_seed)]
+    inputs = {INPUTS_WORKSPACES_ROOT: str(root), "sources_dir": str(sources_root),
+              "form": _form_inputs(form),
+              "files": {role: str(request.sources[role].path) for role in SOURCE_ROLES}}
+    staging = root / f".build-{job_id}"
+    return training_manager.start_data_job(JOB_KIND, job_id=job_id, args=args, inputs=inputs,
+                                           owned_paths=[staging])
