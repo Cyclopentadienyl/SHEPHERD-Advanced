@@ -272,7 +272,7 @@ class TestADirectoryThatCannotBeChecked:
 
     def test_a_status_view_still_reads_every_setting(self, locked):
         settings = ss.all_settings(_env(REGISTRY=str(locked), WORKSPACES_ROOT=str(locked)))
-        assert len(settings) == 5
+        assert len(settings) == 6
         assert "cannot be checked" in settings[2].problem
 
     def test_validate_registry_refuses_it_too(self, locked):
@@ -490,7 +490,7 @@ def test_all_settings_in_the_documented_order():
     names = [setting.variable for setting in ss.all_settings({})]
     assert names == [
         "SHEPHERD_DEPLOYMENT_MODE", "SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY",
-        "SHEPHERD_INTAKE_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS",
+        "SHEPHERD_INTAKE_DIR", "SHEPHERD_SOURCES_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS",
     ]
 
 
@@ -514,8 +514,9 @@ def test_both_guides_document_every_setting():
 def test_the_module_is_importable_without_the_service():
     """It sits below `src.utils` so the D8 check and the GPU lock can read it:
     of the project it imports only the saved settings file's module
-    (UI-06), which imports nothing of the project (the launcher reads both
-    before anything starts)."""
+    (UI-06), which imports only the source URL rule (`kg_sources`, the
+    Datasets round), which imports nothing of the project (the launcher reads
+    them before anything starts)."""
     import ast
 
     from src.config import deployment_settings
@@ -527,8 +528,13 @@ def test_the_module_is_importable_without_the_service():
                   for alias in node.names}
         return {name for name in found if name and name.startswith("src")}
 
+    from src.config import kg_sources
+
     assert imports(ss) == {"src.config", "src.config.deployment_settings"}, imports(ss)
-    assert imports(deployment_settings) == set(), imports(deployment_settings)
+    assert imports(deployment_settings) == {"src.config"}, imports(deployment_settings)
+    assert "from src.config import kg_sources" in Path(deployment_settings.__file__).read_text(
+        encoding="utf-8")
+    assert imports(kg_sources) == set(), imports(kg_sources)
 
 
 # ---------------------------------------------------------------------------
@@ -795,7 +801,7 @@ class TestTheOneResolution:
     def test_nothing_set_is_still_off_with_its_reason_never_a_default(self, saved_file):
         path, environ = saved_file
         _write_saved(path, {})
-        for setting in ss.all_settings(environ)[1:4]:
+        for setting in ss.all_settings(environ)[1:5]:
             assert setting.value is None and setting.unset and setting.source is None
         assert ss.training_evidence_dirs(environ).value == ()
 
@@ -896,7 +902,8 @@ class TestAnUnreadableFile:
         assert says in read.problem and read.repairable
         for setting, name in zip(ss.all_settings(environ)[1:],
                                  ("workspaces folder", "results registry", "import folder",
-                                  "training evidence folders")):
+                                  "source files folder", "training evidence folders"),
+                                 strict=True):
             assert setting.value is None and not setting.unset and setting.source is None
             assert setting.problem == (f"{read.problem}: the {name} is not known. Fix it in "
                                        "Settings › Data locations.")
@@ -1382,11 +1389,12 @@ class TestTheOneViewOfTheDataLocations:
         _write_saved(path, {"workspaces_root": "rel/ws"})
         environ = {**environ, ss.ENV_REGISTRY: "clinic/MRN 0012345/registry",
                    ss.ENV_INTAKE_DIR: "~/intake/Jane Doe",
+                   ss.ENV_SOURCES_DIR: "src/MRN 5 sources",
                    ss.ENV_TRAINING_EVIDENCE_DIRS: "ev/MRN 99"}
         view = deployment_view(environ)
         hidden = as_dict(view, paths_shown=False)
         said = json.dumps(hidden, ensure_ascii=False)
-        for given in ("rel/ws", "clinic", "MRN", "Jane", "Doe", "ev/"):
+        for given in ("rel/ws", "clinic", "MRN", "Jane", "Doe", "ev/", "src/"):
             assert given not in said, given
         problems = {f["key"]: f["problem"] for f in hidden["fields"]}
         assert problems["registry"] == ("Results registry set when the service started is "
@@ -1396,6 +1404,9 @@ class TestTheOneViewOfTheDataLocations:
                                                       "refused")
         assert problems["training_evidence_dirs"].startswith(
             "Training evidence folders set when the service started are refused")
+        assert problems["sources_dir"] == ("Source files folder set when the service started "
+                                           "is refused: an operator sees why in Settings › "
+                                           "Data locations.")
         assert hidden["gpu_lock"]["problem"].startswith("The GPU lock cannot be used")
         assert all(f["set"] for f in hidden["fields"])
         shown = {f["key"]: f["problem"] for f in as_dict(view, paths_shown=True)["fields"]}
@@ -1508,6 +1519,12 @@ WHOLE = {
         "No import folder is set, so no import source is offered. Choose it in Settings › Data "
         "locations: a folder outside the repository where you place shepherd-cases/1 files. "
         "Ref: SHEPHERD_INTAKE_DIR"),
+    # The Datasets round (2026-11-29): the source files folder.
+    "SOURCES_DIR_NOT_SET": (
+        "No source files folder is set, so Datasets cannot download, add or build from source "
+        "files. Choose it in Settings › Data locations: a folder outside the repository, apart "
+        "from the workspaces folder and the results registry; its Create suggested folder makes "
+        "SHEPHERD-data/sources in the service account's home folder. Ref: SHEPHERD_SOURCES_DIR"),
 }
 #: Each notice beside its whole sentence, and the facts the sentence says that
 #: its parts must say too.
@@ -1525,6 +1542,11 @@ NOTICE_OF = {
     "INTAKE_DIR_NOT_SET": ("INTAKE_DIR_NOTICE", (
         "No import folder is set", "Settings › Data locations", "no import source is offered",
         "a folder outside the repository", "shepherd-cases/1", "SHEPHERD_INTAKE_DIR")),
+    "SOURCES_DIR_NOT_SET": ("SOURCES_DIR_NOTICE", (
+        "No source files folder is set", "Settings › Data locations",
+        "a folder outside the repository", "apart from the workspaces folder and the results "
+        "registry", "SHEPHERD-data/sources in the service account's home folder",
+        "Create suggested folder", "SHEPHERD_SOURCES_DIR")),
 }
 
 
@@ -1550,6 +1572,7 @@ def test_each_whole_sentence_is_unchanged_and_its_notice_says_every_fact(name):
     assert ss.gpu_lock_location({}).problem == WHOLE["GPU_LOCK_NOT_CONFIGURED"]
     assert ss.cohort_registry({}).problem == WHOLE["REGISTRY_NOT_SET"]
     assert ss.intake_directory({}).problem == WHOLE["INTAKE_DIR_NOT_SET"]
+    assert ss.sources_directory({}).problem == WHOLE["SOURCES_DIR_NOT_SET"]
 
 
 def test_the_notices_parts_are_short_front_loaded_and_name_no_server_path():
@@ -1559,16 +1582,19 @@ def test_the_notices_parts_are_short_front_loaded_and_name_no_server_path():
     set."); the next step by its place in the GUI; the details as term rows,
     each term said once across the three notices (one screen may merge them);
     the codes only in the Ref items; and no server path anywhere."""
-    notices = (ss.WORKSPACES_ROOT_NOTICE, ss.GPU_LOCK_NOTICE, ss.REGISTRY_NOTICE, ss.INTAKE_DIR_NOTICE)
-    assert [n.key for n in notices] == ["workspaces_root", "gpu_lock", "registry", "intake_dir"]
+    notices = (ss.WORKSPACES_ROOT_NOTICE, ss.GPU_LOCK_NOTICE, ss.REGISTRY_NOTICE,
+               ss.INTAKE_DIR_NOTICE, ss.SOURCES_DIR_NOTICE)
+    assert [n.key for n in notices] == ["workspaces_root", "gpu_lock", "registry", "intake_dir",
+                                        "sources_dir"]
     assert ss.GPU_LOCK_NOTICE.cause == "workspaces_root"
     assert ss.WORKSPACES_ROOT_NOTICE.cause is None and ss.REGISTRY_NOTICE.cause is None
-    assert ss.INTAKE_DIR_NOTICE.cause is None
+    assert ss.INTAKE_DIR_NOTICE.cause is None and ss.SOURCES_DIR_NOTICE.cause is None
+    assert ss.SOURCES_DIR_NOTICE.name == "Source files folder"
     terms = []
     for n in notices:
         assert n.summary.endswith(".") and len(n.summary) <= 60, n.summary
         assert n.summary.split()[:2] in (["No", "workspaces"], ["No", "results"], ["GPU", "jobs"],
-                                         ["No", "import"])
+                                         ["No", "import"], ["No", "source"])
         assert n.short == n.short.strip() and not n.short.endswith(".") and len(n.short) <= 40
         assert n.short[0].islower() or n.short.startswith("GPU"), n.short
         assert n.action == "Choose one in Settings › Data locations"

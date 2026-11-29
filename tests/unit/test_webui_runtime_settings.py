@@ -195,7 +195,8 @@ def test_the_display_choice_never_reaches_the_server():
 #: the browser: from the click on Settings, at each painted frame of its Display panel, the
 #: option its radio shows checked; once the page is answered and still, whether every option
 #: can be used, the page's own scroll and each panel body's (its content's height against its
-#: box's), then a pick of ``argv[4]`` and what the browser keeps and the root element's mark.
+#: box's, and whether it carries the shared scroll cue's mark, `data-shep-more`), then a pick of
+#: ``argv[4]`` and what the browser keeps and the root element's mark.
 _SETTINGS_JS = r"""
 const { chromium } = require('playwright');
 const QUEUE_JS = __QUEUE_JS__;
@@ -225,11 +226,13 @@ const QUEUE_JS = __QUEUE_JS__;
   const read = await page.evaluate(() => {
     window.__done = true;
     const body = (id) => { const e = document.getElementById(id); return [e.scrollHeight, e.clientHeight]; };
+    const cue = (id) => document.getElementById(id).hasAttribute('data-shep-more');
     const se = document.scrollingElement;
     return { checked: window.__checked,
              usable: [...document.querySelectorAll('#shep-display-params input[type=radio]')].map((i) => !i.disabled),
              page: [se.scrollHeight, se.clientHeight, se.scrollWidth, se.clientWidth],
              bodies: { dl: body('shep-dl-bd'), runtime: body('shep-settings-bd'), display: body('shep-display-bd') },
+             cues: { dl: cue('shep-dl-bd'), runtime: cue('shep-settings-bd'), display: cue('shep-display-bd') },
              layout: document.documentElement.getAttribute('data-shep-layout') };
   });
   await page.click(`#shep-display-params label:has(input[value="${process.argv[4]}"])`);
@@ -255,7 +258,11 @@ def test_settings_offers_the_display_choice_to_every_viewer_within_the_owners_wi
     shows the choice saved in the browser (Automatic here), never the build's default first;
     every option can be used; the three panels sit side by side and nothing scrolls, the page
     nor any panel's body (the skill's one screen); a pick (Folded) is kept in the browser and
-    marked on the page at once. Fails at bb258d1: no Display panel."""
+    marked on the page at once. Fails at bb258d1: no Display panel. Since the Datasets round
+    (2026-11-29) Data locations holds five folders, which run past the owner's window: its
+    body scrolls inside with the shared scroll cue (SW-LK1's done-when, as
+    test_webui_data_locations.py checks it), and the page, Runtime settings and Display still
+    do not scroll."""
     from src.webui.app import create_gradio_app, mount_options
     from src.webui.components import display
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
@@ -284,7 +291,9 @@ def test_settings_offers_the_display_choice_to_every_viewer_within_the_owners_wi
     height, view, width, wide = seen["page"]
     assert height <= view and width <= wide, seen
     for name, (content, box) in seen["bodies"].items():
-        assert content <= box, (name, seen)
+        # Data locations' five folders may run past the window: then its body says more is
+        # below (the shared cue). Nothing else scrolls.
+        assert content <= box or (name == "dl" and seen["cues"]["dl"]), (name, seen)
     assert seen["picked"] == {"kept": display.FOLDED, "mark": display.FOLDED}, seen
 
 

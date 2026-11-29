@@ -321,10 +321,11 @@ def test_a_busy_check_of_a_resource_the_runner_has_not_is_refused():
         manager.busy_reason("uploads")
     seen = manager.run_with_slots(lambda busy: (busy(tm.GPU), busy(tm.DATA)))
     assert seen == (None, None)
-    assert manager.run_while_idle(lambda: "applied") == (None, "applied")
+    with pytest.raises(ValueError, match="not a resource of the job runner"):
+        manager.run_with_slots(lambda busy: busy("uploads"))
     manager.close()
-    assert manager.run_while_idle(lambda: "applied") == (
-        "the backend is stopping or restarting", None)
+    assert manager.run_with_slots(lambda busy: (busy(tm.GPU), busy(tm.DATA))) == (
+        "the backend is stopping or restarting", "the backend is stopping or restarting")
 
 
 # --------------------------------------------------------------------------- A08

@@ -121,6 +121,28 @@ concern — a modularity violation. Removing it **serves** the principle.
   `GET /api/v1/settings/deployment` and `scripts/deployment_settings.py show` show one view of them
   (`src/utils/deployment_view.py`). From M5-1 until that date these settings came only from the
   environment; the owner withdrew that rule, and an explicit variable still wins.
+- *Note (2026-11-29, the Datasets round, T01):* **the source files folder** (`sources_dir`,
+  `SHEPHERD_SOURCES_DIR`: the ontology and annotation files Datasets downloads or adds) is one more
+  data location with the same home and the same resolution; it lies outside the repository and is
+  kept apart from the workspaces folder and the results registry (`server_settings.KEPT_APART`).
+  **The knowledge graph's source URLs** are one more concern with one home: which URLs a role is
+  downloaded from is `src/ontology/settings.py`'s `load_ontology_settings`, by four layers, role by
+  role, each attributed (`OntologySettings.url_layers`):
+  1. an explicit URL for one job (Datasets' "Another URL…", `acquire_sources.py ROLE=URL`), which
+     never passes through the reader; an explicit `config_path` is explicit too, and the YAML it
+     names wins for the roles it sets;
+  2. the URLs saved and applied in Datasets › Sources (`source_urls` in the same saved settings
+     file, written only by `settings_store`; an unreadable file is refused, never read as empty);
+  3. the legacy `ontology.sources` block of `configs/deployment.yaml`, read for compatibility and
+     written by nothing;
+  4. the built-in `DEFAULT_ONTOLOGY_SOURCES`.
+
+  The roles and the rule for a source URL (http or https, a host, no user name, password, query or
+  fragment) are defined once, in `src/config/kg_sources.py`. The file's format stays
+  `shepherd-deployment-settings/1`. A saved change is applied key by key, each when nothing could be
+  using its old value (`settings_store.APPLY_GATES`); a URL waits for nothing, since a job snapshots
+  its URLs when it starts. `configs/deployment.yaml` no longer claims that `SHEPHERD_<KEY>`
+  variables override its keys: nothing implemented that.
 
 ## Rollout (behavior-preserving; each step an independent, revertible PR)
 

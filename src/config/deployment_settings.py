@@ -2,9 +2,12 @@
 The saved deployment settings file: where it is, and what it holds
 ==================================================================
 UI-06 (the owner's decision of 2026-11-16): the data locations a deployment
-uses -- the workspaces folder, the results registry, the import folder and the
-training evidence folders -- can be chosen in Settings › Data locations and are
-kept in one small file outside the repository, read again at the next start.
+uses -- the workspaces folder, the results registry, the import folder, the
+source files folder and the training evidence folders -- can be chosen in
+Settings › Data locations and are kept in one small file outside the
+repository, read again at the next start. Since the Datasets round
+(2026-11-29) the file also holds the source URLs chosen in Datasets › Sources
+(``source_urls``: no Data locations row; `src.ontology.settings` reads them).
 This module is that file's location, its format and its reading; the settings
 themselves are resolved, checked and worded by `src/config/server_settings.py`
 (the one reader every caller goes through), and every write is
@@ -32,15 +35,24 @@ process's environment.
 
     {"format": "shepherd-deployment-settings/1",
      "applied": {"workspaces_root": "/…", "registry": "/…", "intake_dir": "/…",
-                 "training_evidence_dirs": ["/…", "/…"]},
+                 "sources_dir": "/…", "training_evidence_dirs": ["/…", "/…"],
+                 "source_urls": {"hpo": ["https://…"]}},
      "saved":   {…the same keys…},
      "applied_at": "2026-11-16T09:00:00Z", "saved_at": "2026-11-16T09:00:00Z"}
+
+The format stays ``shepherd-deployment-settings/1`` with the two keys the
+Datasets round added (``sources_dir``, ``source_urls``): it is compared
+exactly, and the other A/B slot, which shares this per-account file, would
+read a new one as unreadable; it ignores and keeps keys it does not know
+(`_merged`). A role absent from ``source_urls`` has no value saved here; an
+empty list is never stored.
 
 `applied` is what every process uses: the service, a command run by hand and a
 job the service starts. `saved` is the latest choice made in Settings. They
 differ only while a change waits to be applied (`settings_store.apply_saved`:
-not while a GPU job could be using the old locations, and not for a location
-the applying service's own start-up setting sets to another value), so saving
+each key waits for what could be using its old value, `APPLY_GATES` -- a GPU
+job or lock, a data job --, and a location the applying service's own
+start-up setting sets to another value is not applied there), so saving
 never splits the GPU lock between processes. Every key is optional; a missing one is not
 set. Unknown keys, at the top and inside either object, are kept when the file
 is rewritten (`compose`). The deployment mode is not stored here: it is an
@@ -55,8 +67,9 @@ empty and no other file is read instead. Reads are cached by the file's
 identity (device, inode, size, modification and change times), so a reader
 that asks at each use costs one ``stat``.
 
-Gradio-free and torch-free, standard library only: the launcher reads it
-before anything starts.
+Gradio-free and torch-free, standard library only (and `src.config.kg_sources`,
+which checks a source URL with it too): the launcher reads it before anything
+starts.
 
 Module: src/config/deployment_settings.py
 """
@@ -69,6 +82,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
+
+from src.config import kg_sources
 
 #: The variable naming the file explicitly.
 ENV_SETTINGS_FILE = "SHEPHERD_SETTINGS_FILE"
@@ -87,11 +102,20 @@ UNREADABLE_SUFFIX = ".unreadable-"
 KEY_WORKSPACES_ROOT = "workspaces_root"
 KEY_REGISTRY = "registry"
 KEY_INTAKE_DIR = "intake_dir"
+KEY_SOURCES_DIR = "sources_dir"
 KEY_TRAINING_EVIDENCE_DIRS = "training_evidence_dirs"
 #: The keys holding one path (a string), and the one holding a list of paths.
-PATH_KEYS: Tuple[str, ...] = (KEY_WORKSPACES_ROOT, KEY_REGISTRY, KEY_INTAKE_DIR)
+PATH_KEYS: Tuple[str, ...] = (KEY_WORKSPACES_ROOT, KEY_REGISTRY, KEY_INTAKE_DIR, KEY_SOURCES_DIR)
 LIST_KEYS: Tuple[str, ...] = (KEY_TRAINING_EVIDENCE_DIRS,)
+#: The data locations: a row each in Settings › Data locations.
 KEYS: Tuple[str, ...] = PATH_KEYS + LIST_KEYS
+#: The source URLs chosen in Datasets › Sources (``{role: [url, ...]}``,
+#: `kg_sources.normalise_source_urls`): no Data locations row.
+KEY_SOURCE_URLS = "source_urls"
+SOURCE_KEYS: Tuple[str, ...] = (KEY_SOURCE_URLS,)
+#: Every key the file holds in `applied` and `saved`: what parsing, composing,
+#: pending, saving and applying cover.
+SETTING_KEYS: Tuple[str, ...] = KEYS + SOURCE_KEYS
 
 #: **The suggested folder of each required data location** (T08: one source):
 #: ``~/SHEPHERD-data/<name>`` under the account's home (`suggested_folder`),
@@ -103,7 +127,7 @@ KEYS: Tuple[str, ...] = PATH_KEYS + LIST_KEYS
 #: data/workspaces while Settings offered ~/SHEPHERD-data/workspaces.*
 SUGGESTED_ROOT = "SHEPHERD-data"
 SUGGESTED: Dict[str, str] = {KEY_WORKSPACES_ROOT: "workspaces", KEY_REGISTRY: "registry",
-                             KEY_INTAKE_DIR: "import"}
+                             KEY_INTAKE_DIR: "import", KEY_SOURCES_DIR: "sources"}
 
 __all__ = [
     "APP_DIRECTORY",
@@ -113,12 +137,16 @@ __all__ = [
     "KEYS",
     "KEY_INTAKE_DIR",
     "KEY_REGISTRY",
+    "KEY_SOURCES_DIR",
+    "KEY_SOURCE_URLS",
     "KEY_TRAINING_EVIDENCE_DIRS",
     "KEY_WORKSPACES_ROOT",
     "LIST_KEYS",
     "LOCK_SUFFIX",
     "Location",
     "PATH_KEYS",
+    "SETTING_KEYS",
+    "SOURCE_KEYS",
     "SUGGESTED",
     "SUGGESTED_ROOT",
     "SavedFile",
@@ -234,8 +262,9 @@ class SavedFile(NamedTuple):
     `settings_store.replace_unreadable` may rename away, not an I/O or
     permission error, which is fixed where it is. `applied` and `saved`: the
     known keys each holds, normalised (`normalise_value`; a key not set is
-    absent). `document`: the whole object as read, for a rewrite that keeps
-    unknown keys."""
+    absent; ``source_urls`` a mapping of a role to a tuple of URLs).
+    `document`: the whole object as read, for a rewrite that keeps unknown
+    keys."""
 
     path: Optional[Path]
     exists: bool = False
@@ -249,17 +278,21 @@ class SavedFile(NamedTuple):
 
     @property
     def pending(self) -> Tuple[str, ...]:
-        """The keys whose saved value is not the applied one, in `KEYS` order."""
-        return tuple(key for key in KEYS if self.saved.get(key) != self.applied.get(key))
+        """The keys whose saved value is not the applied one, in
+        `SETTING_KEYS` order (the data locations, then ``source_urls``)."""
+        return tuple(key for key in SETTING_KEYS
+                     if self.saved.get(key) != self.applied.get(key))
 
 
 def normalise_value(key: str, value: Any) -> Any:
     """A value of `key` as the file holds it, or None when it is not set: a
     path key's non-empty string; the list key's tuple of non-empty strings
-    (None when empty).
+    (None when empty); ``source_urls``' mapping of a role to its URLs, each
+    checked (`kg_sources.normalise_source_urls`; None when no role has one).
 
     Raises:
-        ValueError: `key` is not a data location, or `value` is not of its shape."""
+        ValueError: `key` is not a key of the file, or `value` is not of its
+            shape (a source URL refused included)."""
     if key in PATH_KEYS:
         if value is None:
             return None
@@ -275,6 +308,8 @@ def normalise_value(key: str, value: Any) -> Any:
             raise ValueError(f"{key} must be a list of paths (strings)")
         entries = tuple(entry for entry in value if entry)
         return entries or None
+    if key == KEY_SOURCE_URLS:
+        return kg_sources.normalise_source_urls(value) or None
     raise ValueError(f"{key!r} is not a data location the settings file holds")
 
 
@@ -287,7 +322,7 @@ def _values(document: Mapping[str, Any], part: str) -> Dict[str, Any]:
     if not isinstance(held, dict):
         raise ValueError(f"its {part!r} part is not a JSON object")
     values: Dict[str, Any] = {}
-    for key in KEYS:
+    for key in SETTING_KEYS:
         try:
             value = normalise_value(key, held.get(key))
         except ValueError as exc:
@@ -379,16 +414,25 @@ def read_saved(environ: Optional[Mapping[str, str]] = None) -> SavedFile:
     return result
 
 
+def _stored(key: str, value: Any) -> Any:
+    """A normalised value of `key` as JSON stores it: lists for tuples."""
+    if key in LIST_KEYS:
+        return list(value)
+    if key == KEY_SOURCE_URLS:
+        return {role: list(urls) for role, urls in value.items()}
+    return value
+
+
 def _merged(previous: Any, values: Mapping[str, Any]) -> Dict[str, Any]:
     """`previous` (an object of the file, or anything else read as empty) with
     each known key replaced by `values` (removed when absent there); unknown
     keys of `previous` are kept."""
     out = {key: value for key, value in (previous.items() if isinstance(previous, dict) else ())
-           if key not in KEYS}
-    for key in KEYS:
+           if key not in SETTING_KEYS}
+    for key in SETTING_KEYS:
         value = values.get(key)
         if value is not None:
-            out[key] = list(value) if key in LIST_KEYS else value
+            out[key] = _stored(key, value)
     return out
 
 
