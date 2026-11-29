@@ -258,6 +258,8 @@ class OntologyLoader:
 
     # The download URLs live in `src/ontology/settings.py`
     # (`DEFAULT_ONTOLOGY_SOURCES`), overridable from `configs/deployment.yaml`.
+    # (Since the Datasets round, 2026-11-29: saved in Datasets › Sources
+    # first, the YAML read for compatibility; `load_ontology_settings`.)
     # `ONTOLOGY_URLS` and `ONTOLOGY_OWL_URLS` used to sit here; after the move
     # nothing read them, they disagreed with the settings defaults (no OWL
     # entries for GO or MP), and a docstring called them "one list and not

@@ -532,3 +532,26 @@ class TestRetryReadsTheRecord:
     def test_an_unknown_job(self, monkeypatch):
         monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(None))
         assert "No job" in source_acquisition.retry("sources-x")["error"]
+
+
+class TestAStoreThatCannotBeWritten:
+
+    def test_the_item_is_not_kept_and_the_next_one_runs(self, root, monkeypatch):
+        """A full disk or a read-only folder at the publish: that item is not
+        kept, with the level it reached, and the batch goes on."""
+        from src.kg import acquire as acquire_module
+
+        real = acquire_module.source_store.publish
+
+        def full(store, role, staged, receipt):
+            if role == "mondo":
+                raise OSError(28, "No space left on device")
+            return real(store, role, staged, receipt)
+
+        monkeypatch.setattr(acquire_module.source_store, "publish", full)
+        results = acquire(root, [AcquireItem(r, "server_file", path=FIXTURE / FILES[r])
+                                 for r in ("mondo", "hpo")], job_id="sources-1", policy=POLICY)
+        assert [(r.role, r.kept, r.level) for r in results] == [
+            ("mondo", False, "buildable"), ("hpo", True, "buildable")]
+        assert "No space left" in results[0].reason
+        assert not (root / ".incoming" / "sources-1").exists()

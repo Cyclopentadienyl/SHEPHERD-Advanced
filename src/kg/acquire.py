@@ -390,6 +390,7 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
     staged: Optional[Path] = None
     sha256: Optional[str] = None
     size: Optional[int] = None
+    reached: Optional[str] = None
     try:
         if progress is not None:
             progress.stage("receiving", role=role, unit="bytes")
@@ -409,19 +410,23 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
             staged, sha256, size, hops, locator = _copy_in(item, staging, progress)
         else:
             raise SourceRefused(f"{item.method!r} is not a way to acquire a file")
+        if item.method == "adopted" and Path(item.path).parent.name != sha256:
+            # Check adds a receipt to the file its directory names; bytes that
+            # are not that digest are another file, and nothing is invented.
+            raise SourceRefused(_received(size, "its bytes are not the digest its directory is "
+                                          "named for, so it is not adopted"),
+                                level_reached="received")
+        reached = "received"
         if progress is not None:
             progress.item(role, "received", sha256=sha256, size_bytes=size)
             progress.stage("checking", role=role)
         verified = verify_source(role, staged)
+        reached = verified.level
         if sha256 is not None and verified.sha256 != sha256:
             raise SourceRefused(_received(verified.size_bytes, "the file changed while it was "
                                           "checked, so what was checked is not what arrived"),
                                 level_reached="received")
         sha256, size = verified.sha256, verified.size_bytes
-        if item.method == "adopted" and Path(item.path).parent.name != sha256:
-            raise SourceRefused(_received(size, "its bytes are not the digest its directory is "
-                                          "named for, so it is not adopted"),
-                                level_reached="format_ok")
         receipt = Receipt(role=role, sha256=sha256, size_bytes=size, filename=verified.filename,
                           declared_version=verified.declared_version, verification="buildable",
                           method=item.method, locator=locator, resolved=hops,
@@ -440,6 +445,14 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
         if progress is not None:
             progress.item(role, level, reason=exc.reason, sha256=sha256, size_bytes=size)
         return ItemResult(role, item.method, False, level, exc.reason, sha256, size)
+    except OSError as exc:
+        # The staging or the store could not be written (a full disk, a
+        # folder made read-only): this item is not kept, the next one runs.
+        reason = f"The file could not be kept ({exc.strerror or type(exc).__name__})."
+        level = reached or NOT_RECEIVED
+        if progress is not None:
+            progress.item(role, level, reason=reason, sha256=sha256, size_bytes=size)
+        return ItemResult(role, item.method, False, level, reason, sha256, size)
     finally:
         if staged is not None and staged.parent == staging and item.method != "upload":
             staged.unlink(missing_ok=True)
