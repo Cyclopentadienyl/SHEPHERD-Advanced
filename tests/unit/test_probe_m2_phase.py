@@ -171,8 +171,8 @@ def test_the_m4_probes_are_required_in_both_parts():
     # 52 demo and 15 real until the research comparison round, whose Stage 10
     # added 14 demo probes (A6, L1-L8) under new IDs; the ops-wiring round's
     # A1b one more (L7.branch), A2 one more (L7.disease_frozen) and A3b one
-    # more (W12).
-    assert (len(probe.M2_DEMO_REQUIRED), len(probe.M2_REAL_REQUIRED)) == (69, 15)
+    # more (W12); the Datasets round's T08 four more (K1-K4, 2026-11-29).
+    assert (len(probe.M2_DEMO_REQUIRED), len(probe.M2_REAL_REQUIRED)) == (73, 15)
     assert len(set(probe.M2_DEMO_REQUIRED)) == len(probe.M2_DEMO_REQUIRED)
     assert len(set(probe.M2_REAL_REQUIRED)) == len(probe.M2_REAL_REQUIRED)
     report = probe.Report()
@@ -206,7 +206,7 @@ def test_the_research_comparison_probes_are_required_under_new_ids():
     probe = _probe()
     assert probe.M2_DEMO_REQUIRED[:len(REQUIRED_AT_CHECKPOINT_C)] == REQUIRED_AT_CHECKPOINT_C
     assert probe.M2_DEMO_REQUIRED[len(REQUIRED_AT_CHECKPOINT_C):] == (
-        "A6", *probe.RC_DEMO_PROBES, probe.INFERENCE_PROBE)
+        "A6", *probe.RC_DEMO_PROBES, probe.INFERENCE_PROBE, *probe.DATA_FLOW_PROBES)
     assert probe.RC_DEMO_PROBES == (
         "L1", "L2", "L3", "L4.other_graph", "L4.tampered_pairs", "L4.other_view",
         "L4.split_record", "L5", "L6", "L7.disease", "L7.gene", "L7.patients_like_me",
@@ -230,13 +230,14 @@ def test_the_research_comparison_probes_are_required_under_new_ids():
 
 
 def test_the_inference_lifecycle_probe_is_required_after_the_research_comparison_s():
-    """The ops-wiring round's A3b: W12 is required in the demo part, last of
-    the required IDs, after L8 and every earlier one, none renamed; the real
-    part's list is unchanged; a missing W12 leaves the demo part incomplete,
-    and the scope says what it covers. S1 stays informational, after it."""
+    """The ops-wiring round's A3b: W12 is required in the demo part, after L8
+    and every earlier one, none renamed (the last of the required IDs until
+    the Datasets round's K1-K4 followed it, 2026-11-29); the real part's list
+    is unchanged; a missing W12 leaves the demo part incomplete, and the scope
+    says what it covers. S1 stays informational, after it."""
     probe = _probe()
     assert probe.INFERENCE_PROBE == "W12"
-    assert probe.M2_DEMO_REQUIRED[-2:] == ("L8", "W12")
+    assert probe.M2_DEMO_REQUIRED[-6:] == ("L8", "W12", *probe.DATA_FLOW_PROBES)
     assert "W12" not in probe.M5_DEMO_PROBES and "W12" not in probe.M2_REAL_REQUIRED
     assert probe.SERVED_READINGS_PROBE not in probe.M2_DEMO_REQUIRED
     report = probe.Report()
@@ -246,6 +247,28 @@ def test_the_inference_lifecycle_probe_is_required_after_the_research_comparison
     scope = probe.m2_acceptance(report, False)["scope"]
     assert "inference lifecycle too (W12)" in scope
     assert "holds the GPU lock on CUDA" in scope and "nothing on the CPU" in scope
+
+
+def test_the_data_flow_probes_are_required_after_every_earlier_id():
+    """The Datasets round's T08 (INTERFACE_SPEC §5.7): K1-K4 are required in
+    the demo part, after W12 and every earlier ID, none renamed or moved; the
+    real part's list is unchanged; they are not informational, so a failed one
+    fails the run; a missing one leaves the demo part incomplete; and the
+    scope says what they cover and that the filesystem reading is not judged."""
+    probe = _probe()
+    assert probe.DATA_FLOW_PROBES == ("K1", "K2", "K3", "K4")
+    assert probe.M2_DEMO_REQUIRED[-4:] == probe.DATA_FLOW_PROBES
+    assert not set(probe.DATA_FLOW_PROBES) & set(probe.M2_REAL_REQUIRED)
+    assert not set(probe.DATA_FLOW_PROBES) & set(probe.INFORMATIONAL_PROBES)
+    report = probe.Report()
+    report.probes = [probe.Probe(probe_id, "m2", "x", status="passed")
+                     for probe_id in probe.M2_DEMO_REQUIRED if probe_id != "K3"]
+    assert probe.m2_acceptance(report, False)["demo"]["not_passed"] == {"K3": "not run"}
+    report.probes.append(probe.Probe("K3", "data_flow", "x", status="failed"))
+    assert probe.run_exit_status(report, None) == 1
+    scope = probe.m2_acceptance(report, False)["scope"]
+    assert "the Datasets round's data flow too (K1-K4)" in scope
+    assert "recorded, never judged" in scope
 
 
 def test_r2s_serving_half_refuses_before_a_model_is_built(trained_disease_child, served_state,
@@ -1135,6 +1158,7 @@ def test_a_relative_work_dir_outside_the_repository_reaches_the_importer_absolut
         child=Path("not-trained.pt"), base=Path("not-trained-base.pt")))
     monkeypatch.setattr(probe, "phase_serving", lambda *args: None)
     monkeypatch.setattr(probe, "phase_m2_demo", t1_import)
+    monkeypatch.setattr(probe, "phase_data_flow", lambda *args: None)
 
     # Incomplete, as it must be: only T1's import ran.
     assert probe.main(["--work-dir", str(given), "--m2-acceptance", "--device", "cuda"]) == 1

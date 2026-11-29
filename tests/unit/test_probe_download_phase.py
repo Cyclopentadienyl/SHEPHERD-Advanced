@@ -13,6 +13,14 @@ owes its reader:
   * nothing outside `--work-dir` is written, and a write there is caught;
   * the report carries no path, no source host and no proxy credential.
 
+**Phase K, the Datasets round's data flow (T08)**, is tested here too, for
+real: the two commands as their own processes, the synthetic source set
+served on 127.0.0.1, every folder under the test's own directory. It passes,
+with its facts held to each other and no path or host in the report; it runs
+in every run but a download-only one; and each of K1-K4 fails against a
+deliberately broken variant of what it checks (`BROKEN`), a command stood in
+for or its output changed after it ran.
+
 Module: tests/unit/test_probe_download_phase.py
 """
 from __future__ import annotations
@@ -321,7 +329,7 @@ class TestTheCommandLine:
 
         monkeypatch.setattr(probe, "phase_environment", environment)
         for name in ("phase_writer", "phase_workspace", "phase_training", "phase_serving",
-                     "phase_real_build", "phase_download"):
+                     "phase_real_build", "phase_download", "phase_data_flow"):
             monkeypatch.setattr(probe, name, explode if name in forbid else (lambda *a, **k: None))
 
     def test_the_download_is_opt_in(self, tmp_path, monkeypatch):
@@ -335,7 +343,7 @@ class TestTheCommandLine:
         probe = _probe()
         self._quiet_phases(probe, monkeypatch, forbid=(
             "phase_writer", "phase_workspace", "phase_training", "phase_serving",
-            "phase_real_build"))
+            "phase_real_build", "phase_data_flow"))
         ran = []
         monkeypatch.setattr(probe, "phase_download", lambda report, work: ran.append(work))
 
@@ -344,6 +352,19 @@ class TestTheCommandLine:
         assert ran == [tmp_path / "w"]
         settings = json.loads((tmp_path / "r.json").read_text())["settings"]
         assert settings["download_only"] is True and settings["download_requested"] is True
+
+    def test_the_data_flow_runs_in_every_run_but_a_download_only_one(self, tmp_path,
+                                                                      monkeypatch):
+        """Phase K (the Datasets round, T08) needs no flag, no network and no
+        device, so a run without flags runs it, in its work directory."""
+        probe = _probe()
+        self._quiet_phases(probe, monkeypatch)
+        ran = []
+        monkeypatch.setattr(probe, "phase_data_flow", lambda report, work: ran.append(work))
+
+        assert probe.main(["--work-dir", str(tmp_path / "w"), "--report",
+                           str(tmp_path / "r.json")]) == 0
+        assert ran == [tmp_path / "w"]
 
     def test_download_only_with_a_real_build_is_refused(self):
         with pytest.raises(SystemExit) as caught:
@@ -499,3 +520,187 @@ def test_g9_counts_a_rewritten_file_as_rewritten(world, monkeypatch):
     assert g9.status == "failed"
     assert g9.facts["changes"][0] == {"location": 0, "kind": "configured root",
                                       "created": 0, "removed": 0, "rewritten": 1}
+
+
+# ---------------------------------------------------------------------------
+# Phase K: the data flow (the Datasets round, T08), for real on loopback
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def data_flow(tmp_path, monkeypatch):
+    """The probe module and a work directory, with a saved settings file of
+    the test's own that does not exist, as the probe names one of its own for
+    its run (`_probes_own_settings_file`), so no account's saved settings
+    reach the two commands."""
+    from src.config.deployment_settings import ENV_SETTINGS_FILE
+
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(tmp_path / "no-settings" / "deployment.json"))
+    work = tmp_path / "work"
+    work.mkdir()
+    return _probe(), work
+
+
+def _run_data_flow(probe, work):
+    report = probe.Report()
+    probe.phase_data_flow(report, work)
+    return {p.probe_id: p for p in report.probes}
+
+
+def test_the_data_flow_passes_and_its_report_names_no_path_or_host(data_flow, tmp_path):
+    """K1-K4 on the synthetic source set: every one passes, the digests the
+    acquisition took are the ones the build's record names, each file has the
+    download's receipt and the import folder's, and nothing in the report
+    names a directory, the loopback host or a port."""
+    probe, work = data_flow
+    ran = _run_data_flow(probe, work)
+
+    assert list(ran) == list(probe.DATA_FLOW_PROBES)
+    assert {k: (p.status, p.detail) for k, p in ran.items()} == {
+        k: ("passed", ran[k].detail) for k in ran}
+    acquired = {role: facts["sha256"] for role, facts in ran["K1"].facts["sources"].items()}
+    recorded = {role: entry["digest"]
+                for role, entry in ran["K3"].facts["dataset_record"]["sources"].items()}
+    assert acquired == recorded and len(acquired) == 4
+    assert ran["K1"].facts["requests"] == 8
+    assert {facts["method"] for facts in ran["K1"].facts["sources"].values()} == {"download"}
+    assert ran["K2"].facts["receipts_per_file"] == 2
+    assert ran["K3"].facts["dataset_record"]["origin"] == "files"
+    assert (ran["K3"].facts["train_diseases"], ran["K3"].facts["val_diseases"]) == (4, 1)
+    assert ran["K3"].facts["publish"]["judged"] is False
+    assert ran["K4"].facts == {"taken": {"exit": 1, "written": False},
+                               "not_chosen": {"exit": 1, "written": False}}
+    text = json.dumps([(p.detail, p.facts) for p in ran.values()])
+    for forbidden in (str(tmp_path), "127.0.0.1", "localhost", "http://"):
+        assert forbidden not in text, f"the report carries {forbidden!r}"
+    workspaces = work / "k" / "workspaces"
+    assert sorted(p.name for p in workspaces.iterdir()) == [probe.DATA_FLOW_WORKSPACE]
+
+
+def _store_file(work, role):
+    [path] = (work / "k" / "sources" / role).glob("*/" + _FIXTURE_NAMES[role])
+    return path
+
+
+_FIXTURE_NAMES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+                  "genes_to_phenotype": "genes_to_phenotype.txt"}
+
+
+def _other_bytes(path):
+    """`path` rewritten in place with as many bytes, one of them changed."""
+    import os
+
+    data = bytearray(path.read_bytes())
+    data[-2] = ord("#") if data[-2] != ord("#") else ord("%")
+    os.chmod(path, 0o644)
+    path.write_bytes(bytes(data))
+
+
+def _swap_link(work, role):
+    """The import folder's file replaced by a link to the stored one, as a
+    store that linked the user's file in would leave it."""
+    import os
+
+    given = work / "k" / "intake" / _FIXTURE_NAMES[role]
+    given.unlink()
+    os.link(_store_file(work, role), given)
+
+
+def _rebuilt_in_place(probe, real, work, script, argv):
+    """The rule before the Datasets round: a taken name rebuilt in place."""
+    import shutil
+
+    workspace = work / "k" / "workspaces" / probe.DATA_FLOW_WORKSPACE
+    shutil.move(str(workspace), str(work / "moved-aside"))
+    return real(script, argv)
+
+
+def _another_mondo(work, argv):
+    """The build pointed at a MONDO file with one other byte in its header,
+    and its expected digest dropped: a build that read another file than the
+    one chosen and recorded what it read."""
+    other = work / "other-mondo" / "mondo.obo"
+    other.parent.mkdir()
+    mondo = argv[argv.index("--mondo-path") + 1]
+    other.write_bytes(Path(mondo).read_bytes().replace(b"2026-11-03", b"2026-11-04"))
+    out = list(argv)
+    out[out.index("--mondo-path") + 1] = str(other)
+    return _without_expectation(out, "mondo")
+
+
+def _without_expectation(argv, role):
+    out = list(argv)
+    at = next(i for i, a in enumerate(out) if a == "--expect-sha256"
+              and out[i + 1].startswith(role + "="))
+    del out[at:at + 2]
+    return out
+
+
+class _Done:
+    returncode, stdout, stderr = 0, "", ""
+
+
+#: Each check's broken variants: the job whose command is changed, how (run,
+#: then change its output; change its arguments; or stand in for it), the
+#: probe expected to fail, the words its failure says, and the probes after it
+#: that skip for want of what it should have left.
+BROKEN = {
+    "K1: a stored file that is not the bytes served": (
+        "sources-probe-k1", "after", lambda probe, work: _other_bytes(_store_file(work, "hpo")),
+        "K1", "is not the bytes served", ("K2", "K3", "K4")),
+    "K1: the acquisition's staging left behind": (
+        "sources-probe-k1", "after",
+        lambda probe, work: (work / "k" / "sources" / ".incoming" / "sources-probe-k1").mkdir(),
+        "K1", "left its staging behind", ("K2", "K3", "K4")),
+    "K2: an acquisition that says it kept the files and kept nothing": (
+        "sources-probe-k2", "instead", lambda *args: _Done(),
+        "K2", "not the download's and then the import folder's", ()),
+    "K2: the user's file linked into the store": (
+        "sources-probe-k2", "after", lambda probe, work: _swap_link(work, "hpo"),
+        "K2", "linked into the store, not copied", ()),
+    "K3: a build that read another MONDO file than the one chosen": (
+        "build-probe-k3", "argv", lambda probe, work, argv: _another_mondo(work, argv),
+        "K3", "names other ['mondo'] files than the store's", ("K4",)),
+    "K3: a published workspace that does not verify": (
+        "build-probe-k3", "after",
+        lambda probe, work: _other_bytes(
+            work / "k" / "workspaces" / probe.DATA_FLOW_WORKSPACE / "train_samples.json"),
+        "K3", "does not verify", ("K4",)),
+    "K4: a taken name rebuilt in place": (
+        "build-probe-k4-taken", "around", _rebuilt_in_place,
+        "K4", "the build of taken ended with exit 0", ()),
+    "K4: a file not chosen built anyway": (
+        "build-probe-k4-not-chosen", "argv",
+        lambda probe, work, argv: _without_expectation(argv, "mondo"),
+        "K4", "the build of not chosen ended with exit 0", ()),
+}
+
+
+@pytest.mark.parametrize("case", list(BROKEN))
+def test_each_data_flow_check_fails_against_a_broken_variant(data_flow, monkeypatch, case):
+    """**Each check can fail** (INTERFACE_SPEC's working rules: a new guard
+    fails against a deliberately broken variant). One command of the phase is
+    changed, by its job id; the probe that checks what it should have left
+    fails with its own words, and only the probes that need its result skip."""
+    probe, work = data_flow
+    job, how, change, failing, words, skipped = BROKEN[case]
+    real = probe._data_flow_cli
+
+    def cli(script, argv):
+        if job not in argv:
+            return real(script, argv)
+        if how == "instead":
+            return change(script, argv)
+        if how == "around":
+            return change(probe, real, work, script, argv)
+        if how == "argv":
+            return real(script, change(probe, work, argv))
+        done = real(script, argv)
+        change(probe, work)
+        return done
+
+    monkeypatch.setattr(probe, "_data_flow_cli", cli)
+    ran = _run_data_flow(probe, work)
+
+    assert ran[failing].status == "failed", (ran[failing].status, ran[failing].detail)
+    assert words in ran[failing].detail, ran[failing].detail
+    assert {k for k, p in ran.items() if p.status == "skipped"} == set(skipped)
+    assert {k for k, p in ran.items() if p.status == "error"} == set()

@@ -1,0 +1,277 @@
+# The Datasets round: the manual acceptance sheet (H01–H11)
+
+**Status (2026-11-29): prepared, not run.** Written at the round's integrated head `3175bff` (T08), with the page,
+view, button and field names read from `src/webui/**` there. Nothing below has run on the GB10 or in the owner's
+hands, and nothing here says it did. It is the owner's package's part C (`ACCEPTANCE.txt`, H01–H11) in the product's
+own words, its part B (the environment, before the owner starts) and an evidence template. It runs after the
+external review, by the owner's instruction ([`README.md`](README.md), "Not done here").
+
+**What it does not close.** The ops-wiring round's H01 (the look and feel, Firefox 1550 × 830 included) and H02 (the
+GB10 flow) stay pending ([`../ops-wiring-and-ui-ux/README.md`](../ops-wiring-and-ui-ux/README.md)): the steps below are
+new data-flow steps, not their sign-off. Firefox was not available in the round's container (the browser checks ran
+in Chromium only), so H11 in the owner's Firefox is the first Firefox look at these pages. A screenshot shows a
+screen; it does not show that the work was done, and an exit status of 0 is not an artifact check: each step says
+what Codex checks on disk beside what the owner looks at.
+
+**Who does what.** The owner uses the GUI only, from the slot's normal launcher, and judges whether it is clear and
+comfortable; the owner types no command. Codex prepares the slot, the folders and the test files (part B), collects
+the automatic evidence (the probe, digests, logs, the GPU lock) and keeps the record (section 3).
+
+## How the screens are named
+
+- The top tabs: **Diagnosis (clinical)**, **Research (pre-clinical)** and **⚙ Settings**. The research pages, by
+  stage: Prepare (**Datasets**, **Training**, **Fine-tune**) and Evaluate (**Test**, **Models**). A path is written
+  "Research (pre-clinical) › Datasets", shortened to "Datasets" below.
+- **Datasets** has three views, chosen by the switch above its panels: **Workspaces** (the default), **Sources** and
+  **Evaluation data**. Each view is a list on the left and the selected item's details on the right, the primary
+  action in the panel's footer.
+- **⚙ Settings** holds **Data locations** (five rows: Workspaces folder, Results registry, Import folder, Source files
+  folder, Training evidence folders) and **Runtime settings** (with **Restart Backend** and **Stop service**).
+
+## 1. Part B: the environment, before the owner starts (Codex)
+
+Run once, on the day, in this order. Record each answer in `environment.md` (section 3).
+
+1. **Read the slots as they are that day** (B01): each A/B slot's checked-out head, its working tree state, the
+   processes running from it (service, jobs; by PID and command line), its saved settings file and where each data
+   location comes from (saved, set at start), and which slot was used last. The package recorded A = `ba6e85e` and
+   B = `8113620` on 2026-11-29; that is not assumed for the day. Nothing is stopped or changed while reading.
+2. **Keep the last used slot for rollback; update the other one** to the tested head. No new clone and no new `.venv`
+   unless the installer or the dependencies changed. Checked at `3175bff`: from `8113620` (and from `f5f7f28`) none of
+   `pyproject.toml`, `uv.lock`, `deploy.sh`/`deploy.cmd`, `launch_shepherd.sh`/`.cmd` or `scripts/launch/` changed,
+   so a slot on that line reuses its accepted environment. From `ba6e85e`, `pyproject.toml` and `uv.lock` did not
+   change, but `deploy.sh`/`.cmd` and the launcher did (the completion round's launcher): the environment is reused
+   and the launcher's own steps are those of [`../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md`](../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md)
+   §5 step 1. Recheck these two diffs against the heads actually read in step 1.
+3. **The shared workspaces root** (INTERFACE_SPEC §2.8, §6 item 12). Until both slots carry this code, do **not** run
+   the other slot's `scripts/build_knowledge_graph.py --workspace …` or `scripts/setup_demo.py` on the shared
+   workspaces root: the older code rebuilds a checkpoint-free workspace in place, outside this round's no-overwrite
+   rule. Nothing else of the older slot is affected (it ignores and keeps the new settings keys).
+4. **A data root and a settings file of the acceptance's own**, never the formal slot's folders: for example
+   `~/shepherd-acceptance-<date>/` holding four empty folders (`workspaces`, `registry`, `import`, `sources`), and
+   `~/shepherd-acceptance-<date>/settings.json`, which does not exist yet. Hash the account's own settings file
+   (and the other slot's, if it has one) now; H10 hashes them again.
+   - **The suggested folders.** Settings › Data locations offers **Create suggested folder** for an unset row, which
+     names `~/SHEPHERD-data/<workspaces|registry|import|sources>`. If `~/SHEPHERD-data` already exists on this account,
+     or any slot's settings name a folder in it, tell the owner not to press it in H01 and to use the prepared
+     folders through the path box instead; otherwise the owner may press it, and those folders belong to the
+     acceptance from then on.
+5. **The owner's entry**: install the candidate slot's desktop entry with the acceptance's settings file,
+   `launch_shepherd.sh --install-desktop-entry --settings-file ~/shepherd-acceptance-<date>/settings.json`, so the
+   owner starts it by double click with no argument to type (B02). This changes only the acceptance's own entry, not
+   how the product starts. Two starts are recorded (B02): **zero setup** (the settings file absent, H01's first start)
+   and **kept settings** (H10's restart).
+6. **The probe on the candidate slot**, while no managed GPU job runs, as
+   [`../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md`](../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md) §4 step 1 gives it (its
+   dated line of 2026-11-29: the required demo list now has 73 entries, `K1`–`K4` the data-flow checks; real data
+   15). Keep `probe-report.json`. K1–K4 run on the synthetic source set over loopback HTTP and say nothing about the
+   official sources or the network; K3's `publish` records the GB10's filesystem type and whether it answers the
+   kernel's no-replace rename, never judged.
+7. **The test files** (synthetic only; never patient data), placed by Codex and listed with their SHA-256 in
+   `inputs.md`:
+   - for H03: one source file already obtained in H02 (or the synthetic one, `tests/fixtures/sources/phenotype.hpoa`)
+     copied into the acceptance's import folder under another name, and the same bytes on the owner's desktop; a
+     wrong file in the import folder (for example the synthetic `genes_to_phenotype.txt` saved as
+     `disease-annotations.hpoa`, or a saved HTML page named `mondo.obo`);
+   - for H07: a synthetic supplied case file for the workspace H04 builds, in the import folder (its cases written
+     from that workspace's own ids, as the probe's M4 source is), and its copy on the owner's desktop;
+   - for H09: two synthetic HPO queries (HP ids that are nodes of the H04 graph).
+8. **The network.** Ask the four official addresses (Sources' configured defaults) for their headers from the slot.
+   If they are refused, H02 records **blocked** with the actual error and the rest continues from the import folder;
+   the official-source check is then not run, never counted as passed.
+
+## 2. Part C: the owner's steps (H01–H11)
+
+Each step: what to do, what to look for, and what goes into the record (section 3). "Pass" means the step did what
+it says and the owner found it understandable; a step that shows something else is recorded with what it showed and
+is not rewritten as passed. The step's Codex evidence is collected while the owner works.
+
+### H01. Start, and choose where the data goes
+
+- **Do.** Double-click the acceptance's entry (part B step 5) and wait for the page in the browser. Do not edit any
+  file first. Open **⚙ Settings › Data locations**. For **Workspaces folder**, **Results registry**, **Import folder**
+  and **Source files folder**: either **Create suggested folder** (only if part B step 4 allowed it), or type the
+  prepared folder in the row's path box, **Check**, then **Save**. If a notice says a saved change is pending, press
+  **Apply**. Then open **Research (pre-clinical) › Datasets**.
+- **Look for.** The page opens with operator controls on (a local start). Each row says *In effect* with its source
+  ("Saved in Settings"); Check says what the folder holds before Save. Nothing asks for a command or a variable.
+  Back on Datasets, **Workspaces** and **Sources** use the new folders without a restart and say what to do next
+  (an empty folder says so and offers **New workspace…**; Sources lists the four roles with none ready). At the
+  owner's window the Data locations panel may scroll, with the shared scroll cue (known since the settings lane).
+- **Codex.** The account's and the other slot's settings files unchanged (hashes); the acceptance's settings file
+  written; the formal folders unchanged (listing before and after); the start's log.
+- **Record.** `H01-data-locations.png` (after Save), `H01-datasets-empty.png`, `environment.md` (the zero-setup start).
+
+### H02. Download the four sources
+
+- **Do.** **Datasets › Sources**. Select each of the four roles (**HPO** `hp.obo`, **MONDO** `mondo.obo`, **Disease
+  annotations** `phenotype.hpoa`, **Gene annotations** `genes_to_phenotype.txt`) and read its details: what it is, its
+  configured source ("From each configured source, one after another."), **Change source…** (open it, read, **Close**
+  without saving). Tick the four roles in the **Get** column and press **Get 4 files**. While it runs, open another
+  page and come back, and refresh the browser once.
+- **Look for.** Progress in each role's row as real bytes ("23.4 of 53.4 MB" with a bar when the server declared the
+  total), "Waiting" for a role not reached yet, one job line in the footer ("Downloading 1 of 4: MONDO", then
+  "Downloaded 4 files at hh:mm UTC."), **Cancel download** while it runs. After the page change and the refresh, the
+  same job is drawn again. Afterwards each role says **Ready to build** and its **Version** (phenotype.hpoa's
+  declared date; "Not declared" for genes_to_phenotype.txt, which declares none, never "—"); **Files (1)** shows the
+  12-hex digest with Copy, the declared version, the check state and "Downloaded", the receipt behind "Details ›".
+  **Workspaces** has no new workspace: a download is not a build.
+- **If the network fails.** The role says "✕ Not kept." with why and the addresses tried behind "Details ›", and
+  **Retry** is offered; the failure is recorded as it is, and H03 continues from the import folder. It is never
+  recorded as passed.
+- **Codex.** In the source files folder, one `<role>/<sha256>/` per file, each with its receipt
+  (`receipt-<time>-<job id>.json`: method `download`, the URL asked for without a query, the hops); the four
+  digests; the job's record and log tail (no credential or signed query in either); the time taken.
+- **Record.** `H02-sources-running.png`, `H02-sources-ready.png`, the digests and declared versions in `identity.md`.
+
+### H03. A file from this computer and the import folder, a wrong file, a cancel
+
+- **Do.** **Datasets › Sources**, the role of the copied file (part B step 7). In **Add a file**, **From: Import
+  folder**: choose the copy under **File in the import folder**, **Add**, then **Get**. Then **From: This computer**,
+  **Choose a file…**, the same bytes from the desktop, then **Get**. Then the wrong file the same way (import folder).
+  Last, start a **Get** of MONDO and press **Cancel download** while it runs (Codex may cancel a large download for
+  the owner by the same button's job id; the owner need not race the progress bar).
+- **Look for.** The same bytes become the same stored file: **Files** still counts one file for the role, with one
+  more receipt ("From the import folder", "From this computer"), no second copy. While a file is sent: "Sending
+  <name>", its bar, "Keep this page open until the file is sent." and **Cancel sending**. The wrong file is "✕ Not
+  kept." with a reason that names what it is (for example a gene annotation file offered as disease annotations, or
+  an HTML page) and the next step ("Retry, change the source, or add the file from the import folder."); the file
+  kept before for that role stays ready. The cancelled job says "Cancelled at hh:mm UTC. Nothing was kept." and no
+  new file is ready to build.
+- **Codex.** No new digest directory for the same bytes; one more receipt each (`server_file`, `upload`); nothing
+  left under `<sources>/.incoming/`; the wrong file absent from the store; the cancelled job's record and its exit.
+- **Record.** `H03-same-file.png`, `H03-wrong-file.png`, `H03-cancelled.png`.
+
+### H04. Build a new workspace
+
+- **Do.** **Datasets › Workspaces › New workspace…**. In the form: **Name** (a new name, for example
+  `acceptance-<date>`), each of **MONDO**, **HPO**, **Disease annotations**, **Gene annotations** (each option is the
+  file's declared version and 12-hex digest; with two ready files the form makes you choose), and **Samples**:
+  **Train samples**, **Val samples**, **Val fraction**, **Sample seed**, **Feature size**. First try the demo's
+  200 / 50 with Val fraction 0.2 on the official files: the shared rule refuses it before anything is published (A21
+  measured "--num-train=200 cannot cover 8442 allocated diseases" with these files). Then use numbers that cover the
+  graph (A21 built with 10,000 / 2,500, fraction 0.2, seed 42: 58 s and about 3.1 GB on the round's container), and
+  press **Build workspace**. While it runs, open another page and come back, and refresh once.
+- **Look for.** A problem stands under its field once you changed it, the first one beside the dimmed Build
+  workspace; a refusal keeps the form's values. The running build is drawn as its stages (Check the form, Load
+  MONDO, Load HPO, Read the annotations, Build the graph, Write the files, Check the workspace, Publish), with what it
+  was started from and **Cancel build**; the refresh draws the same build again. Done: the new workspace is selected
+  with "● New: your build published it.", its details give the sources by digest, the dataset fingerprint, the
+  disease split and the samples, and its version count. A failed build says "✕ Not built: …", "Nothing was
+  published." and offers **Build again**; no half-built workspace is listed. There is no "Suggest counts" yet (INTERFACE_SPEC §6 item 10).
+- **Codex.** One new directory under the workspaces folder, none beside it (no `.build-*`); the workspace check passes
+  (`verify_workspace`, as the probe's K3 runs it); its `kg.provenance.json` names the store's four digests from H02;
+  the build job's record and time; peak memory if available.
+- **Record.** `H04-form-refused.png`, `H04-build-running.png`, `H04-published.png`, the workspace fingerprint in
+  `identity.md`.
+
+### H05. A base training on the new workspace
+
+- **Do.** On the new workspace's details press **Use for training ›**. On **Training**, check that the run bar's
+  **Dataset** is that workspace, choose a short run (a few epochs: a function check, not a model), **▸ Start**.
+- **Look for.** Training opens with the workspace chosen and nothing else changed (the served model included). The
+  start, the progress, the curves and the run's state are readable; the run ends with its checkpoint listed.
+- **Codex.** The submitted settings, the device in effect (CUDA), the GPU lock's holder during the run and free
+  after, the checkpoint's digest and its record naming the workspace's fingerprint.
+- **Record.** `H05-training.png`, the checkpoint digest in `identity.md`.
+
+### H06. Continue or branch, and a disease fine-tune with a frozen control
+
+- **Do.** On **Training**, **Continue…** from the base: choose **Continue** or **Branch** in the drawer, **Check
+  checkpoint**, then start it, short. On **Fine-tune**, from the base, the disease task: one run with **Graph
+  backbone** Trained and one with **Graph backbone** Frozen, each **▸ Start**, short.
+- **Look for.** Each run is listed in the base's family with what it changed or froze ("Frozen graph backbone: only
+  the patient encoder and the task head train." for the frozen one). A task the workspace has no real data for is
+  shown as such and is not enabled for the step's sake. The demo's gene and patients-like-me fixtures show the
+  function, never that the real build produced that training data.
+- **Codex.** Each child's record (parent digest, operation, frozen parts), the GPU lock per run.
+- **Record.** `H06-family.png`, the children's digests in `identity.md`.
+
+### H07. Evaluation data: the three kinds
+
+- **Do.** **Datasets › Evaluation data**, the new workspace in **Workspace**. **Import version…**: **Kind** Supplied
+  cohort version, **Case file from** Import folder (or This computer), the prepared case file, a **Role**, **Lost
+  terms**, a new **Version label**, **Preview**, then **Import**. Again with **Kind** Generated split, **Role** val.
+  Again with **Kind** KG edge set: **Run** and **Checkpoint** the base from H05, **Role** test. Select each version
+  and press **Open in Test ›** once.
+- **Look for.** **Data versions** lists each with its kind, role, size and import date; **Selected version** gives its
+  kind, role, counts, version fingerprint and the measurements its data admits. A form changed after its preview
+  says so and dims Import with "Preview again first."; a label already used is refused. No other registry appears:
+  Test lists the same versions. A kind the workspace cannot supply says why instead of offering something else.
+- **Codex.** Each version under the acceptance's registry (`versions/<label>/`), its manifest digest, its kind and
+  role; the KG edge set naming the base's digest.
+- **Record.** `H07-versions.png`, `H07-preview.png`, the three manifest digests in `identity.md`.
+
+### H08. Test, register, compare
+
+- **Do.** **Test**: **Workspace**, **Data version**, **Run** → **Checkpoint**, **Measurement** (Disease for the
+  supplied version with a disease child; KG link prediction for the KG edge set with the base), **▶ Start test**,
+  then **Register this report**. On **Models**, the **Results** segment: pick results of one protocol in **Chosen
+  results (Compare shows 5)** and read the comparison under it (**Differences only** on and off); then **Export**
+  with **Format** CSV, **⬇ Download**, and again with JSON.
+- **Look for.** Each result names its model, version and protocol; the comparison puts only results of the same
+  protocol side by side; the export has the identities and data roles as columns.
+- **Codex.** The kept reports, the ledger records, the exports' rows against the ledger; no cross-protocol row.
+- **Record.** `H08-test.png`, `H08-compare.png`, `H08-export.csv`, `H08-export.json`, the report and ledger digests in
+  `identity.md`.
+
+### H09. Load, infer, switch, stop
+
+- **Do.** **Diagnosis (clinical)**: **Load a model…** (or **Change model…**) opens **Load for inference**; choose the
+  disease child, **Load this model**. Enter a prepared query in **HPO terms**, **▶ Run Diagnosis**. Change the terms
+  and look at the old result. **Change model…** to the other disease child, run again. **■ Stop inference**, then
+  **■ Stop inference now**. Meanwhile, from Datasets, start a Get or a build.
+- **Look for.** The card names the model and its workspace; a result names the model that produced it, and a result
+  of changed terms or another model is marked as not the current one. A new download or build never changes what
+  Diagnosis serves. After the stop, no new diagnosis runs on the old model.
+- **Codex.** The served identity (digests) before and after each step; the GPU lock held while serving on CUDA and
+  free after the stop; the Datasets job running beside inference.
+- **Record.** `H09-loaded.png`, `H09-result.png`, `H09-stopped.png`.
+
+### H10. Stop the service and start again
+
+- **Do.** **⚙ Settings › Runtime settings**, **Stop service**, then **Stop service now**. Double-click the same entry
+  again.
+- **Look for.** Data locations show the same folders, "Saved in Settings"; Sources lists the kept files and the last
+  job as it ended; Workspaces, Evaluation data and Models › Results read as before. Nothing downloads or builds by
+  itself. A second build under another name leaves the first workspace as it was.
+- **Codex.** The kept-settings start (B02's second start), the hashes of part B step 4 again (only the acceptance's
+  settings file differs), no new job record at the start, the first workspace's files unchanged after the second
+  build.
+- **Record.** `H10-after-restart.png`, `environment.md` (the kept-settings start).
+
+### H11. Feel and layout, in the owner's Firefox
+
+- **Do.** In the owner's own Firefox, at the usual window, then zoomed or with larger text, then narrower and
+  shorter: walk the three Datasets views, the build form, Settings › Data locations, and one running and one failed
+  state.
+- **Look for.** Toolbar, search, field and help levels, sections, error and empty states, scrolling, focus and the
+  next step. The judgement is whether the work can be done and read, not an exact height in pixels. The owner may
+  find it uncomfortable even with every test green; that verdict stands as given.
+- **Record.** `H11-<view>-<size>.png` as the owner chooses, and the owner's words in `README.md`.
+
+## 3. The evidence template
+
+One directory per run, outside the product code: `docs/working/datasets-pipeline-acceptance-<date>/`, as the earlier
+rounds' acceptance records are kept. It holds summaries and digests only: no public source files, no workspace, no
+model, no `.venv`, no real or institutional data; the package stays under 30 MB.
+
+| File | What it holds |
+|---|---|
+| `README.md` | The record table below, the four verdicts (automatic checks, official sources, the owner's feel, GB10 CUDA), each with its own conclusion, and what stays pending |
+| `environment.md` | Part B: each slot's head, processes and settings sources that day, the slot updated and the one kept for rollback, the installer diff, the two starts (zero setup, kept settings), the settings-file hashes before and after |
+| `inputs.md` | The test files of part B step 7, each with its SHA-256 and where it was placed |
+| `identity.md` | The chain of part D: source digests (H02) → workspace fingerprint (H04) → checkpoint digests (H05, H06) → version manifests (H07) → report and ledger digests (H08) → what was displayed and exported → the model loaded for H09's diagnosis |
+| `probe-report.json` | Part B step 6's report (K1–K4 among its probes) |
+| `H01-…png` … `H11-…png`, `H08-export.csv`, `H08-export.json` | The screenshots and exports each step names |
+| `SHA256SUMS` | Every file above |
+
+**The record table**, one row per step (the package's evidence rule, `ACCEPTANCE.txt` part 0):
+
+| ID | Commit | Slot / platform / browser | Data type | Entry | Inputs → outputs (identity) | Result | Where | Limits |
+|---|---|---|---|---|---|---|---|---|
+| H01 | the tested head | GB10, slot, browser and version | synthetic / public source (never real institutional here) | the desktop entry, Settings › Data locations | folders chosen → settings file | pass / fail / not run / blocked | file names | what it did not cover |
+
+A step that fails keeps its evidence as it was; after a fix, only the affected steps run again, and the row says
+which commit each ran on. A step not run, or the owner's feel not given, stays **pending**; neither is written as
+accepted to meet a date.

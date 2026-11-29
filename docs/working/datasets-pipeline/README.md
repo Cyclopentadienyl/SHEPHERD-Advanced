@@ -63,6 +63,7 @@ acceptance that has not run is written as passed.
 |---|---|
 | [`INTERFACE_SPEC.md`](INTERFACE_SPEC.md) | The builders' contract (T00, CP0): the baseline and what is already done, the package's corrections (C1–C23), the one pipeline as code with its signatures, entry → service → artifact → reader, the defaults chosen, the lanes with their files, tests and retirements, and the risks |
 | [`mockups/README.md`](mockups/README.md) | The Datasets page's three views as 26 static states in the real shell, their states table and self-check; **self-checked, not owner-approved** |
+| [`ACCEPTANCE_SHEET.md`](ACCEPTANCE_SHEET.md) | T08: the owner's H01–H11 in the product's own page, view, button and field names (at `3175bff`), the environment step before them (the A/B slots read first, the last used one kept for rollback, the shared workspaces root rule) and the evidence template; with the probe's data-flow checks K1–K4. **Prepared, not run**; ops-wiring's H01 and H02 stay pending |
 
 ## Checkpoints
 
