@@ -5950,6 +5950,91 @@ def test_the_row_rules_find_a_note_between_a_label_and_its_control(tmp_path):
     assert seen["order"][1:] == ["info-text", "input-container"], seen["order"]
 
 
+#: Gradio's own fields served with the dashboard's head (`app.mount_options`: every style sheet,
+#: `style.SHELL_CSS` among them), each measured where the browser draws it: a field's note (its
+#: ``info=``, `.info-text`) against its field's box (the `.block`, which hides what runs past
+#: it), under its control, and in a row of fields its control's top against its neighbour's.
+_NOTE_IN_FIELD_JS = r"""
+const { chromium } = require('playwright');
+const [,, url, sizes] = process.argv;
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  for (const [w, h] of JSON.parse(sizes)) {
+    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    await page.goto(url, { waitUntil: 'load' });
+    await page.waitForSelector('#nt-role .info-text', { timeout: 60000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    out[`${w}x${h}`] = await page.evaluate(() => {
+      const control = (block) => {
+        const box = block.querySelector('.info-text') ? block.querySelector('.info-text').parentElement
+          : block.querySelector('[data-testid="block-info"]').parentElement;
+        const kid = [...box.children].find((c) => !c.matches('.info-text, [data-testid="block-info"], button.shep-i'));
+        return kid.getBoundingClientRect();
+      };
+      const fields = {};
+      for (const block of document.querySelectorAll('[id^="nt-"].block')) {
+        const b = block.getBoundingClientRect(), c = control(block), note = block.querySelector('.info-text');
+        const n = note ? note.getBoundingClientRect() : null;
+        fields[block.id] = { block: [b.top, b.bottom], control: [c.top, c.bottom],
+                             note: n && [n.top, n.bottom], inForm: block.parentElement.classList.contains('form') };
+      }
+      return fields;
+    });
+    await page.close();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_selects_note_is_drawn_whole_inside_its_field(tmp_path):
+    """R-ALIGN's note rule (`style.SHELL_CSS`: the box that holds a field's label, note and
+    control drawn as a table, the note its caption), in Gradio's own fields: a select's note was
+    cut by its field (the Datasets round, 2026-11-29: Datasets' Role select beside Lost terms
+    134 px tall with 177 px drawn, its two-line note shown by 6 px; Diagnosis' Reference cohort
+    note by 2 px of 20). Gradio sets a select's box to ``height: 100%``; drawn as a table, that
+    height went to the table itself wherever its field's height was fixed (a row of fields
+    stretches each to the tallest), and the caption was laid out under the whole field. Each
+    note is now inside its field's box, under its control, and the row's two controls start on
+    one top, at the owner's window and the display floor; a text box's note, which never had
+    the percentage height, stays as it was."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    two_lines = ("Its declared purpose, for example mygene2 or research_selection, typed or "
+                 "chosen from the roles the registry's other versions take.")
+    with gr.Blocks() as demo:
+        with gr.Row():
+            gr.Dropdown(label="Role", choices=["mygene2", "research_selection"], value=None,
+                        allow_custom_value=True, info=two_lines, elem_id="nt-role")
+            gr.Dropdown(label="Lost terms", choices=[("keep case", "keep")], value="keep",
+                        elem_id="nt-policy")
+        with gr.Column():
+            gr.Dropdown(label="Case file", choices=["cases.json"], value=None,
+                        info="From the server’s import folder.", elem_id="nt-source")
+            gr.Textbox(label="Version label", info="A new label.", elem_id="nt-label")
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_NOTE_IN_FIELD_JS, tmp_path, base[:-len("gradio_api")],
+                        json.dumps([[1850, 960], [1280, 720]]), timeout=180)
+    for size, fields in seen.items():
+        assert fields["nt-role"]["inForm"] and fields["nt-source"]["inForm"], (size, fields)
+        for name in ("nt-role", "nt-source", "nt-label"):
+            field = fields[name]
+            (_top, bottom), (_ctl_top, ctl_bottom), (note_top, note_bottom) = (
+                field["block"], field["control"], field["note"])
+            assert note_bottom <= bottom + 0.5, (size, name, "the note runs past its field", field)
+            assert note_top >= ctl_bottom - 0.5, (size, name, "the note is not under its control",
+                                                  field)
+        role, policy = fields["nt-role"]["control"][0], fields["nt-policy"]["control"][0]
+        assert abs(role - policy) <= 2, (size, "the controls of one row start on two tops", fields)
+
+
 #: A static page for R-WHY's walk rules (`browser.LOOK_JS`: ``reasons``, ``pointer``, ``dimmed``):
 #: a header D8 chip refusing a forwarded request, then one page in panels, each rule's bad case
 #: beside its good one (each named in its test).

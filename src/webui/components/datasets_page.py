@@ -897,13 +897,6 @@ PAGE_CSS = f"""
   flex: 1 1 100% !important; flex-wrap: wrap !important; gap: var(--shep-space-2) var(--shep-space-4) !important;
 }}
 {_PAGE} .shep-ds-picks > .form > .block {{ flex: 1 1 15rem !important; min-width: min(15rem, 100%) !important; }}
-/* A select's note under its control as a column, not the shared table caption: inside Gradio's
-   `.form` wrapper a table's caption is left out of the height the wrapper gives its field, so the
-   note was cut to its top pixels and the Role select stood 18 px under Lost terms beside it (the
-   import form at 1280 x 720). */
-{_PAGE} .shep-ds-form div.container:has(> .info-text + *) {{ display: flex !important; flex-direction: column; }}
-{_PAGE} .shep-ds-form div.container:has(> .info-text + *) > :first-child {{ align-self: flex-start; }}
-{_PAGE} .shep-ds-form div.container:has(> .info-text + *) > .info-text {{ order: 3; margin: var(--shep-space-item) 0 0; }}
 /* A note with nothing to say and a pair with no field shown take no gap of the form's column. */
 {_PAGE} .shep-ds-form > .block.shep-html:has(> .html-container > div:empty),
 {_PAGE} .shep-ds-form > .row:not(:has(.block)) {{ display: none !important; }}

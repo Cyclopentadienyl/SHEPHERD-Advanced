@@ -1023,8 +1023,14 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
    note under it less: ``span.has-info``), so the control's top is a plain field's; the note sits
    an item's space under the control. Only the order drawn changes: the note keeps its place in the
    page and its ``aria-describedby``.
-   A note already after its control (a checkbox's) is not matched. */
-.gradio-container :not(fieldset):has(> .info-text + *) { display: table !important; width: 100%; }
+   A note already after its control (a checkbox's) is not matched.
+   **The table takes its own height** (``height: auto``): Gradio sets a select's box to
+   ``height: 100%``, which a table spends on the table itself, so wherever its field's height was
+   fixed (a row of fields stretching each field to the tallest, a column that sizes its fields)
+   the caption was laid out under the whole field and cut by it (the Datasets round, 2026-11-29:
+   Datasets' Role select 134 px tall with 177 px drawn, its note shown by 6 px of 39, and
+   Diagnosis' Reference cohort note by 2 px of 20 at 1850 x 960). */
+.gradio-container :not(fieldset):has(> .info-text + *) { display: table !important; width: 100%; height: auto !important; }
 .gradio-container :not(fieldset):has(> .info-text + *) > .info-text {
   display: table-caption; caption-side: bottom; margin: var(--shep-space-item) 0 0;
 }
