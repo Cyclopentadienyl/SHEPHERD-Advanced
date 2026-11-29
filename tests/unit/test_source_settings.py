@@ -1,0 +1,819 @@
+"""
+The Datasets round's settings (T01): source URLs, the source files folder, a per-key apply
+=========================================================================================
+`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §2.1 and §5.2. What these pin:
+
+- **a source URL carries no credentials** (`src.config.kg_sources.check_source_url`): no user
+  name or password, query or fragment, http or https only, at most four per role and 2,048
+  characters each, every refusal naming the role and the URL without what it refuses;
+- **four layers, each attributed** (`load_ontology_settings`, `OntologySettings.url_layers`):
+  an explicit ``config_path`` over the URLs saved in Datasets, those over the default YAML,
+  the YAML over the built-in list; a role an explicit YAML leaves out falls back; a saved
+  settings file that cannot be read refuses the read;
+- **the source files folder** (`sources_dir`, ``SHEPHERD_SOURCES_DIR``): resolved as every data
+  location is (the environment at start wins, its saved value held back), outside the
+  repository, and **kept apart** from the workspaces folder and the registry;
+- **an apply is key by key** (`settings_store.APPLY_GATES`): a source URL is applied while a
+  GPU job holds the slot and a CUDA holder holds the GPU lock; saving one location leaves
+  another's pending change pending; the workspaces folder waits for a data job; every
+  existing key keeps every GPU check it had;
+- **public shapes are kept**: `ApplyOutcome.applied/.pending/.message` and the view's
+  ``pending_reason`` (the route, ``deployment_settings.py --json``), with ``applied_keys`` and
+  ``pending_reasons`` added;
+- **one file, read alike**: concurrent saves of URL and path keys from real processes lose
+  nothing (the file's real ``flock``), and a new process reads what was saved.
+
+The tests marked "needs the job runner's slots" drive the real `TrainingManager` through
+`run_with_slots` and `busy_reason(resource)` (§2.7, the jobs lane): they fail until that lane
+is merged. The others stand a runner in that answers the same two calls.
+
+Every test reads and writes a settings file of its own (`tests/conftest.py` points
+``SHEPHERD_SETTINGS_FILE`` at an empty directory of its own).
+
+Module: tests/unit/test_source_settings.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from src.config import deployment_settings as ds
+from src.config import kg_sources
+from src.config import server_settings as ss
+from src.config.deployment_settings import ENV_SETTINGS_FILE, FORMAT
+
+REPO = Path(__file__).resolve().parents[2]
+HPO = "https://purl.obolibrary.org/obo/hp.obo"
+MONDO = "https://purl.obolibrary.org/obo/mondo.obo"
+MIRROR = "https://mirror.example.org/obo"
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+def _settings_path() -> Path:
+    return Path(os.environ[ENV_SETTINGS_FILE])
+
+
+def _write(applied: dict, saved: dict | None = None, path: Path | None = None) -> Path:
+    """A saved settings file as the one writer writes it."""
+    path = path or _settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"format": FORMAT, "applied": applied,
+                                "saved": dict(applied) if saved is None else saved}),
+                    encoding="utf-8")
+    return path
+
+
+def _read() -> dict:
+    return json.loads(_settings_path().read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    """A folder outside the repository for each data location, none set in the environment."""
+    for variable in ss.SAVED_VARIABLES.values():
+        monkeypatch.delenv(variable, raising=False)
+    made = {}
+    for name in ("workspaces", "registry", "intake", "sources", "other", "evidence"):
+        (tmp_path / name).mkdir()
+        made[name] = (tmp_path / name).resolve()
+    return made
+
+
+class Slots:
+    """The job runner's two slots as `data_locations` asks them (`run_with_slots`,
+    `busy_reason(resource)`, §2.7): `busy` maps a resource to its reason."""
+
+    def __init__(self):
+        self.busy = {}
+        self.asked = []
+
+    def run_with_slots(self, action):
+        return action(self.busy_reason)
+
+    def busy_reason(self, resource="gpu"):
+        self.asked.append(resource)
+        return self.busy.get(resource)
+
+
+@pytest.fixture
+def service(monkeypatch):
+    """`src.api.services.data_locations` with a stand-in runner (`Slots`)."""
+    from src.api.services import data_locations
+
+    slots = Slots()
+    monkeypatch.setattr(data_locations, "training_manager", slots)
+    data_locations.slots = slots
+    return data_locations
+
+
+GPU_JOB = "training is running in this service's job runner (job training-1)"
+DATA_JOB = "a workspace build is running in this service's job runner (job build-1)"
+
+
+# ---------------------------------------------------------------------------
+# A source URL carries no credentials (A06)
+# ---------------------------------------------------------------------------
+class TestTheSourceUrlRule:
+
+    @pytest.mark.parametrize("url, says, hidden", [
+        ("https://alice:s3cret@mirror.example.org/hp.obo", "a user name or password",
+         ("alice", "s3cret")),
+        ("https://alice@mirror.example.org/hp.obo", "a user name or password", ("alice",)),
+        ("https://:s3cret@mirror.example.org/hp.obo", "a user name or password", ("s3cret",)),
+        ("https://mirror.example.org/hp.obo?X-Amz-Signature=abc123", "a query",
+         ("X-Amz", "abc123")),
+        ("https://mirror.example.org/hp.obo?", "a query", ()),
+        ("https://mirror.example.org/hp.obo#token=abc123", "a fragment", ("abc123",)),
+        ("https://u:p@mirror.example.org/hp.obo?sig=abc123#xyz789",
+         "a user name or password, a query and a fragment", ("u:p", "abc123", "xyz789")),
+    ], ids=["user-password", "user", "password", "query", "empty-query", "fragment", "all"])
+    def test_credentials_a_query_and_a_fragment_are_refused_never_quoted(self, url, says, hidden):
+        with pytest.raises(ValueError) as caught:
+            kg_sources.normalise_source_urls({"hpo": [HPO, url]})
+        words = str(caught.value)
+        assert words.startswith("the source URL for hpo is refused: "), words
+        assert "https://mirror.example.org/hp.obo carries " + says in words, words
+        for secret in hidden:
+            assert secret not in words, secret
+
+    @pytest.mark.parametrize("url, says", [
+        ("ftp://mirror.example.org/hp.obo", "has the scheme 'ftp'"),
+        ("file:///srv/hp.obo", "has the scheme 'file'"),
+        ("mirror.example.org/hp.obo", "has the scheme '(none)'"),
+        ("https:///hp.obo", "names no host"),
+        ("https://mirror.example.org/h p.obo", "holds a space or a control character"),
+        ("http://[::1/hp.obo", "is not a well-formed URL"),
+        ("", "is empty"),
+    ], ids=["ftp", "file", "no-scheme", "no-host", "space", "malformed", "empty"])
+    def test_another_scheme_no_host_or_a_broken_url_is_refused(self, url, says):
+        with pytest.raises(ValueError, match="the source URL for mondo is refused") as caught:
+            kg_sources.normalise_source_urls({"mondo": [url]})
+        assert says in str(caught.value)
+
+    def test_a_fifth_url_and_a_2049_character_one_are_refused(self):
+        five = [f"{MIRROR}/{n}/mondo.obo" for n in range(5)]
+        with pytest.raises(ValueError, match="mondo lists 5 source URLs; a role lists at most 4"):
+            kg_sources.normalise_source_urls({"mondo": five})
+        assert kg_sources.normalise_source_urls({"mondo": five[:4]}) == {"mondo": tuple(five[:4])}
+        base = "https://mirror.example.org/"
+        longest = base + "a" * (kg_sources.MAX_URL_CHARS - len(base))
+        assert len(longest) == 2048
+        assert kg_sources.check_source_url(longest) == longest
+        with pytest.raises(ValueError) as caught:
+            kg_sources.normalise_source_urls({"hpo": [longest + "a"]})
+        words = str(caught.value)
+        assert "the source URL for hpo is refused" in words and "2,049 characters long" in words
+        assert len(words) < 400, "a refusal never quotes the whole long URL"
+
+    def test_the_shape_of_the_setting(self):
+        assert kg_sources.normalise_source_urls(None) == {}
+        assert kg_sources.normalise_source_urls({"hpo": []}) == {}, "an empty list is never stored"
+        assert kg_sources.normalise_source_urls(
+            {"genes_to_phenotype": [f" {MIRROR}/g.txt "], "hpo": [HPO]}) == {
+            "hpo": (HPO,), "genes_to_phenotype": (f"{MIRROR}/g.txt",)}, "roles in role order"
+        for value, says in (({"hp": [HPO]}, "'hp', which is not a source role"),
+                            ({"hpo": HPO}, "must be a list of URLs, not str"),
+                            ([HPO], "must be a mapping of a role"),
+                            ({"hpo": [HPO, HPO + " "]}, f"hpo lists {HPO} twice")):
+            with pytest.raises(ValueError) as caught:
+                kg_sources.normalise_source_urls(value)
+            assert says in str(caught.value), (value, str(caught.value))
+
+    @pytest.mark.parametrize("url", [
+        "https://u:p@h.example:8443/a/b.obo?q=1#f", "http://[::1]:8080/x", "https://H.Example/x",
+        "https://h.example/x?", "https://h.example", "http://h.example:0/x",
+    ])
+    def test_a_refusal_names_a_url_as_strip_credentials_does(self, url):
+        """This layer cannot import `src.utils`, so it names a URL by its own few lines: they
+        give `strip_credentials`' answer, so the two never name one URL differently."""
+        from src.utils.pyg_native_check import strip_credentials
+
+        assert kg_sources._named(url) == strip_credentials(url)
+
+    def test_one_definition_of_the_roles_and_the_schemes(self):
+        """`provenance.SOURCE_ROLES` and `download.ALLOWED_SCHEMES` are to import these
+        (§3.1: the build and sources lanes); until they do, they must say the same."""
+        from src.kg import provenance
+        from src.ontology import download
+
+        assert kg_sources.SOURCE_ROLES == ("mondo", "hpo", "phenotype_hpoa",
+                                           "genes_to_phenotype")
+        assert tuple(provenance.SOURCE_ROLES) == kg_sources.SOURCE_ROLES
+        assert tuple(download.ALLOWED_SCHEMES) == kg_sources.ALLOWED_SCHEMES
+
+    def test_a_url_with_credentials_is_never_saved(self, folders):
+        from src.utils import settings_store
+
+        outcome = settings_store.save(
+            {"source_urls": {"hpo": ["https://alice:s3cret@mirror.example.org/hp.obo"]}})
+        assert not outcome.saved and not _settings_path().exists()
+        assert "s3cret" not in outcome.message and "alice" not in outcome.message
+        assert outcome.refusals["source_urls"].startswith("the source URL for hpo is refused")
+
+    def test_a_saved_file_holding_one_is_unreadable_never_used(self, folders):
+        """A hand-edited file is read by the same rule: refused as a whole, as a value of the
+        wrong shape is, and never passed to a job."""
+        from src.ontology.settings import OntologySettingsError, load_ontology_settings
+
+        _write({"source_urls": {"hpo": ["https://alice:s3cret@mirror.example.org/hp.obo"]}})
+        read = ds.read_saved()
+        assert read.problem and read.repairable and "s3cret" not in read.problem
+        assert "the source URL for hpo is refused" in read.problem
+        with pytest.raises(OntologySettingsError, match="cannot be read"):
+            load_ontology_settings()
+
+
+# ---------------------------------------------------------------------------
+# Four layers, each attributed (A03)
+# ---------------------------------------------------------------------------
+class TestTheFourLayers:
+
+    @pytest.fixture
+    def layers(self, tmp_path, monkeypatch, folders):
+        """GUI-applied URLs for hpo and mondo (and one saved, not applied, for
+        genes_to_phenotype); a default YAML setting hpo and phenotype_hpoa; an explicit YAML
+        setting mondo only."""
+        from src.ontology import settings as settings_module
+
+        _write({"source_urls": {"hpo": [f"{MIRROR}/gui/hp.obo"],
+                                "mondo": [f"{MIRROR}/gui/mondo.obo"]}},
+               saved={"source_urls": {"hpo": [f"{MIRROR}/gui/hp.obo"],
+                                      "mondo": [f"{MIRROR}/gui/mondo.obo"],
+                                      "genes_to_phenotype": [f"{MIRROR}/pending/g.txt"]}})
+        default = tmp_path / "default.yaml"
+        default.write_text("ontology:\n  sources:\n"
+                           f"    hp:\n      - {MIRROR}/yaml/hp.obo\n"
+                           f"    phenotype_hpoa:\n      - {MIRROR}/yaml/phenotype.hpoa\n")
+        monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", default)
+        explicit = tmp_path / "explicit.yaml"
+        explicit.write_text("ontology:\n  sources:\n"
+                            f"    mondo:\n      - {MIRROR}/explicit/mondo.obo\n")
+        return settings_module, explicit
+
+    def test_each_role_comes_from_its_first_layer_and_says_which(self, layers):
+        settings_module, explicit = layers
+        default = settings_module.load_ontology_settings()
+        built_in = settings_module.DEFAULT_ONTOLOGY_SOURCES
+        table = {   # role: (URLs, layer) with no config_path, then with the explicit one
+            "hpo": ((f"{MIRROR}/gui/hp.obo",), "settings"),          # GUI over the YAML
+            "mondo": ((f"{MIRROR}/gui/mondo.obo",), "settings"),
+            "phenotype_hpoa": ((f"{MIRROR}/yaml/phenotype.hpoa",), "deployment.yaml"),
+            "genes_to_phenotype": (built_in["genes_to_phenotype"], "built-in"),  # saved: pending
+        }
+        for role, (urls, layer) in table.items():
+            assert (default.urls_for(role), default.url_layers[role]) == (urls, layer), role
+        given = settings_module.load_ontology_settings(explicit)
+        table = {
+            "mondo": ((f"{MIRROR}/explicit/mondo.obo",), "config_path"),   # explicit over GUI
+            "hpo": ((f"{MIRROR}/gui/hp.obo",), "settings"),       # left out: the GUI's
+            "phenotype_hpoa": (built_in["phenotype_hpoa"], "built-in"),   # default YAML not read
+            "genes_to_phenotype": (built_in["genes_to_phenotype"], "built-in"),
+        }
+        for role, (urls, layer) in table.items():
+            assert (given.urls_for(role), given.url_layers[role]) == (urls, layer), role
+        assert given.config_path == explicit and default.config_path is not None
+
+    def test_with_nothing_saved_the_yaml_and_the_built_in_list_answer(self, layers):
+        settings_module, _ = layers
+        _settings_path().unlink()
+        read = settings_module.load_ontology_settings()
+        assert read.url_layers["hpo"] == "deployment.yaml"
+        assert read.urls_for("hpo") == (f"{MIRROR}/yaml/hp.obo",)
+        assert read.url_layers["mondo"] == "built-in"
+        assert read.urls_for("mondo") == settings_module.DEFAULT_ONTOLOGY_SOURCES["mondo"]
+
+    def test_the_built_in_list_has_every_role_over_https(self):
+        from src.ontology.settings import DEFAULT_ONTOLOGY_SOURCES
+
+        for role in kg_sources.SOURCE_ROLES:
+            assert DEFAULT_ONTOLOGY_SOURCES[role], role
+        assert DEFAULT_ONTOLOGY_SOURCES["phenotype_hpoa"] == (
+            "https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa",)
+        assert DEFAULT_ONTOLOGY_SOURCES["genes_to_phenotype"] == (
+            "https://purl.obolibrary.org/obo/hp/hpoa/genes_to_phenotype.txt",)
+        for urls in DEFAULT_ONTOLOGY_SOURCES.values():
+            for url in urls:
+                assert kg_sources.check_source_url(url) == url and url.startswith("https://")
+
+    @pytest.mark.parametrize("content", [b"{ not json", b'{"format": "other/1"}'],
+                             ids=["not-json", "other-format"])
+    def test_an_unreadable_settings_file_refuses_the_url_read(self, folders, content):
+        """Fail closed: a URL saved in Datasets that cannot be read is never replaced by the
+        YAML's or the built-in one."""
+        from src.ontology.settings import OntologySettingsError, load_ontology_settings
+
+        path = _settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        with pytest.raises(OntologySettingsError) as caught:
+            load_ontology_settings()
+        assert str(path) in str(caught.value)
+        assert "the source URLs saved in Datasets are not known" in str(caught.value)
+
+    def test_a_refused_settings_file_name_refuses_the_url_read(self, monkeypatch):
+        from src.ontology.settings import OntologySettingsError, load_ontology_settings
+
+        monkeypatch.setenv(ENV_SETTINGS_FILE, "relative/deployment.json")
+        with pytest.raises(OntologySettingsError, match="is not an absolute path"):
+            load_ontology_settings()
+
+
+# ---------------------------------------------------------------------------
+# The source files folder (A03; fail closed)
+# ---------------------------------------------------------------------------
+class TestTheSourceFilesFolder:
+
+    def test_unset_it_says_so_and_the_suggested_folder(self, folders):
+        setting = ss.sources_directory()
+        assert setting.value is None and setting.unset and setting.problem == ss.SOURCES_DIR_NOT_SET
+        assert ds.SUGGESTED["sources_dir"] == "sources"
+        assert ds.suggested_folder("sources_dir", Path("/home/u")) == Path(
+            "/home/u/SHEPHERD-data/sources")
+
+    def test_the_environment_at_start_provides_it_and_a_saved_value_is_held_back(
+            self, folders, monkeypatch, service):
+        """``SHEPHERD_SOURCES_DIR`` at start: `sources_directory()`, as the Sources view reads
+        it, and the Data locations row say the environment provides it (the variable named
+        only as a reference, never as an instruction); a value saved in Settings is held back
+        as for the other folders, and applies at a start without the variable."""
+        from src.utils import deployment_view, settings_store
+
+        monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(folders["sources"]))
+        setting = ss.sources_directory()
+        assert (setting.value, setting.source) == (folders["sources"], "environment")
+        done = service.save_and_apply({"sources_dir": str(folders["other"])})
+        assert done.save.saved and not done.apply.applied and done.apply.pending
+        assert ("a start-up setting sets the source files folder for this service"
+                in done.apply.pending_reasons["sources_dir"])
+        assert ss.sources_directory().value == folders["sources"]
+        field = deployment_view.deployment_view().field("sources_dir")
+        assert field.source == "environment" and field.overridden and field.pending
+        gr = pytest.importorskip("gradio")  # noqa: F841 - the row is the WebUI's
+        from src.webui.components import data_locations as panel
+
+        view = service.view()
+        state = panel.state_html(view.field("sources_dir"), view, shown=True)
+        assert "Set when the service started" in state and panel.OVERRIDDEN in state
+        assert "SHEPHERD_SOURCES_DIR" not in state, "the variable is named under Advanced only"
+        advanced = panel.advanced_html(view.field("sources_dir"))
+        assert "<code>SHEPHERD_SOURCES_DIR</code> set" in advanced
+        refused = ss.sources_directory({"SHEPHERD_SOURCES_DIR": "relative/sources"})
+        assert refused.problem.startswith("The source files folder set at start "
+                                          "(Ref: SHEPHERD_SOURCES_DIR) is refused: ")
+        monkeypatch.delenv("SHEPHERD_SOURCES_DIR")
+        assert settings_store.apply_saved().applied
+        assert ss.sources_directory().value == folders["other"]
+
+    def test_it_lies_outside_the_repository(self, folders):
+        from src.utils import settings_store
+
+        outcome = settings_store.save({"sources_dir": str(REPO / "data")})
+        assert not outcome.saved and "inside the repository" in outcome.refusals["sources_dir"]
+
+    @pytest.mark.parametrize("where, relation", [
+        (lambda f: f["workspaces"], "is"),
+        (lambda f: f["workspaces"] / "store", "lies inside"),
+        (lambda f: f["workspaces"].parent, "contains"),
+    ], ids=["is", "inside", "contains"])
+    @pytest.mark.parametrize("other", ["workspaces_root", "registry"])
+    @pytest.mark.parametrize("held", ["saved", "applied", "environment", "same save"])
+    def test_it_is_kept_apart_from_the_workspaces_folder_and_the_registry(
+            self, folders, monkeypatch, where, relation, other, held):
+        """Inside the workspaces folder it would list as a broken workspace: refused at its
+        own save against the other folder saved, applied, set at start or given in the same
+        save; nothing is written."""
+        from src.utils import settings_store
+
+        target = folders["workspaces"]          # the other folder, whichever key holds it
+        sources = where(folders)
+        sources.mkdir(exist_ok=True)
+        values = {"sources_dir": str(sources)}
+        if held == "saved":
+            _write({}, saved={other: str(target)})
+        elif held == "applied":
+            _write({other: str(target)}, saved={})
+        elif held == "environment":
+            monkeypatch.setenv(ss.SAVED_VARIABLES[other], str(target))
+        else:
+            values[other] = str(target)
+        before = _settings_path().read_bytes() if _settings_path().exists() else None
+        outcome = settings_store.save(values)
+        assert not outcome.saved, outcome.message
+        words = outcome.refusals["sources_dir"]
+        name = ss.FIELD_NAMES[other]
+        assert f"the source files folder {sources} {relation} {name} {target}." in words, words
+        assert "kept apart from the workspaces folder and the results registry" in words
+        after = _settings_path().read_bytes() if _settings_path().exists() else None
+        assert after == before
+
+    @pytest.mark.parametrize("other", ["workspaces_root", "registry"])
+    @pytest.mark.parametrize("held", ["saved", "applied", "environment"])
+    def test_the_other_folders_save_is_refused_while_a_sources_folder_is_set(
+            self, folders, monkeypatch, other, held):
+        from src.utils import settings_store
+
+        inside = folders["sources"] / "nested"
+        inside.mkdir()
+        if held == "saved":
+            _write({}, saved={"sources_dir": str(folders["sources"])})
+        elif held == "applied":
+            _write({"sources_dir": str(folders["sources"])}, saved={})
+        else:
+            monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(folders["sources"]))
+        for value, relation in ((folders["sources"], "is"), (inside, "lies inside"),
+                                (folders["sources"].parent, "contains")):
+            outcome = settings_store.save({other: str(value)})
+            assert not outcome.saved, (value, outcome.message)
+            assert (f"{ss.FIELD_NAMES[other]} {value} {relation} the source files folder "
+                    f"{folders['sources']}." in outcome.refusals[other]), outcome.refusals
+        assert settings_store.save({other: str(folders["other"])}).saved
+
+    def test_apart_folders_are_saved_and_check_says_the_same_as_save(self, folders, monkeypatch):
+        from src.utils import settings_store
+
+        assert settings_store.save({"workspaces_root": str(folders["workspaces"]),
+                                    "registry": str(folders["registry"]),
+                                    "sources_dir": str(folders["sources"])}).saved
+        gr = pytest.importorskip("gradio")  # noqa: F841 - Check is the WebUI's
+        from src.webui.components.data_locations import check_words
+
+        assert "Usable" in check_words("sources_dir", str(folders["other"]))
+        (folders["workspaces"] / "x").mkdir()
+        said = check_words("sources_dir", str(folders["workspaces"] / "x"))
+        assert "Not usable" in said and "lies inside the workspaces folder" in said
+        said = check_words("workspaces_root", str(folders["sources"]))
+        assert "Not usable" in said and "is the source files folder" in said
+        assert "shep-dl-holds" not in check_words("sources_dir", str(folders["other"])), (
+            "a folder the server lists nothing of says no Holds line")
+
+    def test_a_read_refuses_an_overlap_a_start_up_setting_made(self, folders, monkeypatch):
+        """A save cannot see a variable set at a later start: the read refuses the overlap
+        itself, so nothing ever writes source files into a listed workspace."""
+        _write({"sources_dir": str(folders["workspaces"] / "store")})
+        (folders["workspaces"] / "store").mkdir()
+        assert ss.sources_directory().value == folders["workspaces"] / "store"
+        monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(folders["workspaces"]))
+        refused = ss.sources_directory()
+        assert refused.value is None and refused.source == "saved"
+        assert refused.problem.startswith("The source files folder saved in Settings is "
+                                          "refused: the source files folder ")
+        assert "lies inside the workspaces folder" in refused.problem
+
+
+# ---------------------------------------------------------------------------
+# A per-key apply (A03, C9)
+# ---------------------------------------------------------------------------
+class TestAnApplyIsKeyByKey:
+
+    def test_a_source_url_is_applied_while_a_gpu_job_and_a_cuda_holder_hold_on(
+            self, folders, service):
+        """A URL waits for nothing: the next job snapshots it. A GPU job in the slot and this
+        service's CUDA inference holding the GPU lock keep the workspaces folder's change
+        pending, never the URL's."""
+        from src.ontology.settings import load_ontology_settings
+        from src.utils.gpu_lock import GpuLock
+
+        _write({"workspaces_root": str(folders["workspaces"])},
+               saved={"workspaces_root": str(folders["other"])})
+        service.slots.busy = {"gpu": GPU_JOB}
+        lock = folders["workspaces"] / ss.GPU_LOCK_FILE_NAME
+        with GpuLock(lock, job_type="inference", command="this service's CUDA model").acquire():
+            done = service.save_source_urls("hpo", [f"{MIRROR}/hp.obo"])
+            assert done.save.saved and done.apply.applied and not done.apply.pending, (
+                done.apply.message)
+            assert done.apply.applied_keys == ("source_urls",)
+            assert done.apply.message == "Applied: the saved source URLs are now in use."
+            assert load_ontology_settings().urls_for("hpo") == (f"{MIRROR}/hp.obo",)
+            assert load_ontology_settings().url_layers["hpo"] == "settings"
+            assert ds.read_saved().pending == ("workspaces_root",)
+            everything = service.apply_saved()
+            assert not everything.applied and everything.pending
+            assert everything.pending_reasons == {
+                "workspaces_root": f"{GPU_JOB}, so {_applies_later()}"}
+            service.slots.busy = {}
+            everything = service.apply_saved()
+            assert not everything.applied and "this service's CUDA model" in everything.message
+        assert service.apply_saved().applied_keys == ("workspaces_root",)
+
+    def test_saving_one_location_leaves_another_rows_pending_change_pending(
+            self, folders, service):
+        """C9: a save applied every pending key, so the workspaces folder saved while a GPU job
+        ran was applied by the next save of another row, the job's own folder moved under it
+        once it had ended, with no Apply pressed."""
+        _write({"workspaces_root": str(folders["workspaces"])})
+        service.slots.busy = {"gpu": GPU_JOB}
+        waits = service.save_and_apply({"workspaces_root": str(folders["other"])})
+        assert waits.save.saved and waits.apply.pending and not waits.apply.applied
+        service.slots.busy = {}
+        done = service.save_and_apply({"registry": str(folders["registry"])})
+        assert done.apply.applied and done.apply.applied_keys == ("registry",)
+        assert not done.apply.pending, "the registry's own change waits for nothing"
+        assert ss.workspaces_root().value == folders["workspaces"]
+        assert ds.read_saved().pending == ("workspaces_root",)
+        assert service.apply_saved().applied_keys == ("workspaces_root",)
+        assert ss.workspaces_root().value == folders["other"]
+
+    def test_the_workspaces_folder_waits_for_a_data_job_and_the_sources_folder_too(
+            self, folders, service):
+        _write({"workspaces_root": str(folders["workspaces"]),
+                "sources_dir": str(folders["sources"])},
+               saved={"workspaces_root": str(folders["other"]),
+                      "sources_dir": str(folders["intake"]),
+                      "registry": str(folders["registry"])})
+        service.slots.busy = {"data": DATA_JOB}
+        outcome = service.apply_saved()
+        assert outcome.applied and outcome.applied_keys == ("registry",)
+        assert outcome.pending_reasons == {
+            "workspaces_root": f"{DATA_JOB}, so {_applies_later()}",
+            "sources_dir": f"{DATA_JOB}, so {_applies_later()}"}
+        assert outcome.message == ("Applied: the saved data locations are now in use, but not "
+                                   f"all: {DATA_JOB}, so {_applies_later()}.")
+        view = service.view()
+        assert view.pending == ("workspaces_root", "sources_dir")
+        assert view.pending_reasons == outcome.pending_reasons
+        service.slots.busy = {}
+        assert service.apply_saved().applied_keys == ("workspaces_root", "sources_dir")
+
+    @pytest.mark.parametrize("key, folder", [
+        ("workspaces_root", "other"), ("registry", "registry"), ("intake_dir", "intake"),
+        ("training_evidence_dirs", "evidence")])
+    def test_every_existing_key_keeps_every_gpu_check(self, folders, service, key, folder):
+        """Regression: each existing location still waits for a GPU job in the slot and for a
+        GPU lock the old values name; the source files folder and a URL wait for neither."""
+        from src.utils.gpu_lock import GpuLock
+
+        value = [str(folders[folder])] if key == "training_evidence_dirs" else str(folders[folder])
+        _write({"workspaces_root": str(folders["workspaces"])},
+               saved={"workspaces_root": str(folders["workspaces"]), key: value,
+                      "sources_dir": str(folders["sources"])}
+               if key != "workspaces_root" else
+               {"workspaces_root": value, "sources_dir": str(folders["sources"])})
+        service.slots.busy = {"gpu": GPU_JOB}
+        outcome = service.apply_saved()
+        assert outcome.applied_keys == ("sources_dir",)
+        assert outcome.pending_reasons == {key: f"{GPU_JOB}, so {_applies_later()}"}
+        service.slots.busy = {}
+        lock = folders["workspaces"] / ss.GPU_LOCK_FILE_NAME
+        with GpuLock(lock, job_type="training", command="train_model.py by hand").acquire():
+            outcome = service.apply_saved()
+            assert not outcome.applied and "train_model.py by hand" in outcome.pending_reasons[key]
+            view = service.view()
+            assert "train_model.py by hand" in view.pending_reasons[key]
+            assert "train_model.py by hand" in view.pending_reason
+        assert service.apply_saved().applied_keys == (key,)
+
+    def test_the_view_names_each_row_when_their_reasons_differ(self, folders, service):
+        _write({"workspaces_root": str(folders["workspaces"])},
+               saved={"workspaces_root": str(folders["other"]),
+                      "sources_dir": str(folders["sources"])})
+        service.slots.busy = {"gpu": GPU_JOB}
+        view = service.view()
+        assert view.pending == ("workspaces_root", "sources_dir")
+        assert view.pending_reasons == {"workspaces_root": f"{GPU_JOB}, so {_applies_later()}",
+                                        "sources_dir": "press Apply, or it applies at the next "
+                                                       "start"}
+        assert view.pending_reason == (
+            f"Workspaces folder: {GPU_JOB}, so {_applies_later()}. Source files folder: press "
+            "Apply, or it applies at the next start.")
+        service.slots.busy = {"gpu": GPU_JOB, "data": GPU_JOB}
+        assert service.view().pending_reason == f"{GPU_JOB[:1].upper()}{GPU_JOB[1:]}, so " \
+                                                f"{_applies_later()}."
+
+    def test_source_urls_are_saved_role_by_role(self, folders, service):
+        assert service.save_source_urls("hpo", [f"{MIRROR}/hp.obo", f"{MIRROR}/hp.owl"]).apply.applied
+        assert service.save_source_urls("mondo", [f"{MIRROR}/mondo.obo"]).apply.applied
+        assert _read()["applied"]["source_urls"] == {"mondo": [f"{MIRROR}/mondo.obo"],
+                                                     "hpo": [f"{MIRROR}/hp.obo", f"{MIRROR}/hp.owl"]}
+        cleared = service.save_source_urls("hpo", [])
+        assert cleared.save.saved and cleared.apply.applied
+        assert _read()["applied"]["source_urls"] == {"mondo": [f"{MIRROR}/mondo.obo"]}
+        assert service.save_source_urls("mondo", []).save.saved
+        assert "source_urls" not in _read()["applied"], "an empty mapping is never stored"
+        refused = service.save_source_urls("hp", [HPO])
+        assert not refused.save.saved and "'hp' is not a source role" in refused.save.message
+        refused = service.save_source_urls("hpo", ["ftp://mirror.example.org/hp.obo"])
+        assert not refused.save.saved and refused.apply is None
+
+    def test_the_source_view_says_each_roles_urls_layer_and_problem(self, folders, service,
+                                                                    tmp_path, monkeypatch):
+        from src.ontology import settings as settings_module
+
+        legacy = tmp_path / "legacy.yaml"
+        legacy.write_text("ontology:\n  sources:\n    genes_to_phenotype:\n"
+                          "      - https://bob:pw@mirror.example.org/g.txt?sig=1\n")
+        monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+        _write({"source_urls": {"hpo": [f"{MIRROR}/hp.obo"]}},
+               saved={"source_urls": {"hpo": [f"{MIRROR}/hp.obo"],
+                                      "mondo": [f"{MIRROR}/mondo.obo"]}})
+        view = service.source_settings_view()
+        assert list(view) == list(kg_sources.SOURCE_ROLES)
+        assert (view["hpo"].urls, view["hpo"].layer, view["hpo"].pending) == (
+            (f"{MIRROR}/hp.obo",), "settings", False)
+        assert view["mondo"].layer == "built-in" and view["mondo"].pending
+        assert view["mondo"].saved == (f"{MIRROR}/mondo.obo",)
+        legacy_row = view["genes_to_phenotype"]
+        assert legacy_row.layer == "deployment.yaml"
+        assert legacy_row.urls == ("https://mirror.example.org/g.txt",)
+        assert legacy_row.problem.startswith("The source URL for genes_to_phenotype is refused")
+        assert "bob" not in repr(legacy_row) and "pw@" not in repr(legacy_row)
+        assert "sig=1" not in repr(legacy_row)
+        assert view["phenotype_hpoa"].problem is None
+
+    def test_the_outcome_and_the_views_keep_their_shapes(self, folders, service):
+        """Regression: `ApplyOutcome` keeps `applied`, `pending` and `message` first (the
+        startup apply, `main._apply_saved_settings`), and the view keeps its one
+        `pending_reason` sentence (the route, the CLI), with the new fields after them."""
+        from src.utils.deployment_view import as_dict
+        from src.utils.settings_store import ApplyOutcome
+
+        assert ApplyOutcome._fields[:3] == ("applied", "pending", "message")
+        assert ApplyOutcome._fields[3:] == ("applied_keys", "pending_reasons")
+        legacy = ApplyOutcome(True, False, "Applied.")
+        assert legacy.applied_keys == () and legacy.pending_reasons == {}
+        _write({"workspaces_root": str(folders["workspaces"])},
+               saved={"workspaces_root": str(folders["other"])})
+        service.slots.busy = {"gpu": GPU_JOB}
+        answer = as_dict(service.view(), paths_shown=False)
+        assert answer["pending"] == ["workspaces_root"]
+        assert answer["pending_reason"] == (f"{GPU_JOB[:1].upper()}{GPU_JOB[1:]}, so "
+                                            f"{_applies_later()}.")
+        assert answer["pending_reasons"] == {"workspaces_root": f"{GPU_JOB}, so {_applies_later()}"}
+
+    def test_the_route_and_the_cli_carry_pending_reason_and_pending_reasons(
+            self, folders, service, monkeypatch):
+        pytest.importorskip("fastapi")
+        from fastapi.testclient import TestClient
+
+        from src.api.main import app
+
+        _write({"workspaces_root": str(folders["workspaces"])},
+               saved={"workspaces_root": str(folders["other"])})
+        answer = TestClient(app, base_url="http://127.0.0.1:8264").get(
+            "/api/v1/settings/deployment").json()
+        assert answer["pending_reason"] == "Press Apply, or it applies at the next start."
+        assert answer["pending_reasons"] == {
+            "workspaces_root": "press Apply, or it applies at the next start"}
+        done = subprocess.run([sys.executable, "scripts/deployment_settings.py", "show", "--json"],
+                              cwd=REPO, capture_output=True, text=True, timeout=120,
+                              env={**os.environ})
+        assert done.returncode == 0, done.stderr
+        shown = json.loads(done.stdout)
+        assert shown["pending_reason"] == answer["pending_reason"]
+        assert shown["pending_reasons"] == answer["pending_reasons"]
+
+
+def _applies_later() -> str:
+    from src.utils.settings_store import APPLIES_LATER
+
+    return APPLIES_LATER
+
+
+# ---------------------------------------------------------------------------
+# One file, read alike (A02, A03)
+# ---------------------------------------------------------------------------
+_SAVER = r"""
+import sys
+from src.utils import settings_store
+key, value, rounds = sys.argv[1], sys.argv[2], int(sys.argv[3])
+for n in range(rounds):
+    if key == "source_urls":
+        role, url = value.split("=", 1)
+        outcome = settings_store.save({"source_urls": {role: [f"{url}/{n}"]}})
+    else:
+        outcome = settings_store.save({key: value})
+    if not outcome.saved:
+        print(outcome.message)
+        sys.exit(3)
+"""
+
+
+def test_concurrent_saves_of_url_and_path_keys_lose_nothing(folders):
+    """Four processes save at once, two roles' URLs and two folders, each read-modify-write
+    under the file's real ``flock``: every last value is kept, the file always whole."""
+    rounds = 12
+    jobs = [("source_urls", f"hpo={MIRROR}/hp"), ("source_urls", f"mondo={MIRROR}/mondo"),
+            ("registry", str(folders["registry"])), ("sources_dir", str(folders["sources"]))]
+    processes = [subprocess.Popen([sys.executable, "-c", _SAVER, key, value, str(rounds)],
+                                  cwd=REPO, env={**os.environ}, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True)
+                 for key, value in jobs]
+    for process in processes:
+        out, _ = process.communicate(timeout=300)
+        assert process.returncode == 0, out
+    read = ds.read_file(_settings_path())
+    assert read.problem is None
+    assert read.saved == {"registry": str(folders["registry"]),
+                          "sources_dir": str(folders["sources"]),
+                          "source_urls": {"mondo": (f"{MIRROR}/mondo/{rounds - 1}",),
+                                          "hpo": (f"{MIRROR}/hp/{rounds - 1}",)}}
+
+
+def test_a_new_process_reads_what_was_saved_and_applied(folders, service):
+    """What a restart reads (the launcher's half is the integration lane's A02): a new
+    process, with no ``SHEPHERD_*`` location set, reads the same folder and URLs from the one
+    file this process applied."""
+    assert service.save_and_apply({"sources_dir": str(folders["sources"])}).apply.applied
+    assert service.save_source_urls("mondo", [f"{MIRROR}/mondo.obo"]).apply.applied
+    script = ("from src.config import server_settings as ss\n"
+              "from src.ontology.settings import load_ontology_settings as load\n"
+              "s = load()\n"
+              "print(ss.sources_directory().value)\n"
+              "print(s.urls_for('mondo')[0], s.url_layers['mondo'])\n")
+    done = subprocess.run([sys.executable, "-c", script], cwd=REPO, capture_output=True,
+                          text=True, timeout=120, env={**os.environ})
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [str(folders["sources"]),
+                                        f"{MIRROR}/mondo.obo settings"]
+
+
+# ---------------------------------------------------------------------------
+# Needs the job runner's slots (§2.7: the jobs lane's run_with_slots and busy_reason)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def runner(monkeypatch):
+    """The real job runner, its processes stand-ins (`FakeProcess`), in place of the
+    service's singleton: a GPU job and a data job run in their own slots."""
+    from unittest.mock import patch
+
+    from src.api.services import data_locations
+    from src.api.services import training_manager as tm
+    from tests.fixtures.job_processes import FakeProcess
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(data_locations, "training_manager", manager)
+    processes = []
+
+    def popen(*args, **kwargs):
+        processes.append(FakeProcess(pid=4321 + len(processes)))
+        return processes[-1]
+
+    with patch("subprocess.Popen", side_effect=popen):
+        yield manager, processes
+    for process in processes:
+        process.finish(0)
+
+
+def _data_job(manager, monkeypatch, tmp_path):
+    """A data job of a test type (``resource=DATA``) through the runner's real start."""
+    from src.api.services import training_manager as tm
+
+    kind = tm.JobType("probe", "A probe data job", "No probe data job is running",
+                      "scripts/deployment_settings.py", "cancelled", resource=tm.DATA)
+    monkeypatch.setitem(tm.JOB_TYPES, "probe", kind)
+    started = manager.start_data_job("probe", job_id=manager.new_job_id("probe"), args=["show"],
+                                     inputs={}, owned_paths=[])
+    assert started["success"], started
+    return started
+
+
+def test_with_the_runner_a_url_applies_while_a_gpu_job_runs_and_a_cuda_holder_holds(
+        folders, runner, monkeypatch, tmp_path):
+    """A03 through the real runner (needs the job runner's slots)."""
+    from src.api.services import data_locations
+    from src.utils.gpu_lock import GpuLock
+
+    manager, _ = runner
+    _write({"workspaces_root": str(folders["workspaces"])},
+           saved={"workspaces_root": str(folders["other"])})
+    assert manager.start_training({"data_dir": str(tmp_path / "ws"), "learning_stage": "base",
+                                   "device": "cpu"})["success"]
+    with GpuLock(folders["workspaces"] / ss.GPU_LOCK_FILE_NAME, job_type="inference",
+                 command="this service's CUDA model").acquire():
+        done = data_locations.save_source_urls("hpo", [f"{MIRROR}/hp.obo"])
+        assert done.save.saved and done.apply.applied, done.apply.message
+        outcome = data_locations.apply_saved()
+        assert not outcome.applied
+        assert "training is running" in outcome.pending_reasons["workspaces_root"].lower()
+
+
+def test_with_the_runner_the_workspaces_folder_waits_while_a_data_job_runs(
+        folders, runner, monkeypatch, tmp_path):
+    """A03 through the real runner (needs the job runner's slots): a data job does not take
+    the GPU slot, yet the workspaces folder a build writes into waits for it; the registry
+    does not."""
+    from src.api.services import data_locations
+
+    manager, processes = runner
+    _write({"workspaces_root": str(folders["workspaces"])},
+           saved={"workspaces_root": str(folders["other"]), "registry": str(folders["registry"])})
+    _data_job(manager, monkeypatch, tmp_path)
+    assert manager.busy_reason("gpu") is None and manager.busy_reason("data")
+    outcome = data_locations.apply_saved()
+    assert outcome.applied_keys == ("registry",)
+    assert "a probe data job" in outcome.pending_reasons["workspaces_root"].lower()
+    assert data_locations.view().pending_reasons == {
+        "workspaces_root": outcome.pending_reasons["workspaces_root"]}
+    processes[-1].finish(0)
+    deadline = time.monotonic() + 10
+    while manager.busy_reason("data") is not None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert data_locations.apply_saved().applied_keys == ("workspaces_root",)
+    assert ss.workspaces_root().value == folders["other"]

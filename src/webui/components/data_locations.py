@@ -10,13 +10,16 @@ the one view of the data locations (`src.utils.deployment_view`: what
 `src.config.server_settings` resolves, what the saved file holds), every value
 it shows escaped:
 
-- **Each row** (Workspaces folder, Results registry, Import folder, Training
-  evidence folders) names the folder in plain words and what needs it, then:
+- **Each row** (Workspaces folder, Results registry, Import folder, Source
+  files folder, Training evidence folders) names the folder in plain words
+  and what needs it, then:
   *In effect* (the value, or ○ Not set) with its source in plain words
   ("Saved in Settings", "Set when the service started"); *Saved* only when it
   differs from what is in effect (pending, or overridden); a path box with
-  **Check** (the same rule a job's read applies, the resolved path and what it
-  holds: "2 workspaces") and **Save**, open on a row with nothing in effect
+  **Check** (the same rule a job's read applies, the source files folder kept
+  apart from the workspaces folder and the registry as a Save keeps it, the
+  resolved path and, for a folder the server lists, what it holds:
+  "2 workspaces") and **Save**, open on a row with nothing in effect
   (the next step) and behind **Change…** on a set row, which opens it in its
   place with **Cancel** (the owner's "Set to / Change to" decision of
   2026-11-24, `key_html`); for a required folder that is not set,
@@ -37,10 +40,13 @@ it shows escaped:
   once the start-up setting is removed, and the page never calls it in effect.
   It is not applied while the setting is in place (`settings_store.held_back`),
   so a command run by hand never reads it before the service does.
-- **Pending**: a saved change waits while something could use the old
-  locations (a GPU job, a command run by hand: `data_locations.apply_saved`).
-  One notice says why, from the same check Apply makes (`data_locations.view`:
-  the job runner busy, then a GPU lock the old values name), with **Apply**;
+- **Pending**: a saved change waits while something could use its old
+  location (a GPU job or a data job, a command run by hand:
+  `data_locations.apply_saved`, key by key). A row's Save applies that row
+  only, so another row's pending change stays pending. One notice says why,
+  from the same check Apply makes (`data_locations.view`: the job runner's
+  slots, then a GPU lock the old values name), naming each row when their
+  reasons differ, with **Apply**, which applies every pending change it can;
   it also applies at the next start. A change a start-up setting holds back
   is said in its row only.
 - **An unreadable settings file**: one ✕ notice naming the file, with
@@ -573,9 +579,9 @@ def _count(number: int, one: str, many: str) -> str:
 
 
 #: **What each folder holds, by the server's own list** (`holds_words`): the list, the item's
-#: name (one, many), and, while it holds none, the next step: where its contents will appear.
-#: "Built" names no builder: the dashboard builds no graph (the owner's decision of
-#: 2026-11-24 on "(no workspace yet…)").
+#: name (one, many), and, while it holds none, the next step: where its contents will appear
+#: (the owner's decision of 2026-11-24 on "(no workspace yet…)"). A folder with no list here
+#: says no Holds line (the source files folder, until Datasets lists its store).
 HOLDS = {
     KEY_WORKSPACES_ROOT: ("list_workspaces", "workspace", "workspaces",
                           "Each workspace built in it appears in Datasets."),
@@ -586,17 +592,20 @@ HOLDS = {
 }
 
 
-def holds_words(key: str, resolved: Any) -> Tuple[str, Optional[str]]:
+def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     """**What a checked folder holds, then the next step** (the owner's decision of 2026-11-24
     on "(no workspace yet…)": a short state and the next step, apart, never in a
     parenthesis): read by the server's own lists with that folder alone (an explicit mapping:
     no saved file is read). The state ("Holds 2 workspaces.", "Holds no workspace yet."),
     and while it holds none, where its contents will appear (`HOLDS`); None for no step. A
-    list that cannot be read says so, with its reason, and no step."""
+    list that cannot be read says so, with its reason, and no step. A folder with no list in
+    `HOLDS` says nothing it holds: ``(None, None)``."""
     from src.api.services import server_lists
 
     if key == KEY_TRAINING_EVIDENCE_DIRS:
         return f"{_count(len(resolved), 'folder', 'folders')} listed.", None
+    if key not in HOLDS:
+        return None, None
     reader, one, many, step = HOLDS[key]
     environ = {server_settings.SAVED_VARIABLES[key]: str(resolved)}
     listing = getattr(server_lists, reader)(environ=environ)
@@ -619,22 +628,26 @@ def _value_of(key: str, text: Any) -> Any:
 
 def check_words(key: str, text: Any) -> str:
     """Check: the box's value by the rule its setting is read by
-    (`server_settings.check_data_location`): "Usable" and the resolved path, then a line of
-    its own saying what the folder holds and, while it holds nothing, the next step
-    (`holds_words`), and a note under them where the rule has one."""
+    (`server_settings.check_data_location`, a folder kept apart from another checked against
+    what that one is saved, applied and set at start as, as a Save checks it): "Usable" and the
+    resolved path, then a line of its own saying what the folder holds and, while it holds
+    nothing, the next step (`holds_words`; none for a folder the server does not list), and a
+    note under them where the rule has one."""
     value = _value_of(key, text)
     if value is None:
         return r.status_mark("neutral", "Nothing to check: type a folder path first")
+    beside = (server_settings.apart_values(key) if key in server_settings.KEPT_APART else None)
     try:
-        resolved, note = server_settings.check_data_location(key, value)
+        resolved, note = server_settings.check_data_location(key, value, beside=beside)
     except ValueError as exc:
         return r.status_mark("error", f"Not usable: {exc}")
     shown = (", ".join(str(p) for p in resolved) if isinstance(resolved, tuple)
              else str(resolved))
     state, step = holds_words(key, resolved)
     holds = " ".join(r.e(words) for words in (state, step) if words)
-    said = (f'<div>{r.status_mark("ok", "Usable")} <code>{r.e(shown)}</code></div>'
-            f'<p class="shep-dl-holds">{holds}</p>')
+    said = f'<div>{r.status_mark("ok", "Usable")} <code>{r.e(shown)}</code></div>'
+    if holds:
+        said += f'<p class="shep-dl-holds">{holds}</p>'
     if note:
         said += f'<div>{r.status_mark("warn", note)}</div>'
     return said

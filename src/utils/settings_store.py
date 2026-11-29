@@ -20,22 +20,31 @@ the file). Every write is here, and each one:
   where it is.
 
 **Save** (`save`) writes the Settings page's choice as the file's `saved`
-values, after checking each value by the rule its setting is read by
-(`server_settings.check_data_location`); one refused value refuses the whole
-save, with a reason per field. It changes nothing in use.
+values, after checking each value by the rule its setting is read by: a data
+location by `server_settings.check_data_location` (the source files folder
+kept apart from the workspaces folder and the registry, `KEPT_APART`, checked
+under the file's lock against what is saved, applied and set at start), the
+source URLs by `kg_sources.normalise_source_urls`. One refused value refuses
+the whole save, with a reason per field. It changes nothing in use.
 
 **Apply** (`apply_saved`) is the one step that changes what the deployment
-uses: `applied = saved`. It is safe only when nothing could be using the old
-locations, so it takes, without waiting, **every GPU lock the old values name**
-(the lock in effect for this process, and the one under the old applied
-workspaces folder) and writes while it holds them. A job of a command started
-by hand holds one; so does this service's CUDA inference (a second open file
-in the same process is refused by the lock too). Busy: nothing is written and
-the change stays pending, with the reason. A taker that read the old location
-just before re-checks it once it holds the lock (`gpu_lock.take_gpu_lock`),
-so it never runs under an old lock after an apply. The job runner's own slot
-is checked by the caller, which holds the runner's lock around this
-(`src/api/services/data_locations.py`); this module does not import the API.
+uses: `applied = saved`, **key by key**. Each key waits for what could be
+using its old value (`APPLY_GATES`): a GPU job and a data job of this
+service's runner (``"gpu"``, ``"data"``: asked of the caller's `busy`, which
+it answers under the runner's lock, `src/api/services/data_locations.py`;
+this module does not import the API), and **every GPU lock the old values
+name** (``"gpu_locks"``: the lock in effect for this process, and the one
+under the old applied workspaces folder), which it takes, without waiting,
+and holds while it writes. A job of a command started by hand holds one; so
+does this service's CUDA inference (a second open file in the same process is
+refused by the lock too). A key whose gate is busy stays pending, with its own
+reason (`ApplyOutcome.pending_reasons`); the others are applied. A source URL
+waits for nothing: the next job snapshots it. A taker that read the old
+location just before re-checks it once it holds the lock
+(`gpu_lock.take_gpu_lock`), so it never runs under an old lock after an apply.
+*History: until the Datasets round (2026-11-29) an apply was all or nothing
+over every pending key, gated by the GPU slot alone, and a save from one row
+applied every other row's pending change too.*
 
 **A location the applying process's own start-up setting sets to another
 value is held back** (`held_back`; T03 review, 2026-11-16): its applied value
@@ -53,11 +62,20 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Tuple
 
-from src.config import deployment_settings, server_settings
+from src.config import deployment_settings, kg_sources, server_settings
 from src.config.atomic_json import ensure_directory, write_json_atomic
-from src.config.deployment_settings import KEYS, KEY_WORKSPACES_ROOT
+from src.config.deployment_settings import (
+    KEY_INTAKE_DIR,
+    KEY_REGISTRY,
+    KEY_SOURCE_URLS,
+    KEY_SOURCES_DIR,
+    KEY_TRAINING_EVIDENCE_DIRS,
+    KEY_WORKSPACES_ROOT,
+    KEYS,
+    SETTING_KEYS,
+)
 from src.utils.file_lock import FileLockBusy, exclusive_lock
 from src.utils.gpu_lock import GpuLock, GpuLockBusy
 
@@ -68,12 +86,36 @@ APPLY_JOB_TYPE = "settings"
 APPLY_COMMAND = "Settings › Data locations applying a saved change"
 #: The words a pending change ends with, wherever it is said.
 APPLIES_LATER = "the change applies when it ends: press Apply then, or it applies at the next start"
+#: A pending change nothing holds back: Apply would apply it now.
+APPLY_NOW = "press Apply, or it applies at the next start"
+
+#: **What each key waits for before its saved value is applied** (key ->
+#: resources that must be idle): ``"gpu"`` and ``"data"``, this service's
+#: runner's two slots (asked of the caller's `busy`), and ``"gpu_locks"``,
+#: every GPU lock the old values name, taken here (`_old_lock_files`). The
+#: existing keys keep every check they had; the workspaces folder also waits
+#: for a data job (a build writes into it), the source files folder for a data
+#: job only, and a source URL for nothing: the next job snapshots it. A file
+#: streaming into a folder (``"uploads"``) is added with its answer by the lane
+#: that adds the receiver.
+APPLY_GATES: Mapping[str, Tuple[str, ...]] = {
+    KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
+    KEY_REGISTRY: ("gpu", "gpu_locks"),
+    KEY_INTAKE_DIR: ("gpu", "gpu_locks"),
+    KEY_TRAINING_EVIDENCE_DIRS: ("gpu", "gpu_locks"),
+    KEY_SOURCES_DIR: ("data",),
+    KEY_SOURCE_URLS: (),
+}
+#: The gate this module checks itself; every other one is the caller's `busy`.
+GPU_LOCKS = "gpu_locks"
 #: The words a change held back by a start-up setting ends with (`held_back`).
 APPLIES_WITHOUT_OVERRIDE = "the saved value applies at a start without that setting"
 
 __all__ = [
     "APPLIES_LATER",
     "APPLIES_WITHOUT_OVERRIDE",
+    "APPLY_GATES",
+    "APPLY_NOW",
     "ApplyOutcome",
     "RepairOutcome",
     "SaveOutcome",
@@ -86,6 +128,7 @@ __all__ = [
     "lock_unchecked_words",
     "replace_unreadable",
     "save",
+    "waits_for",
 ]
 
 
@@ -100,14 +143,18 @@ class SaveOutcome(NamedTuple):
 
 
 class ApplyOutcome(NamedTuple):
-    """What an apply did. `applied`: the saved values are now the applied
-    ones, but for those a start-up setting holds back (`held_back`).
-    `pending`: a saved change still waits (the reason is `message`); both
-    are true when some were applied and others held back."""
+    """What an apply did. `applied`: saved values were made the applied ones
+    (`applied_keys`). `pending`: a saved change of the keys asked for still
+    waits (the reason is `message`, one sentence; each key's own is
+    `pending_reasons`, a clause); both are true when some were applied and
+    others wait. The first three fields keep their meaning for every caller
+    (the startup apply, the route)."""
 
     applied: bool
     pending: bool
     message: str
+    applied_keys: Tuple[str, ...] = ()
+    pending_reasons: Mapping[str, str] = {}
 
 
 class RepairOutcome(NamedTuple):
@@ -135,19 +182,55 @@ def _locked(path: Path):
     return exclusive_lock(deployment_settings.lock_path(path), grace=WRITE_GRACE_SECONDS)
 
 
+def _refused_save(refusals: Mapping[str, str]) -> SaveOutcome:
+    return SaveOutcome(False, "Nothing was saved: " + "; ".join(
+        f"{key}: {reason}" for key, reason in refusals.items()), dict(refusals))
+
+
+def _source_urls_change(value: Any) -> Tuple[Dict[str, Tuple[str, ...]], Tuple[str, ...]]:
+    """A save's ``source_urls`` value as the roles it sets (each URL checked,
+    `kg_sources.normalise_source_urls`) and the roles it clears (given with no
+    URL). None clears every role.
+
+    Raises:
+        ValueError: the value or a URL in it is refused, naming the role."""
+    if value is None:
+        return {}, kg_sources.SOURCE_ROLES
+    checked = kg_sources.normalise_source_urls(value)
+    cleared = tuple(role for role in kg_sources.SOURCE_ROLES
+                    if role in value and role not in checked)
+    return checked, cleared
+
+
 def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
          ) -> SaveOutcome:
     """Save `values` (key → value; None or empty clears a key) as the file's
     `saved` values; keys not given keep their saved value. Nothing in use
     changes: `apply_saved` does that.
 
-    Each value is checked first by the rule its setting is read by
-    (`server_settings.check_data_location`), and one refusal refuses the whole
-    save, with a reason for each refused key. A file that cannot be read is
-    never overwritten: the save is refused, naming it."""
+    **``source_urls`` is saved role by role**: a mapping of roles to URL
+    lists replaces those roles' URLs, a role given an empty list is cleared
+    (an empty list is never stored), and the roles not given keep theirs, all
+    under the file's lock, so two saves of different roles both stand.
+
+    Each value is checked first by the rule its setting is read by (a data
+    location by `server_settings.check_data_location`, the source URLs by
+    `kg_sources.normalise_source_urls`; the source files folder is kept
+    apart from the workspaces folder and the registry, checked under the lock
+    against the values saved, applied and set at start, `server_settings.
+    apart_values`), and one refusal refuses the whole save, with a reason for
+    each refused key. A file that cannot be read is never overwritten: the
+    save is refused, naming it."""
     refusals: Dict[str, str] = {}
     normalised: Dict[str, Any] = {}
+    urls: Optional[Tuple[Dict[str, Tuple[str, ...]], Tuple[str, ...]]] = None
     for key, value in values.items():
+        if key == KEY_SOURCE_URLS:
+            try:
+                urls = _source_urls_change(value)
+            except ValueError as exc:
+                refusals[key] = str(exc)
+            continue
         if key not in KEYS:
             refusals[str(key)] = f"{key!r} is not a data location"
             continue
@@ -157,8 +240,7 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
         except ValueError as exc:  # DirectoryRefused is a ValueError
             refusals[key] = str(exc)
     if refusals:
-        return SaveOutcome(False, "Nothing was saved: " + "; ".join(
-            f"{key}: {reason}" for key, reason in refusals.items()), refusals)
+        return _refused_save(refusals)
     place = _place(environ)
     if not isinstance(place, Path):
         return SaveOutcome(False, f"Nothing was saved: {place}.")
@@ -169,7 +251,24 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
                 return SaveOutcome(False, (
                     f"Nothing was saved: {current.problem}. Replace the unreadable file first "
                     "(a copy is kept)."))
+            # The folders kept apart, against the file as it is now (under its lock, so a save
+            # of the other folder meanwhile cannot slip past this one).
+            for key, value in normalised.items():
+                if value is None or key not in server_settings.KEPT_APART:
+                    continue
+                beside = server_settings.apart_values(key, current, environ, values=normalised)
+                try:
+                    server_settings.check_data_location(key, value, beside=beside)
+                except ValueError as exc:
+                    refusals[key] = str(exc)
+            if refusals:
+                return _refused_save(refusals)
             saved = {**current.saved, **normalised}
+            if urls is not None:
+                roles = {**(current.saved.get(KEY_SOURCE_URLS) or {}), **urls[0]}
+                for role in urls[1]:
+                    roles.pop(role, None)
+                saved[KEY_SOURCE_URLS] = kg_sources.normalise_source_urls(roles) or None
             write_json_atomic(place, deployment_settings.compose(current.document, saved=saved))
     except FileLockBusy as exc:
         return SaveOutcome(False, f"Nothing was saved: {exc}; try again.")
@@ -214,9 +313,12 @@ def held_back(current: deployment_settings.SavedFile,
     """The pending keys of `current` that a start-up setting of `environ` (the
     process's when None) sets to a value other than the saved one
     (`server_settings.environment_value`): an apply here keeps their applied
-    value (module docstring), in `KEYS` order."""
+    value (module docstring), in `KEYS` order. A source URL has no start-up
+    setting, so it is never held back."""
     held = []
     for key in current.pending:
+        if key not in server_settings.SAVED_VARIABLES:
+            continue
         here = server_settings.environment_value(key, environ)
         if here is not None and not _same_value(key, here, current.saved.get(key)):
             held.append(key)
@@ -262,47 +364,137 @@ def held_back_words(keys: Any) -> str:
             f"{APPLIES_WITHOUT_OVERRIDE}")
 
 
-def apply_saved(environ: Optional[Mapping[str, str]] = None) -> ApplyOutcome:
-    """Make the saved values the applied ones, when nothing could be using
-    the old locations, but for those a start-up setting of `environ` holds
-    back (`held_back`; module docstring); else leave the change pending and
-    say why. The caller holds the job runner's lock with its slot idle
-    (`data_locations.apply_saved`). Never raises for a busy lock or an
+#: A runner's answer to "is this resource busy?" (`apply_saved`'s `busy`): why, or None.
+Busy = Callable[[str], Optional[str]]
+
+
+def _key_name(key: str) -> str:
+    """A key as an outcome names it ("the workspaces folder")."""
+    return server_settings.FIELD_NAMES.get(key, "the source URLs")
+
+
+def _names(keys: Iterable[str]) -> str:
+    names = [_key_name(key) for key in keys]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def waits_for(key: str, *, busy: Optional[Busy] = None,
+              gpu_locks: Optional[Callable[[], Optional[str]]] = None) -> Optional[str]:
+    """**Why `key`'s saved value would wait now**, read without acting: its
+    first gate (`APPLY_GATES`, in order) that is busy, in Apply's words, as a
+    clause; None when none is (or none can be asked). `busy` answers the
+    runner's resources (``"gpu"``, ``"data"``), `gpu_locks` the GPU locks the
+    old values name (`lock_refusal`, read once by the caller for every key).
+    The one check the view says (`deployment_view`) and Apply makes."""
+    for resource in APPLY_GATES.get(key, ()):
+        if resource == GPU_LOCKS:
+            reason = gpu_locks() if gpu_locks is not None else None
+        else:
+            reason = busy(resource) if busy is not None else None
+        if reason:
+            return reason
+    return None
+
+
+def _waiting_words(reasons: Mapping[str, str], held: Tuple[str, ...]) -> str:
+    """The pending keys' reasons as one clause: the keys a start-up setting
+    holds back as one (`held_back_words`), the others grouped by their reason;
+    with more than one reason, each names its keys."""
+    groups: Dict[str, List[str]] = {}
+    if held:
+        groups[held_back_words(held)] = list(held)
+    for key, why in reasons.items():
+        if key not in held:
+            groups.setdefault(why, []).append(key)
+    if len(groups) == 1:
+        return next(iter(groups))
+    return "; ".join(f"{_names(keys)}: {why}" for why, keys in groups.items())
+
+
+def _applied_noun(keys: Tuple[str, ...]) -> str:
+    if all(key in KEYS for key in keys):
+        return "data locations"
+    if all(key == KEY_SOURCE_URLS for key in keys):
+        return "source URLs"
+    return "settings"
+
+
+def _outcome(applied: Tuple[str, ...], reasons: Mapping[str, str],
+             held: Tuple[str, ...]) -> ApplyOutcome:
+    """What an apply did, in one sentence and key by key."""
+    if not applied:
+        return ApplyOutcome(False, True, f"Saved, not applied yet: {_waiting_words(reasons, held)}.",
+                            (), dict(reasons))
+    done = f"Applied: the saved {_applied_noun(applied)} are now in use"
+    if not reasons:
+        return ApplyOutcome(True, False, f"{done}.", applied, {})
+    return ApplyOutcome(True, True, f"{done}, but not all: {_waiting_words(reasons, held)}.",
+                        applied, dict(reasons))
+
+
+def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
+                keys: Optional[Iterable[str]] = None,
+                busy: Optional[Busy] = None) -> ApplyOutcome:
+    """Make the saved values of `keys` (every pending key when None: the
+    startup apply and the Apply button) the applied ones, **key by key**: each
+    when nothing could be using its old value (`APPLY_GATES`: the runner's
+    resources asked of `busy`, the GPU locks the old values name taken here),
+    and none a start-up setting of `environ` holds back (`held_back`); a key
+    that waits stays pending with its own reason (module docstring). A save
+    applies only its own keys (`data_locations.save_and_apply`), so another
+    row's pending change stays pending.
+
+    `busy` is the caller's runner answering under its lock
+    (`data_locations.apply_saved`, through the runner's `run_with_slots`), so
+    a job cannot start between this check and the write; None asks nothing
+    of a runner (a process without one). Never raises for a busy lock or an
     unreadable file: the outcome says it."""
     place = _place(environ)
     if not isinstance(place, Path):
         return ApplyOutcome(False, False, f"Nothing is saved: {place}.")
     if not place.exists():
         return ApplyOutcome(False, False, "Nothing is saved, so nothing was applied.")
+    asked = None if keys is None else frozenset(keys)
     locks: List[GpuLock] = []
+    reasons: Dict[str, str] = {}
     held: Tuple[str, ...] = ()
+    to_apply: Tuple[str, ...] = ()
     try:
         with _locked(place):
             current = deployment_settings.read_file(place)
             if current.problem is not None:
                 return ApplyOutcome(False, False, f"Nothing was applied: {current.problem}.")
-            if not current.pending:
+            scope = tuple(key for key in current.pending if asked is None or key in asked)
+            if not scope:
                 return ApplyOutcome(False, False, "The saved settings are the ones in use.")
-            held = held_back(current, environ)
-            if len(held) == len(current.pending):
-                return ApplyOutcome(False, True,
-                                    f"Saved, not applied yet: {held_back_words(held)}.")
-            applied = {key: current.applied.get(key) if key in held else current.saved.get(key)
-                       for key in KEYS}
-            for lock_file in _old_lock_files(current, environ):
-                try:
-                    locks.append(GpuLock(lock_file, job_type=APPLY_JOB_TYPE,
-                                         command=APPLY_COMMAND).acquire(grace=0))
-                except GpuLockBusy as exc:
-                    return ApplyOutcome(False, True, (
-                        f"Saved, not applied yet: {lock_busy_words(exc.path, exc.holder)}, "
-                        f"so {APPLIES_LATER}."))
-                except OSError as exc:
-                    return ApplyOutcome(False, True, (
-                        f"Saved, not applied yet: {lock_unchecked_words(lock_file, exc)}, "
-                        f"so {APPLIES_LATER}."))
-            write_json_atomic(place, deployment_settings.compose(
-                current.document, applied=applied))
+            held = tuple(key for key in held_back(current, environ) if key in scope)
+            reasons.update({key: held_back_words((key,)) for key in held})
+            for key in scope:
+                why = None if key in reasons else waits_for(key, busy=busy)
+                if why:
+                    reasons[key] = f"{why}, so {APPLIES_LATER}"
+            locked = [key for key in scope
+                      if key not in reasons and GPU_LOCKS in APPLY_GATES.get(key, ())]
+            if locked:
+                why = None
+                for lock_file in _old_lock_files(current, environ):
+                    try:
+                        locks.append(GpuLock(lock_file, job_type=APPLY_JOB_TYPE,
+                                             command=APPLY_COMMAND).acquire(grace=0))
+                    except GpuLockBusy as exc:
+                        why = lock_busy_words(exc.path, exc.holder)
+                    except OSError as exc:
+                        why = lock_unchecked_words(lock_file, exc)
+                    if why:
+                        break
+                if why:
+                    reasons.update({key: f"{why}, so {APPLIES_LATER}" for key in locked})
+            to_apply = tuple(key for key in scope if key not in reasons)
+            if to_apply:
+                applied = {key: current.saved.get(key) if key in to_apply
+                           else current.applied.get(key) for key in SETTING_KEYS}
+                write_json_atomic(place, deployment_settings.compose(
+                    current.document, applied=applied))
     except FileLockBusy as exc:
         return ApplyOutcome(False, True, f"Saved, not applied yet: {exc}; press Apply again.")
     except OSError as exc:
@@ -311,10 +503,7 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None) -> ApplyOutcome:
     finally:
         for lock in reversed(locks):
             lock.release()
-    if held:
-        return ApplyOutcome(True, True, ("Applied: the saved data locations are now in use, "
-                                         f"but not all: {held_back_words(held)}."))
-    return ApplyOutcome(True, False, "Applied: the saved data locations are now in use.")
+    return _outcome(to_apply, reasons, held)
 
 
 def _kept_name(path: Path, moment: datetime) -> Path:

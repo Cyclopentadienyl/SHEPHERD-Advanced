@@ -40,6 +40,7 @@ and `configured` (this read point's raw answer), never a reader of their own.
 | `SHEPHERD_WORKSPACES_ROOT` | `workspaces_root` | the one workspace root: its subdirectories are the workspaces the server lists (SPEC_4 M1's "one explicit workspace namespace"), and the GPU lock is `.shepherd-gpu.lock` directly under it | no workspace listed; no GPU lock, so every managed GPU job is refused |
 | `SHEPHERD_REGISTRY` | `registry` | the cohort registry (the `--registry` of the CLI), the only one reports are registered from and cohort versions measured in (`deployment_registry_refusal`) | no cohort feature; every registration and `--cohort` measurement refused |
 | `SHEPHERD_INTAKE_DIR` | `intake_dir` | where an operator places import sources | no import source |
+| `SHEPHERD_SOURCES_DIR` | `sources_dir` | the source files folder: the ontology and annotation files Datasets downloads or adds, kept once by content (`src.kg.source_store`); outside the repository and kept apart from the workspaces folder and the registry (`KEPT_APART`) | nothing can be downloaded, added or built in Datasets |
 | `SHEPHERD_TRAINING_EVIDENCE_DIRS` | `training_evidence_dirs` (a list) | R10 evidence directories, `os.pathsep`-separated in the environment (optional); one that cannot be checked is kept and noted | none |
 
 **A saved value is checked like an environment value**, by the same
@@ -66,8 +67,10 @@ variable follows as "Ref:" for a start from the command line (UI-06, item 9).
 
 **One rule for a directory an operator names** (`check_operator_directory`):
 absolute, resolved, an existing directory, and for the two that hold
-patient-level data (the registry and the intake directory) outside the
-repository after `resolve()`, so a symlink into the tree is caught. The registry
+patient-level data (the registry and the intake directory) and the source
+files folder outside the repository after `resolve()`, so a symlink into the
+tree is caught. The source files folder is also kept apart from the workspaces
+folder and the registry (`KEPT_APART`, 2026-11-29). The registry
 rule is `check_registry_root`, and `src.evaluation.cohort_registry.
 validate_registry` applies the same function, so `--registry` on the command line
 and the service's registry are one rule. It lives here, below
@@ -132,12 +135,13 @@ import os
 import stat
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, NamedTuple, Optional, Tuple
 
 from src.config import deployment_settings
 from src.config.deployment_settings import (
     KEY_INTAKE_DIR,
     KEY_REGISTRY,
+    KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
     KEY_WORKSPACES_ROOT,
 )
@@ -150,6 +154,7 @@ ENV_DEPLOYMENT_MODE = "SHEPHERD_DEPLOYMENT_MODE"
 ENV_WORKSPACES_ROOT = "SHEPHERD_WORKSPACES_ROOT"
 ENV_REGISTRY = "SHEPHERD_REGISTRY"
 ENV_INTAKE_DIR = "SHEPHERD_INTAKE_DIR"
+ENV_SOURCES_DIR = "SHEPHERD_SOURCES_DIR"
 ENV_TRAINING_EVIDENCE_DIRS = "SHEPHERD_TRAINING_EVIDENCE_DIRS"
 #: The launcher's mark of the local start (`deployment_mode`): set by it, to
 #: `LOCAL_ENTRY`, only for ``--local-entry`` and a loopback bind; an operator
@@ -205,6 +210,7 @@ __all__ = [
     "ENV_INTAKE_DIR",
     "ENV_LOCAL_ENTRY",
     "ENV_REGISTRY",
+    "ENV_SOURCES_DIR",
     "ENV_TRAINING_EVIDENCE_DIRS",
     "ENV_WORKSPACES_ROOT",
     "FIELD_NAMES",
@@ -216,9 +222,11 @@ __all__ = [
     "INTAKE_DIR_NOTICE",
     "INTAKE_DIR_NOT_SET",
     "INTAKE_FORMAT",
+    "KEPT_APART",
     "LOCAL_ENTRY",
     "NO_IMPORT_FOLDER",
     "NO_RESULTS_REGISTRY",
+    "NO_SOURCES_FOLDER",
     "NO_WORKSPACES_FOLDER",
     "Notice",
     "OPEN_DATA_LOCATIONS",
@@ -236,12 +244,17 @@ __all__ = [
     "SOURCE_ENVIRONMENT",
     "SOURCE_LOCAL_DEFAULT",
     "SOURCE_SAVED",
+    "SOURCES_DIR_NOTICE",
+    "SOURCES_DIR_NOT_SET",
+    "SOURCES_FOLDER",
+    "SUGGESTED_SOURCES",
     "SUGGESTED_WORKSPACES",
     "Setting",
     "WORKSPACES_FOLDER",
     "WORKSPACES_ROOT_NOTICE",
     "WORKSPACES_ROOT_NOT_SET",
     "all_settings",
+    "apart_values",
     "check_data_location",
     "check_operator_directory",
     "bind_is_loopback",
@@ -258,6 +271,7 @@ __all__ = [
     "is_loopback_ip",
     "mode_off_why",
     "network_bind",
+    "sources_directory",
     "startup_bind",
     "training_evidence_dirs",
     "workspaces_root",
@@ -464,6 +478,7 @@ _FIELDS = {
     ENV_WORKSPACES_ROOT: _Field(KEY_WORKSPACES_ROOT, "the workspaces folder"),
     ENV_REGISTRY: _Field(KEY_REGISTRY, "the results registry"),
     ENV_INTAKE_DIR: _Field(KEY_INTAKE_DIR, "the import folder"),
+    ENV_SOURCES_DIR: _Field(KEY_SOURCES_DIR, "the source files folder"),
     ENV_TRAINING_EVIDENCE_DIRS: _Field(KEY_TRAINING_EVIDENCE_DIRS,
                                        "the training evidence folders", "are"),
 }
@@ -643,6 +658,8 @@ _check_workspaces_root = partial(check_operator_directory, what="the workspaces 
                                  holds="the workspaces", outside_repository=False)
 _check_intake_directory = partial(check_operator_directory, what="the intake directory",
                                   holds=PATIENT_LEVEL_DATA, outside_repository=True)
+_check_sources_directory = partial(check_operator_directory, what="the source files folder",
+                                   holds="the source data", outside_repository=True)
 
 # ---------------------------------------------------------------------------
 # A setting's state in parts (the WebUI's notices) and as one sentence
@@ -693,10 +710,12 @@ class Notice(NamedTuple):
 WORKSPACES_FOLDER = "Workspaces folder"
 RESULTS_REGISTRY = "Results registry"
 IMPORT_FOLDER = "Import folder"
+SOURCES_FOLDER = "Source files folder"
 #: The parts the notices and the whole sentences share (`Notice`).
 NO_WORKSPACES_FOLDER = "No workspaces folder is set"
 NO_RESULTS_REGISTRY = "No results registry is set"
 NO_IMPORT_FOLDER = "No import folder is set"
+NO_SOURCES_FOLDER = "No source files folder is set"
 #: The format of an import source the import folder holds.
 INTAKE_FORMAT = "shepherd-cases/1"
 #: The Data locations button that makes the suggested folder
@@ -710,6 +729,7 @@ REGISTRY_OPTION = "--registry"
 OUTSIDE_REPOSITORY = "a folder outside the repository"
 #: The suggested workspaces folder in words (`deployment_settings.suggested_words`).
 SUGGESTED_WORKSPACES = deployment_settings.suggested_words(KEY_WORKSPACES_ROOT)
+SUGGESTED_SOURCES = deployment_settings.suggested_words(KEY_SOURCES_DIR)
 #: The next step of every unset data location, and where it is in the GUI.
 CHOOSE_IN_DATA_LOCATIONS = f"Choose one in {DATA_LOCATIONS}"
 DATA_LOCATIONS_TARGET = "settings#shep-dl"
@@ -967,6 +987,134 @@ def intake_directory(environ: Optional[Mapping[str, str]] = None) -> Setting:
     )
 
 
+#: Why nothing can be downloaded, added or built with no source files folder
+#: set (`sources_directory`; the Datasets round, 2026-11-29).
+SOURCES_DIR_NOT_SET = (
+    f"{NO_SOURCES_FOLDER}, so Datasets cannot download, add or build from source files. "
+    f"Choose it in {DATA_LOCATIONS}: {OUTSIDE_REPOSITORY}, apart from the workspaces folder "
+    f"and the results registry; its {CREATE_SUGGESTED} makes {SUGGESTED_SOURCES}. "
+    f"Ref: {ENV_SOURCES_DIR}"
+)
+#: `SOURCES_DIR_NOT_SET` in parts.
+SOURCES_DIR_NOTICE = Notice(
+    key="sources_dir",
+    summary=f"{NO_SOURCES_FOLDER}.",
+    short=_relation(NO_SOURCES_FOLDER),
+    action=CHOOSE_IN_DATA_LOCATIONS,
+    target=DATA_LOCATIONS_TARGET,
+    details=(
+        "Keeps: the ontology and annotation files, once by content",
+        "Needed by: Datasets' downloads, added files and builds",
+        f"Place: {OUTSIDE_REPOSITORY}, apart from the workspaces folder and the results "
+        "registry",
+        f"Suggested folder: {SUGGESTED_SOURCES} ({CREATE_SUGGESTED})",
+    ),
+    ref=(ENV_SOURCES_DIR,),
+    name=SOURCES_FOLDER,
+)
+
+#: **The source files folder is kept apart** from the workspaces folder and the
+#: results registry (the Datasets round, §2.1): it may not be one of them, lie
+#: inside one or contain one. Inside the workspaces folder it would list as a
+#: broken workspace (every visible subfolder is listed), and the registry's
+#: versions and the source store must never hold each other's files. Each key
+#: and the keys it is kept apart from (`check_data_location`'s ``beside``). The
+#: same overlap between the registry and the workspaces folder is possible and
+#: left as it is (a BACKLOG row).
+KEPT_APART: Mapping[str, Tuple[str, ...]] = {
+    KEY_SOURCES_DIR: (KEY_WORKSPACES_ROOT, KEY_REGISTRY),
+    KEY_WORKSPACES_ROOT: (KEY_SOURCES_DIR,),
+    KEY_REGISTRY: (KEY_SOURCES_DIR,),
+}
+
+
+def _as_resolved(value: Any) -> Optional[Path]:
+    """A value a folder is set to, resolved when that works, else as given;
+    None for a value that is not an absolute path (it names no folder)."""
+    try:
+        path = Path(value)
+    except TypeError:
+        return None
+    if not path.is_absolute():
+        return None
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return path
+
+
+def _apart_refusal(key: str, resolved: Path,
+                   beside: Mapping[str, Iterable[Any]]) -> Optional[str]:
+    """Why `resolved`, a folder `key` is to be set to, is not apart from a
+    folder `KEPT_APART` keeps it from, as `beside` sets those (key -> every
+    value it is set to); None when it is apart from each."""
+    for other in KEPT_APART.get(key, ()):
+        for value in beside.get(other, ()) or ():
+            there = _as_resolved(value)
+            if there is None:
+                continue
+            if there == resolved:
+                relation = "is"
+            elif there in resolved.parents:
+                relation = "lies inside"
+            elif resolved in there.parents:
+                relation = "contains"
+            else:
+                continue
+            return (f"{_FIELDS[SAVED_VARIABLES[key]].name} {resolved} {relation} "
+                    f"{FIELD_NAMES[other]} {there}. The source files folder is kept apart from "
+                    "the workspaces folder and the results registry, so neither lists the "
+                    "other's files: give a folder outside each.")
+    return None
+
+
+def apart_values(key: str, saved: Any = None, environ: Optional[Mapping[str, str]] = None,
+                 *, values: Optional[Mapping[str, Any]] = None) -> Dict[str, Tuple[Any, ...]]:
+    """**Every value each folder `key` is kept apart from is set to**
+    (`KEPT_APART`), for `check_data_location`'s ``beside``: the one given in
+    the same save (`values`), the saved and the applied one (`saved`, a
+    `deployment_settings.SavedFile`; read now from `environ`'s file when
+    None), and the one a start-up setting of `environ` gives. A value of
+    `values` that is None clears that key, so its saved value still counts
+    until the save is written (the check is on the safe side)."""
+    if saved is None:
+        saved = deployment_settings.read_saved(environ)
+    values = values or {}
+    out: Dict[str, Tuple[Any, ...]] = {}
+    for other in KEPT_APART.get(key, ()):
+        found = [values.get(other), saved.saved.get(other), saved.applied.get(other),
+                 environment_value(other, environ)]
+        out[other] = tuple(value for value in found if value is not None)
+    return out
+
+
+def sources_directory(environ: Optional[Mapping[str, str]] = None) -> Setting:
+    """`SHEPHERD_SOURCES_DIR`, or the saved source files folder: where Datasets
+    keeps the ontology and annotation files it downloads or is given, once
+    by content (`src.kg.source_store`). Checked as the import folder is
+    (absolute, existing, outside the repository), and **kept apart** from the
+    workspaces folder and the registry in effect (`KEPT_APART`), whichever
+    setting made them overlap: a save refuses the overlap, and a read refuses
+    one a start-up setting made."""
+
+    def check(raw: Any) -> Path:
+        resolved = _check_sources_directory(raw)
+        in_effect = {KEY_WORKSPACES_ROOT: (workspaces_root(environ).value,),
+                     KEY_REGISTRY: (cohort_registry(environ).value,)}
+        refusal = _apart_refusal(KEY_SOURCES_DIR, resolved,
+                                 {key: tuple(v for v in vs if v is not None)
+                                  for key, vs in in_effect.items()})
+        if refusal is not None:
+            raise DirectoryRefused(refusal)
+        return resolved
+
+    return _directory_setting(
+        environ, ENV_SOURCES_DIR, unset=SOURCES_DIR_NOT_SET, check=check,
+        consequence="Datasets cannot download, add or build from source files until it is "
+                    "corrected.",
+    )
+
+
 def _check_evidence_dirs(entries: Iterable[str]) -> Tuple[Tuple[Path, ...], Optional[str]]:
     """The evidence directories `entries` name, resolved, in order, repeats
     kept once, and the note naming those whose state cannot be learned (kept
@@ -1039,7 +1187,9 @@ def training_evidence_dirs(environ: Optional[Mapping[str, str]] = None) -> Setti
     return Setting(ENV_TRAINING_EVIDENCE_DIRS, resolved, note=note, source=found.source)
 
 
-def check_data_location(key: str, value: Any) -> Tuple[Any, Optional[str]]:
+def check_data_location(key: str, value: Any, *,
+                        beside: Optional[Mapping[str, Iterable[Any]]] = None
+                        ) -> Tuple[Any, Optional[str]]:
     """A value to be saved for the data location `key` (a key of the saved
     settings file), checked now by the rule its setting is read by:
     ``(resolved, note)``, the resolved directory (a tuple of them for the
@@ -1047,19 +1197,31 @@ def check_data_location(key: str, value: Any) -> Tuple[Any, Optional[str]]:
     would give. The value saved is the one given; each read checks it again,
     as an environment value is checked.
 
+    With `beside` (`apart_values`: each folder `key` is kept apart from, and
+    every value it is set to), the folder must also be apart from those
+    (`KEPT_APART`): the save of the source files folder, and of the
+    workspaces folder or the registry while a source files folder is set.
+
     Raises:
         ValueError: `key` is not a data location or `value` is not of its
             shape (`deployment_settings.normalise_value`).
         DirectoryRefused: the rule refuses it, saying why.
     """
+    if key not in deployment_settings.KEYS:
+        raise ValueError(f"{key!r} is not a data location")
     value = deployment_settings.normalise_value(key, value)
     if value is None:
         return None, None
     if key == KEY_TRAINING_EVIDENCE_DIRS:
         return _check_evidence_dirs(value)
     check = {KEY_WORKSPACES_ROOT: _check_workspaces_root, KEY_REGISTRY: check_registry_root,
-             KEY_INTAKE_DIR: _check_intake_directory}[key]
-    return check(value), None
+             KEY_INTAKE_DIR: _check_intake_directory,
+             KEY_SOURCES_DIR: _check_sources_directory}[key]
+    resolved = check(value)
+    refusal = _apart_refusal(key, resolved, beside or {})
+    if refusal is not None:
+        raise DirectoryRefused(refusal)
+    return resolved, None
 
 
 def all_settings(environ: Optional[Mapping[str, str]] = None) -> Tuple[Setting, ...]:
@@ -1069,6 +1231,7 @@ def all_settings(environ: Optional[Mapping[str, str]] = None) -> Tuple[Setting, 
         workspaces_root(environ),
         cohort_registry(environ),
         intake_directory(environ),
+        sources_directory(environ),
         training_evidence_dirs(environ),
     )
 
