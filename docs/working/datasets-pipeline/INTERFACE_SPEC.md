@@ -912,7 +912,12 @@ def nothing_to_commit(plan: ImportPlan) -> Optional[str]   # G10: moved from scr
 
 **The form.**
 
-- Kind: "Supplied cases", "Generated split" or "Graph edges".
+- Kind: "Supplied cases", "Generated split" or "Graph edges". Decided 2026-11-29 (L-intake-eval, phase A fix stage):
+  the Kind control and the version table name the kinds by the app's one wording of a data kind,
+  `caveats.DATA_KIND_WORDS` through `renderers.kind_label` (**Supplied cohort version** / **Generated split** / **KG
+  edge set**), which Test, Models and Results already name the same versions by. `caveats.py` is no lane's file this
+  round, and a second set of names for one kind would make the version table, Test's version select and Models' rows
+  disagree; renaming a kind is a change of that one wording, the owner's.
 - Source: for Supplied, a file in the import folder (`kind="cases"`) or one sent from the browser (§2.3, cases).
 - Workspace: the Datasets selection.
 - Checkpoint: Graph edges only, operator only, from `model_list.checkpoint_choices`. It is dimmed with a reason when
@@ -1150,7 +1155,7 @@ These agree with the CP0 mockups (§5.6.1 lists what the mockups still change). 
 | Data job states | running ("◌ Downloading 1 of 2: MONDO"; a build's current stage), stopping, done ("● Downloaded 2 files at 07:44 UTC."), failed ("✕ Download ended: 1 of 2 files not kept."), cancelled ("○ Cancelled at 07:45 UTC. Nothing was kept."), interrupted ("○ Interrupted when the service stopped. Nothing was kept."; after a publish, "Interrupted after the workspace was published; it is complete."); while sending, "Keep this page open until the file is sent." |
 | Retry | Sources: **Retry MONDO** (one role) or **Retry N files**, a new job from the record (§2.6); a sent file: **Send the file again**. Workspaces: **Build again** (the form, kept or refilled from the record). **Cancel build** |
 | Workspaces | **New workspace…**, then the form's primary **Build workspace**; the existing **Use for training ›**. A role with one ready file is preselected; with several, the user picks (no default). The table's Sources cell names the two ontology releases ("HPO 2026-09-01, MONDO 2026-11-03"); the details list all four by role, version, digest and how each was acquired |
-| Evaluation data | **Import version…**; Kind **Supplied cases** / **Generated split** / **Graph edges**; Role; **Lost terms** (the partial policy); Version label; **Preview**, then **Import**; **Open in Test ›**; after a hand-off, **Back to Test ›** |
+| Evaluation data | **Import version…**; Kind **Supplied cases** / **Generated split** / **Graph edges** (drawn as **Supplied cohort version** / **Generated split** / **KG edge set**, the app's one wording of a kind: §2.9, 2026-11-29); Role; **Lost terms** (the partial policy); Version label; **Preview**, then **Import**; **Open in Test ›**; after a hand-off, **Back to Test ›** |
 | Test | **Import a version…** (opens Datasets › Evaluation data) |
 | Settings › Data locations | Row **Source files folder**: "Ontology and annotation files that Datasets downloads or adds, kept once by content. Needed to download, add or build." Unset: "No source files folder is set." (`SOURCES_DIR_NOTICE`); beside a dimmed action: "Needs a source files folder" (the `REASONS` phrase) |
 
@@ -1411,6 +1416,11 @@ on `claude/datasets-pipeline` itself.
   - the tests that pin them (moved to the flow or removed with the drawer); `test_the_import_is_one_at_a_time_and_there_is_no_upload`
     is rewritten to pin "only the controlled receiver, never Gradio's upload";
   - `IMPORT_LINE` and `BUILD_COMMAND`/`commands_html`, as shown words (the CLI stays documented in the guides);
+    2026-11-29 (phase A fix stage): `IMPORT_LINE` is retired. `BUILD_COMMAND`, `DEMO_COMMAND`, `COMMANDS`,
+    `commands_html`, `BUILD_STEP`, `BUILD_LINE` and `build_line_html` stay drawn on Workspaces until L-gui's
+    New workspace… gives W1 and W2 their next step: retired before it, an empty or unset workspaces folder
+    would name no way to build a dataset (the WebUI skill's §9). L-gui retires them with its build form, as
+    "the CLI-only build words" of §5.6;
   - the import-flow branches of `scripts/import_cohort.py`, which now go through `prepare_version`.
 
 ### 5.6 L-gui (T06); after the five lanes merge
@@ -1448,7 +1458,10 @@ on `claude/datasets-pipeline` itself.
   - **A03:** a Save in Change source… keeps the other roles' drafts.
   - **T02.3:** each role's size limit is said beside Choose a file….
   - **Firefox** where available, recorded separately.
-- **Retires:** the read-only Datasets docstring ("Nothing here is gated") and the CLI-only build words.
+- **Retires:** the read-only Datasets docstring ("Nothing here is gated") and the CLI-only build words
+  (`BUILD_COMMAND`, `DEMO_COMMAND`, `COMMANDS`, `commands_html`, `BUILD_STEP`, `BUILD_LINE`,
+  `build_line_html` and their tests in `test_webui_datasets.py`, left drawn by L-intake-eval until the
+  build form exists: §5.5, 2026-11-29).
 
 ### 5.6.1 Mockup changes, and spec changes the mockups caused
 
@@ -1467,6 +1480,9 @@ The GUI lane makes these changes when it commits the mockups:
    failed sent file, whose action is "Send the file again", not Retry (§2.6).
 5. **Size words** use §4.2's decimal limits ("Up to 1 GB" for MONDO, "Up to 250 MB" for the other roles, "Up to 64 MB"
    for a case file). The mockups already read so for MONDO.
+6. **Kind words** (added 2026-11-29 by L-intake-eval): E3, E4 and E6 name the kinds "Supplied cases" and "Graph edges";
+   the view draws the app's one wording of a kind ("Supplied cohort version", "KG edge set", §2.9), and the mockups
+   take it.
 
 The spec changed to agree with the mockups:
 
@@ -1547,6 +1563,8 @@ renderer for a job's state.
 | `tests/unit/test_job_slots.py` | Added 2026-11-29 by L-settings, which found it: once `run_while_idle` is deleted (§5.2's hand-off), the one test that called it asks the same answers of `run_with_slots` (closed slots, an unknown resource). Nothing else in it changes |
 | `tests/unit/test_webui_runtime_settings.py` | Added 2026-11-29 by L-settings, which found it: its Display test at 1850 × 960 held every Settings panel's body to no scroll. Data locations' fifth row (Source files folder, §2.1) runs that body past the window, so it now accepts that body scrolling with the shared scroll cue, SW-LK1's done-when, as `test_webui_data_locations.py` checks it. Runtime settings, Display and the page still may not scroll. Nothing else in it changes |
 | `src/kg/disease_allocation.py` | Added 2026-11-29 by L-build, which found it: the fraction rule of `allocate_diseases` (`:334-340`) becomes `validate_val_fraction`, called by `allocate_diseases` and by the build's phase-one check (§2.8 step 1), so the check before reading anything is the allocator's own rule, not a copy. Words and behaviour unchanged; nothing else in it changes |
+| `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
+| `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

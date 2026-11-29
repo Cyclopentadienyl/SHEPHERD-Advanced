@@ -1380,8 +1380,11 @@ def test_no_component_keeps_ordinary_help_in_info(built):
     each of Settings' fields applies (`runtime_settings.FIELD_INFO`: the two
     runtime fields and, since 2026-11-25, where the Display choice applies), and
     the Diagnosis fields' rules (`diagnosis_panel.FIELD_INFO`: which HPO ids
-    are read, what a blank Patient ID does); no ordinary help is kept there."""
+    are read, what a blank Patient ID does), and the import form's notes
+    (`evaluation_import.FIELD_INFO`: where the case files come from, what a
+    role is, the label's one rule); no ordinary help is kept there."""
     from src.webui.components import diagnosis_panel as dp
+    from src.webui.components import evaluation_import as ev
     from src.webui.components import finetune_page as fp
     from src.webui.components import runtime_settings as rs
     from src.webui.components import training_console as tc
@@ -1398,6 +1401,7 @@ def test_no_component_keeps_ordinary_help_in_info(built):
                      if name in fp.FINETUNE_FIELDS})
     expected.update(rs.FIELD_INFO)
     expected.update(dp.FIELD_INFO)
+    expected.update(ev.FIELD_INFO)
     # The one Device note, on every Device field, where no CUDA device is
     # visible (R-32, `training_console.device_note`).
     if tc.device_note():
@@ -1468,11 +1472,13 @@ def test_the_test_and_models_texts_are_an_answer_and_the_budgets_items_at_most(b
     registered text meets (`help.TEXT_BUDGET`, the skill's §7: none or 2-4).
     R-74 said three before that budget existed; the sweep wrote these texts
     to the budget (lanes L3 and L4), and a page's own count beside it would be
-    a second rule for the same thing."""
+    a second rule for the same thing. The import's texts moved with it from
+    Test to Datasets › Evaluation data (the Datasets round, N01) and are held
+    to the same rule there."""
     _demo, registry, _texts = built
     keys = [e.key for e in registry.entries()
-            if e.key.startswith(("shep-test-", "test-", "models-"))]
-    assert len(keys) >= 24
+            if e.key.startswith(("shep-test-", "test-", "models-", "shep-ds-ev-", "eval-"))]
+    assert len(keys) >= 23
     budget = h.TEXT_BUDGET
     for entry in registry.entries():
         if entry.key in keys:

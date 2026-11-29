@@ -708,7 +708,7 @@ def test_the_test_page_lists_a_kg_edge_set_and_its_start_says_why_it_is_not_meas
         assert f"<code>{name}</code>{value}: {html.escape(unit)}" in shown, name
     assert f"<code>edges_without_negative</code> {counts['edges_without_negative']}:" in shown
     assert "source cases" not in shown and "ranked-eligible" not in shown
-    assert tp.kg_edges_empty_html(page) == "" and "No KG edge set" not in shown
+    assert "No KG edge set" not in shown
     (row,) = [v for v in page["versions"] if v["label"] == "kg-test"]
     model = {"record": "model", "learning_stage": "finetune", "task": "disease",
              "capabilities": described("finetune", "disease")}

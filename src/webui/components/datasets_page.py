@@ -1,10 +1,30 @@
 """
-Research › Prepare › Datasets: the server's workspaces, read-only (M5-2, UI-A).
-================================================================================
-`docs/working/PLAN_TEST_RESULTS.md` §6, "M5's boundaries": a read-only Datasets
-page over the server's workspace list. The same list Training, Test and Models
-choose from (`server_lists.list_workspaces`), drawn with the shared dataset
-renderer (`renderers.dataset_identity_html` and its pieces).
+Research › Prepare › Datasets: the server's workspaces and their evaluation data (M5-2, UI-A).
+=============================================================================================
+`docs/working/PLAN_TEST_RESULTS.md` §6, "M5's boundaries", and the Datasets
+round (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §2.10, phase 1): one
+page, its views chosen by a level-3 segmented control over both panels
+(`VIEWS`, ``#shep-ds-view``): **Workspaces** (the default) and **Evaluation
+data** (`evaluation_import.create_evaluation_view`; the Sources view is the GUI
+lane's). Every view has one form: a list on the left, the selected item's
+details on the right, each panel one scroll region between its header and its
+footer, the footer holding its one primary action.
+
+- **One selection.** The views share the workspace selected (``selected``), and
+  every writer of it or of the view shown (the page's opening, a row chosen, the
+  Evaluation data's Workspace select, a version chosen, the run bar's change,
+  the read after an import) runs in one queued group of one
+  (`DATASETS_SELECTION`, ``trigger_mode="multiple"``), so a slow read never
+  writes back a selection it started from over one chosen meanwhile (G4).
+- **A view asked by another page** (`PageContext.datasets_view`:
+  ``{"view", "workspace", "return_to"}``) is taken, and cleared, by the page's
+  next opening: Test's "Import a version…" opens Evaluation data on its
+  workspace, with "Back to Test ›" for that visit while Test's workspace stays
+  chosen (an opening without a request, or another workspace chosen, ends it).
+
+**Workspaces**: the server's workspace list, the same list Training, Test and
+Models choose from (`server_lists.list_workspaces`), drawn with the shared
+dataset renderer (`renderers.dataset_identity_html` and its pieces).
 
 - **The panel's title** names its content and count, "Workspaces (5)" (never
   the tab's name again), over one line on what the list is.
@@ -24,19 +44,16 @@ renderer (`renderers.dataset_identity_html` and its pieces).
   bar's form (`renderers.dataset_marks_html`): the shared body
   (`renderers.dataset_details_html`: the fingerprint with Copy, the disease
   split and seeds, one fact per row, the manifest's files behind "Manifest
-  contents (N files) ›"), its **registered data versions** (`versions_html`),
-  and how it compares with the other listed workspaces ("Same graph build as
-  …, another cut: …"; "Same dataset as …"). The manifests and the registry
-  are read once per refresh (`read_datasets`), not on each selection.
-- **Data versions**: the registry's versions mapped against the workspace's
+  contents (N files) ›"), how many **data versions** are mapped against it
+  (`versions_html`: Evaluation data lists them, once), and how it compares
+  with the other listed workspaces ("Same graph build as …, another cut: …";
+  "Same dataset as …"). The manifests and the registry are read once per
+  refresh (`read_datasets`), not on each selection.
+- **Data versions**: the registry's versions mapped against each workspace's
   graph, read by the registry's one listing (`server_lists.list_cohort_versions`)
   and compared by the one comparison Test and Diagnosis use
-  (`workspaces.workspace_binding`, `binding_state`): each by its label, its kind
-  and role, and the measurements its data admits (`protocols.inputs_refusal`,
-  the data side of Test's measurement rule; the model chosen on Test decides
-  the rest), the others' reasons one click away. Versions are imported where
-  they always were (Test's "Import a new version…", `scripts/import_cohort.py`);
-  this page adds no importer.
+  (`workspaces.workspace_binding`, `binding_state`). Evaluation data lists
+  them and imports one (`evaluation_import`).
 - **No absolute path, for any request**: the list is read through the
   dashboard's one workspace reader (`src/webui/components/workspaces.py`): a
   path under the root is cut to the part inside it, any other absolute path (a
@@ -64,9 +81,11 @@ renderer (`renderers.dataset_identity_html` and its pieces).
   while the whole table does not fit, and the selected row's details then
   say them), and an empty list asks for no table's width.
 
-Nothing here is gated: it reads small JSON files (the manifest, the dataset
-record, the build record, the registry's version manifests), never a
-checkpoint, so a request D8 refuses sees the same page.
+What every request sees is read from small JSON files (the manifest, the
+dataset record, the build record, the registry's version manifests), never a
+checkpoint, so a request D8 refuses sees the same lists. The acts are gated
+(D8): an import and the checkpoint list a KG edge set is taken from
+(`evaluation_import`); "Use for training ›" changes only this session's run bar.
 
 Module: src/webui/components/datasets_page.py
 """
@@ -77,8 +96,7 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
 
-from src.evaluation import protocols
-from src.evaluation.caveats import DATA_KIND_WORDS, MEASUREMENT_NAMES, label_words
+from src.webui.components import evaluation_import as ev
 from src.webui.components import renderers as r
 from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, serving_workspace
@@ -93,10 +111,30 @@ from src.webui.components.workspaces import (
     version_row,
     workspace_binding,
 )
-from src.webui.shell import page_elem_id, plain_html
-from src.webui.style import CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARROW_ATTR, SIDE
+from src.webui.operator_access import operator_access
+from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.style import (CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARROW_ATTR, SEG_WHOLE,
+                             SIDE)
 
 logger = logging.getLogger(__name__)
+
+#: **The page's views**, the level-3 segmented control's options (label, value):
+#: Workspaces first, the default. The GUI lane adds Sources between them.
+WORKSPACES, EVALUATION = "workspaces", "evaluation"
+VIEWS = (("Workspaces", WORKSPACES), ("Evaluation data", EVALUATION))
+#: **The one queued group of every writer of the Datasets selection** (the
+#: workspace selected, the version chosen, the view shown): one event at a time,
+#: first asked first run, each starting from what the one before it wrote (G4:
+#: the refresh, a row's choice and the run bar's change each ran in a group of
+#: its own, so a slow refresh wrote back the row it read over one clicked
+#: meanwhile). The group is the server's, as Test's selection group is.
+DATASETS_SELECTION = "shep-ds-selection"
+#: The keyword arguments of every writer of the selection.
+SELECTION = {"concurrency_id": DATASETS_SELECTION, "concurrency_limit": 1}
+#: ...and of every listener among them (a `.then` step takes the group only): with
+#: Gradio's default a choice asked while the same listener's event waits is dropped.
+EVERY_ONE = {"trigger_mode": "multiple"}
+
 
 #: How a dataset is built (no building in the WebUI, BACKLOG 29): the command
 #: that writes a trainable workspace (graph, samples, manifest and dataset
@@ -515,62 +553,23 @@ def optional_html(row: Mapping[str, Any]) -> str:
         ("Sources", r.sources_html(row))]) + "</div>")
 
 
-#: Where a data version is imported: the entries that always made one (no
-#: importer on this page).
-IMPORT_LINE = ("Import one on the Test page (“Import a new version…”) or on the server with "
-               "<code>scripts/import_cohort.py</code>.")
-
-
-def _kind_text(kind: Any) -> str:
-    """A version's data kind as a label names it ("Supplied cohort version",
-    "KG edge set", "Generated split"; `caveats.DATA_KIND_WORDS`), or Unknown
-    for a kind this build does not read, beside its recorded name."""
-    if kind in DATA_KIND_WORDS:
-        return r.e(label_words(DATA_KIND_WORDS[kind]))
-    return f'{r.status_mark("neutral", r.UNKNOWN)} {r.ident_html(kind)}'
-
-
-def admitted_measurements(version: Mapping[str, Any]) -> tuple:
-    """The measurements a version's data admits and, for each other one that
-    measures its kind, why not: the data side of Test's one rule
-    (`protocols.inputs_refusal`, which Start's reason and the run apply too),
-    in definition order, each by its plain words (`caveats.MEASUREMENT_NAMES`).
-    The model chosen on Test decides the rest (`protocols.available`)."""
-    kind, counts = version.get("kind"), version.get("counts")
-    admitted, refused = [], []
-    for name in protocols.names():
-        reason = protocols.inputs_refusal(name, kind, counts)
-        if reason is None:
-            admitted.append(MEASUREMENT_NAMES.get(name, name))
-        elif kind in protocols.PROTOCOLS[name].data_kinds:
-            refused.append((MEASUREMENT_NAMES.get(name, name), reason))
-    return admitted, refused
-
-
-def _measurements_cell(version: Mapping[str, Any]) -> str:
-    admitted, refused = admitted_measurements(version)
-    cell = (r.e(", ".join(admitted)) if admitted
-            else r.status_mark("neutral", "None admitted"))
-    if refused:
-        names = ", ".join(name for name, _why in refused)
-        reasons = "".join(f"<p><b>{r.e(name)}</b>: {r.e(why)}</p>" for name, why in refused)
-        # Each name whole and the chevron joined to the last one: the label wraps only
-        # between names, never at a name's own hyphen, never "›" alone on a line.
-        cell += (f'<details class="shep-more"><summary>Not admitted: {r.whole_words(names)}'
-                 f"\u00a0›</summary>{reasons}</details>")
-    return cell
+#: Where the workspace's data versions are listed and imported: the Evaluation
+#: data view, by its name (one list of versions on the page, G11).
+VERSIONS_THERE = "Evaluation data lists them."
+NO_VERSION_YET = ("No data version is mapped against this workspace’s graph yet. Import one in "
+                  "Evaluation data.")
 
 
 def versions_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
-    """The workspace's registered data versions (the module docstring): a
-    table of the versions mapped against its graph, each by its label, kind,
-    role and the measurements its data admits; under it how many others the
-    registry holds; or, in its own words, why none is shown (no registry, the
-    workspace not checked, none mapped against it yet), with where a version
-    is imported. No usable registry is the registry's notice
-    (`renderers.notice_block`, said once on the screen, here), its link to
-    Settings › Data locations only when the page shows no other notice (the
-    workspaces folder's, whose link goes there too)."""
+    """**How many registered data versions are mapped against the workspace's graph**
+    (the module docstring), and where they are listed: Evaluation data lists each
+    one (`evaluation_import`), so this view says the count, never the list again
+    (each fact once, G11); under it how many others the registry holds; or, in its
+    own words, why none is shown (no registry, the workspace not checked, none mapped
+    against it yet). No usable registry is the registry's notice
+    (`renderers.notice_block`, said once on the screen, here), its link to Settings
+    › Data locations only when the page shows no other notice (the workspaces
+    folder's, whose link goes there too)."""
     versions = {str(v.get("label")): v for v in data.get("versions") or []}
     mine = row.get("versions") or {}
     bound = [versions[label] for label in mine.get("bound") or [] if label in versions]
@@ -599,21 +598,13 @@ def versions_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     tail = (f'<p class="shep-sub">Not listed here: {r.e(", ".join(others))}.</p>'
             if others else "")
     if not bound:
-        return (f'<div class="shep-ds-versions">{title}<div class="shep-reason"><span>No data '
-                f"version is mapped against this workspace’s graph yet. {IMPORT_LINE}</span>"
-                f"</div>{tail}</div>")
-    body = "".join(
-        f'<tr><td class="shep-w600">{r.whole_words(version.get("label"))}</td>'
-        f'<td>{_kind_text(version.get("kind"))}</td>'
-        f'<td>{r.ident_html(version.get("role"))}</td>'
-        f"<td>{_measurements_cell(version)}</td></tr>" for version in bound)
-    table = ('<div class="shep-tbl-wrap"><table class="shep-tbl shep-dsvtbl" '
-             'aria-label="Data versions"><thead><tr><th scope="col">Version</th>'
-             '<th scope="col">Kind</th><th scope="col">Role</th>'
-             f'<th scope="col">Measurements</th></tr></thead><tbody>{body}</tbody></table></div>')
-    lead = ('<p class="shep-sub">In the server’s registry, mapped against this workspace’s '
-            "graph: what its data admits. The model chosen on Test must take it too.</p>")
-    return f'<div class="shep-ds-versions">{title}{lead}{table}{tail}</div>'
+        return (f'<div class="shep-ds-versions">{title}<p class="shep-ds-what">'
+                f"{r.e(NO_VERSION_YET)}</p>{tail}</div>")
+    n = len(bound)
+    said = (f"{n} version{'' if n == 1 else 's'} {'is' if n == 1 else 'are'} mapped against this "
+            f"workspace’s graph. {VERSIONS_THERE}")
+    return (f'<div class="shep-ds-versions">{title}<p class="shep-ds-what">{r.e(said)}</p>'
+            f"{tail}</div>")
 
 
 #: Row clicks (and Enter on a focused row) become the table's click event.
@@ -630,52 +621,137 @@ element.addEventListener('keydown', function (e) {
 """
 
 
+def view_updates(view: Any, form_open: Any) -> List[Any]:
+    """The panels the view shows (Workspaces' two, Evaluation data's list and its
+    details or its form), in `create_datasets_page`'s ``panels`` order."""
+    workspaces, evaluation = view != EVALUATION, view == EVALUATION
+    return [gr.update(visible=workspaces), gr.update(visible=workspaces),
+            gr.update(visible=evaluation), gr.update(visible=evaluation and not form_open),
+            gr.update(visible=evaluation and bool(form_open))]
+
+
+def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
+    """**The view another page asked for** (`PageContext.datasets_view`), taken as
+    the page opens: its view, its workspace while it is a name, its return; with
+    none, the view and workspace as they were, and no return. A return belongs to
+    the visit another page opened (Test's "Import a version…" asks for "Back to Test
+    ›"), so the page opened again any other way has none: kept, it handed a version
+    without its workspace to a Test page that never asked for it (IE-8)."""
+    if not isinstance(handed, Mapping):
+        return view, name, None
+    view = handed.get("view") if handed.get("view") in (WORKSPACES, EVALUATION) else view
+    name = handed.get("workspace") or name
+    return view, name, handed.get("return_to")
+
+
 def create_datasets_page(ctx: Any) -> None:
     """Build Research › Prepare › Datasets (the page contract: `src/webui/shell.py`)."""
     ctx.help.topics(PAGE_HELP)
     data_state = gr.State({"rows": [], "serving": None, "problem": None})
     selected = gr.State(None)
-    with gr.Row(elem_classes=["shep-page", "shep-datasets"], equal_height=False):
-        # Sized by what each holds (`PAGE_CSS`, the shared `shep-sized`), not by
-        # shares fitted to one window.
-        with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-main"]):
-            header = plain_html(header_html({"rows": []}), elem_id="shep-ds-header")
-            table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s workspace '
-                               'list…</p>', elem_id="shep-ds-table", js_on_load=_ROWS_JS)
-            # The one quiet line under a listed table (drawn only with one,
-            # `PAGE_CSS`): an empty list says how in its own place.
-            plain_html(build_line_html(), elem_id="shep-ds-notes")
-        with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"]):
-            details = plain_html(details_html({}, None), elem_id="shep-ds-details")
-            with gr.Row(elem_classes=["shep-panel-ft"]):
-                use = gr.Button("Use for training ›", variant="primary", interactive=False,
-                                elem_id=USE_ID, scale=0)
-                use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note")
+    access = gr.State({"allowed": False, "reason": None})
+    return_to = gr.State(None)
+    with gr.Column(elem_classes=["shep-ds-frame"], elem_id="shep-ds-frame"):
+        with gr.Row(elem_classes=["shep-bar", "shep-ds-viewbar"], elem_id="shep-ds-viewbar"):
+            view = gr.Radio(choices=list(VIEWS), value=WORKSPACES, label="Datasets view",
+                            show_label=False, container=False, elem_id="shep-ds-view",
+                            elem_classes=["shep-seg", SEG_WHOLE])
+        with gr.Row(elem_classes=["shep-page", "shep-datasets"], equal_height=False):
+            # Sized by what each holds (`PAGE_CSS`, the shared `shep-sized`), not by
+            # shares fitted to one window.
+            with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-main"],
+                           elem_id="shep-ds-ws-main") as ws_main:
+                header = plain_html(header_html({"rows": []}), elem_id="shep-ds-header")
+                with gr.Column(elem_classes=["shep-ds-scroll"], elem_id="shep-ds-ws-body"):
+                    table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s '
+                                       'workspace list…</p>', elem_id="shep-ds-table",
+                                       js_on_load=_ROWS_JS)
+                    # The one quiet line under a listed table (drawn only with one,
+                    # `PAGE_CSS`): an empty list says how in its own place.
+                    plain_html(build_line_html(), elem_id="shep-ds-notes")
+            with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"],
+                           elem_id="shep-ds-ws-side") as ws_side:
+                details = plain_html(details_html({}, None), elem_id="shep-ds-details",
+                                     elem_classes=["shep-ds-scroll"])
+                with gr.Row(elem_classes=["shep-panel-ft"]):
+                    use = gr.Button("Use for training ›", variant="primary", interactive=False,
+                                    elem_id=USE_ID, scale=0)
+                    use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note")
+            evaluation = ev.create_evaluation_view(ctx, ev.EvaluationHost(
+                data=data_state, workspace=selected, access=access, return_to=return_to,
+                selection=SELECTION, read=read_datasets))
+    panels = [ws_main, ws_side, evaluation.main, evaluation.side, evaluation.form]
+    workspaces_outputs = [header, table, details, use, use_note]
 
-    def _refresh(current, run_bar):
+    def _workspaces(data, name, run_bar):
+        return [header_html(data), table_html(data, run_bar, name), details_html(data, name),
+                _use_update(data, name), use_note_html(data, name)]
+
+    def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request):
+        """The page shown: everything read again (`read_datasets`) and D8's answer for
+        this request; a view another page asked for taken and cleared, its return
+        with it (`handed_view`)."""
         data = read_datasets()
+        shown, current, back = handed_view(handed, shown, current)
         names = [x["name"] for x in data["rows"]]
         chosen = current if current in names else (names[0] if names else None)
-        return (data, chosen, header_html(data), table_html(data, run_bar, chosen),
-                details_html(data, chosen), _use_update(data, chosen),
-                use_note_html(data, chosen))
+        decision = operator_access(request)
+        allowed = {"allowed": decision.allowed, "reason": decision.reason}
+        opened = bool(form_open) and shown == EVALUATION
+        return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened),
+                *_workspaces(data, chosen, run_bar),
+                *evaluation.draw(data, chosen, label, allowed, back)]
 
-    refresh = {"fn": _refresh, "inputs": [selected, ctx.training_workspace],
-               "outputs": [data_state, selected, header, table, details, use, use_note],
-               "show_progress": "hidden"}
-    ctx.on_page_open("datasets", refresh)
+    refresh_outputs = [data_state, selected, access, return_to, ctx.datasets_view, view, *panels,
+                       *workspaces_outputs, *evaluation.outputs]
+    ctx.on_page_open("datasets", {
+        "fn": _refresh,
+        "inputs": [selected, ctx.training_workspace, view, evaluation.version,
+                   ctx.datasets_view, evaluation.form_open],
+        "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION})
 
-    def _select(data, run_bar, evt: gr.EventData):
+    def _chosen(data, name, current, run_bar, label, allowed, back):
+        """A workspace chosen in the page (a row, the Workspace select): the selection
+        and everything drawn from it. Another workspace than the one chosen ends a
+        return to Test: "Back to Test ›" hands a version only, for Test's own
+        workspace, so with another one chosen the version goes with its workspace
+        ("Open in Test ›", IE-8)."""
+        names = [x["name"] for x in data.get("rows") or []]
+        if name not in names:
+            return [gr.update()] * (2 + len(workspaces_outputs) + len(evaluation.outputs))
+        back = back if name == current else None
+        return [name, back, *_workspaces(data, name, run_bar),
+                *evaluation.draw(data, name, label, allowed, back)]
+
+    def _select(data, current, run_bar, label, allowed, back, evt: gr.EventData):
         raw = getattr(evt, "_data", None)
         key = raw.get("key") if isinstance(raw, Mapping) else None
-        names = [x["name"] for x in data.get("rows") or []]
-        if key not in names:
-            return gr.update(), gr.update(), gr.update(), gr.update(), gr.update()
-        return (key, table_html(data, run_bar, key), details_html(data, key),
-                _use_update(data, key), use_note_html(data, key))
+        return _chosen(data, key, current, run_bar, label, allowed, back)
 
-    table.click(_select, inputs=[data_state, ctx.training_workspace],
-                outputs=[selected, table, details, use, use_note], show_progress="hidden")
+    select_outputs = [selected, return_to, *workspaces_outputs, *evaluation.outputs]
+    table.click(_select, inputs=[data_state, selected, ctx.training_workspace, evaluation.version,
+                                 access, return_to],
+                outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
+
+    def _pick_workspace(data, name, current, run_bar, label, allowed, back):
+        """Evaluation data's Workspace select: the shared selection, as a row's choice."""
+        return _chosen(data, name, current, run_bar, label, allowed, back)
+
+    picked(evaluation.workspace_select)(
+        _pick_workspace, inputs=[data_state, evaluation.workspace_select, selected,
+                                 ctx.training_workspace, evaluation.version, access, return_to],
+        outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
+
+    def _switch(data, name, run_bar, shown, label, allowed, back, form_open):
+        """A view chosen: its panels, each drawn from the data read (a read after an
+        import included), the selection kept."""
+        return [*view_updates(shown, form_open), *_workspaces(data, name, run_bar),
+                *evaluation.draw(data, name, label, allowed, back)]
+
+    view.input(_switch, inputs=[data_state, selected, ctx.training_workspace, view,
+                                evaluation.version, access, return_to, evaluation.form_open],
+               outputs=[*panels, *workspaces_outputs, *evaluation.outputs],
+               show_progress="hidden", **SELECTION, **EVERY_ONE)
 
     def _use(data, name):
         row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
@@ -687,12 +763,25 @@ def create_datasets_page(ctx: Any) -> None:
               outputs=[ctx.training_workspace, *ctx.nav_outputs], show_progress="hidden",
               **ctx.training_workspace_writes)
 
+    def _to_test(data, name, label, back):
+        """**Open in Test ›** or **Back to Test ›**: the version (and, unless Test
+        opened this view, the workspace) handed to Test (`evaluation_import
+        .test_hand_off`), Test opened; the return used once."""
+        handed = ev.test_hand_off(data, name, label, back)
+        if handed is None:
+            return (gr.update(), gr.update(), *ctx.no_nav())
+        return (handed, None, *ctx.go("test"))
+
+    evaluation.test_button.click(_to_test, inputs=[data_state, selected, evaluation.version, return_to],
+                          outputs=[ctx.test_model, return_to, *ctx.nav_outputs],
+                          show_progress="hidden", **SELECTION)
+
     def _run_bar_changed(data, name, run_bar):
         return table_html(data, run_bar, name)
 
     ctx.training_workspace.change(_run_bar_changed,
                                   inputs=[data_state, selected, ctx.training_workspace],
-                                  outputs=[table], show_progress="hidden")
+                                  outputs=[table], show_progress="hidden", **SELECTION)
 
 
 def _use_update(data: Mapping[str, Any], name: Optional[str]) -> Any:
@@ -769,11 +858,62 @@ PAGE_CSS = f"""
    form moved Built and Sources into the details, which then scrolled (the sweep's L7 check, K3). */
 {SIDE} {{
   {_PAGE} .shep-panel.shep-ds-main {{ min-width: max(var(--shep-panel-min), var({FIT_WANT}, 0px)) !important; }}
-  {_PAGE} #shep-ds-table {{ flex: 0 1 auto !important; overflow: auto !important; }}
   {_PAGE} #shep-ds-table .shep-tbl-wrap {{ overflow: visible; }}
-  {_PAGE} #shep-ds-details {{ flex: 1 1 auto !important; min-height: 0; overflow: auto !important; }}
 }}
-"""
+/* **The view switch** (level 3, `.shep-seg`), over both panels on the page's ground, and the
+   frame under it: side by side the panels take the rest of the height, each panel one scroll
+   region (`.shep-ds-scroll`) between its header and its footer (the skill's §1, §2; the CP0
+   mockups' proposed sheet, `docs/working/datasets-pipeline/mockups/src/mockup.css`). */
+{_PAGE} .shep-ds-viewbar {{
+  padding: 0 0 var(--shep-space-3) !important; margin: 0 !important; background: none !important;
+  border: 0 !important; box-shadow: none !important; flex: none !important;
+}}
+{_PAGE} .shep-ds-viewbar > fieldset.shep-seg {{ padding: 0 !important; flex: none !important; }}
+{SIDE} {{
+  {_PAGE} .column.shep-ds-frame {{
+    height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 0 !important;
+  }}
+  {_PAGE} .shep-ds-frame > .shep-page {{ flex: 1 1 auto; height: auto; min-height: 0; }}
+  {_PAGE} .shep-ds-scroll {{ flex: 1 1 auto !important; min-height: 0; overflow: auto !important; }}
+}}
+/* A panel's scroll region is a column of its blocks at their own heights: it scrolls, they
+   never shrink. */
+{_PAGE} .shep-ds-scroll {{ gap: 0 !important; }}
+{_PAGE} .shep-ds-scroll > * {{ flex: none !important; }}
+/* The details panels of both views share one size (the old `.shep-ds-details`). */
+{_PAGE} .shep-panel.shep-ds-details-panel {{
+  --shep-panel-basis: 31rem; --shep-panel-grow: 1; --shep-panel-min: 31rem;
+}}
+{_PAGE} .shep-panel.shep-ds-main.shep-ds-ev-main {{ --shep-panel-min: 32rem; }}
+/* Panel bodies and footers: the one primary action, then its words (a reason or what it
+   does), on the footer's line while they fit. */
+{_PAGE} .shep-ds-bd {{ gap: var(--shep-space-3); }}
+{_PAGE} .shep-ds-bd > .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}
+{_PAGE} .shep-ds-what {{ margin: 0; color: var(--shep-text-2); }}
+{_PAGE} .shep-panel-ft > .shep-ds-ftnote {{ flex: 1 1 14rem !important; min-width: 0 !important; }}
+{_PAGE} .shep-panel-ft > .shep-ds-ftnote .shep-reason {{ margin: 0; }}
+/* Forms in the details' place: a column of Gradio blocks on the panel's one content edge. */
+{_PAGE} .shep-ds-form {{
+  padding: var(--shep-space-2) var(--shep-inset) var(--shep-space-4) !important; gap: var(--shep-space-2) !important;
+}}
+{_PAGE} .shep-ds-form > .block.padded,
+{_PAGE} .shep-ds-form > .row > .block.padded,
+{_PAGE} .shep-ds-form > fieldset.block {{ padding-inline: 0 !important; }}
+{_PAGE} .shep-ds-form > .row {{ gap: var(--shep-space-2) var(--shep-space-4) !important; flex-wrap: wrap !important; justify-content: flex-start !important; }}
+{_PAGE} .shep-ds-form .block {{ margin-inline: 0 !important; }}
+/* Gradio wraps a row's fields in one `.form` box: it takes the row and wraps them, each at its
+   own width (the CP0 mockups draw the fields without it). */
+{_PAGE} .shep-ds-form > .row > .form {{
+  flex: 1 1 100% !important; flex-wrap: wrap !important; gap: var(--shep-space-2) var(--shep-space-4) !important;
+}}
+{_PAGE} .shep-ds-picks > .form > .block {{ flex: 1 1 15rem !important; min-width: min(15rem, 100%) !important; }}
+/* A note with nothing to say and a pair with no field shown take no gap of the form's column. */
+{_PAGE} .shep-ds-form > .block.shep-html:has(> .html-container > div:empty),
+{_PAGE} .shep-ds-form > .row:not(:has(.block)) {{ display: none !important; }}
+{_PAGE} .shep-ds-row > .form > .block.shep-w-name {{ flex: 0 1 20rem !important; }}
+{_PAGE} .shep-ds-row > .form > .block.shep-w-num2 {{ flex: 0 1 11rem !important; }}
+/* Evaluation data's own rules, a view of this page (`evaluation_import.PAGE_CSS`). */
+{ev.PAGE_CSS}"""
 
 
 __all__ = [
@@ -784,9 +924,10 @@ __all__ = [
     "DEMO_COMMAND",
     "DETAILS_NONE",
     "DETAILS_SELECT",
+    "DATASETS_SELECTION",
     "DETAILS_TITLE",
-    "IMPORT_LINE",
     "INTRO",
+    "NO_VERSION_YET",
     "NO_WORKSPACE_YET",
     "OUTSIDE_PATH",
     "PAGE_CSS",
@@ -794,7 +935,7 @@ __all__ = [
     "ROOT_REFUSED",
     "USE_NOTE",
     "USE_FOR_TRAINING",
-    "admitted_measurements",
+    "VIEWS",
     "build_line_html",
     "commands_html",
     "comparison_html",
@@ -807,5 +948,6 @@ __all__ = [
     "redact",
     "table_html",
     "use_note_html",
+    "view_updates",
     "versions_html",
 ]

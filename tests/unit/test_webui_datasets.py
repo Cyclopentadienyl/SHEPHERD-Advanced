@@ -57,6 +57,7 @@ gr = pytest.importorskip("gradio")
 from src.utils.fingerprint import file_sha256  # noqa: E402
 from src.webui import style  # noqa: E402
 from src.webui.components import datasets_page as dsp  # noqa: E402
+from src.webui.components import evaluation_import as ev  # noqa: E402
 from src.webui.components import renderers as r  # noqa: E402
 
 ODD = "<b>odd&name"
@@ -453,10 +454,17 @@ def test_use_for_training_selects_the_workspace_in_this_session_and_opens_traini
 
 
 def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monkeypatch):
+    from tests.fixtures.operator_access import operator_request
+
     _serving(monkeypatch, str(root / "demo"))
     demo, ctx, fns = _page()
     refresh = fns["_refresh"]
-    data, chosen, header, table, details, use, note = refresh.fn(None, None)
+    answer = refresh.fn(None, None, dsp.WORKSPACES, None, None, False,
+                        operator_request(monkeypatch))
+    data, chosen, allowed, back, handed, shown = answer[:6]
+    header, table, details, use, note = answer[11:16]
+    assert allowed["allowed"] is True and back is None and handed is None
+    assert shown == dsp.WORKSPACES
     assert chosen == data["rows"][0]["name"]
     assert '<h2>Workspaces <span class="shep-muted">(5)</span></h2>' in header
     assert "read-only" not in header and "Datasets" not in header
@@ -466,8 +474,9 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Event:
         _data = {"key": "scratch_ws"}
 
-    key, table, details, use, note = select.fn(data, None, Event())
-    assert key == "scratch_ws" and use["interactive"] is False
+    key, back, _header, table, details, use, note, *_evaluation = select.fn(
+        data, chosen, None, None, allowed, None, Event())
+    assert key == "scratch_ws" and back is None and use["interactive"] is False
     # Its reason once in the details: the line that says the manifest was not
     # read, not again as a "Not trainable" row.
     why = next(x for x in data["rows"] if x["name"] == "scratch_ws")["not_trainable"]
@@ -479,7 +488,7 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Forged:
         _data = {"key": "../../etc"}
 
-    assert select.fn(data, None, Forged()) == (gr.update(),) * 5
+    assert select.fn(data, chosen, None, None, allowed, None, Forged()) == [gr.update()] * 19
 
 
 def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, monkeypatch):
@@ -775,14 +784,18 @@ def test_the_details_list_the_versions_test_reads_by_the_same_comparison(
                                  if binding_state(v, binding)[0] == "bound"], row["name"]
     html = dsp.details_html(data, "demo")
     assert "Data versions <span class=\"shep-muted\">(2)</span>" in html
-    assert "aria-selected" not in html + dsp.table_html(data, None, "demo")
+    # Said once on the page (G11): the count here, each version in Evaluation data.
+    assert "2 versions are mapped against this workspace’s graph. " + dsp.VERSIONS_THERE in html
+    assert ">ref-demo<" not in html and "<table" not in html.split("Data versions", 1)[1]
+    listed = ev.versions_table_html(data, "demo", None)
+    assert "aria-selected" not in listed + dsp.table_html(data, None, "demo")
     # The version's label is kept whole (`renderers.whole_words`): its line breaks
     # only at a space, never at its own hyphen (the L6 check: "demo-" / "test-1").
-    supplied = re.search(r'<tr><td[^>]*><span class="shep-nowrap">ref-demo</span></td>.*?</tr>',
-                         html, re.S).group(0)
+    supplied = re.search(r'<tr[^>]*data-key="ref-demo"[^>]*><td[^>]*><span class="shep-nowrap">'
+                         r'ref-demo</span></td>.*?</tr>', listed, re.S).group(0)
     assert "Supplied cohort version" in supplied and ">demo</code>" in supplied
-    generated = re.search(r'<tr><td[^>]*><span class="shep-nowrap">gen-val</span></td>.*?</tr>',
-                          html, re.S).group(0)
+    generated = re.search(r'<tr[^>]*data-key="gen-val"[^>]*><td[^>]*><span class="shep-nowrap">'
+                          r'gen-val</span></td>.*?</tr>', listed, re.S).group(0)
     assert "Generated split" in generated and ">val</code>" in generated
     # Not mapped against its graph's record: "scratch_ws" has no manifest.
     assert "Not checked against the registry" in dsp.details_html(data, "scratch_ws")
@@ -849,8 +862,11 @@ def test_the_versions_not_listed_under_a_workspace_are_counted_by_why(
     assert ('<p class="shep-sub">Not listed here: 1 version mapped against another graph, '
             "1 whose files changed after the import, 1 that cannot be read or checked "
             "now.</p>") in html
-    assert ">ref-other<" not in html and ">broken-import<" not in html
-    assert ">ref-changed<" not in html
+    listed = ev.versions_table_html(data, "demo", None)
+    assert "Not listed here: 1 mapped against another graph, 1 whose files changed" in listed
+    for page in (html, listed):
+        assert ">ref-other<" not in page and ">broken-import<" not in page
+        assert ">ref-changed<" not in page
 
 
 def test_each_version_says_the_measurements_its_data_admits_by_tests_rule(
@@ -865,7 +881,7 @@ def test_each_version_says_the_measurements_its_data_admits_by_tests_rule(
     _serving(monkeypatch, None)
     data = dsp.read_datasets()
     for version in data["versions"]:
-        admitted, refused = dsp.admitted_measurements(version)
+        admitted, refused = r.admitted_measurements(version)
         kind, counts = version["kind"], version["counts"]
         assert admitted == [MEASUREMENT_NAMES[n] for n in protocols.names()
                             if protocols.inputs_refusal(n, kind, counts) is None]
@@ -874,10 +890,9 @@ def test_each_version_says_the_measurements_its_data_admits_by_tests_rule(
             if protocols.inputs_refusal(n, kind, counts) is not None
             and kind in protocols.PROTOCOLS[n].data_kinds]
         assert "KG link prediction" not in admitted + [name for name, _ in refused]
-    html = dsp.details_html(data, "demo")
-    supplied = re.search(r'<tr><td[^>]*><span class="shep-nowrap">ref-demo</span></td>.*?</tr>',
-                         html, re.S).group(0)
-    assert "<td>Disease<details" in supplied
+    # Said in the chosen version's details, Evaluation data's (G11: one rendering).
+    supplied = ev.details_html(data, "demo", "ref-demo").split("Measures", 1)[1]
+    assert supplied.startswith('</dt><dd class="shep-v">Disease<details'), supplied[:80]
     label = re.search(r"<summary>(.*?)</summary>", supplied).group(1)
     assert re.sub(r"<[^>]+>", "", label) == "Not admitted: Gene, Patients-like-me\u00a0›"
     # A name never breaks at its own hyphen; the chevron never stands alone (SW-LK3).
@@ -893,7 +908,9 @@ def test_the_registry_is_read_once_per_refresh_and_its_absence_is_said(
     data = dsp.read_datasets()
     monkeypatch.setattr(server_lists, "list_cohort_versions",
                         lambda *a, **k: pytest.fail("a selection read the registry"))
-    assert "ref-demo" in dsp.details_html(data, "demo")
+    assert "(2)" in dsp.details_html(data, "demo")
+    assert "ref-demo" in ev.versions_table_html(data, "demo", None) + ev.details_html(
+        data, "demo", "ref-demo")
     monkeypatch.undo()
     monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
     monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
@@ -922,8 +939,9 @@ def test_a_workspace_no_version_was_mapped_against_says_where_versions_come_from
     _serving(monkeypatch, None)
     data = dsp.read_datasets()
     html = dsp.details_html(data, "demo")
-    assert "No data version is mapped against this workspace’s graph yet." in html
-    assert dsp.IMPORT_LINE in html
+    assert dsp.NO_VERSION_YET in html and "Evaluation data" in html
+    # The retired pointers to Test's drawer and the command line (N01).
+    assert "Import a new version" not in html and "import_cohort.py" not in html
 
 
 # --------------------------------------------------------------------------- in a browser
@@ -1295,20 +1313,28 @@ const QUEUE_JS = __QUEUE_JS__;
   await page.waitForSelector('#shep-ds-table tr[data-key="demo"]', { timeout: 60000 });
   await idle();
   await page.click('#shep-ds-table tr[data-key="demo"] td:first-child');
-  await page.waitForSelector('#shep-ds-details .shep-dsvtbl summary', { timeout: 60000 });
   await idle();
+  await page.click("#shep-ds-view label:has(input[value='evaluation'])");
+  await page.waitForSelector('#shep-ds-ev-table tr[data-key]', { timeout: 60000 });
+  await idle();
+  // The version whose measurements have a disclosure (one is not admitted).
+  for (const key of await page.$$eval('#shep-ds-ev-table tr[data-key]', (rows) => rows.map((r) => r.dataset.key))) {
+    await page.click(`#shep-ds-ev-table tr[data-key="${key}"] td:first-child`);
+    await idle();
+    if (await page.$('#shep-ds-ev-details summary')) { break; }
+  }
+  await page.waitForSelector('#shep-ds-ev-details summary', { timeout: 60000 });
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const out = [];
   for (const [w, h] of [[1850, 960], [1550, 830], [1366, 768], [1280, 720]]) {
     await page.setViewportSize({ width: w, height: h });
     await frames(); await frames();
     out.push(await page.evaluate((size) => {
-      const table = document.querySelector('#shep-ds-details .shep-dsvtbl');
-      const wrap = table.closest('.shep-tbl-wrap'), frame = wrap.getBoundingClientRect();
-      const label = table.querySelector('summary');
+      const box = document.querySelector('#shep-ds-ev-details'), frame = box.getBoundingClientRect();
+      const label = box.querySelector('summary');
       const lines = [...label.getClientRects()];
       return { size, layout: document.documentElement.getAttribute('data-shep-layout'),
-               over: Math.round(table.getBoundingClientRect().right - frame.right),
+               over: box.scrollWidth - box.clientWidth,
                labelOver: Math.round(Math.max(...lines.map((q) => q.right)) - frame.right),
                lastLineEnds: label.textContent.trim().endsWith('\u203a') };
     }, `${w}x${h}`));
@@ -1327,7 +1353,10 @@ def test_in_a_browser_the_versions_table_and_its_disclosure_fit_the_details(
     label was never allowed to wrap (``width: max-content``), so a label built
     from data set its column's width. Side by side at the owner's windows and
     two laptops, the table and the label's every line end inside the table's
-    frame, and the chevron ends the label."""
+    frame, and the chevron ends the label. Since the Datasets round the versions
+    are listed once, in Evaluation data (G11), and the label is its Selected
+    version's: there the details never scroll sideways and the label ends
+    inside them."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -1366,8 +1395,10 @@ def test_the_panels_are_sized_by_what_they_hold_and_the_table_drops_optional_col
                      r"--shep-panel-grow: 1; --shep-panel-min: [\d.]+rem", css)
     demo, _ctx, _fns = _page()
     columns = [b for b in demo.blocks.values()
-               if {"shep-ds-main", "shep-ds-details"} & set(getattr(b, "elem_classes", None) or [])]
-    assert len(columns) == 2 and all("shep-sized" in b.elem_classes for b in columns)
+               if {"shep-ds-main", "shep-ds-details", "shep-ds-details-panel"}
+               & set(getattr(b, "elem_classes", None) or [])]
+    # Workspaces' two panels, Evaluation data's list, details and form.
+    assert len(columns) == 5 and all("shep-sized" in b.elem_classes for b in columns)
     assert len({b.scale for b in columns}) == 1               # Gradio's default: no share of a window
     _serving(monkeypatch, None)
     html = dsp.table_html(dsp.read_datasets(), None, "demo")
@@ -1507,3 +1538,165 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
         assert got["notices"] == 1 and got["edge"] is not None and abs(got["edge"]) <= 1, stop
         assert got["build"] is False, stop
         assert got["markGap"] is not None and got["markGap"] <= 12, stop
+
+
+# --------------------------------------------------------------------------- the selection (G4)
+def test_every_writer_of_the_selection_is_in_one_queued_group_of_one():
+    """G4 (A18): the page's opening, a row's choice and the run bar's change each ran in a
+    group of its own, so a slow opening (the registry's contents hashed on a first read) wrote
+    back the row it had read over one clicked meanwhile. Every writer of the workspace selected
+    or of the view shown, and every redraw of what they draw, now runs in one queued group of
+    one (`DATASETS_SELECTION`), first asked first run, each from what the one before it wrote;
+    the operator's choices join it each time they are asked ("multiple")."""
+    demo, ctx, fns = _page()
+    selected = fns["_select"].outputs[0]
+    table = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-ds-table")
+    view = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-ds-view")
+    writers = [fn for fn in demo.fns.values()
+               if {selected, table, view} & set(fn.outputs) and fn.fn is not None]
+    names = sorted(fn.name for fn in writers)
+    assert names == sorted(["_refresh", "_select", "_pick_workspace", "_switch",
+                            "_run_bar_changed"]), names
+    for fn in writers:
+        assert fn.queue is not False, fn.name
+        assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), fn.name
+    for name in ("_select", "_pick_workspace", "_switch"):
+        assert fns[name].trigger_mode == "multiple", name
+    # The version chosen in Evaluation data and the read after an import are writers too.
+    for name in ("_pick_version", "_after_import"):
+        fn = next(f for f in demo.fns.values() if f.name == name)
+        assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), name
+    # The import itself runs in the server's one import group, never the selection's.
+    for name in ("_on_preview", "_on_import"):
+        fn = next(f for f in demo.fns.values() if f.name == name)
+        assert (fn.concurrency_id, fn.concurrency_limit) == (ev.IMPORT_CONCURRENCY, 1), name
+
+
+def test_a_view_another_page_asks_for_is_taken_once_as_the_page_opens(root, monkeypatch):
+    """`PageContext.datasets_view` (Test's "Import a version…"): the page's opening shows that
+    view on that workspace with its return, and clears the request, so a later opening keeps
+    the reader's own view."""
+    from tests.fixtures.operator_access import operator_request
+
+    _serving(monkeypatch, None)
+    demo, ctx, fns = _page()
+    refresh = fns["_refresh"]
+    return_to = refresh.outputs[3]
+    assert ctx.datasets_view in refresh.inputs and ctx.datasets_view in refresh.outputs
+    asked = {"view": dsp.EVALUATION, "workspace": "resampled", "return_to": "test"}
+    answer = refresh.fn("demo", None, dsp.WORKSPACES, None, asked, False,
+                        operator_request(monkeypatch))
+    _data, chosen, _allowed, back, cleared, shown = answer[:6]
+    assert (chosen, back, cleared, shown) == ("resampled", "test", None, dsp.EVALUATION)
+    ws_main, ws_side, ev_main, ev_side, ev_form = answer[6:11]
+    assert ws_main["visible"] is False and ev_main["visible"] is True
+    assert ev_side["visible"] is True and ev_form["visible"] is False
+    # IE-8: the page opened again with no request (the reader left Datasets another way and
+    # came back) keeps its view and workspace, and the return ended with the visit Test
+    # opened: kept, "Back to Test ›" handed a version alone to a Test page that never asked.
+    again = refresh.fn("resampled", None, dsp.EVALUATION, None, None, False,
+                       operator_request(monkeypatch))
+    assert again[5] == dsp.EVALUATION and again[1] == "resampled" and again[3] is None
+    assert return_to not in refresh.inputs
+    assert dsp.handed_view(None, dsp.WORKSPACES, "demo") == (dsp.WORKSPACES, "demo", None)
+
+
+def _elem(demo, elem_id):
+    return next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == elem_id)
+
+
+def test_another_workspace_chosen_ends_the_return_to_test(root, monkeypatch):
+    """IE-8: "Back to Test ›" hands Test a version alone, for Test's own workspace (Test keeps
+    its workspace and checkpoint). The return was kept for the session, so with another
+    workspace chosen in Datasets it handed that workspace's version to Test's old workspace,
+    whose Start then refused it. Choosing another workspace (a row, the Workspace select) now
+    ends the return: the primary reads "Open in Test ›" and hands the workspace too. The same
+    workspace chosen again keeps it."""
+    from tests.fixtures.operator_access import operator_request
+
+    _serving(monkeypatch, None)
+    demo, _ctx, fns = _page()
+    request = operator_request(monkeypatch)
+    asked = {"view": dsp.EVALUATION, "workspace": "demo", "return_to": "test"}
+    data, chosen, allowed, back = fns["_refresh"].fn("demo", None, dsp.WORKSPACES, None, asked,
+                                                     False, request)[:4]
+    assert (chosen, back) == ("demo", "test")
+    select, pick = fns["_select"], fns["_pick_workspace"]
+    button = select.outputs.index(_elem(demo, ev.TEST_ID))
+
+    class Row:
+        def __init__(self, key):
+            self._data = {"key": key}
+
+    same = select.fn(data, "demo", None, None, allowed, back, Row("demo"))
+    assert same[1] == "test" and same[button]["value"] == ev.BACK_TO_TEST
+    other = select.fn(data, "demo", None, None, allowed, back, Row("resampled"))
+    assert other[:2] == ["resampled", None] and other[button]["value"] == ev.OPEN_IN_TEST
+    picked = pick.fn(data, "resampled", "demo", None, None, allowed, back)
+    assert picked[:2] == ["resampled", None] and picked[button]["value"] == ev.OPEN_IN_TEST
+    assert select.outputs[1] is pick.outputs[1] is fns["_refresh"].outputs[3]   # the return
+
+
+def test_a_slow_opening_never_writes_back_the_selection_over_a_choice_made_meanwhile(
+        root, monkeypatch):
+    """A18 / G4, through the page served by Gradio (§5.5's test: the Datasets selection under
+    a slow refresh with a click in between, the event order controlled, no sleep): the page's
+    opening is held inside its read while a row is clicked, then while the Workspace select is
+    picked. In the selection's one group the choice waits for the opening asked before it and
+    is the last one written, its workspace's details drawn last. Each listener in a group of
+    its own (the G4 defect), the choice ran during the held read and the opening, ending last,
+    wrote back the workspace it had started from."""
+    import threading
+
+    from tests.fixtures.served_page import ServedSession, served
+
+    _serving(monkeypatch, None)
+    real = dsp.read_datasets
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+
+    def read_datasets(*args, **kwargs):
+        if hold.is_set():
+            hold.clear()
+            entered.set()
+            assert release.wait(30), "never released"
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dsp, "read_datasets", read_datasets)
+    demo, _ctx, fns = _page()
+    refresh, select, pick = fns["_refresh"], fns["_select"], fns["_pick_workspace"]
+    selected, details = select.outputs[0], _elem(demo, "shep-ds-details")
+    workspace_select = _elem(demo, "shep-ds-ev-workspace")
+
+    def opening():
+        data = [None] * len(refresh.inputs)
+        data[refresh.inputs.index(_elem(demo, "shep-ds-view"))] = dsp.WORKSPACES
+        return browser.join(refresh, data)
+
+    def held(act):
+        """The opening asked and held in its read; `act` asked meanwhile and left 1.5 s to
+        answer before the opening goes on (in the group it cannot: the opening came first)."""
+        hold.set()
+        entered.clear()
+        release.clear()
+        events = [opening()]
+        assert entered.wait(30), "the held opening did not start"
+        events.append(act())
+        assert not browser.wait(events[1], timeout=1.5), "the choice ran beside the opening"
+        release.set()
+        assert browser.wait(*events)
+        assert browser.order.index(events[0]) < browser.order.index(events[1])
+        return browser.done[events[1]]["output"]["data"]
+
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        assert browser.wait(opening())
+        first = browser.state(selected)
+        other = "resampled" if first != "resampled" else "demo"
+        drawn = held(lambda: browser.join(select, [None] * len(select.inputs), {"key": other}))
+        assert browser.state(selected) == other, "the click was undone"
+        assert r.keep_as(other) in drawn[select.outputs.index(details)]
+        data = [None] * len(pick.inputs)
+        data[pick.inputs.index(workspace_select)] = first
+        drawn = held(lambda: browser.join(pick, data))
+        assert browser.state(selected) == first, "the pick was undone"
+        assert r.keep_as(first) in drawn[pick.outputs.index(details)]

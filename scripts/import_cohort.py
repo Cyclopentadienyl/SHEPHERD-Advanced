@@ -87,9 +87,8 @@ from src.evaluation.cohort_registry import (  # noqa: E402
     VERSION_KINDS,
     ImportPlan,
     commit_import,
-    prepare_generated_import,
-    prepare_import,
-    prepare_kg_edges_import,
+    nothing_to_commit,
+    prepare_version,
 )
 
 #: How many of the unmappable terms the preview lists by name, most frequent
@@ -396,36 +395,17 @@ def _fixture_lines(plan: ImportPlan) -> List[str]:
     ]
 
 
-def _nothing_to_commit(plan: ImportPlan) -> Optional[str]:
-    """Why the preview offers no commit, or None: nothing would be measured."""
-    manifest = plan.manifest
-    if plan.kind == KG_EDGES:
-        if manifest["counts"]["pairs"]:
-            return None
-        return (f"no edge of the {plan.role} part has a negative tail, so there is nothing to "
-                "commit.")
-    if plan.kind == GENERATED:
-        if manifest["samples"]["n"]:
-            return None
-        return f"the {plan.role} split holds no sample, so there is nothing to commit."
-    if manifest["samples"]["n"]:
-        return None
-    return "no case is eligible for ranking against this graph, so there is nothing to commit."
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
 
+    # The one dispatch every importer calls (`cohort_registry.prepare_version`):
+    # each kind's arguments were checked above, so the core is given only its own.
     try:
-        if args.kind == KG_EDGES:
-            plan = prepare_kg_edges_import(args.registry, args.data_dir, args.from_checkpoint,
-                                           args.label, args.role)
-        elif args.kind == GENERATED:
-            plan = prepare_generated_import(args.registry, args.data_dir, args.label, args.role)
-        else:
-            plan = prepare_import(args.registry, args.data_dir, args.source, args.label,
-                                  args.role, args.partial_phenotypes)
+        plan = prepare_version(args.kind, registry=args.registry, data_dir=args.data_dir,
+                               label=args.label, role=args.role, source_path=args.source,
+                               partial_policy=args.partial_phenotypes,
+                               checkpoint=args.from_checkpoint)
     except OSError as exc:
         print(f"import_cohort: refused: {exc}. Nothing was written.", file=sys.stderr)
         return 1
@@ -436,7 +416,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.commit is None:
         print("\n".join(format_preview(plan)))
         print(f"\nPreview id: {plan.preview_id}")
-        why = _nothing_to_commit(plan)
+        why = nothing_to_commit(plan)
         if why is not None:
             print(f"import_cohort: refused: {why} Nothing was written.", file=sys.stderr)
             return 1

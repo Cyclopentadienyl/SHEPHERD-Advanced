@@ -1778,13 +1778,12 @@ def test_a_dimmed_controls_words_never_say_disabled_or_see_above(monkeypatch):
     test_start = tp.start_reason_html(page, True, False, tp.start_state(
         page, {}, None, None, None, None, ("", ""))[1])
     first_use = {"access": {"allowed": True}, "workspaces": [], "workspaces_notice": ws}
-    test_import = tp.import_reason_html({"access": {"allowed": True}, "workspaces": []}, None)
     datasets = dsp.use_note_html({"rows": [{"name": "w", "trainable": False,
                                             "manifest": "absent"}]}, "w")
     lines = {"Training": training["facts"], "Training drawer": training["drawer_reason"],
              "Training chosen": chosen["facts"], "Training locked": locked["phrase"],
              "Fine-tune": finetune["reason"], "Test start": test_start,
-             "Test import": test_import, "Test run": tp.listing_why_html(first_use, {}),
+             "Test run": tp.listing_why_html(first_use, {}),
              "Datasets": datasets, "phrase": r.phrase_line(ws, control="b")}
     for where, html in lines.items():
         words = re.sub(r"<[^>]+>", "", html).replace(r.STATUS_MARKS["neutral"][0], "")
