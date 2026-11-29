@@ -284,6 +284,9 @@ JOB_TYPES: Dict[str, JobType] = {
                         "scripts/train_model.py", "stopped"),
     "test": JobType("test", "A test run", "No test run is running",
                     "scripts/measure_scorer.py", "cancelled"),
+    # A Get on Datasets › Sources (`src.api.services.source_acquisition`).
+    "sources": JobType("sources", "A source download", "No source download is running",
+                       "scripts/acquire_sources.py", "cancelled", resource=DATA),
 }
 
 #: What measure_scorer's exit statuses say, as its module docstring defines

@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""
+Get source files into the source store
+======================================
+The Datasets round (T02; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
+§2.6). The one acquisition (`src.kg.acquire`) as a command: Datasets ›
+Sources runs it as a data job (its **Get**), and an operator can run it by
+hand. Each ``ROLE=SOURCE`` names one source file a build reads
+(``mondo``, ``hpo``, ``phenotype_hpoa``, ``genes_to_phenotype``) and where it
+comes from::
+
+    python scripts/acquire_sources.py --sources-dir /srv/shepherd/sources \\
+        mondo=default hpo=default \\
+        phenotype_hpoa=https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa \\
+        genes_to_phenotype=/srv/shepherd/intake/genes_to_phenotype.txt
+
+SOURCE is
+
+- an ``http``/``https`` URL, with no user name, password, query or fragment
+  (`src.config.kg_sources.check_source_url`); repeat the role for fallbacks,
+  tried in order;
+- ``default``: the URLs configured for the role (Datasets › Sources, else the
+  legacy ``configs/deployment.yaml``, else the built-in list), read once at
+  the start, with the deployment's allowed hosts; every configured URL is
+  checked by the same rule, so one that carries credentials is refused. The
+  service never passes ``default``: it resolves the URLs itself and passes
+  them, so a job's child never reads settings;
+- an absolute path. A path in this job's own staging
+  (``<sources-dir>/.incoming/<job-id>/``, where the service puts a file sent
+  from the browser) is a sent file; a stored file's path
+  (``<sources-dir>/<role>/<sha256>/<name>``) is a Check, which re-verifies a
+  file that has no receipt and adds one of unknown origin; any other path is
+  copied, read once while hashed, and recorded as an import-folder file.
+
+``--allowed-host HOST`` admits an in-house mirror that the destination rule
+would otherwise refuse (the deployment's ``ontology.allowed_hosts``, which the
+service passes from its own reading); ``--name ROLE=NAME`` is a sent file's
+original name, for its receipt.
+
+Items run one after another, in role order; each is published only when it
+reads as its role, with a receipt. Nothing printed names a credential or a
+signed query: every URL is said through `strip_credentials`.
+
+**As a data job** (`TrainingManager.start_data_job`, INTERFACE_SPEC §2.7) the
+runner appends ``--job-id`` and ``--progress-file``. The command builds its
+`JobProgress` before anything else (the runner starts it with SIGINT held, and
+a cancel that came while it started is taken there), reports each role's
+stage, bytes and level through it, checks that its service still runs
+immediately before each publish (`src.kg.acquire`), and once the batch is over
+ignores SIGINT: nothing more can be published, so a cancel that comes later
+changes nothing. A batch that kept every file writes the stage ``published``
+(`job_progress.PUBLISHED`), its commit point, so a service that dies after it
+reads the job as complete. Run by hand, without ``--job-id``, it takes an id
+from the runner's own form (`TrainingManager.new_job_id`).
+
+Exit status: 0 every item kept; 1 an item was not kept (the others were); 2 an
+argument or a settings error, nothing done; 130 cancelled (SIGINT), or
+stopped because the service that started it is gone (`JobOrphaned`): nothing
+more is published, the job's staging is removed, and what was kept before
+stays.
+
+Module: scripts/acquire_sources.py
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import re
+import signal
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+project_root = Path(__file__).resolve().parent.parent
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
+from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url  # noqa: E402
+
+logger = logging.getLogger("acquire_sources")
+
+#: Exit statuses (module docstring).
+EXIT_KEPT, EXIT_NOT_KEPT, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
+
+#: A job id names a directory and a receipt: one plain component.
+_JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_WORDS = {"mondo": "MONDO", "hpo": "HPO", "phenotype_hpoa": "Disease annotations",
+          "genes_to_phenotype": "Gene annotations"}
+
+
+class UsageError(ValueError):
+    """An argument this command cannot act on; nothing was done."""
+
+
+def _pairs(values: Sequence[str], what: str) -> List[Tuple[str, str]]:
+    out = []
+    for value in values:
+        role, sep, rest = value.partition("=")
+        if not sep or not rest:
+            raise UsageError(f"{value!r} is not {what} (ROLE=…)")
+        if role not in SOURCE_ROLES:
+            raise UsageError(f"{role!r} is not a source role ({', '.join(SOURCE_ROLES)})")
+        out.append((role, rest))
+    return out
+
+
+def _plain_name(name: str) -> str:
+    if (not name or name in (".", "..") or name.startswith(".") or "/" in name or "\\" in name
+            or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in name)
+            or len(name.encode("utf-8")) > 255):
+        raise UsageError(f"{name[:80]!r} is not a plain file name")
+    return name
+
+
+def _method_of(root: Path, role: str, path: Path, job_id: str) -> str:
+    """How a path is acquired, by where it is (module docstring)."""
+    staging = root / ".incoming" / job_id
+    if staging in path.parents:
+        return "upload"
+    if path.parent.parent == root / role and _DIGEST.fullmatch(path.parent.name):
+        return "adopted"
+    return "server_file"
+
+
+def plan(argv_items: Sequence[str], *, root: Path, job_id: str,
+         names: Dict[str, str]) -> Tuple[list, bool]:
+    """The batch the ``ROLE=SOURCE`` arguments name, and whether one of them is
+    ``default`` (the configured URLs, read once by `main`).
+
+    Raises:
+        UsageError: a malformed item, a credential in a URL, a role given two
+            kinds of source, or a relative path.
+    """
+    from src.kg.acquire import AcquireItem
+
+    by_role: Dict[str, List[str]] = {}
+    for role, source in _pairs(argv_items, "a source"):
+        by_role.setdefault(role, []).append(source)
+    items, defaults = [], False
+    for role in SOURCE_ROLES:
+        sources = by_role.get(role)
+        if not sources:
+            continue
+        if sources == ["default"]:
+            items.append(AcquireItem(role=role, method="download"))
+            defaults = True
+            continue
+        if all(s.lower().startswith(("http://", "https://")) for s in sources):
+            if len(sources) > MAX_URLS_PER_ROLE:
+                raise UsageError(f"{role} lists {len(sources)} URLs; at most {MAX_URLS_PER_ROLE}")
+            try:
+                urls = tuple(check_source_url(s) for s in sources)
+            except ValueError as exc:
+                raise UsageError(f"the URL for {role} is refused: {exc}") from None
+            items.append(AcquireItem(role=role, method="download", urls=urls))
+            continue
+        if len(sources) != 1:
+            raise UsageError(f"{role} is given more than one source and they are not all URLs; "
+                             "give one file, or URLs in the order to try them")
+        path = Path(sources[0])
+        if not path.is_absolute():
+            raise UsageError(f"{role}={sources[0]}: a file is named by its absolute path")
+        method = _method_of(root, role, path, job_id)
+        locator = names.get(role) if method == "upload" else None
+        items.append(AcquireItem(role=role, method=method, path=path, locator=locator))
+    return items, defaults
+
+
+def _configured(items: list) -> Tuple[list, Tuple[str, ...]]:
+    """`items` with each ``default`` role's configured URLs, and the allowed
+    hosts, from one reading of the settings; every URL checked by the
+    source-URL rule, so a legacy YAML URL with credentials is refused."""
+    from dataclasses import replace
+
+    from src.ontology.settings import load_ontology_settings
+
+    settings = load_ontology_settings()
+    out = []
+    for item in items:
+        if item.method == "download" and not item.urls:
+            urls = settings.urls_for(item.role)
+            if not urls:
+                raise UsageError(f"no URL is configured for {item.role}")
+            try:
+                checked = tuple(check_source_url(url) for url in urls)
+            except ValueError as exc:
+                raise UsageError(f"the configured URL for {item.role} is refused: {exc}") from None
+            item = replace(item, urls=checked)
+        out.append(item)
+    return out, tuple(settings.allowed_hosts)
+
+
+def _say(result) -> str:
+    name = _WORDS[result.role]
+    if result.kept:
+        return (f"{name}: kept {result.sha256[:12]} ({result.method}, "
+                f"{result.size_bytes:,} bytes)")
+    return f"{name}: not kept ({result.level}). {result.reason}"
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Get source files (ontologies and annotation files) into the source store.")
+    parser.add_argument("--sources-dir", required=True, type=Path,
+                        help="the source files folder (absolute; it must exist)")
+    parser.add_argument("--job-id", default=None,
+                        help="names this job's staging and receipts (the runner gives it)")
+    parser.add_argument("--progress-file", default=None, type=Path,
+                        help="where this job reports its progress (the runner gives it)")
+    parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
+                        help="a host the destination rule admits although it is not public")
+    parser.add_argument("--name", action="append", default=[], metavar="ROLE=NAME",
+                        help="a sent file's original name, for its receipt")
+    parser.add_argument("items", nargs="+", metavar="ROLE=SOURCE")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s",
+                        stream=sys.stderr)
+
+    from src.utils.job_progress import PUBLISHED, JobOrphaned, JobProgress
+
+    try:
+        # First, before the staging and the long work (module docstring): a
+        # cancel the runner held while this command started is taken here.
+        progress = JobProgress(args.progress_file)
+        try:
+            root, job_id, items, allowed = _arguments(args)
+        except UsageError as exc:
+            print(f"acquire_sources: {exc}. Nothing was done.", file=sys.stderr)
+            return EXIT_USAGE
+
+        from src.kg.acquire import acquire
+        from src.ontology.download import DestinationPolicy
+
+        print(f"Getting {len(items)} source file(s) into {root} (job {job_id}).", flush=True)
+        results = acquire(root, items, job_id=job_id,
+                          policy=DestinationPolicy(allowed_hosts=allowed), progress=progress)
+        # The batch is over: nothing more can be published, so a cancel from
+        # here on changes nothing (the runner reads this exit as it is).
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        kept = all(r.kept for r in results)
+        if kept:
+            progress.stage(PUBLISHED)
+    except KeyboardInterrupt:
+        print("Cancelled: nothing more was kept, and this job's staging was removed.",
+              flush=True)
+        return EXIT_CANCELLED
+    except JobOrphaned as exc:
+        print(f"Stopped: {exc}; this job's staging was removed.", flush=True)
+        return EXIT_CANCELLED
+    for result in results:
+        print(_say(result), flush=True)
+    return EXIT_KEPT if kept else EXIT_NOT_KEPT
+
+
+def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ...]]:
+    """The folder, the job id, the batch and the allowed hosts the command
+    line names, the ``default`` roles' URLs read once from the settings.
+
+    Raises:
+        UsageError: an argument this command cannot act on, or settings that
+            cannot be read; nothing was done.
+    """
+    root = args.sources_dir
+    if not root.is_absolute() or not root.is_dir():
+        raise UsageError(f"--sources-dir {root} is not an absolute path to a folder")
+    if args.job_id is None:
+        from src.api.services.training_manager import training_manager
+
+        job_id = training_manager.new_job_id("sources")
+    else:
+        job_id = args.job_id
+    if not _JOB_ID.fullmatch(job_id):
+        raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
+    names = {role: _plain_name(name) for role, name in _pairs(args.name, "a name")}
+    items, defaults = plan(args.items, root=root, job_id=job_id, names=names)
+    allowed = tuple(args.allowed_host)
+    if defaults:
+        from src.ontology.settings import OntologySettingsError
+
+        try:
+            items, configured_hosts = _configured(items)
+        except OntologySettingsError as exc:
+            raise UsageError(f"the settings cannot be read: {exc}") from None
+        allowed = allowed + tuple(h for h in configured_hosts if h not in allowed)
+    return root, job_id, items, allowed
+
+
+if __name__ == "__main__":
+    sys.exit(main())
