@@ -6488,9 +6488,12 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
 #: each of the shown page's cut regions in turn (Diagnosis' fields, ``#shep-dx-fields``; Runtime
 #: settings' body, ``#shep-settings-bd``, and Data locations' body, ``#shep-dl-bd``), at its top,
 #: scrolled by a script, back at its top, scrolled by the focus moving to a control under its edge,
-#: and scrolled to its end (the cut's attribute counted over 20 frames after). On Diagnosis the
-#: footer's environment warning is stood in on two lines first, as `_DX_FIELDS_SWEEP_JS` does (the
-#: product's warning mark, ``__WARN_LEAD__``, and its own sentences), and put back after. At each
+#: and scrolled to its end (the cut's attribute counted over 20 frames after). On every page the
+#: footer's environment warning is stood in, on one line and then on two, as `_DX_FIELDS_SWEEP_JS`
+#: does (the product's warning mark, ``__WARN_LEAD__``, and its own sentences), each region read
+#: under each, and put back after: whether a region's edge falls in a gap, and how wide, follows
+#: from the room the footer leaves it, which on a host's own warning is the host's (the external
+#: recheck of `da30bd0`, UI-H01-R1: a two-line warning left Runtime settings no cut). At each
 #: step: the cut, the chevron's mark and its box's layers, the chevron's box (from those layers)
 #: against the band, what is drawn at its middle, the region's height and the top of what follows
 #: it (the next block shown, or where none is, the foot of the box it lies in), and the tokens the
@@ -6501,25 +6504,24 @@ _CHEVRON_REAL_JS = r"""async () => {
   if (!regions.length) { return null; }
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const pass = async () => { window.ShepShell.layOut(); await frames(); await frames(); };
-  let restore = () => {}, lines = 0;
-  if (regions[0].id === 'shep-dx-fields') {
-    const foot = document.querySelector('.shep-rt'), lead = foot && foot.firstElementChild;
-    if (!lead) { return null; }
-    const kept = lead.outerHTML;
-    lead.insertAdjacentHTML('beforebegin', __WARN_LEAD__);
-    lead.remove();
-    const mark = foot.firstElementChild, words = mark.querySelector('.shep-st-w');
-    const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
-      'Check the driver and CUDA libraries.', 'The GPU vector backend cannot be constructed: cuVS is installed but',
-      'cupy is missing (Voyager on the CPU is unaffected).', 'The CPU vector-index backend is unavailable:',
-      'Voyager is not importable.'];
-    const count = () => new Set([...words.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size;
+  const foot = document.querySelector('.shep-rt'), lead = foot && foot.firstElementChild;
+  if (!lead) { return null; }
+  const kept = lead.outerHTML;
+  lead.insertAdjacentHTML('beforebegin', __WARN_LEAD__);
+  lead.remove();
+  const mark = foot.firstElementChild, words = mark.querySelector('.shep-st-w');
+  const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
+    'Check the driver and CUDA libraries.', 'The GPU vector backend cannot be constructed: cuVS is installed but',
+    'cupy is missing (Voyager on the CPU is unaffected).', 'The CPU vector-index backend is unavailable:',
+    'Voyager is not importable.'];
+  const count = () => new Set([...words.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size;
+  // The warning's own sentences, as many as make it `want` lines (one: its first sentence).
+  const say = (want) => {
     let k = 1;
     words.textContent = SAID[0];
-    while (count() < 2 && k < SAID.length) { k += 1; words.textContent = SAID.slice(0, k).join(' '); }
-    lines = count();
-    restore = () => { mark.insertAdjacentHTML('beforebegin', kept); mark.remove(); };
-  }
+    while (count() < want && k < SAID.length) { k += 1; words.textContent = SAID.slice(0, k).join(' '); }
+    return count();
+  };
   const one = async (region) => {
     region.scrollTop = 0;
     await pass();
@@ -6578,30 +6580,44 @@ _CHEVRON_REAL_JS = r"""async () => {
     return out;
   };
   const seen = [];
-  for (const region of regions) { seen.push(await one(region)); }
-  restore();
+  for (const want of [1, 2]) {
+    const lines = say(want);
+    for (const region of regions) { seen.push({ lines, ...(await one(region)) }); }
+  }
+  mark.insertAdjacentHTML('beforebegin', kept);
+  mark.remove();
   await pass();
-  return { lines, regions: seen };
+  return { regions: seen };
 }"""
 
 
 def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp_path):
     """**H01 on the real app** (the owner's direction of 2026-11-28; `_CHEVRON_REAL_JS`), at first
-    use at the display floor (1280 x 720): Diagnosis' fields with the environment warning on two
-    lines (UI-SW-ER2's case: the fields' region cut above Patient ID's label), the Load drawer shut
-    and open, and on Settings both Runtime settings' body (cut above its first field) and Data
-    locations' body (a band of the least that holds the chevron, H01's review, R1: no chevron there
-    at ``36f4000``, whose least was the spacing scale's 16 px, beside Runtime settings' chevron on
-    one screen). At its top each region has a cut of at least the least band (the chevron's height,
-    `--shep-more-mark-h`, and `--shep-more-gap` clear above and below it) and its chevron: its box's
-    layers drawn, the chevron (`--shep-more-mark-w` by `-h`) inside the band, centred under the
-    region, its middle the box's own (nothing over it). Scrolled by a script, or by the focus
-    moving to a control under its edge (the control then whole in view), it has no cut and no
-    chevron and is taller by exactly its cut, what follows it unmoved; back at its top, its cut and
-    its chevron return. Scrolled to its end (no room left, under its cut), one change of the cut
-    over 20 frames, the view stopping at the end of the region at its whole height. Fails at
-    ``dc94cf2`` (no chevron; a scrolled region kept its cut) and at ``36f4000`` with
-    ``--shep-more-gap`` declared (Data locations: a cut of 14 px, the least, and no chevron)."""
+    use at the display floor (1280 x 720), on Diagnosis' fields (the Load drawer shut and open) and
+    on Settings' Runtime settings and Data locations bodies, each read with the footer's warning
+    stood in on one line and on two. Whether a region's edge falls in a gap, and how wide, is the
+    region's content and the room it is left; it is read, never assumed (the external recheck of
+    `da30bd0`, UI-H01-R1: on a host whose warning took two lines, Runtime settings ended in its
+    text with a fade and no cut, and this test demanded a chevron). Each region is judged by what
+    its top shows:
+
+    - **A band that holds the chevron** (a cut of the least band or more: the chevron's height,
+      `--shep-more-mark-h`, with `--shep-more-gap` clear above and below it): its box's layers
+      drawn, the chevron (`--shep-more-mark-w` by `-h`) inside the band, centred under the region,
+      its middle the box's own. Scrolled by a script, or by the focus moving to a control under its
+      edge (the control then whole in view), no cut and no chevron, taller by exactly its cut, what
+      follows it unmoved; back at its top, its cut and its chevron again. Scrolled to its end, one
+      change of the cut over 20 frames, the view stopping at the end of the region at its whole height.
+    - **A band under the least**: no chevron and no layers; scrolled, its cut given back the same
+      way (taller by its cut, what follows unmoved); back at its top, its cut again.
+    - **No band** (its edge in its text, the fade): no chevron, no layers and no cut, scrolled or not;
+      its height and what follows it do not move.
+
+    The controlled case that must draw it, on any host: Diagnosis' fields with the warning on two
+    lines (UI-SW-ER2's geometry, the region cut above Patient ID's label), the drawer shut and open.
+    The stand-in page (`test_a_cut_band_draws_a_chevron_at_the_regions_top_and_gives_its_room_back_as_it_scrolls`)
+    holds the least band's boundary. Fails at ``dc94cf2``, which has neither the chevron's tokens
+    nor its chevron."""
     from src.webui.components.renderers import status_mark
     from tests.fixtures.browser import node_with_playwright, walk_state
 
@@ -6612,40 +6628,56 @@ def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp
              {"size": [1280, 720], "page": "settings", "check": False}]
     script = _CHEVRON_REAL_JS.replace("__WARN_LEAD__", json.dumps(status_mark("warn", "")))
     seen = walk_state("first_use", tmp_path, stops, extra_js=script)
-    assert [(s["page"], [g["region"] for g in (s["extra"] or {}).get("regions", [])]) for s in seen] == [
-        ("clinical", ["shep-dx-fields"]), ("clinical", ["shep-dx-fields"]),
-        ("settings", ["shep-settings-bd", "shep-dl-bd"])], seen
+    assert [(s["page"], [(g["lines"], g["region"]) for g in (s["extra"] or {}).get("regions", [])]) for s in seen] == [
+        ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
+        ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
+        ("settings", [(1, "shep-settings-bd"), (1, "shep-dl-bd"), (2, "shep-settings-bd"), (2, "shep-dl-bd")])], seen
+    kinds = {}
     for stop in seen:
-        if stop["page"] == "clinical":
-            assert stop["extra"]["lines"] == 2, stop["extra"]
         for got in stop["extra"]["regions"]:
-            where = (stop["page"], stop.get("open", "shut"), got["region"])
+            where = (stop["page"], "open" if stop.get("open") else "shut", got["region"], got["lines"])
             top = got["top"]
             # The least band that holds the chevron: its height and a step clear above and below it.
             least = top["h"] + 2 * top["gap"]
-            # At its top: a cut of the least band or more, and its chevron inside the band, centred.
             assert top["gap"] > 0 and top["w"] > 0 and top["h"] > 0, (where, top)
-            assert top["cut"] >= least and top["mark"] and top["host"] and top["layers"] and top["hit"], (where, least, top)
-            x0, y0, x1, y1 = top["chevron"]
-            assert (x1 - x0, y1 - y0) == (top["w"], top["h"]), (where, top)
-            assert top["left"] <= x0 and x1 <= top["right"], (where, top)
-            assert top["bottom"] <= y0 and y1 <= top["bottom"] + top["cut"], (where, top)
-            assert abs((x0 + x1) / 2 - (top["left"] + top["right"]) / 2) <= 1, (where, top)
-            assert abs((y0 + y1) / 2 - (top["bottom"] + top["cut"] / 2)) <= 1, (where, top)
-            # Scrolled (a script; the focus on a control under the edge; to its end): the cut given back.
+            kind = "chevron" if top["cut"] >= least else "band" if top["cut"] > 0 else "none"
+            kinds[where] = kind
+            if kind == "chevron":
+                # At its top: its chevron inside the band, centred under the region, its middle the box's own.
+                assert top["mark"] and top["host"] and top["layers"] and top["hit"], (where, least, top)
+                x0, y0, x1, y1 = top["chevron"]
+                assert (x1 - x0, y1 - y0) == (top["w"], top["h"]), (where, top)
+                assert top["left"] <= x0 and x1 <= top["right"], (where, top)
+                assert top["bottom"] <= y0 and y1 <= top["bottom"] + top["cut"], (where, top)
+                assert abs((x0 + x1) / 2 - (top["left"] + top["right"]) / 2) <= 1, (where, top)
+                assert abs((y0 + y1) / 2 - (top["bottom"] + top["cut"] / 2)) <= 1, (where, top)
+                assert "focused" in got and got["focused"]["active"] and got["focused"]["whole"], (where, got.get("focused"))
+            else:
+                # A band under the least, or none: no chevron and nothing drawn for one.
+                assert not top["mark"] and not top["host"] and not top["layers"], (where, kind, top)
+            if top["max"] <= 1:
+                continue
+            # Scrolled (a script; the focus on a control under the edge, where one is; to its end):
+            # no cut, no chevron, taller by exactly the cut it had (by nothing where it had none).
             for step in ("scrolled", "focused", "end"):
+                if step not in got:
+                    continue
                 s = got[step]
-                at = (where, step, s, top)
+                at = (where, kind, step, s, top)
                 assert s["scrollTop"] > 1 and s["cut"] == 0 and not s["mark"] and not s["host"] and not s["layers"], at
                 assert s["height"] == top["height"] + top["cut"] and s["next"] == top["next"], at
-            assert got["focused"]["active"] and got["focused"]["whole"], (where, got["focused"])
             end = got["end"]
-            assert end["toggles"] == 1 and end["scrollTop"] == end["max"] == top["max"] - top["cut"], (where, end, top)
-            # Back at its top, each time: the cut and the chevron again.
+            assert end["toggles"] == (1 if top["cut"] else 0), (where, kind, end, top)
+            assert end["scrollTop"] == end["max"] == top["max"] - top["cut"], (where, kind, end, top)
+            # Back at its top, each time: its cut again, and its chevron where it had one.
             for step in ("back", "after"):
                 s = got[step]
-                assert s["scrollTop"] == 0 and s["cut"] == top["cut"] and s["mark"], (where, step, s, top)
-                assert s["height"] == top["height"] and s["chevron"] == top["chevron"], (where, step, s, top)
+                at = (where, kind, step, s, top)
+                assert s["scrollTop"] == 0 and s["cut"] == top["cut"] and s["mark"] == (kind == "chevron"), at
+                assert s["height"] == top["height"] and s.get("chevron") == top.get("chevron"), at
+    # The controlled case draws it on any host: the fields cut above Patient ID's label.
+    assert kinds[("clinical", "shut", "shep-dx-fields", 2)] == kinds[("clinical", "open", "shep-dx-fields", 2)] == "chevron", kinds
+
 
 #: The L8 close, item 6: how many layout passes a change queues (the shell's script, as the
 #: dashboard's head carries it, counted by the frames it asks for), a change inside Gradio's
