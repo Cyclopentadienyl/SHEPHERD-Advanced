@@ -595,7 +595,10 @@ files.
 `unrecorded`, and one whose record is gone as `unverifiable`; there is no
 compatibility mode. Rebuild it with
 `scripts/build_knowledge_graph.py --generate-samples`. The read-only inventory
-lists which of your workspaces are affected before you deploy.
+lists which of your workspaces are affected before you deploy. *(2026-11-29, on
+`claude/datasets-pipeline`, not merged into `main`: a rebuild is a new
+`--workspace`; an existing one is refused, §4.5, "Source files and a build from
+them".)*
 
 > **History.** Until contract M3b the record was reported and never enforced:
 > a status reader (`workspace_provenance_status()`, removed) returned a state
@@ -686,6 +689,22 @@ code; now it is a configuration change. Leave the key unset to use the project's
 defaults: the OBO Foundry PURL of each of the four ontologies, with the OWL PURL
 as a second attempt. A source listed as `hp` is the HPO source.
 
+*Since the Datasets round (2026-11-29; on `claude/datasets-pipeline`, not merged
+into `main`):* a role's URLs are read in four layers, role by role
+(`src/ontology/settings.py`, `load_ontology_settings`; `docs/CONFIG_AUTHORITY.md`):
+a URL given for one run (`acquire_sources.py ROLE=URL`), the URLs saved for the
+role in the deployment's settings file (`source_urls`, beside the data locations;
+nothing on that branch writes it yet, since the dashboard's page for it is still
+being built), the `ontology.sources` block above (read for a deployment that set it, written by
+nothing), and the built-in list, `DEFAULT_ONTOLOGY_SOURCES`. The built-in list now
+names the two annotation files too (`phenotype_hpoa`, `genes_to_phenotype`), and
+every entry is `https`: a plaintext first hop lets anyone on the path redirect it
+anywhere public, and the `https` form gives the same chain. A URL saved or given
+for a run carries no user name, password, query or fragment
+(`src/config/kg_sources.py`, `check_source_url`), so no command line, job record
+or log can hold a credential. `ontology.allowed_hosts` is still read from this
+file only.
+
 Two rules apply to **every request**, including each redirect — and every source
 here is a PURL, which *is* a redirect:
 
@@ -710,7 +729,9 @@ here is a PURL, which *is* a redirect:
 recorded and the backend is built for it — one configuration model, one
 download-and-verify entry point that a UI and the CLI would share — but the
 interface itself is outside this programme's scope. Until it exists, editing the
-file is the way.
+file is the way. *(2026-11-29: the Datasets round builds that interface; its back
+end, the `source_urls` layer above, is on `claude/datasets-pipeline`, and its page
+is not on that branch yet.)*
 
 **Changing a source does not change what is being served.** Editing a URL,
 downloading a file and building a workspace are three separate things, and only
@@ -758,6 +779,160 @@ allow-listed — for the configured URL itself, not for the redirects it leads t
 each hop). Sources are identified by their position in the list; the report
 names no host, no proxy and no directory. If `G9` finds a change in your cache
 or roots it reports which location and how many files, not their names.
+
+### Source files and a build from them (since the Datasets round, 2026-11-29)
+
+**Where this stands.** Checked on `claude/datasets-pipeline`, which is stacked on
+`claude/ops-wiring-and-ui-ux`; neither is merged into `main`, and nothing of it is
+reviewed externally, accepted on the GB10 or deployed. This section describes the
+command line, which stays for automation. The dashboard's Datasets views that run
+the same code are still being built and are not described here.
+
+**The source files folder** (`SHEPHERD_SOURCES_DIR`, `sources_dir`; Settings › Data
+locations, "Source files folder"; §4.12) keeps each of the four files a build reads
+once, by its content, with a receipt of how it was obtained. It is an existing
+directory outside the repository, and neither the workspaces folder or the results
+registry, nor inside or around either.
+
+**Getting the files: `scripts/acquire_sources.py`.**
+
+```bash
+python scripts/acquire_sources.py --sources-dir /srv/shepherd/sources \
+    mondo=default hpo=default phenotype_hpoa=default genes_to_phenotype=default
+```
+
+- `--sources-dir DIR` (required): the source files folder, an absolute path to an
+  existing folder.
+- `ROLE=SOURCE`, one or more; the roles are `mondo`, `hpo`, `phenotype_hpoa` and
+  `genes_to_phenotype`. SOURCE is `default` (the role's URLs as configured, read
+  once at the start: see "Where the download URLs live" above), an `http` or
+  `https` URL with no user name, password, query or fragment (repeat the role to
+  give fallbacks, tried in order, at most four), or the absolute path of a file,
+  which is copied, read once while hashed, and never moved or linked.
+- `--allowed-host HOST` (repeatable) admits an in-house mirror that the
+  destination rule would otherwise refuse; with `default`, the hosts listed under
+  `ontology.allowed_hosts` are admitted too.
+- `--job-id` and `--progress-file` are what the service's job runner passes; run
+  by hand, the command takes a job id of the runner's form
+  (`sources-<YYYYmmdd>-<HHMMSS>-<6 hex>`, UTC) and writes no progress file.
+
+Files are taken one after another, in role order. Each arrives whole into the
+job's own staging (`<sources-dir>/.incoming/<job id>/`), within its role's size
+limit (250 MB; 1 GB for MONDO; MB = 10^6 bytes) and 30 minutes per URL, and is
+checked by the build's own reader: an ontology by the loader, with its role and
+imports checks; an annotation file by the parser's scan, which refuses an HTML
+page, the other annotation role's file, and a file with no row holding an `HP:`
+term. A refused or failed URL moves on to the next one; a file that arrived whole
+and then fails its check does not. Only a file a build can read is kept:
+
+```
+<sources-dir>/<role>/<sha256>/<mondo.obo | hp.obo | phenotype.hpoa | genes_to_phenotype.txt>
+<sources-dir>/<role>/<sha256>/receipt-<YYYYmmddTHHMMSSZ>-<job id>.json
+```
+
+Its folder is named by its SHA-256, so the same bytes obtained twice are one file
+with two receipts, and different bytes are a new folder; nothing is replaced. A
+receipt (mode 0644, never rewritten) says how the file was obtained (`method`:
+`download`, `upload`, `server_file` or `adopted`), from where (`locator`, and the
+redirect hops in `resolved`, without any signed query), when (`acquired_at`), the
+version it declares (`declared_version`; none for `genes_to_phenotype.txt`), what
+the check counted and the job. The receipt is not part of a workspace: a build's
+`kg.provenance.json` records each file's digest (§4.4), and the receipt is found
+again by that digest. The command prints one line per role, for example
+`MONDO: kept b5a3d8485786 (download, 53,442,278 bytes)`, or the level it reached
+and why it was not kept.
+
+| Exit | Meaning |
+|---|---|
+| 0 | every file was kept |
+| 1 | a file was not kept; the others were, and each line says why |
+| 2 | an argument or a settings error; nothing was done |
+| 130 | cancelled (Ctrl-C), or the service that started it is gone: nothing more is kept, the job's staging is removed, and what was kept before stays |
+
+**The official sources on 2026-11-29.** All four `default` URLs (`DEFAULT_ONTOLOGY_SOURCES`)
+were fetched and kept on a CPU container in 15 s; each PURL redirects through
+github.com to the release's asset in three hops:
+
+| Role | Release | Size |
+|---|---|---|
+| `mondo` | `releases/2026-11-03` (58,714 terms) | 53,442,278 bytes |
+| `hpo` | `hp/releases/2026-09-01` (19,894 terms) | 10,863,613 bytes |
+| `phenotype_hpoa` | `#version: 2026-09-02` | 35,816,037 bytes |
+| `genes_to_phenotype` | declares none | 20,821,704 bytes |
+
+These are that day's releases; the sizes change with each one. HPO `2026-09-01`
+has 22 non-ASCII bytes that the ontology parser's encoding guess reads as
+ISO-8859-1, so those term names are mis-decoded in a built graph; whether to force
+UTF-8, which would change node names, is the owner's decision (BACKLOG 75).
+
+**Building a workspace: `scripts/build_knowledge_graph.py`, what changed.**
+
+- **An existing `--workspace` is refused before anything is read**, even an
+  empty folder, with "… is already there, and a build never replaces anything: a
+  workspace is published whole under a name nothing holds, or not at all. Choose
+  another name, or move it away if it is not wanted." **Nothing is rebuilt in
+  place any more**: automation that rebuilt into one folder now fails, loudly;
+  give each build a new name. The build writes into a hidden staging folder beside
+  the target (`.build-<pid>-<8 hex>`, never listed as a workspace), checks the
+  workspace whole, and renames it to its name in one step that replaces nothing;
+  a failure, a refusal or a cancel removes the staging folder.
+- **New flags.** `--phenotype-hpoa-path` and `--genes-to-phenotype-path` name the
+  annotation files (each falls back to its fixed name in `--external-dir`).
+  `--expect-sha256 ROLE=HEX` (repeatable) gives the SHA-256 a role's file must
+  have, whether a path names it or the build chooses it (an ontology from the
+  roots, the cache or a download): a file whose bytes are another's is refused and
+  nothing is published. `--job-id` and `--progress-file` are the job runner's.
+- **The checks before anything is read say every problem at once**: a taken name,
+  the feature width, both budgets, the validation fraction and the seed, in the
+  words of the service's own check (`workspace_builds.check_build_form`).
+- **The sample budgets must cover every allocated disease.** How many diseases are
+  allocated is known only once the graph is built, so a budget that is too small
+  is refused then, before the publish, with nothing written. On the official
+  sources above, at `--val-disease-fraction 0.2`, 8,442 diseases went to training
+  and 2,111 to validation, and the demo's `--num-train 200 --num-val 50` was refused
+  after about 30 s: "--num-train=200 cannot cover 8442 allocated diseases; every
+  allocated disease must receive at least one sample. Nothing was written." With
+  `--num-train 10000 --num-val 2500` the build took 58 s on that container (peak
+  memory about 3.1 GB) and wrote a 262 MB workspace: 57,279 nodes and 619,826
+  edges.
+- **The publish is the commit point.** From the last check before it, a Ctrl-C is
+  held: the build ends as published (exit 0, its summary printed), never half
+  done.
+
+| Exit | Meaning |
+|---|---|
+| 0 | published |
+| 1 | refused or failed; nothing was published |
+| 2 | an ontology selection or settings refusal (the refusals above in this section); nothing was published |
+| 130 | cancelled (Ctrl-C) before the commit point; nothing was published and the staging was removed |
+
+A build from the source files folder names every file and its digest:
+
+```bash
+S=/srv/shepherd/sources
+python scripts/build_knowledge_graph.py --workspace /srv/shepherd/workspaces/hpo_2026_09 \
+    --mondo-path $S/mondo/<sha256>/mondo.obo --hpo-path $S/hpo/<sha256>/hp.obo \
+    --phenotype-hpoa-path $S/phenotype_hpoa/<sha256>/phenotype.hpoa \
+    --genes-to-phenotype-path $S/genes_to_phenotype/<sha256>/genes_to_phenotype.txt \
+    --expect-sha256 mondo=<sha256> --expect-sha256 hpo=<sha256> \
+    --expect-sha256 phenotype_hpoa=<sha256> --expect-sha256 genes_to_phenotype=<sha256> \
+    --generate-samples --num-train 10000 --num-val 2500 --val-disease-fraction 0.2
+```
+
+Its `kg.provenance.json` then holds the same four digests as the source files
+folder. Without the path flags the build keeps its own ways in: the annotation
+files from `--external-dir`, the ontologies from the roots and the cache or a
+download into the cache (above), which writes no receipt.
+
+**`scripts/setup_demo.py`** publishes the demo the same way and **refuses an
+existing demo** (exit 1, nothing written: "setup_demo: refused: … is already
+there, …"): move it away, or name another folder with `--output-dir`. It used to
+rewrite a demo with no trained runs in place.
+
+**Until both A/B slots carry this code**, do not run the other slot's
+`build_knowledge_graph.py --workspace` or `setup_demo.py` on a workspaces folder
+the two slots share: that older code still rebuilds a workspace with no
+checkpoints in place, outside this guarantee.
 
 ## 4.6 File permissions of the files a build and the service write
 
@@ -2400,7 +2575,8 @@ so is `setup_demo.py --train-model`, which trains through the same trainer. setu
 the demo into that root, as `<root>/demo` (unless `--output-dir` names another folder), so the
 dashboard lists it and its data sit beside the lock its training took; with no root in effect it
 is refused with or without `--train-model`, nothing written (since T08: it used to write the
-repository's `data/workspaces/demo` whatever folder was chosen). Every process that
+repository's `data/workspaces/demo` whatever folder was chosen; since 2026-11-29, on `claude/datasets-pipeline`, an
+existing demo there is refused too, §4.5). Every process that
 reads the same root takes `<root>/.shepherd-gpu.lock`, the service, your shell and its CLIs
 alike, and nothing else names a lock. What one setting cannot settle, since each process reads
 its own: a process whose environment names another root takes another lock. A saved root is
@@ -2592,6 +2768,22 @@ cohort version, the same CLI an operator runs). One job at a time:
 
 Since M5-2, Research › Test starts and cancels test runs from the dashboard through this runner
 (§4.14); no API route starts one. The exit codes of both CLIs are unchanged: a busy lock is a refusal before anything was written.
+
+**A second slot, for data jobs** (since the Datasets round, 2026-11-29; on `claude/datasets-pipeline`, not merged into
+`main`). The runner has two slots: the GPU slot above (training and test runs) and a data slot for one data job at a
+time, a source download batch (`acquire_sources.py`, §4.5) or a workspace build (`build_knowledge_graph.py`). A data
+job never reads or takes the GPU lock, needs no CUDA and never keeps a model from being served; a second data job is
+refused, naming the one that runs. It is stopped by the same escalation, sent to its exact job id. Each data job has a
+record, written before it starts, with its progress file beside it: `<state directory>/jobs/<instance key>/<job
+id>.json` (mode 0600; the newest 50 of each kind are kept), in the launcher's state directory (on Linux
+`~/.local/state/shepherd-advanced`, unless `XDG_STATE_HOME` or `SHEPHERD_STATE_DIR` names another). At the next start a
+record that a stopped or killed service left running reads `interrupted` ("Interrupted when the service stopped.";
+after a publish, "Interrupted when the service stopped, after its result was published; it is complete.") and the
+staging it owned is removed; nothing is relaunched. A data job's process whose service is gone stops at its next check,
+or at the one just before it publishes, and publishes nothing. A stop of the backend ends the jobs of both slots in
+parallel, within the same bound as before (`TimeoutStopSec=150`), and Restart Backend and Stop service are refused
+while either slot holds a job, naming it ("A workspace build is running"). The dashboard's views that start data jobs
+are still being built; the scripts run by hand outside the runner, as before.
 
 ---
 
@@ -3479,7 +3671,9 @@ bar moves the "in your Training run bar" marker to it.
 Nothing on this page is an operator control: it reads the workspaces' and the registry's small
 JSON files, never a checkpoint, so a read-only browser sees the same page. With no workspaces folder set,
 the page says so. Datasets are still built on the server with the CLI
-(`scripts/build_knowledge_graph.py --generate-samples`; the demo with `scripts/setup_demo.py`).
+(`scripts/build_knowledge_graph.py --generate-samples`; the demo with `scripts/setup_demo.py`). *(2026-11-29, on
+`claude/datasets-pipeline`: each build is a new `--workspace`, and its source files come from the source files folder,
+§4.5, "Source files and a build from them".)*
 
 ### Research › Prepare › Training
 
