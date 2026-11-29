@@ -26,7 +26,7 @@ host is contacted. What these pin:
 - **no credential or signed query anywhere** the child writes: its output
   (the runner's log tail), the receipt, the refusal words (A06);
 - **one batch** of files sent from the browser (already in the job's staging,
-  where the service moves them) and a download (A04), and **Check** adopting
+  where the service puts them) and a download (A04), and **Check** adopting
   an unreceipted stored file without inventing its history (A07);
 - **through the job runner**, as Datasets › Sources runs it
   (`source_acquisition.start` and `retry` over `TrainingManager`, records
@@ -127,10 +127,25 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(route[1])
+        elif kind == "drip-head":
+            # The status line and the headers a byte at a time: every
+            # receive returns well within the socket timeout.
+            body, pause = route[1], route[2]
+            head = (b"HTTP/1.0 200 OK\r\nX-Pad: " + b"a" * 60
+                    + f"\r\nContent-Length: {len(body)}\r\n\r\n".encode())
+            try:
+                for index in range(len(head)):
+                    self.wfile.write(head[index:index + 1])
+                    self.wfile.flush()
+                    time.sleep(pause)
+                self.wfile.write(body)
+            except OSError:
+                pass
         elif kind in ("stall", "slow"):
             body, declared, pause = route[1], route[2], route[3]
             self.send_response(200)
-            self.send_header("Content-Length", str(declared))
+            if declared is not None:
+                self.send_header("Content-Length", str(declared))
             self.end_headers()
             try:
                 for start in range(0, len(body), 64):
@@ -287,6 +302,11 @@ FAILURES = {
     "drip": ("genes_to_phenotype",
              ("slow", (FIXTURE / "genes_to_phenotype.txt").read_bytes()[:1280], 1280, 0.3),
              NOT_RECEIVED, "did not arrive in time"),
+    # The same with no declared length: the deadline's cut of the connection
+    # ends the body, and that end is never taken for the file's (SRC-R5).
+    "drip-unsized": ("genes_to_phenotype",
+                     ("slow", (FIXTURE / "genes_to_phenotype.txt").read_bytes()[:1280], None, 0.3),
+                     NOT_RECEIVED, "did not arrive in time"),
 }
 
 
@@ -319,6 +339,31 @@ class TestEachFailureIsRefusedAtItsLevel:
         after = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
         assert after == before, "a refused file changed the store"
         assert not (root / ".incoming" / "sources-after").exists()
+
+
+# ---------------------------------------------------------------------------
+class TestTheDeadlineBoundsTheWholeTransfer:
+    """SRC-R5. The whole-transfer deadline was checked only between body
+    reads, so a server that sent its status line and headers a byte at a time
+    (every receive in time) held the transfer, and the data slot, for as long
+    as its headers lasted. The deadline bounds the answer's head and every
+    redirect hop as well as the body."""
+
+    @pytest.mark.parametrize("first", ["/drip", "/hop"], ids=["the-first-answer", "a-redirect-hop"])
+    def test_an_answer_whose_head_arrives_a_byte_at_a_time(self, http, tmp_path, first):
+        from src.ontology.download import OntologyDownloadError, download_ontology
+
+        http.routes["/drip"] = ("drip-head", b"format-version: 1.2\n", 0.1)
+        http.routes["/hop"] = ("redirect", f"{http.base}/drip")
+        started = time.monotonic()
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology(f"{http.base}{first}", tmp_path / "hp.obo", policy=POLICY,
+                              deadline_seconds=1.0)
+        elapsed = time.monotonic() - started
+
+        assert caught.value.reason == "timed_out", caught.value
+        assert elapsed < 4.0, f"the transfer took {elapsed:.1f} s with a 1 s deadline"
+        assert list(tmp_path.iterdir()) == []
 
 
 # ---------------------------------------------------------------------------
@@ -391,6 +436,30 @@ class TestNoCredentialOrSignedQuery:
         for secret in SECRETS:
             assert secret not in done.stdout + done.stderr, secret
 
+    @pytest.mark.parametrize("hop,secrets", [
+        ("http://USERsecret:PWsecret@127.0.0.1/asset/mondo.obo", ("USERsecret", "PWsecret")),
+        (f"gopher://127.0.0.1/asset/mondo.obo?{SIGNED}", SECRETS),
+    ], ids=["a-user-name-and-password", "a-scheme-not-fetched"])
+    def test_a_hop_the_http_library_would_repeat_is_refused_by_the_gate(self, http, root,
+                                                                         hop, secrets):
+        """SRC-R1 and SRC-R4 in the child. A hop carrying a user name and a
+        password reached `http.client`, which repeats them in its own refusal
+        ("nonnumeric port"); a hop to a scheme that is not fetched was refused
+        by the standard library itself, its whole target (the signed query
+        too) in the words, and reported as "answered HTTP 302". Both reached
+        the child's log, which is the job's log tail. The gate refuses both
+        first, as any refused redirect."""
+        http.routes["/obo/mondo.obo"] = ("redirect", hop)
+        done = _child(root, f"mondo={http.base}/obo/mondo.obo")
+
+        said = done.stdout + done.stderr
+        assert done.returncode == 1, said
+        assert "MONDO: not kept" in done.stdout and "is refused" in done.stdout, said
+        assert "HTTP 302" not in said
+        for secret in secrets:
+            assert secret not in said, secret
+        assert source_store.list_store(root) == []
+
     def test_a_url_with_credentials_is_refused_before_anything(self, http, root):
         done = _child(root, "mondo=http://reader:hunter2@127.0.0.1:1/obo/mondo.obo")
         assert done.returncode == 2
@@ -404,7 +473,7 @@ class TestOneBatchAndCheck:
 
     def test_files_sent_from_the_browser_and_a_download_in_one_batch(self, http, root):
         """A04: three roles sent (in the job's staging, where the service
-        moves them before the job starts) and one downloaded."""
+        puts them before the job starts) and one downloaded."""
         staging = root / ".incoming" / JOB
         staging.mkdir(parents=True)
         items, names = [], []

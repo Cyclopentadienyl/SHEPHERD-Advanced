@@ -32,7 +32,11 @@ so a cancel never lands between a file and its receipt.
 `src.utils.job_progress.JobProgress`): the stage, the bytes received of a
 declared total (no total, no made-up percentage), and per role the level
 reached, its reason, digest and size. No URL or path is in it, so no
-credential and no signed query can be.
+credential and no signed query can be. **An item was kept when it reached
+``buildable`` with no reason**: a file checked as buildable that then could
+not be kept (a full disk, a folder made read-only, another file already
+under its digest's name) keeps that level, with why, like every failure
+(`source_acquisition._kept`, which Retry reads).
 
 **The URL list's rule is the build's**: a refused or failed address moves on
 to the next, and a file that arrived whole and then fails its check is not
@@ -397,7 +401,7 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
         if item.method == "download":
             staged, sha256, size, hops, locator = _download(item, staging, policy, progress)
         elif item.method == "upload":
-            # A sent file is the job's own already: the service moved it into
+            # A sent file is the job's own already: the service put it into
             # this staging before the job started. One anywhere else is not
             # this job's to publish (a link to it would let its owner change a
             # stored file).

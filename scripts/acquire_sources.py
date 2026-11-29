@@ -26,7 +26,7 @@ SOURCE is
   service never passes ``default``: it resolves the URLs itself and passes
   them, so a job's child never reads settings;
 - an absolute path. A path in this job's own staging
-  (``<sources-dir>/.incoming/<job-id>/``, where the service moves a file sent
+  (``<sources-dir>/.incoming/<job-id>/``, where the service puts a file sent
   from the browser) is a sent file; a stored file's path
   (``<sources-dir>/<role>/<sha256>/<name>``) is a Check, which re-verifies a
   file that has no receipt and adds one of unknown origin; any other path is

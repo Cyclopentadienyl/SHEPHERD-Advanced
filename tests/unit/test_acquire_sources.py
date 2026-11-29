@@ -30,6 +30,7 @@ Module: tests/unit/test_acquire_sources.py
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import importlib.util
 import json
@@ -484,6 +485,117 @@ class TestThroughTheRunner:
         refused = source_acquisition.retry(started["job_id"])
         assert not refused["success"] and "no failed item" in refused["error"]
         assert not source_acquisition.retry("sources-20990101-000000-abcdef")["success"]
+
+    def test_retry_gets_again_a_file_that_was_checked_but_not_kept(self, service, runner):
+        """SRC-R2. A file that reached ``buildable`` and then could not be
+        kept (here another file is already kept under its digest's name; a
+        full disk or a read-only folder refuses it alike) keeps the level it
+        reached, with why it was not kept. It is a failed item: Retry gets it
+        again, where it used to say the job had no failed item."""
+        (service["intake"] / "hp.obo").write_bytes((FIXTURE / "hp.obo").read_bytes())
+        clash = service["root"] / "hpo" / _sha(FIXTURE / "hp.obo")
+        clash.mkdir(parents=True)
+        (clash / "hp.obo").write_bytes(b"not those bytes")
+        first = source_acquisition.start([RequestItem("hpo", "server_file", intake_name="hp.obo")])
+        assert first["success"], first
+        status = _ended(runner, first["job_id"])
+        assert status["status"] == "failed"
+        item = status["progress"]["items"]["hpo"]
+        assert item["level"] == "buildable" and "already kept" in item["reason"], item
+
+        (clash / "hp.obo").unlink()
+        clash.rmdir()
+        again = source_acquisition.retry(first["job_id"])
+        assert again["success"], again
+        assert _ended(runner, again["job_id"])["status"] == "completed"
+        [entry] = source_store.list_store(service["root"])
+        assert entry.buildable and [r.job_id for r in entry.receipts] == [again["job_id"]]
+
+
+@pytest.fixture
+def sent(service, monkeypatch):
+    """A file sent from the browser into the source files folder's
+    ``.incoming`` (the receiver's ``up-<uuid>``), and that receiver's
+    `resolve_upload`. The receiver, `src.api.services.uploads`, is the browser
+    intake lane's (INTERFACE_SPEC §2.3); until it has merged, a module of the
+    same names answers for it here."""
+    import types
+    from typing import NamedTuple
+
+    import src.api.services as services_package
+
+    path = service["root"] / ".incoming" / "up-1234"
+    path.parent.mkdir()
+    path.write_bytes((FIXTURE / "hp.obo").read_bytes())
+
+    class StagedUpload(NamedTuple):
+        upload_id: str
+        kind: str
+        name: str
+        root: Path
+        path: Path
+        size_bytes: int
+        sha256: str
+
+    class UploadRefused(Exception):
+        def __init__(self, words):
+            super().__init__(words)
+            self.words, self.status = words, 400
+
+    receiver = types.ModuleType("src.api.services.uploads")
+    receiver.StagedUpload, receiver.UploadRefused = StagedUpload, UploadRefused
+    receiver.resolve_upload = lambda kind, upload_id, environ=None: StagedUpload(
+        upload_id, kind, "my hp.obo", service["root"], path, path.stat().st_size, _sha(path))
+    monkeypatch.setitem(sys.modules, "src.api.services.uploads", receiver)
+    monkeypatch.setattr(services_package, "uploads", receiver, raising=False)
+    return path
+
+
+class TestASentFile:
+    """SRC-R6. A Get with a file sent from the browser: the job takes the file
+    with it once it has started, and a start that fails leaves the file where
+    it was sent, for the next Get. The runner removes a job's staging when its
+    process cannot be started, and the sent file used to be moved into that
+    staging first, so it was removed with it."""
+
+    @pytest.fixture(params=["hard-links", "no-hard-links"])
+    def links(self, request, monkeypatch):
+        """Where the folder's filesystem has no hard links (``os.link``
+        refused), the sent file is copied into the staging instead."""
+        if request.param == "no-hard-links":
+            def refused(*args, **kwargs):
+                raise OSError(errno.EPERM, "Operation not permitted")
+
+            monkeypatch.setattr(source_acquisition.os, "link", refused)
+        return request.param
+
+    def test_a_start_that_fails_leaves_the_sent_file_where_it_was_sent(
+            self, service, runner, sent, links, monkeypatch):
+        from src.api.services import training_manager as runner_module
+
+        data = sent.read_bytes()
+
+        def cannot_start(*args, **kwargs):
+            raise OSError(errno.EMFILE, "Too many open files")
+
+        monkeypatch.setattr(runner_module.subprocess, "Popen", cannot_start)
+        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id="up-1234")])
+
+        assert not answer["success"] and "could not be started" in answer["error"], answer
+        assert sent.read_bytes() == data, "the sent file is gone"
+        assert sorted(p.name for p in sent.parent.iterdir()) == ["up-1234"]
+        assert source_store.list_store(service["root"]) == []
+
+    def test_a_started_job_takes_the_sent_file_with_it(self, service, runner, sent, links):
+        started = source_acquisition.start([RequestItem("hpo", "upload", upload_id="up-1234")])
+        assert started["success"], started
+        assert not sent.exists(), "the sent file stayed behind for a job that started"
+        assert _ended(runner, started["job_id"])["status"] == "completed"
+
+        [entry] = source_store.list_store(service["root"])
+        assert [(r.method, r.locator) for r in entry.receipts] == [("upload", "my hp.obo")]
+        assert entry.sha256 == _sha(FIXTURE / "hp.obo")
+        assert list(sent.parent.iterdir()) == []
 
 
 class TestRetryReadsTheRecord:

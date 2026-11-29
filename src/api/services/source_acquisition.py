@@ -26,9 +26,11 @@ A choice is one of `CHOICES`:
 - ``server_file``: a file in the import folder, by name
   (`server_lists.resolve_intake_file(kind=role)`), copied by the job;
 - ``upload``: a file sent from the browser, by its upload id
-  (`src.api.services.uploads.resolve_upload`); it is moved into the job's own
+  (`src.api.services.uploads.resolve_upload`); it is put into the job's own
   staging, ``<sources_dir>/.incoming/<job_id>/``, before the job starts, and
-  leaves with the job, kept or not;
+  leaves its own name only once the job has started (`start`); it then leaves
+  with the job, kept or not, and a start that fails leaves it where it was
+  sent;
 - ``adopted``: **Check**, a stored file with no receipt, by its digest: the
   job re-verifies it and adds a receipt of unknown origin.
 
@@ -90,7 +92,7 @@ class RequestItem:
 
 class _Plan(NamedTuple):
     """A batch resolved once: the child's arguments, the record's inputs (plain
-    data), the job's staging, and the sent files to move into it."""
+    data), the job's staging, and the sent files to put into it."""
 
     args: List[str]
     inputs: Dict[str, Any]
@@ -223,53 +225,90 @@ def _refused(error: str) -> Dict[str, Any]:
 
 def start(items: Sequence[RequestItem]) -> Dict[str, Any]:
     """**Get**: start one data job for the batch `items`. Resolves the
-    snapshot once (`_plan`), moves each sent file into the job's own staging,
-    and starts the job (`TrainingManager.start_data_job`), which owns that
-    staging from then on. Returns the runner's ``{"success", "job_id",
-    "status", "error"}``; a refusal starts nothing and leaves every sent file
-    where it was."""
+    snapshot once (`_plan`), puts each sent file into the job's own staging
+    (`_give_to_job`), and starts the job (`TrainingManager.start_data_job`),
+    which owns that staging from then on. Returns the runner's ``{"success",
+    "job_id", "status", "error"}``.
+
+    **A sent file leaves its own name only once the job has started**
+    (review SRC-R6, 2026-11-29). Until then it is in the staging under a
+    second name, so a start that is refused, or whose process cannot be
+    started (the runner then removes the job's staging with what is in it),
+    starts nothing and leaves every sent file where it was sent, for the next
+    Get. It used to be moved into the staging first, and was removed with it."""
     job_id = training_manager.new_job_id(JOB_KIND)
     try:
         plan = _plan(items, job_id=job_id)
     except AcquisitionRefused as exc:
         return _refused(str(exc))
     plan.staging.mkdir(parents=True, exist_ok=False)
-    moved: List[Tuple[Path, Path]] = []
     try:
         for source, destination in plan.sent:
-            os.replace(source, destination)
-            moved.append((source, destination))
+            try:
+                _give_to_job(source, destination)
+            except OSError as exc:
+                shutil.rmtree(plan.staging, ignore_errors=True)
+                return _refused(
+                    f"The file sent for {destination.stem} could not be put in the job's "
+                    f"staging ({exc.strerror or type(exc).__name__}); nothing was started, and "
+                    "the file stays where it was sent.")
         result = training_manager.start_data_job(
             JOB_KIND, job_id=job_id, args=plan.args, inputs=plan.inputs,
             owned_paths=[plan.staging])
     except BaseException:
-        _undo(plan.staging, moved)
+        shutil.rmtree(plan.staging, ignore_errors=True)
         raise
     if not result.get("success"):
-        _undo(plan.staging, moved)
+        # A job that did not start owns nothing (the runner may have removed
+        # its staging already); each sent file still has its own name.
+        shutil.rmtree(plan.staging, ignore_errors=True)
+        return result
+    for source, _ in plan.sent:
+        try:
+            source.unlink(missing_ok=True)
+        except OSError:
+            pass  # the job has its file; the receiver's sweep removes this name
     return result
 
 
-def _undo(staging: Path, moved: Sequence[Tuple[Path, Path]]) -> None:
-    """Put each sent file back where it was sent to, and remove the staging:
-    a job that did not start owns nothing."""
-    for source, destination in reversed(moved):
-        try:
-            os.replace(destination, source)
-        except OSError:
-            pass
-    shutil.rmtree(staging, ignore_errors=True)
+def _give_to_job(sent: Path, destination: Path) -> None:
+    """The sent file at `destination`, in the job's staging, **under a second
+    name**, keeping its own until the job has started (`start`): a hard link
+    (the same file, nothing copied), or a copy where the folder's filesystem
+    has no hard links.
+
+    Raises:
+        OSError: neither could be made (the file is gone, the disk is full).
+    """
+    try:
+        os.link(sent, destination)
+    except OSError:
+        shutil.copy2(sent, destination)
+
+
+def _kept(reached: Any) -> bool:
+    """Whether a progress item says its file was kept: it reached
+    ``buildable`` and carries no reason. **The level is how far the file got,
+    not whether it was kept** (review SRC-R2, 2026-11-29): a file checked as
+    buildable that then could not be kept (a full disk, a folder made
+    read-only, another file already kept under its digest's name) keeps that
+    level with why it was not kept, as every failure keeps its level and its
+    reason (`src.kg.acquire`). A kept file's item is written after its
+    publish, with no reason."""
+    return (isinstance(reached, Mapping) and reached.get("level") == "buildable"
+            and not reached.get("reason"))
 
 
 def _failed_items(status: Mapping[str, Any]) -> List[Mapping[str, Any]]:
-    """The items of an ended job that were not kept: those whose progress does
-    not say ``buildable`` (one a cancel stopped before it began included)."""
+    """The items of an ended job that were not kept (`_kept`): one refused at
+    any level, one checked but not kept, and one a cancel stopped before it
+    began."""
     progress = status.get("progress") or {}
     reached = progress.get("items") if isinstance(progress, Mapping) else None
     reached = reached if isinstance(reached, Mapping) else {}
     items = (status.get("inputs") or {}).get("items") or []
     return [item for item in items if isinstance(item, Mapping)
-            and (reached.get(item.get("role")) or {}).get("level") != "buildable"]
+            and not _kept(reached.get(item.get("role")))]
 
 
 def retry(job_id: str) -> Dict[str, Any]:

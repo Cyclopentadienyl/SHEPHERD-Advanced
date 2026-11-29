@@ -13,8 +13,10 @@ The annotation parser reads each file once, and refuses what is not one.
   BOM and trailing tabs, the parse gives what the `f5f7f28` loop gave (a
   reference copy of that loop is below), so the same files give the same
   graph;
-- **an HTML page or a file with no annotation row is refused** in the build
-  too (`AnnotationFormatError`), where it used to parse to nothing;
+- **an HTML page, the other role's file or a file with no annotation row
+  (none with an HPO term in the role's column: a header alone is no row) is
+  refused** in the build too (`AnnotationFormatError`), where it used to
+  parse to nothing;
 - **`scan`**, the per-file check a download makes before it keeps a file:
   each fixture file reads as its role, and markup, bytes that are not UTF-8,
   the other role's header and a file with no annotation row are each refused
@@ -217,6 +219,31 @@ class TestTheBuildRefusesWhatItCannotParse:
         with pytest.raises(AnnotationFormatError, match="no annotation row") as caught:
             getattr(HPOAnnotationParser(), method)(path)
         assert caught.value.level == "buildable"
+
+    @pytest.mark.parametrize("method,text,words,level", [
+        ("parse_phenotype_hpoa", HPOA.split("MONDO:", 1)[0], "no annotation row", "buildable"),
+        ("parse_genes_to_phenotype", G2P.split("\n", 1)[0] + "\n", "no annotation row",
+         "buildable"),
+        ("parse_phenotype_hpoa", G2P, "gene annotation file", "format_ok"),
+        ("parse_genes_to_phenotype", HPOA, "disease annotation file", "format_ok"),
+        ("parse_phenotype_hpoa", G2P.split("\n", 1)[1], "no annotation row", "buildable"),
+    ], ids=["hpoa-header-only", "g2p-header-only", "gene-file-as-diseases",
+            "disease-file-as-genes", "headerless-gene-file-as-diseases"])
+    def test_a_header_alone_or_the_other_roles_file(self, tmp_path, method, text, words, level):
+        """SRC-R3: the build's parse refuses what `scan` refuses. A header
+        line has four or more tab fields, so it is a row of the structural
+        form: the parse counted it and built nothing from a file holding only
+        its header, or from the other role's file (whose role column holds no
+        HPO term). An annotation row is one with an HPO term in the role's
+        column, for the parse as for the scan, and the other role's header is
+        refused by name."""
+        role = method.replace("parse_", "")
+        parser = HPOAnnotationParser()
+        with pytest.raises(AnnotationFormatError, match=words) as caught:
+            getattr(parser, method)(_write(tmp_path / "f", text))
+        assert caught.value.level == level and caught.value.role == role
+        with pytest.raises(AnnotationFormatError, match=words):
+            parser.scan(role, tmp_path / "f")
 
     def test_unmapped_rows_are_counted_not_refused(self, tmp_path):
         """Rows that do not map to MONDO stay a count, as today."""
