@@ -2453,11 +2453,15 @@ _CONTINUE_DRAWER = {"click": "#shep-train-continue", "shown": "#shep-train-drawe
                     "close": "#shep-train-drawer-close"}
 #: The drawers the layout walks open (`_layout_walk_stops`), as a reader first sees each: the
 #: Diagnosis Load drawer (no row chosen), and where a run and a registry let them open
-#: (configured), Training's Continue drawer and the Test page's import drawer.
+#: (configured), Training's Continue drawer, and Datasets' Evaluation data view (by its view
+#: switch, left shown) and then its import form in the details' place, closed by its Close
+#: (the Datasets round: the import moved there from Test's drawer, N01).
 _LOAD_DRAWER = {"click": "#shep-dx-change-btn", "shown": "#shep-dx-change",
                 "close": "#shep-dx-change-close button"}
-_IMPORT_DRAWER = {"click": "#shep-test-import-open", "shown": "#shep-test-import",
-                  "close": "#shep-test-import-close"}
+_EVAL_VIEW = {"click": "#shep-ds-view label:has(input[value='evaluation'])",
+              "shown": "#shep-ds-ev-main"}
+_IMPORT_FORM = {"click": "#shep-ds-ev-open", "shown": "#shep-ds-ev-form",
+                "close": "#shep-ds-ev-close"}
 #: The windows a drawer is opened at in a layout walk: the owner's, a laptop, the display floor,
 #: one window below it (drawn as at the floor: its marks compared with the floor's; the layout
 #: sizes' 1280 x 640, R-ARR) and the two portrait windows (stacked: the owner's decision of
@@ -2485,7 +2489,8 @@ def _layout_walk_stops(configured: bool):
     at 390 x 844)."""
     from tests.fixtures.browser import LAYOUT_SIZES, UI_PAGES, layout_stops
 
-    drawers = [("clinical", _LOAD_DRAWER)] + ([("training", _CONTINUE_DRAWER), ("test", _IMPORT_DRAWER)]
+    drawers = [("clinical", _LOAD_DRAWER)] + ([("training", _CONTINUE_DRAWER),
+                                              ("datasets", _EVAL_VIEW), ("datasets", _IMPORT_FORM)]
                                              if configured else [])
     picked = ([{"size": [w, h], "page": "clinical", "open": _CHANGE_DRAWER, "focus": False}
                for w, h in _PICKED_SIZES] + [{"size": [w, h], "page": "models", "open": _MODELS_PICK,
@@ -6254,8 +6259,8 @@ def test_every_page_of_every_state_has_no_layout_finding(state, request):
     below the floor, then the owner's again), at first use (no workspaces folder, no results registry: the owner's six
     screenshots), with an empty workspaces folder and registry, and configured (the demo
     workspace, a child served), and its drawers open as a reader first sees them (the Diagnosis
-    Load drawer in every state; Training's Continue drawer and the Test page's import drawer
-    configured), has none of the layout rules' findings (`browser.layout_problems`: beside,
+    Load drawer in every state; Training's Continue drawer and, since the Datasets round,
+    Datasets' Evaluation data view and its import form configured), has none of the layout rules' findings (`browser.layout_problems`: beside,
     narrow-box, overlap, orphan, centred, split-group, edge, clipped, empty-region,
     help-on-page, notice-repeat, tab-groups, and since L7 scroll-cue, wrap-end,
     disabled-reason, token-break, sep-end, chain-break, row-top, row-height, and with the display
@@ -6769,7 +6774,8 @@ def _walk_coverage(seen: list, state: str) -> list:
     if missing:
         problems.append(f"pages not measured: {sorted(missing)}")
     drawers = set() if state == "read_only" else {"#shep-dx-change"} | (
-        {"#shep-train-drawer", "#shep-test-import", _MODELS_PICK["shown"]} if state == "configured" else set())
+        {"#shep-train-drawer", _EVAL_VIEW["shown"], _IMPORT_FORM["shown"], _MODELS_PICK["shown"]}
+        if state == "configured" else set())
     opened = {s["open"] for s in seen if s.get("open")}
     if opened != drawers:
         problems.append(f"drawers opened {sorted(opened)}, wanted {sorted(drawers)}")
@@ -6816,7 +6822,8 @@ def test_the_walks_coverage_names_a_row_chosen_stop_that_did_not_run():
              for page in UI_PAGES for w, h in LAYOUT_SIZES]
     drawers = [{"page": page, "size": "1850x960", "open": shown}
                for page, shown in (("clinical", "#shep-dx-change"), ("training", "#shep-train-drawer"),
-                                   ("test", "#shep-test-import"), ("models", _MODELS_PICK["shown"]))]
+                                   ("datasets", _EVAL_VIEW["shown"]), ("datasets", _IMPORT_FORM["shown"]),
+                                   ("models", _MODELS_PICK["shown"]))]
     picked = [{"page": "clinical", "size": f"{w}x{h}", "open": "#shep-dx-change", "picked": "a/b.pt"}
               for w, h in _PICKED_SIZES]
     assert _walk_coverage(pages + drawers + picked, "configured") == []

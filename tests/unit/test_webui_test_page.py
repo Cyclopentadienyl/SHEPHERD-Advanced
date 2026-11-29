@@ -378,45 +378,23 @@ def test_the_job_card_shows_the_tail_redacted_and_the_failure():
     assert "No report kept" in html and _identity_rows(html)["Workspace"] == "demo"
 
 
-def test_the_import_form_offers_the_versions_own_roles_and_asks_for_one():
-    """Guard (K8-6d): the cohort-import form's Role select and its note belong
-    to the form, not to the retired ordering. The select offers the listed
-    supplied versions' own roles, then mygene2 and institutional_acceptance,
-    each once; a KG edge set's role (a part of an edge split, which a supplied
-    import refuses for train and val) is not offered (research comparison
-    Stage 4). With no role chosen the note asks for one."""
-    page = {"versions": [{"role": "research_selection", "kind": "supplied"},
-                         {"role": "mygene2", "kind": "supplied"}, {"role": None, "kind": None},
-                         {"role": "train", "kind": "kg_edges"},
-                         {"role": "val", "kind": "kg_edges"},
-                         {"role": "exploration", "kind": "supplied"}, {}]}
-    assert tp.role_choices(page) == ["research_selection", "mygene2", "exploration",
-                                     "institutional_acceptance"]
-    assert tp.role_choices({}) == ["mygene2", "institutional_acceptance"]
-    prompt = ("Choose the version's role: its declared purpose (for example mygene2, "
-              "research_selection or institutional_acceptance).")
-    for unchosen in (None, "", "  "):
-        assert tp.role_line(unchosen) == prompt
-
-
 def test_the_retired_ordering_roles_setting_changes_nothing_on_the_test_page(site, monkeypatch):
     """A deployment that still sets SHEPHERD_ORDERING_ROLES is simply not read
-    (K8-6d): the version list and the chosen version's line, the import form's
-    role choices and its note are the same with and without it; a chosen role
-    gets no note, and nothing says a role offers ordering."""
+    (K8-6d): the version list and the chosen version's line are the same with
+    and without it, and nothing says a role offers ordering. (The import
+    form's role choices moved to Datasets › Evaluation data with the form:
+    `test_evaluation_import`.)"""
     def shown():
         page, _request = _page(monkeypatch)
         version = page["versions"][0]
-        return (page["versions"], tp.version_html(page, version["label"], None),
-                tp.role_choices(page),
-                [tp.role_line(role) for role in (None, version["role"], "institutional_acceptance")])
+        return page["versions"], tp.version_html(page, version["label"], None)
 
     without = shown()
     role = without[0][0]["role"]
     monkeypatch.setenv("SHEPHERD_ORDERING_ROLES", f"{role},institutional_acceptance")
     assert shown() == without
     assert "offers_ordering" not in without[0][0]
-    assert "ordering" not in without[1] and without[3][1:] == ["", ""]
+    assert "ordering" not in without[1]
 
 
 def test_unverifiable_is_a_word_never_a_count():
@@ -2039,151 +2017,6 @@ def test_a_note_is_kept_with_the_group_and_changes_nothing(site, monkeypatch):
 
 
 # --------------------------------------------------------------------------- the import
-def test_the_import_is_refused_for_a_read_only_request(site, monkeypatch):
-    from src.api.services import server_lists
-    from src.evaluation import cohort_registry
-
-    monkeypatch.setattr(server_lists, "list_intake_files",
-                        lambda **k: pytest.fail("a read-only request listed the intake"))
-    monkeypatch.setattr(cohort_registry, "prepare_import",
-                        lambda *a, **k: pytest.fail("a read-only request previewed"))
-    assert tp.open_import(_readonly())["refused"].startswith("Refused: ")
-    preview, refusal = tp.preview_import("demo", "cases.json", "v2", "demo", "keep", _readonly())
-    assert preview is None and refusal.startswith("Refused: ")
-    done, said, label = tp.commit_import_ui({"preview_id": "0" * 16}, "demo", "cases.json", "v2",
-                                            "demo", "keep", _readonly())
-    assert done is False and said.startswith("Refused: ") and label is None
-
-
-def test_the_preview_shows_reasons_and_counts_never_a_case_id(site, monkeypatch):
-    listing = tp.open_import(operator_request(monkeypatch))
-    assert [i["name"] for i in listing["items"]] == ["cases.json"]
-    preview, refusal = tp.preview_import("demo", "cases.json", "demo-test-2", "demo", "keep",
-                                         operator_request(monkeypatch))
-    assert refusal is None and re.fullmatch(r"[0-9a-f]{16}", preview["preview_id"])
-    assert "exclusions" not in json.dumps(preview) and "case-" not in json.dumps(preview)
-    html = tp.preview_html(preview)
-    assert "case-" not in html
-    assert "<b>3</b> of 13: ground truth absent 2 · phenotype unmappable 1" in html
-    assert "HP:9999999</code> listed by 2 cases" in html
-    assert "SYNTHETIC WORKSPACE" in html and "nothing written" in html
-    assert not (site.registry / "versions" / "demo-test-2").exists()
-
-
-def test_the_preview_takes_a_listed_file_only(site, monkeypatch):
-    for name in ("../intake/cases.json", str(site.intake / "cases.json"), "missing.json"):
-        preview, refusal = tp.preview_import("demo", name, "demo-test-2", "demo", "keep",
-                                             operator_request(monkeypatch))
-        assert preview is None and "is not an import source the server lists" in refusal
-        assert refusal.endswith("Nothing was written.")
-
-
-def test_commit_publishes_what_was_previewed(site, monkeypatch):
-    request = operator_request(monkeypatch)
-    preview, _ = tp.preview_import("demo", "cases.json", "demo-test-2", "demo", "keep", request)
-    changed, said, _ = tp.commit_import_ui(preview, "demo", "cases.json", "demo-test-2",
-                                           "demo", "exclude", request)
-    assert changed is False and "The form changed since the preview" in said
-    done, said, label = tp.commit_import_ui(preview, "demo", "cases.json", "demo-test-2", "demo",
-                                            "keep", request)
-    assert done is True and label == "demo-test-2"
-    assert said.startswith("Committed cohort version demo-test-2 (role demo): 10 ranked of 13")
-    assert (site.registry / "versions" / "demo-test-2" / "cohort.json").is_file()
-
-
-def test_commit_refuses_inputs_that_changed_since_the_preview(site, monkeypatch):
-    request = operator_request(monkeypatch)
-    preview, _ = tp.preview_import("demo", "cases.json", "demo-test-2", "demo", "keep", request)
-    source = site.intake / "cases.json"
-    cases = json.loads(source.read_text())
-    cases["cases"] = cases["cases"][:-1]
-    source.write_text(json.dumps(cases))
-    done, said, _ = tp.commit_import_ui(preview, "demo", "cases.json", "demo-test-2", "demo",
-                                        "keep", request)
-    assert done is False and "the inputs changed since the preview" in said
-    assert said.endswith("Nothing was written.") and said.count("Nothing was written.") == 1
-    assert not (site.registry / "versions" / "demo-test-2").exists()
-
-
-def test_a_commit_refused_after_the_source_copy_was_kept_says_so(site, monkeypatch):
-    """The importer's refusal from the commit itself is said as it is: one
-    raised after the source copy was written says what was written, and the
-    page never adds "Nothing was written." to it."""
-    import src.evaluation.cohort_registry as cohort_registry
-
-    request = operator_request(monkeypatch)
-    preview, _ = tp.preview_import("demo", "cases.json", "demo-test-2", "demo", "keep", request)
-
-    def taken(*_a, **_k):
-        raise cohort_registry.CohortVersionRefused(
-            f"{site.registry}/versions/demo-test-2 was created by another import while this one "
-            "ran, so the label 'demo-test-2' is taken. Only the source copy was written (under "
-            f"{site.registry}/sources, named by its digest, which is harmless to keep).")
-
-    monkeypatch.setattr(cohort_registry, "commit_import", taken)
-    done, said, _ = tp.commit_import_ui(preview, "demo", "cases.json", "demo-test-2", "demo",
-                                        "keep", request)
-    assert done is False and "Only the source copy was written" in said
-    assert "Nothing was written" not in said
-
-
-def test_the_intake_note_names_what_is_not_offered_without_its_path(site):
-    outside = site.root / "elsewhere.json"
-    outside.write_text("{}")
-    (site.intake / "leaves.json").symlink_to(outside)
-    from dataclasses import asdict
-
-    from src.api.services.server_lists import list_intake_files
-
-    listing = {"items": [asdict(i) for i in list_intake_files().items], "problem": None}
-    assert [label for label, _name in tp.intake_choices(listing)][0].startswith("cases.json · ")
-    assert [name for _l, name in tp.intake_choices(listing)] == ["cases.json"]
-    note = tp.intake_note_html(listing, tp.path_roots())
-    assert "leaves.json resolves to a server path" in note and str(site.root) not in note
-
-
-def test_with_no_import_folder_the_drawer_says_its_notice_not_the_whole_sentence(monkeypatch):
-    """S13 of the sweep's integration (the lanes' L3 R4): with no import folder set the import
-    drawer said the setting's whole sentence (`server_settings.INTAKE_DIR_NOT_SET`, its variable
-    and the folder's rule in the flow). It says the folder's notice
-    (`server_settings.INTAKE_DIR_NOTICE` through `workspaces.setting_notice`, chosen by the
-    setting's flags): one line, its link to Settings › Data locations, the rest under
-    "Details ›" (the variable only in its Ref line); a folder set but refused says it cannot be
-    used and where to see why, never its path."""
-    from src.config import server_settings as ss
-    from tests.fixtures.operator_access import operator_request
-
-    monkeypatch.delenv("SHEPHERD_INTAKE_DIR", raising=False)
-    listing = tp.open_import(operator_request(monkeypatch), environ={})
-    assert listing["items"] == [] and listing["notice"]["key"] == "intake_dir"
-    note = tp.intake_note_html(listing, [])
-    assert note.count('data-notice="intake_dir"') == 1 and 'data-shep-go="settings"' in note
-    line = note.split("<details", 1)[0]
-    assert ss.NO_IMPORT_FOLDER in line and "SHEPHERD_INTAKE_DIR" not in line
-    assert ss.INTAKE_DIR_NOT_SET not in note
-    assert "SHEPHERD_INTAKE_DIR" in re.sub(r"<[^>]+>", "", note.split("<details", 1)[1])
-    refused = tp.open_import(operator_request(monkeypatch), environ={"SHEPHERD_INTAKE_DIR": "relative"})
-    said = tp.intake_note_html(refused, [])
-    assert "The import folder cannot be used." in said and "relative" not in said
-
-
-def test_the_import_source_is_named_by_the_folder_settings_chooses():
-    """T06: the select read "File in the intake directory (server)" while
-    Settings › Data locations, where the folder is chosen, names it "Import
-    folder". The select, its help and its empty note now use that name."""
-    from src.config.deployment_settings import KEY_INTAKE_DIR
-    from src.utils.deployment_view import FIELD_WORDS
-
-    name = FIELD_WORDS[KEY_INTAKE_DIR][0].lower()
-    assert name == "import folder" and name in tp.INTAKE_LABEL
-    demo, _ctx, _registry = _page_component()
-    (select,) = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-test-intake"]
-    assert select.label == tp.INTAKE_LABEL
-    assert tp.FIELD_HELP["shep-test-intake"][0] == tp.INTAKE_LABEL
-    empty = tp.intake_note_html({"items": [], "problem": None}, [])
-    assert "No import file is in the import folder" in empty and "intake" not in empty
-
-
 # --------------------------------------------------------------------------- the page's wiring
 def _page_component():
     from src.webui.components.help import HelpRegistry
@@ -2217,8 +2050,8 @@ def test_every_operator_control_is_followed_by_the_chips_read():
     from src.webui.components.chips import read_chips
 
     demo, _ctx, _registry = _page_component()
-    for name in ("_on_start", "_on_cancel", "_on_register", "_on_note", "_on_open_import",
-                 "_on_preview", "_on_commit", "_on_model_reload", "_on_workspace"):
+    for name in ("_on_start", "_on_cancel", "_on_register", "_on_note", "_on_model_reload",
+                 "_on_workspace"):
         assert read_chips in _chain(demo, _named(demo, name)), name
 
 
@@ -2444,58 +2277,25 @@ def test_a_poll_that_sees_the_job_change_chooses_again_when_the_shown_report_is_
     assert out[1] == site.run_id
 
 
-def test_the_import_is_one_at_a_time_and_there_is_no_upload():
-    demo, _ctx, _registry = _page_component()
-    preview, commit = _named(demo, "_on_preview"), _named(demo, "_on_commit")
-    assert preview.concurrency_id == commit.concurrency_id == "shep-test-import"
-    assert preview.concurrency_limit == commit.concurrency_limit == 1
+def test_the_import_is_datasets_and_this_page_has_no_upload():
+    """The import moved to Datasets › Evaluation data (N01): this page holds no
+    import form, so no Preview or Commit, and no upload control (Gradio's
+    upload route stays refused in front of the mount; the browser's own
+    receiver is the Datasets round's, never Gradio's). "Import a version…" is a
+    cross-link: it asks Datasets for Evaluation data on this page's workspace,
+    returning here, and opens Datasets."""
+    demo, ctx, _registry = _page_component()
+    names = {fn.name for fn in demo.fns.values()}
+    assert not names & {"_on_preview", "_on_commit", "_on_open_import", "_after_commit"}
     kinds = {type(b).__name__ for b in demo.blocks.values()}
     assert not kinds & {"File", "UploadButton", "Files"}
-
-
-def test_a_commits_follow_up_reads_the_page_with_the_committed_version_chosen(site, monkeypatch):
-    """A Commit's follow-up (`_after_commit`, chained after `_on_commit` as
-    the page wires it) reads the page again as its opening does, with the
-    version just committed chosen: the Data panel, the version select and the
-    Run panel drawn for it, each in its own output. R-68 gave the opening a
-    hand-off (`ctx.test_model`, an input and an output) and the follow-up
-    still called it with the old positions: a TypeError after every
-    successful Commit (a red "Error" toast; the panels left as they were
-    until the page was opened again). A commit hands no model over: the
-    follow-up neither reads nor writes the hand-off."""
-    monkeypatch.setattr(tp, "read_job", lambda **k: {"status": "idle", "inputs": None,
-                                                    "outcome": None, "log": []})
-    monkeypatch.setattr(tp, "gpu_line", lambda **k: tuple(GPU_NONE))
-    demo, ctx, _registry = _page_component()
-    commit = _named(demo, "_on_commit")
-    (after,) = [fn for fn in demo.fns.values() if fn.trigger_after == commit._id]
-    assert after.name == "_after_commit"
-    assert ctx.test_model not in after.inputs and ctx.test_model not in after.outputs
-    request = operator_request(monkeypatch)
-    page = tp.read_page(request)
-    preview, _ = tp.preview_import("demo", "cases.json", "demo-test-2", "demo", "keep", request)
-    written = dict(zip([b._id for b in commit.outputs],
-                       commit.fn(page, preview, "demo", "cases.json", "demo-test-2", "demo",
-                                 "keep", request), strict=True))
-    committed = written[after.inputs[0]._id]
-    assert committed == "demo-test-2"
-    # The rest of its inputs as the page holds them: the workspace, the
-    # version chosen before the import, no model or measurement chosen yet.
-    out = dict(zip([b.elem_id for b in after.outputs],
-                   after.fn(committed, "demo", LABEL, None, None, {}, None, request),
-                   strict=True))
-    chosen = out["shep-test-version"]
-    assert chosen["value"] == "demo-test-2"
-    assert {"demo-test-1", "demo-test-2"} <= {value for _label, value in chosen["choices"]}
-    # The version's own lines, drawn for the version committed (13 source
-    # cases, 10 ranked; bound to this workspace's graph), not an empty read.
-    info = out["shep-test-version-info"]
-    assert "No data version" not in info and "Bound to this graph" in info
-    assert "13 source cases, 10 ranked-eligible" in info
-    assert out["shep-test-workspace"]["value"] == "demo"
-    runs = [value for _label, value in out["shep-test-model-run"]["choices"]]
-    assert any(CHILD_RUNS["disease"] in str(value) for value in runs), runs
-
+    to_import = _named(demo, "_to_import")
+    assert to_import.outputs == [ctx.datasets_view, *ctx.nav_outputs]
+    asked, outer, inner, shown = to_import.fn("demo")
+    assert asked == {"view": "evaluation", "workspace": "demo", "return_to": "test"}
+    assert inner.selected == "datasets" and shown == "datasets"
+    ids = {getattr(b, "elem_id", None) for b in demo.blocks.values()}
+    assert "shep-test-import" not in ids and tp.IMPORT_ID in ids
 
 def test_every_write_of_the_selection_is_in_one_queued_group_of_one():
     """The session's selection (the checkpoint listing, the version's
@@ -2516,8 +2316,7 @@ def test_every_write_of_the_selection_is_in_one_queued_group_of_one():
     writers = [fn for fn in demo.fns.values() if set(selection) & set(fn.outputs)]
     assert sorted(fn.name for fn in writers) == sorted(
         ["_refresh", "_on_workspace", "_on_version", "_on_report", "_on_model_reload",
-         "_after_act", "_after_act", "_after_act", "_after_act", "_after_commit",
-         "_after_job_change"])
+         "_after_act", "_after_act", "_after_act", "_after_act", "_after_job_change"])
     for fn in writers:
         assert fn.queue is not False, fn.name
         assert (fn.concurrency_id, fn.concurrency_limit) == (tp.SELECTION_CONCURRENCY, 1), fn.name
@@ -2997,57 +2796,6 @@ def _source(site, name, edit):
     return source["cases"]
 
 
-def test_a_malformed_source_is_refused_naming_no_case(site, monkeypatch):
-    """D7: the importer lists a malformed source's problems by case index and
-    case id; the page shows them by index only and says where the ids are."""
-    request = operator_request(monkeypatch)
-
-    def edit(cases):
-        repeated = cases[2]["case_id"]
-        cases[0] = {k: v for k, v in cases[0].items() if k != "phenotypes"}
-        cases[0]["case_id"] = "MRN-0012345"
-        cases[1] = dict(cases[1], case_id="MRN-7654321", disease=12)
-        cases.append(dict(cases[3], case_id=repeated))
-        cases.append(dict(cases[4], case_id="MRN\x07bell"))
-
-    cases = _source(site, "bad.json", edit)
-    preview, refusal = tp.preview_import("demo", "bad.json", "v-bad", "demo", "keep", request)
-    assert preview is None
-    for case_id in ("MRN-0012345", "MRN-7654321", cases[2]["case_id"], "bell", "case_id '"):
-        assert case_id not in refusal, case_id
-    assert "(4 problems)" in refusal and "cases[0]: missing ['phenotypes']" in refusal
-    assert "cases[1]: disease is a number" in refusal
-    assert f"cases[{len(cases) - 2}]: case_id repeats cases[2]" in refusal
-    assert f"cases[{len(cases) - 1}]: case_id is not printable text" in refusal
-    assert "scripts/import_cohort.py" in refusal and refusal.endswith("Nothing was written.")
-    assert "MRN" not in tp._outcome_box("amber", refusal, tp.path_roots())
-
-
-def test_a_long_list_of_problems_is_cut_and_counted(site, monkeypatch):
-    def edit(cases):
-        for index in range(12):
-            cases[index] = {k: v for k, v in cases[index].items() if k != "phenotypes"}
-
-    _source(site, "many.json", edit)
-    _preview, refusal = tp.preview_import("demo", "many.json", "v-bad", "demo", "keep",
-                                          operator_request(monkeypatch))
-    assert "(12 problems)" in refusal and "cases[9]: missing" in refusal
-    assert "cases[10]" not in refusal and "… 2 more" in refusal
-
-
-def test_commit_meeting_a_malformed_source_names_no_case(site, monkeypatch):
-    request = operator_request(monkeypatch)
-    preview, _ = tp.preview_import("demo", "cases.json", "demo-test-2", "demo", "keep", request)
-    assert preview is not None
-    _source(site, "cases.json", lambda cases: cases.__setitem__(
-        1, dict(cases[1], case_id="MRN-7654321", disease=12)))
-    done, said, label = tp.commit_import_ui(preview, "demo", "cases.json", "demo-test-2", "demo",
-                                            "keep", request)
-    assert done is False and label is None
-    assert "MRN-7654321" not in said and "cases[1]: disease is a number" in said
-    assert not (site.registry / "versions" / "demo-test-2").exists()
-
-
 def test_the_job_output_names_no_case():
     """A refusal in a run's output that names a case by its id (the importer's
     wording, `cohort_registry.parse_source`) is shown on the job card without
@@ -3456,21 +3204,6 @@ def test_the_run_panels_foot_keeps_start_the_jobs_state_and_cancel_out_of_its_on
     assert "#shep-test-runft { flex: none !important; }" in wide
 
 
-def test_the_import_drawer_lies_over_the_panels_at_every_size():
-    """Wide, the drawer covers the panels' right side; narrow, the window. Its
-    body scrolls inside it under its title either way."""
-    from tests.unit.test_webui_shell import side, stack
-
-    wide, narrow = side(tp.PAGE_CSS), stack(tp.PAGE_CSS)
-    assert "{ position: fixed !important;" in narrow.split(".shep-test-drawer ", 1)[1]
-    assert re.search(r"\.shep-test-drawer > \.shep-test-bd \{[^}]*overflow: auto", narrow)
-    # Over the panels, Gradio's own field labels included (position: relative;
-    # z-index: 40 in 6.30), which would otherwise show through the drawer.
-    for css in (wide, narrow):
-        z = re.search(r"\.shep-test-drawer \{[^}]*z-index: (\d+)", css)
-        assert z and int(z.group(1)) > 40, css[:40]
-
-
 def inside_ids(block, elem_id):
     """Whether a component with `elem_id` is anywhere inside `block`."""
     return any(getattr(c, "elem_id", None) == elem_id or inside_ids(c, elem_id)
@@ -3521,23 +3254,11 @@ def test_a_long_note_scrolls_inside_what_was_found_and_leaves_add_note_in_view()
     assert (what.max_lines or max(what.lines, 20)) <= 4
 
 
-def test_opening_the_import_moves_the_focus_to_the_drawer():
-    demo, _ctx, _registry = _page_component()
-    current, js = _named(demo, "_on_open_import"), []
-    for _ in range(4):
-        nxt = [d for d in demo.fns.values() if d.trigger_after == current._id]
-        if not nxt:
-            break
-        current = nxt[0]
-        js.append(current.js or "")
-    assert any("#shep-test-import-title h2" in text and ".focus(" in text for text in js)
-
-
 def test_a_long_choice_ends_in_an_ellipsis_with_its_whole_text_as_title():
     demo, _ctx, _registry = _page_component()
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
     for elem_id in ("shep-test-workspace", "shep-test-version", "shep-test-model-run",
-                    "shep-test-model", "shep-test-intake", "shep-test-role", "shep-test-partial"):
+                    "shep-test-model"):
         assert "shep-test-select" in by_id[elem_id].elem_classes, elem_id
     # The ellipsis ends before the chevron Gradio draws over the input's right.
     assert ".shep-test-select input { padding-right: 26px !important; }" in tp.PAGE_CSS
@@ -3581,8 +3302,7 @@ def test_a_read_only_request_cannot_type_a_note(site, monkeypatch):
 
 
 #: Each gated button of the page and the element that holds its reason beside it.
-GATED_REASONS = {"shep-test-import-open": "shep-test-import-reason",
-                 "shep-test-model-reload": "shep-test-model-why",
+GATED_REASONS = {"shep-test-model-reload": "shep-test-model-why",
                  "shep-test-start": "shep-test-start-reason",
                  "shep-test-cancel": "shep-test-cancel-reason",
                  "shep-test-note-add": "shep-test-note-reason",
@@ -3603,7 +3323,7 @@ def test_every_gated_button_is_locked_only_when_refused_and_then_says_why(site, 
     demo, _ctx, _registry = _page_component()
     refresh = _named(demo, "_refresh")
     assert set(GATED_REASONS) == {f"shep-test-{x}" for x in (
-        "import-open", "model-reload", "start", "cancel", "note-add", "register")}
+        "model-reload", "start", "cancel", "note-add", "register")}
     assert {by for by in GATED_REASONS} <= {b.elem_id for b in refresh.outputs}
     for operator in (True, False):
         request = operator_request(monkeypatch) if operator else _readonly()
@@ -4060,37 +3780,6 @@ def test_the_notes_who_field_holds_a_normal_name():
     assert (who.scale, what.scale) == (2, 3)
     assert who.min_width == what.min_width == tp.NOTE_FIELD_MIN_WIDTH
     assert tp.NOTE_FIELD_MIN_WIDTH >= 240
-
-
-def test_a_refusal_worded_outside_the_known_forms_still_names_no_case_id():
-    """M5-3 review ARCH-10 (b): `case_free` knows the importer's present
-    wordings; a future one ("cases[2]: duplicate of case_id 'PAT-9'", which it
-    leaves as it is) is replaced by the problem's case index, so no case id
-    reaches the browser (D7)."""
-    from src.evaluation.cohort_registry import MalformedSource
-
-    problem = "cases[2]: duplicate of case_id 'PAT-9'"
-    assert tp.case_free(problem) == problem                # not a known wording
-    said = tp.import_refusal(MalformedSource("intake.json", [problem, "cases[0]: no terms"]))
-    assert "PAT-9" not in said and "case_id 'PAT" not in said
-    assert "cases[2]: a problem that names its case id" in said and "cases[0]: no terms" in said
-    unplaced = tp.import_refusal(MalformedSource("intake.json", ["duplicate case_id \"Q-1\""]))
-    assert "Q-1" not in unplaced and "a case: a problem that names its case id" in unplaced
-
-
-def test_the_preview_shows_the_gene_counts_when_the_source_lists_genes():
-    """README §8: the operator sees, before commit, how many gene identifiers
-    map; a source without genes shows no gene row."""
-    from src.webui.components.test_page import preview_html
-
-    genes = {"identifiers_listed": 5, "identifiers_unmappable": 2, "identifiers_repeated": 1,
-             "cases_with_causal_genes": 3, "cases_with_unmapped_causal_genes": 1,
-             "cases_with_candidate_genes": 2}
-    html = preview_html({"counts": {"source_cases": 3, "genes": genes}, "samples_n": 3})
-    assert "Gene identifiers" in html and "2 name no gene of the graph" in html
-    assert "1 with some unmapped" in html
-    assert "Gene identifiers" not in preview_html({"counts": {"source_cases": 3},
-                                                   "samples_n": 3})
 
 
 # --------------------------------------------------------------------------- K6: by task
@@ -4589,7 +4278,7 @@ def test_a_kg_edge_set_or_generated_result_of_the_selected_version_says_no_count
         record = _kind_record(kind)
         view = result_view(dict(record)).model_dump(mode="json")
         version = {"kind": kind, "counts": view["counts"], "count_units": view["count_units"]}
-        data = _plain(tp._version_counts(version))
+        data = _plain(renderers.version_counts_html(version))
         selected = tp.Selection(None, None, None, view["cohort"]["version_manifest_sha256"])
         result = tp._record_html(record, {"run_id": "r"}, {}, selection=selected)
         assert tp.SELECTED_VERSION in result, kind
@@ -4801,8 +4490,7 @@ def test_the_measurement_radio_sits_in_the_run_panel_for_an_operator():
     pick = _named(demo, "_on_measurement")
     mirror = pick.outputs[-1]
     assert isinstance(mirror, gr.State) and radio in pick.outputs and radio in pick.inputs
-    for name in ("_refresh", "_on_workspace", "_on_version", "_on_model", "_on_model_reload",
-                 "_after_commit"):
+    for name in ("_refresh", "_on_workspace", "_on_version", "_on_model", "_on_model_reload"):
         fn = _named(demo, name)
         assert {radio, mirror} <= set(fn.outputs) and mirror in fn.inputs, name
     start = by_id["shep-test-start"]
@@ -5202,28 +4890,20 @@ def test_the_data_panel_lists_every_kind_by_kind_and_role_with_its_counts(
     assert tp.FIELD_HELP["shep-test-version"][0] == "Data version"
 
 
-def test_with_no_kg_edge_set_the_data_panel_names_the_import_command(site, monkeypatch):
-    """The KG edge sets' empty state (skill §9): with none in the registry,
-    one line under the chosen version, whatever it is, says what one is for;
-    the command that imports one on the machine, escaped, is a row of its own
-    under "Details ›" and the guide's section is on its Ref line (the text
-    brief's §8: never a command or a section in the sentence); none when the
-    registry is not available."""
+def test_the_data_panel_names_no_command_line_import(site, monkeypatch):
+    """N01: every kind is imported in Datasets › Evaluation data, so the Data
+    panel no longer sends an operator to the machine's command line (the KG
+    edge sets' CLI-only empty state retired); with no version in the registry
+    it names the way there, "Import a version…"; none when the registry is
+    not available."""
     page, _request = _page(monkeypatch)
-    empty = tp.kg_edges_empty_html(page)
-    assert empty and "No KG edge set in the registry yet" in empty
-    assert ("scripts/import_cohort.py --kind kg_edges --from-checkpoint &lt;checkpoint&gt;"
-            in empty and "<checkpoint>" not in empty)
-    lead, details = empty.split("<details", 1)
-    assert "scripts/" not in lead and "§" not in lead and "<code" not in lead
-    assert "scripts/import_cohort.py" in details and "Ref: deployment guide §4.9" in details
-    assert tp.version_html(page, LABEL, None).endswith(empty)
-    assert tp.version_html(page, None, None).endswith(empty)
-    assert tp.version_html({**page, "versions": []}, None, None).startswith(
-        tp._reason_html("No data version is in the registry yet: import a cohort with "
-                        "“Import a new version…”."))
-    assert tp.kg_edges_empty_html({**page, "registry_problem": "unset"}) == ""
+    for label in (LABEL, None):
+        html = tp.version_html(page, label, None)
+        assert "import_cohort.py" not in html and "No KG edge set" not in html
+    assert tp.version_html({**page, "versions": []}, None, None) == tp._reason_html(
+        "No data version is in the registry yet: import one with “Import a version…”.")
     assert tp.version_html({**page, "registry_problem": "unset"}, LABEL, None) == ""
+    assert not hasattr(tp, "kg_edges_empty_html") and not hasattr(tp, "KG_EDGES_IMPORT")
 
 
 def _first_use_screen(page, gpu=("unset", "GPU jobs: not set up")):
@@ -5236,7 +4916,7 @@ def _first_use_screen(page, gpu=("unset", "GPU jobs: not set up")):
     can, why = tp.start_state(page, dict(tp._EMPTY_MODELS), None, None, None, None, gpu)
     return {
         "data": tp.cohort_header_html(page) + tp.workspace_html(page, None)
-        + tp.version_html(page, None, None) + tp.import_reason_html(page, None),
+        + tp.version_html(page, None, None),
         "run": tp.model_html(page, dict(tp._EMPTY_MODELS), None) + tp.evidence_html(page, None)
         + tp.fixed_html(page) + tp.start_reason_html(page, allowed, can, why),
         "reports": tp.reports_header_html(empty) + tp.reports_html(empty, None, page=page)
@@ -5256,7 +4936,7 @@ def test_at_first_use_the_screen_says_each_setting_once_and_each_control_its_rel
     once, in the Data panel's one notice (its state, what it means here, one
     link to Settings › Data locations, the rest under Details ›); the header's
     right side is empty while it shows; the Workspace select draws nothing
-    under it; Import and Start each say a one-line relation to it (Start's
+    under it; Start says a one-line relation to it (Start's
     reason the words `start_state` gives); the Reports panel says why it is
     empty. It said the registry's whole sentence in the Data header, the
     workspaces folder's under the Workspace select, "registry: not
@@ -5286,9 +4966,10 @@ def test_at_first_use_the_screen_says_each_setting_once_and_each_control_its_rel
     assert not re.search(r"\bdisabled\b|\(see (above|below)\)", text), text
     assert 'class="shep-panel-right"' not in screen["data"] + screen["reports"]
     assert tp.workspace_html(page, None) == ""
-    # Each control a relation, never the notice: Import's and Start's, one line each.
+    # Each control a relation, never the notice: Start's, one line ("Import a
+    # version…" is a cross-link to Datasets, never dimmed).
     rels = re.findall(r'data-notice-rel="([^"]+)"', html)
-    assert rels == ["registry", "registry"]
+    assert rels == ["registry"]
     assert "No results registry is set." in _plain(screen["data"])
     assert (can, why) == (False, "registry")
     assert tp.r.REASON_PHRASES[why] in _plain(screen["run"])
@@ -5320,7 +5001,6 @@ def test_at_first_use_the_screen_says_each_setting_once_and_each_control_its_rel
     assert "data-notice" not in html and "registry: server setting" in screen["data"]
     assert tp.NO_WORKSPACE_YET in _plain(screen["data"])
     assert why == "No workspace is listed."
-    assert "No workspace to import against." in _plain(screen["data"])
     assert tp.e(tp.REPORTS_NO_VERSION) in screen["reports"]
 
 
@@ -5364,7 +5044,7 @@ def test_the_panels_are_sized_by_what_they_hold():
     least the floor; while the Reports panel draws no table (an empty state)
     its floor and growth are smaller, so Data and Run take the room it left
     blank (at 1366 x 768 at first use the Run panel scrolled 100 px while
-    Reports stood 90 % blank). The import drawer's width is in rem too."""
+    Reports stood 90 % blank)."""
     from tests.unit.test_webui_shell import side, stack
 
     demo, _ctx, _registry = _page_component()
@@ -5384,9 +5064,8 @@ def test_the_panels_are_sized_by_what_they_hold():
     full = sizes["shep-test-result"]
     assert blank["min"] < full["min"] and blank["grow"] < full["grow"]
     assert blank["grow"] < min(sizes["shep-test-cohort"]["grow"], sizes["shep-test-run"]["grow"])
-    for css in (side(tp.PAGE_CSS), stack(tp.PAGE_CSS)):
-        drawer = re.search(r"\.shep-test-drawer \{[^}]*width: (min\([^)]*\))", css).group(1)
-        assert "rem" in drawer and "px" not in drawer, drawer
+    # The import drawer retired with its CSS (N01: the import is Datasets').
+    assert "shep-test-drawer" not in side(tp.PAGE_CSS) + stack(tp.PAGE_CSS)
 
 
 def test_the_run_panels_rows_are_bars_of_whole_groups():

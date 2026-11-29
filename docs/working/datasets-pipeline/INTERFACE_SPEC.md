@@ -1483,6 +1483,7 @@ renderer for a job's state.
 | `scripts/probe_deployment.py` | L-build (imports, phase F) → L-integration (T08 checks) |
 | `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
+| `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

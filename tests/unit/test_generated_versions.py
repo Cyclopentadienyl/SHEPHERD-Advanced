@@ -562,11 +562,10 @@ def test_the_test_page_names_it_by_kind_and_role_never_in_a_cohort_s_words(liste
     assert (f"Cases{counts['source_cases']} source cases, {counts['ranked_eligible']} "
             "ranked-eligible") in unescape(re.sub(r"<[^>]+>", "", tp.version_html(
                 page, "cases-1", None)))
-    # The version's own details, apart from the KG edge sets' empty state
-    # under them (this registry holds none).
+    # The version's own details (the KG edge sets' CLI-only empty state under
+    # them retired with Test's import drawer: the Datasets round, N01).
     html = tp.version_html(page, "gen-val", None)
-    assert html.endswith(tp.kg_edges_empty_html(page)) and tp.kg_edges_empty_html(page)
-    shown = unescape(re.sub(r"<[^>]+>", " ", html[:-len(tp.kg_edges_empty_html(page))]))
+    shown = unescape(re.sub(r"<[^>]+>", " ", html))
     assert "Generated split" not in shown
     counts = generated.manifest["counts"]
     disease = "disease" if counts["diseases"] == 1 else "diseases"
