@@ -1484,6 +1484,7 @@ renderer for a job's state.
 | `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
 | `tests/unit/test_training_page.py`, `tests/unit/test_training_console_resume.py`, `tests/unit/test_webui_finetune_page.py` | Added 2026-11-29 by L-jobs, which found them: their `stop_training` stand-ins take the `job_id` that `confirm_stop` now passes (§5.1). Nothing else in them changes |
+| `tests/unit/test_job_slots.py` | Added 2026-11-29 by L-settings, which found it: once `run_while_idle` is deleted (§5.2's hand-off), the one test that called it asks the same answers of `run_with_slots` (closed slots, an unknown resource). Nothing else in it changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

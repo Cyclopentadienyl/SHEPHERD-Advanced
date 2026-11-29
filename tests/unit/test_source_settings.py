@@ -24,8 +24,9 @@ The Datasets round's settings (T01): source URLs, the source files folder, a per
   nothing (the file's real ``flock``), and a new process reads what was saved.
 
 The tests marked "needs the job runner's slots" drive the real `TrainingManager` through
-`run_with_slots` and `busy_reason(resource)` (§2.7, the jobs lane): they fail until that lane
-is merged. The others stand a runner in that answers the same two calls.
+`run_with_slots` and `busy_reason(resource)` (§2.7, the jobs lane), its processes stand-ins:
+a GPU job, a data job, and slots a restart has closed. The others stand a runner in that
+answers the same two calls, and refuses a resource the runner has not, as it does.
 
 Every test reads and writes a settings file of its own (`tests/conftest.py` points
 ``SHEPHERD_SETTINGS_FILE`` at an empty directory of its own).
@@ -89,7 +90,9 @@ def folders(tmp_path, monkeypatch):
 
 class Slots:
     """The job runner's two slots as `data_locations` asks them (`run_with_slots`,
-    `busy_reason(resource)`, §2.7): `busy` maps a resource to its reason."""
+    `busy_reason(resource)`, §2.7): `busy` maps a resource to its reason. A resource
+    the runner has not is refused, as the runner refuses it, so a gate it cannot
+    answer never passes."""
 
     def __init__(self):
         self.busy = {}
@@ -99,6 +102,10 @@ class Slots:
         return action(self.busy_reason)
 
     def busy_reason(self, resource="gpu"):
+        from src.api.services import training_manager as tm
+
+        if resource not in tm.RESOURCES:
+            raise ValueError(f"{resource!r} is not a resource of the job runner")
         self.asked.append(resource)
         return self.busy.get(resource)
 
@@ -817,3 +824,30 @@ def test_with_the_runner_the_workspaces_folder_waits_while_a_data_job_runs(
         time.sleep(0.05)
     assert data_locations.apply_saved().applied_keys == ("workspaces_root",)
     assert ss.workspaces_root().value == folders["other"]
+
+
+def test_with_the_runner_the_source_files_folder_waits_while_the_slots_are_closed(
+        folders, runner):
+    """The source files folder waits for the data slot only, and a restart or a stop closes
+    every slot (`busy_reason`, the runner's words for each resource): while they are closed
+    its change stays pending, in the view as Apply says it, and a source URL saved meanwhile
+    is applied. Once the slots open again it applies (needs the job runner's slots)."""
+    from src.api.services import data_locations
+
+    manager, _ = runner
+    _write({"sources_dir": str(folders["sources"])}, saved={"sources_dir": str(folders["other"])})
+    assert manager.close_if_idle()
+    try:
+        assert manager.busy_reason("gpu") == manager.busy_reason("data") is not None
+        done = data_locations.save_source_urls("hpo", [f"{MIRROR}/hp.obo"])
+        assert done.apply.applied_keys == ("source_urls",), done.apply.message
+        outcome = data_locations.apply_saved()
+        assert outcome.applied_keys == () and outcome.pending
+        assert outcome.pending_reasons["sources_dir"].startswith(
+            "the backend is stopping or restarting, so ")
+        assert data_locations.view().pending_reasons == outcome.pending_reasons
+        assert ss.sources_directory().value == folders["sources"]
+    finally:
+        manager.open(closed_by=manager.CLOSED_BY_RESTART)
+    assert data_locations.apply_saved().applied_keys == ("sources_dir",)
+    assert ss.sources_directory().value == folders["other"]

@@ -110,8 +110,8 @@ Called by:
       `open` and `open_records`, at shutdown `close` and `end_running_jobs`)
     - src/api/services/backend_control.py (Restart Backend and Stop service:
       refused while any slot holds a job, `close_if_idle`)
-    - src/api/services/data_locations.py (an Apply of the data locations:
-      `run_while_idle`, `busy_reason`)
+    - src/api/services/data_locations.py (an Apply of the data locations,
+      gated key by key: `run_with_slots`, `busy_reason`)
     - the WebUI in process: src/webui/components/training_console.py,
       finetune_page.py and test_page.py (starts, stops, statuses), chips.py
       (the GPU chip, `active_job`) and diagnosis_panel.py (system resources)
@@ -1374,17 +1374,6 @@ class TrainingManager:
 
         with self._lock:
             return action(busy)
-
-    def run_while_idle(self, action: Callable[[], Any]) -> Tuple[Optional[str], Any]:
-        """`run_with_slots` for one action that needs the GPU slot idle (its
-        projection, kept until its one caller, `data_locations.apply_saved`,
-        gates by key): ``(None, action())``, or ``(why, None)`` with nothing
-        run."""
-        def gated(busy: Callable[[str], Optional[str]]) -> Tuple[Optional[str], Any]:
-            why = busy(GPU)
-            return (why, None) if why is not None else (None, action())
-
-        return self.run_with_slots(gated)
 
     def busy_reason(self, resource: str = GPU) -> Optional[str]:
         """Why `resource`'s slot is not free now, as a clause, or None: **the

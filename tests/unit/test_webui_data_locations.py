@@ -51,6 +51,7 @@ def dl(monkeypatch, tmp_path):
     home of the test's own (where Create suggests its folders), no GPU job."""
     import src.webui.components.data_locations as module
     from src.api.services import data_locations as service
+    from src.api.services.training_manager import RESOURCES
 
     for variable in ENV.values():
         monkeypatch.delenv(variable, raising=False)
@@ -61,7 +62,8 @@ def dl(monkeypatch, tmp_path):
     class Idle:
         """The runner's two slots as `data_locations` reads them
         (`run_with_slots`, `busy_reason(resource)`): `busy` is the GPU slot's
-        reason (a string) or each resource's (a mapping)."""
+        reason (a string) or each resource's (a mapping). A resource the
+        runner has not is refused, as the runner refuses it (§2.7)."""
 
         busy = None
 
@@ -69,6 +71,8 @@ def dl(monkeypatch, tmp_path):
             return action(self.busy_reason)
 
         def busy_reason(self, resource="gpu"):
+            if resource not in RESOURCES:
+                raise ValueError(f"{resource!r} is not a resource of the job runner")
             if isinstance(self.busy, dict):
                 return self.busy.get(resource)
             return self.busy if resource == "gpu" else None
@@ -758,6 +762,7 @@ def test_stop_service_asks_once_then_stops_through_the_orderly_stop(monkeypatch)
     row, *_parts, status = rs._on_stop_service(request)
     assert stops == [1] and row["visible"] is False and rs.STOP_DONE in status
     monkeypatch.setattr(rs, "is_training_active", lambda: True)
+    monkeypatch.setattr(rs, "running_job_names", lambda: [rs.GPU_JOB_NAME])
     row, *_parts, status = rs._on_stop_service_request(request)
     assert row["visible"] is False and rs.RESTART_BUSY in status
     refused = gradio_request(server=("192.0.2.10", 8264))
