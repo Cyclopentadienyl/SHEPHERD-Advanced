@@ -32,9 +32,14 @@ Where the ontology roots and sources are configured, and what reads them.
 A URL saved in Settings was checked by `src.config.kg_sources.
 check_source_url` (no user name, password, query or fragment) when it was
 saved and again when the file is read; a YAML URL is checked here for its
-scheme only, as before, so the CLI build's own download reads the YAML as it
-did. The acquisition checks every URL it snapshots, so a legacy YAML URL
-that carries credentials is refused for a job (`source_acquisition.start`).
+scheme only (`kg_sources.check_url_scheme`), as before, so the CLI build's own
+download reads the YAML as it did. The acquisition checks every URL it
+snapshots, so a legacy YAML URL that carries credentials is refused for a job
+(`source_acquisition.start`). **A refusal here quotes no credential** either:
+Datasets › Sources shows it to every viewer (`data_locations.
+source_settings_view`), so a URL is named without its user name, password,
+query or fragment, a value that is not text by its type, and a file that is
+not valid YAML by the parser's problem and place, never its quoted lines.
 
 **Why there is a reader here at all.** `src/config/config_validator.py` is an
 intentionally empty reserved module — its own docstring says so, and nothing on
@@ -208,30 +213,26 @@ def _string_list(value: Any, *, key: str) -> Tuple[str, ...]:
     out: List[str] = []
     for item in value:
         if not isinstance(item, str) or not item.strip():
-            raise OntologySettingsError(f"{key} contains {item!r}, which is not a name")
+            # A nested list or mapping is named by its type: it can hold a
+            # URL, and a refusal quotes no credential (module docstring).
+            shown = (f"a {type(item).__name__}" if isinstance(item, (dict, list, tuple))
+                     else repr(item))
+            raise OntologySettingsError(f"{key} contains {shown}, which is not a name")
         out.append(item.strip())
     return tuple(out)
 
 
 def _require_allowed_scheme(url: str, *, key: str) -> None:
-    """The scheme rule, asked of the one definition (`kg_sources`) so there
-    is one answer."""
-    from urllib.parse import urlsplit
-
+    """The scheme rule, asked of the one definition
+    (`kg_sources.check_url_scheme`) so there is one answer in one set of
+    words, which name the URL without its user name, password, query or
+    fragment and never quote the URL parser's own words (module docstring).
+    A bare ValueError from the URL parser used to escape as-is, naming no key
+    and no file."""
     try:
-        parts = urlsplit(url)
-        parts.hostname
-        parts.port
+        kg_sources.check_url_scheme(url)
     except ValueError as exc:
-        # A bare ValueError from the URL parser used to escape as-is, naming
-        # no key and no file.
-        raise OntologySettingsError(f"{key} lists {url!r}, which is not a well-formed URL ({exc})") from None
-    scheme = (parts.scheme or "").lower()
-    if scheme not in kg_sources.ALLOWED_SCHEMES:
-        raise OntologySettingsError(
-            f"{key} lists {url!r}, whose scheme is {scheme or '(none)'!r}; only "
-            f"{', '.join(kg_sources.ALLOWED_SCHEMES)} are permitted as ontology sources."
-        )
+        raise OntologySettingsError(f"{key}: {exc}") from None
 
 
 def _require_matchable_host(entry: str, *, key: str) -> str:
@@ -251,8 +252,11 @@ def _require_matchable_host(entry: str, *, key: str) -> str:
     except ValueError:
         pass
     if any(mark in value for mark in ("://", "/", "@", ":")) or " " in value:
+        # Named without what precedes an "@": a pasted mirror URL's user name
+        # and password (module docstring).
+        shown = f"…@{entry.rpartition('@')[2]}" if "@" in entry else entry
         raise OntologySettingsError(
-            f"{key} lists {entry!r}, which a request's host can never equal — "
+            f"{key} lists {shown!r}, which a request's host can never equal — "
             "list the bare host name, e.g. ontology-mirror.hospital.internal, "
             "with no scheme, port or path"
         )
@@ -327,6 +331,15 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
         raise OntologySettingsError(
             f"{path} is present and could not be read ({type(exc).__name__}: {exc})"
         ) from exc
+    except yaml.YAMLError as exc:
+        # Said by the parser's problem and place, never its own text, which
+        # quotes the lines around the place (module docstring). It used to
+        # escape as-is, as no settings error at all.
+        mark = getattr(exc, "problem_mark", None)
+        place = f" at line {mark.line + 1}, column {mark.column + 1}" if mark is not None else ""
+        problem = getattr(exc, "problem", None) or type(exc).__name__
+        raise OntologySettingsError(
+            f"{path} is present and is not valid YAML ({problem}{place})") from None
 
     if document is None:
         sources, layers = _layered({}, explicit=explicit)

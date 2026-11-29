@@ -138,8 +138,10 @@ def source_settings_view() -> Dict[str, SourceSetting]:
     here, else the legacy YAML's, else the built-in one), with the layer they
     come from, a saved change not applied yet, and why a job could not use
     them. A URL is never shown with credentials: one that carries any is
-    shown without them, and its role's problem says it is refused. Read from
-    this process's saved file, as `load_ontology_settings` reads it."""
+    shown without them, and its role's problem says it is refused; a
+    settings error, said in every role's problem, quotes none either
+    (`src.ontology.settings`' refusals). Read from this process's saved file,
+    as `load_ontology_settings` reads it."""
     from src.ontology.settings import OntologySettingsError, load_ontology_settings
     from src.utils.pyg_native_check import strip_credentials
 

@@ -165,6 +165,40 @@ class TestTheSourceUrlRule:
             kg_sources.normalise_source_urls({"mondo": [url]})
         assert says in str(caught.value)
 
+    @pytest.mark.parametrize("url", [
+        "https://alice:s3cret@mirror.example\u2100org/hp.obo",
+        "https://alice:s3cret@mirror.example.org\uff0fhp.obo",
+        "https://alice:s3cret@mirror.example.org\uff1a8443/hp.obo",
+        "https://alice:s3c[ret]@mirror.example.org/hp.obo",
+        "https://alice:s3cret@[mirror.example.org/hp.obo",
+        "https://alice:s3cret@mirror.example.org:99999/hp.obo",
+        "https://alice:s3cret@mirror.example.org:x/hp.obo",
+    ], ids=["nfkc-host", "full-width-slash", "full-width-colon", "bracket-in-password",
+            "open-bracket", "port-out-of-range", "port-not-a-number"])
+    def test_a_url_that_cannot_be_read_is_refused_never_quoting_its_credentials(self, folders,
+                                                                                url):
+        """The lane's review, S4: a URL the parser cannot read was refused with the parser's
+        own words, which quote the whole netloc for a host NFKC normalisation changes (a
+        full-width colon or slash, as an input method types it), user name and password
+        included, and that text reached the Settings save's refusal and the saved file's read.
+        The words are this module's: the reason, and the URL only as `_named` gives it."""
+        from src.utils import settings_store
+
+        refusals = []
+        for refuse in (kg_sources.check_source_url, kg_sources.check_url_scheme,
+                       lambda u: kg_sources.normalise_source_urls({"hpo": [u]})):
+            with pytest.raises(ValueError) as caught:
+                refuse(url)
+            refusals.append(str(caught.value))
+        outcome = settings_store.save({"source_urls": {"hpo": [url]}})
+        assert not outcome.saved
+        refusals += [outcome.message, *outcome.refusals.values()]
+        _write({"source_urls": {"hpo": [url]}})
+        refusals.append(ds.read_saved().problem)
+        for words in refusals:
+            assert "is not a well-formed URL" in words, words
+            assert "alice" not in words and "s3c" not in words, words
+
     def test_a_fifth_url_and_a_2049_character_one_are_refused(self):
         five = [f"{MIRROR}/{n}/mondo.obo" for n in range(5)]
         with pytest.raises(ValueError, match="mondo lists 5 source URLs; a role lists at most 4"):
@@ -633,6 +667,47 @@ class TestAnApplyIsKeyByKey:
         assert "bob" not in repr(legacy_row) and "pw@" not in repr(legacy_row)
         assert "sig=1" not in repr(legacy_row)
         assert view["phenotype_hpoa"].problem is None
+
+    @pytest.mark.parametrize("yaml_text, says", [
+        ("ontology:\n  sources:\n    genes_to_phenotype:\n"
+         "      - ftp://bob:pw123@mirror.example.org/g.txt\n",
+         "ontology.sources.genes_to_phenotype: ftp://mirror.example.org/g.txt has the scheme 'ftp'"),
+        ("ontology:\n  sources:\n    genes_to_phenotype:\n      - https://bob:pw123@[mirror/g.txt\n",
+         "ontology.sources.genes_to_phenotype: an address whose host cannot be read"),
+        ("ontology:\n  sources:\n    hpo:\n      - https://bob:pw123@mirror.example.org\uff0fhp.obo\n",
+         "ontology.sources.hpo: an address whose host cannot be read"),
+        ("ontology:\n  sources:\n    hpo:\n      - https://bob:pw123@mirror.example.org:x/hp.obo\n",
+         "ontology.sources.hpo: https://mirror.example.org/hp.obo is not a well-formed URL: its port"),
+        ("ontology:\n  sources:\n    hpo: [https://bob:pw123@mirror.example.org/hp.obo\n",
+         "is not valid YAML (expected ',' or ']', but got '<stream end>' at line 4, column 1)"),
+        ("ontology:\n  sources:\n    hpo:\n      - https://bob:pw123@mirror.example.org/hp.obo:\n",
+         "ontology.sources.hpo contains a dict, which is not a name"),
+        ("ontology:\n  allowed_hosts:\n    - https://bob:pw123@mirror.example.org/\n",
+         "ontology.allowed_hosts lists '…@mirror.example.org/', which a request's host"),
+    ], ids=["ftp", "open-bracket", "full-width-slash", "port", "not-yaml", "mapping", "allow-list"])
+    def test_a_legacy_yaml_refusal_never_shows_its_credentials(self, folders, service, tmp_path,
+                                                               monkeypatch, yaml_text, says):
+        """The lane's review, S1: when the legacy configs/deployment.yaml cannot be used, every
+        role's problem in the Sources view is the reader's refusal, and it quoted the YAML's URL
+        whole (another scheme, a host the parser cannot read, with the parser's own words), so a
+        mirror's password reached a page read-only viewers open; a file that is not valid YAML
+        escaped the view as the parser's error, its text quoting the URL's line. Each refusal,
+        the view's and the CLI build's read alike, names no user name or password and still
+        says what is wrong and where."""
+        from src.ontology import settings as settings_module
+
+        legacy = tmp_path / "legacy.yaml"
+        legacy.write_text(yaml_text, encoding="utf-8")
+        monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+        view = service.source_settings_view()
+        assert list(view) == list(kg_sources.SOURCE_ROLES)
+        for row in view.values():
+            assert row.layer is None and row.urls == () and says in row.problem, row
+            assert "bob" not in repr(row) and "pw123" not in repr(row), row
+        with pytest.raises(settings_module.OntologySettingsError) as caught:
+            settings_module.load_ontology_settings(legacy)
+        assert says in str(caught.value)
+        assert "bob" not in str(caught.value) and "pw123" not in str(caught.value)
 
     def test_the_outcome_and_the_views_keep_their_shapes(self, folders, service):
         """Regression: `ApplyOutcome` keeps `applied`, `pending` and `message` first (the

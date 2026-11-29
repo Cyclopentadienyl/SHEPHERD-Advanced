@@ -665,22 +665,29 @@ def _waiting_words(message: str) -> str:
     return r.status_mark("warn", WAITS_ABOVE if data_locations.view().applicable else message)
 
 
-def _outcome_words(done: Any, key: Optional[str] = None) -> str:
-    """A save's (and its apply's) outcome as one status line."""
+def _outcome_words(done: Any, key: str) -> str:
+    """A row's save (and its apply's) outcome as one status line, read for that row's `key`
+    from the apply's outcome key by key (`ApplyOutcome.applied_keys`, `.pending_reasons`): in
+    effect, or waiting for its own reason, never for another key's (C9: a row's Save applies
+    that row only). An apply that waits as a whole (the file's lock busy, a write that failed)
+    names no key and says why in its message."""
     save, apply = done.save, done.apply
     if not save.saved:
-        reason = save.refusals.get(key) if key else None
+        reason = save.refusals.get(key)
         return r.status_mark("error", f"Not saved: {reason}" if reason else save.message)
-    if key is not None:
-        item = data_locations.view().field(key)
-        if item.source == server_settings.SOURCE_ENVIRONMENT:
-            # Not applied either while it differs (`settings_store.held_back`),
-            # so no other process reads it before the setting is removed.
-            return r.status_mark("neutral", "Saved. The start-up setting stays in effect. The "
-                                            "saved value applies at a start without it.")
-    if apply is not None and apply.applied:
+    item = data_locations.view().field(key)
+    if item.source == server_settings.SOURCE_ENVIRONMENT:
+        # Not applied either while it differs (`settings_store.held_back`),
+        # so no other process reads it before the setting is removed.
+        return r.status_mark("neutral", "Saved. The start-up setting stays in effect. The "
+                                        "saved value applies at a start without it.")
+    if apply is None:
+        return r.status_mark("ok", "Saved")
+    if key in apply.applied_keys:
         return r.status_mark("ok", "Saved and in effect")
-    if apply is not None and apply.pending:
+    if key in apply.pending_reasons:
+        return _waiting_words(f"Saved, not applied yet: {apply.pending_reasons[key]}.")
+    if apply.pending and not apply.pending_reasons:
         return _waiting_words(apply.message)
     return r.status_mark("ok", "Saved")
 

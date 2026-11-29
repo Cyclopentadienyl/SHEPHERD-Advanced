@@ -427,6 +427,32 @@ def test_the_pending_notice_says_the_reason_apply_would_give(dl, monkeypatch, tm
     assert server_settings.workspaces_root().value == new.resolve()
 
 
+def test_a_rows_outcome_is_its_own_key_in_the_apply_key_by_key(dl):
+    """The lane's review, S6: an apply is key by key (`settings_store.APPLY_GATES`), and its
+    outcome says which keys it applied (`applied_keys`) and why each other waits
+    (`pending_reasons`), but a row's outcome line read only the apply's two booleans: given an
+    apply that made another key current and left this row's waiting, the row said "Saved and
+    in effect". It reads its own key: in effect, or waiting for its own reason; an apply that
+    waits as a whole (the file's lock busy) names no key and says why in its message."""
+    from src.api.services.data_locations import SaveAndApply
+    from src.utils.settings_store import ApplyOutcome, SaveOutcome
+    from src.webui.components import renderers
+
+    saved = SaveOutcome(True, "Saved.")
+    gpu = "training is running in this service's job runner (job training-1), so it applies later"
+    mixed = SaveAndApply(saved, ApplyOutcome(
+        True, True, "Applied: the saved data locations are now in use, but not all: …",
+        ("registry",), {"workspaces_root": gpu}))
+    mine = dl._outcome_words(mixed, "workspaces_root")
+    assert "Saved and in effect" not in mine and "job training-1" in mine, mine
+    assert dl._outcome_words(mixed, "registry") == renderers.status_mark("ok", "Saved and in effect")
+    whole = SaveAndApply(saved, ApplyOutcome(
+        False, True, "Saved, not applied yet: the settings file is busy, press Apply again."))
+    assert "the settings file is busy" in dl._outcome_words(whole, "workspaces_root")
+    assert dl._outcome_words(SaveAndApply(saved, None), "registry") == renderers.status_mark(
+        "ok", "Saved")
+
+
 def test_an_unreadable_file_has_one_notice_and_replace_keeps_a_copy(dl, monkeypatch, tmp_path):
     path = os.environ[ENV_SETTINGS_FILE]
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -676,8 +702,10 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
     each one built in it)"). Now the answer's first line says the folder is usable, and a line
     of its own says what it holds, then, while it holds nothing, where its contents will
     appear: no parenthesis, a state and a next step, the same shape for the registry and the
-    import folder; "built" names no builder (the GUI builds no graph). A folder that holds
-    something says how much, with no next step. Fails on 9adb3c4: the parenthesis."""
+    import folder. A folder that holds something says how much, with no next step. Fails on
+    9adb3c4: the parenthesis. (Since the Datasets round, 2026-11-29, the GUI builds a
+    workspace, so these words no longer have to name no builder: that check is retired with
+    `HOLDS`' old reason, INTERFACE_SPEC §5.2.)"""
     from html.parser import HTMLParser
 
     class Lines(HTMLParser):
@@ -711,7 +739,6 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
         assert len(holds) == 1, (key, parser.lines)
         state, _, step = " ".join(holds[0]["text"].split()).partition(". ")
         assert state.startswith("Holds no ") and step.endswith(f"appears in {place}."), (key, holds)
-        assert not re.search(r"\b(builds|build it|you build|we build)\b", text, re.I), (key, text)
     (tmp_path / "full" / "demo").mkdir(parents=True)
     said = dl.check_words("workspaces_root", str(tmp_path / "full"))
     holds = re.findall(r'<p class="shep-dl-holds">(.*?)</p>', said)

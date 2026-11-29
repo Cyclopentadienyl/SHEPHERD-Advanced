@@ -12,6 +12,9 @@ import one answer:
   re-exports it);
 - `ALLOWED_SCHEMES`: http and https (the download's request-time check and the
   configuration's read-time check name these);
+- `check_url_scheme`: the part of the rule below that a legacy
+  ``configs/deployment.yaml`` URL meets too (it can be read, and it is http
+  or https), by which `src.ontology.settings` reads that file;
 - `check_source_url`: one URL, by the rule below;
 - `normalise_source_urls`: the ``source_urls`` setting
   (``{role: [url, ...]}``) as the saved settings file holds it, each URL
@@ -26,7 +29,9 @@ progress file or child log can hold a credential, and nothing has to be
 stripped after the fact. A refusal names the URL without the parts it refuses
 (`_named`): the scheme, host, port and path, the rule
 `src.utils.pyg_native_check.strip_credentials` keeps, which this layer cannot
-import.
+import. It never carries the URL parser's own words, which quote what they
+cannot read, a user name and password included (a full-width colon or slash
+in the host, as an input method types it, is one such case).
 
 Standard library only: the launcher reads the settings file, which this
 module checks, before anything starts.
@@ -52,6 +57,7 @@ __all__ = [
     "MAX_URL_CHARS",
     "SOURCE_ROLES",
     "check_source_url",
+    "check_url_scheme",
     "normalise_source_urls",
 ]
 
@@ -75,6 +81,39 @@ def _named(url: str) -> str:
         return "an address that cannot be read"
 
 
+def check_url_scheme(url: str) -> urllib.parse.SplitResult:
+    """`url` split, when it can be read (its host and its port too) and its
+    scheme is one of `ALLOWED_SCHEMES`: the part of the rule every source URL
+    meets, a legacy ``configs/deployment.yaml`` one included
+    (`src.ontology.settings` reads that file by this and no more, so the CLI
+    build's own download reads the YAML as it did); `check_source_url` adds
+    the rest.
+
+    Raises:
+        ValueError: naming the URL without its user name, password, query or
+            fragment (`_named`) and saying why, never in the URL parser's own
+            words, which quote what they cannot read, a user name and
+            password included.
+    """
+    try:
+        parts = urllib.parse.urlsplit(url)
+        parts.hostname
+    except ValueError:
+        raise ValueError("an address whose host cannot be read is not a well-formed URL. Check "
+                         "the brackets around an IPv6 host, and that each colon, slash and dot "
+                         "in it is a plain one") from None
+    try:
+        parts.port
+    except ValueError:
+        raise ValueError(f"{_named(url)} is not a well-formed URL: its port is not a number from "
+                         "0 to 65535") from None
+    scheme = parts.scheme.lower()
+    if scheme not in ALLOWED_SCHEMES:
+        raise ValueError(f"{_named(url)} has the scheme {scheme or '(none)'!r}; a source URL "
+                         f"is {' or '.join(ALLOWED_SCHEMES)}")
+    return parts
+
+
 def check_source_url(url: str) -> str:
     """`url`, with the spaces around it removed, when it is a source URL by
     the rule of the module docstring.
@@ -93,17 +132,8 @@ def check_source_url(url: str) -> str:
     if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in text):
         raise ValueError(f"{_named(text)} holds a space or a control character; give the "
                          "address as one piece")
-    try:
-        parts = urllib.parse.urlsplit(text)
-        host = parts.hostname
-        parts.port
-    except ValueError as exc:
-        raise ValueError(f"{_named(text)} is not a well-formed URL ({exc})") from None
-    scheme = parts.scheme.lower()
-    if scheme not in ALLOWED_SCHEMES:
-        raise ValueError(f"{_named(text)} has the scheme {scheme or '(none)'!r}; a source URL "
-                         f"is {' or '.join(ALLOWED_SCHEMES)}")
-    if not host:
+    parts = check_url_scheme(text)
+    if not parts.hostname:
         raise ValueError(f"{_named(text)} names no host")
     refused = [what for what, present in (
         ("a user name or password", "@" in parts.netloc),

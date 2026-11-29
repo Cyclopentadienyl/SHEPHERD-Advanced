@@ -148,7 +148,8 @@ class ApplyOutcome(NamedTuple):
     waits (the reason is `message`, one sentence; each key's own is
     `pending_reasons`, a clause); both are true when some were applied and
     others wait. The first three fields keep their meaning for every caller
-    (the startup apply, the route)."""
+    (the startup apply, the route); a Data locations row's Save reads its
+    own key in the last two (`src.webui.components.data_locations`)."""
 
     applied: bool
     pending: bool
