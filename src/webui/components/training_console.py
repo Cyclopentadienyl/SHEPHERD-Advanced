@@ -3481,7 +3481,10 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     confirmation while the job running is one it does not reach (another
     page's). The notice names the queued Fine-tune children the stop
     cancelled, and says nothing was stopped when the job had already ended on
-    its own (the runner's ``message``: `TrainingManager._stop`).
+    its own (the runner's ``message``: `TrainingManager._stop`). **The stop is
+    bound to the job this page shows** (its id, A08): one that ends before the
+    runner reaches it is refused there, and a training started since is never
+    stopped by this confirmation.
 
     Returns the notice and the session's mode (the confirmation closed).
     """
@@ -3498,7 +3501,7 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
                            mark="error"), mode
     if job is None and running_job(status) is not None:
         return notice_html(f"Not stopped: no {what} is running.", mark="error"), mode
-    result = training_manager.stop_training()
+    result = training_manager.stop_training(job_id=status.get("job_id") if job else None)
     if result.get("success"):
         cancelled = [TASK_NAMES.get(task, str(task)) for task in result.get("cancelled_children")
                      or ()]

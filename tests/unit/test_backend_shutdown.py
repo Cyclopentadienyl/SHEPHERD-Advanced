@@ -4,8 +4,9 @@ The backend's shutdown stops its job (the owner's decision of 2026-10-22)
 The parts, each through its own entry point; the whole, a real backend
 stopped from its terminal, is tests/integration/test_backend_stops_its_job.py.
 
-- `TrainingManager.end_active_job`: the job holding the slot stopped, one an
-  operator is already stopping waited for, nothing when no job runs.
+- `TrainingManager.end_running_jobs`: the job holding each slot stopped, one
+  an operator is already stopping waited for, nothing when no job runs (both
+  slots at once: tests/unit/test_job_slots.py).
 - The lifespan's shutdown calls it: a real child job ends when an in-process
   application shuts down.
 - The stop starts at the signal (`_ShutdownSignals`; verification of the
@@ -90,9 +91,9 @@ def _cleanup(job) -> None:
         job.done.wait(30)
 
 
-# --------------------------------------------------------------------------- end_active_job
+# --------------------------------------------------------------------------- end_running_jobs
 def test_nothing_to_end_when_no_job_holds_the_slot():
-    assert tm.TrainingManager().end_active_job() is None
+    assert tm.TrainingManager().end_running_jobs() == []
 
 
 @POSIX
@@ -101,7 +102,7 @@ def test_the_job_holding_the_slot_is_stopped_whatever_its_type(job_type, status)
     manager = tm.TrainingManager()
     job = _real_job(manager, job_type)
     try:
-        ended = manager.end_active_job()
+        [ended] = manager.end_running_jobs()
         assert ended["job_type"] == job_type and ended["job_id"] == job.job_id
         assert ended["success"] is True and ended["status"] == status, ended
         assert job.process.poll() is not None and manager.active_job() is None
@@ -124,7 +125,7 @@ def test_a_job_an_operator_is_already_stopping_is_waited_for(monkeypatch, tmp_pa
     while manager.get_job_status_word("training") != "stopping" and time.monotonic() < deadline:
         time.sleep(0.01)
     threading.Timer(0.5, lambda: stubborn.finish(-15)).start()
-    ended = manager.end_active_job()
+    [ended] = manager.end_running_jobs()
     stopper.join(10)
     assert ended == {"job_type": "training", "job_id": manager._last["training"].job_id,
                      "success": True, "status": "stopped"}
@@ -158,7 +159,7 @@ def test_inputs(tmp_path):
 
 def test_once_the_backend_stops_no_job_starts_by_any_route(monkeypatch, tmp_path, test_inputs):
     """Root-cause review, P23-1: "closed" is a state of the one GPU slot. The
-    shutdown's stop closes it before anything else (`_stop_the_active_job`),
+    shutdown's stop closes it before anything else (`_stop_the_running_jobs`),
     so a start still under way when the backend began to stop (a request in
     flight on a kept-alive connection, a queued dashboard event) is refused
     there, training and test runs alike, and nothing is spawned; it used to be
@@ -173,7 +174,7 @@ def test_once_the_backend_stops_no_job_starts_by_any_route(monkeypatch, tmp_path
     monkeypatch.setattr(tm, "training_manager", manager)
     spawned = _Popens()
     monkeypatch.setattr("subprocess.Popen", spawned)
-    api._stop_the_active_job()                       # what the signal's thread runs first
+    api._stop_the_running_jobs()                     # what the signal's thread runs first
     for started in (manager.start_training(_base(tmp_path / "ws")),
                     manager.start_test(test_inputs)):
         assert started["success"] is False
@@ -182,7 +183,7 @@ def test_once_the_backend_stops_no_job_starts_by_any_route(monkeypatch, tmp_path
     manager.open()                                   # the next startup's
     assert manager.start_training(_base(tmp_path / "ws"))["success"]
     assert len(spawned.calls) == 1
-    manager.end_active_job()
+    manager.end_running_jobs()
 
 
 def test_closing_reads_the_job_holding_the_slot_in_the_same_step(monkeypatch, tmp_path):
@@ -192,11 +193,12 @@ def test_closing_reads_the_job_holding_the_slot_in_the_same_step(monkeypatch, tm
     manager = tm.TrainingManager()
     monkeypatch.setattr("subprocess.Popen", _Popens())
     started = manager.start_training(_base(tmp_path / "ws"))
-    closed = manager.close()
+    [closed] = manager.close()
     assert closed["job_id"] == started["job_id"] and closed["status"] == "running"
+    assert closed["resource"] == "gpu" and closed["noun"] == "Training"
     assert manager.close_if_idle() is False
-    assert manager.end_active_job()["status"] == "stopped"
-    assert manager.close() is None
+    assert [ended["status"] for ended in manager.end_running_jobs()] == ["stopped"]
+    assert manager.close() == []
     assert manager.close_if_idle() is False, "a restart closed a slot the stop owns"
     manager.open()
     assert manager.close_if_idle() is True
@@ -375,7 +377,7 @@ def server_signals(monkeypatch):
     signal.signal(signal.SIGQUIT, signal.SIG_DFL)
     calls = {"stops": [], "streams": 0, "release": threading.Event()}
 
-    def stop_the_active_job():
+    def stop_the_running_jobs():
         calls["stops"].append(threading.current_thread().name)
         calls["release"].wait(10)
 
@@ -383,7 +385,7 @@ def server_signals(monkeypatch):
         assert application is api.app
         calls["streams"] += 1
 
-    monkeypatch.setattr(api, "_stop_the_active_job", stop_the_active_job)
+    monkeypatch.setattr(api, "_stop_the_running_jobs", stop_the_running_jobs)
     monkeypatch.setattr(api, "_end_dashboard_streams", end_dashboard_streams)
     # A runner of the test's own: each signal handled records the stop on it.
     monkeypatch.setattr(tm, "training_manager", tm.TrainingManager())
@@ -429,21 +431,21 @@ def test_the_first_shutdown_signal_starts_the_job_s_stop_in_a_thread(server_sign
         try:
             await _delivered(signal.SIGTERM)
             assert server.seen == ["SIGTERM"]
-            assert calls["stops"] == ["backend-stops-its-job"], "the stop did not start"
+            assert calls["stops"] == ["backend-stops-its-jobs"], "the stop did not start"
             assert calls["streams"] == 1
             assert signals._stopping.is_alive() and not signals._stopping.daemon
             await _delivered(signal.SIGHUP)
             await _delivered(signal.SIGINT)
             await _delivered(signal.SIGINT)
             assert server.seen == ["SIGTERM", "SIGHUP", "SIGINT", "SIGINT"]
-            assert calls["stops"] == ["backend-stops-its-job"], "a second stop was started"
+            assert calls["stops"] == ["backend-stops-its-jobs"], "a second stop was started"
             assert calls["streams"] == 4
         finally:
             calls["release"].set()
             signals.end_jobs()          # waits for the stop and does not repeat it (P3-4)
             signals.restore()
         assert not signals._stopping.is_alive()
-        assert calls["stops"] == ["backend-stops-its-job"]
+        assert calls["stops"] == ["backend-stops-its-jobs"]
 
     _in_the_event_loop(scenario)
     assert signal.getsignal(signal.SIGINT) == server.handle_exit
@@ -461,7 +463,7 @@ def test_a_hangup_alone_shuts_down_as_sigterm_does(server_signals):
         try:
             await _delivered(signal.SIGHUP)
             assert server.seen == ["SIGHUP"], "the hangup did not reach the server's handler"
-            assert calls["stops"] == ["backend-stops-its-job"] and calls["streams"] == 1
+            assert calls["stops"] == ["backend-stops-its-jobs"] and calls["streams"] == 1
         finally:
             calls["release"].set()
             signals.end_jobs()
@@ -489,7 +491,7 @@ def test_a_ctrl_backslash_shuts_down_as_sigterm_does(server_signals):
             assert signal.getsignal(signal.SIGQUIT) is not signal.SIG_DFL, "Ctrl-\\ not routed"
             await _delivered(signal.SIGQUIT)
             assert server.seen == ["SIGQUIT"], "Ctrl-\\ did not reach the server's handler"
-            assert calls["stops"] == ["backend-stops-its-job"] and calls["streams"] == 1
+            assert calls["stops"] == ["backend-stops-its-jobs"] and calls["streams"] == 1
         finally:
             calls["release"].set()
             signals.end_jobs()
@@ -534,7 +536,7 @@ def test_a_signal_the_server_handles_itself_is_wrapped_whatever_its_name(server_
         try:
             await _delivered(signal.SIGHUP)
             assert server.seen == ["SIGHUP"]
-            assert calls["stops"] == ["backend-stops-its-job"], "the server's own SIGHUP " \
+            assert calls["stops"] == ["backend-stops-its-jobs"], "the server's own SIGHUP " \
                 "handler was not wrapped"
         finally:
             calls["release"].set()
@@ -605,7 +607,7 @@ def test_one_stop_per_shutdown_a_job_sigkill_cannot_end_is_not_waited_for_twice(
     more, so the backend spent two bounds on its job against the one the
     systemd unit's TimeoutStopSec covers. Through the real signal path:
     the server's SIGTERM handler wrapped, the signal delivered, the real
-    `_stop_the_active_job` in its thread, then `end_jobs`."""
+    `_stop_the_running_jobs` in its thread, then `end_jobs`."""
     import src.api.main as api
 
     for name, seconds in (("STOP_GRACE_SECONDS", 0.2), ("TERMINATE_GRACE_SECONDS", 0.2),
@@ -618,13 +620,13 @@ def test_one_stop_per_shutdown_a_job_sigkill_cannot_end_is_not_waited_for_twice(
     with patch("subprocess.Popen", return_value=stuck):
         assert manager.start_training(_base(tmp_path))["success"]
     calls = []
-    end_active_job = manager.end_active_job
+    end_running_jobs = manager.end_running_jobs
 
     def counted():
         calls.append(threading.current_thread().name)
-        return end_active_job()
+        return end_running_jobs()
 
-    monkeypatch.setattr(manager, "end_active_job", counted)
+    monkeypatch.setattr(manager, "end_running_jobs", counted)
     server = _Server()
     previous = signal.getsignal(signal.SIGTERM)
     signal.signal(signal.SIGTERM, server.handle_exit)
@@ -647,7 +649,7 @@ def test_one_stop_per_shutdown_a_job_sigkill_cannot_end_is_not_waited_for_twice(
         stuck.finish(-9)
         manager._last["training"].done.wait(10)
     assert server.seen == ["SIGTERM"]
-    assert calls == ["backend-stops-its-job"], "the lifespan's end stopped the job again"
+    assert calls == ["backend-stops-its-jobs"], "the lifespan's end stopped the job again"
     assert stuck.signals == ["SIGINT", "SIGTERM", "SIGKILL"], stuck.signals
     assert took < 0.9 + 0.5, f"{took:.2f} s: more than one END_ACTIVE_JOB_SECONDS"
 

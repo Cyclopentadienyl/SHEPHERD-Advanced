@@ -18,12 +18,14 @@ Purpose:
     while giving CUDA a fresh start under the newly chosen allocator.
 
 Safety:
-    A restart is REFUSED while a GPU job (training or a test run) is in
-    progress, or while a model load or a stop of inference runs — the UI also
-    greys the button out for a job, but this server-side guard is the real
-    safety net. After its delay the restart closes the job runner's GPU slot
-    only if it is still idle and open, in one step (`close_if_idle`), and
-    keeps it closed through the exec, so no job can start in between. **Then
+    A restart is REFUSED while any job of the job runner runs, in either slot
+    (a GPU job: training or a test run; a data job: a source download or a
+    workspace build), or while a model load or a stop of inference runs — the
+    UI also greys the button out for a job, but this server-side guard is the
+    real safety net. The refusal names the job that runs (`_job_busy_words`).
+    After its delay the restart closes the job runner's slots only if every
+    one is still idle and they are open, in one step (`close_if_idle`), and
+    keeps them closed through the exec, so no job can start in between. **Then
     it stops serving** through the one stop (`AppState.stop_serving`, I7): the
     accepted diagnoses finish and the model and its GPU lock are given back
     before the image is replaced. A model loaded from the page is not loaded
@@ -41,10 +43,10 @@ Safety:
 Stop service (UI-06e, 2026-11-16):
     A service started from the desktop entry has no terminal to press Ctrl-C
     in, so Settings offers "Stop service" beside Restart Backend
-    (`stop_backend`). It is refused while a GPU job runs or a model load or a
+    (`stop_backend`). It is refused while any job runs or a model load or a
     stop of inference runs, like a restart, and after its delay it closes the
-    job runner's slot only if it is still idle and open (`close_if_idle`, one
-    step, so no job starts in between) and then sends this process the
+    job runner's slots only if they are still idle and open (`close_if_idle`,
+    one step, so no job starts in between) and then sends this process the
     SIGTERM a service manager sends: the backend's one orderly stop
     (`src.api.main`'s shutdown signals), which stops serving and gives the
     GPU lock back, and the launcher's instance record is removed. The log
@@ -58,7 +60,7 @@ Allocator re-resolution:
     allocator actually takes effect; an explicit user override is preserved.
 
 Dependencies:
-    - src.api.services.training_manager: the job runner's GPU slot (the restart lock)
+    - src.api.services.training_manager: the job runner's slots (the restart lock)
     - src.api.main: the service's serving lifecycle (`app_state`), imported
       when a restart is asked for (it is the composition root)
     - src.config.runtime_presets: allocator preset resolution (gradio-free)
@@ -93,9 +95,12 @@ logger = logging.getLogger(__name__)
 # re-exported here for the callers that already import it from this module.
 
 def is_training_active(default_on_error: bool = False) -> bool:
-    """True while any GPU job, training or a test run, is running or stopping
-    (restart must be blocked: a re-exec would orphan its subprocess). The name
-    predates test runs (M5); the job runner's one GPU slot is what it reads.
+    """True while any job of the job runner is running or stopping, in either
+    slot: a GPU job (training or a test run) or a data job (a source download,
+    a workspace build). Restart and Stop service must be blocked then: a
+    re-exec or a stop would orphan its subprocess. The name predates test
+    runs (M5) and data jobs; the job runner's slots are what it reads
+    (`TrainingManager.running_jobs`).
 
     ``default_on_error`` is what to return when the status can't be read:
     callers that gate a destructive restart pass ``True`` (fail closed — treat
@@ -103,10 +108,36 @@ def is_training_active(default_on_error: bool = False) -> bool:
     ``False`` (fail open — a transient read error must not break the page).
     """
     try:
-        return training_manager.active_job() is not None
+        return bool(training_manager.running_jobs())
     except Exception:
         logger.debug("is_training_active: status check failed", exc_info=True)
         return default_on_error
+
+
+#: How a refusal names a GPU job (training or a test run), as it always has;
+#: the words when the runner cannot be read (a destructive action fails
+#: closed: `is_training_active(default_on_error=True)`); and when the job the
+#: refusal was decided on has ended since.
+_GPU_JOB_BUSY = "A GPU job (training or a test run) is in progress"
+_UNREAD_JOB_BUSY = "The job runner could not be read, so a job may be in progress"
+_ANY_JOB_BUSY = "A job is in progress"
+
+
+def _job_busy_words() -> str:
+    """**The running job, as Restart's and Stop service's refusals name it**
+    (§2.7): `_GPU_JOB_BUSY` for the GPU slot's job; the data job by its
+    type's noun ("A workspace build is running") for the data slot's; both,
+    joined, when both run."""
+    try:
+        running = training_manager.running_jobs()
+    except Exception:  # noqa: BLE001 - words for a refusal already decided
+        logger.debug("The running jobs could not be read for a refusal", exc_info=True)
+        return _UNREAD_JOB_BUSY
+    said = [_GPU_JOB_BUSY if job["resource"] == "gpu" else f"{job['noun']} is running"
+            for job in running]
+    if not said:
+        return _ANY_JOB_BUSY
+    return ", and ".join([said[0], *(words[0].lower() + words[1:] for words in said[1:])])
 
 
 def resolve_restart_env(env: Dict[str, str]) -> Dict[str, str]:
@@ -167,8 +198,7 @@ def restart_backend(
 
     # Fail closed for this destructive action: an unreadable status blocks it.
     if is_training_active(default_on_error=True):
-        return {"success": False,
-                "error": "A GPU job (training or a test run) is in progress — restart is locked."}
+        return {"success": False, "error": f"{_job_busy_words()} — restart is locked."}
     if app_state.lifecycle_busy():
         return {"success": False,
                 "error": "A model is being loaded or inference is stopping — restart is locked."}
@@ -195,8 +225,8 @@ def restart_backend(
         # when the final check ran. The slot stays closed through execve,
         # which does not return; only a failed execve opens it again, and only
         # the close this restart made, never a stop's that came meanwhile.
-        aborted = ("Backend restart aborted: a GPU job became active, or the backend "
-                   "began to stop, before the process was replaced.")
+        aborted = ("Backend restart aborted: a job became active, or the backend began to "
+                   "stop, before the process was replaced.")
         if not training_manager.close_if_idle():
             logger.warning(aborted)
             return
@@ -246,8 +276,8 @@ def _send_stop_signal() -> None:
         os.kill(os.getpid(), signal.SIGTERM)
 
 
-#: Why a stop is refused, said beside the button and returned by the backend.
-STOP_BUSY_JOB = "A GPU job (training or a test run) is in progress — Stop service is locked."
+#: Why a stop is refused, said beside the button and returned by the backend
+#: (while a job runs, the running job's words, `_job_busy_words`).
 STOP_BUSY_LIFECYCLE = ("A model is being loaded or inference is stopping — Stop service is "
                        "locked.")
 
@@ -275,8 +305,9 @@ def stop_backend(
     """Stop the service (the backend and the dashboard it serves) after a
     short delay, through its orderly stop (module docstring, "Stop service").
 
-    Refused, with nothing scheduled, while a GPU job runs (an unreadable
-    status counts as one) and while a model load or a stop of inference runs.
+    Refused, with nothing scheduled, while any job runs, in either slot (an
+    unreadable status counts as one; the refusal names the job,
+    `_job_busy_words`), and while a model load or a stop of inference runs.
     The delay lets the answer reach the page first. After it the job runner's
     slot is closed only if it is still idle and open, in one step; a job
     started meanwhile aborts the stop, and the process serves on. Then the
@@ -288,7 +319,7 @@ def stop_backend(
     from src.api.main import app_state
 
     if is_training_active(default_on_error=True):
-        return {"success": False, "error": STOP_BUSY_JOB}
+        return {"success": False, "error": f"{_job_busy_words()} — Stop service is locked."}
     if app_state.lifecycle_busy():
         return {"success": False, "error": STOP_BUSY_LIFECYCLE}
 
@@ -296,8 +327,8 @@ def stop_backend(
         global _ASKED_BY
         time.sleep(delay)
         if not training_manager.close_if_idle():
-            logger.warning("Stop service aborted: a GPU job became active, or the backend began "
-                           "to stop or restart, before the stop was sent.")
+            logger.warning("Stop service aborted: a job became active, or the backend began to "
+                           "stop or restart, before the stop was sent.")
             return
         logger.warning("Stopping the service (pid %s): asked for by %s.", os.getpid(), asked_by)
         _ASKED_BY = asked_by
@@ -317,7 +348,6 @@ def stop_backend(
 
 __all__ = [
     "ALLOC_SOURCE_ENV",
-    "STOP_BUSY_JOB",
     "STOP_BUSY_LIFECYCLE",
     "is_training_active",
     "resolve_restart_env",
