@@ -1,8 +1,8 @@
 """
 SHEPHERD-Advanced Training Manager Service — the job runner
 ===========================================================
-Runs the GPU jobs as subprocesses, one at a time, and reads what they leave;
-also reads training metrics and reports system resources.
+Runs the service's jobs as subprocesses, one per slot, and reads what they
+leave; also reads training metrics and reports system resources.
 
 Module: src/api/services/training_manager.py
 Absolute Path: /home/user/SHEPHERD-Advanced/src/api/services/training_manager.py
@@ -14,24 +14,36 @@ Purpose:
       scripts/measure_scorer.py on one registered cohort version, measuring a
       model by the evaluation protocol asked (`--mode <protocol>`), once
       `src.evaluation.protocols` has judged that the listed model's
-      capabilities and the listed version admit it
-    - Holds **one GPU slot**: a job that is running or stopping keeps it,
-      whatever its type, and the deployment's GPU lock
-      (src/utils/gpu_lock.py) is checked before a start, so a job a CLI
-      started elsewhere is refused early, naming its holder
+      capabilities and the listed version admit it; and the Datasets round's
+      **data jobs** (a source download batch, a workspace build:
+      `start_data_job`), each with the script its own `JOB_TYPES` row names
+    - Holds **two slots, one per resource** (`JobType.resource`): the **GPU
+      slot** (training and test runs) and the **data slot** (data jobs). A job
+      that is running or stopping keeps its slot, whatever its type, and only
+      a GPU start reads the deployment's GPU lock (src/utils/gpu_lock.py), so
+      a GPU job a CLI started elsewhere is refused early, naming its holder. A
+      data job never reads or takes that lock, needs no CUDA and no
+      workspaces root of the runner's, and never blocks serving
     - Tracks each job's own process, status, exit code and output tail; the
-      latest job of each type keeps its state after it ends
-    - Stops a job by type: SIGINT (CTRL_BREAK_EVENT on Windows) to its main
-      process, then SIGTERM, then SIGKILL to its whole process group; a
-      training stop never reaches a test run, nor the reverse
+      latest job of each type keeps its state after it ends. A data job also
+      has a **record** on disk (`open_records`, `job_records_directory`), the
+      little a restart needs: a job left running by a service that died reads
+      ``interrupted`` at the next start, and the paths it owned are removed
+    - Stops a job by type, or by its exact id (`cancel_job`; `stop_training`
+      and `cancel_test` take the id they were shown): SIGINT
+      (CTRL_BREAK_EVENT on Windows) to its main process, then SIGTERM, then
+      SIGKILL to its whole process group; a training stop never reaches a
+      test run, nor the reverse, and a stop bound to an id never reaches a
+      job started since
     - **Each job leads its own process group** (review of 8242b47, P2-3), so
       any process it forks without exec, which shares the GPU lock's open
       file, ends with it: after its main process ends the monitor ends what is left
       of the group, and only then records how the job ended and frees the
-      slot. A backend being stopped closes the slot, so nothing starts from
-      then on, and stops the job it runs (`close`, `end_active_job`, called by
-      `src.api.main` once per shutdown: at the shutdown signal, or at the
-      lifespan's end when no signal began the shutdown)
+      slot. A backend being stopped closes both slots, so nothing starts from
+      then on, and stops the jobs they hold, in parallel (`close`,
+      `end_running_jobs`, called by `src.api.main` once per shutdown: at the
+      shutdown signal, or at the lifespan's end when no signal began the
+      shutdown)
     - Reads training metrics from MetricsLogger's JSON log files, and, once a
       test run has ended, what it published (its `--outcome` file) and whether
       that report is kept and registered (the registration's one helper)
@@ -92,9 +104,18 @@ Dependencies:
     - psutil (optional): RAM monitoring
 
 Called by:
-    - src/api/routes/training.py (API endpoints)
-    - src/api/services/backend_control.py (the restart lock: any job active)
-    - src/webui/components/training_console.py (direct call via AppState)
+    - src/api/routes/training.py (the training and test-run endpoints) and
+      src/api/routes/system.py (system resources)
+    - src/api/main.py (the serving lifecycle's `serving_refusal`; at startup
+      `open` and `open_records`, at shutdown `close` and `end_running_jobs`)
+    - src/api/services/backend_control.py (Restart Backend and Stop service:
+      refused while any slot holds a job, `close_if_idle`)
+    - src/api/services/data_locations.py (an Apply of the data locations:
+      `run_while_idle`, `busy_reason`)
+    - the WebUI in process: src/webui/components/training_console.py,
+      finetune_page.py and test_page.py (starts, stops, statuses), chips.py
+      (the GPU chip, `active_job`) and diagnosis_panel.py (system resources)
+    - scripts/probe_deployment.py (its own runner, without records)
 
 Version: 2.0.0
 """
@@ -116,26 +137,60 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import (
     Any, Callable, Deque, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
-    Tuple,
+    Tuple, TypeVar,
 )
 
 import yaml
 
+from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
+from src.utils.job_progress import OWNER_ENV, PUBLISHED, progress_file, read_progress
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # Project root (two levels up from src/api/services/)
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 
-#: The statuses that hold the one GPU slot, for every job type: a job being
-#: stopped still runs until its process has ended.
+#: The runner's two resources, one slot each (`JobType.resource`): the GPU
+#: (training and test runs) and the data slot (the Datasets round's source
+#: downloads and workspace builds). One job runs per slot.
+GPU, DATA = "gpu", "data"
+RESOURCES: Tuple[str, ...] = (GPU, DATA)
+#: How a sentence names each slot.
+_SLOT_WORDS = {GPU: "the GPU slot", DATA: "the data slot"}
+
+#: The statuses that hold a slot, for every job type: a job being stopped
+#: still runs until its process has ended.
 BUSY_STATUSES = ("running", "stopping")
+
+#: A data job's record format (`open_records`), compared exactly.
+RECORD_FORMAT = "shepherd-job-record/1"
+#: The record statuses a service that died can leave: the job was submitted
+#: (written before its process was started), running, or being stopped.
+OPEN_STATUSES = ("starting", *BUSY_STATUSES)
+#: The newest records kept per job type (§4.2): enough for a restart, never a history.
+RECORDS_KEPT = 50
+#: A record's mode, and its directory's: they name server paths.
+RECORD_FILE_MODE = 0o600
+#: The key of a data job's `inputs` that holds the workspaces root it was
+#: started against: an owned path directly inside that root is removed
+#: against it, never against the setting as it reads later (§2.7).
+INPUTS_WORKSPACES_ROOT = "workspaces_root"
+#: The staging directory a data job may own paths in, whatever its root.
+INCOMING = ".incoming"
+#: A job id: ``<type>-<YYYYmmdd>-<HHMMSS>-<6 hex>`` (`new_job_id`).
+_JOB_ID = re.compile(r"(?P<kind>[a-z][a-z0-9_]*)-\d{8}-\d{6}-[0-9a-f]{6}")
+#: What a data job's status says when its service stopped while it ran.
+INTERRUPTED = "Interrupted when the service stopped."
+INTERRUPTED_AFTER_PUBLISH = ("Interrupted when the service stopped, after its result was "
+                             "published; it is complete.")
 
 #: Lines of a job's own output (stdout and stderr, merged) kept in memory, per
 #: job; the latest job of each type keeps its tail after it ends.
@@ -153,13 +208,14 @@ OUTPUT_GRACE_SECONDS = 5.0
 #: How long a stop waits, once the process has ended, for its monitor to record
 #: how (and to read what a test run left) before answering.
 RESULT_WAIT_SECONDS = 60.0
-#: The longest `end_active_job` takes, so the longest a stopping backend
-#: spends on its job, which it stops once per shutdown (`src.api.main`'s
-#: `end_jobs`; P3-4): a stop's whole escalation, then the wait for its monitor
-#: (or, for a job an operator is already stopping, the same bound). The
-#: systemd unit's TimeoutStopSec covers it (scripts/service/systemd/
-#: shepherd.service; root-cause review, P23-3), so the service manager's
-#: SIGKILL never pre-empts this stop.
+#: The longest `end_running_jobs` takes for one job, so the longest a
+#: stopping backend spends on its jobs, which it stops once per shutdown
+#: (`src.api.main`'s `end_jobs`; P3-4): a stop's whole escalation, then the
+#: wait for its monitor (or, for a job an operator is already stopping, the
+#: same bound). **The two slots' jobs are stopped in parallel**, so two jobs
+#: take no longer than one. The systemd unit's TimeoutStopSec covers it
+#: (scripts/service/systemd/shepherd.service; root-cause review, P23-3), so
+#: the service manager's SIGKILL never pre-empts this stop.
 END_ACTIVE_JOB_SECONDS = (STOP_GRACE_SECONDS + TERMINATE_GRACE_SECONDS + KILL_GRACE_SECONDS
                           + RESULT_WAIT_SECONDS)
 
@@ -194,10 +250,12 @@ _GROUP_POLL_SECONDS = 0.05
 class JobType:
     """What differs between the runner's job types.
 
-    Statuses, for both: idle (none started yet), running, stopping, then
-    completed (exit 0), failed, or `stopped_status` after an operator's stop
-    (for a test run, only when the stop is what ended it). A stop that arrives
-    after the process ended on its own is refused and changes nothing.
+    Statuses, for every type: idle (none started yet), running, stopping,
+    then completed (exit 0), failed, or `stopped_status` after an operator's
+    stop (for a test run and a data job, only when the stop is what ended
+    it: `_final_status`). A data job's record starts as ``starting`` and may
+    end as ``interrupted`` (`open_records`). A stop that arrives after the
+    process ended on its own is refused and changes nothing.
     """
 
     name: str
@@ -211,8 +269,16 @@ class JobType:
     #: M3a; the run can be continued from its last snapshot) and a test run's
     #: "cancelled", distinct from failed and completed.
     stopped_status: str
+    #: The slot a job of this type holds (`GPU` or `DATA`). Only a GPU start
+    #: reads the GPU lock; a data job runs beside a GPU job, one at a time in
+    #: its own slot, with a record (`open_records`) and a progress file
+    #: (`src.utils.job_progress`).
+    resource: str = GPU
 
 
+#: The job types, by name. The data rows ("sources", "build") are added by
+#: the lanes that add their scripts, so no row names a script that does not
+#: exist (INTERFACE_SPEC §2.7, §5.8).
 JOB_TYPES: Dict[str, JobType] = {
     "training": JobType("training", "Training", "No training is running",
                         "scripts/train_model.py", "stopped"),
@@ -266,6 +332,186 @@ def _remove(path: Path) -> None:
             path.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+# ---------------------------------------------------------------------------
+# Data jobs: ids, records and the paths a job owns (INTERFACE_SPEC §2.7)
+# ---------------------------------------------------------------------------
+def _new_job_id(kind: str) -> str:
+    """``<kind>-<YYYYmmdd>-<HHMMSS>-<6 hex>``, the time in UTC, as every job
+    of this runner is named."""
+    return f"{kind}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+
+
+def _job_id_kind(job_id: Any) -> Optional[str]:
+    """The job type a well-formed job id names, or None: an id that is not
+    one is never joined to a path."""
+    if not isinstance(job_id, str):
+        return None
+    match = _JOB_ID.fullmatch(job_id)
+    return match.group("kind") if match else None
+
+
+def _utc(moment: Optional[datetime]) -> Optional[str]:
+    """A time as a record and a data job's status give it (``…Z``); a naive
+    time is this host's local time, as `datetime.now()` gives it."""
+    if moment is None:
+        return None
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def job_records_directory(environ: Optional[Mapping[str, str]] = None) -> Optional[Path]:
+    """**Where this service keeps its data jobs' records**:
+    ``<state directory>/jobs/<instance key>``, the state directory and the
+    key of one configuration as the launcher names them
+    (`launch_instance.state_directory`, `instance_key` of the repository root
+    and the saved settings file), so an A/B slot with its own settings file
+    keeps its own records. None when there is no state directory (no HOME):
+    the service then keeps no records, and a restart has none to recover."""
+    from src.config.deployment_settings import settings_location
+    from src.utils.launch_instance import instance_key, state_directory
+
+    state = state_directory(environ)
+    if state is None:
+        return None
+    return state / "jobs" / instance_key(PROJECT_ROOT, settings_location(environ).path)
+
+
+def _record_path(directory: Path, job_id: str) -> Path:
+    return Path(directory) / f"{job_id}.json"
+
+
+def _read_record(path: Path) -> Optional[Dict[str, Any]]:
+    """The job record at `path`, or None when it is absent or is not one (not
+    JSON, another format, a job id that is not well formed or not its file's
+    name): such a file says nothing about a job. Never a provenance input."""
+    try:
+        record = json.loads(Path(path).read_bytes().decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(record, dict) or record.get("format") != RECORD_FORMAT:
+        return None
+    job_id = record.get("job_id")
+    if _job_id_kind(job_id) is None or Path(path).name != f"{job_id}.json":
+        return None
+    if not isinstance(record.get("inputs"), dict) or not isinstance(record.get("owned_paths"),
+                                                                     list):
+        return None
+    return record
+
+
+def _write_record(path: Path, record: Mapping[str, Any]) -> None:
+    """The record written whole (`write_json_atomic`, 0600, its directory 0700)."""
+    write_json_atomic(path, dict(record), file_mode=RECORD_FILE_MODE)
+
+
+def _plain(value: Mapping[str, Any]) -> Dict[str, Any]:
+    """A copy of `value`, a job's inputs, once it is known to be plain data
+    a record can hold (JSON, no NaN), or ValueError naming why not."""
+    if not isinstance(value, Mapping):
+        raise ValueError("the job's inputs are not a mapping")
+    try:
+        json.dumps(dict(value), allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError(f"the job's inputs are not plain data ({exc})") from None
+    return copy.deepcopy(dict(value))
+
+
+def _resolved(path: Any) -> Optional[Path]:
+    try:
+        return Path(path).resolve()
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _owned_path_problem(path: Any, job_id: str, inputs: Mapping[str, Any]) -> Optional[str]:
+    """Why `path` is not one job `job_id` may own, or None. **The removal
+    rule** (§2.7): an absolute path whose name contains the job id, and
+    whose parent is an `INCOMING` directory, or the workspaces root recorded
+    in the job's own `inputs` (`INPUTS_WORKSPACES_ROOT`), compared by
+    resolved path. The setting as it reads now is never the judge, so an
+    Apply between a job's start and its end changes nothing about what is
+    removed."""
+    if not isinstance(path, (str, Path)) or not Path(path).is_absolute():
+        return f"{path!r} is not an absolute path"
+    path = Path(path)
+    if job_id not in path.name:
+        return f"{path} does not carry the job id {job_id} in its name"
+    if path.parent.name == INCOMING:
+        return None
+    root = inputs.get(INPUTS_WORKSPACES_ROOT)
+    if isinstance(root, str) and Path(root).is_absolute():
+        parent, recorded = _resolved(path.parent), _resolved(root)
+        if parent is not None and parent == recorded:
+            return None
+    return (f"{path} lies neither in a {INCOMING} directory nor directly in the workspaces "
+            f"root the job records ({INPUTS_WORKSPACES_ROOT})")
+
+
+def _remove_owned(paths: Sequence[Any], job_id: str, inputs: Mapping[str, Any]) -> None:
+    """Remove each path the job owned that the removal rule admits; one it
+    does not admit (a record edited by hand) is left, and said."""
+    for path in paths:
+        problem = _owned_path_problem(path, job_id, inputs)
+        if problem:
+            logger.warning("Job %s: an owned path is not removed: %s.", job_id, problem)
+            continue
+        _remove(Path(path))
+
+
+def _process_identity(pid: Any) -> Optional[str]:
+    """A token that tells process `pid` from a later process given the same
+    pid (Linux: the boot's id and the process's start time, in clock ticks
+    since boot), or None where it cannot be read. A record keeps its owner's,
+    so a service whose pid was given to another process after a reboot is
+    still seen as gone."""
+    if not sys.platform.startswith("linux") or not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        with open("/proc/sys/kernel/random/boot_id", "rb") as handle:
+            boot = handle.read().strip().decode("ascii")
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            fields = handle.read().rsplit(b")", 1)[1].split()
+        return f"{boot}/{int(fields[19])}"
+    except (OSError, IndexError, ValueError, UnicodeDecodeError):
+        return None
+
+
+def _process_alive(pid: Any) -> bool:
+    """Whether process `pid` is there and has not ended (on Linux a zombie
+    has ended)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # another account's process: it is there
+    except OSError:
+        return False
+    if sys.platform.startswith("linux"):
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as handle:
+                state = handle.read().rsplit(b")", 1)[1].split()[0]
+            return state not in (b"Z", b"X")
+        except (OSError, IndexError):
+            return False
+    return True
+
+
+def _owner_gone(record: Mapping[str, Any]) -> bool:
+    """Whether the service that owned `record` is gone: its pid is not alive,
+    or it is alive and is another process than the one that wrote the record
+    (its identity differs: the pid was reused). This process's own records
+    are never gone."""
+    pid, identity = record.get("owner_pid"), record.get("owner_identity")
+    now = _process_identity(pid) if isinstance(identity, str) else None
+    if pid == os.getpid():
+        return now is not None and now != identity
+    if not _process_alive(pid):
+        return True
+    return now is not None and now != identity
 
 
 class EvidenceChoice(NamedTuple):
@@ -781,6 +1027,14 @@ class _Job:
     group: Optional[int] = None
     #: The finetune child this training job runs (`start_finetune`), if any.
     child: Optional["_Child"] = None
+    #: A data job's: the paths it owns (its staging), removed after any end
+    #: but completed by the removal rule (`_owned_path_problem`), its
+    #: progress file (`--progress-file`), the progress read once it ended,
+    #: and its record (None when the runner keeps none).
+    owned_paths: List[Path] = field(default_factory=list)
+    progress_path: Optional[Path] = None
+    progress: Optional[Dict[str, Any]] = None
+    record_path: Optional[Path] = None
     done: threading.Event = field(default_factory=threading.Event)
 
     def tail(self, n: Optional[int] = None) -> List[str]:
@@ -827,16 +1081,19 @@ def _signal_name(returncode: int) -> str:
 
 @contextlib.contextmanager
 def _started_with_sigint_held() -> Iterator[None]:
-    """A test run's process is started with SIGINT blocked (POSIX): a child
-    inherits its parent thread's signal mask through fork and exec, so this
-    thread blocks it only while the process is started. A cancel's SIGINT that
-    arrives while the interpreter still starts (importing `site`, before
-    measure_scorer's first line runs) then stays pending, instead of ending
-    the start with an ordinary exit status (Python turns it into a
-    KeyboardInterrupt there and exits 1 or 2, which `_ended_by_stop` must read
-    as the run's own ending); measure_scorer unblocks it once its cancel
-    handler is in place, and the pending SIGINT is taken there. Elsewhere
-    (Windows: the stop is CTRL_BREAK_EVENT) nothing is blocked."""
+    """A test run's process, and a data job's, is started with SIGINT
+    blocked (POSIX): a child inherits its parent thread's signal mask through
+    fork and exec, so this thread blocks it only while the process is
+    started. A cancel's SIGINT that arrives while the interpreter still starts
+    (importing `site`, before the program's first line runs) then stays
+    pending, instead of ending the start with an ordinary exit status (Python
+    turns it into a KeyboardInterrupt there and exits 1 or 2, which
+    `_ended_by_stop` and `_data_ended_by_stop` must read as the job's own
+    ending). The program unblocks it once its cancel handling is in place,
+    and the pending SIGINT is taken there: measure_scorer once its handler is
+    installed, a data job's child when it builds its `JobProgress`
+    (`src.utils.job_progress`). Elsewhere (Windows: the stop is
+    CTRL_BREAK_EVENT) nothing is blocked."""
     if not hasattr(signal, "pthread_sigmask"):
         yield
         return
@@ -956,7 +1213,8 @@ def _group_left(group: int) -> bool:
 
 class TrainingManager:
     """
-    The one job runner: training and test runs, one GPU job at a time.
+    The one job runner: training and test runs, one GPU job at a time, and
+    data jobs, one at a time in their own slot.
 
     Thread-safe singleton designed to be shared across API routes
     and Gradio event handlers in the same FastAPI process.
@@ -964,8 +1222,11 @@ class TrainingManager:
 
     def __init__(self, report_state: Optional[ReportStateReader] = None):
         self._lock = threading.Lock()
-        #: The job holding the one GPU slot, until its monitor has finished.
-        self._active: Optional[_Job] = None
+        #: The job holding each slot, until its monitor has finished.
+        self._slots: Dict[str, Optional[_Job]] = dict.fromkeys(RESOURCES)
+        #: Where data jobs' records are kept, once the service opened them
+        #: (`open_records`); None keeps none (tests and the probe).
+        self._records: Optional[Path] = None
         #: Who closed the slot, None while it is open: `CLOSED_BY_STOP` once
         #: the backend begins to stop (`close`), `CLOSED_BY_RESTART` while
         #: Restart Backend replaces the process (`close_if_idle`). No job starts
@@ -990,6 +1251,9 @@ class TrainingManager:
         self.run_dir: Optional[Path] = None
         self._snapshot_cache: Optional[tuple] = None
 
+    #: The job holding the GPU slot: a read of `_slots`, never a second truth.
+    _active = property(lambda self: self._slots[GPU])
+
     @property
     def log_dir(self) -> Optional[Path]:
         """The logs of the run started last, or `None` before any."""
@@ -1005,47 +1269,50 @@ class TrainingManager:
         return path if path.is_absolute() else PROJECT_ROOT / path
 
     # =========================================================================
-    # The GPU slot
+    # The slots
     # =========================================================================
 
     def _status_locked(self, job_type: str) -> str:
         job = self._last.get(job_type)
         return job.status if job is not None else "idle"
 
-    #: Every start's refusal once the slot is closed.
+    #: Every start's refusal once the slots are closed.
     STOPPING = "The backend is stopping; nothing was started."
-    #: Who closed the slot (`_closed_by`): the backend's stop, or a restart.
+    #: Who closed the slots (`_closed_by`): the backend's stop, or a restart.
     CLOSED_BY_STOP = "stop"
     CLOSED_BY_RESTART = "restart"
 
-    def close(self) -> Optional[Dict[str, Any]]:
-        """**Close the GPU slot: the backend is stopping** (root-cause
-        review, P23-1). From here on every start is refused, by whichever
-        route it comes (`_slot_refusal_locked`), and the job holding the slot,
-        if any, is returned as `active_job` describes it, **read under the same
-        lock acquisition**: a start either took the slot before this, and is
-        the job returned, which the caller stops, or comes after it and is
-        refused. So no job can start while the backend waits for its
-        connections to close, and none outlives it. `src.api.main` closes it
-        once per shutdown (round 3 of the review fixes, P3-4): at the
+    def close(self) -> List[Dict[str, Any]]:
+        """**Close the slots: the backend is stopping** (root-cause review,
+        P23-1). From here on every start is refused, by whichever route it
+        comes (`_slot_refusal_locked`), and the jobs holding a slot are
+        returned (`running_jobs`), **read under the same lock acquisition**: a
+        start either took its slot before this, and is among the jobs
+        returned, which the caller stops (`end_running_jobs`), or comes after
+        it and is refused. So no job can start while the backend waits for
+        its connections to close, and none outlives it. `src.api.main` closes
+        them once per shutdown (round 3 of the review fixes, P3-4): at the
         shutdown signal, or at the lifespan's end when no signal began the
-        shutdown. **The stop owns the slot from then on**, also when a restart
-        closed it first, so a failed exec does not open it again (`open`)."""
+        shutdown. **The stop owns the slots from then on**, also when a
+        restart closed them first, so a failed exec does not open them again
+        (`open`)."""
         with self._lock:
             self._closed_by = self.CLOSED_BY_STOP
-            return self._describe_active_locked()
+            return self._running_locked()
 
     def close_if_idle(self) -> bool:
-        """Close the slot for a restart only when it is idle and open, in one
-        step under the lock; False, and the slot left as it is, when a job
-        holds it or it is closed already (the backend is stopping, or another
-        restart runs: verification of P23-1, T2-V2). Restart Backend closes
-        it this way before it replaces the process image, so a job started
-        during its delay is either seen here or refused, never orphaned by the
-        exec; a stop begun since is seen by the exec's own final check
+        """Close the slots for a restart only when **every slot** is idle and
+        they are open, in one step under the lock; False, and the slots left
+        as they are, when a job holds either or they are closed already (the
+        backend is stopping, or another restart runs: verification of
+        P23-1, T2-V2). Restart Backend and Stop service close them this way
+        before they replace or stop the process, so a job started during
+        their delay is either seen here or refused, never orphaned; a stop
+        begun since is seen by the exec's own final check
         (`exec_if_closed_for_restart`)."""
         with self._lock:
-            if self._active is not None or self._closed_by is not None:
+            if any(job is not None for job in self._slots.values()) \
+                    or self._closed_by is not None:
                 return False
             self._closed_by = self.CLOSED_BY_RESTART
             return True
@@ -1078,10 +1345,10 @@ class TrainingManager:
         return True
 
     def open(self, closed_by: Optional[str] = None) -> None:
-        """Open the slot again. At the application's startup, whoever closed
-        it (the runner is a process-wide singleton, which an in-process
+        """Open the slots again. At the application's startup, whoever closed
+        them (the runner is a process-wide singleton, which an in-process
         client's next lifespan reuses), and a shutdown signal recorded is
-        forgotten. With `closed_by`, only while that closer still owns it:
+        forgotten. With `closed_by`, only while that closer still owns them:
         Restart Backend's failed exec passes `CLOSED_BY_RESTART`, so it
         reopens its own close and never a stop's that came meanwhile, and the
         process serves on."""
@@ -1091,63 +1358,104 @@ class TrainingManager:
             if closed_by is None:
                 self._stop_signalled = False
 
+    def run_with_slots(self, action: Callable[[Callable[[str], Optional[str]]], T]) -> T:
+        """Run `action` **under the runner's lock**, giving it `busy`: why a
+        resource's slot is not free now (`busy(GPU)`, `busy(DATA)`: the slots
+        closed, or a job running or stopping in it; `busy_reason`'s words),
+        or None. While `action` runs no job starts, so a start either took
+        its slot before, and `busy` names it, or comes after `action` has
+        returned (UI-06: an Apply of saved settings,
+        `data_locations.apply_saved`, gates each key on the resources it
+        needs idle). `busy` raises ValueError for a resource that is not one
+        of the runner's: an unknown gate never passes. `action` must not wait
+        for anything this runner's lock guards."""
+        def busy(resource: str) -> Optional[str]:
+            return self._busy_locked(resource)
+
+        with self._lock:
+            return action(busy)
+
     def run_while_idle(self, action: Callable[[], Any]) -> Tuple[Optional[str], Any]:
-        """Run `action` **under the runner's lock while its slot is open and no
-        job holds it** (UI-06: applying saved data locations,
-        `data_locations.apply_saved`), as `close_if_idle` checks the slot: a
-        start either took the slot before, and `action` does not run, or comes
-        after it has returned. ``(None, action())``, or ``(why, None)`` with
-        nothing run. `action` must not wait for anything this runner's lock
-        guards."""
-        with self._lock:
-            busy = self._idle_refusal_locked()
-            if busy is not None:
-                return (busy, None)
-            return (None, action())
+        """`run_with_slots` for one action that needs the GPU slot idle (its
+        projection, kept until its one caller, `data_locations.apply_saved`,
+        gates by key): ``(None, action())``, or ``(why, None)`` with nothing
+        run."""
+        def gated(busy: Callable[[str], Optional[str]]) -> Tuple[Optional[str], Any]:
+            why = busy(GPU)
+            return (why, None) if why is not None else (None, action())
 
-    def busy_reason(self) -> Optional[str]:
-        """Why `run_while_idle` would not run its action now, in its words, or
-        None: **the one check** an Apply of the data locations makes, read
-        without acting, so a page says the reason Apply would give (T06)."""
-        with self._lock:
-            return self._idle_refusal_locked()
+        return self.run_with_slots(gated)
 
-    def _idle_refusal_locked(self) -> Optional[str]:
-        """The slot closed (a stop or a restart) or a job holding it (running
-        or stopping), as a clause; None when it is open and idle. Called under
-        the lock."""
+    def busy_reason(self, resource: str = GPU) -> Optional[str]:
+        """Why `resource`'s slot is not free now, as a clause, or None: **the
+        one check** `run_with_slots` gives its action, read without acting,
+        so a page says the reason an Apply or a start would give (T06).
+
+        Raises:
+            ValueError: `resource` is not one of the runner's (`RESOURCES`).
+        """
+        with self._lock:
+            return self._busy_locked(resource)
+
+    def _busy_locked(self, resource: str) -> Optional[str]:
+        """The slots closed (a stop or a restart), or a job holding
+        `resource`'s slot (running or stopping), as a clause; None when the
+        slots are open and that one is idle. Called under the lock."""
+        if resource not in self._slots:
+            raise ValueError(f"{resource!r} is not a resource of the job runner "
+                             f"(one of {list(RESOURCES)}).")
         if self._closed_by is not None:
             return "the backend is stopping or restarting"
-        active = self._active
-        if active is not None and active.status in BUSY_STATUSES:
-            doing = "is running" if active.status == "running" else "is still stopping"
-            return (f"{active.kind.noun.lower()} {doing} in this service's job runner "
-                    f"(job {active.job_id})")
+        held = self._slots[resource]
+        if held is not None and held.status in BUSY_STATUSES:
+            doing = "is running" if held.status == "running" else "is still stopping"
+            return (f"{held.kind.noun.lower()} {doing} in this service's job runner "
+                    f"(job {held.job_id})")
         return None
+
+    def running_jobs(self) -> List[Dict[str, Any]]:
+        """The jobs holding a slot now (running or stopping), the GPU slot's
+        first, each as `active_job` describes one, with its slot's resource
+        and its type's noun: what Restart Backend and Stop service are refused
+        for, in the running job's words (`backend_control`)."""
+        with self._lock:
+            return self._running_locked()
+
+    def _running_locked(self) -> List[Dict[str, Any]]:
+        return [{**self._describe_locked(job), "resource": resource, "noun": job.kind.noun}
+                for resource, job in self._slots.items() if job is not None]
 
     def _slot_refusal_locked(self, wanted: JobType) -> Optional[str]:
         """Why `wanted` cannot start now, or None. Called under the lock.
 
-        **A closed slot refuses first** (`close`): the backend is stopping, so
+        **Closed slots refuse first** (`close`): the backend is stopping, so
         nothing starts, by any route. **Busy means running or stopping, for
-        any type**, so a start while a stop is still waiting for its process
-        is refused, and the process that stop is ending can never be replaced
-        under it. Then the deployment's GPU lock: a job started elsewhere (a
-        CLI over SSH) is refused here, naming its holder, and a lock setting
-        that cannot be used refuses every start rather than running unlocked.
-        **This service's CUDA inference** holding it is named as such, with
-        how to stop it (I8), by the one rule that names it
-        (`gpu_lock.held_by_inference`). Words only: the flock decides, and
-        starting a job never unloads a model.
+        any type of the same slot** (`wanted.resource`), so a start while a
+        stop is still waiting for its process is refused, and the process
+        that stop is ending can never be replaced under it. A data job and a
+        GPU job never refuse each other.
+
+        **Only a GPU start reads the deployment's GPU lock**: a job started
+        elsewhere (a CLI over SSH) is refused here, naming its holder, and a
+        lock setting that cannot be used refuses every GPU start rather than
+        running unlocked. **This service's CUDA inference** holding it is
+        named as such, with how to stop it (I8), by the one rule that names
+        it (`gpu_lock.held_by_inference`). Words only: the flock decides, and
+        starting a job never unloads a model. A data job never reads or takes
+        the GPU lock (C2), so it needs neither CUDA nor a workspaces root of
+        the runner's.
         """
         if self._closed_by is not None:
             return self.STOPPING
-        active = self._active
-        if active is not None and active.status in BUSY_STATUSES:
-            doing = "is already running" if active.status == "running" else "is still stopping"
-            return (f"{active.kind.noun} {doing} (job {active.job_id}); one GPU job runs at "
-                    f"a time, so {wanted.noun.lower()} cannot start until it has ended. "
+        held = self._slots[wanted.resource]
+        if held is not None and held.status in BUSY_STATUSES:
+            doing = "is already running" if held.status == "running" else "is still stopping"
+            one = "one GPU job runs" if wanted.resource == GPU else "one data job runs"
+            return (f"{held.kind.noun} {doing} (job {held.job_id}); {one} at a time, so "
+                    f"{wanted.noun.lower()} cannot start until it has ended. "
                     "Nothing was started.")
+        if wanted.resource != GPU:
+            return None
         lock = lock_state()
         if lock["problem"]:
             return f"The GPU lock cannot be used: {lock['problem']} Nothing was started."
@@ -1172,13 +1480,14 @@ class TrainingManager:
         Read after the lock is held, this closes that window: either the
         runner's check came first, and its job holds the slot here, or it
         comes after and finds the lock held. A closed slot refuses too: the
-        backend is stopping or restarting. CPU serving never asks.
+        backend is stopping or restarting. **Only the GPU slot counts**: a
+        data job never uses the GPU. CPU serving never asks.
         """
         with self._lock:
             if self._closed_by is not None:
                 return ("CUDA inference is refused: the backend is stopping or restarting, so "
                         "nothing new runs on the GPU.")
-            active = self._active
+            active = self._slots[GPU]
             if active is not None and active.status in BUSY_STATUSES:
                 doing = "is running" if active.status == "running" else "is still stopping"
                 return (f"CUDA inference is refused: the GPU is in use, since "
@@ -1192,23 +1501,58 @@ class TrainingManager:
                       reports_dir: Optional[Path] = None,
                       reports_before: Optional[Set[str]] = None,
                       outcome_path: Optional[Path] = None,
-                      sigint_held: bool = False) -> Tuple[Optional[_Job], str]:
-        """Launch `argv` as a job of `kind` and start its monitor. Called under
-        the lock, after `_slot_refusal_locked` found the slot free.
+                      sigint_held: bool = False,
+                      job_id: Optional[str] = None,
+                      owned_paths: Sequence[Path] = (),
+                      progress_path: Optional[Path] = None,
+                      record_path: Optional[Path] = None) -> Tuple[Optional[_Job], str]:
+        """Launch `argv` as a job of `kind` in its slot and start its monitor.
+        Called under the lock, after `_slot_refusal_locked` found the slot
+        free.
 
-        The child inherits the backend's environment (no `env=`): the CUDA
-        allocator (tests/unit/test_train_allocator.py) and the GPU lock's
-        settings, so it takes the lock the runner checked. With `sigint_held`
-        (a test run) the process starts with SIGINT blocked until its program
-        takes it (`_started_with_sigint_held`).
+        The child inherits the backend's environment: the CUDA allocator
+        (tests/unit/test_train_allocator.py) and the GPU lock's settings, so
+        it takes the lock the runner checked. A child with a progress file (a
+        data job's) is also told this process's pid (`OWNER_ENV`): the parent
+        it must have, so one adopted before it built its `JobProgress` still
+        publishes nothing (`JobProgress.check_parent`). With `sigint_held` (a
+        test run, a data job) the process starts with SIGINT blocked until its
+        program takes it (`_started_with_sigint_held`). A data job
+        (`start_data_job`) passes its own id, the paths it owns, its progress
+        file and its record, which is written **before** the process is
+        started (status ``starting``) and again with its pid after: a service
+        that dies in between leaves a record its next start reads as
+        interrupted. A record that cannot be written refuses the start,
+        nothing started.
         """
-        job_id = f"{kind.name}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+        job_id = job_id or _new_job_id(kind.name)
+        started = datetime.now()
+        record = None
+        if record_path is not None:
+            record = {"format": RECORD_FORMAT, "job_id": job_id, "kind": kind.name,
+                      "resource": kind.resource, "status": "starting",
+                      "owner_pid": os.getpid(), "owner_identity": _process_identity(os.getpid()),
+                      "pid": None, "started": _utc(started), "ended": None, "exit_code": None,
+                      "error_message": None, "inputs": inputs,
+                      "owned_paths": [str(path) for path in owned_paths]}
+            try:
+                _write_record(record_path, record)
+            except (OSError, TypeError, ValueError) as exc:
+                error = (f"{kind.noun} could not be recorded ({exc}), so a restart could not "
+                         "recover it. Nothing was started.")
+                logger.error(error)
+                return None, error
         logger.info("Starting %s job %s: %s", kind.name, job_id, " ".join(argv))
+        # No `env=` but for a child that reports progress: the backend's own
+        # environment, with the runner named in it.
+        named = ({"env": {**os.environ, OWNER_ENV: str(os.getpid())}}
+                 if progress_path is not None else {})
         try:
             with _started_with_sigint_held() if sigint_held else contextlib.nullcontext():
                 process = subprocess.Popen(
                     argv,
                     cwd=str(PROJECT_ROOT),
+                    **named,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -1229,23 +1573,47 @@ class TrainingManager:
                 )
         except (OSError, ValueError) as e:
             error = f"The {kind.name} process could not be started: {e}"
-            self._last[kind.name] = _Job(kind, job_id, datetime.now(), status="failed",
-                                         error_message=error, inputs=inputs,
-                                         ended=datetime.now())
+            ended = datetime.now()
+            self._last[kind.name] = _Job(kind, job_id, started, status="failed",
+                                         error_message=error, inputs=inputs, ended=ended,
+                                         owned_paths=list(owned_paths), record_path=record_path)
             for path in cleanup:
                 _remove(path)
+            # The job existed, and ended other than completed: what it owned
+            # goes (§2.7), and its record says how it ended.
+            _remove_owned(owned_paths, job_id, inputs)
+            if record is not None:
+                self._close_record(record_path, {**record, "status": "failed",
+                                                 "ended": _utc(ended), "error_message": error})
             logger.error(error)
             return None, error
 
-        job = _Job(kind, job_id, datetime.now(), process=process, inputs=inputs,
+        job = _Job(kind, job_id, started, process=process, inputs=inputs,
                    cleanup=list(cleanup), run_dir=run_dir, reports_dir=reports_dir,
                    reports_before=set(reports_before or ()), outcome_path=outcome_path,
-                   group=_job_group(process))
+                   group=_job_group(process), owned_paths=list(owned_paths),
+                   progress_path=progress_path, record_path=record_path)
         self._last[kind.name] = job
-        self._active = job
+        self._slots[kind.resource] = job
+        if record is not None:
+            # Its pid, once it has one; a record left "starting" by a failed
+            # write here still reads as interrupted after a restart.
+            self._close_record(record_path, {**record, "status": "running",
+                                             "pid": getattr(process, "pid", None)})
         threading.Thread(target=self._monitor, args=(job,), daemon=True,
                          name=f"{kind.name}-monitor").start()
         return job, ""
+
+    @staticmethod
+    def _close_record(path: Path, record: Mapping[str, Any]) -> None:
+        """A record written again as it now reads; a failure is logged (the
+        record then says less than the job did, and a restart reads it as
+        interrupted at worst)."""
+        try:
+            _write_record(path, record)
+        except (OSError, TypeError, ValueError) as exc:
+            logger.warning("The record of job %s could not be written (%s).",
+                           record.get("job_id"), exc)
 
     def active_job(self) -> Optional[Dict[str, Any]]:
         """The job holding the GPU slot (running or stopping), or None."""
@@ -1253,16 +1621,19 @@ class TrainingManager:
             return self._describe_active_locked()
 
     def _describe_active_locked(self) -> Optional[Dict[str, Any]]:
-        job = self._active
-        if job is None:
-            return None
+        job = self._slots[GPU]
+        return None if job is None else self._describe_locked(job)
+
+    @staticmethod
+    def _describe_locked(job: _Job) -> Dict[str, Any]:
         return {"job_type": job.kind.name, "job_id": job.job_id, "status": job.status,
                 "pid": job.process.pid if job.process else None,
                 "start_time": job.started.isoformat()}
 
     def gpu_state(self) -> Dict[str, Any]:
-        """The GPU slot as both job types' statuses show it: the job holding it,
-        if any, and the deployment's GPU lock at this instant."""
+        """The GPU slot as both GPU job types' statuses show it: the job
+        holding it, if any, and the deployment's GPU lock at this instant. A
+        data job never shows here."""
         active = self.active_job()
         return {"busy": active is not None, "job": active, "lock": lock_state()}
 
@@ -1728,15 +2099,16 @@ class TrainingManager:
         while queued and self._launch_child_locked(sequence, queued[0]) is not None:
             queued = sequence.queued()
 
-    def stop_training(self) -> Dict[str, Any]:
+    def stop_training(self, job_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Stop the running training subprocess gracefully; a test run is never
-        stopped by it.
+        stopped by it. With `job_id`, the one a page showed, only that job:
+        a training started since is never stopped by a late request (`_stop`).
 
         Returns:
             Status dict with result info.
         """
-        result, job = self._stop("training")
+        result, job = self._stop("training", job_id)
         if not result.get("success"):
             return result
         # **Stopped, not completed** (contract M3a): the stage did not finish.
@@ -1813,8 +2185,10 @@ class TrainingManager:
             return {"success": True, "job_id": job.job_id, "pid": job.process.pid,
                     "status": "running"}
 
-    def cancel_test(self) -> Dict[str, Any]:
-        """Cancel the running test run; training is never stopped by it.
+    def cancel_test(self, job_id: Optional[str] = None) -> Dict[str, Any]:
+        """Cancel the running test run; training is never stopped by it. With
+        `job_id`, the run a page showed, only that run: a cancel that arrives
+        after it ended never reaches a run started since (`_stop`).
 
         Returns, once the process has ended, the run's status (`cancelled`, or
         how the run ended on its own when the cancel arrived as it was ending)
@@ -1822,12 +2196,368 @@ class TrainingManager:
         cancel reached, whatever was started since. A run that had already
         ended before the cancel is refused, with how it ended and its outcome.
         """
-        result, job = self._stop("test")
+        result, job = self._stop("test", job_id)
         if job is None:
             return result
         with self._lock:
             outcome = dict(job.outcome) if job.outcome else None
         return {**result, "outcome": outcome}
+
+    # =========================================================================
+    # Data jobs (INTERFACE_SPEC §2.7)
+    # =========================================================================
+
+    def new_job_id(self, kind: str) -> str:
+        """A new id for a job of type `kind`:
+        ``<kind>-<YYYYmmdd>-<HHMMSS>-<6 hex>`` (UTC), the form every job of
+        this runner has. A data job's service takes it before the job starts,
+        to name the job's own staging (``.incoming/<job_id>/``,
+        ``.build-<job_id>``) and its plan, and passes it to `start_data_job`.
+
+        Raises:
+            ValueError: `kind` is not a job type.
+        """
+        if kind not in JOB_TYPES:
+            raise ValueError(f"{kind!r} is not a job type of this runner "
+                             f"(one of {sorted(JOB_TYPES)}).")
+        return _new_job_id(kind)
+
+    def start_data_job(self, kind: str, *, job_id: str, args: Sequence[str],
+                       inputs: Mapping[str, Any],
+                       owned_paths: Sequence[Path]) -> Dict[str, Any]:
+        """**Start a data job** (a source download batch, a workspace build):
+        the script its `JOB_TYPES` row names, with `args`, and the runner's own
+        ``--job-id <job_id> --progress-file <file>`` appended, in the data
+        slot. Returns ``{"success", "job_id", "status", "error"}``.
+
+        The caller (the job's service) has resolved every setting once, into
+        `args` (a child never reads settings) and `inputs`, the plain data the
+        job's record and status keep: a build's inputs hold the workspaces
+        root it was started against (`INPUTS_WORKSPACES_ROOT`).
+        `owned_paths` are the job's staging, each by the removal rule
+        (`_owned_path_problem`: its name carries the job id, in an
+        `INCOMING` directory or directly in that recorded root).
+
+        **Refused, nothing started and nothing removed**, when: `kind` is not
+        a data job type; `job_id` is not this kind's or was used before;
+        `args` already carry the runner's own flags; `inputs` are not plain
+        data; an owned path breaks the rule; the slots are closed; or the data
+        slot is busy (named by the running job's noun). The GPU lock is never
+        read: a data job needs no CUDA and no workspaces root of the runner's.
+        **A refusal's status is job `job_id`'s own**, as `job_status` reads
+        it: ``idle`` for a job that never started, never the status of
+        another job (the one running, say); ``failed`` for one whose process
+        could not be started.
+
+        The child starts with SIGINT held until it builds its `JobProgress`
+        (`_started_with_sigint_held`), so a cancel that lands while its
+        interpreter starts ends it as a cancel.
+
+        **Once started, the job owns its paths**: after any end but
+        completed, the runner removes them once its process group is gone
+        (a SIGKILLed child's too). With records open (`open_records`, the
+        service) the record is written before the process is started, so a
+        restart recovers the job; without (tests, the probe) its progress
+        file is kept in a directory of the job's own, removed at its end."""
+        kind_row = JOB_TYPES.get(kind)
+
+        def answer(error: str) -> Dict[str, Any]:
+            """A refusal, with job `job_id`'s own status (read outside the
+            lock: a record may be read)."""
+            known = self.job_status(job_id) if _job_id_kind(job_id) is not None else None
+            return {"success": False, "job_id": job_id,
+                    "status": known["status"] if known is not None else "idle",
+                    "error": error}
+
+        def refused(why: str) -> Dict[str, Any]:
+            return answer(f"{why} Nothing was started.")
+
+        if kind_row is None or kind_row.resource != DATA:
+            return refused(f"{kind!r} is not a data job type.")
+        if _job_id_kind(job_id) != kind:
+            return refused(f"{job_id!r} is not a job id for a {kind} job "
+                           "(`TrainingManager.new_job_id`).")
+        args = list(args)
+        if not all(isinstance(arg, str) for arg in args):
+            return refused("The job's arguments are not all text.")
+        if {"--job-id", "--progress-file"} & set(args):
+            return refused("The job's arguments carry --job-id or --progress-file, which the "
+                           "runner gives.")
+        try:
+            plain = _plain(inputs)
+        except ValueError as exc:
+            return refused(f"{str(exc)[0].upper()}{str(exc)[1:]}.")
+        owned = [Path(path) if isinstance(path, (str, Path)) else path for path in owned_paths]
+        for path in owned:
+            problem = _owned_path_problem(path, job_id, plain)
+            if problem:
+                return refused(f"The job may not own that path: {problem}.")
+
+        with self._lock:
+            error = self._data_start_locked(kind_row, job_id, args, plain, owned)
+            records = self._records
+        if error:
+            return answer(error)
+        if records is not None:
+            self._prune_records(records, kind)
+        return {"success": True, "job_id": job_id, "status": "running", "error": None}
+
+    def _data_start_locked(self, kind: JobType, job_id: str, args: List[str],
+                           inputs: Dict[str, Any], owned: List[Path]) -> str:
+        """`start_data_job`'s start, under the lock, its checks before it
+        passed: why it was refused (a sentence ending "Nothing was
+        started."), or "" once the job is started."""
+        refusal = self._slot_refusal_locked(kind)
+        if refusal:
+            return refusal
+        if self._known_locked(job_id):
+            return (f"Job {job_id} was started before; each job has its own id. "
+                    "Nothing was started.")
+        records = self._records
+        cleanup: List[Path] = []
+        if records is not None:
+            record_path: Optional[Path] = _record_path(records, job_id)
+            progress = progress_file(records, job_id)
+        else:
+            record_path = None
+            try:
+                own = Path(tempfile.mkdtemp(prefix="shepherd-data-job-"))
+            except OSError as exc:
+                return (f"A directory for the job's progress could not be made ({exc}). "
+                        "Nothing was started.")
+            cleanup.append(own)
+            progress = progress_file(own, job_id)
+        argv = [sys.executable, str(PROJECT_ROOT / kind.script), *args,
+                "--job-id", job_id, "--progress-file", str(progress)]
+        job, error = self._spawn_locked(kind, argv, inputs=inputs, cleanup=cleanup,
+                                        sigint_held=True, job_id=job_id, owned_paths=owned,
+                                        progress_path=progress, record_path=record_path)
+        if job is None:
+            for path in cleanup:
+                _remove(path)
+        return error
+
+    def _known_locked(self, job_id: str) -> bool:
+        """Whether `job_id` names a job this runner has seen: in memory, or a
+        record kept on disk. Called under the lock."""
+        if any(job.job_id == job_id for job in self._last.values()):
+            return True
+        return self._records is not None and _record_path(self._records, job_id).exists()
+
+    def cancel_job(self, job_id: str) -> Dict[str, Any]:
+        """**Cancel exactly the job `job_id`**, whatever its type, through its
+        type's one stop (SIGINT, then SIGTERM, then SIGKILL to its group),
+        blocking until it has ended. Refused, nothing stopped, for a job that
+        is not running here: one that has ended (its status said), one a
+        record names but another service runs, and an id this service does
+        not know. Returns ``{"success", "job_id", "status", "error"}``, plus
+        what the stop said."""
+        kind = _job_id_kind(job_id)
+        with self._lock:
+            running = next((job for job in self._slots.values()
+                            if job is not None and job.job_id == job_id), None)
+        if running is not None:
+            result, _ = self._stop(running.kind.name, job_id)
+            return {"job_id": job_id, "error": None, **result}
+        status = self.job_status(job_id) if kind else None
+        if status is None:
+            return {"success": False, "job_id": job_id, "status": None,
+                    "error": f"No job {job_id} is known to this service; nothing was "
+                             "cancelled."}
+        if status["status"] in OPEN_STATUSES:
+            return {"success": False, "job_id": job_id, "status": status["status"],
+                    "error": f"Job {job_id} is not run by this service (its record names "
+                             "another); nothing was cancelled."}
+        return {"success": False, "job_id": job_id, "status": status["status"],
+                "error": f"{status['noun']} (job {job_id}) has already ended "
+                         f"({status['status']}); nothing was cancelled."}
+
+    def job_status(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """**A data job's status**, from memory (the latest job of each type),
+        else from its record; None for an id that names no job.
+        ``{"job_id", "kind", "noun", "resource", "status", "started",
+        "ended", "elapsed_seconds", "exit_code", "error_message", "inputs",
+        "progress", "after_publish"}``: `progress` the child's last report
+        (`src.utils.job_progress`), `after_publish` whether it reached its
+        publish (so a job interrupted after it is complete). Times are UTC
+        (``…Z``)."""
+        kind = _job_id_kind(job_id)
+        if kind is None:
+            return None
+        with self._lock:
+            job = self._last.get(kind)
+            if job is not None and job.job_id == job_id:
+                return self._with_progress(job, self._data_status_locked(job))
+            records = self._records
+        if records is None:
+            return None
+        record = _read_record(_record_path(records, job_id))
+        return None if record is None else self._status_of_record(records, record)
+
+    def last_job(self, kind: str) -> Optional[Dict[str, Any]]:
+        """The latest job of type `kind`, as `job_status` gives it: the one in
+        memory, else the newest record of that type (after a restart); None
+        before any."""
+        with self._lock:
+            job = self._last.get(kind)
+            status = self._data_status_locked(job) if job is not None else None
+            records = self._records
+        if job is not None:
+            return self._with_progress(job, status)
+        if records is None:
+            return None
+        newest = max(self._records_of(records, kind),
+                     key=lambda r: (str(r.get("started") or ""), r["job_id"]), default=None)
+        return None if newest is None else self._status_of_record(records, newest)
+
+    @staticmethod
+    def _with_progress(job: _Job, status: Dict[str, Any]) -> Dict[str, Any]:
+        """`status` with a running job's progress, read from its file now
+        (outside the runner's lock); an ended job's was read once, as it
+        ended, and is already there."""
+        if status["progress"] is None and job.progress_path is not None \
+                and status["status"] in BUSY_STATUSES:
+            progress = read_progress(job.progress_path)
+            status = {**status, "progress": progress,
+                      "after_publish": bool(progress and progress.get("stage") == PUBLISHED)}
+        return status
+
+    def _data_status_locked(self, job: _Job) -> Dict[str, Any]:
+        """`job_status`'s answer for a job in memory, its progress the one
+        read as it ended (`_with_progress` adds a running job's). Called under
+        the lock."""
+        progress = job.progress
+        elapsed = ((job.ended or datetime.now()) - job.started).total_seconds()
+        return {"job_id": job.job_id, "kind": job.kind.name, "noun": job.kind.noun,
+                "resource": job.kind.resource, "status": job.status,
+                "started": _utc(job.started), "ended": _utc(job.ended),
+                "elapsed_seconds": elapsed, "exit_code": job.exit_code,
+                "error_message": job.error_message, "inputs": copy.deepcopy(job.inputs),
+                "progress": copy.deepcopy(progress),
+                "after_publish": bool(progress and progress.get("stage") == PUBLISHED)}
+
+    @staticmethod
+    def _status_of_record(records: Path, record: Mapping[str, Any]) -> Dict[str, Any]:
+        """`job_status`'s answer for a job known only by its record (a restart
+        since, or an older job): its progress read from beside it; a type
+        this build no longer has is named by its type's name."""
+        kind = JOB_TYPES.get(record.get("kind"))
+        progress = read_progress(progress_file(records, record["job_id"]))
+        elapsed = None
+        try:
+            began = datetime.strptime(str(record.get("started")), "%Y-%m-%dT%H:%M:%SZ")
+            until = (datetime.strptime(str(record["ended"]), "%Y-%m-%dT%H:%M:%SZ")
+                     if record.get("ended") else datetime.now(timezone.utc).replace(tzinfo=None))
+            elapsed = (until - began).total_seconds()
+        except ValueError:
+            pass
+        return {"job_id": record["job_id"], "kind": record.get("kind"),
+                "noun": kind.noun if kind else str(record.get("kind")),
+                "resource": record.get("resource"), "status": record.get("status"),
+                "started": record.get("started"), "ended": record.get("ended"),
+                "elapsed_seconds": elapsed, "exit_code": record.get("exit_code"),
+                "error_message": record.get("error_message"),
+                "inputs": copy.deepcopy(record.get("inputs")), "progress": progress,
+                "after_publish": bool(progress and progress.get("stage") == PUBLISHED)}
+
+    @staticmethod
+    def _records_of(records: Path, kind: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Every readable record in `records` (of type `kind`, when given)."""
+        try:
+            names = sorted(os.listdir(records))
+        except OSError:
+            return []
+        found = []
+        for name in names:
+            if not name.endswith(".json") or name.endswith(".progress.json"):
+                continue
+            record = _read_record(Path(records) / name)
+            if record is not None and (kind is None or record.get("kind") == kind):
+                found.append(record)
+        return found
+
+    def _prune_records(self, records: Path, kind: str) -> None:
+        """Keep the newest `RECORDS_KEPT` records of `kind`: an older one that
+        has ended goes, with its progress file; an open one is never removed."""
+        ended = [record for record in self._records_of(records, kind)
+                 if record.get("status") not in OPEN_STATUSES]
+        ended.sort(key=lambda r: (str(r.get("started") or ""), r["job_id"]), reverse=True)
+        for record in ended[RECORDS_KEPT:]:
+            for path in (_record_path(records, record["job_id"]),
+                         progress_file(records, record["job_id"])):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.warning("An old job record could not be removed: %s (%s)", path, exc)
+
+    def _end_data_job(self, job: _Job, returncode: Optional[int], ended: datetime,
+                      status: str, error: Optional[str]) -> None:
+        """What a data job leaves when its process group is gone, before its
+        slot is free: its progress read once (kept with the job), the paths it
+        owned removed after any end but completed (by the removal rule,
+        against the root its own inputs record), and its record closed. Never
+        raises: the monitor frees the slot whatever happens here."""
+        try:
+            if job.progress_path is not None:
+                job.progress = read_progress(job.progress_path)
+            if status != "completed":
+                _remove_owned(job.owned_paths, job.job_id, job.inputs)
+            if job.record_path is not None:
+                record = _read_record(job.record_path) or {
+                    "format": RECORD_FORMAT, "job_id": job.job_id, "kind": job.kind.name,
+                    "resource": job.kind.resource, "owner_pid": os.getpid(),
+                    "owner_identity": _process_identity(os.getpid()),
+                    "pid": job.process.pid if job.process else None,
+                    "started": _utc(job.started), "inputs": job.inputs,
+                    "owned_paths": [str(path) for path in job.owned_paths]}
+                self._close_record(job.record_path, {
+                    **record, "status": status, "ended": _utc(ended), "exit_code": returncode,
+                    "error_message": error})
+        except Exception:  # noqa: BLE001 - the slot must be freed whatever happened
+            logger.exception("Ending the data job %s failed", job.job_id)
+
+    def open_records(self, directory: Optional[Path]) -> List[str]:
+        """**At the service's startup** (`src.api.main`'s lifespan, after the
+        slots open): keep data jobs' records in `directory`
+        (`job_records_directory`; None keeps none), and recover what a service
+        that died left there. Every record in ``starting``, ``running`` or
+        ``stopping`` whose owner is gone (`_owner_gone`: not alive, or its pid
+        given to another process since; never this process's own) becomes
+        ``interrupted``: the paths it owned are removed, by the removal rule
+        against the root its own inputs record, and its words say whether it
+        had published (`INTERRUPTED_AFTER_PUBLISH`, from its progress). Nothing
+        is relaunched. A record a live owner holds (a second service started by
+        hand) is left as it is. Returns the ids marked interrupted.
+
+        Raises:
+            OSError: `directory` cannot be created.
+        """
+        if directory is None:
+            with self._lock:
+                self._records = None
+            return []
+        directory = ensure_directory(Path(directory))
+        with self._lock:
+            self._records = directory
+        interrupted: List[str] = []
+        for record in self._records_of(directory):
+            if record.get("status") not in OPEN_STATUSES or not _owner_gone(record):
+                continue
+            job_id = record["job_id"]
+            _remove_owned(record.get("owned_paths") or [], job_id, record.get("inputs") or {})
+            progress = read_progress(progress_file(directory, job_id))
+            published = bool(progress and progress.get("stage") == PUBLISHED)
+            self._close_record(_record_path(directory, job_id), {
+                **record, "status": "interrupted", "ended": _utc(datetime.now()),
+                "error_message": INTERRUPTED_AFTER_PUBLISH if published else INTERRUPTED})
+            logger.warning("Job %s (%s) was left %s by a service that is gone: it is marked "
+                           "interrupted%s.", job_id, record.get("kind"), record.get("status"),
+                           ", after its publish" if published else ", and its staging removed")
+            interrupted.append(job_id)
+        for kind in {record.get("kind") for record in self._records_of(directory)}:
+            if isinstance(kind, str):
+                self._prune_records(directory, kind)
+        return interrupted
 
     # =========================================================================
     # Stop, by job type
@@ -1849,17 +2579,34 @@ class TrainingManager:
         """
         return self._stop(job_type)[0]
 
-    def _stop(self, job_type: str) -> Tuple[Dict[str, Any], Optional[_Job]]:
+    def _stop(self, job_type: str,
+              job_id: Optional[str] = None) -> Tuple[Dict[str, Any], Optional[_Job]]:
         """`stop`, with the job it reached (None when it reached none), so a
-        caller reads that job's result rather than whichever job is latest."""
+        caller reads that job's result rather than whichever job is latest.
+
+        **With `job_id`, only that job** (A08): a request bound to the job a
+        page showed is refused when that job is no longer the one in its slot,
+        so a late Cancel or Stop never reaches a job started since; without
+        it, the job of `job_type` holding its slot, as before."""
         kind = JOB_TYPES[job_type]
         with self._lock:
-            job = self._active
+            job = self._slots[kind.resource]
             if job is None or job.kind.name != job_type:
-                other = (f": the GPU job running is {job.kind.noun.lower()}, which this stop "
-                         "does not reach" if job is not None else "")
-                return {"success": False, "error": kind.none_running + other,
+                which = "GPU" if kind.resource == GPU else "data"
+                other = (f": the {which} job running is {job.kind.noun.lower()}, which this "
+                         "stop does not reach" if job is not None else "")
+                refusal = kind.none_running + other
+                last = self._last.get(job_type)
+                if job_id is not None and last is not None and last.job_id == job_id:
+                    refusal = (f"{kind.noun} (job {job_id}) has already ended "
+                               f"({last.status}); nothing was stopped.")
+                return {"success": False, "error": refusal,
                         "status": self._status_locked(job_type)}, None
+            if job_id is not None and job.job_id != job_id:
+                return {"success": False, "status": self._status_locked(job_type),
+                        "error": f"{kind.noun} (job {job_id}) is no longer running; the one "
+                                 f"running now (job {job.job_id}) was started since and is not "
+                                 "stopped by this request."}, None
             if job.status != "running":
                 return {"success": False, "error": f"{kind.noun} is already stopping.",
                         "status": job.status}, None
@@ -1900,9 +2647,10 @@ class TrainingManager:
             # its monitor sees it end.
             return {"success": False, "error": str(e), "status": job.status}, job
 
+        slot = _SLOT_WORDS[kind.resource]
         if process.poll() is None:
             return {"success": False, "status": "stopping",
-                    "error": f"{kind.noun} did not end after SIGKILL; it keeps the GPU slot "
+                    "error": f"{kind.noun} did not end after SIGKILL; it keeps {slot} "
                              "until it does."}, job
         # Its main process ended: the monitor ends what is left of its process
         # group, records how the job ended and reads what a test run left.
@@ -1911,7 +2659,7 @@ class TrainingManager:
             return {"success": False, "status": "stopping",
                     "error": f"{kind.noun}'s main process has ended, but the rest of its "
                              "process group is still being ended, or what it left read; it "
-                             "keeps the GPU slot until that is done."}, job
+                             f"keeps {slot} until that is done."}, job
         with self._lock:
             status = job.status
         logger.info("%s job %s ended: %s", job_type, job.job_id, status)
@@ -1932,7 +2680,8 @@ class TrainingManager:
                 "this stop arrived; nothing was stopped.")
         if not recorded:
             said += (" Its monitor is still ending what is left of its process group, or "
-                     "reading what it left; the job keeps the GPU slot until then.")
+                     f"reading what it left; the job keeps {_SLOT_WORDS[job.kind.resource]} "
+                     "until then.")
         logger.info("Stop of %s job %s refused: %s", job.kind.name, job.job_id, said)
         return {"success": False, "error": said, "status": status}
 
@@ -2029,33 +2778,50 @@ class TrainingManager:
                     return
                 time.sleep(_GROUP_POLL_SECONDS)
         logger.error("%s job %s: processes of its group did not end after SIGKILL; it keeps "
-                     "the GPU slot until they do", job.kind.name, job.job_id)
+                     "%s until they do", job.kind.name, job.job_id, _SLOT_WORDS[job.kind.resource])
         while _group_left(group):
             time.sleep(0.5)
 
-    def end_active_job(self) -> Optional[Dict[str, Any]]:
+    def end_running_jobs(self) -> List[Dict[str, Any]]:
         """**Stopping the backend stops its jobs** (the owner's decision of
-        2026-10-22): the job holding the GPU slot, whatever its type, stopped
-        through `stop` (SIGINT, then SIGTERM, then SIGKILL to its group), or,
-        when an operator's stop is already ending it, waited for, bounded by
-        the same escalation. `src.api.main` calls it once per shutdown, after
-        closing the slot (`close`): when a shutdown signal arrives, or at the
-        lifespan's end when no signal began it, so a backend stopped by
-        Ctrl-C, a closed terminal, SIGTERM or the service manager ends its
-        job, open connections or not. Returns what happened, or None when no
-        job held the slot. Blocks; call it from a thread."""
+        2026-10-22): the job holding each slot, whatever its type, stopped
+        through its own stop (SIGINT, then SIGTERM, then SIGKILL to its group;
+        bound to its id), or, when an operator's stop is already ending it,
+        waited for, bounded by the same escalation. **The slots' jobs are
+        stopped in parallel**, each in a thread of its own, so a GPU job and a
+        data job together take no longer than `END_ACTIVE_JOB_SECONDS`, which
+        the service unit's TimeoutStopSec covers. `src.api.main` calls it once
+        per shutdown, after closing the slots (`close`): when a shutdown signal
+        arrives, or at the lifespan's end when no signal began it, so a
+        backend stopped by Ctrl-C, a closed terminal, SIGTERM or the service
+        manager ends its jobs, open connections or not. Returns what happened
+        to each job (``job_type``, ``job_id``, ``success``, ``status``, and a
+        stop's ``error``), the GPU slot's first; an empty list when no job held
+        a slot. Blocks; call it from a thread."""
         with self._lock:
-            job = self._active
-            if job is None:
-                return None
-            job_type, status = job.kind.name, job.status
-        said: Dict[str, Any] = {"job_type": job_type, "job_id": job.job_id}
-        if status == "running":
-            return {**said, **self.stop(job_type)}
-        ended = job.done.wait(timeout=END_ACTIVE_JOB_SECONDS)
-        with self._lock:
-            status = job.status
-        return {**said, "success": ended, "status": status}
+            jobs = [job for job in self._slots.values() if job is not None]
+        answers: List[Dict[str, Any]] = [{} for _ in jobs]
+
+        def end(index: int, job: _Job) -> None:
+            said: Dict[str, Any] = {"job_type": job.kind.name, "job_id": job.job_id}
+            with self._lock:
+                status = job.status
+            if status == "running":
+                answers[index] = {**said, **self._stop(job.kind.name, job.job_id)[0]}
+                return
+            ended = job.done.wait(timeout=END_ACTIVE_JOB_SECONDS)
+            with self._lock:
+                status = job.status
+            answers[index] = {**said, "success": ended, "status": status}
+
+        threads = [threading.Thread(target=end, args=(index, job), daemon=True,
+                                    name=f"{job.kind.name}-shutdown-stop")
+                   for index, job in enumerate(jobs)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return answers
 
     # =========================================================================
     # The monitor
@@ -2078,7 +2844,10 @@ class TrainingManager:
     def _monitor(self, job: _Job) -> None:
         """Wait for the job's own process (never another job's), end what is
         left of its process group, read what it left, and record how it ended;
-        the GPU slot is free only then."""
+        its slot is free only then. For a data job, also before the slot is
+        free: its progress read once, the paths it owned removed after any end
+        but completed (once its process group is gone, so a SIGKILLed child's
+        staging goes too), and its record closed (`_end_data_job`)."""
         returncode: Optional[int] = None
         outcome: Optional[Dict[str, Any]] = None
         try:
@@ -2098,15 +2867,23 @@ class TrainingManager:
                        "summary": f"What this run left cannot be checked ({exc})."} \
                 if job.kind.name == "test" else None
         finally:
+            ended = datetime.now()
+            with self._lock:
+                status = self._final_status(job, returncode)
+                error = job.error_message
+                if status == "failed" and error is None:
+                    error = self._failure_text(job, returncode)
+            if job.kind.resource == DATA:
+                self._end_data_job(job, returncode, ended, status, error)
             with self._lock:
                 job.exit_code = returncode
-                job.ended = datetime.now()
+                job.ended = ended
                 job.outcome = outcome
-                job.status = self._final_status(job, returncode)
-                if job.status == "failed" and job.error_message is None:
-                    job.error_message = self._failure_text(job, returncode)
-                if self._active is job:
-                    self._active = None
+                job.status = status
+                if job.error_message is None:
+                    job.error_message = error
+                if self._slots.get(job.kind.resource) is job:
+                    self._slots[job.kind.resource] = None
                 if job.child is not None:
                     # The next child starts here, under the lock that freed the
                     # slot, so no other start comes between two children. What
@@ -2133,10 +2910,29 @@ class TrainingManager:
             # is "cancelled" only when the stop can have ended it; one that
             # ended on its own as the cancel arrived keeps that ending
             # (completed, or failed with its failure text): calling it
-            # cancelled would not be true, and would hide a failure.
-            if job.kind.name != "test" or TrainingManager._ended_by_stop(returncode):
+            # cancelled would not be true, and would hide a failure. A data job
+            # likewise: its child exits 130 on a cancel (or by the SIGINT,
+            # -2), also one that landed while its interpreter started (held
+            # until its JobProgress takes it, `_started_with_sigint_held`),
+            # and 0 once it has published (publishing is its commit point,
+            # after which it ignores SIGINT), so a cancel that came too late
+            # reads completed.
+            if job.kind.resource == DATA:
+                if TrainingManager._data_ended_by_stop(returncode):
+                    return job.kind.stopped_status
+            elif job.kind.name != "test" or TrainingManager._ended_by_stop(returncode):
                 return job.kind.stopped_status
         return "completed" if returncode == 0 else "failed"
+
+    @staticmethod
+    def _data_ended_by_stop(returncode: Optional[int]) -> bool:
+        """Whether a data job's exit status can be a stop's doing: the
+        child's own cancelled exit (130, the SIGINT it was sent), or a signal's
+        (SIGINT, SIGTERM, SIGKILL), or not waited for (None). An ordinary
+        status of 1 or 2 is never a stop's: the SIGINT that would end the
+        interpreter's start that way is held until the child takes it
+        (`_started_with_sigint_held`)."""
+        return returncode is None or returncode == 130 or returncode < 0
 
     @staticmethod
     def _ended_by_stop(returncode: Optional[int]) -> bool:
@@ -2366,12 +3162,22 @@ class TrainingManager:
         result["gpu"] = self.gpu_state()
         return result
 
-    def get_log(self, job_type: str) -> Dict[str, Any]:
+    def get_log(self, job_type: str, job_id: Optional[str] = None) -> Dict[str, Any]:
         """The latest `job_type` job's own output tail (up to `LOG_TAIL_LINES`
-        lines, stdout and stderr merged)."""
+        lines, stdout and stderr merged): ``{"job_type", "job_id", "lines"}``.
+
+        With `job_id`, that job's tail, or a refusal: the same three keys with
+        no lines and an ``error`` that says why (only the latest job of each
+        type keeps its tail, in memory; a record keeps none), so a page that
+        asks for the job it shows never reads another job's output."""
         JOB_TYPES[job_type]
         with self._lock:
             job = self._last.get(job_type)
+        if job_id is not None and (job is None or job.job_id != job_id):
+            return {"job_type": job_type, "job_id": job_id, "lines": [],
+                    "error": f"The output of job {job_id} is not kept: only the latest "
+                             f"{JOB_TYPES[job_type].noun.lower()}'s output is kept, while this "
+                             "service runs."}
         if job is None:
             return {"job_type": job_type, "job_id": None, "lines": []}
         return {"job_type": job_type, "job_id": job.job_id, "lines": job.tail()}
@@ -3133,6 +3939,11 @@ class TrainingManager:
 training_manager = TrainingManager()
 
 __all__ = [
+    "DATA",
+    "GPU",
+    "JOB_TYPES",
+    "JobType",
     "TrainingManager",
+    "job_records_directory",
     "training_manager",
 ]
