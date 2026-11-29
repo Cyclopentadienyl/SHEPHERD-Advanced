@@ -1,0 +1,496 @@
+"""A workspace is published whole under a name nothing holds, or not at all.
+
+The Datasets round (T04; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
+§2.8, §5.4). The build writes into a hidden staging directory beside its
+target and publishes it with one rename that never replaces anything
+(`src.utils.file_modes.publish_directory`); every producer goes through it
+(`src.kg.workspace_build.write_and_publish`). These are the tests of that
+guarantee, through the real build entry and real processes:
+
+- two processes publishing one name: exactly one wins, nothing is replaced;
+- an existing workspace, one with checkpoints, an empty directory or a file
+  at the name: refused before anything is read, and left as it was (at
+  `f5f7f28` the build rebuilt a checkpoint-free workspace in place and wrote
+  into an empty directory);
+- a failure, a full disk and a SIGINT in the middle of the build: nothing
+  under the name, no staging left (at `f5f7f28` a half workspace stayed under
+  the final name);
+- an annotation file replaced right after the parser read it: the record
+  holds the digest of the bytes parsed (at `f5f7f28` it recorded the
+  replacement);
+- the same files still build the same graph (the digests recorded at
+  `f5f7f28`, pinned);
+- the probe's phase F into a re-used work directory: its `real_workspace` is
+  refused by name, not rebuilt in place.
+
+Module: tests/unit/test_workspace_publish.py
+"""
+from __future__ import annotations
+
+import errno
+import hashlib
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("torch")
+pytest.importorskip("pronto")
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+FIXTURE = REPO / "tests" / "fixtures" / "sources"
+SCRIPT = REPO / "scripts" / "build_knowledge_graph.py"
+#: The fixture's budget (tests/fixtures/sources/README.md).
+BUDGET = dict(generate_samples=True, num_train=200, num_val=50, val_disease_fraction=0.2,
+              sample_seed=42, feature_dim=64)
+GRAPH_FILES = ("kg.json", "node_features.pt", "edge_indices.pt", "num_nodes.json")
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _tree(root: Path) -> dict:
+    """Every entry under `root`: a file by size, digest and mtime, a
+    directory by presence; {} when `root` is not there."""
+    root = Path(root)
+    if not os.path.lexists(root):
+        return {}
+    if root.is_file() or root.is_symlink():
+        return {".": (root.lstat().st_size, root.lstat().st_mtime_ns)}
+    out = {}
+    for path in sorted(root.rglob("*")):
+        rel = str(path.relative_to(root))
+        out[rel] = ((path.stat().st_size, _sha(path), path.stat().st_mtime_ns)
+                    if path.is_file() else "<dir>")
+    return out
+
+
+def _sources(tmp_path: Path) -> dict:
+    """The fixture's four files: the annotations copied into an external
+    directory of this test's own (the CLI's fixed names), the ontologies by
+    path, as an operator names them."""
+    external = tmp_path / "external"
+    external.mkdir(parents=True, exist_ok=True)
+    for name in ("phenotype.hpoa", "genes_to_phenotype.txt"):
+        shutil.copyfile(FIXTURE / name, external / name)
+    return dict(external_dir=external, mondo_path=FIXTURE / "mondo.obo",
+                hpo_path=FIXTURE / "hp.obo")
+
+
+def _build(target: Path, sources: dict, **overrides) -> None:
+    from scripts.build_knowledge_graph import build_knowledge_graph
+
+    build_knowledge_graph(workspace=target, **{**sources, **BUDGET, **overrides})
+
+
+def _no_staging(parent: Path) -> list:
+    return sorted(p.name for p in Path(parent).iterdir() if p.name.startswith(".build-"))
+
+
+# ---------------------------------------------------------------------------
+# publish_directory: the kernel's no-replace rename, and its fallback
+# ---------------------------------------------------------------------------
+@pytest.fixture(params=["renameat2", "fallback"])
+def publish_path(request, monkeypatch):
+    """Both ways `publish_directory` places a directory: the kernel's
+    no-replace rename, and the claim-then-rename fallback used where that is
+    missing (a filesystem without the flag)."""
+    from src.utils import file_modes
+
+    if request.param == "fallback":
+        monkeypatch.setattr(file_modes, "_renameat2", lambda: None)
+    elif file_modes._renameat2() is None:
+        pytest.skip("no renameat2 here")
+    return request.param
+
+
+def _staged(parent: Path, marker: str) -> Path:
+    staged = parent / f".staged-{marker}"
+    (staged / "inner").mkdir(parents=True)
+    (staged / "marker.txt").write_text(marker)
+    (staged / "inner" / "data.bin").write_bytes(os.urandom(64))
+    return staged
+
+
+@pytest.mark.parametrize("squatter", ["empty directory", "full directory", "file",
+                                      "dangling link"])
+def test_nothing_at_the_name_is_ever_replaced(tmp_path, publish_path, squatter):
+    """`os.rename` silently replaces an empty directory: a staged workspace
+    renamed onto a name an empty directory held took it over. Whatever is at
+    the name, nothing is replaced, the staged directory is left for its
+    owner, and the refusal names the target."""
+    from src.utils.file_modes import publish_directory
+
+    target = tmp_path / "ws"
+    if squatter == "empty directory":
+        target.mkdir()
+    elif squatter == "full directory":
+        target.mkdir()
+        (target / "kg.json").write_text("someone else's")
+    elif squatter == "file":
+        target.write_text("a file")
+    else:
+        target.symlink_to(tmp_path / "nowhere")
+    before = _tree(target)
+    staged = _staged(tmp_path, "mine")
+    staged_before = _tree(staged)
+
+    with pytest.raises(FileExistsError) as refused:
+        publish_directory(staged, target)
+
+    assert refused.value.errno == errno.EEXIST and refused.value.filename == str(target)
+    assert _tree(target) == before, "the name's holder was changed"
+    assert os.path.lexists(target)
+    assert _tree(staged) == staged_before, "the staged directory was touched"
+
+
+def test_a_free_name_gets_the_whole_directory(tmp_path, publish_path):
+    from src.utils.file_modes import publish_directory
+
+    staged = _staged(tmp_path, "mine")
+    expected = _tree(staged)
+    publish_directory(staged, tmp_path / "ws")
+
+    assert _tree(tmp_path / "ws") == expected and not staged.exists()
+
+
+_PUBLISHER = textwrap.dedent('''
+    import os, sys, time
+    from pathlib import Path
+    sys.path.insert(0, sys.argv[1])
+    from src.utils import file_modes
+    if sys.argv[5] == "fallback":
+        file_modes._renameat2 = lambda: None
+    staged, target, go = Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
+    while not go.exists():
+        time.sleep(0.001)
+    try:
+        file_modes.publish_directory(staged, target)
+    except FileExistsError:
+        print("refused")
+    else:
+        print("published")
+''')
+
+
+@pytest.mark.parametrize("way", ["renameat2", "fallback"])
+def test_of_concurrent_publishers_to_one_name_exactly_one_wins(tmp_path, way):
+    """**Real processes**, each with a staged directory of its own, released
+    together onto one name: exactly one publishes, every other is refused,
+    and the name holds the winner's directory whole (A13)."""
+    from src.utils import file_modes
+
+    if way == "renameat2" and file_modes._renameat2() is None:
+        pytest.skip("no renameat2 here")
+    go = tmp_path / "go"
+    target = tmp_path / "ws"
+    staged = {n: _staged(tmp_path, f"p{n}") for n in range(8)}
+    expected = {n: _tree(path) for n, path in staged.items()}
+    procs = {n: subprocess.Popen([sys.executable, "-c", _PUBLISHER, str(REPO), str(path),
+                                  str(target), str(go), way],
+                                 stdout=subprocess.PIPE, text=True)
+             for n, path in staged.items()}
+    time.sleep(1.0)
+    go.touch()
+    said = {n: proc.communicate(timeout=60)[0].strip() for n, proc in procs.items()}
+
+    winners = [n for n, word in said.items() if word == "published"]
+    assert len(winners) == 1, said
+    assert sorted(said.values()) == ["published"] + ["refused"] * 7
+    (winner,) = winners
+    assert (target / "marker.txt").read_text() == f"p{winner}"
+    assert _tree(target) == expected[winner], "the name holds a mixture"
+    for n, path in staged.items():
+        if n != winner:
+            assert _tree(path) == expected[n], "a refused publisher's directory was touched"
+
+
+# ---------------------------------------------------------------------------
+# Through the build entry
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("squatter", ["a workspace", "a workspace with checkpoints",
+                                      "an empty directory"])
+def test_an_existing_name_is_refused_before_anything_is_read(tmp_path, monkeypatch,
+                                                              squatter):
+    """A13. At `f5f7f28` a checkpoint-free workspace was rebuilt in place (its
+    files rewritten under whatever read them), an empty directory was written
+    into, and only a workspace holding checkpoints was refused, by the
+    generator's check. Each is now refused by the build before any source is
+    read, and left byte for byte as it was."""
+    from src.ontology.loader import OntologyLoader
+
+    sources = _sources(tmp_path)
+    target = tmp_path / "ws"
+    if squatter == "an empty directory":
+        target.mkdir()
+    else:
+        _build(target, sources)
+        if squatter == "a workspace with checkpoints":
+            (target / "runs" / "gatv2" / "r1" / "checkpoints").mkdir(parents=True)
+            (target / "runs" / "gatv2" / "r1" / "checkpoints" / "last.pt").write_bytes(b"x")
+    before = _tree(target)
+
+    def read(*args, **kwargs):
+        raise AssertionError("a source was read for a build whose name is taken")
+
+    monkeypatch.setattr(OntologyLoader, "load", read)
+    with pytest.raises(SystemExit) as refused:
+        _build(target, sources)
+
+    assert refused.value.__cause__.reason == "name_taken"
+    assert "already there, and a build never replaces anything" in str(refused.value)
+    assert _tree(target) == before
+    assert _no_staging(tmp_path) == []
+
+
+@pytest.mark.parametrize("failure", ["an OSError", "a full disk"])
+def test_a_failure_in_the_tensor_write_leaves_nothing_under_the_name(tmp_path, monkeypatch,
+                                                                    failure):
+    """A13. The tensors are written after `kg.json`; a failure there used to
+    leave a half workspace under the final name, a directory that lists as a
+    workspace and is not one. Now the staging is removed and the name stays
+    free; a full disk is refused in its own words."""
+    import src.kg.graph as graph
+
+    sources = _sources(tmp_path)
+    target = tmp_path / "ws"
+
+    def failing(data, directory, *args, **kwargs):
+        (Path(directory) / "node_features.pt").write_bytes(b"half a tensor")
+        code = errno.ENOSPC if failure == "a full disk" else errno.EIO
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(graph, "write_graph_data", failing)
+    with pytest.raises((SystemExit, OSError)) as caught:
+        _build(target, sources)
+
+    assert not os.path.lexists(target), "a half workspace was left under the name"
+    assert _no_staging(tmp_path) == []
+    if failure == "a full disk":
+        assert isinstance(caught.value, SystemExit)
+        assert caught.value.__cause__.reason == "no_space"
+        assert "filled while the build wrote its files" in str(caught.value)
+    else:
+        assert isinstance(caught.value, OSError) and caught.value.errno == errno.EIO
+
+
+_PAUSED_BUILD = textwrap.dedent('''
+    import runpy, sys, time
+    from pathlib import Path
+    sys.path.insert(0, sys.argv[1])
+    import src.kg.graph as graph
+    real, ready = graph.write_graph_data, Path(sys.argv[2])
+    def paused(*args, **kwargs):
+        ready.touch()
+        time.sleep(120)
+        return real(*args, **kwargs)
+    graph.write_graph_data = paused
+    sys.argv = [sys.argv[3], *sys.argv[4:]]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+''')
+
+
+def _cli_args(target: Path, sources: dict) -> list:
+    return ["--workspace", str(target), "--external-dir", str(sources["external_dir"]),
+            "--mondo-path", str(sources["mondo_path"]), "--hpo-path", str(sources["hpo_path"]),
+            "--generate-samples", "--num-train", "200", "--num-val", "50",
+            "--val-disease-fraction", "0.2", "--feature-dim", "64"]
+
+
+def test_a_sigint_in_the_middle_of_the_build_leaves_nothing(tmp_path):
+    """A13, a real process: the build CLI interrupted (SIGINT, as a cancel or
+    Ctrl-C sends it) after `kg.json` is written and while the tensors are.
+    It exits 130, nothing is under the name and no staging is left. At
+    `f5f7f28` the interrupt left `kg.json` under the final name."""
+    sources = _sources(tmp_path)
+    target = tmp_path / "ws"
+    ready = tmp_path / "ready"
+    proc = subprocess.Popen([sys.executable, "-c", _PAUSED_BUILD, str(REPO), str(ready),
+                             str(SCRIPT), *_cli_args(target, sources)],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 120
+        while not ready.exists():
+            assert proc.poll() is None, proc.communicate()
+            assert time.monotonic() < deadline, "the build never reached its tensor write"
+            time.sleep(0.05)
+        os.kill(proc.pid, signal.SIGINT)
+        out, err = proc.communicate(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+    assert proc.returncode == 130, (proc.returncode, err[-2000:])
+    assert not os.path.lexists(target), "a half workspace was left under the name"
+    assert _no_staging(tmp_path) == []
+    assert "Cancelled: nothing was published" in err
+
+
+def test_an_annotation_file_replaced_after_its_parse_is_not_what_is_recorded(tmp_path,
+                                                                          monkeypatch):
+    """A12, through the real build entry. Each annotation file is replaced by
+    other valid bytes right after the parser has read and parsed it, before
+    the record is written. The record holds the digest of the bytes the
+    graph was built from. At `f5f7f28` the build hashed the path afterwards
+    (`file_sha256`), so it recorded the replacement."""
+    import json
+
+    from src.data_sources.hpo_annotations import HPOAnnotationParser
+    from src.kg.provenance import PROVENANCE_FILENAME
+
+    sources = _sources(tmp_path)
+    external = sources["external_dir"]
+    parsed = {name: _sha(external / name) for name in ("phenotype.hpoa",
+                                                       "genes_to_phenotype.txt")}
+    real_hpoa = HPOAnnotationParser.parse_phenotype_hpoa
+    real_g2p = HPOAnnotationParser.parse_genes_to_phenotype
+
+    def replaced_after(real, name):
+        def parse(self, path, *args, **kwargs):
+            result = real(self, path, *args, **kwargs)
+            Path(path).write_bytes(Path(path).read_bytes() + b"# replaced after the read\n")
+            return result
+        return parse
+
+    monkeypatch.setattr(HPOAnnotationParser, "parse_phenotype_hpoa",
+                        replaced_after(real_hpoa, "phenotype.hpoa"))
+    monkeypatch.setattr(HPOAnnotationParser, "parse_genes_to_phenotype",
+                        replaced_after(real_g2p, "genes_to_phenotype.txt"))
+    target = tmp_path / "ws"
+    _build(target, sources)
+
+    record = json.loads((target / PROVENANCE_FILENAME).read_text())
+    by_role = {entry["role"]: entry["digest"] for entry in record["sources"]}
+    assert _sha(external / "phenotype.hpoa") != parsed["phenotype.hpoa"], "not replaced"
+    assert by_role["phenotype_hpoa"] == parsed["phenotype.hpoa"]
+    assert by_role["genes_to_phenotype"] == parsed["genes_to_phenotype.txt"]
+
+
+# ---------------------------------------------------------------------------
+# G8, T04.4: the same files build the same graph
+# ---------------------------------------------------------------------------
+#: The graph digests `scripts/build_knowledge_graph.py` wrote at `f5f7f28`
+#: for two input sets, graph-only and with the fixture's budget (computed on
+#: the baseline tree with this test's own inputs; the evidence keeps the run).
+#: The same-read parser (BACKLOG 19.13) keeps today's row rule exactly, so the
+#: build must give these bytes still.
+PINNED_AT_F5F7F28 = {
+    "sources fixture": {
+        "kg.json": "e0527e983fc424264e0c05a8948697f901d4bc4284e498e02a7f4faf9aede6e1",
+        "node_features.pt": "828c168e9e0a5a6eb788bebf83232b1697b39a64b96d9cb691b505bddae97f98",
+        "edge_indices.pt": "64de7d808b531e0b47a76786fd53aa78501a40735d27d320961058d3a8f49c6e",
+        "num_nodes.json": "d6bae9db5b9ac1fdf862b7a90cd85a152f7034a6ac4ad6eece97eb46be23913c",
+    },
+    "pipeline fixture, CRLF and padded": {
+        "kg.json": "3bfb59ac6382bb8e4fc4fb7a343dcd6292937fcfbef513ee5f2d4c34d1023552",
+        "node_features.pt": "30a4760d2177fefc4d95baa2e6b35ff17f71f9f71c686cb787072ddab0282eb8",
+        "edge_indices.pt": "1b115e81bd391a0a0521b012659abf5bea1be94eab08bfd1286a2d57d9b2caa8",
+        "num_nodes.json": "d0a6b19244e2ddf17fa0ab4d710adf45d4cd0eabc0fe18646a019284430636ba",
+    },
+}
+
+#: test_data_pipeline's annotation fixtures, written with CRLF line ends and a
+#: padded field, so the row rule's ``strip()`` decides what is read.
+_PIPELINE_HPOA = (
+    "#description: HPO annotations test fixture\r\n#date: 2026-01-01\r\n"
+    "database_id\tdisease_name\tqualifier\thpo_id\treference\tevidence\tonset\tfrequency\tsex\t"
+    "modifier\taspect\tbiocuration\r\n"
+    "OMIM:607208\tDravet syndrome\t\tHP:0001250\tPMID:123\tPCS\t\tHP:0040281\t\t\tP\t"
+    "HPO:test[2026-01-01]\r\n"
+    "OMIM:607208\tDravet syndrome\t\tHP:0001263\tPMID:123\tPCS\t\tHP:0040282\t\t\tP\t"
+    "HPO:test[2026-01-01]   \r\n"
+    "OMIM:607208\tDravet syndrome\tNOT\tHP:0000256\tPMID:456\tPCS\t\t\t\t\tP\t"
+    "HPO:test[2026-01-01]\r\n"
+    "OMIM:312750\tRett syndrome\t\tHP:0001252\tPMID:789\tPCS\t\t50%\t\t\tP\t"
+    "HPO:test[2026-01-01]\r\n"
+    "ORPHA:1934\tCDKL5 deficiency disorder\t\tHP:0001250\tPMID:000\tPCS\t\t\t\t\tP\t"
+    "HPO:test[2026-01-01]\r\n"
+)
+_PIPELINE_G2P = (
+    "gene_id\tgene_symbol\thpo_id\thpo_name\tfrequency\tdisease_id\r\n"
+    "6323\tSCN1A\tHP:0001250\tSeizure\t-\tOMIM:607208\r\n"
+    "6323\tSCN1A\tHP:0001263\tGlobal developmental delay\t-\tOMIM:607208  \r\n"
+    "4204\tMECP2\tHP:0001252\tHypotonia\t-\tOMIM:312750\r\n"
+    "4204\tMECP2\tHP:0001263\tGlobal developmental delay\t-\tOMIM:312750\r\n"
+    "999999\tFAKEGENE\tHP:0001250\tSeizure\t-\tOMIM:999999\r\n"
+)
+
+
+def _pin_inputs(tmp_path: Path, which: str) -> dict:
+    sources = _sources(tmp_path / which.replace(" ", "_").replace(",", ""))
+    if which.startswith("pipeline"):
+        external = sources["external_dir"]
+        (external / "phenotype.hpoa").write_bytes(_PIPELINE_HPOA.encode("utf-8"))
+        (external / "genes_to_phenotype.txt").write_bytes(_PIPELINE_G2P.encode("utf-8"))
+    return sources
+
+
+@pytest.mark.parametrize("which", sorted(PINNED_AT_F5F7F28))
+def test_the_same_files_build_the_graph_recorded_at_f5f7f28(tmp_path, which):
+    """G8, T04.4: the move of the orchestration and the same-read parser keep
+    every row: the graph digests are the ones the build wrote at `f5f7f28`
+    for the same files. (It passes there by design; it fails against a
+    parser that drops the row rule's ``strip()``, which the evidence
+    records.)"""
+    sources = _pin_inputs(tmp_path, which)
+    target = tmp_path / "ws"
+    _build(target, sources, generate_samples=False, num_train=None, num_val=None)
+
+    assert {name: _sha(target / name) for name in GRAPH_FILES} == PINNED_AT_F5F7F28[which]
+
+
+# ---------------------------------------------------------------------------
+# The deployment probe's phase F
+# ---------------------------------------------------------------------------
+def _probe():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "probe_deployment", REPO / "scripts" / "probe_deployment.py")
+    probe = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = probe
+    try:
+        spec.loader.exec_module(probe)
+    finally:
+        sys.modules.pop(spec.name, None)
+    return probe
+
+
+def test_probe_phase_f_into_a_re_used_work_directory_refuses_its_real_workspace(tmp_path):
+    """A13. Into a fresh `--work-dir` phase F builds and verifies as before.
+    Into a re-used one its `real_workspace` from the earlier run is refused by
+    name before anything is read, and the probe reports the refusal by its
+    reason instead of rebuilding in place (as it did at `f5f7f28`) or ending
+    the whole run (a `SystemExit` is not an `Exception`)."""
+    probe = _probe()
+    sources = _sources(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def run():
+        report = probe.Report()
+        probe.phase_real_build(report, work, sources["external_dir"], 200, 50,
+                               mondo_path=sources["mondo_path"],
+                               hpo_path=sources["hpo_path"])
+        return {p.probe_id: p for p in report.probes}
+
+    first = run()
+    assert first["F1"].status == "passed", first["F1"].detail
+    before = _tree(work / "real_workspace")
+
+    again = run()
+    assert again["F1"].status == "failed"
+    assert again["F1"].facts == {"outcome": "refused", "reason": "name_taken"}
+    assert "fresh --work-dir" in again["F1"].detail
+    assert _tree(work / "real_workspace") == before, "the earlier workspace was rewritten"
+    assert _no_staging(work) == []

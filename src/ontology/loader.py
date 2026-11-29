@@ -34,6 +34,7 @@ from src.utils.pyg_native_check import strip_credentials
 
 if TYPE_CHECKING:
     from src.ontology.download import DestinationPolicy, TransferResult
+    from src.ontology.settings import OntologySettings
 
 logger = logging.getLogger(__name__)
 
@@ -266,16 +267,22 @@ class OntologyLoader:
     # two". They are gone rather than left to be edited by someone who
     # believes they still do something.
 
-    def __init__(self, cache_dir: Optional[Path] = None):
+    def __init__(self, cache_dir: Optional[Path] = None, *,
+                 settings: Optional["OntologySettings"] = None):
         """
         Args:
             cache_dir: 快取目錄，用於存放下載的本體檔案
+            settings: the deployment's ontology settings, as the caller read
+                them once (a build's snapshot, `src.kg.workspace_build`), so
+                one build reads its settings once (the Datasets round,
+                2026-11-29). None: read on first use, once per loader
+                (`settings`).
         """
         self.cache_dir = cache_dir or default_cache_dir()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         self._loaded_ontologies: Dict[str, 'Ontology'] = {}
-        self._ontology_settings = None
+        self._ontology_settings = settings
         #: What the most recent download tried, source by source, as
         #: `FetchAttempt`s — set on success as well as failure, so a report
         #: can say which configured source delivered without reading a URL.
@@ -317,11 +324,15 @@ class OntologyLoader:
                 "choose one."
             )
 
-    def _settings(self):
-        """The deployment's ontology settings, read once per loader.
+    @property
+    def settings(self) -> "OntologySettings":
+        """The deployment's ontology settings, read once per loader: the
+        snapshot given to the constructor, else read on first use.
 
         Read lazily rather than in `__init__`, so constructing a loader for a
         directory of files does not require a configuration file to exist.
+        The build's selection (`src.kg.workspace_build.select_and_load`) takes
+        its roots from here, so a build and its loader read one snapshot.
         """
         if self._ontology_settings is None:
             from src.ontology.settings import load_ontology_settings
@@ -512,15 +523,15 @@ class OntologyLoader:
         # `paths.ontology_roots` fetched over the network while the configured
         # file sat there — and the fetched copy then made the next build refuse
         # as ambiguous.
-        roots = list(self._settings().roots) + [self.cache_dir]
+        roots = list(self.settings.roots) + [self.cache_dir]
 
         if force_download:
-            ontology = self._fetch_ontology(ontology_name, True, roots)
+            ontology = self.fetch_ontology(ontology_name, force_download=True, roots=roots)
         else:
             try:
                 chosen = select_ontology_file(ontology_name, roots=roots).path
             except NoOntologyCandidateError:
-                ontology = self._fetch_ontology(ontology_name, False, roots)
+                ontology = self.fetch_ontology(ontology_name, force_download=False, roots=roots)
             else:
                 # With the role, so this entry point is a gate too.
                 ontology = self.load(chosen, expect=ontology_name)
@@ -555,7 +566,7 @@ class OntologyLoader:
         """Fetch an ontology to a **staging** path, through the one guarded path.
 
         Returns `(staged, final)`: where the bytes are, and the cache name they
-        may be published under once verified — see `_fetch_ontology`, which is
+        may be published under once verified — see `fetch_ontology`, which is
         the only caller that should use this.
 
         **The staging file belongs to this call alone.** It used to be a fixed
@@ -596,7 +607,7 @@ class OntologyLoader:
         from src.ontology.download import DestinationPolicy
         from src.ontology.resolver import enumerate_candidates, scan_identity
 
-        settings = self._settings()
+        settings = self.settings
         urls = settings.urls_for(ontology_name)
         searched = ", ".join(str(root) for root in roots) or "(no roots)"
         manual_hint = self.ONTOLOGY_MANUAL_INSTRUCTIONS.get(ontology_name, "")
@@ -662,13 +673,20 @@ class OntologyLoader:
         self.last_fetch_attempts = delivered.attempts
         return delivered.staged, delivered.target
 
-    def _fetch_ontology(
+    def fetch_ontology(
         self,
         ontology_name: str,
+        *,
         force_download: bool,
         roots: Sequence[Path] = (),
     ) -> 'Ontology':
         """Download, **verify, then publish** — in that order.
+
+        Public since the Datasets round (2026-11-29; it was
+        `_fetch_ontology`): the build's selection
+        (`src.kg.workspace_build.select_and_load`) calls it for
+        ``--force-download`` and the no-candidate fallback, the CLI's own
+        download into this cache, which writes no receipt.
 
         The download lands under a staging name this call alone owns; it is
         parsed with the imports policy and the role check; only if both pass

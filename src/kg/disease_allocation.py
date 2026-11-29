@@ -119,6 +119,26 @@ def validate_allocation_seed(value: Any) -> None:
         raise ValueError(f"seed must be an integer, got {value!r}")
 
 
+def validate_val_fraction(value: Any) -> None:
+    """The fraction of eligible diseases an allocation withholds for
+    validation: a number, finite and strictly between 0 and 1.
+
+    **The allocator's rule, callable before there is a universe to cut.**
+    `allocate_diseases` checks it first thing; a workspace build checks it
+    before it reads any source file (`src.kg.workspace_build.check_request`,
+    the Datasets round, 2026-11-29), so a mistyped fraction costs seconds, not
+    an ontology load. One rule, two callers: a copy would agree until one was
+    extended.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"val_fraction must be a number, got {value!r}")
+    if not math.isfinite(value) or not 0.0 < value < 1.0:
+        raise ValueError(
+            "val_fraction must be finite and strictly between 0 and 1 "
+            f"(use train_only_allocation for no validation partition), got {value}"
+        )
+
+
 def derive_stream(seed: int, name: str) -> random.Random:
     """An independent, reproducible random stream from a root seed and a name.
 
@@ -331,13 +351,7 @@ def allocate_diseases(
         A ``DiseaseAllocation`` whose partitions are disjoint by construction.
     """
     validate_allocation_seed(seed)
-    if isinstance(val_fraction, bool) or not isinstance(val_fraction, (int, float)):
-        raise ValueError(f"val_fraction must be a number, got {val_fraction!r}")
-    if not math.isfinite(val_fraction) or not 0.0 < val_fraction < 1.0:
-        raise ValueError(
-            "val_fraction must be finite and strictly between 0 and 1 "
-            f"(use train_only_allocation for no validation partition), got {val_fraction}"
-        )
+    validate_val_fraction(val_fraction)
 
     ordered = sorted(eligible, key=lambda pair: pair[0])
     n_withheld = withheld_count(len(ordered), val_fraction)

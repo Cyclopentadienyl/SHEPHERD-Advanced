@@ -16,6 +16,7 @@ Module: tests/unit/test_setup_demo.py
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -197,6 +198,9 @@ def test_the_printed_commands_do_not_reload(monkeypatch, capsys, tmp_path):
     assert f"export {WORKSPACES_ROOT_ENV}={root}" in unset
     assert flat.index("Settings › Data locations") < flat.index(f"export {WORKSPACES_ROOT_ENV}")
     monkeypatch.setenv(WORKSPACES_ROOT_ENV, str(root))
+    # The same folder again: the demo is refused over an existing one (the
+    # Datasets round, 2026-11-29), so the first is moved away.
+    shutil.rmtree(output)
     configured, _ = _printed(monkeypatch, capsys, tmp_path / "unset")
     flat = " ".join(line.strip().lstrip("#").strip() for line in configured.splitlines())
     assert f"takes the GPU lock {root / '.shepherd-gpu.lock'}" in flat

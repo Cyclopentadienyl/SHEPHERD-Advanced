@@ -98,12 +98,14 @@ def owl(path: Path, *, version="http://purl.obolibrary.org/obo/mondo/2026-09-01/
 
 @pytest.fixture
 def select(tmp_path, monkeypatch):
-    """`_select_and_load` with the deployment configuration held empty.
+    """`select_and_load` with the deployment configuration held empty.
 
     Without this the test would read the committed `configs/deployment.yaml`,
     which is a different input on a machine that has configured roots.
+    *Since the Datasets round (2026-11-29) the selection is the build's,
+    `src.kg.workspace_build.select_and_load`, moved from the script.*
     """
-    module = build_module()
+    from src.kg import workspace_build as module
     # **Empty means nothing to fetch.** `{}` left the default PURLs in place,
     # so a regression in selection would have downloaded real MONDO during a
     # unit test and passed — on this sandbox the network is reachable.
@@ -121,7 +123,7 @@ def select(tmp_path, monkeypatch):
 
     def run(*, ontology="mondo", explicit_path=None, cache_dir=None,
             force_download=False, loader=None):
-        return module._select_and_load(
+        return module.select_and_load(
             loader or OntologyLoader(cache_dir=tmp_path / "loader_cache"),
             ontology, explicit_path, cache_dir, force_download,
         )
@@ -761,11 +763,13 @@ class TestTwoFetchesAtOnce:
 
         def b_fetches_hpo_bytes_into_the_mondo_slot():
             with pytest.raises(OntologyRoleError):
-                OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+                OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
             outcome["b_refused"] = True
 
         between(b_fetches_hpo_bytes_into_the_mondo_slot)
-        a = OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+        a = OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
 
         assert outcome == {"b_refused": True}
         assert len({p.name for p in staged}) == 2, "the two fetches shared a staging file"
@@ -789,10 +793,12 @@ class TestTwoFetchesAtOnce:
         seen = {}
 
         def b_publishes_another_release():
-            seen["b"] = OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+            seen["b"] = OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
 
         between(b_publishes_another_release)
-        a = OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+        a = OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
 
         assert a.source_digest == hashlib.sha256(MONDO_NEW).hexdigest()
         assert seen["b"].source_digest == hashlib.sha256(mondo_b).hexdigest()
@@ -864,7 +870,9 @@ class TestTheBuildEntryPoint:
             def __init__(self, *a, **k):
                 raise AssertionError("a loader was constructed, so a fetch could follow")
 
-        monkeypatch.setattr(module, "OntologyLoader", Detonator)
+        import src.kg.workspace_build as workspace_build
+
+        monkeypatch.setattr(workspace_build, "OntologyLoader", Detonator)
         hpo = obo(tmp_path / "hp.obo", ontology="hpo", terms=("HP:1",))
 
         with pytest.raises(OntologyResolutionError, match="Nothing has been fetched"):

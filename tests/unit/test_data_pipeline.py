@@ -6,6 +6,7 @@ and build_knowledge_graph validation logic.
 """
 import json
 import pytest
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -847,7 +848,10 @@ class TestWorkspaceSafety:
         import scripts.build_knowledge_graph as build
 
         payload = self._prepopulate(tmp_dir)
-        with pytest.raises(FileExistsError, match="two split regimes"):
+        # *Since the Datasets round (2026-11-29) every existing workspace is
+        # refused, trained or not: a build publishes a new one whole under a
+        # name nothing holds, and never writes into one (A13).*
+        with pytest.raises(SystemExit, match="already there, and a build never replaces"):
             build.build_knowledge_graph(
                 external_dir=tmp_dir / "no_such_external_dir",
                 workspace=tmp_dir,
@@ -865,11 +869,12 @@ class TestWorkspaceSafety:
         import scripts.build_knowledge_graph as build
 
         self._prepopulate(tmp_dir)
-        with pytest.raises(FileExistsError):
+        with pytest.raises(SystemExit) as refused:
             build.build_knowledge_graph(
                 external_dir=tmp_dir / "no_such_external_dir",
                 workspace=tmp_dir,
             )
+        assert refused.value.__cause__.reason == "name_taken"
 
 
 class TestAllocationBoundary:
@@ -1263,7 +1268,13 @@ class TestBuildPathOrdering:
 
     @staticmethod
     def _stub_build_stages(monkeypatch, kg):
+        """The build's expensive stages stubbed **where the build runs them**,
+        `src.kg.workspace_build` (the orchestration moved there from the
+        script, 2026-11-29); returns the script, whose thin entry tests call.
+        """
         import scripts.build_knowledge_graph as build
+        import src.kg.workspace_build as workspace_build
+        import src.ontology.settings as settings_module
 
         class _Ontology:
             """Carries what the build reads off a real ontology: the file it was
@@ -1288,9 +1299,10 @@ class TestBuildPathOrdering:
             old convenience methods would be a stub of an interface nothing
             calls.
             """
-            def __init__(self, *a, **k):
+            def __init__(self, *a, settings=None, **k):
                 import tempfile
 
+                self._settings = settings
                 # One candidate per ontology, so selection resolves rather than
                 # falling through to a download this stub cannot perform.
                 self.cache_dir = Path(tempfile.mkdtemp())
@@ -1301,12 +1313,35 @@ class TestBuildPathOrdering:
                         f"\n[Term]\nid: {prefix}:0000001\nname: t\n"
                     )
 
+            @property
+            def settings(self):
+                return self._settings or settings_module.load_ontology_settings()
+
             def load(self, path, expect=None): return _Ontology(path)
 
         class _Parser:
-            def __init__(self, *a, **k): pass
-            def parse_phenotype_hpoa(self, *a, **k): return []
-            def parse_genes_to_phenotype(self, *a, **k): return ([], [])
+            """What the build reads off the parser: the rows, and the digest
+            of the bytes each parse read (`last_reads`, BACKLOG 19.13)."""
+
+            def __init__(self, *a, **k):
+                self.last_reads = {}
+
+            def _read(self, role, path):
+                import hashlib
+
+                from src.data_sources.hpo_annotations import AnnotationRead
+
+                data = Path(path).read_bytes()
+                self.last_reads[role] = AnnotationRead(hashlib.sha256(data).hexdigest(),
+                                                       len(data), None)
+
+            def parse_phenotype_hpoa(self, path, *a, **k):
+                self._read("phenotype_hpoa", path)
+                return []
+
+            def parse_genes_to_phenotype(self, path, *a, **k):
+                self._read("genes_to_phenotype", path)
+                return ([], [])
 
         class _Builder:
             def __init__(self, *a, **k): pass
@@ -1315,8 +1350,6 @@ class TestBuildPathOrdering:
             def add_gene_disease_associations(self, *a, **k): return (0, 0)
             def add_gene_phenotype_associations(self, *a, **k): return 0
             def build(self): return kg
-
-        import src.ontology.settings as settings_module
 
         # Not the operator's `configs/deployment.yaml`: configured roots would
         # add candidates beside the stub's cache and turn this into an
@@ -1327,9 +1360,9 @@ class TestBuildPathOrdering:
                 sources={"mondo": (), "hpo": (), "go": (), "mp": ()}
             ),
         )
-        monkeypatch.setattr(build, "OntologyLoader", _Loader)
-        monkeypatch.setattr(build, "HPOAnnotationParser", _Parser)
-        monkeypatch.setattr(build, "KnowledgeGraphBuilder", _Builder)
+        monkeypatch.setattr(workspace_build, "OntologyLoader", _Loader)
+        monkeypatch.setattr(workspace_build, "HPOAnnotationParser", _Parser)
+        monkeypatch.setattr(workspace_build, "KnowledgeGraphBuilder", _Builder)
         return build
 
     @staticmethod
@@ -1363,21 +1396,18 @@ class TestBuildPathOrdering:
         """
         build = self._stub_build_stages(monkeypatch, wide_kg)
         self._satisfy_input_validation(tmp_dir)
-        before = {"kg.json": b'{"pre-existing": true}'}
-        for name, data in before.items():
-            (tmp_dir / name).write_bytes(data)
+        workspace = tmp_dir / "ws"
 
         with pytest.raises(SystemExit, match=expected):
             build.build_knowledge_graph(
-                external_dir=tmp_dir, workspace=tmp_dir, generate_samples=True,
+                external_dir=tmp_dir, workspace=workspace, generate_samples=True,
                 num_train=num_train, num_val=num_val,
             )
 
-        for name, original in before.items():
-            assert (tmp_dir / name).read_bytes() == original, f"{name} was rewritten"
-        for written in ("node_features.pt", "edge_indices.pt", "num_nodes.json",
-                        "train_samples.json", "split_manifest.json"):
-            assert not (tmp_dir / written).exists(), f"{written} should not exist"
+        # Nothing under the name, and no staging left beside it.
+        assert not workspace.exists()
+        assert sorted(path.name for path in tmp_dir.iterdir()) == [
+            "genes_to_phenotype.txt", "phenotype.hpoa"]
 
     def test_phase_one_refuses_before_anything_is_read(self, monkeypatch, tmp_dir):
         """The cheap half must precede the expensive stages, not merely precede
@@ -1397,13 +1427,15 @@ class TestBuildPathOrdering:
                     "an expensive build stage ran before the budgets were checked"
                 )
 
+        import src.kg.workspace_build as workspace_build
+
         for name in ("OntologyLoader", "HPOAnnotationParser", "KnowledgeGraphBuilder"):
-            monkeypatch.setattr(build, name, _MustNotRun)
+            monkeypatch.setattr(workspace_build, name, _MustNotRun)
         self._satisfy_input_validation(tmp_dir)
 
         with pytest.raises(SystemExit, match="must both be supplied"):
             build.build_knowledge_graph(
-                external_dir=tmp_dir, workspace=tmp_dir, generate_samples=True,
+                external_dir=tmp_dir, workspace=tmp_dir / "ws", generate_samples=True,
                 num_train=None, num_val=None,
             )
         assert sorted(path.name for path in tmp_dir.iterdir()) == [
@@ -1420,10 +1452,10 @@ class TestBuildPathOrdering:
         self._satisfy_input_validation(tmp_dir)
 
         build.build_knowledge_graph(
-            external_dir=tmp_dir, workspace=tmp_dir, generate_samples=False,
+            external_dir=tmp_dir, workspace=tmp_dir / "ws", generate_samples=False,
         )
-        assert (tmp_dir / "kg.json").exists()
-        assert not (tmp_dir / "split_manifest.json").exists()
+        assert (tmp_dir / "ws" / "kg.json").exists()
+        assert not (tmp_dir / "ws" / "split_manifest.json").exists()
 
     def test_the_printed_training_step_says_the_lock_this_shell_takes(
         self, monkeypatch, tmp_dir, wide_kg, capsys
@@ -1442,6 +1474,8 @@ class TestBuildPathOrdering:
         workspace = tmp_dir / "ws"
 
         def printed_step() -> str:
+            # A build never replaces a workspace: each call publishes afresh.
+            shutil.rmtree(workspace, ignore_errors=True)
             build.build_knowledge_graph(
                 external_dir=tmp_dir, workspace=workspace, generate_samples=True,
                 num_train=max(30, len(allocation.train)),
@@ -1481,13 +1515,14 @@ class TestBuildPathOrdering:
         eligible = build_eligible_disease_profiles(wide_kg, 2)
         allocation = allocate_diseases(eligible, 0.15, seed=42)
 
+        workspace = tmp_dir / "ws"
         build.build_knowledge_graph(
-            external_dir=tmp_dir, workspace=tmp_dir, generate_samples=True,
+            external_dir=tmp_dir, workspace=workspace, generate_samples=True,
             num_train=max(30, len(allocation.train)),
             num_val=max(10, len(allocation.val)),
             val_disease_fraction=0.15, sample_seed=42,
         )
-        manifest = _json.loads((tmp_dir / "split_manifest.json").read_text())
+        manifest = _json.loads((workspace / "split_manifest.json").read_text())
         assert manifest["allocation"]["universe_digest"] == universe_digest(eligible)
         assert manifest["disjoint"] is True
 
@@ -1498,5 +1533,5 @@ class TestBuildPathOrdering:
         from tests.fixtures.workspace_reads import verify_workspace_reads
 
         for role, filename in GRAPH_ARTIFACTS.items():
-            assert manifest["artifacts"][role] == file_sha256(tmp_dir / filename)
-        assert set(GRAPH_ARTIFACTS) <= set(verify_workspace_reads(tmp_dir)[0])
+            assert manifest["artifacts"][role] == file_sha256(workspace / filename)
+        assert set(GRAPH_ARTIFACTS) <= set(verify_workspace_reads(workspace)[0])

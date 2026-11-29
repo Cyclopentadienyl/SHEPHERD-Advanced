@@ -551,7 +551,10 @@ def test_the_build_stops_rather_than_record_an_input_as_missing(monkeypatch, tmp
         source_digest = None
         declared_version = None
 
-    monkeypatch.setattr(build, "_select_and_load", lambda loader, name, *a, **k: Unidentified())
+    import src.kg.workspace_build as workspace_build
+
+    monkeypatch.setattr(workspace_build, "select_and_load",
+                        lambda loader, name, *a, **k: Unidentified())
 
     with pytest.raises(SystemExit, match="mondo ontology this build parsed cannot be identified"):
         build.build_knowledge_graph(

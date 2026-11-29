@@ -44,6 +44,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.config.kg_sources import SOURCE_ROLES  # re-exported: see the note below
 from src.utils.file_modes import create_staging_file
 
 #: The file, beside `kg.json`, that records what the graph was built from.
@@ -54,10 +55,12 @@ PROVENANCE_FILENAME = "kg.provenance.json"
 #: reports that, rather than guessing which fields still mean what they say.
 PROVENANCE_SCHEMA_VERSION = 1
 
-#: The roles a real build consumes. Declared so a record missing one is visible
-#: as incomplete rather than merely short, and so a fifth input is a deliberate
-#: schema change instead of a silent omission.
-SOURCE_ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
+#: `SOURCE_ROLES` (imported above): the roles a real build consumes. Declared
+#: so a record missing one is visible as incomplete rather than merely short,
+#: and so a fifth input is a deliberate schema change instead of a silent
+#: omission. *Since the Datasets round (2026-11-29) defined once, at the lowest
+#: layer (`src.config.kg_sources`), and re-exported here, so the settings, the
+#: source store and this record name one tuple; its value is the same.*
 
 #: What this record deliberately does not establish. Written into every file so
 #: the limits travel with it and a later reader cannot mistake a source list for

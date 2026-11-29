@@ -1481,9 +1481,10 @@ renderer for a job's state.
 | `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
 | `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
 | `scripts/probe_deployment.py` | L-build (imports, phase F) → L-integration (T08 checks) |
-| `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
+| `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`). 2026-11-29, L-build: also its one call of the renamed `OntologyLoader.fetch_ontology` (was `_fetch_ontology`, `:202`); nothing else |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
 | `tests/unit/test_training_page.py`, `tests/unit/test_training_console_resume.py`, `tests/unit/test_webui_finetune_page.py` | Added 2026-11-29 by L-jobs, which found them: their `stop_training` stand-ins take the `job_id` that `confirm_stop` now passes (§5.1). Nothing else in them changes |
+| `src/kg/disease_allocation.py` | Added 2026-11-29 by L-build, which found it: the fraction rule of `allocate_diseases` (`:334-340`) becomes `validate_val_fraction`, called by `allocate_diseases` and by the build's phase-one check (§2.8 step 1), so the check before reading anything is the allocator's own rule, not a copy. Words and behaviour unchanged; nothing else in it changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

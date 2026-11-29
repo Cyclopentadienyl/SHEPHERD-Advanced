@@ -40,6 +40,15 @@ repository's `data/workspaces/demo` whatever folder was chosen, so a demo
 trained under the saved folder's lock was written where the dashboard did not
 look.*
 
+**Published whole, and never over an existing demo** (the Datasets round,
+2026-11-29): the workspace is written and checked in a hidden staging
+directory beside its folder and then renamed to its name in one step that
+never replaces anything (`src.kg.workspace_build.write_and_publish`, the one
+staged publish every producer uses). A folder that is already there, a demo
+from an earlier run among them, is refused with exit 1 and nothing written:
+move it away, or name another with ``--output-dir``. *Until then a second
+run rewrote a demo without trained runs in place.*
+
 Output files:
     <output_dir>/kg.json              - Knowledge graph
     <output_dir>/node_features.pt     - Node feature tensors
@@ -602,6 +611,9 @@ def main():
 
 def _setup(args: argparse.Namespace, output_dir: Path) -> int:
     """`main`'s work, under the GPU lock when it trains."""
+    from src.evaluation.workspace_check import verify_workspace
+    from src.kg.workspace_build import BuildRefused, write_and_publish
+
     logger.info("Building demo knowledge graph...")
     kg = build_demo_kg()
 
@@ -611,17 +623,31 @@ def _setup(args: argparse.Namespace, output_dir: Path) -> int:
     # to this one event. A workspace this script writes is a workspace every
     # consumer accepts — which is the only useful thing a demo of this system
     # can demonstrate.
-    written = write_workspace(
-        kg,
-        output_dir,
-        feature_dim=DEMO_FEATURE_DIM,
-        samples=SampleBudget(
-            num_train=DEMO_NUM_TRAIN,
-            num_val=DEMO_NUM_VAL,
-            val_disease_fraction=DEMO_VAL_DISEASE_FRACTION,
-            seed=DEMO_SEED,
-        ),
-    )
+    def write(staging: Path):
+        written = write_workspace(
+            kg,
+            staging,
+            feature_dim=DEMO_FEATURE_DIM,
+            samples=SampleBudget(
+                num_train=DEMO_NUM_TRAIN,
+                num_val=DEMO_NUM_VAL,
+                val_disease_fraction=DEMO_VAL_DISEASE_FRACTION,
+                seed=DEMO_SEED,
+            ),
+        )
+        verify_workspace(staging)
+        return written
+
+    # **Published whole, never written in place** (the Datasets round,
+    # 2026-11-29): written and checked in a staging directory beside the
+    # demo, then renamed to its name in one step that never replaces anything,
+    # as every producer's workspace is (`write_and_publish`). An existing demo
+    # is refused, not rebuilt under whatever trained it.
+    try:
+        written = write_and_publish(output_dir, write)
+    except BuildRefused as exc:
+        logger.error("setup_demo: refused: %s", exc)
+        return 1
     kg_path = output_dir / "kg.json"
 
     checkpoint_path = None

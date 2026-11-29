@@ -133,14 +133,18 @@ def test_the_probe_is_the_only_thing_exempt_from_that_guard():
 
 def test_the_module_level_importers_hold_the_same_writer():
     """Same object, not merely the same name. Two functions that agree today
-    diverge the first time one is extended.
+    diverge the first time one is extended. *Since the Datasets round
+    (2026-11-29) the build's orchestration is `src.kg.workspace_build`, and the
+    script is a thin entry that holds no writer.*
     """
     import scripts.build_knowledge_graph as build
     import scripts.setup_demo as demo
     import src.kg.workspace as workspace
+    import src.kg.workspace_build as workspace_build
 
-    assert build.write_workspace is workspace.write_workspace
+    assert workspace_build.write_workspace is workspace.write_workspace
     assert demo.write_workspace is workspace.write_workspace
+    assert not hasattr(build, "write_workspace"), "the script holds a writer of its own again"
 
 
 class TestEveryProducerReachesTheWriter:
@@ -184,9 +188,11 @@ class TestEveryProducerReachesTheWriter:
     def test_the_production_build_reaches_it(self, monkeypatch, tmp_path):
         from tests.unit.test_data_pipeline import TestBuildPathOrdering, _wide_kg_object
 
+        import src.kg.workspace_build as workspace_build
+
         build = TestBuildPathOrdering._stub_build_stages(monkeypatch, _wide_kg_object())
         TestBuildPathOrdering._satisfy_input_validation(tmp_path)
-        self._sentinel(monkeypatch, build)
+        self._sentinel(monkeypatch, workspace_build)
 
         with pytest.raises(self._Reached):
             build.build_knowledge_graph(
@@ -206,8 +212,17 @@ class TestTheDemoWorkspaceIsAProductionWorkspace:
         monkeypatch.setattr(
             "sys.argv", ["setup_demo.py", "--output-dir", str(workspace)]
         )
-        demo.main()
+        assert demo.main() == 0
         return workspace
+
+    @staticmethod
+    def _run_status(tmp_path, monkeypatch):
+        import scripts.setup_demo as demo
+
+        monkeypatch.setattr(
+            "sys.argv", ["setup_demo.py", "--output-dir", str(tmp_path / "demo")]
+        )
+        return demo.main()
 
     def test_every_verifier_accepts_it(self, tmp_path, monkeypatch):
         from src.kg.artifacts import GRAPH_ARTIFACTS
@@ -283,8 +298,10 @@ class TestTheDemoWorkspaceIsAProductionWorkspace:
         ckpt_dir.mkdir(parents=True, exist_ok=True)
         (ckpt_dir / "last.pt").write_bytes(b"trained on the graph that is there now")
 
-        with pytest.raises(FileExistsError, match="already holds trained checkpoints"):
-            self._run(tmp_path, monkeypatch)
+        # *Since the Datasets round (2026-11-29) the demo, like every producer,
+        # publishes a new workspace whole and refuses an existing one, trained
+        # or not, before anything is written (exit 1).*
+        assert self._run_status(tmp_path, monkeypatch) == 1
 
         after = {
             p.name: (p.stat().st_mtime_ns, file_sha256(p))
@@ -524,6 +541,11 @@ def test_a_failure_after_the_graph_is_written_is_not_called_unwritten(
     catching it and adding that sentence is sound. Catching `ValueError` broadly
     would attach the same sentence to a generator failure, which happens with
     `kg.json` and three tensors already on disk.
+
+    *Since the Datasets round (2026-11-29) those files are in the build's
+    staging directory, which the failure removes: nothing is published under
+    the name and no half workspace is left (A13). The failure still reaches
+    the caller as itself, never as a refusal.*
     """
     import src.kg.sample_generator as generator
     from tests.unit.test_data_pipeline import TestBuildPathOrdering, _wide_kg_object
@@ -532,18 +554,24 @@ def test_a_failure_after_the_graph_is_written_is_not_called_unwritten(
     TestBuildPathOrdering._satisfy_input_validation(tmp_path)
     workspace = tmp_path / "ws"
 
+    seen = {}
+
     def _fail_after_the_graph(*args, **kwargs):
+        staging = Path(kwargs["output_dir"])
+        seen["kg_written"] = (staging / "kg.json").is_file()
+        seen["staging"] = staging
         raise ValueError("the generator refused, and the graph is already there")
 
     monkeypatch.setattr(generator, "generate_training_samples", _fail_after_the_graph)
-
     with pytest.raises(ValueError, match="already there"):
         build.build_knowledge_graph(
             external_dir=tmp_path, workspace=workspace,
             generate_samples=True, num_train=60, num_val=20,
         )
 
-    assert (workspace / "kg.json").exists(), "the premise of this test is gone"
+    assert seen["kg_written"], "the premise of this test is gone"
+    assert seen["staging"].parent == workspace.parent and seen["staging"].name.startswith(".")
+    assert not workspace.exists() and not seen["staging"].exists()
 
 
 class TestEveryKnowableInputIsRefusedBeforeAWrite:
