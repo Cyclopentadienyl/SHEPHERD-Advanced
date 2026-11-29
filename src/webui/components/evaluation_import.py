@@ -1311,10 +1311,12 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
         with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-form"], elem_id="shep-ds-ev-fields"):
             kind = gr.Radio(choices=kind_choices(), value=SUPPLIED, label="Kind",
                             elem_id="shep-ds-ev-kind", elem_classes=["shep-seg", "shep-seg-whole"])
+            # "Case file from" on a line of its own, as Kind is: a segmented control draws its
+            # label beside its segments where the line has room, so beside another field its
+            # label would sit lower than that field's (the walk's row-top, 1080x1920).
+            origin = gr.Radio(choices=ORIGIN_CHOICES, value=INTAKE, label="Case file from",
+                              elem_id="shep-ds-ev-origin", elem_classes=["shep-seg", "shep-seg-whole"])
             with gr.Row(elem_classes=["shep-ds-row"]):
-                origin = gr.Radio(choices=ORIGIN_CHOICES, value=INTAKE, label="Case file from",
-                                  elem_id="shep-ds-ev-origin",
-                                  elem_classes=["shep-seg", "shep-seg-whole"])
                 source = gr.Dropdown(label=CASE_FILE_LABEL, choices=[], value=None,
                                      info=FIELD_INFO["shep-ds-ev-source"],
                                      elem_id="shep-ds-ev-source", elem_classes=["shep-w-name"])

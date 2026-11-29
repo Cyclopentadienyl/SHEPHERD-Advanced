@@ -915,7 +915,9 @@ def nothing_to_commit(plan: ImportPlan) -> Optional[str]   # G10: moved from scr
   As built (2026-11-29, phase B): **Case file from** · Import folder / This computer (`ORIGIN_CHOICES`); the
   binding's source is the import folder's name, or `sent <upload id>` for a sent file, whose name and registry the
   receiver binds to the id. A sent case file is removed after its Import, when another is sent in its place, and
-  when the form opens again or closes.
+  when the form opens again or closes. "Case file from" has a line of its own above the case file, as Kind has:
+  a segmented control draws its label beside its segments where the line has room, so beside the case file's
+  select its label sat lower than the select's (the walk's row-top finding at 1080x1920).
 - Workspace: the Datasets selection.
 - Checkpoint: Graph edges only, operator only, from `model_list.checkpoint_choices`. It is dimmed with a reason when
   the workspace has none, and it never blocks the other kinds.
