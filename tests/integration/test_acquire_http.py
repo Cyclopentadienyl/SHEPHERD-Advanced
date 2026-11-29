@@ -265,8 +265,13 @@ FAILURES = {
                             "larger than the size limit"),
     "over-limit-unsized": ("hpo", ("unsized", b"format-version: 1.2\n" + b"!" * 4000),
                            NOT_RECEIVED, "larger than the size limit"),
+    # A server that stops sending: the socket waits no longer than the deadline.
     "stall": ("genes_to_phenotype", ("stall", b"ncbi_gene_id\tgene_symbol\n" * 10, 5000, 0.2),
               NOT_RECEIVED, "did not arrive in time"),
+    # A server that drips: every read returns in time, the whole does not.
+    "drip": ("genes_to_phenotype",
+             ("slow", (FIXTURE / "genes_to_phenotype.txt").read_bytes()[:1280], 1280, 0.3),
+             NOT_RECEIVED, "did not arrive in time"),
 }
 
 
