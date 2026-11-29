@@ -2169,9 +2169,14 @@ def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(
     from src.webui.components import sources_view as sv
 
     demo, ctx, fns = _page()
+    # The build's own writers, by their module: another view's handler of the same name
+    # (Evaluation data's Close, since L-intake-eval's phase B merged, 2026-11-29) is not one.
+    builds = (bf.__name__, dsp.__name__)
     for name in ("_on_new", "_on_field", "_on_close", "_on_show", "_opening", "_redraw",
                  "_built"):
-        for fn in (f for f in demo.fns.values() if f.name == name):
+        found = [f for f in demo.fns.values() if f.name == name and f.fn.__module__ in builds]
+        assert found, name
+        for fn in found:
             assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), name
     for name in ("_on_build", "_on_cancel"):
         assert (fns[name].concurrency_id, fns[name].concurrency_limit) == (sv.ACT_CONCURRENCY, 1)
