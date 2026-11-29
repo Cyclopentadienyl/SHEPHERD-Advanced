@@ -3816,7 +3816,7 @@ folder does not keep; a synthetic build has none).
   files" in the details' place: **Name** ("Lowercase letters, digits, "-", "_" and ".". Nothing is
   replaced."); one select for each role's ready files, each option its release and 12-hex digest
   ("2026-11-03 · 4f1c2e9a07bd"), with a role's one ready file chosen and none of several ("2 files
-  are ready: choose one. A build never picks for you."); and the samples: **Train samples**,
+  are ready: choose one. A build never picks for you."); and the samples: **Train samples** and
   **Val samples** (no default), **Val fraction** (0.15), **Sample seed** (42) and **Feature size**
   (128), "Checked by the same rules as the command line. How many the graph can hold is known
   once it is built." A field's problem stands under it once you change it; until then the form's
@@ -3874,7 +3874,8 @@ chosen.
   place, or when the form opens again or closes; one left is removed after a day.
 - Import version… is dimmed beside "Needs a results registry" or "Needs a workspaces folder". A
   KG edge set's import runs inside the request, as the command line's does: measured on the demo
-  workspace (0.05 s), not yet on a graph built from the official sources (BACKLOG 81).
+  workspace (a preview in 0.54 s, its import in 0.05 s), not yet on a graph built from the official sources
+  (BACKLOG 81).
 - **From Test**: Research › Evaluate › Test's **Import a version…** opens this view on Test's
   workspace; **Back to Test ›** then takes the version back to Test, which keeps the checkpoint
   it had.

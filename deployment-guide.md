@@ -3717,8 +3717,8 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
 - 清單頁尾的 **New workspace…** 在細節的位置打開「New workspace · from four source files」表單：**Name**
   （「Lowercase letters, digits, "-", "_" and ".". Nothing is replaced.」）；每個角色一個就緒檔案的選單，每個選項是
   它的版本與 12 個十六進位數字的 digest（「2026-11-03 · 4f1c2e9a07bd」），只有一個就緒檔案的角色會預先選好，有
-  多個時都不選（「2 files are ready: choose one. A build never picks for you.」）；以及樣本：**Train samples**、
-  **Val samples**（沒有預設值）、**Val fraction**（0.15）、**Sample seed**（42）與 **Feature size**（128），「Checked
+  多個時都不選（「2 files are ready: choose one. A build never picks for you.」）；以及樣本：**Train samples** 與
+  **Val samples**（兩者都沒有預設值）、**Val fraction**（0.15）、**Sample seed**（42）與 **Feature size**（128），「Checked
   by the same rules as the command line. How many the graph can hold is known once it is built.」。欄位一經修改，
   它的問題就寫在它下方；在那之前，表單的第一個需求寫在變暗的 **Build workspace** 旁（「○ Name the workspace
   first.」）。
@@ -3759,7 +3759,7 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   整個伺服器一次只執行一個 Preview 或 Import。Import 之後清單會重新讀取，並選好新版本。從這台電腦送出的案例檔會在
   它的 Import 之後、另一個檔案送出取代它時、或表單再次打開或關閉時移除；留下的會在一天後移除。
 - Import version… 會變暗，旁邊寫「Needs a results registry」或「Needs a workspaces folder」。KG 邊集合的匯入與命令
-  列一樣在請求內執行：在示範 workspace 上量測為 0.05 秒，尚未在由官方來源建置的圖上量測（BACKLOG 81）。
+  列一樣在請求內執行：在示範 workspace 上量測為預覽 0.54 秒、匯入 0.05 秒，尚未在由官方來源建置的圖上量測（BACKLOG 81）。
 - **從 Test 來**：Research › Evaluate › Test 的 **Import a version…** 會在 Test 的 workspace 上打開這個檢視；之後
   **Back to Test ›** 把版本帶回 Test，Test 保留它原本的 checkpoint。
 

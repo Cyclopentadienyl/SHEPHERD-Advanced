@@ -36,6 +36,16 @@ correction; B08 holds as built (a receipt names the file's digest, and the A21 b
 same four digests). B06 waits for L-intake-eval's evaluation import. The parts these documents leave for the GUI and
 the evaluation views are added when those lanes merge (the round's README, "Not done here").
 
+*2026-11-29, at integration (T07, for L-intake-eval and L-gui, at `3175bff`):* B06 is written
+(`PLAN_TEST_RESULTS.md`'s M5 follow-up: the evaluation import's one flow and the browser upload D7 foresaw); B02's
+`ARCHITECTURE.md` gains the Datasets views and the browser receiver (component rows, §11 rows, a §12 rule), with the
+branch's head moved to `3175bff` and its state unchanged; B07's BACKLOG 25 has its upload part (dated) and 29 its pages
+(still open for the owner), and rows 77–82 record what the round leaves open; B05 is checked again against the
+settings these lanes use (the source files folder, the source URLs, the `"uploads"` gate): one correction, the
+"Another URL…" that `CONFIG_AUTHORITY.md` named and the GUI lane did not build. Both deployment guides describe the GUI
+paths, the receiver and the CLI kept for automation, and the UI ledger gains the two GUI rows no lane wrote (DS-12,
+Evaluation data's case file from this computer; DS-13, Test's Cancel bound to its run).
+
 **Record.**
 
 - Base: `f5f7f28`. T00's one repository change is this folder, `docs/working/datasets-pipeline/` (this spec, the
@@ -505,6 +515,19 @@ flow's source changes, or by `sweep_uploads` after 24 h.
   a D8 refusal of the form's handler (`view_html(sent=…, refused=…)` draws both). The form went on using that
   file while its line was gone.
 
+*2026-11-29, at integration (L-intake-eval, merged in `81bce93`, its commits as re-signed on the branch: phase A
+`e649ec3`, `1f95b3b`, `8979d03`, its fix stage `fe1c6e5`, `d9d1010`, `ac2e7e1`; phase B `8251290`, `3d413de`,
+`6e18a22`, `a1d1c79`; where its deviations landed):* the
+receiver as built and its review fixes are the two blocks above; the import flow's, §2.9 (the kind words, Case file
+from); the kind words, §4.4 and §5.6.1 item 6; the CLI build words left drawn until L-gui's build form, §5.5 (L-gui
+retired them: no `BUILD_COMMAND`, `DEMO_COMMAND`, `COMMANDS`, `commands_html`, `BUILD_STEP`, `BUILD_LINE` or
+`build_line_html` is left in `src/` at `3175bff`); its new public names, §3.1's phase B row; its shared-file edits,
+§5.8's rows. The hand-offs it closed: the `"uploads"` gate is answered (`data_locations._with_uploads`, §2.7's dated
+line said it was not on the branch); L-sources' upload path runs through the real receiver (§2.6, next dated line);
+Test's Cancel carries the job id its card shows (`8251290`, §2.9). Left open: BACKLOG 77 (the plain-name rule and a
+third size-words rule), 79 (c) and (d) (the focus at a keyboard-started send, the gate that names no folder), 81 and
+82 (a), (c).
+
 ### 2.4 Server intake pick (sources lane)
 
 ```python
@@ -721,6 +744,13 @@ section):*
   the production policy is unchanged.
 - Not tested: the TLS paths of the whole-transfer deadline; Windows.
 
+*2026-11-29, at integration (L-intake-eval, `81bce93`):* the upload path no longer runs through a stand-in.
+`tests/unit/test_acquire_sources.py`'s `sent` fixture sends its file through the real receiver
+(`tests/fixtures/uploads.py`), and `tests/unit/test_uploads_route.py::test_a_sent_file_taken_into_a_job_keeps_its_bytes_when_the_sweep_runs`
+checks `resolve_upload` and a sweep between the link and the start: the sweep removes only the `.incoming/up-<id>`
+name, and the job keeps the file and publishes it with an `upload` receipt. The TLS deadline paths and Windows stay
+untested.
+
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
 **One runner and one lifecycle** (spawn, process group, monitor, log tail, stop escalation, shutdown), with two
@@ -878,6 +908,10 @@ process, as Training and Test do.
   `tests/unit/test_webui_gradio6.py` (three tests; no owner this round) and `test_webui_data_locations.py` to put a
   job in the runner; not done.
 - Not checked: Windows (the SIGINT hold and `OWNER_ENV`).
+
+*2026-11-29, at integration (L-intake-eval, `81bce93`):* the `"uploads"` gate is on the branch: `data_locations`
+answers it from the receiver (`uploads.open_upload_reason`) before it asks the runner's `busy`, for the source files
+folder and the registry in effect (§2.3, dated). JOBS-R3's residual is BACKLOG 82 (b).
 
 ### 2.8 Build service and publish (build lane)
 
@@ -1097,6 +1131,13 @@ def nothing_to_commit(plan: ImportPlan) -> Optional[str]   # G10: moved from scr
 - Test reads `version` from `ctx.test_model` (§2.10).
 - `cancel_test(job_id=<shown job>)` replaces the unbound Cancel (A08).
 
+*2026-11-29, at integration (L-intake-eval, `81bce93`; L-gui, `3175bff`):* the Cancel is bound (`8251290`:
+`test_page.cancel_test_run(request, job_id=…)`, the job id beside the card's state; with no run shown nothing is
+cancelled). Graph edges in the request was measured on the demo only (a preview 0.54 s, its import 0.05 s), not on the largest workspace
+available; A21's graph (619,826 edges) is not measured (BACKLOG 81 (a), §6 item 6). A label the form filled is not
+refilled when the role changes (BACKLOG 81 (b)). The import flow's panels are written in the selection group with the
+view (L-gui's fix stage, §5.8 row).
+
 ### 2.10 Datasets page: three views and cross-page context
 
 - **View switch** (level 3 segmented, `gr.Radio(elem_classes=["shep-seg"])`, `elem_id="shep-ds-view"`):
@@ -1259,6 +1300,29 @@ production caller at `d73926d` (A22 checks the whole list):
   `server_lists.INTAKE_SUFFIXES` (`list_intake_files`, `resolve_intake_file`); `source_acquisition.JOB_KIND`,
   `RequestItem`, `CHOICES`, `SEND_AGAIN`, `AcquisitionRefused` (`start` and `retry` themselves; their caller, the
   Sources view's Get and Retry, is L-gui's and not on the branch, as this table's row for `start` says).
+
+2026-11-29, at integration (L-intake-eval at `81bce93`, L-gui at `3175bff`): the callers the rows above named in the
+GUI are on the branch, each checked there: `source_acquisition.start` and `retry` (the Sources view's Get and Retry,
+`sources_view`), `data_locations.save_source_urls` and `source_settings_view` (Change source… and the view's read),
+`server_lists.list_intake_files(kind=role)` (Add a file), `list_sources` (the Sources view, and
+`build_form.read_source_files`, which the build form and the Workspaces details read; the details join it by digest to
+the dataset record's files, `workspaces.record_sources`), `workspace_builds.BuildForm.from_inputs`,
+`check_build_form` and `start_build` (the build form), `cancel_job` and `last_job` (both views),
+`busy_reason` (the data views' tick, `sources_view.data_slot`), `file_intake.create_file_intake` (Sources' Add a file
+and Evaluation data). One row differs as built: `job_status` has no GUI caller (the views read `last_job`); its
+production callers are `source_acquisition.retry` and the runner's own `cancel_job` and `start_data_job`. L-gui's
+public names beyond the rows, each with its production caller: `sources_view.create_sources_view`, `SourcesHost`,
+`header_html`, `data_job_poll` and `build_form.create_build_view`, `BuildHost`, `head_html`, `read_source_files`
+(`datasets_page`; `data_job_poll` and `data_slot` also `build_form`); `file_intake.take_sent`, `discard`, `Taken`
+(`evaluation_import`, `sources_view`); in `renderers`, `SOURCE_ROLE_NAMES`, `source_version_html`, `job_state_html`,
+`job_time` (`sources_view`, `build_form`, `datasets_page`), `source_row_html` and `acquired_words` (`datasets_page`,
+`sources_view`), `release_words` and `NOT_DECLARED` (`build_form`), `progress_words` (`sources_view`), and
+`ACQUIRED_WORDS`, `JOB_MARKS`, `SIZE_UNITS`, `job_mark` (the module's own); in `workspaces`, `record_sources`
+(`datasets_page`), `server_words` (`sources_view`, `build_form`), `own_sentences` (`sources_view`); in
+`datasets_page`, `sources_updates` (`sources_view`), `SOURCES_TITLE` (`build_form`), `BUILD_NEXT`, `SOURCES`,
+`sources_group_html` (the module's own); `evaluation_import.VIEW` (`datasets_page`, `sources_view`, `build_form`). The
+other module-level names of `sources_view` and `build_form` are their own words and drawing helpers, used in their
+module; A22 lists them.
 
 ---
 
@@ -1647,6 +1711,15 @@ on `claude/datasets-pipeline` itself.
   writer of a Datasets panel reads the view in the selection group, Get spends only what it started, Retry
   follows the service's rule, the build form reads the source store where it is drawn, and Add a file, the
   forms' notes and the selected row follow the mockups. §5.6.1's dated fix-stage block.
+- *2026-11-29, at integration (L-gui, merged in `3175bff`, its commits as re-signed on the branch: `3557869` a merge of
+  L-intake-eval's phase A, `ba651ca` G1, `7185e97` G2, `68da425` G3, `16ce28b` a merge of the branch at `81bce93`,
+  `b071781`, `2447217` G4, `8cd4c50` the fix stage):* its
+  deviations are §5.6.1's dated G1–G4 and fix-stage blocks and this section's two lines above; its shared-file edits
+  are §5.8's rows (`renderers` pins, and `file_intake` and `evaluation_import` twice). Its retirements hold at
+  `3175bff`: no CLI-only build word is left in `src/` (§2.3's dated line), and the read-only docstring is gone. Left
+  open: BACKLOG 79 (a) and (b) (a view switch during a send; a second send while a Get starts), 80 (the build's and a
+  download's refusal leads, UI ledger DS-9), and the UI ledger's DS-8 (Data locations' five rows at 1850 × 960, the
+  owner's look); Firefox was not run (Chromium only), and every new screen waits for the owner's look (H01).
 
 ### 5.6.1 Mockup changes, and spec changes the mockups caused
 
@@ -2127,6 +2200,15 @@ outside the repository, in the round's scratch `a21/evidence/`, for the delivery
     recoding wrapper pronto adds (`codecs.EncodedFile` inside a `BufferedReader`) recodes only an unsized read, and
     fastobo reads in sized blocks, so it gets the bytes unchanged and reads them as UTF-8; A21's graph holds
     `HP:5200418` as "Folie à deux". Nothing to decide and nothing changed (BACKLOG 75, closed 2026-11-29).
+
+*2026-11-29, at integration (L-intake-eval at `81bce93`, L-gui at `3175bff`):*
+
+- Item 6: measured on the demo workspace only (a preview 0.54 s, its import 0.05 s); the largest workspace this round built (A21's, 619,826 edges)
+  is not measured. Moving the import into the data slot stays the follow-up if that time is not acceptable (BACKLOG
+  81 (a)).
+- Item 8, as built: besides a refresh, changing the Datasets view, opening Change source… or another page during a
+  send unmounts the panels drawing it; the send goes on and its file is taken, but its line is not drawn again
+  (BACKLOG 79 (a)). A sent file waits up to 24 h, as said.
 
 Evidence files referenced (T00's scratch evidence, not in the repository; carried in the round's delivery package
 under `evidence/t00/`):

@@ -1228,7 +1228,10 @@ two about the data (questions 3 and 4).
   (2026-10-21):* a source refused as malformed (`MalformedSource`, whose problems name case ids)
   is shown by case index only, at most ten problems, with the command-line preview named for
   the ids; the job card's output tail and error line leave out the patient id a measurement
-  refusal names.
+  refusal names. *(2026-11-29, on `claude/datasets-pipeline`, not merged into `main`: the import
+  moved to Datasets › Evaluation data, and the browser upload this bullet foresaw is built there, a
+  controlled staging area with its cleanup that feeds the same importer; "M5's boundaries", its M5
+  follow-up.)*
 - **They are stored outside the repository tree**, at a path set by server configuration and
   never by a request (SPEC_4: a client-supplied path is not trusted). *As implemented in M4:*
   phase 1 is CLI only, so the registry is the operator's `--registry DIR` on the machine: an
@@ -1926,6 +1929,29 @@ review next" mark below was closed by the reviewer's incremental reviews of `824
 The reviewer's boundaries for M5, relayed by the owner. They narrow phase 2 above; this plan, the
 contract and BACKLOG stay the record, and no new planning document is added.
 
+*M5 follow-up, 2026-11-29 (the Datasets round's B06; at `3175bff` on `claude/datasets-pipeline`,
+which is stacked on `claude/ops-wiring-and-ui-ux`; neither is merged into `main`, and the round is
+not reviewed externally or accepted by the owner).* Two of the boundaries below were M5's scope, not
+standing rules, and the owner's authorisation of 2026-11-29 takes them over
+([`datasets-pipeline/README.md`](datasets-pipeline/README.md)): the read-only Datasets page and an
+import from the server's intake directory only. **The evaluation import is one flow**, in Datasets ›
+Evaluation data, for the three kinds (a supplied cohort, a generated split, a KG edge set), through
+the registry's one entry, `cohort_registry.prepare_version` and then `commit_import`, which
+`scripts/import_cohort.py` calls too. Test's import drawer (its form, preview, commit, state and
+CSS) is retired (N01); Test's "Import a version…" opens that view on its workspace, and "Back to Test
+›" hands the imported version back while Test keeps its checkpoint. A preview is bound to its inputs,
+the resolved registry among them, and Import prepares again and refuses, writing nothing, when any
+differs. **The browser upload D7 foresaw** feeds that importer through a controlled staging area with
+its cleanup: `POST /api/v1/uploads/{kind}` (D8 on the route; the kind, the plain name, the registry,
+the length within 64 MB for a case file and the free space checked before the body is read), staged
+under an upload id in the registry's `.incoming/`, outside `versions/`, and removed after its Import,
+when another file takes its place, when the form opens again or closes, or after a day. D7's rules
+stand: the preview keeps aggregates only and no case id reaches the browser, a refused source is
+shown by case index, and the version records the user's file name as its source's. Gradio's own
+upload route stays refused. The page also gets the graph's source files and builds a workspace
+(BACKLOG 29), each an operator control. The rest of M5's boundaries is unchanged. Contract:
+`datasets-pipeline/INTERFACE_SPEC.md` §2.3, §2.9.
+
 - **Deployment:** mode M1 (§4.9 question 3; D8 above). *Its setting (M5-1, 2026-10-20):*
   `SHEPHERD_DEPLOYMENT_MODE`, read at each use. D8's check applies it (D8, "As implemented"):
   only the exact value `M1` enables operator controls, and unset or anything else is read-only
@@ -2148,7 +2174,8 @@ contract and BACKLOG stay the record, and no new planning document is added.
     shown; Cancel for test runs only; the outcome as the runner reads it from disk; the report as
     its record (Mode C apart from the Trainer's validation, *unverifiable* never a number);
     Register, the D5 block and notes (D5 above); the import (D7 above). No absolute server path
-    is shown;
+    is shown; *(2026-11-29, on `claude/datasets-pipeline`: the import moved to Datasets › Evaluation
+    data, the M5 follow-up above, and Test's Cancel carries the job id of the run its card shows)*
   - **Model Management** on the shared model list, keeping Trainer validation figures and each
     cohort's Mode C results apart; *as implemented (M5-2, 2026-10-20):* Research › Models
     (`src/webui/components/models_page.py`) places the research preset of the one shared list
@@ -2366,6 +2393,8 @@ contract and BACKLOG stay the record, and no new planning document is added.
       link's target outside the root, a refused root setting); the manifests are read once per
       refresh; "Use for training ›" sets this browser session's workspace for Training and opens
       it, changing nothing on the server. Nothing on it opens a checkpoint, so it is not gated;
+      *(2026-11-29, on `claude/datasets-pipeline`: no longer read-only; three views with gated acts,
+      the M5 follow-up above)*
     - **the charts**: axis-aware wheel zoom (over the X axis only X, over the Y axis only Y,
       inside the plot both, centred on the cursor), drag to pan, one-click and double-click
       reset, keyboard equivalents, and the view kept across the periodic refresh. Neither
