@@ -296,7 +296,32 @@ def test_a_file_the_latest_job_kept_today_is_marked_new_in_its_row(store, monkey
     assert "new" not in _text(hpo)
 
 
+def _balanced(markup: str) -> bool:
+    """Every element the markup opens is closed, in order (a void element aside)."""
+    from html.parser import HTMLParser
+
+    class Tags(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.open, self.ok = [], True
+
+        def handle_starttag(self, tag, attrs):
+            if tag not in ("br", "img", "input", "wbr"):
+                self.open.append(tag)
+
+        def handle_endtag(self, tag):
+            self.ok = self.ok and bool(self.open) and self.open.pop() == tag
+
+    tags = Tags()
+    tags.feed(markup)
+    return tags.ok and not tags.open
+
+
 def test_every_job_state_has_its_own_mark_and_words(store, monkeypatch):
+    """§4.4's data job states, each drawn by the one renderer of a data job's state
+    (`renderers.job_state_html`) as well-formed markup: a download interrupted after every
+    file was kept is complete (the ok mark). Fails at 7e703f6 (G1): the cancelled line
+    closed its paragraph with ``</span>``, and the complete one wore the neutral mark."""
     kept = {"mondo": {"level": "buildable", "reason": None},
             "genes_to_phenotype": {"level": "buildable", "reason": None}}
     one_failed = {"mondo": {"level": "format_ok", "reason": "Received 35.8 MB; this is an HTML "
@@ -313,13 +338,14 @@ def test_every_job_state_has_its_own_mark_and_words(store, monkeypatch):
         "interrupted": (_job("interrupted", progress={"items": {}}),
                         "neutral", "Interrupted when the service stopped. Nothing was kept."),
         "complete": (_job("interrupted", progress={"items": kept}, after_publish=True),
-                     "neutral", "Interrupted after every file was kept: the download is complete."),
+                     "ok", "Interrupted after every file was kept: the download is complete."),
         "stopping": (_job("stopping", progress={}), "info", "Cancelling the download."),
     }
     for name, (job, kind, words) in cases.items():
         line = sv.job_line_html(job)
         assert f"shep-st-{kind}" in line, name
         assert words in _text(line), (name, _text(line))
+        assert _balanced(line), (name, line)
     assert "Nothing was kept." in _text(sv.job_line_html(cases["cancelled"][0]))
     # A batch with a copy is not called a download.
     mixed = _job("failed", items=(("mondo", "server_file"), ("hpo", "configured")),
@@ -577,7 +603,8 @@ def test_cancel_carries_the_exact_job_id_drawn_and_a_reload_reattaches_to_it(sto
     assert cancelled == [JOB_ID]
     # The view's redraw after a page's opening or a switch reads the job again.
     demo, ctx, fns = _page()
-    redraw = next(fn for fn in demo.fns.values() if fn.name == "_redraw")
+    redraw = next(fn for fn in demo.fns.values()
+                  if fn.name == "_redraw" and fn.fn.__module__ == sv.__name__)
     _no_job(monkeypatch, job, _running_slot())
     answer = redraw.fn(sv.VIEW, None, {}, {}, OPERATOR, None, None)
     assert answer[-1]["job_id"] == JOB_ID and answer[2]["job"][0] == JOB_ID
@@ -680,9 +707,10 @@ def test_sources_is_the_second_view_and_its_writers_run_in_the_selection_group()
     # The acts that start or stop a job run one at a time, outside the selection group.
     for name in ("_on_get", "_on_cancel"):
         assert (fns[name].concurrency_id, fns[name].concurrency_limit) == (sv.ACT_CONCURRENCY, 1)
-    # The poll: the shell's fast timer, off the queue, writing only what it saw and a hand-off.
+    # The poll: the shell's fast timer, off the queue, writing only what it saw and a hand-off
+    # (the page's one tick for its data views since G2: Sources' and the build's).
     poll = fns["_poll"]
-    assert poll.queue is False and len(poll.outputs) == 2
+    assert poll.queue is False and len(poll.outputs) == 4
     assert any(t[0] is ctx.timer_fast for t in poll.targets) or poll.targets
     # The page's opening and a view chosen are followed by the view's read.
     redraws = [fn for fn in demo.fns.values() if fn.name == "_redraw"]
@@ -690,29 +718,30 @@ def test_sources_is_the_second_view_and_its_writers_run_in_the_selection_group()
 
 
 def test_the_poll_reads_only_while_a_data_job_holds_or_held_the_slot(monkeypatch):
+    poll = sv.data_job_poll({sv.VIEW: sv.JOB_KIND})
     reads = []
     monkeypatch.setattr(training_manager, "last_job", lambda kind: reads.append(kind) or None)
     monkeypatch.setattr(training_manager, "running_jobs", lambda: [])
     monkeypatch.setattr(training_manager, "busy_reason", lambda resource="gpu": None)
-    assert sv._poll("training", sv.VIEW, None) == [gr.update(), gr.update()]
-    assert sv._poll(sv.PAGE, dsp.WORKSPACES, None) == [gr.update(), gr.update()]
-    assert sv._poll(sv.PAGE, sv.VIEW, {"busy": False}) == [gr.update(), gr.update()]
+    assert poll("training", sv.VIEW, None) == [gr.update(), gr.update()]
+    assert poll(sv.PAGE, dsp.WORKSPACES, None) == [gr.update(), gr.update()]
+    assert poll(sv.PAGE, sv.VIEW, {"busy": False}) == [gr.update(), gr.update()]
     assert reads == []
     job = _job(progress={"stage": "receiving", "role": "mondo", "done": 5, "total": 10,
                          "items": {}})
     monkeypatch.setattr(training_manager, "last_job", lambda kind: job)
     monkeypatch.setattr(training_manager, "running_jobs", lambda: _running_slot())
-    seen, handoff = sv._poll(sv.PAGE, sv.VIEW, {"busy": False})
+    seen, handoff = poll(sv.PAGE, sv.VIEW, {"busy": False})
     assert seen["busy"] is True and seen["job"][0] == JOB_ID and handoff["at"]
     # The same job, no move: nothing handed over.
-    assert sv._poll(sv.PAGE, sv.VIEW, seen) == [gr.update(), gr.update()]
+    assert poll(sv.PAGE, sv.VIEW, seen) == [gr.update(), gr.update()]
     # The job ended: the slot is free, and the tick that sees it hands it over once.
     job = {**job, "status": "completed"}
     monkeypatch.setattr(training_manager, "last_job", lambda kind: job)
     monkeypatch.setattr(training_manager, "running_jobs", lambda: [])
-    after, handoff = sv._poll(sv.PAGE, sv.VIEW, seen)
+    after, handoff = poll(sv.PAGE, sv.VIEW, seen)
     assert after["busy"] is False and handoff["at"]
-    assert sv._poll(sv.PAGE, sv.VIEW, after) == [gr.update(), gr.update()]
+    assert poll(sv.PAGE, sv.VIEW, after) == [gr.update(), gr.update()]
 
 
 def test_every_new_public_name_has_a_production_caller():

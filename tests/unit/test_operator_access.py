@@ -934,6 +934,10 @@ GATED_HANDLERS = {
     # settings writer).
     "src.webui.components.sources_view": ("_on_tick", "_on_get", "_on_cancel",
                                           "_on_details_act", "_on_add", "_on_save_source"),
+    # Datasets › Workspaces' build (stage G2): New workspace… (it reads the source store),
+    # a field's check (the build service's one check), Build workspace or Build again (a
+    # data job) and Cancel build (the exact job drawn).
+    "src.webui.components.build_form": ("_on_new", "_on_field", "_on_build", "_on_cancel"),
 }
 
 

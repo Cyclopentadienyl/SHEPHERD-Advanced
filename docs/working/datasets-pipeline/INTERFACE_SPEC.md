@@ -1529,6 +1529,70 @@ differs from the mockups or decides what they left open:*
   the latest sources job only while a data job holds the slot or held it at the last tick.
 - `.shep-link` gets a third, page-scoped copy (open point 4 stays open).
 
+*2026-11-29, L-gui stage G2 (the build, `src/webui/components/build_form.py`, and Workspaces' Sources
+group), where it differs from the mockups B1-B5 and W1-W3 or decides what they left open:*
+
+- **Roles** read in `SOURCE_ROLES` order everywhere (MONDO, HPO, Disease annotations, Gene annotations),
+  as in Sources; the mockups drew HPO first.
+- **A select's option** is "release · 12-hex digest", the release being the declared version's last
+  segment (`renderers.release_words`: "hp/releases/2026-09-01" reads "2026-09-01"; the whole value is the
+  Sources view's and the cell's title), "Not declared" where none is; its value is the full digest, and
+  Build hands `start_build` exactly the digests chosen (A18). A role with one ready file is chosen for the
+  reader; with several, none is ("2 files are ready: choose one. A build never picks for you."); with none,
+  the select's note says where to get one.
+- **Field problems** come from `check_build_form` alone (A14). A field's problem stands under it once the
+  reader has changed that field; until then the form's first need stands beside the dimmed Build ("○ Name
+  the workspace first."), so a fresh form is not a page of red. A name the list shows reads in the page's
+  words ("A workspace named demo exists. Choose a new name."); every other problem in the service's words,
+  each message its own sentence, no server path. The numbers' words name the request's parameters
+  ("num_train must be >= 0, got -1."): the build lane's wording (§6).
+- **The samples** are five numbers on one line at the owner's window (Train samples, Val samples, Val
+  fraction, Sample seed, Feature size; "Val fraction" for the mockups' "Val disease fraction", which wrapped
+  its label and put the numbers on two lines), under them the one line on the shared rules.
+- **A running build** shows the build lane's stages (`workspace_build` progress) as eight steps: "Check the
+  form" first, and the two annotation files' parse as one step ("Read the annotations"); B3 drew seven.
+  Under them "Built from": the job record's form (name, start in UTC, each role's release and digest, the
+  samples), no server path. The build's output is not drawn: the runner keeps its last lines, and a
+  failure's reason reads them.
+- **A failed build** leads with "✕ Not built: <the reason's first sentence>.", then "Nothing was published.
+  The form keeps its values."; Details › holds the stage it reached, the whole reason (the child's last
+  line that is not a logging line, or a traceback's last line: `build_form.build_reason`) and the job. The
+  form is filled from the job's record (`BuildForm.from_inputs`) once, never over the reader's edits after;
+  the primary is Build again. Cancelled and interrupted read grey with the same "Nothing was published."
+- **The details' place** follows the runner's latest build (`build_form.settle`): a running build is shown
+  when the page or the view opens (A08) and kept while shown; a workspace chosen meanwhile is shown, and
+  the line beside the dimmed New workspace… says "○ A workspace build is running. Show it ›". A build that
+  ended unpublished comes back on an opening the day it ended (or when this tab started it) until Close. A
+  build this tab started or watched that published selects its workspace, whose details lead with "● New:
+  your build published it." (B5; interrupted after its publish counts as published, §4.4). The page's
+  data views share one tick (`sources_view.data_job_poll`, wired by `datasets_page`): the fast timer,
+  off the queue, the runner's memory only, a change handed to the view shown through a hidden component
+  (`sources_view.HANDOFF_ID`, `build_form.HANDOFF_ID`), not a ``gr.State``: the answer to a ``queue=False``
+  request dispatches no State's ``.change``, so G1's Sources view did not move while it stayed open (a
+  download started elsewhere was drawn only once the reader acted). One listener, since each listener a
+  tick is one more request on every page.
+- **Sources (4)** in the details: Role, Version ⓘ, Digest, Acquired, joined by digest to the store's
+  receipts; a file the store no longer keeps reads the record's declared release (an annotation file,
+  whose release no record declares, "Unknown") and "Unknown" for how it was acquired. A synthetic build
+  draws no group. The table's Sources cell names the two ontology releases, each one fact of a chain
+  (`chain_html`), " · " between them (§4.4's example has a comma).
+- **An empty Workspaces list** says its state and one next step, the button that takes it ("No workspace
+  yet. Next, build one from the four source files with New workspace."); an unset folder, its notice
+  alone. The CLI-only build words and the read-only docstring are retired (§5.6).
+- **`renderers.py`** holds the one renderer of a data job's state (`job_state_html`, `job_mark`,
+  `job_time`: the mockups' open point 6), the source row (`source_row_html`, `source_version_html`,
+  `acquired_words`), the role names (`SOURCE_ROLE_NAMES`) and the size words (`size_words`,
+  `progress_words`, one unit table). The Sources view (G1) draws through them; its cancelled line, which
+  closed its paragraph with `</span>`, is well-formed, and a download interrupted after every file was
+  kept now wears the done mark.
+- **Data locations**: the source files folder's Holds entry reads `list_sources`. No density change: at
+  1850 × 960 with nothing set the body is 747 px and its rows 860 px; the four suggestion lines under
+  Create are 120 px of that, and putting each beside its Create needs every box at most 16.9em (from 30em),
+  the floor kept for a path, at the owner's window only. The body scrolls with the shared cue (SW-LK1's
+  done-when), as before.
+- **Read-only**: New workspace…, the fields, Build and Cancel build are locked with D8's phrase.
+- Firefox is not installed in this environment; the look ran in Chromium only.
+
 ### 5.7 L-integration (T07, T08 preparation)
 
 - **Owns:**
@@ -1595,6 +1659,7 @@ differs from the mockups or decides what they left open:*
 | `tests/unit/test_webui_runtime_settings.py` | Added 2026-11-29 by L-settings, which found it: its Display test at 1850 × 960 held every Settings panel's body to no scroll. Data locations' fifth row (Source files folder, §2.1) runs that body past the window, so it now accepts that body scrolling with the shared scroll cue, SW-LK1's done-when, as `test_webui_data_locations.py` checks it. Runtime settings, Display and the page still may not scroll. Nothing else in it changes |
 | `src/kg/disease_allocation.py` | Added 2026-11-29 by L-build, which found it: the fraction rule of `allocate_diseases` (`:334-340`) becomes `validate_val_fraction`, called by `allocate_diseases` and by the build's phase-one check (§2.8 step 1), so the check before reading anything is the allocator's own rule, not a copy. Words and behaviour unchanged; nothing else in it changes |
 | `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
+| `tests/unit/test_webui_renderers.py` (sources pins) | Added 2026-11-29 by L-gui (stage G2): `renderers.sources_html` draws each release as one fact of a chain (`chain_html`), so its two pins in `test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown` read the fact's markup. Nothing else in it changes |
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.

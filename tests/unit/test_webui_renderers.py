@@ -111,10 +111,12 @@ def test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown(
     details. One renderer now says them (`sources_html`): each declared
     release, "none (synthetic)", or the record's own missing state, never
     "—"; train / val as one value (`pair_text`), the build time without its
-    zone, said once in the key (`built_date`)."""
+    zone, said once in the key (`built_date`). Each release is one fact of
+    a chain (`chain_html`, the Datasets round's G2, 2026-11-29), whole on
+    its line where the line holds it."""
     assert r.sources_html(workspace()) == r.SYNTHETIC_SOURCES == "none (synthetic)"
     declared = workspace(origin="files", releases=({"role": "hpo", "declared_version": "2026-09-01"},))
-    assert r.sources_html(declared) == "HPO 2026-09-01"
+    assert r.sources_html(declared) == '<span class="shep-fact">HPO 2026-09-01</span>'
     assert r.sources_html(workspace(origin="files")) == r.status_mark("neutral", r.NOT_RECORDED)
     assert r.sources_html(workspace(origin=None, binding="unrecorded")) == r.status_mark(
         "neutral", r.NOT_RECORDED)
@@ -123,7 +125,8 @@ def test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown(
     absent = {**workspace(origin=None, binding=None), "manifest": "absent"}
     assert r.sources_html(absent) == r.status_mark("neutral", r.NOT_RECORDED)
     assert r.sources_html(workspace(origin="files", releases=({"role": "<b>x", "declared_version":
-                                                               "1"},))) == "&lt;B&gt;X 1"
+                                                               "1"},))) == (
+        '<span class="shep-fact"><span class="shep-unit">&lt;B&gt;X 1</span></span>')
     assert r.pair_text(200, 50) == "200 / 50" and r.pair_text(1200, None) == "1,200 / not recorded"
     assert r.pair_text(None, None) == "not recorded"
     assert r.built_date({"state": "recorded", "built_at": "2026-10-15T09:41:00Z"}) == (

@@ -154,6 +154,33 @@ def redact_server(text: Any, roots: Sequence[Tuple[str, str]]) -> str:
     return redact_paths(text, roots, other=SERVER_PATH)
 
 
+#: Where a server's words join two messages (each is said as its own sentence).
+_SEMICOLON = re.compile(r";\s+")
+
+
+def own_sentences(text: Any) -> str:
+    """**Words with no semicolon**: each message its own sentence (the owner's rule of
+    2026-11-23, `renderers.sentences`), one full stop at its end and its first letter
+    capitalised where its first word is a plain word (a literal one, "num_train" or
+    "--num-train", is never re-cased), nothing re-worded; runs of whitespace are one
+    space."""
+    parts = [p.strip() for p in _SEMICOLON.split(" ".join(str(text or "").split())) if p.strip()]
+
+    def sentence(part: str) -> str:
+        word = part.split(" ", 1)[0].rstrip(".,:!?")
+        head = part[:1].upper() if word.isalpha() else part[:1]
+        return f"{head}{part[1:].rstrip('.')}."
+    return " ".join(sentence(p) for p in parts)
+
+
+def server_words(text: Any, roots: Sequence[Tuple[str, str]]) -> str:
+    """**A server's words as a page shows them** (a refusal, a job's reason): no absolute
+    path (each under its folder's name, `redact_server`) and each message its own sentence
+    (`own_sentences`). Datasets' Sources and its build form read every service answer
+    through it."""
+    return own_sentences(redact_server(text, roots))
+
+
 def _root_of(setting: Any) -> Tuple[Optional[Path], Optional[str]]:
     """A workspaces root setting as `workspaces_root` says it."""
     if setting.available:
@@ -255,13 +282,15 @@ def manifest_facts(directory: Path, root: Optional[Path]
     """What a listed workspace's manifest binds and how it was split, read once
     (`read_split_manifest`) from its resolved directory; or why it was not read
     (without an absolute path). Datasets' details and Training's run bar both
-    show it (`renderers.dataset_details_html`)."""
+    show it (`renderers.dataset_details_html`); Datasets' details also list the
+    source files its dataset record names (``sources``, `record_sources`)."""
     from src.kg.artifacts import read_split_manifest
 
     try:
-        manifest = read_split_manifest(directory).manifest
+        read = read_split_manifest(directory)
     except (ValueError, OSError) as exc:
         return None, redact(exc, root)
+    manifest = read.manifest
 
     def at(*keys: str) -> Any:
         value: Any = manifest
@@ -276,7 +305,27 @@ def manifest_facts(directory: Path, root: Optional[Path]
         "feature_seed": at("graph_export", "feature_seed"),
         "train_diseases": at("realised", "train_diseases"),
         "val_diseases": at("realised", "val_diseases"),
+        "sources": record_sources(read, artifacts.get("kg")),
     }, None
+
+
+def record_sources(read: Any, kg_digest: Any) -> Optional[List[Dict[str, Any]]]:
+    """**The source files a workspace was built from, by role and digest**, as its dataset
+    record names them (``role``, ``digest``, ``declared_version``), read from the same
+    manifest reading by the record's one verifier (`kg.artifacts.verify_dataset_record`:
+    the record the manifest binds, read once): what Datasets' details join to the source
+    store's receipts by digest (INTERFACE_SPEC §2.6). An empty list for a synthetic build,
+    which names none; None where the record is not verified (its state is the details'
+    header's, `renderers.record_chip`)."""
+    from src.kg.artifacts import DatasetRecordRefused, verify_dataset_record
+
+    try:
+        record = verify_dataset_record(read, kg_digest)
+    except (DatasetRecordRefused, ValueError, OSError):
+        return None
+    return [{"role": str(entry.get("role")), "digest": entry.get("digest"),
+             "declared_version": entry.get("declared_version")}
+            for entry in record.record.get("sources") or () if isinstance(entry, Mapping)]
 
 
 def manifest_state(row: Mapping[str, Any], directories: Mapping[str, Path]) -> str:
@@ -443,8 +492,11 @@ __all__ = [
     "manifest_facts",
     "manifest_state",
     "notice_view",
+    "own_sentences",
     "read_workspaces",
+    "record_sources",
     "redact",
+    "server_words",
     "setting_notice",
     "shown_path",
     "version_row",

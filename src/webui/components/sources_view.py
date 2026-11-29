@@ -36,8 +36,9 @@ it draws (`TrainingManager.cancel_job`). Every opening, switch and redraw reads
 the runner's latest sources job again (`last_job`), so a refresh, another page
 and back, or a restart reattaches to the same job id: the browser holds no job
 (A08). While Datasets shows this view the shell's fast timer asks whether the
-data slot or the job moved (`_poll`, one cheap read, `queue=False`) and hands
-a change to one redraw in the Datasets selection group.
+data slot or the job moved (`data_job_poll`: the page's one tick for its data
+views, one cheap read, `queue=False`) and hands a change to one redraw in the
+Datasets selection group.
 
 **While a data job runs only what waits on the data slot dims** (A09): Get and
 its ticks, with the job line or "A workspace build is running." beside it.
@@ -85,11 +86,10 @@ Module: src/webui/components/sources_view.py
 """
 from __future__ import annotations
 
-import re
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import gradio as gr
 
@@ -102,7 +102,8 @@ from src.kg.source_store import CANONICAL_NAMES, SIZE_LIMITS
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
 from src.webui.components.help import help_button
-from src.webui.components.workspaces import path_roots, redact_server, setting_notice
+from src.webui.components.workspaces import (own_sentences, path_roots, server_words,
+                                             setting_notice)
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html
 
@@ -120,10 +121,9 @@ _BUSY = ("starting", "running", "stopping")
 # ---------------------------------------------------------------------------
 # Words (INTERFACE_SPEC §4.4)
 # ---------------------------------------------------------------------------
-#: Each role by its name in the GUI (§4.4: front-loaded and plain; the file name is secondary).
-ROLE_NAMES: Dict[str, str] = {"mondo": "MONDO", "hpo": "HPO",
-                              "phenotype_hpoa": "Disease annotations",
-                              "genes_to_phenotype": "Gene annotations"}
+#: Each role by its name in the GUI (§4.4: front-loaded and plain; the file name is secondary):
+#: the renderers' one table, which every view of the page reads.
+ROLE_NAMES: Dict[str, str] = r.SOURCE_ROLE_NAMES
 #: What each role is, the details' first line.
 ROLE_WHAT: Dict[str, str] = {
     "mondo": "The disease ontology: maps OMIM and ORPHA to MONDO diseases.",
@@ -172,9 +172,6 @@ LEVEL_WORDS = {"none": "Nothing arrived whole", "received": "Received, every byt
 #: Where a role's addresses come from (`OntologySettings.url_layers`).
 LAYER_WORDS = {"settings": "Set in Datasets.", "deployment.yaml": "From the deployment configuration.",
                "config_path": "From a configuration file.", "built-in": "Built-in."}
-#: How a kept file was acquired (a receipt's ``method``).
-METHOD_WORDS = {"download": "Downloaded", "upload": "From this computer",
-                "server_file": "From the import folder", "adopted": "Checked where kept"}
 #: The element ids of the view's controls (R-WHY's ``data-for``).
 GET_ID = "shep-ds-src-get"
 CANCEL_ID = "shep-ds-src-cancel"
@@ -216,27 +213,17 @@ def _roots(sources_dir: Any) -> List[Tuple[str, str]]:
     return sorted(roots, key=lambda pair: -len(pair[0]))
 
 
-#: Where a server's words join two messages (each is said as its own sentence).
-_SEMICOLON = re.compile(r";\s+")
+#: A server's words as a page shows them (`workspaces.server_words`: no absolute path, each
+#: message its own sentence), and words of the view's own checks in sentences.
+_said = server_words
+_sentences = own_sentences
 
 
-def _sentences(text: Any) -> str:
-    """Words with no semicolon: each message its own sentence (the owner's rule of
-    2026-11-23, `renderers.sentences`), its first letter capitalised, nothing re-worded."""
-    parts = [p.strip() for p in _SEMICOLON.split(" ".join(str(text or "").split())) if p.strip()]
-    return " ".join(f"{p[:1].upper()}{p[1:].rstrip('.')}." for p in parts)
-
-
-def _said(text: Any, roots: Sequence[Tuple[str, str]]) -> str:
-    """A server's words as a page shows them: no absolute path (each under its folder's name,
-    `workspaces.redact_server`) and no semicolon (`_sentences`)."""
-    return _sentences(redact_server(text, roots))
-
-
-def _slot() -> Optional[Dict[str, Any]]:
+def data_slot() -> Optional[Dict[str, Any]]:
     """Who holds the runner's data slot now: its job (kind, noun, id, status), the slots
     closed (a stop or a restart), or None while it is free (`TrainingManager.running_jobs`,
-    `busy_reason`; memory only, no record read)."""
+    `busy_reason`; memory only, no record read). Both data views read it: Sources' Get and
+    Workspaces' New workspace… wait on the same slot (A09)."""
     for job in training_manager.running_jobs():
         if job.get("resource") == DATA_SLOT:
             return {"kind": job.get("job_type"), "noun": job.get("noun"),
@@ -293,7 +280,7 @@ def read_sources(*, operator: bool = False,
     intake = ({role: _intake(role, environ) for role in SOURCE_ROLES} if operator and
               setting.available else {})
     return {"notice": notice, "problem": problem, "files": files, "sources": sources,
-            "job": job, "slot": _slot(), "intake": intake, "operator": bool(operator),
+            "job": job, "slot": data_slot(), "intake": intake, "operator": bool(operator),
             "roots": roots}
 
 
@@ -332,16 +319,6 @@ def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def _when(stamp: Any) -> Optional[str]:
-    """A UTC stamp ("…Z") as the footer says it: "07:44 UTC", with its date when not today."""
-    try:
-        moment = datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ")
-    except ValueError:
-        return None
-    day = moment.strftime("%Y-%m-%d")
-    return moment.strftime("%H:%M UTC") + ("" if day == _today() else f" on {day}")
-
-
 def _ended_today(job: Optional[Mapping[str, Any]]) -> bool:
     return bool(job) and str(job.get("ended") or "").startswith(_today())
 
@@ -356,17 +333,6 @@ def _all_downloads(items: Sequence[Mapping[str, Any]]) -> bool:
 
 def _files_word(n: int) -> str:
     return f"{n} file{'' if n == 1 else 's'}"
-
-
-def _bytes(done: Any, total: Any) -> str:
-    """Real bytes only (T03.2): "23.4 of 53.4 MB" while the total is declared, else
-    "12.1 MB received"; never a percent."""
-    if isinstance(total, int) and total > 0 and isinstance(done, int):
-        for unit, scale in (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3)):
-            if total >= scale:
-                return f"{done / scale:.1f} of {total / scale:.1f} {unit}"
-        return f"{done} of {total} bytes"
-    return f"{r.size_words(done if isinstance(done, int) else 0)} received"
 
 
 def _bar(done: Any, total: Any) -> str:
@@ -388,7 +354,8 @@ def _verb(choice: Any, stage: Any) -> str:
 def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
     """**The one job line** in the list's footer (§4.4's data job states), from the job as
     the runner reads it: running ("◌ Downloading 1 of 2: MONDO"), stopping, done, failed,
-    cancelled and interrupted, each its status mark, shape and word; "" before any job."""
+    cancelled and interrupted, each by the one renderer of a data job's state
+    (`renderers.job_state_html`: its mark, shape and word); "" before any job."""
     if not job:
         return ""
     items = _items(job)
@@ -396,7 +363,8 @@ def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
     status = job.get("status")
     noun = "download" if _all_downloads(items) else "batch"
     kept = sum(1 for i in items if _kept(_reached(job, i["role"])))
-    when = _when(job.get("ended"))
+    when = r.job_time(job.get("ended"))
+    after = bool(job.get("after_publish"))
     if status in ("starting", "running"):
         progress = _progress(job)
         role = progress.get("role")
@@ -407,23 +375,21 @@ def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
             choice = items[roles.index(role)].get("choice")
             words = (f"{_verb(choice, progress.get('stage'))} {roles.index(role) + 1} of {n}: "
                      f"{ROLE_NAMES[role]}")
-        return f'<p class="shep-reason shep-ds-job">{r.status_mark("running", words)}</p>'
+        return r.job_state_html(status, words)
     if status == "stopping":
-        return f'<p class="shep-reason shep-ds-job">{r.status_mark("stopping", f"Cancelling the {noun}.")}</p>'
+        return r.job_state_html(status, f"Cancelling the {noun}.")
     at = f" at {when}" if when else ""
     if status == "completed":
         verb = "Downloaded" if noun == "download" else "Kept"
-        return f'<p class="shep-reason shep-ds-job">{r.status_mark("ok", f"{verb} {_files_word(kept)}{at}.")}</p>'
+        return r.job_state_html(status, f"{verb} {_files_word(kept)}{at}.")
     kept_words = ("Nothing was kept." if kept == 0 else
                   f"{kept} of {_files_word(n)} {'was' if kept == 1 else 'were'} kept.")
     if status == "cancelled":
-        return (f'<p class="shep-reason shep-ds-job">'
-                f'{r.status_mark("neutral", f"Cancelled{at}. {kept_words}")}</span>')
+        return r.job_state_html(status, f"Cancelled{at}. {kept_words}")
     if status == "interrupted":
         words = (f"Interrupted after every file was kept: the {noun} is complete."
-                 if job.get("after_publish") else
-                 f"Interrupted when the service stopped. {kept_words}")
-        return f'<p class="shep-reason shep-ds-job">{r.status_mark("neutral", words)}</p>'
+                 if after else f"Interrupted when the service stopped. {kept_words}")
+        return r.job_state_html(status, words, after_publish=after)
     # failed (or a status this build does not name): what was not kept, else the job's words.
     head = "Download ended" if noun == "download" else "Get ended"
     failed = sum(1 for i in items if (_reached(job, i["role"]) or {}).get("reason"))
@@ -432,7 +398,7 @@ def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
     else:
         why = r.short_reason(job.get("error_message") or "nothing was kept", 120).rstrip(".")
         words = f"{head}: {why}."
-    return f'<p class="shep-reason shep-ds-job">{r.status_mark("error", words)}</p>'
+    return r.job_state_html("failed", words)
 
 
 # ---------------------------------------------------------------------------
@@ -462,7 +428,7 @@ def _new_time(data: Mapping[str, Any], job: Mapping[str, Any], role: str) -> Opt
     for item in role_files(data, role):
         for receipt in item.get("receipts") or ():
             if receipt.get("job_id") == job.get("job_id"):
-                when = _when(receipt.get("acquired_at"))
+                when = r.job_time(receipt.get("acquired_at"))
                 return when.split(" on ")[0] if when else None
     return None
 
@@ -493,7 +459,7 @@ def _job_word(data: Mapping[str, Any], role: str) -> str:
         if progress.get("stage") != "receiving":
             return r.status_mark("running", "Starting")
         done, total = progress.get("done"), progress.get("total")
-        return r.status_mark("running", _bytes(done, total)) + _bar(done, total)
+        return r.status_mark("running", r.progress_words(done, total)) + _bar(done, total)
     if here and status in ("cancelled", "interrupted"):
         word = "Cancelled" if status == "cancelled" else "Interrupted"
         done = progress.get("done")
@@ -547,8 +513,7 @@ def version_cell(data: Mapping[str, Any], role: str) -> str:
     ready = _ready(data, role)
     if not ready:
         return f'<span class="shep-muted">{r.NO_VALUE}</span>'
-    version = ready[0].get("declared_version")
-    return r.e(version) if version else r.status_mark("neutral", "Not declared")
+    return r.source_version_html(ready[0].get("declared_version"))
 
 
 def _file_name(data: Mapping[str, Any], role: str) -> str:
@@ -778,7 +743,7 @@ def _acquired_cell(item: Mapping[str, Any]) -> str:
     if receipts:
         newest = receipts[-1]
         day = str(newest.get("acquired_at") or "")[:10]
-        words = METHOD_WORDS.get(str(newest.get("method")), "Acquired")
+        words = r.acquired_words(receipts)
         said = (f'{r.e(words)} <span class="shep-nowrap">{r.e(day)}</span>' if day
                 else r.e(words))
         if newest.get("method") == "adopted":
@@ -803,11 +768,8 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
     body = []
     for item in files:
         receipts = item.get("receipts") or ()
-        if receipts:
-            version = item.get("declared_version")
-            version_html = r.e(version) if version else r.status_mark("neutral", "Not declared")
-        else:
-            version_html = r.status_mark("neutral", r.UNKNOWN)
+        version_html = r.source_version_html(item.get("declared_version"),
+                                             known=bool(receipts))
         # Each state word whole on its line (the Check button may go under it).
         if item.get("problem"):
             check = f'<span class="shep-nowrap">{r.status_mark("error", "Not usable")}</span>'
@@ -863,10 +825,8 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     if level != "none" and len(urls) > 1 and choice.get("choice") in ("configured", "url"):
         rows.append(("Then", r.e(NOT_TRIED)))
     then = SEND_AGAIN if choice.get("choice") == "upload" else NEXT_AFTER_FAILURE
-    notice = {"key": "", "kind": "error", "summary": lead, "short": lead, "action": "",
-              "target": "", "details": (), "ref": ()}
-    return r.notice_block(notice, consequence=then, more=r.summary_list(rows),
-                          keep=f"{job.get('job_id')}:{role}")
+    return r.job_state_html("failed", lead, then=then, rows=rows,
+                            keep=f"{job.get('job_id')}:{role}")
 
 
 def choice_html(data: Mapping[str, Any], role: str, choices: Mapping[str, Any],
@@ -1033,6 +993,8 @@ class SourcesView(NamedTuple):
     form: Any
     form_open: Any
     refresh: Dict[str, Any]
+    seen: Any
+    handoff: Any
 
 
 def selected_role(data: Mapping[str, Any], current: Any) -> str:
@@ -1306,21 +1268,41 @@ def _on_save_source(data: Mapping[str, Any], role: Any, text: Any, drafts: Mappi
             {"at": time.monotonic_ns()}]
 
 
-def _poll(location: Any, view: Any, seen: Any) -> List[Any]:
-    """**The shell's fast tick while this view is shown**: who holds the data slot (memory
-    only), and while a job holds it or held it at the last tick, the latest sources job
-    (`last_job`); a change from what the last tick saw is handed to one redraw in the
-    Datasets selection group. Writes nothing else; another page or view shown, nothing."""
-    if location != PAGE or view != VIEW:
-        return [gr.update(), gr.update()]
-    seen = seen or {}
-    slot = _slot()
-    if slot is None and not seen.get("busy"):
-        return [gr.update(), gr.update()]
-    now = signature(training_manager.last_job(JOB_KIND), slot)
-    if now == {k: seen.get(k) for k in now}:
-        return [gr.update(), gr.update()]
-    return [now, {"at": time.monotonic_ns()}]
+#: The hidden component the page's tick hands a change of the Sources view over through
+#: (`data_job_poll`), whose ``.change`` runs the view's redraw: not a ``gr.State``, because the
+#: answer to a ``queue=False`` request dispatches a component's ``.change``, never a State's
+#: (`training_console.CHANGED_ID`). As a State (G1, 7e703f6) the tick's hand-off never ran
+#: the redraw: a download started from another tab was not drawn until the reader acted.
+HANDOFF_ID = "shep-ds-src-handoff"
+
+
+def data_job_poll(kinds: Mapping[str, str]) -> Callable[..., List[Any]]:
+    """**The shell's fast tick for the Datasets page's data jobs**, one listener for every
+    view that draws one (`kinds`: a view of the page -> the job kind it draws; Sources'
+    downloads, Workspaces' builds): for the view shown, who holds the data slot (memory
+    only), and while a job holds it or held it at the last tick, that view's latest job
+    (`last_job`); a change from what the last tick saw (`signature`) is handed to that
+    view's one redraw in the Datasets selection group. Takes each view's last sight (`seen`,
+    in `kinds`' order) and writes each view's sight and hand-off; nothing for a view not
+    shown or another page. One request a tick, however many views poll (each listener a
+    tick is a request on every page)."""
+    views = list(kinds)
+
+    def _poll(location: Any, shown: Any, *seens: Any) -> List[Any]:
+        out: List[Any] = [gr.update()] * (2 * len(views))
+        if location != PAGE or shown not in kinds:
+            return out
+        at = views.index(shown)
+        seen = seens[at] or {}
+        slot = data_slot()
+        if slot is None and not seen.get("busy"):
+            return out
+        now = signature(training_manager.last_job(kinds[shown]), slot)
+        if now == {k: seen.get(k) for k in now}:
+            return out
+        out[2 * at:2 * at + 2] = [now, {"at": time.monotonic_ns()}]
+        return out
+    return _poll
 
 
 def _add_group() -> Tuple[Any, Any, Any, Any]:
@@ -1357,7 +1339,6 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     said = gr.State(None)
     drawn = gr.State({})
     seen = gr.State(None)
-    handoff = gr.State(None)
     drafts = gr.State({})
     form_open = gr.State(False)
     saved = gr.State(None)
@@ -1365,6 +1346,8 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-main",
                                                 "shep-ds-short"],
                    elem_id="shep-ds-src-main") as main:
+        # The tick's hand-off (`HANDOFF_ID`): a hidden component, never drawn.
+        handoff = gr.JSON(value=None, visible=False, elem_id=HANDOFF_ID)
         plain_html(header_html(), elem_id="shep-ds-src-header")
         with gr.Column(elem_classes=["shep-ds-scroll"], elem_id="shep-ds-src-body"):
             table = plain_html("", elem_id="shep-ds-src-table", js_on_load=_TABLE_JS)
@@ -1488,10 +1471,11 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
 
     close.click(_close, inputs=[data_state, role_state, urls, drafts],
                 outputs=[form_open, side, form, drafts, save_note], show_progress="hidden")
-    ctx.timer_fast.tick(_poll, inputs=[ctx.location, host.view, seen], outputs=[seen, handoff],
-                        queue=False, show_progress="hidden")
+    # The tick (`data_job_poll`) is the page's, one for every data view: it writes `seen`
+    # and `handoff`.
     handoff.change(**redraw)
-    return SourcesView(main=main, side=side, form=form, form_open=form_open, refresh=redraw)
+    return SourcesView(main=main, side=side, form=form, form_open=form_open, refresh=redraw,
+                       seen=seen, handoff=handoff)
 
 
 _PAGE = "#" + page_elem_id("datasets")
@@ -1565,6 +1549,7 @@ __all__ = [
     "FORM_TITLE",
     "FROM_CONFIGURED",
     "GET",
+    "HANDOFF_ID",
     "LIST_TITLE",
     "NOT_TRIED",
     "PAGE_CSS",
@@ -1574,6 +1559,8 @@ __all__ = [
     "TOPIC_HELP",
     "VIEW",
     "create_sources_view",
+    "data_job_poll",
+    "data_slot",
     "default_ticks",
     "details_html",
     "draw",

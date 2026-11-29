@@ -91,6 +91,7 @@ from src.config import server_settings
 from src.config.deployment_settings import (
     KEY_INTAKE_DIR,
     KEY_REGISTRY,
+    KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
     KEY_WORKSPACES_ROOT,
     KEYS,
@@ -581,7 +582,9 @@ def _count(number: int, one: str, many: str) -> str:
 #: **What each folder holds, by the server's own list** (`holds_words`): the list, the item's
 #: name (one, many), and, while it holds none, the next step: where its contents will appear
 #: (the owner's decision of 2026-11-24 on "(no workspace yet…)"). A folder with no list here
-#: says no Holds line (the source files folder, until Datasets lists its store).
+#: says no Holds line. The source files folder is listed by the source store's one lister
+#: (`server_lists.list_sources`, the Datasets round, 2026-11-29: what Datasets › Sources
+#: shows).
 HOLDS = {
     KEY_WORKSPACES_ROOT: ("list_workspaces", "workspace", "workspaces",
                           "Each workspace built in it appears in Datasets."),
@@ -589,6 +592,8 @@ HOLDS = {
                    "Each one imported into it appears in Research\u00a0› Test."),
     KEY_INTAKE_DIR: ("list_intake_files", "import file", "import files",
                      "Each case file placed in it appears in Test\u00a0› Import."),
+    KEY_SOURCES_DIR: ("list_sources", "source file", "source files",
+                      "Each file got or added appears in Datasets\u00a0› Sources."),
 }
 
 
