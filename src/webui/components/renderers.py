@@ -44,6 +44,7 @@ from src.config.server_settings import (
     PLACE_NAMES,
     REGISTRY_NOTICE,
     SEVERAL_ACTIONS,
+    SOURCES_DIR_NOTICE,
     WORKSPACES_ROOT_NOTICE,
 )
 from src.evaluation.caveats import (
@@ -1285,10 +1286,13 @@ REASONS: Dict[str, Reason] = {
     "workspaces_root": Reason("Needs a workspaces folder", "notice", WORKSPACES_ROOT_NOTICE.key),
     "registry": Reason("Needs a results registry", "notice", REGISTRY_NOTICE.key),
     "intake": Reason("Needs an import folder", "notice", INTAKE_DIR_NOTICE.key),
+    "sources_dir": Reason("Needs a source files folder", "notice", SOURCES_DIR_NOTICE.key),
     "workspaces_root_unusable": Reason("Workspaces folder not usable", "notice",
                                        WORKSPACES_ROOT_NOTICE.key),
     "registry_unusable": Reason("Results registry not usable", "notice", REGISTRY_NOTICE.key),
     "intake_unusable": Reason("Import folder not usable", "notice", INTAKE_DIR_NOTICE.key),
+    "sources_dir_unusable": Reason("Source files folder not usable", "notice",
+                                   SOURCES_DIR_NOTICE.key),
     "gpu_busy": Reason("GPU in use", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
     "gpu_problem": Reason("GPU lock not usable", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
 }
@@ -1296,11 +1300,12 @@ REASONS: Dict[str, Reason] = {
 REASON_PHRASES: Dict[str, str] = {key: reason.phrase for key, reason in REASONS.items()}
 #: A notice's key as a cause key (``intake_dir`` is the cause ``intake``).
 _NOTICE_CAUSE = {WORKSPACES_ROOT_NOTICE.key: "workspaces_root", REGISTRY_NOTICE.key: "registry",
-                 INTAKE_DIR_NOTICE.key: "intake"}
+                 INTAKE_DIR_NOTICE.key: "intake", SOURCES_DIR_NOTICE.key: "sources_dir"}
 #: Where each notice's next step is in the GUI, for a phrase whose notice the
 #: screen does not draw.
 _NOTICE_TARGET = {n.key: n.target for n in (WORKSPACES_ROOT_NOTICE, REGISTRY_NOTICE,
-                                            INTAKE_DIR_NOTICE, GPU_LOCK_NOTICE)}
+                                            INTAKE_DIR_NOTICE, SOURCES_DIR_NOTICE,
+                                            GPU_LOCK_NOTICE)}
 
 
 def reason_key(cause: Any) -> Optional[str]:

@@ -928,6 +928,12 @@ GATED_HANDLERS = {
     "src.webui.components.evaluation_import": ("_on_import_open", "_on_kind",
                                                "_on_form_workspace", "_on_run",
                                                "_on_preview", "_on_import"),
+    # Datasets › Sources (the Datasets round's T06): a tick of the next batch, Get or Retry
+    # (a data job), Cancel download (the exact job drawn), Check and Change source… (a
+    # details button), Add (an import-folder pick), and Save (the source URLs, the one
+    # settings writer).
+    "src.webui.components.sources_view": ("_on_tick", "_on_get", "_on_cancel",
+                                          "_on_details_act", "_on_add", "_on_save_source"),
 }
 
 

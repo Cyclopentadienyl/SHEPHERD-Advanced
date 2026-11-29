@@ -54,10 +54,12 @@ from src.config.server_settings import (
     DATA_LOCATIONS,
     ENV_INTAKE_DIR,
     ENV_REGISTRY,
+    ENV_SOURCES_DIR,
     ENV_WORKSPACES_ROOT,
     GPU_LOCK_NOTICE,
     INTAKE_DIR_NOTICE,
     REGISTRY_NOTICE,
+    SOURCES_DIR_NOTICE,
     WORKSPACES_ROOT_NOTICE,
     Notice,
 )
@@ -175,14 +177,15 @@ def workspaces_root(environ: Optional[Mapping[str, str]] = None
 # ---------------------------------------------------------------------------
 #: The notice of each setting a page says a notice for, by its variable.
 NOTICES = {ENV_WORKSPACES_ROOT: WORKSPACES_ROOT_NOTICE, ENV_REGISTRY: REGISTRY_NOTICE,
-           ENV_INTAKE_DIR: INTAKE_DIR_NOTICE}
+           ENV_INTAKE_DIR: INTAKE_DIR_NOTICE, ENV_SOURCES_DIR: SOURCES_DIR_NOTICE}
 #: **A setting that is set and cannot be used** (refused by its check, or its
 #: saved file not readable): its state in short words, by its variable. Why is
 #: said in Settings › Data locations, to an operator, with its path; a page
 #: says where to see it (`SEE_WHY`), never the setting's own words.
 NOT_USABLE = {ENV_WORKSPACES_ROOT: "The workspaces folder cannot be used.",
               ENV_REGISTRY: "The results registry cannot be used.",
-              ENV_INTAKE_DIR: "The import folder cannot be used."}
+              ENV_INTAKE_DIR: "The import folder cannot be used.",
+              ENV_SOURCES_DIR: "The source files folder cannot be used."}
 #: The GPU lock set and not usable (a problem that is not "unset").
 LOCK_NOT_USABLE = "The GPU lock cannot be used."
 #: Where an operator sees why a setting that is set cannot be used.

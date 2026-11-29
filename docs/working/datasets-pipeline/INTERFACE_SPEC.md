@@ -1498,6 +1498,37 @@ only the notice (kept: T06.2); 4, a third `.shep-link` copy. That last one is a 
 only if the shared walk shows no change elsewhere. Also 5, `#shep-ds-table` `flex: 1 1 auto`; and 6, a named
 renderer for a job's state.
 
+*2026-11-29, L-gui stage G1 (the Sources view, `src/webui/components/sources_view.py`), where it
+differs from the mockups or decides what they left open:*
+
+- **Row order** is the order a Get runs the roles (`kg_sources.SOURCE_ROLES`: MONDO, HPO, Disease
+  annotations, Gene annotations), so a running batch fills the rows from the top; the mockups drew
+  HPO first.
+- **Check and Add start nothing.** Each makes its file that role's part of the next Get and ticks
+  the role (§5.6.1 item 2); Get submits the batch exactly as drawn (a Check by its digest, a pick
+  by its import-folder name). **Retry** stands in Get's place after a failed batch while the reader
+  has changed nothing, and retries that job by its id; Cancel download is drawn only for a job that
+  runs. "Another URL…" (§4.4) is not drawn: no mockup has it, and Change source… covers a lasting
+  address. While a sources job runs, the Get column shows its batch, dimmed (S4).
+- **The job line is the shared reason line** (`.shep-reason`) beside Get, so a dimmed Get has its
+  reason beside it (R-WHY); the done, failed, cancelled and interrupted words count the files
+  actually kept ("Nothing was kept." only when none was).
+- **Add a file shows the import folder only** until the intake lane's `file_intake` merges: its
+  seam is `sources_view._add_group` (This computer and S9's sending state join there). A failed
+  sent file's details already say "Send the file again from this computer." from the job record.
+  The size limit beside the pick reads `source_store.SIZE_LIMITS` (`uploads.UPLOAD_LIMITS` is not on
+  this branch; §3.1 has it derived from the same table).
+- **Change source…** opens in the details' place; its Save is secondary (the view's one primary
+  stays Get); the field's format is said under it, then `check_source_url`'s words per line.
+- **A failure's words** are the server's, each message its own sentence (no semicolon) and no
+  server path; the redirect hops ("Answered by" in S6) are not drawn: a failed item's progress
+  carries none.
+- **Read-only**: the import folder is not listed (it is declared patient-level), Check is not
+  drawn, the ticks are dimmed, and Get, Add and Change source… carry the lock with D8's phrase.
+- **The poll** is on the shell's fast timer, as §2.10 says; it reads the runner's memory only, and
+  the latest sources job only while a data job holds the slot or held it at the last tick.
+- `.shep-link` gets a third, page-scoped copy (open point 4 stays open).
+
 ### 5.7 L-integration (T07, T08 preparation)
 
 - **Owns:**

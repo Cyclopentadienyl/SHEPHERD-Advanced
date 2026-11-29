@@ -1397,8 +1397,9 @@ def test_the_panels_are_sized_by_what_they_hold_and_the_table_drops_optional_col
     columns = [b for b in demo.blocks.values()
                if {"shep-ds-main", "shep-ds-details", "shep-ds-details-panel"}
                & set(getattr(b, "elem_classes", None) or [])]
-    # Workspaces' two panels, Evaluation data's list, details and form.
-    assert len(columns) == 5 and all("shep-sized" in b.elem_classes for b in columns)
+    # Workspaces' two panels, Sources' list, details and source form, Evaluation data's list,
+    # details and form.
+    assert len(columns) == 8 and all("shep-sized" in b.elem_classes for b in columns)
     assert len({b.scale for b in columns}) == 1               # Gradio's default: no share of a window
     _serving(monkeypatch, None)
     html = dsp.table_html(dsp.read_datasets(), None, "demo")

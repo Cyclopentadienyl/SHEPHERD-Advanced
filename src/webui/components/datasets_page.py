@@ -4,11 +4,13 @@ Research › Prepare › Datasets: the server's workspaces and their evaluation 
 `docs/working/PLAN_TEST_RESULTS.md` §6, "M5's boundaries", and the Datasets
 round (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §2.10, phase 1): one
 page, its views chosen by a level-3 segmented control over both panels
-(`VIEWS`, ``#shep-ds-view``): **Workspaces** (the default) and **Evaluation
-data** (`evaluation_import.create_evaluation_view`; the Sources view is the GUI
-lane's). Every view has one form: a list on the left, the selected item's
-details on the right, each panel one scroll region between its header and its
-footer, the footer holding its one primary action.
+(`VIEWS`, ``#shep-ds-view``): **Workspaces** (the default), **Sources** (the
+four source files a workspace is built from, and the data job that gets them:
+`sources_view.create_sources_view`) and **Evaluation data**
+(`evaluation_import.create_evaluation_view`). Every view has one form: a list
+on the left, the selected item's details on the right, each panel one scroll
+region between its header and its footer, the footer holding its one primary
+action.
 
 - **One selection.** The views share the workspace selected (``selected``), and
   every writer of it or of the view shown (the page's opening, a row chosen, the
@@ -98,6 +100,7 @@ import gradio as gr
 
 from src.webui.components import evaluation_import as ev
 from src.webui.components import renderers as r
+from src.webui.components import sources_view as sv
 from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, serving_workspace
 from src.webui.components.workspaces import (
@@ -119,9 +122,9 @@ from src.webui.style import (CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARRO
 logger = logging.getLogger(__name__)
 
 #: **The page's views**, the level-3 segmented control's options (label, value):
-#: Workspaces first, the default. The GUI lane adds Sources between them.
-WORKSPACES, EVALUATION = "workspaces", "evaluation"
-VIEWS = (("Workspaces", WORKSPACES), ("Evaluation data", EVALUATION))
+#: Workspaces first, the default, then Sources and Evaluation data.
+WORKSPACES, SOURCES, EVALUATION = "workspaces", sv.VIEW, "evaluation"
+VIEWS = (("Workspaces", WORKSPACES), ("Sources", SOURCES), ("Evaluation data", EVALUATION))
 #: **The one queued group of every writer of the Datasets selection** (the
 #: workspace selected, the version chosen, the view shown): one event at a time,
 #: first asked first run, each starting from what the one before it wrote (G4:
@@ -624,10 +627,18 @@ element.addEventListener('keydown', function (e) {
 def view_updates(view: Any, form_open: Any) -> List[Any]:
     """The panels the view shows (Workspaces' two, Evaluation data's list and its
     details or its form), in `create_datasets_page`'s ``panels`` order."""
-    workspaces, evaluation = view != EVALUATION, view == EVALUATION
+    workspaces, evaluation = view not in (SOURCES, EVALUATION), view == EVALUATION
     return [gr.update(visible=workspaces), gr.update(visible=workspaces),
             gr.update(visible=evaluation), gr.update(visible=evaluation and not form_open),
             gr.update(visible=evaluation and bool(form_open))]
+
+
+def sources_updates(view: Any) -> List[Any]:
+    """Sources' list and details shown with its view (its source form closed: a page
+    opening or a view chosen starts from the details; the drafts stay), in
+    ``source_panels`` order, with the form's open state."""
+    shown = view == SOURCES
+    return [gr.update(visible=shown), gr.update(visible=shown), gr.update(visible=False), False]
 
 
 def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
@@ -639,7 +650,7 @@ def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
     without its workspace to a Test page that never asked for it (IE-8)."""
     if not isinstance(handed, Mapping):
         return view, name, None
-    view = handed.get("view") if handed.get("view") in (WORKSPACES, EVALUATION) else view
+    view = handed.get("view") if handed.get("view") in (WORKSPACES, SOURCES, EVALUATION) else view
     name = handed.get("workspace") or name
     return view, name, handed.get("return_to")
 
@@ -677,10 +688,13 @@ def create_datasets_page(ctx: Any) -> None:
                     use = gr.Button("Use for training ›", variant="primary", interactive=False,
                                     elem_id=USE_ID, scale=0)
                     use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note")
+            sources = sv.create_sources_view(ctx, sv.SourcesHost(
+                access=access, view=view, selection=SELECTION))
             evaluation = ev.create_evaluation_view(ctx, ev.EvaluationHost(
                 data=data_state, workspace=selected, access=access, return_to=return_to,
                 selection=SELECTION, read=read_datasets))
     panels = [ws_main, ws_side, evaluation.main, evaluation.side, evaluation.form]
+    source_panels = [sources.main, sources.side, sources.form, sources.form_open]
     workspaces_outputs = [header, table, details, use, use_note]
 
     def _workspaces(data, name, run_bar):
@@ -700,15 +714,18 @@ def create_datasets_page(ctx: Any) -> None:
         opened = bool(form_open) and shown == EVALUATION
         return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened),
                 *_workspaces(data, chosen, run_bar),
-                *evaluation.draw(data, chosen, label, allowed, back)]
+                *evaluation.draw(data, chosen, label, allowed, back), *sources_updates(shown)]
 
     refresh_outputs = [data_state, selected, access, return_to, ctx.datasets_view, view, *panels,
-                       *workspaces_outputs, *evaluation.outputs]
+                       *workspaces_outputs, *evaluation.outputs, *source_panels]
+    # Sources reads its own data once the view and D8's answer are written (its source
+    # files, the runner's latest sources job: a reopening reattaches to the same job, A08).
     ctx.on_page_open("datasets", {
         "fn": _refresh,
         "inputs": [selected, ctx.training_workspace, view, evaluation.version,
                    ctx.datasets_view, evaluation.form_open],
-        "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION})
+        "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION}) \
+        .then(**sources.refresh)
 
     def _chosen(data, name, current, run_bar, label, allowed, back):
         """A workspace chosen in the page (a row, the Workspace select): the selection
@@ -746,12 +763,13 @@ def create_datasets_page(ctx: Any) -> None:
         """A view chosen: its panels, each drawn from the data read (a read after an
         import included), the selection kept."""
         return [*view_updates(shown, form_open), *_workspaces(data, name, run_bar),
-                *evaluation.draw(data, name, label, allowed, back)]
+                *evaluation.draw(data, name, label, allowed, back), *sources_updates(shown)]
 
     view.input(_switch, inputs=[data_state, selected, ctx.training_workspace, view,
                                 evaluation.version, access, return_to, evaluation.form_open],
-               outputs=[*panels, *workspaces_outputs, *evaluation.outputs],
-               show_progress="hidden", **SELECTION, **EVERY_ONE)
+               outputs=[*panels, *workspaces_outputs, *evaluation.outputs, *source_panels],
+               show_progress="hidden", **SELECTION, **EVERY_ONE) \
+        .then(**sources.refresh)
 
     def _use(data, name):
         row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
@@ -913,7 +931,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-row > .form > .block.shep-w-name {{ flex: 0 1 20rem !important; }}
 {_PAGE} .shep-ds-row > .form > .block.shep-w-num2 {{ flex: 0 1 11rem !important; }}
 /* Evaluation data's own rules, a view of this page (`evaluation_import.PAGE_CSS`). */
-{ev.PAGE_CSS}"""
+{ev.PAGE_CSS}
+/* Sources' own rules, a view of this page (`sources_view.PAGE_CSS`). */
+{sv.PAGE_CSS}"""
 
 
 __all__ = [
@@ -933,6 +953,7 @@ __all__ = [
     "PAGE_CSS",
     "PAGE_HELP",
     "ROOT_REFUSED",
+    "SOURCES",
     "USE_NOTE",
     "USE_FOR_TRAINING",
     "VIEWS",
@@ -946,6 +967,7 @@ __all__ = [
     "optional_html",
     "read_datasets",
     "redact",
+    "sources_updates",
     "table_html",
     "use_note_html",
     "view_updates",
