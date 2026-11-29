@@ -12,6 +12,34 @@ there, not here.
 The 26 HTML pages, their `assets/` and `fonts/`, and the PNGs are not committed, as the ops-wiring mockups' PNGs
 were not: the steps under Files make them again, and the round's delivery package carries the screenshots.
 
+## The GUI lane's changes (2026-11-29)
+
+The GUI lane (INTERFACE_SPEC §5.6, stage G3) made INTERFACE_SPEC §5.6.1's changes in `src/build.py` and
+regenerated the pages, the states list and the self-check. Still self-checked by their author, not approved by the
+owner; H01 stays open. Each changed row of the table below carries a dated note with the words it replaced.
+
+- **Item 1, S6's "Then"** says the rule the code has: "Not tried: the first address answered with a whole file, and
+  a file that fails its check is not followed by the next address."
+- **Item 2, S9 and Add a file**: sending only stages the file, so "The check then runs on the server." reads "It is
+  checked when you press Get." S9's lead names the file ("◌ Sending mondo-2026-11-03.obo"), the figures beside the
+  bar, as the intake lane's receiver draws them (its review fix B-R1).
+- **Item 3, the one batch**: "Download N files" reads "Get N files" (S2, S4, S7, S10, and the Get column's ticks),
+  "Tick a file to download." reads "Tick a file to get.", and "None yet. Download it, or add one below." reads
+  "None yet. Get it, or add one below."
+- **Item 4, three states added**: `S11_sources_interrupted`, `S12_sources_sent_failed` (a sent file is sent again,
+  never retried) and `B6_build_interrupted` (before its publish; a build interrupted after its publish is complete
+  and reads as B5). 29 states, 58 screenshots.
+- **Item 5, size words**: "Up to 250 MB" for the roles other than MONDO (was 256 MB; §4.2's decimal limits).
+- **Item 6, kind words**: "Supplied cohort version" and "KG edge set" in E2, E3, E4 and E6 (the app's one wording
+  of a kind, §2.9).
+- **The sources folder's notice and phrase** are the settings lane's (`server_settings.SOURCES_DIR_NOTICE`,
+  `renderers.REASONS["sources_dir"]`): `build.py` imports them where it drew its CP0 proposal (open point 7,
+  closed).
+
+The screens as built differ from these pages where INTERFACE_SPEC §5.6.1's dated G1, G2 and G3 blocks say (the
+role order, Add a file without This computer until the intake lane's component merges, eight build stages, and
+others); those blocks are the record, as this README's first paragraph says.
+
 ## How they were made
 
 - **The real shell, not a copy of it.** The service ran from the repository at `f5f7f28` in a scratch state
@@ -63,22 +91,25 @@ were not: the steps under Files make them again, and the round's delivery packag
 | `B3_build_running` | running | **Workspace build · the latest build**: the seven stages of §2.8 (● done, spinner on the current one, the rest plain), a line saying the build runs on the server and that nothing is listed until it is checked and published, and the inputs it was started with (the job's snapshot). **Cancel build** (secondary) names what it removes. New workspace… shows "A workspace build is running." |
 | `B4_build_failed_long` | failed, long error | The lead is "✕ Not built: too few training diseases for 2,400 samples.", followed by its consequence and the next step. The stage, the long reason, the rule and the build log are behind Details ›. The form keeps its values, and the primary is **Build again**. |
 | `B5_build_done` | done | The new workspace is selected in the list, because it is this tab's own build. Its details open with "● New: your build published it." The primary stays Use for training ›: nothing switches Training or what is served (A19). |
+| `B6_build_interrupted` | interrupted *(2026-11-29, the GUI lane: added, item 4)* | A build the service stopped before its publish: the grey lead "○ Interrupted when the service stopped.", then "Nothing was published. The form keeps its values.", the form refilled from the job's record and **Build again**. A build interrupted after its publish is complete and reads as B5. |
 | `S1_sources_zero` | zero | No source files folder. There is one notice and one next step, its link to Settings › Data locations ("Choose one in…"). Download is dimmed with "Needs a source files folder". Nothing else is shown. |
-| `S2_sources_empty` | empty | The folder is set and holds nothing. All four roles are ticked, and the primary reads **Download 4 files**. MONDO's details show its configured source (then the OWL fallback, built-in, Change source…), "Files (0)", and the **Add a file** group (From: This computer / Import folder). |
-| `S3_sources_acquired` | acquired | Every role has a ready file. MONDO also has a digest-named file with no receipt: "○ Unknown" version, "○ Not checked" with **Check**, "○ Origin unknown" (§2.6). Nothing is ticked, so Download is dimmed with "Tick a file to download." Add a file is shown From: Import folder (a pick list, and Add). |
-| `S4_sources_running_known` | running, known total | MONDO "◌ 23.4 of 53.4 MB" with a bar, which is drawn only because the server declared the length. Gene annotations shows "Waiting". The footer holds the dimmed Download, **Cancel download**, and the job line "◌ Downloading 1 of 2: MONDO". The details' Add a file is dimmed with "A source download is running." |
+| `S2_sources_empty` | empty | The folder is set and holds nothing. All four roles are ticked, and the primary reads **Get 4 files** *(2026-11-29, the GUI lane: was "Download 4 files", INTERFACE_SPEC §5.6.1 item 3)*. MONDO's details show its configured source (then the OWL fallback, built-in, Change source…), "Files (0)", and the **Add a file** group (From: This computer / Import folder). |
+| `S3_sources_acquired` | acquired | Every role has a ready file. MONDO also has a digest-named file with no receipt: "○ Unknown" version, "○ Not checked" with **Check**, "○ Origin unknown" (§2.6). Nothing is ticked, so Get is dimmed with "Tick a file to get." *(2026-11-29, the GUI lane: was Download and "Tick a file to download.", item 3)* Add a file is shown From: Import folder (a pick list, and Add). |
+| `S4_sources_running_known` | running, known total | MONDO "◌ 23.4 of 53.4 MB" with a bar, which is drawn only because the server declared the length. Gene annotations shows "Waiting". The footer holds the dimmed Get *(2026-11-29, the GUI lane: was Download)*, **Cancel download**, and the job line "◌ Downloading 1 of 2: MONDO". The details' Add a file is dimmed with "A source download is running." |
 | `S5_sources_running_unknown` | running, unknown total | Gene annotations "◌ 12.1 MB received", with no bar and no percent. MONDO shows "● 1 file new, 07:46 UTC". |
-| `S6_sources_failed_long` | failed, long error | The row says "✕ Not kept". The details lead with "✕ Not kept: the file is an HTML page, not an ontology." and the three ways forward. Behind Details › are the level reached, the level refused at, the full reason, the asked and answering addresses, and why OWL was not tried. The primary is **Retry MONDO**, and the job line reads "✕ Download ended: 1 of 2 files not kept." |
-| `S7_sources_cancelled` | cancelled | The row reads "○ Cancelled at 23.4 MB" and nothing was kept. The footer reads **Download 1 file** and "○ Cancelled at 07:45 UTC. Nothing was kept." |
+| `S6_sources_failed_long` | failed, long error | The row says "✕ Not kept". The details lead with "✕ Not kept: the file is an HTML page, not an ontology." and the three ways forward. Behind Details › are the level reached, the level refused at, the full reason, the asked and answering addresses, and why OWL was not tried: "Not tried: the first address answered with a whole file, and a file that fails its check is not followed by the next address." *(2026-11-29, the GUI lane: was "the OWL address was not tried: a refused file stops the list", a rule the code does not have; item 1)* The primary is **Retry MONDO**, and the job line reads "✕ Download ended: 1 of 2 files not kept." |
+| `S7_sources_cancelled` | cancelled | The row reads "○ Cancelled at 23.4 MB" and nothing was kept. The footer reads **Get 1 file** *(2026-11-29, the GUI lane: was "Download 1 file")* and "○ Cancelled at 07:45 UTC. Nothing was kept." |
 | `S8_sources_done` | done | "● Downloaded 2 files at 07:44 UTC." Disease annotations, selected, shows two ready files: one downloaded, one added from this computer. |
-| `S9_sources_sending` | running (browser) | Sending a file from this computer: "◌ Sending …: 31.2 of 53.4 MB" with a bar, then "**Keep this page open until the file is sent.** The check then runs on the server." and **Cancel sending** (§2.3). |
-| `S10_sources_readonly` | read-only | Captured from a read-only request: the header chip reads "🔒 Read-only: forwarded by a proxy". Download, Choose a file… and Change source… carry the lock, with "Operator controls only" beside Download (D8's phrase). The checkboxes are dimmed, and Check is not drawn. |
+| `S9_sources_sending` | running (browser) | Sending a file from this computer: "◌ Sending mondo-2026-11-03.obo", the bar with "31.2 of 53.4 MB" beside it, then "**Keep this page open until the file is sent.** It is checked when you press Get." and **Cancel sending** (§2.3). *(2026-11-29, the GUI lane: the lead names the file and the figures stand beside the bar, as the intake lane's receiver draws them (its B-R1); "The check then runs on the server." became "It is checked when you press Get.": sending only stages the file, item 2)* |
+| `S10_sources_readonly` | read-only | Captured from a read-only request: the header chip reads "🔒 Read-only: forwarded by a proxy". Get *(2026-11-29, the GUI lane: was Download)*, Choose a file… and Change source… carry the lock, with "Operator controls only" beside Get (D8's phrase). The checkboxes are dimmed, and Check is not drawn. |
+| `S11_sources_interrupted` | interrupted *(2026-11-29, the GUI lane: added, item 4)* | A download the service stopped: the row reads "○ Interrupted at 1.2 MB", the job line "○ Interrupted when the service stopped. Nothing was kept.", and the primary **Get 1 file**. A download interrupted after every file was kept reads "● Interrupted after every file was kept: the download is complete." |
+| `S12_sources_sent_failed` | failed, a sent file *(2026-11-29, the GUI lane: added, item 4)* | A file sent from this computer failed its check when Get ran: MONDO's row keeps "● 1 file" with "✕ Not kept" under it; the details lead "✕ Not kept. The file holds no MONDO term." with "Send the file again from this computer." (a sent file is not retried, §2.6); no Retry, so Get stays the primary, dimmed with "Tick a file to get.", over the job line "✕ Get ended: 1 of 1 file not kept." |
 | `E1_eval_zero` | zero | No results registry. The registry's own notice, and Import version… dimmed with its phrase. |
 | `E2_eval_list` | list | The **Workspace** select is the shared selection, with its fingerprint under it. The versions mapped against its graph are listed by version, kind, role, size and import date. The details hold kind, role, cases, manifest digest with Copy, workspace (by relation), source file and measures. Primary: **Open in Test ›**. |
-| `E3_eval_form` | form | **Import a version**: Kind (Supplied cases · Generated split · Graph edges); case file from the import folder or this computer; Role and Lost terms; Version label; **Preview**. Import is dimmed with "Preview first." |
+| `E3_eval_form` | form | **Import a version**: Kind (Supplied cohort version · Generated split · KG edge set *(2026-11-29, the GUI lane: was "Supplied cases" and "Graph edges": the app's one wording of a kind, item 6)*); case file from the import folder or this computer; Role and Lost terms; Version label; **Preview**. Import is dimmed with "Preview first." |
 | `E4_eval_preview` | preview | The preview is bound to its inputs: workspace and fingerprint, kind and role, source and digest, cases read and kept, Rejected (14) "Which and why ›", Unmapped terms "Which ›". **Import** is enabled and says what it writes. |
 | `E5_eval_stale_two_line` | two-line warning | The workspace was switched to demo after the preview. The left panel says that no version is mapped to demo yet. A two-line "▲ This preview no longer matches the form…" sits above the old preview, and Import is dimmed with "Preview again first." (A16) |
-| `E6_eval_edges_no_checkpoint` | refusal, kind gap | Graph edges with no checkpoint in the workspace. Only the Checkpoint field and Preview are dimmed, with "Train a base on Research › Training first." The other kinds are not blocked (T05.4). |
+| `E6_eval_edges_no_checkpoint` | refusal, kind gap | A KG edge set *(2026-11-29, the GUI lane: was "Graph edges")* with no checkpoint in the workspace. Only the Checkpoint field and Preview are dimmed, with "Train a base on Research › Training first." The other kinds are not blocked (T05.4). |
 | `E7_eval_generated` | kind gap | Generated split offers train and val only, and says why test is not offered and what to use instead (T05.3). |
 | `E8_eval_done_back_to_test` | done | The version just imported is selected, with "● Imported at 08:03 UTC.". The page was opened from Test, so the primary is **Back to Test ›** (`return_to="test"`, §2.10). |
 
@@ -90,8 +121,9 @@ were not: the steps under Files make them again, and the round's delivery packag
 | empty | W2 | S2 | E5's list (no version for that workspace) |
 | acquired / listed | W3 | S3 | E2 |
 | running | B3 (stages) | S4 (known total), S5 (unknown total), S9 (browser sending) | not drawn: Import runs inside the request (spec G9) |
-| failed | B4 | S6 | E5 and E6 are refusals, not failures |
+| failed | B4 | S6; S12, a sent file (2026-11-29) | E5 and E6 are refusals, not failures |
 | cancelled | not drawn: as B4, with a grey "○ Cancelled" lead and the form kept | S7 | not applicable |
+| interrupted (2026-11-29) | B6; after its publish, B5 | S11 | not applicable |
 | done | B5 | S8 | E8 |
 | read-only | not drawn: as S10 (lock on New workspace…, Use for training stays usable) | S10 | not drawn: as S10 (lock on Import version…) |
 | long error | B4 (lead and Details ›) | S6 (lead and Details ›) | not applicable |
@@ -129,7 +161,8 @@ were not: the steps under Files make them again, and the round's delivery packag
   secondary); Download; Add a file; Change source…; Check; New workspace…, then Build workspace; Import
   version…, Preview, then Import; Open in Test ›, or Back to Test ›.
   - **Small changes made here:** "Not declared" under a "Version" header, in place of "Version not declared".
-    Primaries name their count or target ("Download 4 files", "Retry MONDO").
+    Primaries name their count or target ("Download 4 files", "Retry MONDO"; "Get 4 files" since 2026-11-29,
+    §5.6.1 item 3).
   - **Workspaces table:** the Sources cell names the two ontology releases joined by a comma, never a " · "
     chain. All four sources are in the details.
 - **Retired words.** The CLI build commands under the list are gone, as the spec retires them. The guides keep
@@ -196,8 +229,8 @@ were not: the steps under Files make them again, and the round's delivery packag
 
 In the repository:
 
-- `states.json`: the 26 states, in order.
-- `check.json`: the self-check's measurements of the 52 screenshots.
+- `states.json`: the 26 states, in order (29 since 2026-11-29).
+- `check.json`: the self-check's measurements of the 52 screenshots (58 of the 29 states since 2026-11-29).
 - `src/build.py`: composes the states.
 - `src/mockup.css`: the proposed PAGE_CSS additions.
 - `src/capture.cjs`: captures the shell.

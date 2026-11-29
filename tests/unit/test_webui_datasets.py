@@ -2215,6 +2215,238 @@ def test_the_builds_new_public_names_have_production_callers():
 
 #: The build's parts as drawn (§12's geometry): the panel and its scroll body, Build, Cancel
 #: build, New workspace…, the four selects' and five numbers' tops, the stages, the lead.
+# --------------------------------------------------------------------------- races (A18)
+# Through the page served by Gradio (`served_page.ServedSession`), the event order controlled
+# by holding one handler inside its work until the test releases it, never by a sleep.
+def _held(real, hold, entered, release):
+    """`real`, held inside its call while `hold` is set (once), with its own signature, so
+    Gradio still hands it the event and the request."""
+    import functools
+
+    @functools.wraps(real)
+    def held(*args, **kwargs):
+        if hold.is_set():
+            hold.clear()
+            entered.set()
+            assert release.wait(30), "never released"
+        return real(*args, **kwargs)
+
+    return held
+
+
+def test_build_right_after_a_source_change_submits_the_file_just_chosen(built, monkeypatch):
+    """**A18: Build right after a source change** (controlled order, no sleep). The form holds
+    a buildable choice (MONDO's newer file); the reader chooses the older one and presses
+    Build workspace while that choice's check (`_on_field`, in the selection group) is still
+    held. Build hands the service the older file's digest, exactly as chosen, with the other
+    three as drawn: the form's values are the ones on the screen when Build is pressed, never
+    the ones its last drawing kept (a Build reading the drawn values started the newer file:
+    G3's mutations record)."""
+    import threading
+
+    from src.api.services import workspace_builds
+    from tests.fixtures.datasets_states import clicked, join_data, listener
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import ServedSession, served
+
+    operator_mode(monkeypatch)
+    asked = []
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+        "success": True, "job_id": BUILD_JOB, "status": "running", "error": None})
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+    monkeypatch.setattr(bf, "_on_field", _held(bf._on_field, hold, entered, release))
+    digests, older = built["digests"], built["older"]
+    form = {bf.NAME_ID: "fresh", **{bf.pick_id(role): sha for role, sha in digests.items()},
+            **{bf.number_id(key): value for key, value in (
+                ("num_train", 200), ("num_val", 50), ("val_disease_fraction", 0.2),
+                ("sample_seed", 7), ("feature_dim", 64))}}
+    demo, _ctx, _fns = _page()
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        opening = listener(demo, "_refresh")
+        assert browser.wait(browser.join(opening, join_data(opening, **{"shep-ds-view": dsp.WORKSPACES})))
+        new = listener(demo, "_on_new")
+        assert browser.wait(browser.join(new, join_data(new, **{"shep-ds-view": dsp.WORKSPACES})))
+        field = listener(demo, "_on_field")
+        assert browser.wait(browser.join(field, join_data(field, **{"shep-ds-view": dsp.WORKSPACES},
+                                                          **form)))
+        hold.set()
+        changed = {**form, bf.pick_id("mondo"): older}
+        checking = browser.join(field, join_data(field, **{"shep-ds-view": dsp.WORKSPACES}, **changed))
+        assert entered.wait(30), "the choice's check did not start"
+        steps = clicked(demo, bf.BUILD_ID)
+        assert steps[0].name == "_on_build", [fn.name for fn in steps]
+        assert browser.wait(browser.join(steps[0], join_data(steps[0], **changed)), timeout=30)
+        release.set()
+        assert browser.wait(checking)
+    assert len(asked) == 1
+    assert asked[0].sources == {**digests, "mondo": older}, asked[0].sources
+
+
+def test_a_fast_workspace_switch_ends_on_the_last_workspace_chosen(root, monkeypatch):
+    """**A18: a fast workspace switch** (controlled order, no sleep). The reader chooses a row
+    in Workspaces, then another workspace in Evaluation data's Workspace select before the
+    first choice is drawn (its details held inside their drawing): the two writers run in the
+    selection's one group, the first one first, and the page ends on the second workspace, its
+    details drawn last and the Workspace select on it, the one identity the three views share
+    (A19). The row's choice outside the group, the pick ran beside it and the row's choice,
+    ending last, wrote back its workspace over the pick (G3's mutations record)."""
+    import threading
+
+    from tests.fixtures.datasets_states import drawn, join_data, listener
+    from tests.fixtures.served_page import ServedSession, served
+
+    _serving(monkeypatch, None)
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+    monkeypatch.setattr(dsp, "details_html", _held(dsp.details_html, hold, entered, release))
+    demo, _ctx, fns = _page()
+    select, pick = fns["_select"], fns["_pick_workspace"]
+    selected = select.outputs[0]
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        opening = listener(demo, "_refresh")
+        assert browser.wait(browser.join(opening, join_data(opening, **{"shep-ds-view": dsp.WORKSPACES})))
+        hold.set()
+        first = browser.join(select, join_data(select), {"key": "resampled"})
+        assert entered.wait(30), "the first choice was not drawn"
+        second = browser.join(pick, join_data(pick, **{"shep-ds-ev-workspace": "demo_copy"}))
+        assert not browser.wait(second, timeout=1.5), "the second choice ran beside the first"
+        release.set()
+        assert browser.wait(first, second)
+        assert browser.order.index(first) < browser.order.index(second)
+        assert browser.state(selected) == "demo_copy"
+        assert r.keep_as("demo_copy") in drawn(browser, second, pick, "shep-ds-details")
+        assert drawn(browser, second, pick, "shep-ds-ev-workspace")["value"] == "demo_copy"
+
+
+def test_the_three_views_share_one_workspace_and_no_act_changes_what_is_served():
+    """**A19** over the whole page, every listener the Datasets page wires: the served model
+    is never an output (only Diagnosis' Load writes `served_model_changed`), and no Datasets
+    module reaches the serving lifecycle, so Use for training (this tab's run bar alone) and
+    a new build change no served identity; the selected workspace is the one identity
+    Workspaces and Evaluation data draw from (one State, written in the selection's group),
+    and Sources takes none: raw source files are never shown as a workspace's (§2.10)."""
+    import inspect
+
+    from src.webui.components import build_form, evaluation_import, sources_view
+
+    demo, ctx, fns = _page()
+    selected = fns["_select"].outputs[0]
+    for fn in demo.fns.values():
+        assert ctx.served_model_changed not in fn.outputs, fn.name
+        if fn.fn is not None and getattr(fn.fn, "__module__", "") == sources_view.__name__:
+            assert selected not in fn.inputs, fn.name
+    for module in (dsp, build_form, evaluation_import, sources_view):
+        source = inspect.getsource(module)
+        for serving in ("run_reload", "pipeline/reload", "run_stop", "served_model_changed"):
+            assert serving not in source, (module.__name__, serving)
+    readers = {fn.name for fn in demo.fns.values() if selected in fn.inputs}
+    assert {"_select", "_pick_workspace", "_refresh", "_switch", "_use", "_to_test"} <= readers
+    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+
+
+#: Search, clear and paste in a select of the build form (A18), as a reader types: MONDO's
+#: select searched by part of a release and the match taken with Enter; its text cleared
+#: and the field left; then an option's whole words pasted and taken with Enter; then Build.
+#: What the select shows and the options its search lists, after each step.
+_SEARCH_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const [base, search, paste] = [process.argv[2], process.argv[3], process.argv[4]];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-new:not([disabled])', { state: 'visible' });
+  await quiet();
+  await page.click('#shep-ds-new');
+  await page.waitForSelector('#shep-ds-build-panel', { state: 'visible' });
+  await quiet();
+  await page.fill('#shep-ds-build-name input', 'fresh-a');
+  for (const [key, value] of [['num-train', '200'], ['num-val', '50']]) {
+    await page.fill(`#shep-ds-build-${key} input`, value);
+  }
+  await quiet();
+  const input = page.locator('#shep-ds-pick-mondo input[role="combobox"]');
+  const list = async () => { const id = await input.getAttribute('aria-controls');
+    return page.$$eval(`#${id} [role=option]`, (os) => os.map((o) => o.getAttribute('aria-label') || o.textContent.trim()))
+      .catch(() => []); };
+  const out = {};
+  await input.click();
+  await page.keyboard.type(search);
+  out.searched = await list();
+  await page.keyboard.press('Enter');
+  await quiet();
+  out.afterSearch = await input.inputValue();
+  await input.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  out.whileCleared = await list();
+  await page.keyboard.press('Tab');
+  await quiet();
+  out.afterClear = await input.inputValue();
+  await input.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText(paste);
+  await page.keyboard.press('Enter');
+  await quiet();
+  out.afterPaste = await input.inputValue();
+  out.build = await page.$eval('#shep-ds-build', (b) => !b.disabled);
+  out.why = await page.$eval('#shep-ds-build-note', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+  out.name = await page.inputValue('#shep-ds-build-name input');
+  if (out.build) { await page.click('#shep-ds-build'); await quiet(); }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows(built, tmp_path,
+                                                                             monkeypatch):
+    """**A18: search, clear and paste in the lists**, in a real browser (the build form's
+    MONDO select, two ready files, none chosen for the reader): part of a release typed
+    lists the one file it names and Enter takes it; the search text cleared and the field
+    left keeps that file chosen (a select never reads half-typed words as a choice); an
+    option's whole words pasted and Enter take that file; Build workspace then
+    hands the service exactly the digest the select shows, never one typed or drawn before.
+    The waits are the page's own requests answered (`QUEUE_JS`), never a sleep."""
+    from src.api.services import workspace_builds
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    asked = []
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+        "success": False, "job_id": None, "error": "Nothing was started.", "problems": {}})
+    labels = dict((value, label) for label, value in bf.pick_choices(dsp.read_datasets(), "mondo"))
+    newer, older = built["digests"]["mondo"], built["older"]
+    assert set(labels) == {newer, older}, labels
+    from src.webui.app import create_gradio_app, mount_options
+
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_SEARCH_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], "2026-10", labels[newer], timeout=300)
+    assert seen["build"] is True, seen
+    assert seen["searched"] == [labels[older]], seen
+    assert seen["afterSearch"] == labels[older], seen
+    assert seen["afterClear"] == labels[older], seen
+    assert seen["afterPaste"] == labels[newer], seen
+    assert seen["build"] is True, seen
+    assert len(asked) == 1 and asked[0].sources["mondo"] == newer, asked
+
+
 _BUILD_JS = """() => {
   const rect = (e) => e && e.getClientRects().length ? e.getBoundingClientRect() : null;
   const at = (q) => q && { top: q.top, bottom: q.bottom, left: q.left, right: q.right };

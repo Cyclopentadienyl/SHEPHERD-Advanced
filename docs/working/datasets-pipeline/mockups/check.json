@@ -207,6 +207,34 @@
    "layout": "side"
   }
  },
+ "B6_build_interrupted": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 371,
+     "sh": 796
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
  "S1_sources_zero": {
   "1850x960": {
    "minFont": 14,
@@ -265,9 +293,9 @@
     {
      "id": "shep-ds-details",
      "more": true,
-     "edge": true,
+     "edge": false,
      "h": 467,
-     "sh": 500
+     "sh": 508
     }
    ],
    "overlaps": [],
@@ -375,7 +403,7 @@
      "more": true,
      "edge": false,
      "h": 467,
-     "sh": 510
+     "sh": 518
     }
    ],
    "overlaps": [],
@@ -401,9 +429,9 @@
     {
      "id": "shep-ds-details",
      "more": true,
-     "edge": true,
+     "edge": false,
      "h": 467,
-     "sh": 611
+     "sh": 652
     }
    ],
    "overlaps": [],
@@ -429,9 +457,57 @@
     {
      "id": "shep-ds-details",
      "more": true,
+     "edge": true,
+     "h": 467,
+     "sh": 495
+    }
+   ],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S11_sources_interrupted": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  }
+ },
+ "S12_sources_sent_failed": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [],
+   "overlaps": [],
+   "clipped": [],
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "kept once by their content",
+   "sideways": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
      "edge": false,
      "h": 467,
-     "sh": 487
+     "sh": 475
     }
    ],
    "overlaps": [],
@@ -499,7 +575,7 @@
      "more": true,
      "edge": false,
      "h": 403,
-     "sh": 579
+     "sh": 528
     }
    ],
    "overlaps": [],
@@ -512,15 +588,7 @@
    "minFont": 14,
    "minFontText": "in the results registry",
    "sideways": false,
-   "regions": [
-    {
-     "id": "shep-ds-details",
-     "more": true,
-     "edge": false,
-     "h": 642,
-     "sh": 653
-    }
-   ],
+   "regions": [],
    "overlaps": [],
    "clipped": [],
    "layout": "side"
@@ -535,7 +603,7 @@
      "more": true,
      "edge": false,
      "h": 402,
-     "sh": 794
+     "sh": 764
     }
    ],
    "overlaps": [],
@@ -552,9 +620,9 @@
     {
      "id": "shep-ds-details",
      "more": true,
-     "edge": true,
-     "h": 636,
-     "sh": 704
+     "edge": false,
+     "h": 643,
+     "sh": 654
     }
    ],
    "overlaps": [],
@@ -571,7 +639,7 @@
      "more": true,
      "edge": false,
      "h": 403,
-     "sh": 867
+     "sh": 837
     }
    ],
    "overlaps": [],
@@ -593,15 +661,7 @@
    "minFont": 14,
    "minFontText": "in the results registry",
    "sideways": false,
-   "regions": [
-    {
-     "id": "shep-ds-details",
-     "more": true,
-     "edge": false,
-     "h": 403,
-     "sh": 416
-    }
-   ],
+   "regions": [],
    "overlaps": [],
    "clipped": [],
    "layout": "side"

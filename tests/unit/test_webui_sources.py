@@ -30,12 +30,18 @@ INTERFACE_SPEC §5.6.1's changes 1-5. What these pin:
 - **zero setup**: the source files folder's notice alone, Get dimmed with its
   phrase ("Needs a source files folder");
 - **D8 on every handler that acts**, **everything escaped**, **no server path**;
+- **the races** (A18, stage G3; the event order controlled by a held handler, never a
+  sleep): Get right after a Check starts the batch with that Check, a click and a tick
+  during a held read are kept and drawn last, a slow download completing is drawn while
+  the reader's choice stays; a reload, another page and a reopening reattach to the job,
+  and Cancel carries its id (A08, in a real browser);
 - one real-app look at 1850 x 960 and 1280 x 720 (the WebUI skill's §12).
 
 Module: tests/unit/test_webui_sources.py
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import re
 from pathlib import Path
@@ -704,9 +710,19 @@ def test_sources_is_the_second_view_and_its_writers_run_in_the_selection_group()
             assert fn.queue is not False, name
     for name in ("_on_row", "_on_tick", "_on_details_act"):
         assert fns[name].trigger_mode == "multiple", name
-    # The acts that start or stop a job run one at a time, outside the selection group.
+    # The acts that start or stop a job run one at a time, outside the selection group; Get
+    # first waits in it for the choices asked before it (A18, G3), Cancel never (it carries
+    # the job drawn when it was pressed, A08).
     for name in ("_on_get", "_on_cancel"):
         assert (fns[name].concurrency_id, fns[name].concurrency_limit) == (sv.ACT_CONCURRENCY, 1)
+    from tests.fixtures.datasets_states import clicked
+
+    get_steps = [fn.name for fn in clicked(demo, sv.GET_ID)]
+    assert get_steps[:2] == ["_after_the_choices", "_on_get"], get_steps
+    wait = fns["_after_the_choices"]
+    assert (wait.concurrency_id, wait.concurrency_limit) == (dsp.DATASETS_SELECTION, 1)
+    assert wait.inputs == [] and wait.outputs == []
+    assert "_after_the_choices" not in [fn.name for fn in clicked(demo, sv.CANCEL_ID)]
     # The poll: the shell's fast timer, off the queue, writing only what it saw and a hand-off
     # (the page's one tick for its data views since G2: Sources' and the build's).
     poll = fns["_poll"]
@@ -753,6 +769,323 @@ def test_every_new_public_name_has_a_production_caller():
     for name in sv.__all__:
         uses = len(re.findall(rf"\b{re.escape(name)}\b", source))
         assert uses >= 2, name
+
+
+# --------------------------------------------------------------------------- races (A18)
+# The Datasets round's A18, through the page served by Gradio (`served_page.ServedSession`:
+# events joined as the browser joins them, each `.then` asked once the step before it
+# answered): the event order is controlled by holding one handler inside its work on an
+# `threading.Event` until the test releases it, never by a sleep.
+def _fn(demo, name, output_id=None):
+    from tests.fixtures.datasets_states import listener
+
+    return listener(demo, name, output_id)
+
+
+def _data(fn, **values):
+    from tests.fixtures.datasets_states import join_data
+
+    return join_data(fn, **values)
+
+
+def _opened(browser, demo):
+    """The page opened on Sources, as the browser opens it: the page's opening, then the
+    view's read (its data, the role chosen and the batch drawn in the session)."""
+    opening = next(fn for fn in demo.fns.values() if fn.name == "_refresh")
+    assert browser.wait(browser.join(opening, _data(opening, **{"shep-ds-view": sv.VIEW})))
+    redraw = _fn(demo, "_redraw", "shep-ds-src-table")
+    assert browser.wait(browser.join(redraw, _data(redraw, **{"shep-ds-view": sv.VIEW})))
+    return redraw
+
+
+def test_get_right_after_a_check_starts_the_batch_with_that_check(store, monkeypatch):
+    """**A18: Get right after a source change** (controlled order, no sleep). The reader
+    chooses MONDO, presses Check on its file with no receipt (the change: that file by its
+    digest joins the next Get) and presses Get while the Check is still being drawn. Get
+    starts the batch the reader made, the Check's digest in it, never the one drawn before.
+    At G1's wiring Get ran in the acts' group alone: it read the batch drawn before the Check
+    (the gene file only) and started that, while the Check waited in the selection group
+    (fails at 3be32bf: started without MONDO). Get now first waits in the selection group
+    for the choices asked before it (`sources_view._after_the_choices`)."""
+    import threading
+
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import ServedSession, served
+
+    from tests.fixtures.datasets_states import clicked
+
+    operator_mode(monkeypatch)
+    started, called = [], threading.Event()
+
+    def start(items, **kwargs):
+        started.append([(i.role, i.method, i.sha256) for i in items])
+        called.set()
+        return {"success": True, "job_id": JOB_ID}
+
+    monkeypatch.setattr(source_acquisition, "start", start)
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+    real = sv._on_details_act
+
+    @functools.wraps(real)     # Gradio hands the event and the request by the real signature
+    def held_act(*args, **kwargs):
+        if hold.is_set():
+            hold.clear()
+            entered.set()
+            assert release.wait(30), "never released"
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(sv, "_on_details_act", held_act)
+    demo, _ctx, _fns = _page()
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        _opened(browser, demo)
+        row = _fn(demo, "_on_row")
+        assert browser.wait(browser.join(row, _data(row), {"key": "mondo"}))
+        act = _fn(demo, "_on_details_act")
+        hold.set()
+        checked = browser.join(act, _data(act), {"act": "check", "sha": store["shas"]["mondo-x"]})
+        assert entered.wait(30), "the Check did not start"
+        steps = clicked(demo, sv.GET_ID)
+        names = [fn.name for fn in steps]
+
+        def press():
+            for fn in steps[:names.index("_on_get") + 1]:
+                assert browser.wait(browser.join(fn, _data(fn)), timeout=60), fn.name
+
+        presser = threading.Thread(target=press, daemon=True)
+        presser.start()
+        # Get asked while the Check is held: it starts nothing before the Check is drawn (a
+        # Get beside the selection group starts at once: seen here within the bound).
+        early = called.wait(3)
+        release.set()
+        assert browser.wait(checked)
+        presser.join(60)
+        assert not presser.is_alive()
+    assert not early, f"Get started while the Check was still being drawn: {started}"
+    assert started == [[("mondo", "adopted", store["shas"]["mondo-x"]),
+                        ("genes_to_phenotype", "configured", None)]], started
+
+
+def test_a_click_during_a_sources_read_is_kept_and_drawn_last(store, monkeypatch):
+    """**A18: a click during a Sources refresh** (controlled order, no sleep). The view's read
+    (an opening, a view chosen, a poll's hand-off) is held inside its read of the store while
+    the reader chooses MONDO and ticks HPO; released, the read ends first and the two choices
+    are drawn after it: MONDO stays the role shown and HPO stays ticked. A choice outside the
+    selection group would run during the held read, which then wrote back the role it had
+    started from (the gene file, the first with nothing ready); checked against that variant
+    (G3's mutations record)."""
+    import threading
+
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import ServedSession, served
+
+    from tests.fixtures.datasets_states import drawn
+
+    operator_mode(monkeypatch)
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+    real = sv.read_sources
+
+    def read_sources(*args, **kwargs):
+        if hold.is_set():
+            hold.clear()
+            entered.set()
+            assert release.wait(30), "never released"
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(sv, "read_sources", read_sources)
+    demo, _ctx, _fns = _page()
+    role_state = _fn(demo, "_on_row").outputs[0]
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        redraw = _opened(browser, demo)
+        assert browser.state(role_state) == "genes_to_phenotype"
+        hold.set()
+        reading = browser.join(redraw, _data(redraw, **{"shep-ds-view": sv.VIEW}))
+        assert entered.wait(30), "the read did not start"
+        row, tick = _fn(demo, "_on_row"), _fn(demo, "_on_tick")
+        chosen = browser.join(row, _data(row), {"key": "mondo"})
+        ticked = browser.join(tick, _data(tick), {"tick": "hpo", "on": True})
+        assert not browser.wait(chosen, timeout=1.5), "the choice ran beside the held read"
+        release.set()
+        assert browser.wait(reading, chosen, ticked)
+        assert browser.order.index(reading) < browser.order.index(chosen) < browser.order.index(ticked)
+        assert browser.state(role_state) == "mondo", "the click was undone"
+        assert browser.state(tick.outputs[0]) == {"hpo": True}, "the tick was undone"
+
+        assert 'data-key="mondo" tabindex="0" aria-current="true"' in drawn(
+            browser, chosen, row, "shep-ds-src-table")
+        assert drawn(browser, ticked, tick, sv.GET_ID)["value"] == "Get 2 files"
+
+
+#: A slow download completing while the page stays open (A18): Sources opened during the
+#: download, the reader chooses Gene annotations, the download ends (`flag`'s file: the
+#: runner's answers in the test flip when it is written) and the shell's tick hands the end
+#: to the view. What the job line, Cancel, Get and the rows say before and after.
+_COMPLETING_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const [base, flag] = [process.argv[2], process.argv[3]];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  const facts = () => page.evaluate(() => {
+    const t = (s) => ((document.querySelector(s) || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    const shown = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; };
+    const current = document.querySelector('#shep-ds-src-table tr[aria-current]');
+    return { line: t('#shep-ds-src-note'), cancel: shown('#shep-ds-src-cancel'),
+             get: t('#shep-ds-src-get'), getOn: !document.querySelector('#shep-ds-src-get').disabled,
+             mondo: t('#shep-ds-src-table tr[data-key="mondo"]'),
+             selected: current && current.getAttribute('data-key') };
+  });
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-view', { state: 'visible' });
+  await quiet();
+  await page.click("#shep-ds-view label:has(input[value='sources'])");
+  await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
+  await quiet();
+  const row = '#shep-ds-src-table tr[data-key="genes_to_phenotype"]';
+  await page.click(`${row} td:nth-child(2)`);
+  await page.waitForSelector(`${row}[aria-current]`);
+  await quiet();
+  const out = { before: await facts() };
+  fs.writeFileSync(flag, 'done');
+  await page.waitForFunction(() => /Downloaded/.test(
+    (document.querySelector('#shep-ds-src-note') || {}).textContent || ''), null, { timeout: 30000 })
+    .catch(() => {});
+  await quiet();
+  out.after = await facts();
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_a_slow_download_completing_is_drawn_and_keeps_the_readers_choice(
+        store, tmp_path, monkeypatch):
+    """**A18: a slow download completing** while Sources stays open (a real browser, the
+    page's own requests the waits, no sleep): during the download the job line reads
+    "Downloading 1 of 2: MONDO" with Cancel download, MONDO's row its bytes and the reader
+    chooses Gene annotations; when the runner's job ends, the shell's tick hands the end to
+    the view, which draws "Downloaded 2 files at …" in the same line, Cancel gone, the bytes
+    gone from MONDO's row, Get pressable again, and Gene annotations still the role shown:
+    the completion is drawn, and no choice the reader made is undone by it."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    flag = tmp_path / "flag"
+    kept = {"level": "buildable", "reason": None}
+    running = _job(progress={"stage": "receiving", "role": "mondo", "done": 23_400_000,
+                             "total": 53_400_000, "unit": "bytes", "items": {}})
+    done = _job("completed", progress={"items": {"mondo": kept, "genes_to_phenotype": kept}},
+                ended="2026-11-29T07:44:00Z")
+    monkeypatch.setattr(training_manager, "last_job", lambda kind: (
+        (done if flag.exists() else running) if kind == "sources" else None))
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: [] if flag.exists()
+                        else _running_slot())
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_COMPLETING_JS.replace("__QUEUE_JS__", __import__("json").dumps(QUEUE_JS)),
+                        tmp_path, base[:-len("gradio_api")], str(flag), timeout=300)
+    before, after = seen["before"], seen["after"]
+    assert before["line"].endswith("Downloading 1 of 2: MONDO"), before
+    assert before["cancel"] and not before["getOn"] and "23.4 of 53.4 MB" in before["mondo"], before
+    assert before["selected"] == "genes_to_phenotype", before
+    assert after["line"].endswith("Downloaded 2 files at 07:44 UTC."), after
+    assert not after["cancel"] and "of 53.4 MB" not in after["mondo"], after
+    assert after["selected"] == "genes_to_phenotype", after
+    assert after["getOn"] and after["get"] == "Get 1 file", after
+
+
+#: A08 in a real browser: Sources opened during a download, then the page reloaded, then
+#: another page opened and Datasets again: the job line each time, then Cancel download.
+_REATTACH_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const base = process.argv[2];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  const sources = async () => {
+    if (!(await page.$('#shep-tab-research-button[aria-selected="true"]'))) {
+      await page.click('#shep-tab-research-button', { force: true });
+    }
+    await page.click('#shep-page-datasets-button', { force: true });
+    await page.waitForSelector('#shep-ds-view', { state: 'visible' });
+    await quiet();
+    if (!(await page.$('#shep-ds-src-main:visible'))) {
+      await page.click("#shep-ds-view label:has(input[value='sources'])");
+      await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
+      await quiet();
+    }
+    return page.$eval('#shep-ds-src-note', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+  };
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  const out = { opened: await sources() };
+  await page.reload();
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await quiet();
+  out.reloaded = await sources();
+  await page.click('#shep-page-training-button', { force: true });
+  await page.waitForSelector('#shep-page-training-button[aria-selected="true"]');
+  await quiet();
+  out.reopened = await sources();
+  await page.click('#shep-ds-src-cancel');
+  await quiet();
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_a_reload_a_page_change_and_a_reopening_reattach_to_the_job_drawn(
+        store, tmp_path, monkeypatch):
+    """**A08 in a real browser**: a download runs; Sources opened, the page reloaded, Training
+    opened and Datasets again each draw the same job ("Downloading 1 of 2: MONDO", read from
+    the runner, the browser holding no job), and Cancel download then asks the runner to
+    cancel exactly that job's id. A job that started after the drawing is not the one
+    cancelled (the unit test `test_cancel_carries_the_exact_job_id_drawn_and_a_reload_
+    reattaches_to_it`)."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    running = _job(progress={"stage": "receiving", "role": "mondo", "done": 23_400_000,
+                             "total": 53_400_000, "unit": "bytes", "items": {}})
+    _no_job(monkeypatch, running, _running_slot())
+    cancelled = []
+    monkeypatch.setattr(training_manager, "cancel_job",
+                        lambda job_id, **kw: cancelled.append(job_id) or {"success": True})
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_REATTACH_JS.replace("__QUEUE_JS__", __import__("json").dumps(QUEUE_JS)),
+                        tmp_path, base[:-len("gradio_api")], timeout=300)
+    for when in ("opened", "reloaded", "reopened"):
+        assert seen[when].endswith("Downloading 1 of 2: MONDO"), (when, seen)
+    assert cancelled == [JOB_ID], cancelled
 
 
 # --------------------------------------------------------------------------- the look

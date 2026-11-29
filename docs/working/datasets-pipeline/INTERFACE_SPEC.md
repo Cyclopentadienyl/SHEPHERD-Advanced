@@ -1593,6 +1593,73 @@ group), where it differs from the mockups B1-B5 and W1-W3 or decides what they l
 - **Read-only**: New workspace…, the fields, Build and Cancel build are locked with D8's phrase.
 - Firefox is not installed in this environment; the look ran in Chromium only.
 
+*2026-11-29, L-gui stage G3 (the lane's checks and records), what was checked and where, what it
+found, and the built screens against the CP0 mockups:*
+
+- **A17, every state rendered** (`test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding`):
+  the real dashboard (`app.create_gradio_app`, mounted as the API mounts it) over real folders
+  (`tests/fixtures/datasets_states.py`: a store with all four roles and an older MONDO, one with three and a
+  digest-named MONDO of no receipt, an empty one; a workspace built from the four files and the demo, whose
+  model is served, with two versions in the registry), the runner's answers standing in for a job
+  (`last_job`, `running_jobs`). Nine states (zero setup, empty, partial with an unknown version and a saved
+  address not in effect yet, downloading with a declared total, receiving without one, building, failed with
+  long errors, cancelled, interrupted), each view they change reached by acting on the page
+  (`browser.UI_WALK_JS`' new ``act`` steps: a view chosen, a row chosen, a form opened, Evaluation data's
+  preview made and then changed for its two-line warning), at every layout size, as an operator and as a
+  read-only viewer: 46 views, 598 stops. `layout_problems` at zero everywhere, `ui_problems` at zero at every
+  window at or above the floor (under it the document scrolls by design), the focus walked at 1850 × 960
+  and 1280 × 720, each view's primary inside the window, each state's own words drawn where it is said, D8's
+  phrase in every read-only state but zero setup. Sending a file (S9) is not walked: the intake lane's browser
+  receiver is not on this branch.
+- **What the walk found.** The walk's ``edge-heading`` rule counted the controls after a region (its panel's
+  footer: Import and Close) as the last heading's, so Evaluation data's form ending at its preview's heading
+  over words alone read as a lone title at 1280 × 720 (the rule fixed: only the heading's controls in the
+  region; its self-test fails on the old rule). Nothing else: no page change was needed for A17. Seen in the
+  shots and recorded for the owner's look, not changed: a long failure reason leads Sources' failure block
+  cut at 140 characters ("… not …"), its whole text behind Details ›; at 1280 × 720 the stale preview's ▲
+  lies under the import form's fade, Import dimmed beside "Preview again first.".
+- **A18, controlled event order** (an `threading.Event` holding one handler inside its work, never a sleep):
+  Get right after a Check (`test_webui_sources.py`; **a defect of G1's wiring, fixed**: Get ran in the acts'
+  group alone and read the batch drawn before a Check, a tick or an Add still waiting in the selection group,
+  so it started the old batch; Get now first waits in the selection group, `sources_view._after_the_choices`,
+  while Cancel still carries the job drawn when pressed); a click and a tick during a held Sources read;
+  Build right after another MONDO file is chosen (`test_webui_datasets.py`: the digest shown is the one
+  submitted); a fast switch, a Workspaces row then Evaluation data's Workspace select, the first held; search,
+  clear and paste in the build form's MONDO select, then Build (a real browser); a slow download completing
+  while Sources stays open, the reader's chosen role kept (a real browser, the tick's hand-off). The slow
+  workspace read is G4's existing test.
+- **A19**: no Datasets listener writes the served model and no Datasets module reaches the serving lifecycle;
+  Workspaces and Evaluation data draw the one selected workspace, Sources takes none.
+  **A08** in a real browser: Sources opened, the page reloaded, Training and Datasets again each draw the same
+  job, and Cancel download asks for exactly its id. **A09**: the walk's downloading and receiving states keep
+  Use for training pressable beside the dimmed New workspace… and its need line (G1 and G2's unit tests
+  keep the rest). **A03** and **T02.3** are G1's tests.
+- **Mutations** (each broken variant fails its test, the lane's evidence `ev/g3/mutations`): Get without its
+  wait; a role chosen outside the selection group; Build handing the drawn values; a row's choice outside the
+  group; the old ``edge-heading`` rule; Use for training writing the served model; the tick never handing a
+  job's end over; a download's job line not drawn (the A17 walk).
+- **The built screens against the mockups** (the mockups README dates its own changes, §5.6.1's items 1-6):
+
+  | Mockup | Built | Why |
+  |---|---|---|
+  | Roles HPO first (all S and B states) | MONDO, HPO, Disease annotations, Gene annotations | the order a Get runs them (G1, G2) |
+  | Add a file: This computer and Import folder (S2, S3, S9) | Import folder only; S9 not built | the intake lane's `file_intake` is not on this branch; the seam is `sources_view._add_group` |
+  | "Another URL…" (§4.4) | not built | no mockup drew it; Change source… keeps a lasting address (G1) |
+  | Change source…: a help bubble on the format | the format words under the field, Save secondary | `test_webui_help` forbids a new `info=` source; the view's one primary stays Get |
+  | S6 details: Reached, Refused at, Why, Asked, Answered by, Then | Reached, Why, Asked, Then | a failed item's progress carries no hops |
+  | S6 lead: the reason in a few words | the server's reason, cut at 140 characters | the server's words are kept; the whole reason is under Details › (an owner look) |
+  | Job line in its own footer note | the shared reason line beside Get (`.shep-reason`) | R-WHY: a dimmed Get has its reason beside it |
+  | B3: seven stages | eight: "Check the form" first, the two annotation parses one stage | the build lane's progress stages |
+  | B1: "Val disease fraction" | "Val fraction" | the five numbers fit one line at 1850 |
+  | B1 options: declared version · digest | release · 12-hex digest | the version's last segment (`renderers.release_words`) |
+  | B2: the field's ✕ shown at once | under a field once it is touched; the first need beside Build | a fresh form is not a page of red |
+  | W3 Sources cell: a comma | " · " between the two releases | each release one fact (`chain_html`) |
+  | B4: Log behind Details › | Stage, Why, Job | the runner keeps its last lines; the reason reads them |
+  | S12 (added): Get ended, a sent file | as drawn, the need line over the job line | — |
+  | Data locations (not mocked): five rows in view | the body scrolls with the shared cue at 1850 × 960 | five rows fit only at 16.9em boxes (G2's measure) |
+
+- Firefox is not installed here: every browser check ran in Chromium only.
+
 ### 5.7 L-integration (T07, T08 preparation)
 
 - **Owns:**

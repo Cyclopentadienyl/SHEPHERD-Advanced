@@ -30,8 +30,7 @@ REPO = Path(__file__).resolve().parents[5]  # docs/working/datasets-pipeline/moc
 sys.path.insert(0, str(REPO))
 
 from src.config.server_settings import (  # noqa: E402
-    CHOOSE_IN_DATA_LOCATIONS, DATA_LOCATIONS_TARGET, INTAKE_DIR_NOTICE, Notice, REGISTRY_NOTICE,
-    WORKSPACES_ROOT_NOTICE)
+    INTAKE_DIR_NOTICE, REGISTRY_NOTICE, SOURCES_DIR_NOTICE, WORKSPACES_ROOT_NOTICE)
 from src.webui.app import dashboard_head  # noqa: E402
 from src.webui.components import renderers as r  # noqa: E402
 from src.webui.components.help import copy_button, help_button  # noqa: E402
@@ -41,24 +40,10 @@ e = r.e
 HERE = Path(__file__).resolve().parent
 
 # =============================================================================
-# The sources folder's notice, as the settings lane defines it (§2.1: its words
-# here are the proposal; the shape is server_settings.Notice, drawn by the one
-# notice_block).
+# The sources folder's notice is the settings lane's (`server_settings.SOURCES_DIR_NOTICE`,
+# 2026-11-29: the words this mockup proposed at CP0), its phrase `renderers.REASONS`'
+# "sources_dir" ("Needs a source files folder"), drawn as every notice is.
 # =============================================================================
-SOURCES_DIR_NOTICE = Notice(
-    key="sources_dir",
-    summary="No source files folder is set.",
-    short="no source files folder is set",
-    action=CHOOSE_IN_DATA_LOCATIONS,
-    target=DATA_LOCATIONS_TARGET,
-    details=(
-        "Holds: the ontology and annotation files, kept once by content",
-        "Until set: nothing can be downloaded or added",
-        "Suggested: ~/SHEPHERD-data/sources (Create suggested folder)",
-    ),
-    ref=("SHEPHERD_SOURCES_DIR",),
-    name="Source files folder",
-)
 
 
 def notice(n, **kw) -> str:
@@ -66,14 +51,7 @@ def notice(n, **kw) -> str:
 
 
 def phrase(n, control: str) -> str:
-    """R-WHY: a dimmed control's phrase, keyed to its notice. The sources
-    folder's phrase is the proposal ("Needs a source files folder"); the
-    others are the app's own (`renderers.REASONS`)."""
-    if n is SOURCES_DIR_NOTICE:
-        return (f'<p class="shep-reason shep-nb-rel shep-why-line" data-notice-rel="sources_dir">'
-                f'{r.DISABLED_MARK}<span class="shep-nb-text"><button type="button" class="shep-why" '
-                f'data-why="sources_dir" data-for="{e(control)}" data-why-notice="sources_dir">'
-                f"Needs a source files folder</button></span></p>")
+    """R-WHY: a dimmed control's phrase, keyed to its notice (`renderers.REASONS`)."""
     return r.phrase_line(notice_view(n), control=control)
 
 
@@ -579,6 +557,15 @@ def state_ws_failed() -> str:
     return page("Workspaces", left, form_panel(body, foot, title="Workspace build", right="the latest build"))
 
 
+def state_ws_interrupted() -> str:
+    left = ws_left(ws_table(WS_ROWS, ""), count=2, new_ws=btn("New workspace…", eid="shep-ds-new"))
+    body = (state_notice("neutral", "Interrupted when the service stopped.",
+                         then="Nothing was published. The form keeps its values.")
+            + build_form(mondo="2026-11-03 · 4f1c2e9a07bd"))
+    foot = ft(btn("Build again", "primary", eid="shep-ds-build") + btn("Close", eid="shep-ds-close"))
+    return page("Workspaces", left, form_panel(body, foot, title="Workspace build", right="the latest build"))
+
+
 def state_ws_done() -> str:
     rows_ = [WS_ROWS[0], WS_ROWS[1]]
     left = ws_left(ws_table(rows_, "hpo-2026-11"), count=2, new_ws=btn("New workspace…", eid="shep-ds-new"))
@@ -605,7 +592,7 @@ def src_table(rows_: list, selected: str, *, disabled: bool = False) -> str:
         on = key == selected
         body.append(
             f'<tr class="{"shep-on" if on else ""}" data-key="{key}" tabindex="0"{" aria-current=\"true\"" if on else ""}>'
-            f'<td class="shep-ds-ck">{checkbox(key, f"Download {name}", checked, disabled)}</td>'
+            f'<td class="shep-ds-ck">{checkbox(key, f"Get {name}", checked, disabled)}</td>'
             f'<td><span class="shep-w600">{e(name)}</span> <span class="shep-muted shep-ds-file">{e(fname)}</span></td>'
             f'<td>{ready}</td><td class="shep-nowrap">{newest}</td></tr>')
     return (f'<div class="shep-tbl-wrap"><table class="shep-tbl shep-ds-roles" aria-label="Source files">'
@@ -641,7 +628,7 @@ def add_group(*, source: str = "This computer", disabled: bool = False, lock: bo
                     disabled=disabled, classes="shep-seg-whole")
     if source == "This computer":
         pick = btn("Choose a file…", eid="shep-ds-choose", disabled=disabled or bool(sending), lock=lock)
-        info = f"Up to {'1 GB' if role == 'MONDO' else '256 MB'}. Checked as {role} before it is kept."
+        info = f"Up to {'1 GB' if role == 'MONDO' else '250 MB'}. Checked as {role} before it is kept."
     else:
         pick = (dropdown("shep-ds-intake", "File in the import folder", "mondo-2026-11-03.obo · 53.4 MB",
                          disabled=disabled, width="shep-ds-pick")
@@ -684,7 +671,7 @@ MONDO_FILES = [
 
 def src_foot(*, n: int, disabled: bool = False, reason: str = "", lock: bool = False, extra: str = "",
              label: str = "") -> str:
-    words = label or ("Download" if n == 0 else f"Download {n} file{'' if n == 1 else 's'}")
+    words = label or ("Get" if n == 0 else f"Get {n} file{'' if n == 1 else 's'}")
     return ft(btn(words, "primary", eid="shep-ds-download", disabled=disabled, lock=lock) + extra
               + (ft_note(reason) if reason else ""))
 
@@ -702,13 +689,13 @@ def state_src_empty() -> str:
     rows_ = {k: (True, grey("None yet"), e("—")) for k, *_ in ROLES}
     left = src_left(src_table(rows_, "mondo"), src_foot(
         n=4, reason='<span class="shep-note">From each configured source, one after another.</span>'))
-    right = src_details("mondo", [], add=add_group(), empty="None yet. Download it, or add one below.")
+    right = src_details("mondo", [], add=add_group(), empty="None yet. Get it, or add one below.")
     return page("Sources", left, right)
 
 
 def state_src_acquired() -> str:
     left = src_left(src_table(ACQUIRED, "mondo"), src_foot(
-        n=0, disabled=True, reason=need("tick a file to download")))
+        n=0, disabled=True, reason=need("tick a file to get")))
     right = src_details("mondo", MONDO_FILES, add=add_group(source="Import folder"))
     return page("Sources", left, right)
 
@@ -738,7 +725,7 @@ def state_src_running(unknown_total: bool = False) -> str:
         sel, job = "mondo", running("Downloading 1 of 2: MONDO")
         files, empty = [], "None yet: the download is under way."
     left = src_left(src_table(rows_, sel, disabled=True), ft(
-        btn("Download", "primary", eid="shep-ds-download", disabled=True)
+        btn("Get", "primary", eid="shep-ds-download", disabled=True)
         + btn("Cancel download", eid="shep-ds-cancel")
         + ft_note(f'<span class="shep-ds-job">{job}</span>')))
     if unknown_total:
@@ -770,7 +757,8 @@ def state_src_failed() -> str:
               ("Why", e(LONG_SRC_ERROR)), ("Asked", r.token_html(URL["mondo"])),
               ("Answered by", r.token_html("https://github.com/monarch-initiative/mondo/releases/download/"
                                            "v2026-11-03/mondo.obo")),
-              ("Then", "the OWL address was not tried: a refused file stops the list")])
+              ("Then", "Not tried: the first address answered with a whole file, and a file that "
+                       "fails its check is not followed by the next address.")])
     right = src_details("mondo", [], add=fail + add_group(), empty="None yet.")
     return page("Sources", left, right)
 
@@ -784,13 +772,42 @@ def state_src_cancelled() -> str:
     return page("Sources", left, right)
 
 
+def state_src_interrupted() -> str:
+    rows_ = dict(ACQUIRED)
+    rows_["mondo"] = (True, grey("Interrupted at 1.2 MB"), e("—"))
+    left = src_left(src_table(rows_, "mondo"), src_foot(
+        n=1, extra=ft_note(f'<span class="shep-ds-job">'
+                           f'{grey("Interrupted when the service stopped. Nothing was kept.")}</span>')))
+    right = src_details("mondo", [MONDO_FILES[0]], add=add_group())
+    return page("Sources", left, right)
+
+
+SENT_ERROR = "The file holds no MONDO term: it reads as another ontology, not MONDO."
+
+
+def state_src_sent_failed() -> str:
+    rows_ = dict(ACQUIRED)
+    rows_["mondo"] = (False, f'<div class="shep-ds-cell">{ok("1 file")}</div>'
+                             f'<div class="shep-ds-cell">{err("Not kept")}</div>', "2026-11-03")
+    left = src_left(src_table(rows_, "mondo"), ft(
+        btn("Get", "primary", eid="shep-ds-download", disabled=True)
+        + ft_note(need("tick a file to get"))
+        + ft_note(f'<span class="shep-ds-job">{err("Get ended: 1 of 1 file not kept.")}</span>')))
+    fail = state_notice(
+        "error", "Not kept. The file holds no MONDO term.",
+        then="Send the file again from this computer.",
+        rows=[("Reached", "Format checked: 12.0 MB"), ("Why", e(SENT_ERROR))])
+    right = src_details("mondo", [MONDO_FILES[0]], add=fail + add_group())
+    return page("Sources", left, right)
+
+
 def state_src_upload() -> str:
     left = src_left(src_table(ACQUIRED, "mondo"), src_foot(
-        n=0, disabled=True, reason=need("tick a file to download")))
-    sending = (f'<p class="shep-ds-lead shep-ds-send">{running("Sending mondo-2026-11-03.obo: 31.2 of 53.4 MB")}'
-               f"{bar(58.4)}</p>"
+        n=0, disabled=True, reason=need("tick a file to get")))
+    sending = (f'<p class="shep-ds-lead shep-ds-send">{running("Sending mondo-2026-11-03.obo")}</p>'
+               f'<p class="shep-ds-sub2">{bar(58.4)} 31.2 of 53.4 MB</p>'
                + '<p class="shep-ds-sub2"><b>Keep this page open until the file is sent.</b> '
-                 "The check then runs on the server.</p>"
+                 "It is checked when you press Get.</p>"
                + row(btn("Cancel sending", eid="shep-ds-cancel-send"), "shep-bar"))
     right = src_details("mondo", MONDO_FILES, add=add_group(sending=sending))
     return page("Sources", left, right)
@@ -811,9 +828,9 @@ def state_src_readonly() -> str:
 # Evaluation data
 # =============================================================================
 VERSIONS = [
-    ("mygene2-2026-10", "Supplied cases", "research_selection", "398 cases", "2026-11-20"),
+    ("mygene2-2026-10", "Supplied cohort version", "research_selection", "398 cases", "2026-11-20"),
     ("hpo-2026-11-val", "Generated split", "val", "600 cases", "2026-11-29"),
-    ("kg-edges-test-1", "Graph edges", "test", "11,872 edges", "2026-11-29"),
+    ("kg-edges-test-1", "KG edge set", "test", "11,872 edges", "2026-11-29"),
 ]
 
 
@@ -886,9 +903,9 @@ def state_ev_list() -> str:
 
 def import_form(kind: str, *, preview: str = "", label: str = "mygene2-2026-10", role: str = "research_selection",
                 checkpoint: str = "") -> str:
-    seg = segmented("shep-ds-kind", "Kind", ("Supplied cases", "Generated split", "Graph edges"), kind,
+    seg = segmented("shep-ds-kind", "Kind", ("Supplied cohort version", "Generated split", "KG edge set"), kind,
                     show_label=True, classes="shep-seg-whole")
-    if kind == "Supplied cases":
+    if kind == "Supplied cohort version":
         fields = (row(segmented("shep-ds-cfrom", "Case file from", ("Import folder", "This computer"),
                                 "Import folder", show_label=True)
                       + dropdown("shep-ds-cfile", "Case file", "mygene2-2026-10.json · 1.2 MB",
@@ -900,7 +917,7 @@ def import_form(kind: str, *, preview: str = "", label: str = "mygene2-2026-10",
     elif kind == "Generated split":
         fields = row(radios("shep-ds-split", "Split", ("train", "val"), "val",
                             info="The workspace’s own samples. A test split is not generated: "
-                                 "supply one, or use graph edges."),
+                                 "supply one, or take a KG edge set."),
                      "shep-fields shep-ds-row")
     else:
         fields = (row(dropdown("shep-ds-ckpt", "Checkpoint", checkpoint, disabled=not checkpoint,
@@ -910,7 +927,7 @@ def import_form(kind: str, *, preview: str = "", label: str = "mygene2-2026-10",
                   + row(radios("shep-ds-erole", "Role", ("val", "test"), "test"), "shep-fields shep-ds-row"))
     return (seg + fields + textbox("shep-ds-label", "Version label", label,
                                    info="A new label. The registry never replaces one.")
-            + row(btn("Preview", eid="shep-ds-preview", disabled=(kind == "Graph edges" and not checkpoint)),
+            + row(btn("Preview", eid="shep-ds-preview", disabled=(kind == "KG edge set" and not checkpoint)),
                   "shep-bar")
             + preview)
 
@@ -918,7 +935,7 @@ def import_form(kind: str, *, preview: str = "", label: str = "mygene2-2026-10",
 def preview_block(stale: bool = False) -> str:
     kv = r.summary_list([
         ("Workspace", f'hpo-2026-11 {fpv(FP["hpo-2026-11"], "", False)}'),
-        ("Kind and role", f'Supplied cases, {r.ident_html("research_selection")}'),
+        ("Kind and role", f'Supplied cohort version, {r.ident_html("research_selection")}'),
         ("Source", f'{r.ident_html("mygene2-2026-10.json")} {fpv(SHA["cases"], "", False)}'),
         ("Cases", "412 read, 398 kept"),
         ("Rejected", '14 <details class="shep-more shep-ds-inline"><summary>Which and why ›</summary></details>'),
@@ -939,7 +956,7 @@ def state_ev_form() -> str:
     left = ev_left(ev_table(""), count=3, import_btn=btn("Import version…", eid="shep-ds-import"))
     foot = ft(btn("Import", "primary", eid="shep-ds-commit", disabled=True) + btn("Close", eid="shep-ds-close")
               + ft_note(need("preview first")))
-    return page("Evaluation data", left, ev_form_panel(import_form("Supplied cases"), foot))
+    return page("Evaluation data", left, ev_form_panel(import_form("Supplied cohort version"), foot))
 
 
 def state_ev_preview() -> str:
@@ -947,7 +964,7 @@ def state_ev_preview() -> str:
     foot = ft(btn("Import", "primary", eid="shep-ds-commit") + btn("Close", eid="shep-ds-close")
               + ft_note('<span class="shep-note">Writes this preview’s 398 cases as '
                         '<span class="shep-nowrap">mygene2-2026-10</span>. Nothing is written before.</span>'))
-    return page("Evaluation data", left, ev_form_panel(import_form("Supplied cases", preview=preview_block()), foot))
+    return page("Evaluation data", left, ev_form_panel(import_form("Supplied cohort version", preview=preview_block()), foot))
 
 
 def state_ev_stale() -> str:
@@ -958,14 +975,14 @@ def state_ev_stale() -> str:
     foot = ft(btn("Import", "primary", eid="shep-ds-commit", disabled=True) + btn("Close", eid="shep-ds-close")
               + ft_note(need("preview again first")))
     return page("Evaluation data", left,
-                ev_form_panel(import_form("Supplied cases", preview=preview_block(stale=True)), foot))
+                ev_form_panel(import_form("Supplied cohort version", preview=preview_block(stale=True)), foot))
 
 
 def state_ev_edges() -> str:
     left = ev_left(ev_table(""), count=3, import_btn=btn("Import version…", eid="shep-ds-import"))
     foot = ft(btn("Import", "primary", eid="shep-ds-commit", disabled=True) + btn("Close", eid="shep-ds-close")
               + ft_note(need("preview first")))
-    body = import_form("Graph edges", label="kg-edges-test-2", checkpoint="")
+    body = import_form("KG edge set", label="kg-edges-test-2", checkpoint="")
     return page("Evaluation data", left, ev_form_panel(body, foot))
 
 
@@ -994,6 +1011,7 @@ STATES = {
     "B3_build_running": ("cfg", state_ws_running),
     "B4_build_failed_long": ("cfg", state_ws_failed),
     "B5_build_done": ("cfg", state_ws_done),
+    "B6_build_interrupted": ("cfg", state_ws_interrupted),
     "S1_sources_zero": ("first", state_src_zero),
     "S2_sources_empty": ("cfg", state_src_empty),
     "S3_sources_acquired": ("cfg", state_src_acquired),
@@ -1004,6 +1022,8 @@ STATES = {
     "S8_sources_done": ("cfg", state_src_done),
     "S9_sources_sending": ("cfg", state_src_upload),
     "S10_sources_readonly": ("ro", state_src_readonly),
+    "S11_sources_interrupted": ("cfg", state_src_interrupted),
+    "S12_sources_sent_failed": ("cfg", state_src_sent_failed),
     "E1_eval_zero": ("first", state_ev_zero),
     "E2_eval_list": ("cfg", state_ev_list),
     "E3_eval_form": ("cfg", state_ev_form),

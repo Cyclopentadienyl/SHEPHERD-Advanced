@@ -1091,8 +1091,11 @@ LOOK_JS = r"""
         }
       }
       // edgeHead (R-CUE): the last line in view is a heading or a field's label while everything
-      // it heads (its controls: a field's own, a heading's up to the next heading) lies under the
-      // edge, so the region seems to end at a title.
+      // it heads (its controls in the region: a field's own, a heading's up to the next heading)
+      // lies under the edge, so the region seems to end at a title. A control after the region
+      // (its panel's footer: Import beside a preview's heading) is no part of what the heading
+      // heads and lies under no edge of the region (the Datasets round's A17 walk, G3: the rule
+      // read Evaluation data's footer as the preview heading's controls).
       if (sy && below.length) {
         // A line is shown by half of it, as a control is seen (`seenAt`; the shell's `shows`).
         const shownLines = lines.filter((it) => g.contains(it.el) && scroller(it.el, 'y') === g
@@ -1104,7 +1107,7 @@ LOOK_JS = r"""
           const next = field ? null : [...g.querySelectorAll(HEADS)].find((h) => h !== head
             && !h.matches('[data-testid="block-info"]')
             && (head.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING));
-          const own = ctl.filter((c) => !c.matches('.shep-i, .shep-copy, .shep-help, button.shep-why')
+          const own = ctl.filter((c) => g.contains(c) && !c.matches('.shep-i, .shep-copy, .shep-help, button.shep-why')
             && (field ? field.contains(c) : ((head.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
               && !head.contains(c) && (!next || (c.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)))));
           // A control is seen by its value line where it holds one (its content box), else by
@@ -1643,8 +1646,15 @@ UI_PAGES = ("clinical", "datasets", "training", "finetune", "test", "models", "s
 #: diagnosis on Diagnosis first and waits for its rows to be drawn; the
 #: result stays for the stops after it. A checked stop also records
 #: ``repeats`` (each fingerprint drawn and how many times the page's text
-#: says it, `repeat_problems`); ``tag`` names its screenshot apart. The
-#: walk's browser sends `walk_ui`'s ``headers`` with every request
+#: says it, `repeat_problems`); ``tag`` names the stop and its screenshot apart.
+#: A stop with ``act`` (a list of steps: ``{"click": selector}``, ``{"fill":
+#: selector, "value": words}``, ``{"wait": selector}``, with ``"text"``: words
+#: it must come to hold, or ``{"top": true}``: every region scrolled back to its
+#: top, as the reader first sees it) takes them in order once its page is shown and settled, each
+#: step's requests answered before the next, so a state reached by acting on
+#: the page (a view switched to, a row chosen, a form opened and filled) is
+#: measured as the reader sees it; what they leave stays for the stops after
+#: it. The walk's browser sends `walk_ui`'s ``headers`` with every request
 #: (`READ_ONLY_HEADERS`: a read-only viewer), at its ``device_scale``.
 UI_WALK_JS = r"""
 const { chromium } = require('playwright');
@@ -1790,6 +1800,38 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
                                spec.rows, { timeout: 120000 });
     await idle();
   };
+  // A stop's steps (`stop.act`), taken once the page holds still at the stop's size: each
+  // waits for its element to be drawn, acts, and waits for the page's own requests to be
+  // answered (`idle`), so the next step sees what the one before it drew. A step that cannot
+  // be taken names itself and the stop it was at.
+  const act = async (steps) => {
+    await idle(); await settle();
+    for (const [n, step] of steps.entries()) {
+      const was = at;
+      at = `${was}, step ${n + 1} ${JSON.stringify(step)}`;
+      if (step.click) {
+        await page.waitForSelector(step.click, { state: 'visible', timeout: 30000 });
+        await page.click(step.click, { force: true });
+      } else if (step.fill) {
+        await page.waitForSelector(step.fill, { state: 'visible', timeout: 30000 });
+        await page.fill(step.fill, step.value);
+      } else if (step.wait) {
+        await page.waitForSelector(step.wait, { state: 'visible', timeout: 30000 });
+      } else if (step.top) {
+        await page.evaluate(() => { for (const e of document.querySelectorAll('*')) {
+          if (e.scrollTop) { e.scrollTop = 0; } } });
+      }
+      if (step.text) {
+        const sel = step.wait || step.click || step.fill;
+        await page.waitForFunction(([s, t]) => { const e = document.querySelector(s);
+          return !!e && new RegExp(t).test(e.textContent.replace(/\s+/g, ' ')); },
+                                   [sel, step.text], { timeout: 30000, polling: 'raf' });
+      }
+      await idle();
+      at = was;
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+  };
   const options = async () => {
     // Each select by a locator, found again at each act: a page's answer can
     // draw a select anew between two of them.
@@ -1825,10 +1867,12 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
     await page.setViewportSize({ width: w, height: h });
     if (stop.page !== shown) { await open(stop.page); shown = stop.page; }
     await page.evaluate(() => window.scrollTo(0, 0));
+    if (stop.act) { await act(stop.act); }
     if (stop.diagnose) { await diagnose(stop.diagnose); }
     if (stop.open) { await drawer(stop.open, true); }
     const held = await settle();
     const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames };
+    if (stop.tag) { seen.tag = stop.tag; }
     if (held.frames < 0) { seen.restless = { moved: held.moved, marks: held.marks }; }
     if (stop.open) { seen.open = stop.open.shown; }
     // A drawer opened with a row chosen (`stop.open.pick`): the chosen model whose facts it drew,
@@ -1841,7 +1885,6 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
     if (stop.check !== false) {
       seen.check = await page.evaluate(() => window.__shepLook.check());
       seen.repeats = await page.evaluate(() => window.__shepLook.repeats());
-      if (stop.tag) { seen.tag = stop.tag; }
       const name = `${stop.page}${stop.tag ? '_' + stop.tag : ''}${stop.open ? '_' + stop.open.shown.replace(/[^\w-]/g, '') : ''}_${w}x${h}`;
       if (shots) { await page.screenshot({ path: `${shots}/${name}.png` }); }
       if (stop.focus !== false) {
@@ -1937,7 +1980,8 @@ def ui_problems(seen: list[dict[str, Any]]) -> list[str]:
     - a choice or a select's option with more than one " · "."""
     problems: list[str] = []
     for stop in (s for s in seen if "check" in s):
-        where, check = f"{stop['size']} {stop['page']}", stop["check"]
+        where = " ".join(p for p in (stop["size"], stop["page"], stop.get("tag")) if p)
+        check = stop["check"]
 
         def found(what: str, where: str = where) -> None:
             problems.append(f"{where}: {what}")

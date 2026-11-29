@@ -23,6 +23,8 @@ each configured source, one after another."); after a failed batch, while the
 reader has changed nothing, **Retry MONDO** or **Retry N files**
 (`source_acquisition.retry`: a new job from the failed job's record). A file
 sent from this computer is not retried: its words say "Send the file again".
+Get first waits for the choices asked before it (a tick, Check, Add), so it
+starts the batch the reader made, never the one drawn before their last choice.
 
 **The job is drawn where its items are** (§2.10 as the mockups changed it):
 its progress in the role rows it fills (real bytes only: "23.4 of 53.4 MB"
@@ -1185,6 +1187,16 @@ def _request_items(drawn: Mapping[str, Any]) -> List[source_acquisition.RequestI
     return out
 
 
+def _after_the_choices() -> None:
+    """**Get's first step**, in the Datasets selection group: it starts only once every choice
+    asked before it has been drawn (a tick, Check, Add, a role chosen: each a writer in that
+    group, `datasets_page.SELECTION`), so the batch Get then reads (`drawn`) is the one the
+    reader made. Get itself runs in the acts' group, apart from the selection's: alone it read
+    the batch drawn before a tick or a Check still waiting there, and started that one (A18:
+    Get right after a source change). Reads and writes nothing."""
+    return None
+
+
 def _on_get(drawn: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping[str, Any],
             data: Mapping[str, Any], request: gr.Request) -> List[Any]:
     """**Get N files** or **Retry** (D8 first): the batch the screen drew, as drawn
@@ -1433,7 +1445,10 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     add.click(_on_add, inputs=[data_state, role_state, pick, override, choices, host.access],
               outputs=[choices, override, *drawn_outputs], show_progress="hidden",
               **host.selection).then(**ctx.chip_refresh)
-    get.click(_on_get, inputs=[drawn, override, choices, data_state],
+    # Get waits in the selection group for the choices asked before it (`_after_the_choices`),
+    # then runs with the other acts, one at a time.
+    get.click(_after_the_choices, show_progress="hidden", **host.selection) \
+        .then(_on_get, inputs=[drawn, override, choices, data_state],
               outputs=[override, choices, said], show_progress="minimal",
               concurrency_id=ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)

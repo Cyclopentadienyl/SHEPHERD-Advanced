@@ -3539,7 +3539,7 @@ const { chromium } = require('playwright');
 (async () => {
   const [css, js, look] = [process.argv[2], process.argv[3], process.argv[4]].map((p) => require('fs').readFileSync(p, 'utf8'));
   const browser = await chromium.launch();
-  const page = await (await browser.newContext({ viewport: { width: 1200, height: 1320 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 1200, height: 1640 } })).newPage();
   const lines = (n) => Array.from({ length: n }, (_, i) => `<p class="lt-line" style="margin: 0; line-height: 20px">Line ${i} of the form.</p>`).join('');
   const panel = (id, left, top, body, footer = true) => `
     <div class="lt-panel" id="${id}-panel" style="position: absolute; left: ${left}px; top: ${top}px; width: 520px; height: 300px; display: flex; flex-direction: column; background: #fff">
@@ -3557,6 +3557,7 @@ const { chromium } = require('playwright');
     ${panel('lt-gapbox', 600, 680, lines(11) + '<div style="height: 7px"></div><div class="block" style="background: #fff; padding-top: 14px"><label class="lt-title" style="display: block; line-height: 20px"><input type="checkbox"> Deterministic execution</label></div>' + lines(10))}
     ${panel('lt-boxlabel', 20, 1000, lines(8) + boxed('Patient ID') + lines(10))}
     ${panel('lt-boxhead', 600, 1000, lines(6) + '<h3 style="margin: 20px 0 0; line-height: 24px">Run</h3>' + boxed('Run name') + lines(10))}
+    ${panel('lt-text', 20, 1320, lines(10) + '<h3 style="margin: 12px 0 0; line-height: 24px">Preview</h3>' + lines(10))}
     <script>${js}</script></body></html>`);
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const pass = async () => { await page.evaluate(() => window.ShepShell.update()); await frames(); await frames(); };
@@ -3590,6 +3591,11 @@ const { chromium } = require('playwright');
   }
   await page.addScriptTag({ content: look });
   out.layout = await page.evaluate(() => { const l = window.__shepLook.check().layout; return { edgeHead: l.edgeHead, cue: l.cue }; });
+  out.textHead = await page.evaluate(() => { const el = document.getElementById('lt-text'), r = el.getBoundingClientRect();
+    const edge = r.top + el.clientTop + el.clientHeight, h = el.querySelector('h3').getBoundingClientRect();
+    const next = el.querySelector('h3').nextElementSibling.getBoundingClientRect();
+    return { more: el.hasAttribute('data-shep-more'), headInView: h.top < edge - h.height / 2,
+             lastInView: next.top > edge - next.height / 2 }; });
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -3646,6 +3652,13 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
         assert back["scrollTop"] == 0 and back["cut"] == got["cut"], (region, got)
         assert back["height"] == got["height"] and back["ft"] == got["ft"], (region, got)
         assert not [f for f in seen["layout"]["edgeHead"] + seen["layout"]["cue"] if f"#{region} " in f], seen["layout"]
+    # A heading over words alone, the region's last line in view, its panel's footer holding the
+    # only control after it (Evaluation data's preview at 1280 x 720, the Datasets round's A17
+    # walk): no control of the heading's lies under the edge, so the walk finds no lone title
+    # (the rule read the footer's control as the heading's; fails on 3be32bf's rule).
+    assert seen["textHead"]["more"] and seen["textHead"]["headInView"], seen["textHead"]
+    assert seen["textHead"]["lastInView"], seen["textHead"]       # the heading, the last line seen
+    assert not [f for f in seen["layout"]["edgeHead"] if "#lt-text " in f], seen["layout"]
     fixed = seen["lt-fixed"]
     assert fixed["margin"] == "0px" and fixed["titleAbove"] and fixed["cut"] is None, fixed
     assert fixed["scrolled"]["height"] == fixed["height"] == fixed["back"]["height"], fixed
@@ -7359,3 +7372,150 @@ def test_fields_take_their_roles_width_and_an_accordions_mark_stays_by_its_title
     assert got["content"] <= got["tokens"] * got["ch"] + 1, got
     assert 0 <= got["gap"] <= got["em"], got
     assert got["hitIsToggle"], got
+
+
+# --------------------------------------------------------------------------- the Datasets states (A17)
+#: What a Datasets stop shows, read after its measure: the view shown (its main panel's id), the
+#: words of the places a state is said in (the lists' places, the details, the footers' lines,
+#: the build's place), whether D8's phrase is drawn, and each view's primary: drawn, enabled,
+#: in view (its box inside the window, scrolled to as a reader scrolls).
+_DS_FACTS_JS = r"""() => {
+  const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const words = (s) => [...document.querySelectorAll(s)].filter(shown)
+    .map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ');
+  const main = ['#shep-ds-ws-main', '#shep-ds-src-main', '#shep-ds-ev-main']
+    .find((s) => shown(document.querySelector(s))) || null;
+  const primary = ['#shep-ds-use', '#shep-ds-src-get', '#shep-ds-build', '#shep-ds-ev-test',
+                   '#shep-ds-ev-import', '#shep-ds-src-save']
+    .map((s) => document.querySelector(s)).filter(shown).map((b) => {
+      const r = b.getBoundingClientRect();
+      return { id: b.id, enabled: !b.disabled, words: b.innerText.trim(),
+               inWindow: r.left >= 0 && r.right <= innerWidth + 0.5 };
+    });
+  return { main, primary, d8: /Operator controls only/.test(document.querySelector('#shep-page-datasets, body').innerText),
+           list: words('#shep-ds-table, #shep-ds-src-table, #shep-ds-ev-table, #shep-ds-ev-line'),
+           details: words('#shep-ds-details, #shep-ds-src-details, #shep-ds-ev-details, #shep-ds-build-hd, #shep-ds-build-lead, #shep-ds-build-body .shep-ds-stages, #shep-ds-src-form, #shep-ds-ev-preview-out'),
+           foot: words('#shep-ds-new-note, #shep-ds-use-note, #shep-ds-src-note, #shep-ds-build-note, #shep-ds-ev-open-why, #shep-ds-ev-import-note') };
+}"""
+
+#: **What each Datasets state must show**, by its stop's tag (`datasets_states.views`): words in
+#: the list's place, the details' or the footers' lines (`_DS_FACTS_JS`), so each walked state
+#: is the state it is named for, not a page that failed to reach it. A need line beside a
+#: control a read-only viewer may not use gives way to D8's phrase (`_DS_OPERATOR_ONLY`).
+_DS_SAYS = {
+    "zero-workspaces": ("list", "No workspaces folder is set"),
+    "zero-sources": ("list", "No source files folder is set"),
+    "zero-evaluation": ("list", "No results registry is set"),
+    "empty-workspaces": ("list", "No workspace in this folder yet"),
+    "empty-sources": ("list", "None yet"),
+    "empty-sources-mondo": ("details", "Files (0)"),
+    "partial-workspaces": ("list", "serving reads this workspace"),
+    "partial-served": ("details", "Data versions"),
+    "partial-sources": ("details", "Unknown"),
+    "partial-source-form": ("details", "One address a line"),
+    "partial-build-form": ("details", "New workspace"),
+    "partial-stale-preview": ("details", "This preview no longer matches the form"),
+    "downloading-sources": ("foot", "Downloading 1 of 2: MONDO"),
+    "downloading-workspaces": ("foot", "A source download is running"),
+    "receiving-sources": ("list", "12.1 MB received"),
+    "building-workspaces": ("details", "Load HPO"),
+    "building-sources": ("foot", "A workspace build is running"),
+    "failed-workspaces": ("details", "Not built"),
+    "failed-sources": ("details", "Not kept"),
+    "cancelled-workspaces": ("details", "Cancelled"),
+    "cancelled-sources": ("foot", "Cancelled at"),
+    "interrupted-workspaces": ("details", "Interrupted"),
+    "interrupted-sources": ("foot", "Interrupted"),
+}
+
+
+_DS_OPERATOR_ONLY = ("downloading-workspaces", "building-sources")
+#: **A09 in the walk**: while a download holds the data slot, Workspaces' own primary (Use for
+#: training ›, which waits on nothing) stays pressable for an operator; only what waits on the
+#: slot dims, with its need line (`_DS_SAYS`).
+_DS_USABLE = {"downloading-workspaces": "shep-ds-use", "receiving-workspaces": "shep-ds-use"}
+
+
+@pytest.fixture(scope="module")
+def datasets_served(tmp_path_factory):
+    """**The Datasets states' service** (A17): the dashboard as the API mounts it, served in
+    this process (`served_page.served`) over the states' folders (`datasets_states.build_world`,
+    once a module), so each test's state (`datasets_states.use_state`: its settings and the
+    runner's answers) is what every request of its walk reads."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import node_with_playwright
+    from tests.fixtures.datasets_states import build_world
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    world = build_world(tmp_path_factory.mktemp("ds-world"))
+    with served(create_gradio_app(), **mount_options()) as base:
+        yield {"world": world, "page": base[:-len("gradio_api")]}
+
+
+def _datasets_states_params():
+    from tests.fixtures.datasets_states import STATES
+
+    return [pytest.param(state, access, id=f"{state}-{access}")
+            for access in ("operator", "read_only") for state in STATES
+            if not (access == "read_only" and state == "receiving")]
+
+
+@pytest.mark.parametrize("state, access", _datasets_states_params())
+def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access, datasets_served,
+                                                                   tmp_path):
+    """**A17: every state of Datasets rendered and measured** (INTERFACE_SPEC §5.6; the owner's
+    A17: zero setup, empty sources, partial sources, an empty workspaces folder, a workspace with
+    a model, one with results, downloading, building, failed, cancelled, interrupted, a long
+    error, an unknown version, one- and two-line warnings, read-only), each of its views reached
+    by acting on the page (`datasets_states.views`) and walked at every layout size
+    (`browser.LAYOUT_SIZES`: the owner's windows, a laptop, the display floor, a large screen,
+    one window under the floor, a landscape window that stacks and its turned twin, two portrait
+    windows), as an operator and as a read-only viewer: no shared UI problem and no layout
+    finding (`ui_problems`, `layout_problems`: nothing overlapping, cut, off its edge or out of
+    view, one scroll region with its cue, every dimmed control's reason beside it), the focus
+    walked at the owner's window and the floor (its cue at 3:1, nothing over a focused control),
+    each view's primary drawn inside the window, and the words that name the state drawn where
+    it is said (`_DS_SAYS`). A read-only viewer's walk shows D8's phrase in every state but
+    zero setup, whose only controls wait on a folder; "receiving" (a total not declared) is an
+    operator's only, and so are the forms, which a read-only viewer cannot open. Sending a file
+    from this computer (S9) waits for the intake lane's browser receiver."""
+    import os
+
+    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, at_floor,
+                                        layout_problems, ui_problems, walk_ui)
+    from tests.fixtures.datasets_states import FOCUS_SIZES, state_stops, use_state, views
+
+    read_only = access == "read_only"
+    stops = state_stops(state, LAYOUT_SIZES, read_only=read_only)
+    shots = Path(os.environ.get("SHEP_DS_STATE_SHOTS") or tmp_path / "shots") / access
+    shots.mkdir(parents=True, exist_ok=True)
+    with use_state(state, datasets_served["world"]):
+        seen = walk_ui(datasets_served["page"], tmp_path, stops, shots=shots,
+                       extra_js=_DS_FACTS_JS, headers=READ_ONLY_HEADERS if read_only else None)
+    # The shared check at every window at or above the display floor; under it the page is
+    # drawn as at the floor and the document scrolls by design (the layout rules' ``floor``).
+    problems = (ui_problems([s for s in seen if at_floor(s["size"])])
+                + layout_problems(seen, pages=("datasets",)))
+    assert not problems, "\n".join(problems)
+    tags = [tag for tag, _steps in views(state, read_only=read_only)]
+    measured = {(s.get("tag"), s["size"]) for s in seen if "check" in s and "layout" in s["check"]}
+    assert measured == {(tag, f"{w}x{h}") for tag in tags for w, h in LAYOUT_SIZES}, measured
+    walked = {(s.get("tag"), s["size"]) for s in seen if s.get("focus", {}).get("n")}
+    assert walked == {(tag, f"{w}x{h}") for tag in tags for w, h in FOCUS_SIZES}, walked
+    for stop in seen:
+        tag, facts = stop["tag"], stop["extra"]
+        where = f"{tag} {stop['size']}"
+        assert facts["main"], where
+        assert all(p["inWindow"] for p in facts["primary"]), (where, facts["primary"])
+        if tag in _DS_SAYS and not (read_only and tag in _DS_OPERATOR_ONLY):
+            place, words = _DS_SAYS[tag]
+            assert words in facts[place], (where, place, facts[place])
+        if read_only and state != "zero":
+            assert facts["d8"], (where, facts)
+        if not read_only:
+            assert not facts["d8"], (where, facts)
+            if tag in _DS_USABLE:
+                assert [p["enabled"] for p in facts["primary"] if p["id"] == _DS_USABLE[tag]] == [True], \
+                    (where, facts["primary"])

@@ -54,6 +54,7 @@ A row is closed only with its scope, its tests and the screen it was seen on; a 
 - **At H01's review fixes (2026-11-28, wt/h01; product `a53416b`, tests `aa9738e`)**: 372 rows, the same; an independent review of wt/h01 (`dc94cf2..36f4000`) found four P3 and no P1 or P2 (H01-R1 to H01-R4), each fixed: dated lines on OWN-SW10, R-CUE, SW-F4 and SW-L8-5 (the least band that draws the chevron is the mark's own, 14 px, where it was the spacing scale's 16 px; a recut at a scrollTop of 1 px is measured as at 0; the tests read the tokens; the shots that stand in for a mockup are named, self-checked). By state, unchanged: 3 to do, 14 partly done, 263 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 17 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope; the UI-SW section 91 rows. Not merged, pushed or externally reviewed; the owner's look (H01), Firefox at 1550x830 included, and H02 are pending.
 - **At H01's merge (2026-11-28, product head `a95a258`)**: 372 rows, the same; wt/h01 merged at `c81f506` (the UI lane) and `a95a258` and pushed; the three page files of the cut regions run at the merged tree (267 passed); a dated line on OWN-SW10, and its Done when line names the least band H01-R1 set. By state, unchanged: 3 to do, 14 partly done, 263 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 17 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope; the UI-SW section 91 rows. No full suite after `77602e6`. The external recheck of `8322e1a..a95a258`, the owner's look (H01), Firefox at 1550x830 included, and H02 are pending.
 - **At the external recheck of `da30bd0` (2026-11-29, UI lane `wt/h01b`)**: 372 rows, the same; the recheck (`SHEPHERD_Codex_recheck_da30bd0_20261129`) accepted H01's product code and found one P3 in a test (UI-H01-R1), fixed in the test; dated lines on OWN-SW10. By state, unchanged: 3 to do, 14 partly done, 263 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 17 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope; the UI-SW section 91 rows. No full suite after `77602e6`. The owner's look (H01), Firefox at 1550x830 included, and H02 are pending.
+- **At the Datasets round's GUI (2026-11-29, lane `wt/gui`, local, stage G3 after `3be32bf`)**: 381 rows: the 372 above and nine for the Datasets round's UI work (UI-DS: DS-1 to DS-9): its three views as built (DS-1 Sources, DS-2 the build and Workspaces, DS-3 the view switch and Evaluation data), every state walked at every layout size (DS-4), a race G3's walk of the event order found and fixed (DS-5), a walk rule's false finding fixed (DS-6), R-ALIGN's note fix in `style.py` with Diagnosis' Reference cohort note it repaired (DS-7), Data locations' fifth row scrolling at the owner's window (DS-8) and Sources' long failure lead (DS-9); a dated line on R-ALIGN. By state: 4 to do, 15 partly done, 267 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 20 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged or reviewed; the owner's look (H01), Firefox included, is pending for every new screen.
 
 ## Rows by task
 
@@ -3897,6 +3898,7 @@ The sweep's L8 round on the UI lane, `4a29637`..`56cb6a4` (the round README's §
 - **Screens**: scratchpad/c6a5/L8/s1check/cmp-ft-cfg-1850.png; scratchpad/c6a5/L8/lane-f/probe/align/align-*.png
 - **Left**: a choice group whose title wraps would put its ⓘ on a line of its own (no such field today); no checkbox group or slider here carries `info=`, so the rule was not checked on them.
 - **Closed at**: 2fbeb88, 384a6eb, f501954, 300609d, at the head 56cb6a4 (the external review pending)
+- **The Datasets round (2026-11-29)**: a select's note was cut by its field where Gradio set the select's box to `height: 100%` and the rule drew that box as a table (Datasets' Role select; Diagnosis' Reference cohort note cut at `f5f7f28`: 17.6 px at 1850x960, 37.2 px at 1280x720); fixed at the root in `style.py` by L-intake-eval (`2aa59f6`: the table takes its own height), the Datasets-only copy of the rule removed. Row DS-7.
 
 #### R-CUE · A scroll region's cue: a fade over blank space or a border, a title alone at the edge
 
@@ -4261,6 +4263,98 @@ The owner's direction of 2026-11-28, relayed with the external recheck of `ffb14
 - **Recheck (2026-11-29)**: the external recheck of `8322e1a..da30bd0` (`SHEPHERD_Codex_recheck_da30bd0_20261129`; read-only, with targeted browser runs of its own on its host: the nine chevron and cut tests, and two probes of the cue's contract at first use and empty, 26 stops) accepted the product code: one shared cue pass, the chevron drawn on the band's own ground and never a node, no reserved height, the release and the return to the top, the two old assertions' rewrite. One P3, in a test (UI-H01-R1): `test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll` stood in the footer's warning on Diagnosis only and demanded a chevron of Runtime settings; on the reviewer's host the warning took two lines on Settings, Runtime settings' edge fell in its text (a fade, no cut), and the test failed though the product was right. The recheck also counts H01-R4 (no mockup made first) as a disclosed deviation of the process, not a fix; its suggestion on bands under the least (the edge cue alone, no taller band) is the reviewer's, not the owner's decision.
 - **Fixed (2026-11-29; UI-H01-R1)**: in the test only. `_CHEVRON_REAL_JS` stands in the footer's warning on every page, on one line and then on two, and reads each region under each; the test judges each region by what its top shows: a band that holds the chevron (the chevron, its place, the release by a script, the focus and to the end, the return), a band under the least (no chevron; the cut given back and returned), or no band (no chevron, no cut, nothing moves). The controlled case must draw it on any host: Diagnosis' fields with the warning on two lines, the drawer shut and open. On this host: Diagnosis one line no band, two lines a cut of 57 with the chevron; Settings one line Runtime settings 38 and Data locations 14, each with the chevron, two lines no band in either (the reviewer's case). Runs, once each through the shared slots (scratchpad/c6a5/R11/lane/logs/): the test, 1 passed (real-2.txt); the regions' kinds printed (kinds.txt); against the product of `dc94cf2`, failed (no chevron tokens; old-dc94cf2.txt); the five chevron and cut tests of `test_webui_shell.py` and the mark's contrast case, 6 passed (adjacent.txt). The product is unchanged.
 - **Closed at**: — (built at `07cedab` on wt/h01, its review's fixes at `a53416b` and `aa9738e`, merged at `a95a258`; the owner's look pending)
+
+### UI-DS The Datasets round's GUI (2026-11-29)
+
+9 rows: 1 to do, 1 partly done, 3 awaiting owner acceptance, 4 code-verified.
+
+The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5.6, §5.6.1, §2.10, §4.4), on the GUI lane `wt/gui` (local): G1 `7e703f6` (the Sources view), G2 `3be32bf` (the build, Workspaces' Sources group, Data locations' Holds entry) and G3, the commit after `3be32bf` (the walks, the races, the records); L-intake-eval's phase A (`cfc0c7d`..`7540b94`, merged at `64fcf26`) drew the view switch and Evaluation data. The CP0 mockups (`docs/working/datasets-pipeline/mockups/`, self-checked, not owner-approved) are the design; the spec's dated G1, G2 and G3 blocks record where the built screens differ. Evidence: scratchpad/c6a5/D2/gui/ev/g1, g2 and g3.
+
+#### DS-1 · Datasets › Sources: the four source files, their job and their settings, built to S1-S10
+
+- **State**: awaiting owner acceptance · found by the Datasets round's plan (T06, 2026-11-29) · severity medium · page: datasets
+- **Problem**: No GUI could get, add, check or re-source the four files a workspace is built from; the CLI was the only way.
+- **Done when**: Sources lists the four roles with their state, version and the Get column; one primary, Get N files or Retry; the job drawn in its rows and one line with Cancel download; the details with the configured source, Change source…, Files (n), Check and Add a file; zero setup says the folder's notice alone; every act D8-gated, a read-only viewer sees the lock and "Operator controls only"; every state at every layout size with no finding; the owner has looked (H01).
+- **Fixed**: G1 `7e703f6` (`sources_view.py`); G2 `3be32bf` (the tick's hand-off through a hidden component, the one data-job renderer); G3 (Get waits for the choices asked before it: DS-5).
+- **Tests**: `test_webui_sources.py` (renderers, handlers, D8, escaping, reattach, exact ids and digests, A03 drafts, A09, T02.3, the A18 races and the browser looks); `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding` (DS-4)
+- **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/ (`<access>/datasets_<state>-sources*_<WxH>.png`: zero, empty, partial, downloading, receiving, building, failed, cancelled, interrupted; 1850x960, 1280x720, 1100x1050, 1080x1920)
+- **Left**: This computer and the sending state (S9) wait for the intake lane's `file_intake` (seam `sources_view._add_group`); "Another URL…" not built; Firefox not run here; the owner's look (H01).
+
+#### DS-2 · Datasets › Workspaces: New workspace…, the build drawn as its stages, and each workspace's sources, built to B1-B5 and W1-W3
+
+- **State**: awaiting owner acceptance · found by the Datasets round's plan (T06, 2026-11-29) · severity medium · page: datasets
+- **Problem**: Workspaces showed the CLI build words under every list; a workspace could not be built from the GUI, nor its source files seen.
+- **Done when**: New workspace… opens the form in the details' place (four selects of ready files, the five numbers, problems from the build service's one check); Build hands the service exactly the digests chosen; a running build shows its stages and Cancel build with the job drawn; a failed, cancelled or interrupted build leads with its state and keeps the form; a published build of this tab selects its workspace; nothing served changes; every state at every layout size with no finding; the owner has looked (H01).
+- **Fixed**: G2 `3be32bf` (`build_form.py`, the Sources (n) group, the retired CLI words); G3's walk and races.
+- **Tests**: `test_webui_datasets.py` (G2's build tests; G3's Build right after a source change, a fast workspace switch, search, clear and paste in a select, A19 over the page); `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding`
+- **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/ (`datasets_<state>-workspaces*`, `datasets_partial-build-form*`, `datasets_partial-served*`)
+- **Left**: B5 end to end (a real publish selecting the new workspace in a browser) is covered by unit tests and the tick's hand-off test only; the build lane's number problems name request parameters ("num_train must be >= 0"); the owner's look (H01).
+
+#### DS-3 · Datasets' view switch and Evaluation data (L-intake-eval phase A), walked in every state
+
+- **State**: awaiting owner acceptance · found by the Datasets round's plan (T05, T06, 2026-11-29) · severity medium · page: datasets, test
+- **Problem**: A version was imported from Test's drawer; Datasets had one view.
+- **Done when**: Workspaces · Sources · Evaluation data as a level-3 switch over both panels; Evaluation data lists the versions mapped against the shared workspace and imports one (Preview, then Import; a preview made stale says so with ▲ and dims Import); the owner has looked (H01).
+- **Fixed**: L-intake-eval phase A (`cfc0c7d`..`7540b94`); walked by G3 in zero, empty and partial states, with its import form previewed and then changed (the two-line warning).
+- **Tests**: `test_webui_datasets.py` (the selection group, the hand-offs), `test_evaluation_import.py`; `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding` (`*-evaluation`, `partial-stale-preview`)
+- **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/ (`datasets_*-evaluation*`, `datasets_partial-stale-preview*`)
+- **Left**: at 1280x720 the stale preview's ▲ lies under the form's fade (Import dimmed beside "Preview again first." says it); the import from this computer waits for the intake lane's phase B; the owner's look (H01).
+
+#### DS-4 · Every Datasets state, at every layout size, as an operator and a read-only viewer (A17)
+
+- **State**: code-verified · found by the Datasets round's acceptance (A17, 2026-11-29) · severity medium · page: datasets
+- **Problem**: The shared walks saw Datasets in three states (first use, empty, configured) and its default view only; no walk drew a running, failed, cancelled or interrupted job, an unknown version, a warning or a read-only Sources.
+- **Done when**: Every state A17 names is drawn by the real dashboard and measured at every layout size, operator and read-only, with no layout or UI finding, the focus walked at the owner's window and the floor, each state's own words drawn.
+- **Fixed**: G3: `tests/fixtures/datasets_states.py` (the states' folders and the runner's answers), `browser.UI_WALK_JS`' ``act`` steps and ``{"top": true}``, `ui_problems` naming a stop's tag; 46 views, 598 stops, all passing. The walk's one finding was the rule's own (DS-6).
+- **Tests**: `test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding[<state>-<access>]` (17 cases; a download's job line not drawn fails it)
+- **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/
+- **Left**: sending a file (S9) waits for the intake lane; Firefox not installed here (Chromium only).
+
+#### DS-5 · Get right after a tick, Check or Add started the batch drawn before it
+
+- **State**: code-verified · found by G3's walk of the event order (A18, 2026-11-29) · severity high · page: datasets
+- **Problem**: Get ran in the acts' group alone and read the batch the screen last drew; a tick, Check or Add asked just before it still waited in the selection group, so Get started the old batch (the reader's Check missing from it).
+- **At 3be32bf**: reproduced through the served page: a Check held in its drawing, Get asked, the start called within the bound with the gene file alone.
+- **Done when**: Get starts the batch the reader made; Cancel still carries the job drawn when it was pressed.
+- **Fixed**: G3: `sources_view._after_the_choices`, Get's first step in the selection group, then Get in the acts' group.
+- **Tests**: `test_webui_sources.py::test_get_right_after_a_check_starts_the_batch_with_that_check` (fails at `3be32bf`: started without MONDO), `::test_sources_is_the_second_view_and_its_writers_run_in_the_selection_group`
+- **Left**: none.
+
+#### DS-6 · The walk's edge-heading rule read a panel footer's controls as the last heading's
+
+- **State**: code-verified · found by G3's A17 walk (2026-11-29) · severity low · page: shell (the walk)
+- **Problem**: `LOOK_JS`' `edgeHead` took every control after a region's last heading, the panel's footer included, as that heading's, so Evaluation data's import form, ending at its preview's heading over words alone, read as a lone title at 1280x720.
+- **Done when**: Only the heading's controls inside the region count; the rule still finds a heading whose own controls are all under the edge.
+- **Fixed**: G3: `tests/fixtures/browser.py` (`own` limited to the region).
+- **Tests**: `test_webui_shell.py::test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its_edge` (its ``lt-text`` case fails on the old rule)
+- **Left**: none.
+
+#### DS-7 · A select's note cut by its field (R-ALIGN), Diagnosis' Reference cohort note among them
+
+- **State**: code-verified · found by L-intake-eval (2026-11-29) · severity medium · page: datasets, diagnosis
+- **Problem**: R-ALIGN's rule drew a field's box as a table, its note the caption; Gradio sets a select's box to `height: 100%`, so the table took the field's fixed height and the note was cut: Datasets' Role select, and Diagnosis' Reference cohort note.
+- **At f5f7f28**: Diagnosis' Reference cohort note cut by 17.6 px at 1850x960 and 37.2 px at 1280x720.
+- **Done when**: Every field's note lies whole inside its field under its control; a row's controls share their top.
+- **Fixed**: `2aa59f6` (L-intake-eval: the table takes its own height in `style.py`; the Datasets-only copy removed; INTERFACE_SPEC §5.8 row)
+- **Tests**: `test_webui_shell.py::test_a_selects_note_is_drawn_whole_inside_its_field`; E1 (no finding after)
+- **Left**: no shared walk opens Diagnosis' cohort with a note (its unit browser test does).
+
+#### DS-8 · Settings › Data locations: five rows run past the owner's window
+
+- **State**: partly done · found by L-settings (2026-11-29) · severity low · page: settings
+- **Problem**: The fifth row (Source files folder) runs the Data locations body past its box at 1850x960 (body 747 px, rows 860 px).
+- **Done when**: Five rows fit the owner's window, or the owner accepts the body scrolling with the shared cue.
+- **Fixed**: G2 measured (scratchpad/c6a5/D2/gui/ev/g2/dl-density.txt): putting each suggestion beside its Create needs every box at 16.9em or less (from 30em); left scrolling with the shared cue (SW-LK1's done-when).
+- **Tests**: `test_webui_data_locations.py`, `test_webui_runtime_settings.py` (the body scrolls only with the shared cue)
+- **Left**: the owner's decision on the geometry (H01).
+
+#### DS-9 · Sources' failure lead cuts a long server reason at 140 characters
+
+- **State**: to do · found by G3's look (2026-11-29) · severity low · page: datasets
+- **Problem**: A long failure reason leads Sources' failure block cut mid-sentence ("… a sign-in or error page, not …"), over the skill's 20-word lead; the whole reason is under Details ›. The build's lead takes the reason's first sentence instead.
+- **Done when**: The lead ends at a sentence or within 20 words, the whole reason under Details ›.
+- **Sources**: scratchpad/c6a5/D2/gui/ev/g3/shots/operator/datasets_failed-sources_1850x960.png
+- **Left**: all (recorded for the owner's look; no change in G3).
 
 ## Commit IDs rewritten by the rebase (2026-11-17)
 
