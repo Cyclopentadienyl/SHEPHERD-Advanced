@@ -60,7 +60,10 @@ Phase 2's resolver reads roots and must not do this.
 ### 1.4 The OWL fallback is a second parse path, and it is not the measured one
 
 `_download_ontology` tries OBO, then OWL (`:216-226`), and `_load_known_ontology`
-will open a cached `.owl` if no `.obo` is present. **Every measurement in §2
+will open a cached `.owl` if no `.obo` is present. *(2026-11-29, the Datasets round, on
+`claude/datasets-pipeline`, not merged into `main`: that URL-list loop moved, its rule
+unchanged, into `loader.download_first`, which `_download_ontology` calls and the
+source acquisition shares.)* **Every measurement in §2
 below is of `.obo` products only.** The OWL products of these ontologies are a
 different artifact and this plan makes no claim about them.
 

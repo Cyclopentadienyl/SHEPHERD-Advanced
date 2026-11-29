@@ -2001,7 +2001,9 @@ contract and BACKLOG stay the record, and no new planning document is added.
   no workers (a worker's PR_SET_PDEATHSIG, the critic's optional
   measure, is not added). **Stopping the backend stops its jobs** (the owner's decision,
   2026-10-22): the backend stops the runner's active job (`TrainingManager.end_active_job`,
-  bounded by the stop's escalation) from the shutdown signal on: `src/api/main.py` wraps the
+  bounded by the stop's escalation; *2026-11-29, the Datasets round, on `claude/datasets-pipeline`, not merged into
+  `main`: replaced by `end_running_jobs`, which stops the jobs of the runner's two slots in parallel within the same
+  bound*) from the shutdown signal on: `src/api/main.py` wraps the
   server's SIGINT and SIGTERM handlers and routes a hangup and a Ctrl-\ (SIGQUIT) to the
   SIGTERM one, so the stop starts at the signal, not after uvicorn's wait for open connections,
   which an open dashboard tab's heartbeat stream held until the tab was closed (found by the
