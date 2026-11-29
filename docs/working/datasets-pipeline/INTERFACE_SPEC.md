@@ -667,7 +667,7 @@ section):*
   only when every item was kept (exit 0). A batch with an item not kept exits 1 with what was kept published, as the
   exit table says.
 - **Exit 130 is also an orphaned child's** (`JobOrphaned`, its own words: "Stopped: …; this job's staging was
-  removed."), not only a cancel's. The build child exits 1 when orphaned (§2.8's table). The integrator kept both as
+  removed."), not only a cancel's. The build child exits 1 when orphaned (§2.8, dated line). The integrator kept both as
   recorded: nothing reads the exit of a child whose service is gone.
 - **A narrow window, recorded, not closed:** a cancel that arrives while the last file is being published waits for
   that publish (`src.utils.interrupts.interrupt_deferred`, so a file never lands without its receipt) and then ends

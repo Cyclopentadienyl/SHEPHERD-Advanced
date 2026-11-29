@@ -745,7 +745,8 @@ it replaces an old entry**.
   service `source_acquisition` run the same code); a workspace is built only by `workspace_build.build_workspace`
   (`build_knowledge_graph.py` is its thin entry, and `workspace_builds` starts that as a job), the demo by
   `setup_demo.py`, and both are published only through `workspace_build.write_and_publish` and
-  `file_modes.publish_directory`, never in place. One runner with two slots runs both kinds of data job beside the GPU
+  `file_modes.publish_directory`, never in place (the probe and the test fixtures still call the writer into their own
+  temporary roots). One runner with two slots runs both kinds of data job beside the GPU
   jobs; a data job's record holds what a restart needs, not a history. Nothing records a second identity: receipts
   join `kg.provenance.json` by digest.
 - **One disease scorer** (Batch 2 design, §11.1). The paper-aligned disease model scores a patient
