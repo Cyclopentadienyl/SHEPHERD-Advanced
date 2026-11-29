@@ -41,6 +41,7 @@ Module: tests/unit/test_webui_sources.py
 """
 from __future__ import annotations
 
+import copy
 import functools
 import hashlib
 import re
@@ -154,7 +155,8 @@ def _text(html: str) -> str:
 
 #: What `sources_view.draw` writes, by name, in its order (`sources_view.DRAWN`).
 DRAWN_NAMES = ("table", "get", "cancel", "note", "details", "add_box", "origin", "pick", "add",
-               "add_note", *(f"choose_{role}" for role in sv.SOURCE_ROLES), "send_note", "drawn")
+               "add_note", *(f"choose_{role}" for role in sv.SOURCE_ROLES),
+               *(f"why_{role}" for role in sv.SOURCE_ROLES), "drawn")
 
 
 def _named(outputs) -> dict:
@@ -364,10 +366,11 @@ def test_every_job_state_has_its_own_mark_and_words(store, monkeypatch):
         assert words in _text(line), (name, _text(line))
         assert _balanced(line), (name, line)
     assert "Nothing was kept." in _text(sv.job_line_html(cases["cancelled"][0]))
-    # A batch with a copy is not called a download.
+    # A batch with a copy is not called a download. HPO, never reached, was not kept either
+    # (the service's rule, which a Retry follows: the fix stage's F4).
     mixed = _job("failed", items=(("mondo", "server_file"), ("hpo", "configured")),
                  progress={"items": {"mondo": {"level": "none", "reason": "Not received."}}})
-    assert _text(sv.job_line_html(mixed)).startswith("Get ended: 1 of 2 files not kept.")
+    assert _text(sv.job_line_html(mixed)).startswith("Get ended: 2 of 2 files not kept.")
     # A job that failed before any item: the runner's words, no semicolon, no path.
     early = _job("failed", progress=None, error="The source settings cannot be read; see "
                                                 "/home/x/.config/shepherd/deployment.json")
@@ -524,12 +527,12 @@ def test_every_handler_that_acts_refuses_a_request_d8_refuses_and_calls_nothing(
     refused = gradio_request(headers=[("X-Forwarded-For", "203.0.113.9")])
     data = sv.read_sources(operator=True)
     drawn = sv.plan(data, {}, {}, OPERATOR)
-    assert sv._on_get(drawn, {}, {}, data, refused)[2]["words"].startswith("Refused")
+    assert sv._on_get(drawn, data, refused)[1]["words"].startswith("Refused")
     assert sv._on_cancel({"job_id": JOB_ID}, data, refused)["words"].startswith("Refused")
     assert sv._on_save_source(data, "mondo", MONDO_URLS[0], {}, refused)[0] == gr.update()
     tick = sv._on_tick(data, {}, {}, OPERATOR, drawn, _Event({"tick": "hpo", "on": True}), refused)
     assert tick == [gr.update()] * 6
-    act = sv._on_details_act(data, "mondo", {}, {}, OPERATOR, {}, None,
+    act = sv._on_details_act(sv.VIEW, data, "mondo", {}, {}, OPERATOR, {}, None,
                              _Event({"act": "check", "sha": store["shas"]["mondo-x"]}), refused)
     assert all(update == gr.update() for update in act)
     add = sv._on_add(data, "mondo", "mondo-2026-11-03.obo", {}, {}, OPERATOR, refused)
@@ -554,32 +557,34 @@ def test_get_submits_exactly_the_drawn_batch_its_picks_and_its_digests(store, mo
     request = operator_request(monkeypatch)
     # The reader's acts: Check on MONDO's file with no receipt, a pick from the import folder.
     choices, override, *_ = sv._on_details_act(
-        data, "mondo", {}, {}, OPERATOR, {}, None, _Event({"act": "check", "sha": unchecked}),
+        sv.VIEW, data, "mondo", {}, {}, OPERATOR, {}, None, _Event({"act": "check", "sha": unchecked}),
         request)
     assert choices == {"mondo": {"method": "adopted", "sha256": unchecked}}
     assert override == {"mondo": True}
-    forged = sv._on_details_act(data, "mondo", override, choices, OPERATOR, {}, None,
+    forged = sv._on_details_act(sv.VIEW, data, "mondo", override, choices, OPERATOR, {}, None,
                                 _Event({"act": "check", "sha": "f" * 64}), request)
     assert forged[0] == gr.update(), "only a listed file with no receipt can be checked"
     choices, override, *rest = sv._on_add(data, "hpo", "mondo-2026-11-03.obo", override, choices,
                                           OPERATOR, request)
     drawn = _named(rest[:sv.DRAWN])["drawn"]
     assert drawn["label"] == "Get 3 files"
-    left_override, left_choices, said, *_views = sv._on_get(drawn, override, choices, data, request)
+    spent, said = sv._on_get(drawn, data, request)
     assert said is None
+    left_override, left_choices, *_views, cleared = sv._spend(spent, override, choices)
     (items,) = sent
     assert items == [
         source_acquisition.RequestItem("mondo", "adopted", sha256=unchecked),
         source_acquisition.RequestItem("hpo", "server_file", intake_name="mondo-2026-11-03.obo"),
         source_acquisition.RequestItem("genes_to_phenotype", "configured"),
     ]
-    # Started: the batch's ticks and choices are spent.
-    assert left_override == {} and left_choices == {}
+    # Started: the batch's ticks and choices are spent (in the selection group, `_spend`).
+    assert left_override == {} and left_choices == {} and cleared is None
     # Refused: the service's words, without a server path or a semicolon, stay beside Get.
     monkeypatch.setattr(source_acquisition, "start", lambda items: {
         "success": False, "job_id": None, "status": "idle",
         "error": f"No mondo file x is kept in {store['root']}; nothing was started."})
-    _o, _c, said, *_views = sv._on_get(drawn, override, choices, data, request)
+    spent, said = sv._on_get(drawn, data, request)
+    assert spent is None, "nothing started, nothing spent"
     assert str(store["root"]) not in said["words"] and ";" not in said["words"]
     assert "<sources>" in said["words"]
     note = sv.foot_note_html(drawn, data, said)
@@ -597,8 +602,8 @@ def test_retry_retries_exactly_the_failed_job_drawn(store, monkeypatch):
     _no_job(monkeypatch, job)
     data = sv.read_sources(operator=True)
     drawn = sv.plan(data, {}, {}, OPERATOR)
-    sv._on_get(drawn, {}, {}, data, operator_request(monkeypatch))
-    assert asked == [JOB_ID]
+    spent, _said = sv._on_get(drawn, data, operator_request(monkeypatch))
+    assert asked == [JOB_ID] and spent == [], "a Retry submits none of the reader's choices"
 
 
 def test_cancel_carries_the_exact_job_id_drawn_and_a_reload_reattaches_to_it(store, monkeypatch):
@@ -641,7 +646,7 @@ def test_change_source_keeps_each_roles_draft_and_saves_one_role(store, monkeypa
         (role, urls)) or locations.SaveAndApply(locations.SaveOutcome(True, "Saved."), None))
     data = sv.read_sources(operator=True)
     request = operator_request(monkeypatch)
-    opened = sv._on_details_act(data, "mondo", {}, {}, OPERATOR, {}, None, _Event({"act": "change"}),
+    opened = sv._on_details_act(sv.VIEW, data, "mondo", {}, {}, OPERATOR, {}, None, _Event({"act": "change"}),
                                 request)
     assert opened[2] is True and opened[4]["visible"] is True
     assert opened[6]["value"] == sv.form_text(data, "mondo", {})
@@ -1202,6 +1207,164 @@ _LOOK_JS = r"""
 """
 
 
+# --------------------------------------------------------------------------- the fix stage (2026-11-29)
+def test_retry_gets_again_exactly_what_the_service_retries(store, monkeypatch):
+    """**Retry starts what it shows** (the fix stage's F4). A failed batch whose child ended
+    before reaching every role (MONDO refused, the child gone while checking HPO: HPO and the
+    two annotation files have no progress item). The service retries every item not kept
+    (`source_acquisition.retry`), so Retry's label, its ticks and the job line name all four,
+    and the press starts those four. At 2447217 the page counted only the items with a
+    reason: "Retry MONDO", MONDO alone ticked and "1 of 4 files not kept", over a press that
+    started all four."""
+    from tests.fixtures.operator_access import operator_request
+
+    roles = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
+    job = _job("failed", items=tuple((role, "configured") for role in roles),
+               progress={"stage": "checking", "role": "hpo",
+                         "items": {"mondo": {"level": "none", "reason": "Not received: 404."}}},
+               ended="2026-11-29T07:50:00Z", error="Process exited with code 1")
+    _no_job(monkeypatch, job)
+    monkeypatch.setattr(training_manager, "job_status",
+                        lambda job_id: dict(job) if job_id == JOB_ID else None)
+    started = []
+    monkeypatch.setattr(source_acquisition, "start", lambda items, **kwargs: started.append(
+        [i.role for i in items]) or {"success": True, "job_id": OTHER_JOB, "status": "running",
+                                     "error": None})
+    data = sv.read_sources(operator=True)
+    drawn = sv.plan(data, {}, {}, OPERATOR)
+    shown = [role for role, on in drawn["ticks"].items() if on]
+    assert (drawn["act"], drawn["label"]) == ("retry", "Retry 4 files"), drawn["label"]
+    assert _text(sv.job_line_html(data["job"])) == "Download ended: 4 of 4 files not kept."
+    spent, said = sv._on_get(drawn, data, operator_request(monkeypatch))   # the real retry
+    assert started == [shown] == [list(roles)], (shown, started)
+    # A batch that kept one file and failed one: the count is of the files not kept.
+    one = _job("failed", progress={"items": {
+        "mondo": {"level": "none", "reason": "x"},
+        "genes_to_phenotype": {"level": "buildable", "reason": None}}}, ended="2026-11-29T07:50:00Z")
+    _no_job(monkeypatch, one)
+    assert _text(sv.job_line_html(sv.read_sources(operator=True)["job"])) == \
+        "Download ended: 1 of 2 files not kept."
+
+
+def test_the_ticks_sight_of_a_job_is_the_redraws_so_one_change_redraws_once(store, monkeypatch):
+    """**The tick and the redraw see the job alike** (the fix stage's F6). After a download that
+    failed with kg.acquire's own words ("Received 1.2 MB; this is an HTML page, …", the common
+    sign-in page), while a build holds the data slot: the tick hands the change over once, and
+    the redraw it runs leaves a sight the next ticks match, so nothing is redrawn again until
+    something changes. At 2447217 the redraw kept the sight of the job's words made the page's
+    ("; " a full stop, a path its folder's name), which the tick never matched: every 1.5 s
+    the store, the source settings and four import-folder listings were read again in the
+    selection group, for as long as the build ran."""
+    reason = "Received 1.2 MB; this is an HTML page, not an ontology file."
+    failed = _job("failed", items=(("mondo", "configured"),),
+                  progress={"stage": "checking", "role": "mondo", "items": {"mondo": {
+                      "level": "received", "size_bytes": 1_200_000, "reason": reason}}},
+                  ended="2026-11-29T07:47:00Z")
+    # The runner answers a copy of its job each time (`TrainingManager.last_job`), as here.
+    monkeypatch.setattr(training_manager, "last_job",
+                        lambda kind: copy.deepcopy(failed) if kind == "sources" else None)
+    slot = _running_slot("build-20261129-075200-ab12cd", kind="build")
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: list(slot))
+    monkeypatch.setattr(training_manager, "busy_reason", lambda resource="gpu": None)
+    demo, _ctx, _fns = _page()
+    redraw = _fn(demo, "_redraw", "shep-ds-src-table")
+    poll = sv.data_job_poll({sv.VIEW: sv.JOB_KIND, "workspaces": "build"})
+    first = poll(sv.PAGE, sv.VIEW, None, None)
+    assert first[1] != gr.update(), "the first tick hands the job over"
+    data, _role, seen, *_drawn = redraw.fn(sv.VIEW, None, {}, {}, OPERATOR, None, None, None)
+    assert "Received 1.2 MB. This is an HTML page" in _text(sv.failure_html(data, "mondo"))
+    for _tick in range(3):
+        assert poll(sv.PAGE, sv.VIEW, seen, None) == [gr.update()] * 4, "nothing changed"
+    # A real change (the build ends: the slot frees) is still handed over.
+    slot.clear()
+    assert poll(sv.PAGE, sv.VIEW, seen, None)[1] != gr.update()
+
+
+def test_get_spends_from_the_selection_only_what_it_submitted():
+    """`_spend`, the step after Get's (the fix stage's F3): each submitted role's tick and its
+    choice go where they are still what was submitted; a role's choice or untick made after
+    Get was pressed stays (here a file sent for MONDO, in the batch by its configured source,
+    while the job was started, and HPO unticked meanwhile); a file Get gave its job leaves its
+    control, never removed; nothing started, nothing changes."""
+    sent = {"method": "upload", "upload_id": "up-" + "b" * 32, "name": "new.obo", "size_bytes": 3}
+    given = {"method": "upload", "upload_id": "up-" + "c" * 32, "name": "old.obo", "size_bytes": 2}
+    spent = [{"role": "mondo", "method": "configured"}, {"role": "hpo", "method": "configured"},
+             {"role": "phenotype_hpoa", **given}]
+    override = {"mondo": True, "hpo": False, "phenotype_hpoa": True, "genes_to_phenotype": True}
+    choices = {"mondo": sent, "phenotype_hpoa": given}
+    left_override, left_choices, *views, cleared = sv._spend(spent, override, choices)
+    assert left_choices == {"mondo": sent}, "a choice made after Get is the reader's"
+    assert left_override == {"hpo": False, "genes_to_phenotype": True}
+    assert cleared is None and len(views) == len(sv.SOURCE_ROLES)
+    hpoa = views[sv.SOURCE_ROLES.index("phenotype_hpoa")]["value"]
+    assert hpoa == sv.send_view("phenotype_hpoa"), "the file given to the job leaves its control"
+    assert views[sv.SOURCE_ROLES.index("mondo")] == gr.update()
+    assert sv._spend(None, override, choices)[:2] == [gr.update(), gr.update()]
+
+
+@pytest.mark.parametrize("arrives", ["sent", "tick"])
+def test_a_choice_drawn_while_get_starts_its_job_is_kept(store, monkeypatch, arrives):
+    """**Get spends only what it started** (the fix stage's F3; controlled order through
+    Gradio's own queue, no sleep). Get is pressed for the gene file; while the service starts
+    the job (held), MONDO's control hands its answer over (a file the real receiver staged),
+    or the reader ticks HPO, each drawn at once in the selection group. Once Get answers,
+    the gene file's tick is spent and MONDO keeps its sent file (its file is not removed),
+    or HPO stays ticked. At 2447217 Get's own step, outside the selection group, wrote back
+    the choices it had read as it started: MONDO silently lost its file (left to the 24 h
+    sweep while its control still said it was sent), or the tick was undone."""
+    import threading
+
+    from tests.fixtures.datasets_states import clicked
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import ServedSession, served
+
+    operator_mode(monkeypatch)
+    entered, release, started = threading.Event(), threading.Event(), []
+
+    def start(items, **kwargs):
+        started.append([(i.role, i.method, i.upload_id) for i in items])
+        entered.set()
+        assert release.wait(30), "never released"
+        return {"success": True, "job_id": JOB_ID}
+
+    monkeypatch.setattr(source_acquisition, "start", start)
+    staged = _sent("mondo", "mondo-2026-11-03.obo")
+    demo, _ctx, _fns = _page()
+    choices_state, override_state = _fn(demo, "_on_add").outputs[:2]
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        _opened(browser, demo)
+        row = _fn(demo, "_on_row")
+        assert browser.wait(browser.join(row, _data(row), {"key": "mondo"}))
+        steps = clicked(demo, sv.GET_ID)
+        names = [fn.name for fn in steps]
+        assert names[:2] == ["_after_the_choices", "_on_get"], names
+        assert browser.wait(browser.join(steps[0], _data(steps[0])))
+        getting = browser.join(steps[1], _data(steps[1]))
+        assert entered.wait(30), "Get did not start its job"
+        if arrives == "sent":
+            fn = _fn(demo, "_on_sent", sv.send_id("mondo"))
+            asked = browser.join(fn, _data(fn), {"sent": {"upload_id": staged.upload_id}})
+        else:
+            fn = _fn(demo, "_on_tick")
+            asked = browser.join(fn, _data(fn), {"tick": "hpo", "on": True})
+        assert browser.wait(asked, timeout=10), "the choice waited for Get"
+        release.set()
+        assert browser.wait(getting)
+        # The browser asks each step after Get's once the one before it answered, up to the
+        # view's read.
+        for fn in steps[2:names.index("_redraw")]:
+            assert browser.wait(browser.join(fn, _data(fn))), fn.name
+        choices, override = browser.state(choices_state), browser.state(override_state)
+    assert started == [[("genes_to_phenotype", "configured", None)]], started
+    assert "genes_to_phenotype" not in override, "the batch Get started is spent"
+    if arrives == "sent":
+        assert (choices.get("mondo") or {}).get("upload_id") == staged.upload_id, choices
+        assert override.get("mondo") is True and staged.path.exists()
+    else:
+        assert override.get("hpo") is True, override
+
+
 # --------------------------------------------------------------------------- This computer (G4)
 def _sent(role: str, name: str, data: bytes = b"format-version: 1.2\n"):
     """`data` sent as `role`'s file through the real receiver (`tests.fixtures.uploads`)."""
@@ -1224,7 +1387,7 @@ def _incoming(root: Path) -> list:
 def test_this_computer_is_one_control_a_role_of_its_kind_with_its_limit_beside_it(store):
     """T02.3 and the seam (`_add_group`): Add a file's From offers the import folder, then this
     computer; each role has the one "This computer" control (`file_intake`), of its own kind,
-    posting to the receiver's route for that kind, its limit said beside Choose a file…
+    posting to the receiver's route for that kind, its limit said under Choose a file…
     ("Up to 1 GB. Checked as MONDO before it is kept."; 250 MB for the others). The page
     shows the selected role's alone and one way at a time, by class (`add_classes`), never
     `visible`: a hidden control keeps its send."""
@@ -1250,11 +1413,12 @@ def test_this_computer_is_one_control_a_role_of_its_kind_with_its_limit_beside_i
     box = _named(sv.draw(data, "mondo", {}, {}, OPERATOR, None, None, sv.FROM_UPLOAD))
     assert box["add_box"]["elem_classes"] == sv.add_classes("mondo", sv.FROM_UPLOAD)
     assert {"shep-ds-from-upload", "shep-ds-for-mondo"} <= set(box["add_box"]["elem_classes"])
-    assert box["origin"]["value"] == sv.FROM_UPLOAD and box["send_note"] == ""
+    assert box["origin"]["value"] == sv.FROM_UPLOAD
+    assert all(box[f"why_{role}"] == "" for role in sv.SOURCE_ROLES)
     assert all(box[f"choose_{role}"]["interactive"] for role in sv.SOURCE_ROLES)
     for role in sv.SOURCE_ROLES:
         assert f":not(.shep-ds-for-{role}) .shep-ds-send-{role}" in sv.PAGE_CSS, role
-    assert ".shep-ds-from-intake :is(.shep-ds-src-send" in sv.PAGE_CSS
+    assert ".shep-ds-from-intake .shep-ds-src-send" in sv.PAGE_CSS
     assert ".shep-ds-from-upload :is(.shep-ds-addbar" in sv.PAGE_CSS
     # Where Add a file opens for a role: where its choice was made, else where it was left.
     upload = {"mondo": {"method": "upload", "upload_id": "up-" + "a" * 32}}
@@ -1269,8 +1433,10 @@ def test_a_read_only_viewer_sees_choose_a_file_locked_with_d8s_phrase(store):
     for role in sv.SOURCE_ROLES:
         assert drawn[f"choose_{role}"]["value"] == "🔒 Choose a file…", role
         assert drawn[f"choose_{role}"]["interactive"] is False, role
-    assert "Operator controls only" in drawn["send_note"] and 'data-why="d8"' in drawn["send_note"]
-    assert f'data-for="{sv.choose_id("hpo")}"' in drawn["send_note"]
+    for role in sv.SOURCE_ROLES:     # each beside its own Choose a file… (the control's `why`)
+        why = drawn[f"why_{role}"]
+        assert "Operator controls only" in why and 'data-why="d8"' in why, role
+        assert f'data-for="{sv.choose_id(role)}"' in why, role
 
 
 def test_a_sent_file_is_the_servers_and_becomes_the_roles_choice(store, monkeypatch):
@@ -1344,7 +1510,8 @@ def test_get_submits_exactly_the_upload_id_the_screen_drew(store, monkeypatch):
         request)
     drawn = _named(drawn)["drawn"]
     assert drawn["label"] == "Get 2 files"
-    left_override, left_choices, said, *views = sv._on_get(drawn, override, choices, data, request)
+    spent, said = sv._on_get(drawn, data, request)
+    left_override, left_choices, *views, _cleared = sv._spend(spent, override, choices)
     assert started == [[source_acquisition.RequestItem("mondo", "upload", upload_id=mine.upload_id),
                         source_acquisition.RequestItem("genes_to_phenotype", "configured")]]
     assert said is None and left_choices == {} and left_override == {}
@@ -1356,7 +1523,8 @@ def test_get_submits_exactly_the_upload_id_the_screen_drew(store, monkeypatch):
     # Refused, every choice stays and no control changes.
     monkeypatch.setattr(source_acquisition, "start", lambda items: {
         "success": False, "job_id": None, "status": "idle", "error": "Nothing was started."})
-    kept_override, kept_choices, said, *views = sv._on_get(drawn, override, choices, data, request)
+    spent, said = sv._on_get(drawn, data, request)
+    kept_override, kept_choices, *views, _cleared = sv._spend(spent, override, choices)
     assert kept_choices == gr.update() and said["words"] == "Nothing was started."
     assert all(v == gr.update() for v in views)
 
@@ -1393,7 +1561,7 @@ def test_a_held_file_stays_the_roles_until_another_choice_takes_its_place(store,
     assert choices["mondo"]["upload_id"] == second.upload_id and not first.path.exists()
     assert "second.obo sent" in _text(view["value"])
     # Use the configured source: the file is removed and its control says it holds none.
-    answer = sv._on_details_act(data, "mondo", override, choices, OPERATOR, {}, sv.FROM_UPLOAD,
+    answer = sv._on_details_act(sv.VIEW, data, "mondo", override, choices, OPERATOR, {}, sv.FROM_UPLOAD,
                                 _Event({"act": "configured"}), request)
     left, views = answer[0], answer[-len(sv.SOURCE_ROLES):]
     assert "mondo" not in left and not second.path.exists()
@@ -1409,7 +1577,7 @@ def test_a_held_file_stays_the_roles_until_another_choice_takes_its_place(store,
     fourth = _sent("mondo", "fourth.obo")
     held, override, *_d, _v = sv._on_sent("mondo", data, "mondo", {}, {}, OPERATOR, None,
                                           sv.FROM_UPLOAD, _answer(fourth.upload_id), request)
-    checked = sv._on_details_act(data, "mondo", override, held, OPERATOR, {}, sv.FROM_UPLOAD,
+    checked = sv._on_details_act(sv.VIEW, data, "mondo", override, held, OPERATOR, {}, sv.FROM_UPLOAD,
                                  _Event({"act": "check", "sha": store["shas"]["mondo-x"]}), request)
     assert checked[0]["mondo"]["method"] == "adopted" and not fourth.path.exists()
     assert _incoming(store["root"]) == [], "every replaced file was removed"
@@ -1745,7 +1913,7 @@ _SEND_JS = r"""
   const get = document.querySelector('#shep-ds-src-get');
   const r = get.getBoundingClientRect();
   return { control: text('#shep-ds-src-send-mondo'), choose: choose ? choose.innerText.trim() : null,
-           chooseOn: !!choose && !choose.disabled, note: text('#shep-ds-src-send-note'),
+           chooseOn: !!choose && !choose.disabled, note: text('#shep-ds-src-send-mondo-why'),
            row: text('#shep-ds-src-table tr[data-key="mondo"]'), get: text('#shep-ds-src-get'),
            getOn: !get.disabled, getIn: r.bottom <= innerHeight && r.right <= innerWidth,
            line: text('#shep-ds-src-note'), sends, pick: shown(document.querySelector('#shep-ds-src-intake')),
@@ -1759,7 +1927,7 @@ def test_in_a_browser_this_computer_sends_a_role_file_through_the_receiver(store
     """**Add a file › This computer in the real app** (the service in its own process: the
     receiver, D8 and the page as deployed), at the owner's window and the display floor, as an
     operator and as a read-only viewer: the one control drawn for the selected role with its
-    limit beside it ("Up to 1 GB. Checked as MONDO before it is kept."); a file being sent
+    limit under it ("Up to 1 GB. Checked as MONDO before it is kept."); a file being sent
     (S9: "Sending <name>", the bar with its figures, "Keep this page open until the file is
     sent." and Cancel sending) while Get stays pressable (a send uses no data slot); that send
     cancelled and a small file sent (the server's name and size, the row's "Sent, not checked

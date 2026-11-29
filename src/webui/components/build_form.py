@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
@@ -85,7 +86,7 @@ from src.config.kg_sources import SOURCE_ROLES
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
 from src.webui.components.chips import gated
-from src.webui.components.workspaces import path_roots, server_words
+from src.webui.components.workspaces import path_roots, server_words, setting_notice
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html
 
@@ -209,6 +210,37 @@ def read_job() -> Optional[Dict[str, Any]]:
     job = dict(job)
     job["roots"] = _roots(job)
     return job
+
+
+def read_source_files() -> Tuple[List[Dict[str, Any]], Any]:
+    """**The source store's files**, as plain data (`server_lists.list_sources`: stats and
+    receipts, nothing hashed), and the source files folder's notice (None while it is
+    usable: `workspaces.setting_notice`): the form's choices, and the details' Sources
+    joined by digest (`datasets_page.read_datasets`). A file's problem is not shown on this
+    view (its words are the Sources view's), so none is kept here. **Read again wherever
+    the form is drawn from a fresh read** (`fresh_files`): a file kept while Datasets stays
+    open is offered at once."""
+    from src.api.services.server_lists import list_sources
+
+    setting = server_settings.sources_directory()
+    if not setting.available:
+        return [], setting_notice(setting)
+    files = []
+    for item in list_sources().items:
+        found = asdict(item)
+        found["problem"] = bool(found.get("problem"))
+        files.append(found)
+    return files, None
+
+
+def fresh_files(data: Mapping[str, Any]) -> Dict[str, Any]:
+    """The page's data with the source store read again (`read_source_files`): what the
+    build's drawing from a fresh read (an opening, a view chosen, a tick's hand-off, New
+    workspace…) offers and writes back to the page. Read only at the page's opening (G2),
+    files got while Datasets stayed open were offered by no select ("No MONDO file is
+    ready.") until a reload (the fix stage's F5, 2026-11-29)."""
+    files, notice = read_source_files()
+    return {**dict(data or {}), "source_files": files, "sources_notice": notice}
 
 
 def form_roots() -> List[Tuple[str, str]]:
@@ -694,14 +726,16 @@ def _touched(drawn: Mapping[str, Any], values: Mapping[str, Any],
 
 def _on_new(view: Any, data: Mapping[str, Any], access: Mapping[str, Any],
             request: gr.Request) -> List[Any]:
-    """**New workspace…** (D8 first): a fresh form in the details' place (`fresh_values`),
+    """**New workspace…** (D8 first): a fresh form in the details' place (`fresh_values`)
+    over the source store read now (`fresh_files`, written back to the page's data),
     nothing touched. Starts nothing."""
     decision = operator_access(request)
     if not decision.allowed:
-        return [gr.update()] * (3 + DRAWN)
-    values = fresh_values(data or {})
+        return [gr.update()] * (4 + DRAWN)
+    data = fresh_files(data)
+    values = fresh_values(data)
     return [FORM, [], None, *draw(view, data, read_job(), sv.data_slot(), FORM, values, [],
-                                  access, None, fill=True)]
+                                  access, None, fill=True), data]
 
 
 def _on_field(view: Any, data: Mapping[str, Any], place: Any, touched: Sequence[str],
@@ -873,7 +907,8 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
         workspace (`built`); a build that ended unpublished, shown for the first time, fills
         the form from its record once."""
         if view != VIEW:
-            return [gr.update()] * (5 + DRAWN)
+            return [gr.update()] * (6 + DRAWN)
+        data = fresh_files(data)
         job = read_job()
         slot = sv.data_slot()
         new_place, published = settle(place_, job, mine_, closed_, opening=opening)
@@ -885,21 +920,23 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
         closed_ = job.get("job_id") if published else closed_
         return [new_place, closed_, touched_, signature(job, slot), done,
                 *draw(view, data, job, slot, new_place, current, touched_, access, said_,
-                      fill=fill)]
+                      fill=fill), data]
 
     def _opening(*args):
         return _redraw(*args, opening=True)
 
     redraw_inputs = [host.view, host.data, place, mine, closed, touched, host.access, said, drawn,
                      *fields]
-    redraw_outputs = [place, closed, touched, seen, built, *drawn_outputs]
+    # The page's data last: the source store as this drawing read it (`fresh_files`).
+    redraw_outputs = [place, closed, touched, seen, built, *drawn_outputs, host.data]
     refresh = {"fn": _opening, "inputs": redraw_inputs, "outputs": redraw_outputs,
                "show_progress": "hidden", **host.selection}
     redraw = {"fn": _redraw, "inputs": redraw_inputs, "outputs": redraw_outputs,
               "show_progress": "hidden", **host.selection}
 
     host.new_button.click(_on_new, inputs=[host.view, host.data, host.access],
-                          outputs=[place, touched, said, *drawn_outputs], show_progress="hidden",
+                          outputs=[place, touched, said, *drawn_outputs, host.data],
+                          show_progress="hidden",
                           **host.selection).then(**ctx.chip_refresh)
     field_inputs = [host.view, host.data, place, touched, drawn, host.access, *fields]
     field_outputs = [touched, said, *drawn_outputs]
@@ -1002,4 +1039,6 @@ __all__ = [
     "SHOW_JS",
     "VIEW",
     "create_build_view",
+    "fresh_files",
+    "read_source_files",
 ]

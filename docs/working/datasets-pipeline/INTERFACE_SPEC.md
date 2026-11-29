@@ -1643,6 +1643,10 @@ on `claude/datasets-pipeline` itself.
 - *2026-11-29, L-gui stage G4:* **Sources' Add a file › This computer is built**, on the intake lane's one
   control (`file_intake`, merged at `81bce93`), with the sending state S9 and the sent state walked at every
   layout size (A17). What it is and where it differs from the mockups: §5.6.1's dated G4 block.
+- *2026-11-29, L-gui fix stage:* the lane's functional and design reviews of `2447217` are answered: every
+  writer of a Datasets panel reads the view in the selection group, Get spends only what it started, Retry
+  follows the service's rule, the build form reads the source store where it is drawn, and Add a file, the
+  forms' notes and the selected row follow the mockups. §5.6.1's dated fix-stage block.
 
 ### 5.6.1 Mockup changes, and spec changes the mockups caused
 
@@ -1905,6 +1909,65 @@ the G1 block's "Add a file shows the import folder only" and the G3 table's Add 
   deliberately broken variants each fail their test (the lane's evidence, `ev/g4/mutations.txt`).
 - Firefox is not installed here: every browser check ran in Chromium only.
 
+*2026-11-29, L-gui fix stage (the lane's functional review F1-F6 and design review D1-D9 of `2447217`), what
+changed and why (this block takes the place of the G4 block's "its limit beside Choose a file…" and
+"D8's phrase under it"):*
+
+- **A panel follows the view shown** (F1, F2; §2.10's one selection group). Every writer of a Datasets
+  panel's visibility runs in the selection group, with the view switch as an input, and writes only for
+  its own view: Evaluation data's Import version…, Close and the read after an Import leave its details
+  and form to one step after them (`evaluation_import._panels`, `EvaluationHost.view`); Sources' Close runs
+  in the group and Change source… opens the form only while Sources is shown; a Workspaces row writes its
+  panels only while Workspaces is shown (`view_updates`' rule). An act answered after another view was
+  chosen changes its view's state, which that view's switch draws when it is chosen again. Import
+  version…'s slow read of the import folder stays outside the group, so a slow folder never holds a switch.
+- **Get spends only what it started** (F3). Get's own step (the acts' group) writes none of the selection:
+  it answers what it gave its job (`_on_get`'s ``spent``), and the batch is spent from the selection as it
+  is by then, in the selection group (`sources_view._spend`): a role's tick and choice go where they are
+  still what was submitted, so an answer, a tick, a Check or an Add drawn while the service started the job
+  stays the reader's.
+- **Retry is the service's rule** (F4): the items not kept (`_kept`: refused, and never reached), as
+  `source_acquisition.retry` takes them; the job line counts the same once the job reached a file, and a
+  job that ended before its first file says why in the runner's words.
+- **The build form reads the store where it is drawn** (F5): `build_form.read_source_files` (moved from
+  `datasets_page`, which calls it for the page's opening) is read again by the build's drawing from a fresh
+  read (the opening, a view chosen, a tick's hand-off) and by New workspace…, and written back to the
+  page's data (`fresh_files`), so a field's check sees the same files.
+- **One sight of the job** (F6): `read_sources` takes the tick's sight (`seen`) from the runner's job before
+  its words are made the page's, so a reason with "; " no longer redraws the view at every tick.
+- **Add a file › This computer** (D1, D8, D9; the shared control, §5.8 row). Choose a file… with only its
+  reason beside it (the control's ``why``: D8's phrase for a read-only viewer, as beside Get and Change
+  source…); the limit, the file held and a send on the lines under it, on its edge, as the mockup S9 stacks
+  them; Cancel sending drawn as a Gradio secondary button. T02.3's "beside Choose a file…" is read as next
+  to it: the limit is the line under it, as the import folder's is under its pick and Add.
+- **The Datasets forms' spacing** (D5, D6, D7): in `.shep-ds-form` a field's block pads nothing above or
+  below it, so the form's one gap (8 px) spaces the fields, a field's note sits that gap under its control,
+  From is as far from the import folder's pick as from Choose a file…, Add's bottom is the select's, and
+  Add a file's title is closer to its content than to the files above it. Evaluation data's import form
+  shares the rule.
+- **Each fact once** (D2): the details' moved Sources row (a narrow table drops its column) is drawn only
+  for a workspace with no Sources group.
+- **No row marked beside the build** (D4): while the build's panel is mounted (New workspace, a build
+  running or ended unpublished), the table draws no row's mark; the selection stays (``aria-current``;
+  Evaluation data and Use for training read it). The mockups B1 and B3 mark none.
+- **Not taken:** D3, the failed build's lead naming a request parameter ("Not built: num_train=2400 cannot
+  cover 2914 allocated diseases."). The words are the build lane's allocation refusal
+  (`src/kg/workspace_build.py`, like G2's number problems), a back-end module this lane does not edit; the
+  lead taking the server's own first sentence is DS-9's owner look. Recorded for the build lane.
+- **The walk's edge rule reads a turned mark where it is laid out** (`tests/fixtures/browser.py`, found by
+  this stage's rerun): with a send's lines on the panel's edge, the walk read the sending line's spinner
+  by the box round its turned corners, up to 3 px left of the title's edge at some frames, and failed on
+  a line that is on it. A mark is read by its own box at the centre it turns about; one laid out off the
+  edge is still found.
+- **Tests**: `test_webui_datasets.py` (every panel writer in the group with the view; an act asked after
+  another view was chosen; five real-browser races, each failing at `2447217`; New workspace… after files
+  kept with the page open; the moved Sources row; the design review's geometry at 1850 × 960 and
+  1280 × 720, operator, read-only and sending, with no layout or UI finding); `test_webui_sources.py`
+  (Retry against the real `retry`; the tick's sight after a "; " reason; a sent file and a tick drawn
+  while Get starts its job, through Gradio's queue); `test_webui_shell.py`'s edge rule self-test (a
+  spinner turned 45 degrees, on the edge and 14 px in). Evidence: the lane's `ev/fix/`.
+- Firefox is not installed here: every browser check ran in Chromium only.
+
 ### 5.7 L-integration (T07, T08 preparation)
 
 - **Owns:**
@@ -1977,6 +2040,7 @@ the G1 block's "Add a file shows the import folder only" and the G3 table's Add 
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
 
 | `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` | Added 2026-11-29 by L-gui (stage G4), which needs them: L-intake-eval (merged and closed) → L-gui for two things only. (1) The step that takes the control's answer (`sent_id`, `uploads.resolve_upload`, the held file replaced and removed, a refused answer leaving none), which Evaluation data's `_on_sent` did inline, moved into `file_intake` (`take_sent`, `discard`, `Taken`) so Sources' Add a file calls the same one; `evaluation_import._on_sent` and `_discard` call it, their behaviour unchanged. (2) The control's script draws its line (`lead`) as the shared reason line (`shep-reason`): found by G4's walk of the sending state, Choose a file…, which the control dims while a file is sent, had no shared reason beside it (R-WHY). Nothing else in them changes |
+| `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` (fix stage) | Added 2026-11-29 by L-gui (fix stage), whose reviews found them: L-intake-eval (merged and closed) → L-gui for two things only. (1) `evaluation_import`: the form's two panels are written by one step in the Datasets selection group with the view switch as an input (`_panels`, `EvaluationHost.view`, `VIEW`), after Import version…, Close and the read after an Import, which no longer write them; an answer that came after another view was chosen showed the form or the details in that view (F1). (2) `file_intake`: the control's layout, Choose a file… with only its reason's place beside it (`FileIntake.why`) and the view on the line under it, and Cancel sending drawn as Gradio's secondary button (D1, D8, D9). Nothing else in them changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

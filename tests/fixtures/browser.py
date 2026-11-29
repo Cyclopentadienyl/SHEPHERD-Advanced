@@ -563,6 +563,17 @@ LOOK_JS = r"""
     return !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
       || (parseFloat(cs.borderLeftWidth) > 0 && !['none', 'hidden'].includes(cs.borderLeftStyle));
   };
+  /* A box where it is laid out: a turned one (a spinner's ring) by its own width and height, at
+     the centre it turns about, never the box round its turned corners, which grows and shrinks
+     as it turns (2026-11-29, the Datasets round's GUI fix stage: a sending line's spinner on a
+     panel's edge read 2 px off it at some frames). A scale is kept; an svg is read as drawn. */
+  const unturned = (x) => {
+    const r = x.getBoundingClientRect(), t = getComputedStyle(x).transform;
+    if (t === 'none' || !(x instanceof HTMLElement)) { return r; }
+    const m = new DOMMatrixReadOnly(t);
+    const w = x.offsetWidth * Math.hypot(m.a, m.b), h = x.offsetHeight * Math.hypot(m.c, m.d);
+    return new DOMRect((r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h);
+  };
   const marks = (e) => {
     const out = [];
     const take = (q) => { if (q.width > 0 && q.height > 0) { out.push(q); } };
@@ -573,7 +584,7 @@ LOOK_JS = r"""
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (getComputedStyle(n.nodeType === 3 ? n.parentElement : n).visibility !== 'visible') { continue; }
       if (n.nodeType === 1) {
-        if (n.matches('svg, img') || drawsBox(n)) { take(n.getBoundingClientRect()); }
+        if (n.matches('svg, img') || drawsBox(n)) { take(unturned(n)); }
         continue;
       }
       if (!/\S/.test(n.data)) { continue; }

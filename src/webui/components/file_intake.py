@@ -13,16 +13,22 @@ browser path: Gradio's own upload route stays refused in front of the dashboard
 **What the reader sees**:
 
 - **Choose a file…** (a ``gr.Button``, so it is drawn and gated as every button
-  is, `chips.gated`), and beside it, before a file is chosen, how large a
-  file of this kind may be ("Up to 64 MB.", from `uploads.UPLOAD_LIMITS` in the
-  page's size words, `renderers.size_words`), with what follows ("Checked as
-  MONDO before it is kept.") when the page gives it;
-- while it is sent: the spinner and "Sending cases.json"; the bar with its
-  figures ("0.4 of 1.2 MB"); "Keep this page open until the file is sent."; and
-  **Cancel sending**. A refresh or a closed page ends the transfer, and the
-  receiver keeps nothing of it. Choose a file… is dimmed meanwhile, and the
-  sending line is drawn as the shared reason line (``shep-reason``, R-WHY: the
-  dimmed button's reason beside it; Sources' G4 walk, 2026-11-29);
+  is, `chips.gated`); beside it only why the page dims it (``why``: D8's phrase,
+  R-WHY's place beside a dimmed control); under it, on its edge, how large a file
+  of this kind may be ("Up to 64 MB.", from `uploads.UPLOAD_LIMITS` in the page's
+  size words, `renderers.size_words`), with what follows ("Checked as MONDO
+  before it is kept.") when the page gives it;
+- while it is sent, under the limit: the spinner and "Sending cases.json"; the
+  bar with its figures ("0.4 of 1.2 MB"); "Keep this page open until the file is
+  sent."; and **Cancel sending**, drawn as every secondary button is. A refresh
+  or a closed page ends the transfer, and the receiver keeps nothing of it.
+  Choose a file… is dimmed meanwhile, and the sending line is drawn as the shared
+  reason line (``shep-reason``: the dimmed button's reason, under it, as R-WHY
+  draws a reason longer than a phrase; Sources' G4 walk, 2026-11-29). **Nothing
+  but a short reason stands beside the button** (the fix stage's D1, D8 and D9,
+  2026-11-29: the limit and the sending block stood in a column beside it, 146 px
+  in from the panel's edge, with Cancel sending in a third button style; the CP0
+  mockup S9 stacks them under it);
 - once sent, "● cases.json sent, 1.2 MB." (drawn by the page from the
   receiver's record, `view_html`); refused, the receiver's own words, led by
   ✕. A file over the limit is refused here, before a byte is sent, in the
@@ -80,13 +86,16 @@ _UPLOAD_ID = re.compile(r"up-[0-9a-f]{32}")
 
 class FileIntake(NamedTuple):
     """The control as a page wires it: its row (the page shows or hides it
-    whole), its **Choose a file…** button (the page gates it) and its view
+    whole), its **Choose a file…** button (the page gates it), its view
     (``gr.HTML``: the file input, the limit, the sending line; its ``click``
-    carries the receiver's answer, `sent_id`)."""
+    carries the receiver's answer, `sent_id`) and ``why`` (``gr.HTML``, beside
+    the button: the page's phrase for why it dims the button, D8's "Operator
+    controls only"; empty, it takes no room)."""
 
     row: Any
     choose: Any
     view: Any
+    why: Any
 
 
 def limit_words(kind: str, then: Optional[str] = None) -> str:
@@ -357,23 +366,30 @@ def choose_js(view_id: str) -> str:
 def create_file_intake(kind: str, *, elem_id: str, then: Optional[str] = None,
                        visible: bool = True) -> FileIntake:
     """Build the control for `kind` in the current layout: **Choose a file…**
-    (``<elem_id>-choose``) and its view (`elem_id`), in one row, with the button
-    opening the view's file input. The page wires the view's ``click``
-    (`sent_id`) and gates the button (`chips.gated`)."""
+    (``<elem_id>-choose``) with its reason's place beside it (``<elem_id>-why``),
+    and its view (`elem_id`) on the line under them, with the button opening the
+    view's file input. The page wires the view's ``click`` (`sent_id`) and gates
+    the button (`chips.gated`), its phrase in ``why``."""
     with gr.Row(elem_classes=["shep-intake-row"], visible=visible) as row:
         choose = gr.Button(CHOOSE, variant="secondary", scale=0, elem_id=f"{elem_id}-choose")
+        why = plain_html("", elem_id=f"{elem_id}-why", elem_classes=["shep-intake-why"])
         view = plain_html(view_html(kind, then=then, choose=f"{elem_id}-choose"), elem_id=elem_id,
                           js_on_load=_VIEW_JS, elem_classes=["shep-intake-view"])
     choose.click(None, js=choose_js(elem_id))
-    return FileIntake(row=row, choose=choose, view=view)
+    return FileIntake(row=row, choose=choose, view=view, why=why)
 
 
 #: The control's style sheet (the Datasets page's, where both uses are: Evaluation
 #: data's case file and Sources' Add a file).
 CSS = """
-.shep-intake-row { align-items: flex-start !important; gap: var(--shep-space-3) !important; flex-wrap: wrap !important; }
-.shep-intake-row > .shep-intake-view { flex: 1 1 16rem !important; min-width: min(16rem, 100%) !important; }
-.shep-intake { display: flex; flex-direction: column; gap: var(--shep-space-1); padding-top: 9px; }
+/* Choose a file… and only its reason's phrase on one line; the view (the limit, the file held,
+   a send) on the line under them, from the button's edge (the CP0 mockup S9; R-WHY). */
+.shep-intake-row { align-items: center !important; gap: var(--shep-space-2) var(--shep-space-3) !important; flex-wrap: wrap !important; }
+.shep-intake-row > .shep-intake-why { flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; }
+.shep-intake-row > .shep-intake-why:has(> .html-container > div:empty) { display: none !important; }
+.gradio-container .shep-intake-why .shep-reason { margin: 0; }
+.shep-intake-row > .shep-intake-view { flex: 1 1 100% !important; min-width: 0 !important; }
+.shep-intake { display: flex; flex-direction: column; gap: var(--shep-space-1); }
 .shep-intake-state:empty, .shep-intake-sending:empty { display: none; }
 .shep-intake-state, .shep-intake-sending { display: flex; flex-direction: column; gap: var(--shep-space-1); max-width: var(--shep-measure); }
 .gradio-container .shep-intake-state p, .gradio-container .shep-intake-sending p { margin: 0; }
@@ -381,8 +397,21 @@ CSS = """
 .shep-intake-bar { display: block; flex: 0 1 16rem; min-width: 4rem; height: 8px; border-radius: 4px; background: var(--shep-grey-200); overflow: hidden; }
 .shep-intake-figures { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .shep-intake-bar > i { display: block; height: 100%; background: var(--shep-accent); }
-.gradio-container .shep-intake button.shep-btn { height: 32px; padding: 0 12px; font-size: 14px; color: var(--shep-text); }
-.gradio-container .shep-intake button.shep-btn:hover { background: var(--shep-grey-50); }
+/* Cancel sending, built by the script, drawn as Gradio draws a secondary button (Choose a file…,
+   Cancel download): one kind of control, one look, its line Gradio's (`--line-md`), not its
+   paragraph's (a 21 px line drew it 1.5 px shorter than Choose a file…). */
+.shep-intake-act { margin-top: var(--shep-space-1); }
+.gradio-container .shep-intake button.shep-btn {
+  height: auto; line-height: var(--line-md); border: var(--button-border-width) solid var(--button-secondary-border-color);
+  border-radius: var(--button-large-radius); padding: var(--button-large-padding);
+  font-weight: var(--button-large-text-weight); font-size: var(--button-large-text-size);
+  background: var(--button-secondary-background-fill); color: var(--button-secondary-text-color);
+  box-shadow: var(--button-secondary-shadow);
+}
+.gradio-container .shep-intake button.shep-btn:hover {
+  background: var(--button-secondary-background-fill-hover); color: var(--button-secondary-text-color-hover);
+  border-color: var(--button-secondary-border-color-hover); box-shadow: var(--button-secondary-shadow-hover);
+}
 .gradio-container .shep-intake button.shep-btn:focus-visible { outline: 2px solid var(--shep-accent); outline-offset: 2px; }
 """
 

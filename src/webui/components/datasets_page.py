@@ -104,7 +104,6 @@ Module: src/webui/components/datasets_page.py
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
@@ -136,7 +135,7 @@ logger = logging.getLogger(__name__)
 
 #: **The page's views**, the level-3 segmented control's options (label, value):
 #: Workspaces first, the default, then Sources and Evaluation data.
-WORKSPACES, SOURCES, EVALUATION = bf.VIEW, sv.VIEW, "evaluation"
+WORKSPACES, SOURCES, EVALUATION = bf.VIEW, sv.VIEW, ev.VIEW
 VIEWS = (("Workspaces", WORKSPACES), ("Sources", SOURCES), ("Evaluation data", EVALUATION))
 #: **The one queued group of every writer of the Datasets selection** (the
 #: workspace selected, the version chosen, the view shown): one event at a time,
@@ -213,7 +212,7 @@ def read_datasets() -> Dict[str, Any]:
     reason without an absolute path, each manifest's state), each manifest's
     facts (what it binds, seeds, split counts, the source files its record
     names), the serving workspace's name, and why none is listed; the source
-    store's files (`_read_source_files`: the build form's choices and the
+    store's files (`build_form.read_source_files`: the build form's choices and the
     details' Sources, joined by digest). Each name resolves through one listing
     of the root."""
     listed = read_workspaces()
@@ -231,31 +230,12 @@ def read_datasets() -> Dict[str, Any]:
     versions, registry_problem, registry_notice = _read_versions(root)
     for row in rows:
         row["versions"] = _bound_versions(row, versions, directories)
-    source_files, sources_notice = _read_source_files()
+    source_files, sources_notice = bf.read_source_files()
     return {"rows": rows, "serving": serving, "problem": listed["problem"],
             "notice": listed["notice"], "status_read": status is not None,
             "versions": versions, "registry_problem": registry_problem,
             "registry_notice": registry_notice, "source_files": source_files,
             "sources_notice": sources_notice}
-
-
-def _read_source_files() -> tuple:
-    """**The source store's files**, as plain data (`server_lists.list_sources`: stats and
-    receipts, nothing hashed), and the source files folder's notice (None while it is
-    usable: `workspaces.setting_notice`). A file's problem is not shown on this view (its
-    words are the Sources view's), so none is kept here."""
-    from src.api.services.server_lists import list_sources
-    from src.config.server_settings import sources_directory
-
-    setting = sources_directory()
-    if not setting.available:
-        return [], setting_notice(setting)
-    files = []
-    for item in list_sources().items:
-        found = asdict(item)
-        found["problem"] = bool(found.get("problem"))
-        files.append(found)
-    return files, None
 
 
 def _read_versions(root: Any) -> tuple:
@@ -552,8 +532,9 @@ def details_html(data: Mapping[str, Any], name: Optional[str], fresh: Optional[s
     # versions' disclosures are never drawn open for another one selected.
     new = (f'<p class="shep-ds-lead">{r.status_mark("ok", bf.NEW_LINE)}</p>'
            if fresh and fresh == row["name"] else "")
+    group = sources_group_html(data, row)
     return (head + f'<div class="shep-panel-bd"{r.keep_as(row["name"])}>' + new
-            + optional_html(row) + body + sources_group_html(data, row)
+            + optional_html(row, grouped=bool(group)) + body + group
             + versions_html(data, row) + comparison_html(row, list(rows)) + "</div>")
 
 
@@ -598,16 +579,20 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
             f'<tbody>{"".join(body)}</tbody></table></div></div>')
 
 
-def optional_html(row: Mapping[str, Any]) -> str:
+def optional_html(row: Mapping[str, Any], *, grouped: bool = False) -> str:
     """The selected row's facts of the columns a narrow table drops (Built,
     Sources: `table_html`'s optional columns), drawn only while the table
     drops them (`PAGE_CSS`): each fact is said once on the screen, in the
     row while it shows the column, else here, first (what the row said
-    first)."""
+    first). Sources only where the details draw no Sources group (`grouped`:
+    `sources_group_html`, which lists each release with its file): with it, the
+    row said the releases a second time just above the group (the fix stage's
+    D2, 2026-11-29)."""
     built = r.built_date(row.get("build"))
-    return ('<div class="shep-ds-optkv">' + r.summary_list([
-        ("Built (UTC)", r.e(built) if built else r.NOT_RECORDED.lower()),
-        ("Sources", r.sources_html(row))]) + "</div>")
+    rows = [("Built (UTC)", r.e(built) if built else r.NOT_RECORDED.lower())]
+    if not grouped:
+        rows.append(("Sources", r.sources_html(row)))
+    return '<div class="shep-ds-optkv">' + r.summary_list(rows) + "</div>"
 
 
 #: Where the workspace's data versions are listed and imported: the Evaluation
@@ -757,7 +742,7 @@ def create_datasets_page(ctx: Any) -> None:
                 access=access, view=view, selection=SELECTION))
             evaluation = ev.create_evaluation_view(ctx, ev.EvaluationHost(
                 data=data_state, workspace=selected, access=access, return_to=return_to,
-                selection=SELECTION, read=read_datasets))
+                selection=SELECTION, read=read_datasets, view=view))
     # One tick for the page's data jobs (Sources' downloads, Workspaces' builds): the shell's
     # fast timer, off the queue, the runner's memory only, a change handed to the view shown.
     ctx.timer_fast.tick(sv.data_job_poll({sv.VIEW: sv.JOB_KIND, bf.VIEW: bf.JOB_KIND}),
@@ -813,20 +798,26 @@ def create_datasets_page(ctx: Any) -> None:
         return [name, back, *_workspaces(data, name, run_bar, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
-    def _select(data, current, run_bar, label, allowed, back, evt: gr.EventData, new=None):
+    def _select(shown, data, current, run_bar, label, allowed, back, evt: gr.EventData,
+                new=None):
         """A row chosen: its workspace's details in the details' place (the form or
         a build there gives way; a running build is offered again beside New
-        workspace…, `build_form`)."""
+        workspace…, `build_form`). The panels are written only while Workspaces is the
+        view (`shown`, as the click asked; `view_updates`' rule): a row clicked on the
+        list still drawn while another view's switch waited showed the details in that
+        view (the fix stage's F2)."""
         raw = getattr(evt, "_data", None)
         key = raw.get("key") if isinstance(raw, Mapping) else None
         chosen = _chosen(data, key, current, run_bar, label, allowed, back, new)
         if key not in [x["name"] for x in data.get("rows") or []]:
             return chosen + [gr.update()] * 3
+        if shown in (SOURCES, EVALUATION):
+            return chosen + [bf.DETAILS, gr.update(), gr.update()]
         return chosen + [bf.DETAILS, gr.update(visible=True), gr.update(visible=False)]
 
     select_outputs = [selected, return_to, *workspaces_outputs, *evaluation.outputs]
-    table.click(_select, inputs=[data_state, selected, ctx.training_workspace, evaluation.version,
-                                 access, return_to, fresh],
+    table.click(_select, inputs=[view, data_state, selected, ctx.training_workspace,
+                                 evaluation.version, access, return_to, fresh],
                 outputs=[*select_outputs, build.place, ws_side, build.panel],
                 show_progress="hidden", **SELECTION, **EVERY_ONE).then(**build.redraw)
 
@@ -946,6 +937,12 @@ PAGE_CSS = f"""
 /* The selected row's Built and Sources, said by its details only while the table drops those
    columns (the shell's fit marks the table's box, `{NARROW_ATTR}`): each fact once on the screen. */
 {_PAGE}:not(:has(#shep-ds-table [{NARROW_ATTR}])) .shep-ds-optkv {{ display: none !important; }}
+/* While the details' place shows the build (New workspace, a build running or ended unpublished:
+   the build's panel, mounted only then), no row is marked as the one beside its details: the
+   selection stays the page's (Evaluation data and Use for training read it) and its mark comes
+   back with its details (the fix stage's D4; the CP0 mockups B1, B3 mark none). */
+{_PAGE} .shep-datasets:has(#shep-ds-build-panel) #shep-ds-table tr.shep-on td {{ background: transparent; }}
+{_PAGE} .shep-datasets:has(#shep-ds-build-panel) #shep-ds-table tr.shep-on td:first-child {{ box-shadow: none; }}
 /* The details' summary lists share one key column, so their values start on one edge. */
 {_PAGE} #shep-ds-details .shep-panel-bd > .shep-kv,
 {_PAGE} #shep-ds-details .shep-ds-optkv > .shep-kv {{ grid-template-columns: 10em minmax(0, 1fr); }}
@@ -1015,6 +1012,13 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-form > fieldset.block {{ padding-inline: 0 !important; }}
 {_PAGE} .shep-ds-form > .row {{ gap: var(--shep-space-2) var(--shep-space-4) !important; flex-wrap: wrap !important; justify-content: flex-start !important; }}
 {_PAGE} .shep-ds-form .block {{ margin-inline: 0 !important; }}
+/* A field pads no block of its own above or below it: the form's one gap (8 px) spaces its fields,
+   a field's note sits that gap under its control, and a group's title keeps its margin above
+   (the skill's §2: 8 px inside a group, a heading closer to its content than to the group above).
+   Gradio's 10 px over and under each field put a note 23 px under its field, nearly as far as the
+   next title, the import folder's pick 34 px under From against This computer's 19 px, and Add
+   11 px below the select's box it acts on (the fix stage's D5, D6 and D7, 2026-11-29). */
+{_PAGE} .shep-ds-form .block.padded {{ padding-block: 0 !important; }}
 /* Gradio wraps a row's fields in one `.form` box: it takes the row and wraps them, each at its
    own width (the CP0 mockups draw the fields without it). */
 {_PAGE} .shep-ds-form > .row > .form {{

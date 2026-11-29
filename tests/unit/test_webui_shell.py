@@ -5500,9 +5500,10 @@ def test_the_layout_rules_read_a_bar_a_link_a_box_of_no_box_and_an_open_drawer(t
 #: "Operator controls only" stood under its right-hand buttons), each placed its own way, four
 #: of them a line 880 px wide placed at the end of the row's 886 (its words 20 px off the
 #: title's edge, inside the rule's 2em, so only how it is placed sets it apart); a text whose
-#: words a child's margin moves 14 px in while its box starts on the edge; and two that say
+#: words a child's margin moves 14 px in while its box starts on the edge; two that say
 #: they are placed at their end and still start on a left edge: a line aligned right in a box
-#: shrink-wrapped round its words, and two such lines aligned right in one box.
+#: shrink-wrapped round its words, and two such lines aligned right in one box; and a line led
+#: by a spinner caught turned by 45 degrees, on the edge and 14 px in.
 _EDGE_RULE_PAGE_JS = r"""
 const { chromium } = require('playwright');
 const LOOK_JS = __LOOK_JS__;
@@ -5517,6 +5518,7 @@ const LOOK_JS = __LOOK_JS__;
     .row { padding-left: 14px; }
     .line { display: inline-block; flex: none; width: 880px; text-align: left; }
     .tag { display: inline-flex; padding: 0 8px; border: 1px solid #ccc; border-radius: 999px; background: #fff; }
+    .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #99f; border-radius: 50%; transform: rotate(45deg); }
   </style></head><body>
     <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
     <div id="shep-tab-x"><div class="shep-page"><div class="shep-panel" id="p1">
@@ -5525,6 +5527,8 @@ const LOOK_JS = __LOOK_JS__;
       <p id="edge-child"><span style="margin-left: 14px">Words a child's margin moves in.</span></p>
       <p id="edge-tag"><span class="tag">Not loaded</span> at 10:42</p>
       <p id="edge-icon"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="6" width="6" height="12"/></svg> Locked</p>
+      <p id="edge-spin"><span class="spin" aria-hidden="true"></span> Sending</p>
+      <p id="edge-spin-in"><span class="spin" aria-hidden="true" style="margin-left: 14px"></span> Sending</p>
       <div class="row"><p id="edge-right" style="text-align: right"><span class="line">Aligned right</span></p></div>
       <div class="row"><p id="edge-flex" style="display: flex; justify-content: flex-end"><span class="line">Packed at the end</span></p></div>
       <div class="row"><p id="edge-auto" style="display: flex"><span class="line" style="margin-left: auto">Pushed by an auto margin</span></p></div>
@@ -5578,6 +5582,11 @@ def test_the_edge_rule_reads_where_a_texts_words_start_and_passes_one_placed_at_
     # "○ Not loaded" at first use) and at an icon (its box, whatever its drawing leaves blank).
     for drawn in ("#edge-tag", "#edge-icon"):
         assert not [e for e in found["edge"] if drawn in e], (drawn, found["edge"])
+    # A turning mark starts where its box is laid out, never at the box round its turned corners
+    # (2026-11-29, the Datasets round's GUI fix stage: a sending line's spinner, on the panel's
+    # edge, read 2 px off it at some frames and failed the walk); one laid out 14 px in is found.
+    assert not [e for e in found["edge"] if e.startswith("#edge-spin ")], found["edge"]
+    assert [e for e in found["edge"] if e.startswith("#edge-spin-in +14 px off #title")], found["edge"]
 
 
 #: A static page for the rules the after screenshots asked for (the sweep's L7; `browser.LOOK_JS`'s

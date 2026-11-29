@@ -50,6 +50,10 @@ which say the same where the reader then looks. The pages and S9's two screensho
 owner-approved. The built group differs from S2, S9 and S10 as INTERFACE_SPEC §5.6.1's dated G4 block says (From
 offers Import folder first, chosen when the page opens; the limit stands beside Choose a file…).
 
+*2026-11-29, the GUI lane's fix stage (the lane's design review):* the built This computer now stacks as S9 does:
+Choose a file…, then under it, on its edge, the limit, the file held and a send (Cancel sending drawn as Choose a
+file… is); only D8's phrase stands beside the button. The mockups are unchanged.
+
 ## How they were made
 
 - **The real shell, not a copy of it.** The service ran from the repository at `f5f7f28` in a scratch state
