@@ -2477,11 +2477,11 @@ def test_each_notice_is_drawn_by_its_kind_a_refusal_with_its_mark_a_state_plain(
     monkeypatch.setattr(tc.training_manager, "get_status",
                         lambda: {"status": "running", "job_id": "j1"})
     monkeypatch.setattr(tc.training_manager, "stop_training",
-                        lambda: {"success": True, "outcome": None})
+                        lambda job_id=None: {"success": True, "outcome": None})
     stopped, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"})
     assert stopped.startswith('<span class="shep-notice-t">Stopped.') and "shep-st" not in stopped
     monkeypatch.setattr(tc.training_manager, "stop_training",
-                        lambda: {"success": False, "error": "<b>busy</b>"})
+                        lambda job_id=None: {"success": False, "error": "<b>busy</b>"})
     failed, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"})
     assert failed == tc.notice_html("Not stopped: <b>busy</b>", mark="error")
     assert "✕" in failed and "shep-st-error" in failed and "<b>busy" not in failed
@@ -2521,7 +2521,7 @@ def test_the_notice_escapes_the_server_text_it_carries(root, monkeypatch, operat
     assert _no_tag(notice) and "&lt;b&gt;odd&amp;name is not trainable" in notice
     # Stop: the snapshot sentence names the checkpoint inside the workspace.
     last = root / ODD / "runs" / "gatv2" / "r" / "checkpoints" / "last.pt"
-    monkeypatch.setattr(tc.training_manager, "stop_training", lambda: {
+    monkeypatch.setattr(tc.training_manager, "stop_training", lambda job_id=None: {
         "success": True, "outcome": {"checkpoint": str(last), "readable": True,
                                      "completed_epochs": 3, "target_epochs": 10, "end": None}})
     notice, _mode = tc._on_stop(operator, {})
@@ -2599,7 +2599,7 @@ def test_a_stop_confirmation_belongs_to_the_job_it_was_asked_for(root, monkeypat
     assert other["stop"] == {"value": "■ Stop", "interactive": True}       # no lock: allowed
     stops = []
     monkeypatch.setattr(tc.training_manager, "stop_training",
-                        lambda: stops.append(1) or {"success": True, "outcome": None})
+                        lambda job_id=None: stops.append(1) or {"success": True, "outcome": None})
     notice, closed = tc._on_stop(operator, mode)                       # b2 runs now
     assert stops == [] and "Not stopped" in notice and closed["confirm"] is None
     tc._on_stop(operator, {"confirm": "b2"})                          # asked for b2

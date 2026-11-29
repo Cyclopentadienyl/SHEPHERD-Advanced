@@ -530,7 +530,7 @@ def test_stop_asks_without_naming_an_epoch_the_job_has_moved_past(checkpoints, m
     # Asked before any checkpoint, answered after one was saved (and later
     # epochs ran): the notice names the checkpoint the stop left, not one
     # read when it was asked.
-    monkeypatch.setattr(training_manager, "stop_training", lambda: {
+    monkeypatch.setattr(training_manager, "stop_training", lambda job_id=None: {
         "success": True, "outcome": {"checkpoint": str(checkpoints["paused"]), "readable": True,
                                      "completed_epochs": 195, "target_epochs": 5000,
                                      "end": "paused"}})
@@ -539,7 +539,7 @@ def test_stop_asks_without_naming_an_epoch_the_job_has_moved_past(checkpoints, m
 
     # Keep training closes the question and stops nothing.
     monkeypatch.setattr(training_manager, "stop_training",
-                        lambda: pytest.fail("Keep training stopped the job"))
+                        lambda job_id=None: pytest.fail("Keep training stopped the job"))
     assert tc.close_stop_question({"confirm": "j1"}) == {"confirm": None}
 
     # Nothing running: nothing is asked.
@@ -817,7 +817,7 @@ def test_stop_names_the_fine_tune_children_it_will_cancel(monkeypatch):
     assert mode["confirm"] == "j1" and tc.STOP_QUESTION in text
     assert "The queued Fine-tune children (Gene, Patients-like-me) will not start." in text
     assert tc.stop_question({"status": "running"}) == tc.STOP_QUESTION
-    monkeypatch.setattr(training_manager, "stop_training", lambda: {
+    monkeypatch.setattr(training_manager, "stop_training", lambda job_id=None: {
         "success": True, "status": "stopped", "outcome": None,
         "cancelled_children": ["gene", "patients_like_me"]})
     notice, _mode = tc._on_stop(OP, {"confirm": "j1"})
@@ -834,7 +834,7 @@ def test_a_stop_after_the_child_ended_on_its_own_says_nothing_was_stopped(monkey
                                          "job_id": "j1"},
                                         {"task": "gene", "status": "queued"}]}}
     monkeypatch.setattr(training_manager, "get_status", lambda: status)
-    monkeypatch.setattr(training_manager, "stop_training", lambda: {
+    monkeypatch.setattr(training_manager, "stop_training", lambda job_id=None: {
         "success": True, "status": "completed", "cancelled_children": ["gene"],
         "outcome": {"checkpoint": "/x/model.pt", "readable": True, "completed_epochs": 100,
                     "target_epochs": 100, "end": "finished"},
