@@ -30,6 +30,12 @@ CP0 closes T00 (PLAN T00 and checkpoint CP0). It is a review point, not an appro
 - B09: a follow-up note in `docs/working/ops-wiring-and-ui-ux/` that its "no source or build GUI" exclusion is taken
   over, with H01 and H02 still pending.
 
+*2026-11-29, at integration (T07, for the four merged back-end lanes, at `d73926d`):* B01, B02, B03, B04, B07 and B09
+are written; B05 is checked against `src/config/kg_sources.py` and `src/ontology/settings.py` and needed no
+correction; B08 holds as built (a receipt names the file's digest, and the A21 build's `kg.provenance.json` holds the
+same four digests). B06 waits for L-intake-eval's evaluation import. The parts these documents leave for the GUI and
+the evaluation views are added when those lanes merge (the round's README, "Not done here").
+
 **Record.**
 
 - Base: `f5f7f28`. T00's one repository change is this folder, `docs/working/datasets-pipeline/` (this spec, the
@@ -354,6 +360,21 @@ def download_first(name: str, urls: Sequence[str], target_for: Callable[[str], P
   Ontology and kg import it from there. No move is needed, and so `test_pyg_install_identity.py:58` is untouched.
 - The signed final hop is never stored or shown. Inputs carry no credentials at all (§2.1, `check_source_url`).
 
+*2026-11-29, at integration (L-sources, merged in `bf0273b`; the code as built, where it differs from the block
+above):*
+
+- `OntologyDownloadError` and `FetchAttempt` carry `reason=` and `status=` as keywords; the reasons add `no_space`
+  (the disk filled while the file was written). `TransferResult` is an out-parameter: `download_ontology(...,
+  result=TransferResult())` fills the one passed in.
+- `download.check_destination` refuses an address that carries a user name or password, a space or a control
+  character before the allowed-hosts list is read (review SRC-R1): an allowed host never fetched them. The probe and
+  the loader report these as `refused_by_policy`. The loader's refusal still names the key `ontology.allowed_hosts`,
+  the one place an in-house mirror is admitted (§6 question 2).
+- Open: `check_destination`'s refusal of an address the URL parser cannot read still carries the parser's own words
+  (`"... is not a well-formed URL ({exc})"`). L-settings' hand-off to use `kg_sources.check_url_scheme` there is not
+  done. A configured or command-line URL meets `check_source_url` or `check_url_scheme` before it gets there, so only
+  a server-chosen redirect hop can reach it.
+
 ### 2.3 Browser intake route (intake-eval lane)
 
 An upload only **stages** a file and returns its id, for a source role as for a case file. No upload starts a job.
@@ -457,6 +478,10 @@ def resolve_intake_file(name: str, environ=None, *, kind: str = "cases") -> Path
 - Legacy files (`data/external/*`, `~/.shepherd/ontologies/*`) are adopted by placing them in the import folder and
   picking them. Their receipt says `server_file` with an unknown origin.
 
+*2026-11-29, at integration (L-sources, merged in `bf0273b`):* `environ` is keyword-only in both,
+`list_intake_files(*, environ=None, kind="cases")` and `resolve_intake_file(name, *, environ=None, kind="cases")`;
+every caller at the merged head passes it by name.
+
 ### 2.5 Role validation and verification levels (sources lane, which also owns the parser)
 
 `source_store.LEVELS = ("received", "format_ok", "buildable")`:
@@ -501,6 +526,11 @@ class HPOAnnotationParser:
   so it is `None`.
 - The build records `parser.last_reads[role].sha256`. The `file_sha256(path)` calls at
   `build_knowledge_graph.py:350-351` are deleted.
+
+*2026-11-29, at integration (L-sources, merged in `bf0273b`):* `buildable` for an annotation file needs at least one
+row with an `HP:` term in the role's own column (`AnnotationScan.rows_with_hp_id`), not only a structural row. The
+build's parse refuses a file with no such row, and a file whose header is the other annotation role's, with
+`AnnotationFormatError`. The rows a parse keeps are unchanged (the row rule above).
 
 ### 2.6 Managed source store and receipts (sources lane)
 
@@ -615,6 +645,37 @@ The runner's plan is the same argv. `start` renames each sent file from `.incomi
 `<sources_dir>/.incoming/<job_id>/` before the child starts (§2.3). A path there is an upload, recorded as `upload`,
 and removed with the job's staging at its end, published or not. Any other path is copied, read once while hashed,
 and recorded as `server_file`. Items run one after another, in role order. A cancelled job publishes nothing more.
+
+*2026-11-29, at integration (L-sources, merged in `bf0273b`; the code as built, where it differs from §2.3 and this
+section):*
+
+- **The child's argv** adds `--allowed-host HOST` (repeatable: the deployment's `ontology.allowed_hosts`, which the
+  service reads in its snapshot and passes, so the child reads no settings) and `--name ROLE=NAME` (a sent file's
+  original basename, for its receipt). Run by hand without `--job-id`, `acquire_sources.py` takes an id from the
+  runner's own form (`training_manager.new_job_id("sources")`).
+- **A sent file is linked, not renamed**: `source_acquisition.start` hard-links it into the job's staging (a copy where
+  the folder's filesystem has no hard links, `_give_to_job`) and removes its `.incoming/up-<id>` name only after
+  `start_data_job` has started the job, so a start that is refused leaves the sent file where it was. The import of
+  `src.api.services.uploads` is lazy, inside `_plan`, and only for an upload item: until L-intake-eval merges, the
+  upload path is tested through a stand-in (`resolve_upload` and the sweep with the link are checked once it merges).
+- `SourceRefused` (the store's refusal, with the level reached) is defined in `src.kg.source_store`; `kg.acquire` and
+  `server_lists.resolve_source` raise it. A receipt is written by `write_json_atomic`, mode 0644.
+- **Check refuses a file that already has a buildable receipt** ("… is already checked; there is nothing to adopt.").
+- **Retry with sent files**: an upload item is not retried; `retry` answers `not_retried`, `{role: "Send the file
+  again"}` (`SEND_AGAIN`), beside the new job for the other failed items.
+- **The commit point is the batch, not the item.** The child writes the stage `published` once, after the batch, and
+  only when every item was kept (exit 0). A batch with an item not kept exits 1 with what was kept published, as the
+  exit table says.
+- **Exit 130 is also an orphaned child's** (`JobOrphaned`, its own words: "Stopped: …; this job's staging was
+  removed."), not only a cancel's. The build child exits 1 when orphaned (§2.8's table). The integrator kept both as
+  recorded: nothing reads the exit of a child whose service is gone.
+- **A narrow window, recorded, not closed:** a cancel that arrives while the last file is being published waits for
+  that publish (`src.utils.interrupts.interrupt_deferred`, so a file never lands without its receipt) and then ends
+  the job as `cancelled`, although every file was kept with its receipt. Nothing is lost; the job's words understate
+  what was kept. Closing it needs `src/utils/interrupts.py`, which no lane owns this round (§6, item 14).
+- The integration tests admit `127.0.0.1` through `ontology.allowed_hosts`, through a temporary `DEFAULT_CONFIG_PATH`;
+  the production policy is unchanged.
+- Not tested: the TLS paths of the whole-transfer deadline; Windows.
 
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
@@ -741,6 +802,38 @@ process, as Training and Test do.
   test run) is in progress" whenever the data slot is the busy one.
 - `end_running_jobs` stops both slots in **parallel** threads, so `END_ACTIVE_JOB_SECONDS` (110 s) still fits
   `TimeoutStopSec=150`.
+
+*2026-11-29, at integration (L-jobs, merged in `bbaa826`; the code as built, where it differs from the blocks above):*
+
+- **`check_parent` compares `os.getppid()` with the runner's own pid**, which the runner names to the child in
+  `SHEPHERD_JOB_OWNER_PID` (`job_progress.OWNER_ENV`, set by `TrainingManager._spawn_locked` for a data job). So a
+  child adopted before it built its `JobProgress` is orphaned at its first check. A child started by hand with a
+  progress file watches the parent it had when it built its `JobProgress`.
+- **A data child starts with SIGINT held** (`training_manager._started_with_sigint_held`, as a test run starts), and
+  `JobProgress` unblocks it when it is built: a cancel that arrives while the interpreter still starts waits and is
+  taken there. So each child builds its `JobProgress` first, before its staging and its long work.
+- `close()` returns the jobs that held a slot, read under the same lock as the closing; `src.api.main`'s
+  `_stop_the_running_jobs` stops those (`end_running_jobs`).
+- **A record carries `owner_identity`** beside `owner_pid` (on Linux the boot id and the process's start time,
+  `_process_identity`), so a pid given to another process after a reboot is not taken for the owner.
+- **A build's record `inputs` name the workspaces root under `"workspaces_root"`** (`INPUTS_WORKSPACES_ROOT`), the
+  key the removal rule reads; a path is removed only directly in that root or in a `.incoming` directory, and its
+  name must hold the job id (`_owned_path_problem`).
+- **The interruption words are the runner's, for any data job**: `INTERRUPTED` ("Interrupted when the service
+  stopped.") and `INTERRUPTED_AFTER_PUBLISH` ("Interrupted when the service stopped, after its result was published;
+  it is complete."); the view words of §4.4 ("after the workspace was published") are L-gui's, from `after_publish`.
+- Public in `src.utils.job_progress`: `progress_file(directory, job_id)`, `PUBLISHED`, `FORMAT`, `SUFFIX`. Every job
+  type's id is UTC (`new_job_id`).
+- `get_log(kind, job_id=…)` refuses an unknown id with an `"error"` key beside its unchanged keys.
+- **`busy(resource)`**, the answer `run_with_slots` passes, **raises `ValueError` for a resource it does not know**:
+  the `"uploads"` gate (§2.1) is answered by its caller before it (L-intake-eval's hand-off, not on the branch yet).
+- **Restart's and Stop service's words** name the running job (`backend_control.running_job_names`, `GPU_JOB_NAME`
+  for the GPU slot's job, a data job by its noun). Open (the review's JOBS-R3, residual): when the runner lists no job
+  at the moment the Settings note is drawn (a job that ended between the check and the words), the note keeps
+  `RESTART_BUSY`'s GPU words (`runtime_settings._restart_busy_words`). Changing that needs the stand-ins in
+  `tests/unit/test_webui_gradio6.py` (three tests; no owner this round) and `test_webui_data_locations.py` to put a
+  job in the runner; not done.
+- Not checked: Windows (the SIGINT hold and `OWNER_ENV`).
 
 ### 2.8 Build service and publish (build lane)
 
@@ -892,6 +985,17 @@ the blocks above:
 - `setup_demo.py` no longer prints a `setup_demo.py --train-model` command for the demo it just made (it is
   refused by name); the command-line route is `train_model.py --data-dir` (BUILD-R2). The probe's F2
   compares only a first build of the same run (BUILD-R6).
+
+*2026-11-29, at integration (L-build, merged in `a8f6078`), beside the lane's own lines above:*
+
+- The CLI's exits as built: 0 published; 1 refused or failed, and an orphaned child (`JobOrphaned`, "Stopped: …
+  This build's files were removed."); 2 an ontology selection or settings refusal (`OntologyResolutionError`,
+  `OntologyRoleError`, `OntologyImportError`, `OntologyFetchError`, `OntologySettingsError`); 130 cancelled. The
+  sources child exits 130 when orphaned (§2.6, dated line); both are kept as recorded.
+- Open: `ONTOLOGY_ROLES` is defined twice, in `src/kg/acquire.py` and in `src/kg/workspace_build.py`, with the same
+  value. One home is the fix (a code change for the owning lanes' fix branch, not this docs round).
+- Not tested: a runner SIGTERM or SIGKILL exactly at the publish; Windows; a real `ENOSPC` (the tests inject it);
+  the fallback publish on the GB10's filesystem (§6 risk 4).
 
 ### 2.9 Shared evaluation import flow (intake-eval lane)
 
@@ -1076,6 +1180,27 @@ by the module; `REFUSAL_REASONS` is what `BuildRefused.reason` holds, which the 
 `disease_allocation.validate_val_fraction` (`allocate_diseases`; `check_values`; its §5.8 row).
 `workspace_builds` adds `JOB_KIND`, `NAME_RULE`, `WORKSPACES_ROOT`, `SOURCES_DIR` (its own refusals and
 problem keys). `OntologyLoader(settings=)` is not added: no caller had a snapshot to give (§2.8, dated line).
+
+2026-11-29, at integration: the public names L-jobs and L-sources added beyond the rows above, each with its
+production caller at `d73926d` (A22 checks the whole list):
+
+- L-jobs: `TrainingManager.running_jobs` (`backend_control.is_training_active` and `running_job_names`);
+  `job_progress.OWNER_ENV` (`TrainingManager._spawn_locked`, and `JobProgress`, which reads it);
+  `job_progress.progress_file` (`TrainingManager`, a data job's progress path), `PUBLISHED` (`acquire_sources.py`,
+  `workspace_build`, and `TrainingManager.open_records`, which reads it), `FORMAT` and `SUFFIX` (the module's own
+  writer and reader); `backend_control.running_job_names` and `GPU_JOB_NAME` (`backend_control._job_busy_words`,
+  `runtime_settings._restart_busy_words` and `RESTART_BUSY`); `training_manager.INPUTS_WORKSPACES_ROOT`
+  (`workspace_builds.start_build`, the removal rule), `INTERRUPTED` and `INTERRUPTED_AFTER_PUBLISH`
+  (`TrainingManager.open_records`).
+- L-sources: `source_store.SourceRefused` (`kg.acquire`, `server_lists.resolve_source`), `LEVELS`, `CANONICAL_NAMES`,
+  `canonical_name`, `INCOMING`, `METHODS`, `MB`, `GB` (`kg.acquire`; `LEVELS` also the parser's scan), `Receipt`,
+  `StoredSource`, `RECEIPT_FORMAT` (the store's own writer and readers); `kg.acquire.AcquireItem`, `ItemResult`,
+  `Verified` (`acquire_sources.py`, through `acquire`), `TRANSFER_DEADLINE_SECONDS`, `FREE_SPACE_MARGIN`,
+  `NOT_RECEIVED`, `ONTOLOGY_ROLES` (the module's own; `ONTOLOGY_ROLES` is defined twice, §2.8 dated line);
+  `HPOAnnotationParser`'s `AnnotationRead` and `AnnotationScan` (the values of `last_reads` and `scan`);
+  `server_lists.INTAKE_SUFFIXES` (`list_intake_files`, `resolve_intake_file`); `source_acquisition.JOB_KIND`,
+  `RequestItem`, `CHOICES`, `SEND_AGAIN`, `AcquisitionRefused` (`start` and `retry` themselves; their caller, the
+  Sources view's Get and Retry, is L-gui's and not on the branch, as this table's row for `start` says).
 
 ---
 
@@ -1604,6 +1729,34 @@ L-integration's, §5.7) must name `SHEPHERD_SOURCES_DIR` in a Ref line, since
     keys (`deployment_settings.py:281-298`, `:382-392`).
 13. **Ops-wiring may move under this round** (§5.0). It is merged once, at integration, and the affected checks are
     run again.
+
+*2026-11-29, at integration (the merged lanes and the official-source run, A21, at `d73926d`; its evidence is kept
+outside the repository, in the round's scratch `a21/evidence/`, for the delivery package):*
+
+- Item 1, as the default: the A21 build's `kg.provenance.json` records `declared_version: null` for both annotation
+  roles (the contract as at `f5f7f28`), and the receipts carry what the files declare (phenotype.hpoa `2026-09-02`;
+  genes_to_phenotype.txt none). The four digests in the record equal the store's.
+- Item 5, measured on this container: `acquire_sources.py` with all four roles `default` took 15 s (the four
+  downloads and both ontology parses); the build from those four files, 10,000 / 2,500 samples at fraction 0.2,
+  seed 42, took 58 s with a peak resident memory of 3,050,008 KiB (about 3.1 GB), and wrote a 262 MB workspace
+  (`kg.json` 211 MB): 57,279 nodes (32,137 disease, 19,894 phenotype, 5,248 gene) and 619,826 edges. The GB10 is not
+  measured.
+- Item 10, measured: the demo's budget does not cover a real graph. The same build with `--num-train 200
+  --num-val 50` was refused before its publish, nothing written: "--num-train=200 cannot cover 8442 allocated
+  diseases; every allocated disease must receive at least one sample. Nothing was written." (8,442 training and
+  2,111 validation diseases allocated of 10,553 eligible at fraction 0.2). "Suggest counts" stays a follow-up
+  candidate (BACKLOG 76).
+- Item 11: the full download was not refused. A21 passed on this container's network (2026-11-29, 13:04-13:07 UTC).
+
+14. **A cancel during a batch's last publish reads "cancelled"** although every file was kept with its receipt (§2.6,
+    dated line). No data is lost; the job's words understate what was kept. Closing it needs `src/utils/interrupts.py`,
+    which no lane owns this round. Recorded, not closed (2026-11-29).
+15. **HPO's encoding is guessed, and was guessed wrong for HPO `2026-09-01`** (found by A21, 2026-11-29; older than
+    this round). `OntologyLoader.load` hands the file to pronto, which guesses its encoding: the release's `hp.obo` has
+    22 non-ASCII bytes in 10.9 MB and was guessed ISO-8859-1 (73 % confidence), so those term names are mis-decoded in
+    a built graph (MONDO was guessed UTF-8). The digest is of the bytes and is right. Forcing UTF-8 would change node
+    names in built graphs, a content-contract change, so it is the owner's decision (BACKLOG 75). Nothing is changed
+    this round.
 
 Evidence files referenced (T00's scratch evidence, not in the repository; carried in the round's delivery package
 under `evidence/t00/`):
