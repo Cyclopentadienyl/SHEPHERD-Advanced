@@ -28,8 +28,12 @@ commit live here, for all three kinds, through the registry's one entry
   Workspace select while no setting empties the list (`view_controls`, E1).
 
 **The form** takes the details' place (no drawer over the list): **Kind** (the three
-kinds by the one wording of a kind, `renderers.kind_label`), the case file from the
-import folder (a supplied cohort), the checkpoint as the shared Run → Checkpoint pair
+kinds by the one wording of a kind, `renderers.kind_label`), the case file (a supplied
+cohort): **Case file from** the server's import folder (its listing,
+`server_lists.list_intake_files(kind="cases")`) or **This computer** (sent to the one
+receiver by the shared control, `file_intake`, before Preview: the limit said before a
+file is chosen, the file staged under an upload id, `uploads`), the checkpoint as the
+shared Run → Checkpoint pair
 (a KG edge set; operator only, listing opens every checkpoint; dimmed with its need line
 when the workspace has none, Preview dimmed with it, never blocking the other kinds; the
 form's choices follow the workspace chosen while it is open, `_on_form_workspace`), the
@@ -41,12 +45,17 @@ generated),
 
 **A preview is bound to its inputs** (A16, G2, G3): `form_binding` names the kind, the
 results registry as it resolves now, the workspace and its dataset fingerprint, the
-source (the import folder's file name), the checkpoint's listing key, the role, the
-policy and the label. The registry is in it (G2: a registry changed between Preview and
+source (the import folder's file name, or the upload id of a file sent from this
+computer, which the receiver binds to its name and to the registry it was sent into:
+`uploads.resolve_upload`), the checkpoint's listing key, the role, the policy and the
+label. The registry is in it (G2: a registry changed between Preview and
 Import would otherwise receive the version). Import binds again from fresh reads and
 refuses, writing nothing, when any of them differs; then prepares again and commits
 under the preview id shown (`commit_import` recomputes it, so changed content is
-refused too). Preview and Import run in one server-wide group of one
+refused too). **A sent case file lives as long as its use**: removed by the receiver
+after its Import (the registry keeps its own copy), when another file is sent in its
+place, when the form opens again or closes, else after a day (`uploads.sweep_uploads`).
+Preview and Import run in one server-wide group of one
 (`IMPORT_CONCURRENCY`); the read after an Import runs in the Datasets selection group.
 A form changed after its preview says so above the preview (▲) and dims Import with
 "Preview again first." (E5), a field edited while Preview ran included (the preview is
@@ -54,7 +63,8 @@ compared with the form once it is drawn). No case id reaches the browser (D7): t
 aggregates only, and a refused source is listed by case index (`import_refusal`).
 
 **D8.** Every handler that acts or opens checkpoints (`_on_import_open`, `_on_kind`,
-`_on_form_workspace`, `_on_run`, `_on_preview`, `_on_import`) asks D8 on its own request first
+`_on_form_workspace`, `_on_run`, `_on_sent`, `_on_preview`, `_on_import`, `_on_close`) asks
+D8 on its own request first
 (`operator_access`); the form opens only for an operator. A read-only viewer sees the
 versions and their details, never a checkpoint list.
 
@@ -71,6 +81,8 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Seq
 
 import gradio as gr
 
+from src.api.services.uploads import CASES
+from src.webui.components import file_intake
 from src.webui.components import model_list as ml
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
@@ -101,6 +113,11 @@ PROBLEMS_SHOWN = 10
 POLICY_CHOICES = [("keep case", "keep"), ("exclude case", "exclude")]
 #: A KG edge set's role: the part of the split it takes.
 KG_EDGES_ROLES = ("train", "val", "test")
+#: Where a supplied cohort's case file comes from: the server's import folder, or this
+#: computer (sent to the receiver, `uploads`, as the kind ``cases``).
+INTAKE, UPLOAD = "intake", "upload"
+ORIGIN_CHOICES = [("Import folder", INTAKE), ("This computer", UPLOAD)]
+
 
 # ---------------------------------------------------------------------------
 # Words
@@ -125,7 +142,7 @@ OPEN_IN_TEST_NOTE = "Opens Test with this workspace and version chosen."
 BACK_TO_TEST_NOTE = "Returns to Test with this version chosen."
 #: Field labels and the notes under them.
 CASE_FILE_LABEL = "Case file"
-CASE_FILE_INFO = "From the server’s import folder, set in Settings › Data locations."
+CASE_FILE_INFO = "The import folder is on the server, set in Settings › Data locations."
 LABEL_INFO = "A new label. The registry never replaces one."
 SUPPLIED_ROLE_INFO = "Its declared purpose, for example mygene2 or research_selection."
 KG_ROLE_INFO = "The part of the checkpoint’s edge split the set takes."
@@ -409,6 +426,9 @@ OPEN_ID = "shep-ds-ev-open"
 TEST_ID = "shep-ds-ev-test"
 IMPORT_ID = "shep-ds-ev-import"
 CHECKPOINT_ID = "shep-ds-ev-checkpoint"
+#: The case file's "This computer" control (`file_intake`): its view, and its button.
+SEND_ID = "shep-ds-ev-send"
+SEND_CHOOSE_ID = f"{SEND_ID}-choose"
 
 
 def open_state(data: Mapping[str, Any], name: Any, access: Mapping[str, Any]
@@ -477,8 +497,9 @@ def test_hand_off(data: Mapping[str, Any], name: Any, label: Any, return_to: Any
 # ---------------------------------------------------------------------------
 class ImportForm(NamedTuple):
     """The form as the reader filled it: the kind, the workspace (the Datasets selection),
-    the case file (an import-folder name), the checkpoint (its listing key), the role,
-    the lost-terms policy and the label. Each kind's fields only (`for_kind`)."""
+    the case file (`source`: an import-folder name, or with `origin` `UPLOAD` the upload id
+    of a file sent from this computer), the checkpoint (its listing key), the role, the
+    lost-terms policy and the label. Each kind's fields only (`for_kind`)."""
 
     kind: Any
     workspace: Any
@@ -487,17 +508,30 @@ class ImportForm(NamedTuple):
     role: Any = None
     policy: Any = None
     label: Any = None
+    origin: Any = INTAKE
 
     def for_kind(self) -> "ImportForm":
         """The form with every other kind's field cleared, and the text stripped."""
         def text(value: Any) -> Any:
             return value.strip() if isinstance(value, str) else value
         kind = self.kind
+        supplied = kind == SUPPLIED
         return ImportForm(kind=kind, workspace=self.workspace,
-                          source=self.source if kind == SUPPLIED else None,
+                          source=self.source if supplied else None,
                           checkpoint=self.checkpoint if kind == KG_EDGES else None,
-                          role=text(self.role), policy=self.policy if kind == SUPPLIED else None,
-                          label=text(self.label))
+                          role=text(self.role), policy=self.policy if supplied else None,
+                          label=text(self.label),
+                          origin=(UPLOAD if self.origin == UPLOAD else INTAKE) if supplied else None)
+
+
+def source_key(form: ImportForm) -> Any:
+    """**The case file a form names, as its binding says it**: the import folder's file
+    name, or ``sent <upload id>`` for a file sent from this computer (the receiver binds
+    the id to its name and its registry); None for a kind without one."""
+    form = form.for_kind()
+    if form.kind != SUPPLIED or not form.source:
+        return None
+    return f"sent {form.source}" if form.origin == UPLOAD else form.source
 
 
 def kind_choices() -> List[Tuple[str, str]]:
@@ -528,8 +562,10 @@ def resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]], *,
     """**The server's inputs for `form`, from fresh reads**: the results registry as it
     resolves now, the workspace's directory found in the server's list and its dataset
     fingerprint, the case file found in the import folder's listing, the checkpoint found
-    in the workspace's checkpoint listing; never a client path. Raises the lists'
-    refusals (`ServerListRefused`, a `ValueError`) and the reader's."""
+    in the workspace's checkpoint listing, a sent case file found by the receiver under its
+    upload id (`uploads.resolve_upload`: in the registry resolved now, else refused and
+    discarded); never a client path. Raises the lists' refusals (`ServerListRefused`, a
+    `ValueError`), the receiver's (as a `ValueError`) and the reader's."""
     from src.api.services.server_lists import (
         resolve_checkpoint,
         resolve_intake_file,
@@ -542,10 +578,19 @@ def resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]], *,
         raise ValueError("Choose a workspace first.")
     data_dir = resolve_workspace(form.workspace, environ=environ)
     source = checkpoint = None
-    if form.kind == SUPPLIED:
+    if form.kind == SUPPLIED and form.origin == UPLOAD:
+        from src.api.services import uploads
+
+        if not form.source:
+            raise ValueError("Send a case file from this computer first.")
+        try:
+            source = uploads.resolve_upload(CASES, form.source, environ).path
+        except uploads.UploadRefused as exc:
+            raise ValueError(exc.words) from None
+    elif form.kind == SUPPLIED:
         if not form.source:
             raise ValueError("Choose a case file from the import folder.")
-        source = resolve_intake_file(form.source, environ=environ)
+        source = resolve_intake_file(form.source, environ=environ, kind=CASES)
     if form.kind == KG_EDGES:
         parents = {ml.item_key(i): i for i in (models or {}).get("items") or []}
         item = parents.get(form.checkpoint) if isinstance(form.checkpoint, str) else None
@@ -560,11 +605,12 @@ def resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]], *,
 
 def form_binding(form: ImportForm, inputs: Mapping[str, Any]) -> Dict[str, Any]:
     """**What a preview is bound to** (`BINDING_FIELDS`): the form's fields for its kind,
-    the results registry as it resolved (G2) and the workspace's dataset fingerprint."""
+    the results registry as it resolved (G2) and the workspace's dataset fingerprint. The
+    case file is said by `source_key` (a sent file by its upload id)."""
     form = form.for_kind()
     return {"kind": form.kind, "registry": str(inputs.get("registry")),
             "workspace": form.workspace, "fingerprint": inputs.get("fingerprint"),
-            "source": form.source, "checkpoint": form.checkpoint, "role": form.role,
+            "source": source_key(form), "checkpoint": form.checkpoint, "role": form.role,
             "policy": form.policy, "label": form.label}
 
 
@@ -761,7 +807,8 @@ def import_version(preview: Optional[Mapping[str, Any]], form: ImportForm,
     bound again from fresh reads, refused when any differs from the preview's binding
     (the registry included, G2), writing nothing; then the registry prepares again and
     commits only under the preview id shown (`commit_import` recomputes it, so changed
-    content is refused). Returns (done, words, the label imported)."""
+    content is refused). A case file sent from this computer is then removed by its
+    receiver. Returns (done, words, the label imported)."""
     from src.evaluation.cohort_registry import commit_import, nothing_to_commit
 
     access = operator_access(request)
@@ -794,6 +841,13 @@ def import_version(preview: Optional[Mapping[str, Any]], form: ImportForm,
         # As the registry says it: a refusal after the source copy was kept says so, so
         # "Nothing was written." is not added here.
         return False, f"Refused: {exc}", None
+    sent = form.for_kind()
+    if sent.kind == SUPPLIED and sent.origin == UPLOAD:
+        # The registry keeps its own copy of the source (`_keep_source`); the sent file
+        # has done its work.
+        from src.api.services import uploads
+
+        uploads.discard_upload(CASES, sent.source)
     return True, (f"Imported {version.manifest.get('label')}: "
                   f"{_size_words({'kind': version.kind, 'counts': version.manifest.get('counts')})}, "
                   f"version {version.identity.sha256[:12]}."), str(version.manifest.get("label"))
@@ -839,7 +893,7 @@ def read_intake(*, environ: Optional[Mapping[str, str]] = None) -> Dict[str, Any
     from src.api.services.server_lists import list_intake_files
     from src.config import server_settings
 
-    listing = list_intake_files(environ=environ)
+    listing = list_intake_files(environ=environ, kind=CASES)
     notice = (setting_notice(server_settings.intake_directory(environ)) if listing.problem
               else None)
     return {"items": [asdict(i) for i in listing.items], "problem": listing.problem,
@@ -938,14 +992,28 @@ element.addEventListener('keydown', function (e) {
 """
 
 
+def _source_fields(kind: Any, origin: Any, intake: Mapping[str, Any]) -> List[Any]:
+    """A supplied cohort's case file by where it comes from (`ORIGIN_CHOICES`): the import
+    folder's select and its note, or this computer's control (`file_intake`); neither for
+    another kind."""
+    from_intake = kind == SUPPLIED and origin != UPLOAD
+    return [gr.update(visible=from_intake),
+            gr.update(value=intake_note_html(intake or {}) if from_intake else "",
+                      visible=from_intake),
+            gr.update(visible=kind == SUPPLIED and origin == UPLOAD)]
+
+
 def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping[str, Any],
-                  models: Mapping[str, Any], role: Any, *, reset: bool = False,
+                  models: Mapping[str, Any], role: Any, *, origin: Any = INTAKE,
+                  reset: bool = False,
                   environ: Optional[Mapping[str, str]] = None) -> List[Any]:
     """The form's fields for `kind` (`kind_outputs`' order): each kind's own shown, the
-    others hidden; the role's choices by kind; the checkpoint pair from the session's
-    listing, dimmed with its need line when the workspace has none, and Preview dimmed
-    with its own (a KG edge set only: it never blocks the other kinds, E6). The reader's
-    values stay, unless `reset` (the form opened)."""
+    others hidden; a supplied cohort's case file by its `origin` (`_source_fields`); the
+    role's choices by kind; the checkpoint pair from the session's listing, dimmed with its
+    need line when the workspace has none, and Preview dimmed with its own (a KG edge set
+    only: it never blocks the other kinds, E6). The reader's values stay, unless `reset`
+    (the form opened: the case file from the import folder)."""
+    origin = INTAKE if reset else origin
     supplied, edges, generated = kind == SUPPLIED, kind == KG_EDGES, kind == GENERATED
     parents = {ml.item_key(i): i for i in (models or {}).get("items") or []}
     run_update, checkpoint_update = ml.parents_update(parents, None, first=True, interactive=True)
@@ -967,9 +1035,12 @@ def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping
     else:
         pick = gr.update(visible=False)
     kept = {} if not reset else {"value": None}
+    select, note, sent = _source_fields(kind, origin, intake)
     return [
-        gr.update(visible=supplied, choices=intake_choices(intake), **kept),
-        gr.update(value=intake_note_html(intake) if supplied else "", visible=supplied),
+        gr.update(visible=supplied, **({"value": INTAKE} if reset else {})),
+        gr.update(**select, choices=intake_choices(intake), **kept),
+        note,
+        sent,
         gr.update(visible=edges, **(run_update if edges else {})),
         gr.update(visible=edges, **(checkpoint_update if edges else {})),
         gr.update(value=checkpoint_why, visible=edges),
@@ -984,28 +1055,46 @@ def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping
 
 #: How many components the form's opening writes (`_on_import_open`), and a kind's or a
 #: workspace's choice (`_kind_fields`: the listing, the kind's fields, the label and the
-#: label filled).
-_OPEN_OUTPUTS = 23
-_KIND_FIELDS = 13
+#: label filled); where the role's radio is among the kind's fields.
+_OPEN_OUTPUTS = 27
+_KIND_FIELDS = 15
+_ROLE_PICK = 8
 
 
-def _on_import_open(data: Mapping[str, Any], name: Any, request: gr.Request) -> List[Any]:
+def _discard(sent: Any) -> None:
+    """The case file this form sent from this computer, removed by its receiver."""
+    from src.api.services import uploads
+
+    upload_id = sent.get("upload_id") if isinstance(sent, Mapping) else None
+    if upload_id:
+        uploads.discard_upload(CASES, upload_id)
+
+
+def _send_view(sent: Any = None, refused: Optional[str] = None) -> Dict[str, Any]:
+    return gr.update(value=file_intake.view_html(CASES, sent=sent, refused=refused,
+                                                 choose=SEND_CHOOSE_ID))
+
+
+def _on_import_open(data: Mapping[str, Any], name: Any, sent: Any,
+                    request: gr.Request) -> List[Any]:
     """**Import version…**: D8 on this request (the import folder holds patient-level
     data), then the form for a supplied cohort over the import folder's listing; the
-    form takes the details' place."""
+    form takes the details' place. A case file this form sent before is removed."""
     decision = operator_access(request)
     if not decision.allowed:
         return [gr.update()] * (_OPEN_OUTPUTS - 1) + [r.phrase_line("d8", control=OPEN_ID,
                                                                     lock=True)]
+    _discard(sent)
     intake = read_intake()
     update, note = import_state(None, ())
     return [True, gr.update(visible=False), gr.update(visible=True),
             gr.update(value=SUPPLIED), intake, {"items": [], "problem": None},
             *_form_updates(SUPPLIED, data, name, intake, {}, None, reset=True),
-            gr.update(value=""), None, None, "", gr.update(**update), note, ""]
+            gr.update(value=""), None, None, "", gr.update(**update), note, None, _send_view(),
+            ""]
 
 
-def _kind_fields(decision: Any, data: Mapping[str, Any], name: Any, kind: Any,
+def _kind_fields(decision: Any, data: Mapping[str, Any], name: Any, kind: Any, origin: Any,
                  intake: Mapping[str, Any], role: Any, label: Any, filled: Any) -> List[Any]:
     """**The form's fields for `kind` on the workspace `name`** (`_form_updates`), with a
     KG edge set's checkpoints listed now, for an operator only (`decision`: D8 on the
@@ -1024,24 +1113,32 @@ def _kind_fields(decision: Any, data: Mapping[str, Any], name: Any, kind: Any,
         elif name:
             listing = list_checkpoints(name)
             models = {"items": [asdict(i) for i in listing.items], "problem": listing.problem}
-    fields = _form_updates(kind, data, name, intake or {}, models, role)
+    fields = _form_updates(kind, data, name, intake or {}, models, role, origin=origin)
     typed = label.strip() if isinstance(label, str) else ""
     if typed and typed != filled:
         return [models, *fields, gr.update(), filled]
-    pick = fields[6]
+    pick = fields[_ROLE_PICK]
     picked_role = pick.get("value") if isinstance(pick, dict) else None
     fill = default_label(data, name, kind, picked_role) if kind != SUPPLIED else ""
     return [models, *fields, gr.update(value=fill), fill or None]
 
 
-def _on_kind(data: Mapping[str, Any], name: Any, kind: Any, intake: Mapping[str, Any],
-             role: Any, label: Any, filled: Any, request: gr.Request) -> List[Any]:
+def _on_kind(data: Mapping[str, Any], name: Any, kind: Any, origin: Any,
+             intake: Mapping[str, Any], role: Any, label: Any, filled: Any,
+             request: gr.Request) -> List[Any]:
     """A kind chosen: its fields (`_kind_fields`, after D8 on this request)."""
     decision = operator_access(request)
-    return _kind_fields(decision, data, name, kind, intake, role, label, filled)
+    return _kind_fields(decision, data, name, kind, origin, intake, role, label, filled)
 
 
-def _on_form_workspace(data: Mapping[str, Any], name: Any, kind: Any,
+def _on_origin(kind: Any, origin: Any, intake: Mapping[str, Any]) -> List[Any]:
+    """**Case file from** chosen: the import folder's select, or this computer's control
+    (`_source_fields`). Reads nothing; a file sent before stays the form's until another
+    is sent or the form closes."""
+    return _source_fields(kind, origin, intake)
+
+
+def _on_form_workspace(data: Mapping[str, Any], name: Any, kind: Any, origin: Any,
                        intake: Mapping[str, Any], role: Any, label: Any, filled: Any,
                        opened: Any, request: gr.Request) -> List[Any]:
     """**Another workspace chosen while the form is open** (the Workspace select, a row of
@@ -1054,7 +1151,7 @@ def _on_form_workspace(data: Mapping[str, Any], name: Any, kind: Any,
     if not opened:
         return [gr.update()] * _KIND_FIELDS
     decision = operator_access(request)
-    return _kind_fields(decision, data, name, kind, intake, role, label, filled)
+    return _kind_fields(decision, data, name, kind, origin, intake, role, label, filled)
 
 
 def _on_run(run: Any, models: Mapping[str, Any], current: Any, request: gr.Request) -> Any:
@@ -1065,20 +1162,62 @@ def _on_run(run: Any, models: Mapping[str, Any], current: Any, request: gr.Reque
     return ml.on_run_chosen(run, parents, current)
 
 
-def _form(kind, workspace, source, checkpoint, role_text, role_pick, policy, label) -> ImportForm:
+def _form(kind, workspace, origin, source, sent, checkpoint, role_text, role_pick, policy,
+          label) -> ImportForm:
+    """The form's fields as one `ImportForm`: the case file is the import folder's pick, or
+    the upload id of the file this form sent (`sent`), by where it comes from."""
     role = role_text if kind == SUPPLIED else role_pick
-    return ImportForm(kind, workspace, source, checkpoint, role, policy, label)
+    if origin == UPLOAD:
+        source = sent.get("upload_id") if isinstance(sent, Mapping) else None
+    return ImportForm(kind, workspace, source, checkpoint, role, policy, label, origin)
 
 
-def _on_preview(models, kind, workspace, source, checkpoint, role_text, role_pick, policy, label,
-                request: gr.Request) -> List[Any]:
+def _on_sent(sent: Any, evt: gr.EventData, request: gr.Request) -> List[Any]:
+    """**A case file sent from this computer** (the control's answer, `file_intake.sent_id`):
+    D8 on this request, then the file as its receiver holds it for that id, in the registry
+    in effect now (`uploads.resolve_upload`); its name and size are the server's. It takes
+    the place of a file this form sent before, which is removed. Refused, the refusal is
+    said in the control and the form holds no sent file."""
+    from src.api.services import uploads
+
+    decision = operator_access(request)
+    if not decision.allowed:
+        return [gr.update(), _send_view(refused=decision.refusal)]
+    upload_id = file_intake.sent_id(evt)
+    if upload_id is None:
+        return [gr.update(), gr.update()]
+    previous = sent.get("upload_id") if isinstance(sent, Mapping) else None
+    try:
+        staged = uploads.resolve_upload(CASES, upload_id)
+    except uploads.UploadRefused as exc:
+        _discard(sent)
+        return [None, _send_view(refused=exc.words)]
+    if previous and previous != staged.upload_id:
+        _discard(sent)
+    held = {"upload_id": staged.upload_id, "name": staged.name, "size_bytes": staged.size_bytes}
+    return [held, _send_view(held)]
+
+
+def _on_close(sent: Any, request: gr.Request) -> List[Any]:
+    """**Close**: the form gives the details their place back; a case file it sent from
+    this computer is removed (for an operator, D8 on this request)."""
+    if operator_access(request).allowed:
+        _discard(sent)
+    update, note = import_state(None, ())
+    return [False, gr.update(visible=True), gr.update(visible=False), None, "",
+            gr.update(**update), note, None]
+
+
+def _on_preview(models, kind, workspace, origin, source, sent, checkpoint, role_text, role_pick,
+                policy, label, request: gr.Request) -> List[Any]:
     """**Preview**: D8 on this request, then the registry's one entry on the server's
     inputs (`preview_version`, which asks D8 again on the same request)."""
     decision = operator_access(request)
     if not decision.allowed:
         update, note = import_state(None, ())
         return [None, r.marked_line("error", decision.refusal), gr.update(**update), note]
-    form = _form(kind, workspace, source, checkpoint, role_text, role_pick, policy, label)
+    form = _form(kind, workspace, origin, source, sent, checkpoint, role_text, role_pick, policy,
+                 label)
     preview, refusal = preview_version(form, models, request)
     if preview is None:
         update, note = import_state(None, ())
@@ -1088,33 +1227,38 @@ def _on_preview(models, kind, workspace, source, checkpoint, role_text, role_pic
     return [preview, preview_html(preview), gr.update(**update), note]
 
 
-def _on_form_change(preview, kind, workspace, source, checkpoint, role_text, role_pick, policy,
-                    label) -> List[Any]:
+def _on_form_change(preview, kind, workspace, origin, source, sent, checkpoint, role_text,
+                    role_pick, policy, label) -> List[Any]:
     """The form edited after its preview: the preview stays, ▲ said above it, and Import
     dims with "Preview again first." until a new one (E5). Reads nothing."""
     if not preview:
         return [gr.update(), gr.update(), gr.update()]
-    form = _form(kind, workspace, source, checkpoint, role_text, role_pick, policy, label).for_kind()
+    form = _form(kind, workspace, origin, source, sent, checkpoint, role_text, role_pick, policy,
+                 label).for_kind()
     now = {name: getattr(form, name) for name in FORM_FIELDS}
+    now["source"] = source_key(form)
     changed = binding_changes(preview.get("binding"), now, FORM_FIELDS)
     update, note = import_state(preview, changed)
     return [preview_html(preview, changed), gr.update(**update), note]
 
 
-def _on_import(preview, models, kind, workspace, source, checkpoint, role_text, role_pick, policy,
-               label, request: gr.Request) -> List[Any]:
-    """**Import** (`import_version`). Done: the form closes, the new version is chosen and
-    its details say when it was imported (the read after it, in the Datasets selection
-    group)."""
+def _on_import(preview, models, kind, workspace, origin, source, sent, checkpoint, role_text,
+               role_pick, policy, label, request: gr.Request) -> List[Any]:
+    """**Import** (`import_version`). Done: the form closes (a case file it sent is
+    removed by then), the new version is chosen and its details say when it was imported
+    (the read after it, in the Datasets selection group)."""
     decision = operator_access(request)
     if not decision.allowed:
-        return [gr.update(), r.marked_line("error", decision.refusal), None, gr.update()]
-    form = _form(kind, workspace, source, checkpoint, role_text, role_pick, policy, label)
+        return [gr.update(), r.marked_line("error", decision.refusal), None, gr.update(),
+                gr.update()]
+    form = _form(kind, workspace, origin, source, sent, checkpoint, role_text, role_pick, policy,
+                 label)
     done, words, imported = import_version(preview, form, models, request)
     if not done:
-        return [gr.update(), r.marked_line("error", words), None, gr.update()]
+        return [gr.update(), r.marked_line("error", words), None, gr.update(), gr.update()]
+    _discard(sent)  # the form closes: a file it sent is no longer wanted
     stamp = datetime.now(timezone.utc).strftime("%H:%M UTC")
-    return [None, "", {"label": imported, "at": stamp}, False]
+    return [None, "", {"label": imported, "at": stamp}, False, None]
 
 
 def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
@@ -1129,6 +1273,8 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
     models_state = gr.State({"items": [], "problem": None})
     preview_state = gr.State(None)
     imported = gr.State(None)
+    # The case file this form sent from this computer, as its receiver holds it (`_on_sent`).
+    sent_state = gr.State(None)
     # The label the form filled itself (`_kind_fields`), so a kind's or a workspace's choice
     # fills it again while the reader has not typed another.
     filled = gr.State(None)
@@ -1165,9 +1311,15 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
         with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-form"], elem_id="shep-ds-ev-fields"):
             kind = gr.Radio(choices=kind_choices(), value=SUPPLIED, label="Kind",
                             elem_id="shep-ds-ev-kind", elem_classes=["shep-seg", "shep-seg-whole"])
-            source = gr.Dropdown(label=CASE_FILE_LABEL, choices=[], value=None, info=FIELD_INFO["shep-ds-ev-source"],
-                                 elem_id="shep-ds-ev-source", elem_classes=["shep-w-name"])
+            with gr.Row(elem_classes=["shep-ds-row"]):
+                origin = gr.Radio(choices=ORIGIN_CHOICES, value=INTAKE, label="Case file from",
+                                  elem_id="shep-ds-ev-origin",
+                                  elem_classes=["shep-seg", "shep-seg-whole"])
+                source = gr.Dropdown(label=CASE_FILE_LABEL, choices=[], value=None,
+                                     info=FIELD_INFO["shep-ds-ev-source"],
+                                     elem_id="shep-ds-ev-source", elem_classes=["shep-w-name"])
             source_note = plain_html("", elem_id="shep-ds-ev-source-note")
+            send = file_intake.create_file_intake(CASES, elem_id=SEND_ID, visible=False)
             with gr.Row(elem_classes=["shep-ds-picks"]):
                 run = gr.Dropdown(label="Run", choices=[], value=None, visible=False,
                                   elem_id="shep-ds-ev-run")
@@ -1229,34 +1381,40 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                 outputs=outputs, show_progress="hidden", trigger_mode="multiple", **page.selection)
 
     # ---------------------------------------------------------------- the form
-    form_fields = [kind, page.workspace, source, checkpoint, role_text, role_pick, policy, label]
-    kind_outputs = [source, source_note, run, checkpoint, checkpoint_why, role_text, role_pick,
-                    policy, preview_btn, preview_why]
+    form_fields = [kind, page.workspace, origin, source, sent_state, checkpoint, role_text,
+                   role_pick, policy, label]
+    kind_outputs = [origin, source, source_note, send.row, run, checkpoint, checkpoint_why,
+                    role_text, role_pick, policy, preview_btn, preview_why]
     open_outputs = [form_open, side, form, kind, intake_state, models_state, *kind_outputs,
-                    label, filled, preview_state, preview_out, import_btn, import_note, open_why]
+                    label, filled, preview_state, preview_out, import_btn, import_note,
+                    sent_state, send.view, open_why]
     field_outputs = [models_state, *kind_outputs, label, filled]
     assert len(open_outputs) == _OPEN_OUTPUTS and len(field_outputs) == _KIND_FIELDS
-    open_btn.click(_on_import_open, inputs=[page.data, page.workspace],
+    assert kind_outputs[_ROLE_PICK] is role_pick
+    open_btn.click(_on_import_open, inputs=[page.data, page.workspace, sent_state],
                    outputs=open_outputs, show_progress="minimal").then(**ctx.chip_refresh)
-
-    def _close():
-        update, note = import_state(None, ())
-        return False, gr.update(visible=True), gr.update(visible=False), None, "", \
-            gr.update(**update), note
-
-    close_btn.click(_close, outputs=[form_open, side, form, preview_state, preview_out, import_btn,
-                                     import_note], show_progress="hidden")
-    kind.input(_on_kind, inputs=[page.data, page.workspace, kind, intake_state, role_pick, label,
-                                 filled],
+    close_btn.click(_on_close, inputs=[sent_state],
+                    outputs=[form_open, side, form, preview_state, preview_out, import_btn,
+                             import_note, sent_state], show_progress="hidden")
+    kind.input(_on_kind, inputs=[page.data, page.workspace, kind, origin, intake_state, role_pick,
+                                 label, filled],
                outputs=field_outputs, show_progress="minimal") \
         .then(**ctx.chip_refresh)
+    origin.input(_on_origin, inputs=[kind, origin, intake_state],
+                 outputs=[source, source_note, send.row], show_progress="hidden")
+    # The receiver's answer, from the control's script: the file as the server holds it, then
+    # a preview made before is compared with the form (its case file changed).
+    send.view.click(_on_sent, inputs=[sent_state], outputs=[sent_state, send.view],
+                    show_progress="hidden") \
+        .then(_on_form_change, inputs=[preview_state, *form_fields],
+              outputs=[preview_out, import_btn, import_note], show_progress="hidden")
     # Every writer of the shared selection (the Workspace select, a row of Workspaces, a
     # hand-off, the page's opening) changes the workspace the form imports into: what the
     # form offers follows it (IE-1), and a preview is then compared with the form as it is
     # (a step after it: compared beside it, the form's old checkpoint met the new listing).
     page.workspace.change(_on_form_workspace,
-                          inputs=[page.data, page.workspace, kind, intake_state, role_pick, label,
-                                  filled, form_open],
+                          inputs=[page.data, page.workspace, kind, origin, intake_state, role_pick,
+                                  label, filled, form_open],
                           outputs=field_outputs, show_progress="hidden",
                           trigger_mode="always_last") \
         .then(_on_form_change, inputs=[preview_state, *form_fields],
@@ -1272,8 +1430,8 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
         .then(**ctx.chip_refresh)
     # A preview is compared with the form as it is once it is drawn (the step above: a field
     # edited while Preview ran is said by ▲, E5), and again at each edit after it.
-    gr.on([kind.change, source.change, checkpoint.change, role_text.change, role_pick.change,
-           policy.change, label.change],
+    gr.on([kind.change, origin.change, source.change, checkpoint.change, role_text.change,
+           role_pick.change, policy.change, label.change],
           _on_form_change, inputs=[preview_state, *form_fields],
           outputs=[preview_out, import_btn, import_note], show_progress="hidden",
           trigger_mode="always_last")
@@ -1288,7 +1446,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                 *draw(fresh, name, done.get("label"), access, return_to, done)]
 
     import_btn.click(_on_import, inputs=[preview_state, models_state, *form_fields],
-                     outputs=[preview_state, import_note, imported, form_open],
+                     outputs=[preview_state, import_note, imported, form_open, sent_state],
                      show_progress="minimal", concurrency_id=IMPORT_CONCURRENCY,
                      concurrency_limit=1) \
         .then(_after_import, inputs=[page.data, page.workspace, page.access, page.return_to,

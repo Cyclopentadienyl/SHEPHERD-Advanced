@@ -80,7 +80,7 @@ FIELD_WORDS: Dict[str, Tuple[str, str]] = {
         "register, and by Diagnosis' reference cohorts."),
     KEY_INTAKE_DIR: (
         server_settings.IMPORT_FOLDER,
-        "Case files you place here to import as a cohort version (Test › Import)."),
+        "Case files you place here to import as a cohort version (Datasets › Evaluation data)."),
     KEY_SOURCES_DIR: (
         server_settings.SOURCES_FOLDER,
         "Ontology and annotation files that Datasets downloads or adds, kept once by content. "

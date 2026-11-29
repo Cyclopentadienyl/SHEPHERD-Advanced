@@ -775,14 +775,18 @@ def count_text(value: Any) -> str:
 def size_words(size: Any) -> Optional[str]:
     """**A file's size in decimal units**, as every size limit and file the GUI names one
     (MB = 10**6 bytes, the Datasets round's §4.2, so the words beside a limit are exact):
-    "1.2 MB", "640 kB", "12 bytes", "1.3 GB"; None for no size."""
+    "1.2 MB", "640 kB", "12 bytes", "1.3 GB"; None for no size. One decimal under 100 units,
+    none from 100, **rounded half up on the exact count** (whole numbers only, so the browser's
+    control, `file_intake`, says the same words for the same size: 2026-11-29, it rounded a
+    binary fraction's tie to even)."""
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
         return None
     for unit, scale in (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3)):
         if size >= scale:
-            value = size / scale
-            text = f"{value:.1f}".rstrip("0").rstrip(".") if value < 100 else f"{value:.0f}"
-            return f"{text} {unit}"
+            if size < 100 * scale:
+                whole, tenth = divmod((size * 10 + scale // 2) // scale, 10)
+                return f"{whole}.{tenth} {unit}" if tenth else f"{whole} {unit}"
+            return f"{(size + scale // 2) // scale} {unit}"
     return f"{size} byte{'' if size == 1 else 's'}"
 
 

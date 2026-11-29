@@ -586,9 +586,9 @@ HOLDS = {
     KEY_WORKSPACES_ROOT: ("list_workspaces", "workspace", "workspaces",
                           "Each workspace built in it appears in Datasets."),
     KEY_REGISTRY: ("list_cohort_versions", "cohort version", "cohort versions",
-                   "Each one imported into it appears in Research\u00a0› Test."),
+                   "Each one imported into it appears in Datasets\u00a0› Evaluation data."),
     KEY_INTAKE_DIR: ("list_intake_files", "import file", "import files",
-                     "Each case file placed in it appears in Test\u00a0› Import."),
+                     "Each case file placed in it appears in Datasets\u00a0› Evaluation data."),
 }
 
 

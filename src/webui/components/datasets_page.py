@@ -97,6 +97,7 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 import gradio as gr
 
 from src.webui.components import evaluation_import as ev
+from src.webui.components import file_intake
 from src.webui.components import renderers as r
 from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, serving_workspace
@@ -913,7 +914,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-row > .form > .block.shep-w-name {{ flex: 0 1 20rem !important; }}
 {_PAGE} .shep-ds-row > .form > .block.shep-w-num2 {{ flex: 0 1 11rem !important; }}
 /* Evaluation data's own rules, a view of this page (`evaluation_import.PAGE_CSS`). */
-{ev.PAGE_CSS}"""
+{ev.PAGE_CSS}
+/* "This computer", the control that sends a file (`file_intake.CSS`): this page's two views use it. */
+{file_intake.CSS}"""
 
 
 __all__ = [

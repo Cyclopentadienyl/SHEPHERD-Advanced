@@ -11,8 +11,9 @@ Gated: every state-changing route and the checkpoint lists, which open
 checkpoint files (SPEC_4 C3): ``POST /pipeline/reload``, ``POST
 /pipeline/stop``, ``POST /training/start``, ``POST /training/finetune``,
 ``POST /training/branch``, ``POST /training/stop``, ``GET
-/training/checkpoints``, ``GET /workspaces/{name}/checkpoints`` and ``GET
-/workspaces/{name}/family``. A route
+/training/checkpoints``, ``GET /workspaces/{name}/checkpoints``, ``GET
+/workspaces/{name}/family`` and ``POST /uploads/{kind}`` (the browser receiver,
+the Datasets round: refused here before its body is read). A route
 M5-2 adds that imports, starts or cancels a test, registers or loads a model is
 to take the same dependency. Read-only routes (status, metrics, the lists of workspaces
 and cohort versions, the recorded results, diagnosis) stay open.

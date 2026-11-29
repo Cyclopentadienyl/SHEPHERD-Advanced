@@ -445,6 +445,8 @@ def test_every_state_changing_route_takes_the_one_dependency():
         ("POST", "/api/v1/training/branch"), ("POST", "/api/v1/training/stop"),
         ("GET", "/api/v1/training/checkpoints"), ("GET", "/api/v1/workspaces/{name}/checkpoints"),
         ("GET", "/api/v1/workspaces/{name}/family"),
+        # The browser receiver (the Datasets round, INTERFACE_SPEC §2.3).
+        ("POST", "/api/v1/uploads/{kind}"),
     }
     assert {method for method, _ in open_routes} == {"GET", "POST"}
     assert [path for method, path in open_routes if method == "POST"] == ["/api/v1/diagnose"]
@@ -924,10 +926,11 @@ GATED_HANDLERS = {
     # Datasets › Evaluation data (the Datasets round's T05): the import form opens over the
     # import folder (patient-level data), a KG edge set's checkpoints are listed (every
     # checkpoint opened, for a kind chosen and for a workspace chosen with the form open),
-    # and Preview and Import read and write the registry.
+    # a case file sent from this computer is taken by its id and removed when the form
+    # closes, and Preview and Import read and write the registry.
     "src.webui.components.evaluation_import": ("_on_import_open", "_on_kind",
-                                               "_on_form_workspace", "_on_run",
-                                               "_on_preview", "_on_import"),
+                                               "_on_form_workspace", "_on_run", "_on_sent",
+                                               "_on_preview", "_on_import", "_on_close"),
 }
 
 
@@ -1324,8 +1327,10 @@ def test_the_parent_cors_middleware_is_the_class_gradio_defers_to():
 @pytest.mark.parametrize("headers", [{"Origin": "https://evil.example"}, {}],
                          ids=["cross-origin", "same-origin"])
 def test_the_upload_route_is_refused_whoever_posts(dashboard_app, headers):
-    """The dashboard has no upload control, and another site's page can post
-    a multipart body with no preflight, up to 1000 files a request: the route
+    """The dashboard sends a file only to the service's own receiver (``POST
+    /api/v1/uploads/{kind}``, the Datasets round), never through Gradio's upload
+    route, and another site's page can post a multipart body there with no
+    preflight, up to 1000 files a request: the route
     and its progress stream are refused in front of the mount, whatever the
     origin (`test_dashboard_mount.py` checks nothing is written). The per-file
     limit stays as a second line of defence."""

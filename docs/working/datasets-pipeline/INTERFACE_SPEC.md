@@ -441,6 +441,30 @@ flow's source changes, or by `sweep_uploads` after 24 h.
 - `gradio_api/upload` stays refused. Its `REFUSALS["upload"]` words and the docstrings at `gradio_routes.py:26-28`
   and `webui/app.py:282-291` now point to this receiver.
 
+*As built, 2026-11-29 (L-intake-eval, phase B).* Where the receiver differs from the text above, and why:
+
+- **The refusal's shape** is the service's one error shape, `{"error": words, "status_code", "path"}`
+  (`main.http_exception_handler`, which D8's 403 on this route already answers in), with `connection: close`;
+  the page's control reads `error`. A missing `?name=` is the receiver's 400 with its words, not FastAPI's 422.
+  Also refused: an empty file (400); no bytes for 60 s (408); more bytes than the length said (413).
+- **A case file's part file** is `up-<id>/.part`, a server name, renamed to `up-<id>/<name>`: `<name>.part` could
+  pass 255 bytes, and the user's name now names only that leaf.
+- **`UploadRefused(words, status=400)`**; **`discard_upload(kind, upload_id)`** takes no `environ`: it removes the
+  receiver's own entry wherever the id was received. A bound id lives in this process (the page that sent it
+  holds it in its session, which a restart ends too); a file sent before a restart is swept after a day.
+- **The `"uploads"` gate** names no folder (`busy` takes a resource only), so `data_locations` answers it for the
+  source files folder and the registry in effect together: a file streaming into either makes an Apply of
+  either wait, with words that name the folder. A send ends in minutes, and the precise gate would change
+  `settings_store`'s `busy` contract; recorded as a trade-off, not a defect.
+- **Sizes in the receiver's refusals** are exact bytes (the page says its own sizes, and checks the limit before
+  sending): no third size-words rule beside `renderers.size_words` and `kg.acquire`'s. `renderers.size_words`
+  now rounds half up on whole numbers, so the control's script says the same words for the same size.
+- **The browser side** is one `gr.Button` (Choose a file…, drawn and gated as every button) and one `gr.HTML` (the
+  file input, the limit, the sending line with its bar and Cancel sending, the sent or refused line). Its
+  script hands the answer to the page as that view's click (`trigger`, the app's one script-to-handler path),
+  not through a hidden Textbox; the handler takes only the upload id, asks D8 again and resolves the id, so the
+  name and size shown are the server's. The route is `../api/v1/uploads/<kind>` relative to the mount.
+
 ### 2.4 Server intake pick (sources lane)
 
 ```python
@@ -888,6 +912,10 @@ def nothing_to_commit(plan: ImportPlan) -> Optional[str]   # G10: moved from scr
   round, and a second set of names for one kind would make the version table, Test's version select and Models' rows
   disagree; renaming a kind is a change of that one wording, the owner's.
 - Source: for Supplied, a file in the import folder (`kind="cases"`) or one sent from the browser (§2.3, cases).
+  As built (2026-11-29, phase B): **Case file from** · Import folder / This computer (`ORIGIN_CHOICES`); the
+  binding's source is the import folder's name, or `sent <upload id>` for a sent file, whose name and registry the
+  receiver binds to the id. A sent case file is removed after its Import, when another is sent in its place, and
+  when the form opens again or closes.
 - Workspace: the Datasets selection.
 - Checkpoint: Graph edges only, operator only, from `model_list.checkpoint_choices`. It is dimmed with a reason when
   the workspace has none, and it never blocks the other kinds.
@@ -1038,6 +1066,7 @@ Each new public name has a production caller at the integrated head, and none is
 | `cohort_registry.prepare_version`, `generated_roles`, `nothing_to_commit` | `evaluation_import`; `import_cohort.py` |
 | `evaluation_import.create_evaluation_view`, `case_free` | `datasets_page`; `test_page` (`case_free`) |
 | `file_intake` | the Sources view; `evaluation_import` |
+| *Added 2026-11-29 (L-intake-eval, phase B), not named above:* `uploads.CASES`, `StagedUpload`, `UPLOAD_KINDS`; `file_intake.FileIntake`, `create_file_intake`, `view_html`, `sent_id`, `CSS` | `evaluation_import` (`CASES`, `create_file_intake`, `view_html`, `sent_id`), `source_acquisition.start` (`StagedUpload`'s fields), `file_intake.view_html` (`UPLOAD_KINDS`), `datasets_page.PAGE_CSS` (`CSS`); the Sources view (L-gui) takes `create_file_intake` for Add a file |
 | `ctx.datasets_view`; `ctx.test_model["version"]`, `["manifest_sha256"]` | `test_page` (Import a version…, its opening); `datasets_page` (Back to Test ›, Open in Test ›) |
 
 ---
@@ -1514,13 +1543,15 @@ renderer for a job's state.
 | `tests/fixtures/sources/` | L-sources → L-build (a resize, only if its allocation test needs one) |
 | `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
 | `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
-| `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one) → L-integration (T08 checks) |
+| `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one; and, added 2026-11-29 by L-intake-eval (phase B), which found it, one row in `OPERATOR_ROUTES`, `("POST", "/api/v1/uploads/{kind}", 400)`: the probe asks every route D8 gates, and `test_probe_m5_acceptance.py::test_every_gated_api_route_is_d8_s_and_found` fails until the list names the receiver; allowed, it refuses the probe's kind before it reads the body, so nothing is written) → L-integration (T08 checks) |
 | `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
 | `tests/unit/test_training_page.py`, `tests/unit/test_training_console_resume.py`, `tests/unit/test_webui_finetune_page.py` | Added 2026-11-29 by L-jobs, which found them: their `stop_training` stand-ins take the `job_id` that `confirm_stop` now passes (§5.1). Nothing else in them changes |
 | `tests/unit/test_job_slots.py` | Added 2026-11-29 by L-settings, which found it: once `run_while_idle` is deleted (§5.2's hand-off), the one test that called it asks the same answers of `run_with_slots` (closed slots, an unknown resource). Nothing else in it changes |
 | `tests/unit/test_webui_runtime_settings.py` | Added 2026-11-29 by L-settings, which found it: its Display test at 1850 × 960 held every Settings panel's body to no scroll. Data locations' fifth row (Source files folder, §2.1) runs that body past the window, so it now accepts that body scrolling with the shared scroll cue, SW-LK1's done-when, as `test_webui_data_locations.py` checks it. Runtime settings, Display and the page still may not scroll. Nothing else in it changes |
 | `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
+| `tests/unit/test_acquire_sources.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-sources → L-intake-eval for its `sent` fixture only, which stood in for the receiver until it merged and now sends the file through the real one (`tests/fixtures/uploads.py`); its tests take the upload id from the sent file's name. Nothing else in it changes |
+| `src/utils/deployment_view.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-settings → L-intake-eval for one phrase, the import folder's purpose, which named the retired Test › Import drawer; it names Datasets › Evaluation data. Nothing else in it changes |
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
