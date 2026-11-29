@@ -7,6 +7,21 @@ applies to production code.
 Covers two shipped documentation commits (`b2ecd0f`, `374d22c`) and the design
 discussion they provoked.
 
+**Where the phases stand (a dated status table, 2026-11-29; the status line above
+is kept as written).** "Merged" means in `main`; "on the branch" means checked on
+`claude/datasets-pipeline`, stacked on `claude/ops-wiring-and-ui-ux`, and not merged
+into `main`.
+
+| Phase (§4) | State | Where |
+|---|---|---|
+| 0 — the `version` promise refused | done, merged | `OntologyLoader._require_supported_version` (`src/ontology/loader.py`) |
+| 1 — `kg.provenance.json`, all four files by digest | done, merged; required by training, serving and measurement since contract M3b | `src/kg/provenance.py`; `src/kg/artifacts.py` `verify_dataset_record` |
+| 2 — explicit selection, the resolver, the imports policy | done, merged ([`PLAN_ONTOLOGY_PHASE2.md`](PLAN_ONTOLOGY_PHASE2.md)) | `src/ontology/resolver.py`, `roles.py`, `download.py`, `loader.py` |
+| 2, its §3.6 follow-up: the source URLs editable | the back end on the branch (the Datasets round): the URLs saved as `source_urls` beside the data locations, read in four layers (`src/ontology/settings.py`); the page that edits them is not on the branch yet | `PLAN_ONTOLOGY_PHASE2.md` §3.6, dated follow-up |
+| The annotation digests of the bytes parsed (BACKLOG 19.13) | closed on the branch: the parser reads each file once and the build records that read's digest | `HPOAnnotationParser.last_reads`; `src/kg/workspace_build.py` |
+| How each source file was obtained | on the branch: one receipt per acquisition in the source store, joined to `kg.provenance.json` by digest and kept outside the workspace, so the record's schema is unchanged | `src/kg/source_store.py`, `src/kg/acquire.py` |
+| 3 — packaging, ontologies travelling with a workspace | not started | — |
+
 ---
 
 ## 1. What the two commits did

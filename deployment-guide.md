@@ -1085,7 +1085,9 @@ OBO 的 format version 冒充 release。
 
 **不支援。** manifest 未綁定紀錄的 workspace 會以 `unrecorded` 拒絕，紀錄遺失的會以
 `unverifiable` 拒絕，沒有相容模式。請用 `scripts/build_knowledge_graph.py --generate-samples`
-重建。部署前可先跑唯讀的盤點工具，列出哪些 workspace 受影響。
+重建。部署前可先跑唯讀的盤點工具，列出哪些 workspace 受影響。*（2026-11-29，在
+`claude/datasets-pipeline` 上，未合併進 `main`：重建要用新的 `--workspace`；已存在的會被拒絕，見 §4.5
+「來源檔與由它們建置」。）*
 
 > **沿革**：contract M3b 之前，這份紀錄只回報、不強制：狀態讀取函數
 > （`workspace_provenance_status()`，已移除）只回傳狀態，沒有任何程式據此拒絕。更早的版本
@@ -1144,7 +1146,8 @@ OBO 的 format version 冒充 release。
 - **下載失敗會回報，絕不替換。** 沒有任何來源成功時，建置會停下並給出手動下載的
   方式，不會退回去使用剛好在磁碟上的檔案。
 
-本節所有拒絕都以訊息（而非 traceback）輸出，建置以狀態碼 **2** 結束。
+本節所有拒絕都以訊息（而非 traceback）輸出，建置以狀態碼 **2** 結束。*（2026-11-29：這裡指的是本體選擇的拒絕；
+下方「來源檔與由它們建置」中建置自己的拒絕以結束碼 1 結束，見那裡的結束碼表。）*
 
 ### 兩種新的拒絕
 
@@ -1159,6 +1162,17 @@ OBO 的 format version 冒充 release。
 loader.py` 裡的常數，PURL 失效就得改程式碼；現在改設定即可。不設這個鍵就使用專案
 內建的預設：四個本體各自的 OBO Foundry PURL，並以 OWL PURL 作為第二次嘗試。列在
 `hp` 下的來源就是 HPO 的來源。
+
+*自 Datasets 這一輪起（2026-11-29；在 `claude/datasets-pipeline` 上，未合併進 `main`）：*每個角色的 URL
+依四層、逐一角色讀取（`src/ontology/settings.py` 的 `load_ontology_settings`；`docs/CONFIG_AUTHORITY.md`）：
+為單次執行給的 URL（`acquire_sources.py ROLE=URL`）、部署設定檔中為該角色儲存的 URL（`source_urls`，與各
+資料位置放在一起；這個分支上目前沒有任何東西寫入它，因為儀表板中編輯它的頁面仍在建置中）、上面的
+`ontology.sources` 區塊（只為曾設定它的部署而讀，沒有任何東西寫入它），以及內建清單
+`DEFAULT_ONTOLOGY_SOURCES`。內建清單現在也列出兩個註解檔（`phenotype_hpoa`、`genes_to_phenotype`），而且
+每一項都是 `https`：明文的第一跳會讓路徑上的任何人把它轉址到任何公開位址，而 `https` 形式的轉址鏈相同。
+儲存的或為單次執行給的 URL 不帶使用者名稱、密碼、query 或 fragment（`src/config/kg_sources.py` 的
+`check_source_url`），因此任何命令列、工作紀錄或 log 都不會含有憑證。`ontology.allowed_hosts` 仍只從
+這個檔案讀取。
 
 有兩條規則套用在**每一次請求**上，包含每一次轉址——而這裡的每個來源都是 PURL，
 PURL **就是**轉址：
@@ -1177,7 +1191,8 @@ PURL **就是**轉址：
 
 **尚未交付：** 從介面上編輯這些 URL。需求已記錄，後端也是為它而建——單一設定模型、
 單一下載與驗證入口，供 UI 與 CLI 共用——但介面本身不在本專案範圍內。在它出現之前，
-編輯設定檔就是做法。
+編輯設定檔就是做法。*（2026-11-29：Datasets 這一輪建置這個介面；它的後端，也就是上面的 `source_urls`
+這一層，已在 `claude/datasets-pipeline` 上，它的頁面還不在這個分支上。）*
 
 **更改來源不等於切換正在服務的圖。** 編輯 URL、下載檔案、建置 workspace 是三件不同
 的事，只有新的建置會產出新的 workspace；把它投入服務是既有的載入／發布步驟，未變。
@@ -1217,6 +1232,127 @@ BACKLOG 49）。
 主機是否在 allow list 中——針對設定的 URL 本身，不含它導向的轉址（`http://` 的 PURL
 轉址到 `https://` 時，每一跳都會重新判斷、也各自決定是否經由 proxy）。來源以其在清單中的位置表示；報告不含任何主機、proxy 或目錄
 名稱。`G9` 若發現你的快取或 root 有變動，只回報是哪個位置、幾個檔案，不列出檔名。
+
+### 來源檔與由它們建置（自 Datasets 這一輪起，2026-11-29）
+
+**目前狀態。** 已在 `claude/datasets-pipeline` 上檢查，這個分支疊在 `claude/ops-wiring-and-ui-ux` 之上；兩者
+都未合併進 `main`，這一輪的任何部分都未經外部審查、未在 GB10 上驗收、也未部署。本節說明命令列，它保留給自動化
+使用。儀表板中執行同一套程式碼的 Datasets 頁面仍在建置中，這裡不描述。
+
+**來源檔資料夾**（`SHEPHERD_SOURCES_DIR`，`sources_dir`；Settings › Data locations 的「Source files folder」；
+§4.12）把建圖所讀的四個檔案依內容各存一份，並附上每份如何取得的收據。它必須是位於 repository 之外的已存在
+目錄，既不是 workspaces 資料夾或 results registry，也不在它們之內或包住它們。
+
+**取得檔案：`scripts/acquire_sources.py`。**
+
+```bash
+python scripts/acquire_sources.py --sources-dir /srv/shepherd/sources \
+    mondo=default hpo=default phenotype_hpoa=default genes_to_phenotype=default
+```
+
+- `--sources-dir DIR`（必填）：來源檔資料夾，一個已存在資料夾的絕對路徑。
+- `ROLE=SOURCE`，一個或多個；角色有 `mondo`、`hpo`、`phenotype_hpoa` 與 `genes_to_phenotype`。SOURCE 是
+  `default`（該角色目前設定的 URL，在開始時讀一次：見上面的「下載 URL 放在哪裡」）、一個不帶使用者名稱、密碼、
+  query 或 fragment 的 `http` 或 `https` URL（重複同一個角色即可給出備援，依序嘗試，最多四個），或一個檔案的
+  絕對路徑，它會被複製、在雜湊的同時只讀一次，從不移動或連結。
+- `--allowed-host HOST`（可重複）放行一個目的地規則原本會拒絕的院內鏡像；使用 `default` 時，
+  `ontology.allowed_hosts` 列出的主機也會一併放行。
+- `--job-id` 與 `--progress-file` 是服務的 job runner 傳入的；手動執行時，命令會取一個 runner 格式的 job id
+  （`sources-<YYYYmmdd>-<HHMMSS>-<6 hex>`，UTC），不寫進度檔。
+
+檔案依角色順序逐一處理。每一個都完整地落到這個工作自己的暫存（`<sources-dir>/.incoming/<job id>/`），受該角色
+的大小上限（250 MB；MONDO 為 1 GB；MB = 10^6 bytes）與每個 URL 30 分鐘的限制，並由建圖本身的讀取器檢查：本體由
+loader 檢查（含角色與 imports 檢查）；註解檔由 parser 的 scan 檢查，它會拒絕 HTML 頁面、另一個註解角色的檔案，
+以及沒有任何一列含 `HP:` term 的檔案。被拒絕或失敗的 URL 會換下一個；已完整送達但檢查失敗的檔案則不會。只有
+建圖能讀的檔案才會保留：
+
+```
+<sources-dir>/<role>/<sha256>/<mondo.obo | hp.obo | phenotype.hpoa | genes_to_phenotype.txt>
+<sources-dir>/<role>/<sha256>/receipt-<YYYYmmddTHHMMSSZ>-<job id>.json
+```
+
+它所在的資料夾以 SHA-256 命名，因此同樣的 bytes 取得兩次是一個檔案、兩份收據，不同的 bytes 則是新資料夾；
+不會取代任何東西。收據（權限 0644，從不改寫）說明檔案如何取得（`method`：`download`、`upload`、
+`server_file` 或 `adopted`）、從哪裡取得（`locator`，以及 `resolved` 中的轉址各跳，不含任何簽章 query）、
+何時取得（`acquired_at`）、它宣告的版本（`declared_version`；`genes_to_phenotype.txt` 沒有）、檢查所計的數目，
+以及所屬工作。收據不屬於 workspace：建置的 `kg.provenance.json` 記錄每個檔案的 digest（§4.4），收據可依該
+digest 找回。命令每個角色印一行，例如 `MONDO: kept b5a3d8485786 (download, 53,442,278 bytes)`，或它到達的
+層級以及沒有保留的原因。
+
+| 結束碼 | 意義 |
+|---|---|
+| 0 | 每個檔案都保留了 |
+| 1 | 有檔案沒有保留；其他的保留了，每一行說明原因 |
+| 2 | 參數或設定錯誤；什麼都沒做 |
+| 130 | 被取消（Ctrl-C），或啟動它的服務已不在：不再保留任何東西，這個工作的暫存被移除，之前已保留的仍在 |
+
+**2026-11-29 的官方來源。** 四個 `default` URL（`DEFAULT_ONTOLOGY_SOURCES`）在一台 CPU 容器上 15 秒內全部
+取得並保留；每個 PURL 經 github.com 轉址三跳到該版本的 asset：
+
+| 角色 | 版本 | 大小 |
+|---|---|---|
+| `mondo` | `releases/2026-11-03`（58,714 個 term） | 53,442,278 bytes |
+| `hpo` | `hp/releases/2026-09-01`（19,894 個 term） | 10,863,613 bytes |
+| `phenotype_hpoa` | `#version: 2026-09-02` | 35,816,037 bytes |
+| `genes_to_phenotype` | 沒有宣告 | 20,821,704 bytes |
+
+這些是當天的版本，大小隨每次發布而變。HPO `2026-09-01` 有 22 個非 ASCII 位元組，載入時會印出 pronto 的警告
+「unsound encoding, assuming ISO-8859-1 (73% confidence)」。名稱仍以 UTF-8 讀出，結果正確（那次建出的圖中
+`HP:5200418` 是「Folie à deux」），所以這個警告不需要處理（BACKLOG 75）。
+
+**建置 workspace：`scripts/build_knowledge_graph.py` 的改變。**
+
+- **已存在的 `--workspace` 在讀取任何東西之前就被拒絕**，即使是空資料夾也一樣，訊息為「… is already there,
+  and a build never replaces anything: a workspace is published whole under a name nothing holds, or not at all.
+  Choose another name, or move it away if it is not wanted.」**不再就地重建任何東西**：原本重建到同一個資料夾的
+  自動化現在會明確失敗；每次建置請給新的名稱。建置寫入目標旁邊一個隱藏的暫存資料夾（`.build-<pid>-<8 hex>`，
+  從不被列為 workspace），完整檢查 workspace，再以一個不取代任何東西的步驟改名為它的名稱；失敗、拒絕或取消
+  都會移除暫存資料夾。
+- **新旗標。** `--phenotype-hpoa-path` 與 `--genes-to-phenotype-path` 指名註解檔（各自退回 `--external-dir`
+  中的固定檔名）。`--expect-sha256 ROLE=HEX`（可重複）給出一個角色的檔案必須具有的 SHA-256，不論檔案是由路徑
+  指名，還是由建置選出（從 roots、快取或下載取得的本體）：bytes 不符的檔案會被拒絕，什麼都不發布。
+  `--job-id` 與 `--progress-file` 是 job runner 用的。
+- **讀取任何東西之前的檢查一次說出所有問題**：名稱已被占用、特徵寬度、兩個樣本數、驗證比例與 seed，用的是
+  服務本身檢查（`workspace_builds.check_build_form`）的措辭。
+- **樣本數必須涵蓋每一個被分配的疾病。** 分配多少疾病要等圖建好才知道，所以太小的樣本數會在那時、發布之前
+  被拒絕，什麼都不寫出。在上面的官方來源上，以 `--val-disease-fraction 0.2`，8,442 個疾病分到訓練、2,111 個
+  分到驗證，示範資料的 `--num-train 200 --num-val 50` 約 30 秒後被拒絕：「--num-train=200 cannot cover 8442
+  allocated diseases; every allocated disease must receive at least one sample. Nothing was written.」以
+  `--num-train 10000 --num-val 2500` 建置在那台容器上花了 58 秒（記憶體峰值約 3.1 GB），寫出 262 MB 的
+  workspace：57,279 個節點、619,826 條邊。
+- **發布就是提交點。** 從發布前的最後一次檢查起，Ctrl-C 會被暫緩：建置以「已發布」結束（結束碼 0，印出摘要），
+  絕不會只做一半。
+
+| 結束碼 | 意義 |
+|---|---|
+| 0 | 已發布 |
+| 1 | 被拒絕或失敗，包括本節的拒絕（已存在的 `--workspace`、digest 不是所給的那個的檔案、無法涵蓋被分配疾病的樣本數）；什麼都沒發布 |
+| 2 | 本體選擇或設定的拒絕（§4.5 中本節之前的各小節），或被參數解析器拒絕的命令列；什麼都沒發布 |
+| 130 | 在提交點之前被取消（Ctrl-C）；什麼都沒發布，暫存已移除 |
+
+從來源檔資料夾建置時，指名每個檔案及其 digest：
+
+```bash
+S=/srv/shepherd/sources
+python scripts/build_knowledge_graph.py --workspace /srv/shepherd/workspaces/hpo_2026_09 \
+    --mondo-path $S/mondo/<sha256>/mondo.obo --hpo-path $S/hpo/<sha256>/hp.obo \
+    --phenotype-hpoa-path $S/phenotype_hpoa/<sha256>/phenotype.hpoa \
+    --genes-to-phenotype-path $S/genes_to_phenotype/<sha256>/genes_to_phenotype.txt \
+    --expect-sha256 mondo=<sha256> --expect-sha256 hpo=<sha256> \
+    --expect-sha256 phenotype_hpoa=<sha256> --expect-sha256 genes_to_phenotype=<sha256> \
+    --generate-samples --num-train 10000 --num-val 2500 --val-disease-fraction 0.2
+```
+
+它的 `kg.provenance.json` 會含有與來源檔資料夾相同的四個 digest。不給路徑旗標時，建置照舊用自己的方式取得：
+註解檔來自 `--external-dir`，本體來自 roots 與快取，或下載到快取（上面所述），這不會寫出收據。
+
+**`scripts/setup_demo.py`** 以同樣方式發布示範資料，並**拒絕已存在的示範資料**（結束碼 1，什麼都不寫出：
+「setup_demo: refused: … is already there, …」）：把它移走，或用 `--output-dir` 指名另一個資料夾。以前它會
+就地改寫沒有訓練紀錄的示範資料。
+
+**在兩個 A/B 槽位都帶有這份程式碼之前**，不要在兩個槽位共用的 workspaces 資料夾上執行另一個槽位的
+`build_knowledge_graph.py --workspace` 或 `setup_demo.py`：那份較舊的程式碼仍會就地重建沒有 checkpoint 的
+workspace，不在這項保證之內。
 
 ## 4.6 建圖與服務寫出的檔案權限
 
@@ -2571,7 +2707,8 @@ configured ... Choose the folder in Settings › Data locations ... Ref: SHEPHER
 `setup_demo.py --train-model` 透過同一個訓練器訓練，同樣如此。setup_demo.py 把示範資料寫進這個
 根目錄，成為 `<根目錄>/demo`（除非 `--output-dir` 指名另一個資料夾），因此儀表板會列出它，資料也與
 訓練所取的鎖在同一處；沒有生效中的根目錄時，不論有沒有 `--train-model` 都會被拒絕，不寫出任何東西
-（自 T08 起：以前不論選了哪個資料夾，都寫到 repository 的 `data/workspaces/demo`）。每個讀到同一個根目錄的行程——服務、
+（自 T08 起：以前不論選了哪個資料夾，都寫到 repository 的 `data/workspaces/demo`；自 2026-11-29 起，在
+`claude/datasets-pipeline` 上，那裡已有的示範資料也會被拒絕，見 §4.5）。每個讀到同一個根目錄的行程——服務、
 你的 shell 與其中的 CLI——都取 `<根目錄>/.shepherd-gpu.lock`，沒有其他東西能指名一把鎖。單一設定
 無法解決的情況（每個行程讀的是自己的設定）：環境中指定了另一個根目錄的行程，取的是另一把鎖。儲存的
 根目錄只在沒有人持有舊鎖時才會改變（Apply，§4.12），取鎖者取得鎖之後也會確認位置沒有改變。
@@ -2724,6 +2861,21 @@ Training Console 與訓練 API 背後的服務現在執行兩種工作，各自�
 自 M5-2 起，Research › Test 透過這個 job runner 從儀表板啟動與取消測試執行（§4.14）；沒有任何 API
 route 會啟動測試執行。兩個 CLI 的
 結束碼都沒有改變：鎖被占用屬於「寫出任何東西之前的拒絕」。
+
+**第二個槽位，給資料工作**（自 Datasets 這一輪起，2026-11-29；在 `claude/datasets-pipeline` 上，未合併進
+`main`）。runner 有兩個槽位：上面的 GPU 槽位（訓練與測試執行），以及一次只跑一個資料工作的資料槽位——一批
+來源下載（`acquire_sources.py`，§4.5）或一次 workspace 建置（`build_knowledge_graph.py`）。資料工作從不讀取
+也不取得 GPU 鎖，不需要 CUDA，也從不妨礙模型提供服務；第二個資料工作會被拒絕，並指名正在跑的那一個。它用
+同樣的逐步升級方式停止，並送到它確切的 job id。每個資料工作都有一份紀錄，在它啟動之前寫出，進度檔放在旁邊：
+`<state directory>/jobs/<instance key>/<job id>.json`（權限 0600；每種保留最新的 50 份），位於 launcher 的
+state 目錄（Linux 上是 `~/.local/state/shepherd-advanced`，除非 `XDG_STATE_HOME` 或 `SHEPHERD_STATE_DIR`
+指定了別處）。下次啟動時，被停止或被殺掉的服務留下的「執行中」紀錄會讀成 `interrupted`（「Interrupted when
+the service stopped.」；發布之後則是「Interrupted when the service stopped, after its result was published; it
+is complete.」），它擁有的暫存會被移除；不會重新啟動任何東西。服務已不在的資料工作行程，會在下一次檢查、或
+在發布前的那一次檢查時停止，什麼都不發布。停止後端時，兩個槽位的工作會平行結束，仍在原本的時限內
+（`TimeoutStopSec=150`）；任一槽位有工作時，Restart Backend 與 Stop service 都會被拒絕，並指名該工作
+（「A workspace build is running」）。儀表板中啟動資料工作的頁面仍在建置中；手動執行的腳本照舊在 runner
+之外執行。
 
 ---
 
@@ -3463,6 +3615,8 @@ manifest.」）。在 run bar 中改選另一個資料集，「in your Training 
 這個頁面上沒有任何操作者控制項：它只讀取 workspace 與 registry 的小型 JSON 檔案，從不開啟 checkpoint，因此
 唯讀的瀏覽器看到的是同樣的頁面。沒有設定 workspaces 資料夾時，頁面會說明這一點。資料集
 仍在伺服器上以 CLI 建置（`scripts/build_knowledge_graph.py --generate-samples`；示範資料用 `scripts/setup_demo.py`）。
+*（2026-11-29，在 `claude/datasets-pipeline` 上：每次建置都是新的 `--workspace`，來源檔來自來源檔資料夾，見 §4.5
+「來源檔與由它們建置」。）*
 
 ### Research › Prepare › Training
 

@@ -1,8 +1,12 @@
 # The datasets pipeline round (2026-11-29)
 
-**Status (2026-11-29): T00 and CP0 done (self-checked); lanes T01–T05 next.** Built on `claude/datasets-pipeline`,
-stacked on `claude/ops-wiring-and-ui-ux` at `f5f7f28`. Nothing of this round is reviewed externally, accepted by the
-owner, merged into `main` or deployed.
+**Status (2026-11-29): T00 and CP0 done (self-checked); the four back-end lanes merged on the branch at `d73926d`
+(T03 jobs, T01 settings, T02 sources, T04 build; each checked there with its internal review's fixes), the
+official-source run (A21) passed on this container, and the T07 documentation of those four lanes is written; T05's
+evaluation import with T02.3's browser upload, and T06's GUI, are being built and are not on the branch.** Built on
+`claude/datasets-pipeline`, stacked on `claude/ops-wiring-and-ui-ux` at `f5f7f28`. Nothing of this round is reviewed
+externally, accepted by the owner, merged into `main` or deployed; no GB10 run and no manual acceptance has taken
+place.
 
 ## What the round is
 
@@ -65,8 +69,8 @@ acceptance that has not run is written as passed.
 | Checkpoint | Requires (package) | State |
 |---|---|---|
 | CP0 | T00: the implementation map, the ownership map and the mockups; why the new source folder is not a second registry | **done, self-checked** (2026-11-29): INTERFACE_SPEC's CP0 status |
-| CP1 | T01–T03: settings, download and local intake, and job state wired through the common services | not started |
-| CP2 | T04–T05: four sources → build → the existing readers → three kinds of version import, every identity traceable | not started |
+| CP1 | T01–T03: settings, download and local intake, and job state wired through the common services | **T01–T03 merged on the branch** (2026-11-29: `bbaa826` jobs, `27acc05` settings, `bf0273b` sources), each checked there with its internal review's fixes; T02.3's browser upload is the evaluation-import lane's and not merged. Not reviewed externally |
+| CP2 | T04–T05: four sources → build → the existing readers → three kinds of version import, every identity traceable | **T04 merged on the branch** (2026-11-29, `a8f6078`), checked there, and the official sources built end to end (A21: the record's four digests are the store's); **T05 not yet** (the evaluation import is being built). Not reviewed externally |
 | CP3 | T06: the GUI walkable from the real launcher; the states matrix and real screenshots | not started |
 | CP4 | T07–T08: the final tested head, the retirement check, docs, reproduction material and the manual acceptance sheet | not started |
 
@@ -76,8 +80,21 @@ acceptance that has not run is written as passed.
 |---|---|
 | 2026-11-29 | The owner hands over the package and the authorisation above; the stacked branch is created at `f5f7f28`. |
 | 2026-11-29 | T00 done: four code maps, INTERFACE_SPEC, the 26 mockups and their self-check; one completeness review of the spec, its findings settled. CP0 self-checked. This folder is committed; no product code changed. |
+| 2026-11-29 | **L-jobs (T03) merged**, `bbaa826` (`39d9f53`, `4462330`, `55d795d`; the merged tree is wt/jobs'): the runner's GPU slot and data slot, data jobs with records and progress files, `cancel_job` by exact id, both slots stopped in parallel at shutdown, records read at startup. Its deviations are INTERFACE_SPEC §2.7's dated line. |
+| 2026-11-29 | **L-settings (T01) merged**, `27acc05` (`d9770f9`, `0ea147c`, `e5c5907` a merge of wt/jobs, `0f0fd81`, `408c89c`; the merged tree is wt/settings'): the Source files folder (`SHEPHERD_SOURCES_DIR`) and the source URLs in the one settings file, the URLs' four layers, applies key by key on the runner's slots, `run_while_idle` retired, CONFIG_AUTHORITY's section. Its corrections are in INTERFACE_SPEC §2.1 and §5.8, dated. |
+| 2026-11-29 | `32a50fd` (integration): the Source files folder's row in both guides' settings tables, so that `test_server_settings.py::test_both_guides_document_every_setting` passes. |
+| 2026-11-29 | **L-sources (T02, but the browser receiver) merged**, `bf0273b` (`7273a32`, `d7b65d5`, `e3892fc`, `51c9648` a merge of the branch, `c757f0c`, `53efc79`): one acquisition into the content-addressed source store with receipts, `acquire_sources.py`, the same-read annotation parser (BACKLOG 19.13), the intake listing by kind, Get, Cancel and Retry as the runner's sources job. The merged tree differs from wt/sources (the branch had the settings lane's later commits and the guides row): its related tests passed at the merged head (1,077), `lint-imports` 4 contracts kept. Its deviations are INTERFACE_SPEC §2.2, §2.4–§2.6, dated. |
+| 2026-11-29 | **L-build (T04) merged**, `a8f6078` (`e21d397` a merge of the branch, `b9bb90e`, `0709436`, `822e5cb` a merge of wt/sources, `114f210`, `e25079f`): one build in `src/kg/workspace_build.py`, published whole under a name nothing holds, the build data job and `workspace_builds`, `setup_demo.py` on the same publish, `verify_workspace` moved out of the probe. The spec's §5.8 conflict was resolved keeping every row. Its related tests passed at the merged head (1,215) after one docs-index row (next), `lint-imports` 4 kept. |
+| 2026-11-29 | `d73926d` (integration): the docs index row for `tests/fixtures/sources/README.md`. The head the T07 documents and the A21 run describe. |
+| 2026-11-29 | **The official-source run (A21), at `d73926d`**, on this container (13:04–13:07 UTC; evidence kept outside the repository, in the round's scratch `a21/evidence/`): `acquire_sources.py` with all four roles `default` into an isolated store, exit 0 in 15 s: MONDO `b5a3d848…` 53,442,278 bytes (`releases/2026-11-03`, 58,714 terms), HPO `93dace95…` 10,863,613 bytes (`hp/releases/2026-09-01`, 19,894 terms), phenotype.hpoa `e89aa39c…` 35,816,037 bytes (`#version: 2026-09-02`), genes_to_phenotype.txt `507a17bf…` 20,821,704 bytes (no version); each receipt `buildable`, method `download`, three redirect hops, the release asset's URL stored without its signed query. Then `build_knowledge_graph.py` from the store's files with `--expect-sha256` per role: with the demo's 200 / 50 it was refused before its publish, nothing written ("--num-train=200 cannot cover 8442 allocated diseases; …"); with 10,000 / 2,500, fraction 0.2, seed 42, exit 0 in 58 s (peak memory 3,050,008 KiB): 57,279 nodes (32,137 disease, 19,894 phenotype, 5,248 gene) and 619,826 edges (264,179 phenotype-disease, 733 NOT rows and 2,130 unmapped disease ids skipped; 273,591 gene-phenotype; 10,850 gene-disease), 8,442 training and 2,111 validation diseases, disjoint, a 262 MB workspace; its `kg.provenance.json` holds the store's four digests. Seen: pronto's warning "assuming ISO-8859-1 (73% confidence)" on HPO `2026-09-01`; the names are right (`HP:5200418` is "Folie à deux" in the graph), so nothing to decide (BACKLOG 75, closed). Not run: the GB10. |
+| 2026-11-29 | **T07 documentation of the four merged lanes** (on `wt/docs-ds` from `d73926d`): INTERFACE_SPEC's dated lines at integration (§2.2–§2.8, §3.1, §6) and where B01–B09 landed; ARCHITECTURE (B02); the blueprint's pointer (B01); PLAN_ONTOLOGY_PROVENANCE's status table (B03); PLAN_ONTOLOGY_PHASE2 §3.6's follow-up (B04); CONFIG_AUTHORITY checked against `kg_sources` and the ontology settings, no correction needed (B05); BACKLOG 19.13 closed with its tests, 25 and 29 partly, rows 74–76 (B07); ops-wiring's follow-up and its §12 row (B09); `data/external/README.md`; both deployment guides (the CLI kept for automation, not the GUI paths); dated lines where history names a retired entry. Documents only; the three docs tests passed before each commit. B06 waits for the evaluation import. |
+| 2026-11-29 | **The T07 documents checked** (a read-only check of `d73926d..wt/docs-ds` against the code and A21's evidence; nine findings, each confirmed and corrected in place): HPO `2026-09-01` is not mis-decoded, only warned about (the A21 row above, BACKLOG 75, INTERFACE_SPEC §6 item 15 and both guides said it was, and asked the owner to decide); `server_lists.resolve_source` turns `SourceRefused` into `ServerListRefused` (§2.6); the L-sources names' callers (§3.1); `FetchAttempt`'s fields are positional (§2.2); the build's exit 2 is the ontology refusals and a rejected command line, its own refusals exit 1 (both guides, §4.5); the annotation files' row counts without their header line, and the data README's build example with the fraction its numbers came from; `e21d397` in the L-build row above; ARCHITECTURE §12's one-acquisition rule is about the source files folder, not every way a build takes a file. Documents only; the three docs tests passed before the commit. |
 
 ## Not done here, and whose
+
+- *(2026-11-29)* The documents' parts for the lanes still being built: the GUI paths in both guides and in
+  ARCHITECTURE's WebUI rows, B06 (`PLAN_TEST_RESULTS.md`'s M5 follow-up, the evaluation import), the browser upload's
+  part of BACKLOG 25, and the `UI_LEDGER.md` rows that are L-gui's; written when those lanes merge.
 
 - The owner's hands-on acceptance of the round (the package's H01–H11) and any GB10 run: after delivery, by the
   owner's instruction.
