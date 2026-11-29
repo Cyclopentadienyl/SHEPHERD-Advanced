@@ -3766,9 +3766,11 @@ GATED_EVENTS: Tuple[Tuple[str, str, Tuple[Any, ...], str], ...] = (
 #: service the local default mode. The saved settings file is not: the probe
 #: names one of its own for its whole run (`_probes_own_settings_file`) and
 #: each service it starts one of that service's own (`_ProbeServer`).
+#: The source files folder (`SHEPHERD_SOURCES_DIR`, a server setting since the
+#: Datasets round, 2026-11-29) is one of them like every other.
 _M5_SETTINGS: Tuple[str, ...] = (
     "SHEPHERD_DEPLOYMENT_MODE", "SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY",
-    "SHEPHERD_INTAKE_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS",
+    "SHEPHERD_INTAKE_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS", "SHEPHERD_SOURCES_DIR",
     "SHEPHERD_ACCEPT_UNAUTHENTICATED_NETWORK_BIND", "SHEPHERD_BIND_HOST", "SHEPHERD_DEVICE",
     "SHEPHERD_KG_PATH", "SHEPHERD_CHECKPOINT_PATH", "SHEPHERD_DATA_DIR",
     "SHEPHERD_LOCAL_ENTRY",

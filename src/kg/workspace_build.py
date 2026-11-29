@@ -24,7 +24,9 @@ and calls `build_workspace`.
    ontology cache) and loaded with the role check; each digest is checked
    against the one chosen (`SourceInput.expect_sha256`).
 4. The two annotation files, read once and parsed from that read
-   (`HPOAnnotationParser.last_reads`), their digests checked the same way.
+   (`HPOAnnotationParser.last_reads`), their digests checked the same way;
+   a file the parse refuses has its digest checked first, so a file changed
+   after it was chosen is said as that (`_parse_annotations`).
 5. The graph, in the builder's order as before (MONDO, HPO, then the
    annotations), so the same files give the same graph and fingerprint.
 6. `write_workspace` into the staging directory, unchanged.
@@ -478,6 +480,28 @@ def _check_digest(role: str, path: Any, digest: Optional[str],
             reason="digest_mismatch")
 
 
+def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
+                       given: SourceInput, parse: Callable[[Path], T]) -> T:
+    """Parse one annotation file through the same-read parser, then check
+    the digest of the bytes it read (`last_reads`) against the one chosen.
+
+    **The digest is checked first when the parse refuses those bytes too**
+    (it refuses a file with no annotation row, markup, or the other role's
+    header): a file changed after it was chosen is said as that
+    (``digest_mismatch``), not as an unusable file, which the file chosen
+    was not."""
+    try:
+        parsed = parse(path)
+    except AnnotationFormatError as exc:
+        read = parser.last_reads.get(role)
+        if read is not None:
+            _check_digest(role, path, read.sha256, given)
+        raise BuildRefused(f"{_sentence(exc)} Nothing was written.",
+                           reason="unusable_source") from exc
+    _check_digest(role, path, parser.last_reads[role].sha256, given)
+    return parsed
+
+
 def _hold_cancel(progress: Optional["JobProgress"]) -> Optional[Any]:
     """Block SIGINT for the publish of a job's child (one the runner started,
     `OWNER_ENV`), and return the previous mask; None where nothing is held (a
@@ -660,22 +684,16 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
     # --- Parse annotation files: one read each, then the parse of those bytes ---
     parser = HPOAnnotationParser(mondo_ontology=mondo)
     paths = {role: Path(request.sources[role].path) for role in ANNOTATION_ROLES}
-    try:
-        _stage(progress, "parsing", role="phenotype_hpoa")
-        logger.info("Parsing phenotype-disease annotations...")
-        pheno_disease = parser.parse_phenotype_hpoa(paths["phenotype_hpoa"])
-        _check_digest("phenotype_hpoa", paths["phenotype_hpoa"],
-                      parser.last_reads["phenotype_hpoa"].sha256,
-                      request.sources["phenotype_hpoa"])
-        _stage(progress, "parsing", role="genes_to_phenotype")
-        logger.info("Parsing gene associations...")
-        gene_pheno, gene_disease = parser.parse_genes_to_phenotype(paths["genes_to_phenotype"])
-        _check_digest("genes_to_phenotype", paths["genes_to_phenotype"],
-                      parser.last_reads["genes_to_phenotype"].sha256,
-                      request.sources["genes_to_phenotype"])
-    except AnnotationFormatError as exc:
-        raise BuildRefused(f"{_sentence(exc)} Nothing was written.",
-                           reason="unusable_source") from exc
+    _stage(progress, "parsing", role="phenotype_hpoa")
+    logger.info("Parsing phenotype-disease annotations...")
+    pheno_disease = _parse_annotations(parser, "phenotype_hpoa", paths["phenotype_hpoa"],
+                                       request.sources["phenotype_hpoa"],
+                                       parser.parse_phenotype_hpoa)
+    _stage(progress, "parsing", role="genes_to_phenotype")
+    logger.info("Parsing gene associations...")
+    gene_pheno, gene_disease = _parse_annotations(
+        parser, "genes_to_phenotype", paths["genes_to_phenotype"],
+        request.sources["genes_to_phenotype"], parser.parse_genes_to_phenotype)
 
     # --- Build the KG, in the order it always had ---
     _stage(progress, "building")

@@ -183,11 +183,20 @@ def test_the_build_job_and_the_cli_publish_the_same_workspace(world):
     assert {entry[0]: entry[2] for entry in _contract(built)["sources"]} == world["digests"]
 
 
-def test_a_store_file_rewritten_after_it_was_chosen_is_refused(world):
+@pytest.mark.parametrize("rewrite", [
+    # An edit the parser reads as an annotation file still.
+    lambda data: data.replace(b"Dravet syndrome", b"Dravet Syndrome", 1),
+    # An edit that leaves no annotation row (no HPO term in its column), which
+    # the parse refuses on its own (SRC-R3): the changed file is still said
+    # first, because the bytes the build read are not the ones chosen.
+    lambda data: data.replace(b"\tHP:", b"\tXP:"),
+], ids=["still-an-annotation-file", "no-annotation-row-left"])
+def test_a_store_file_rewritten_after_it_was_chosen_is_refused(world, rewrite):
     """A12 (the Datasets path): the form names each file by its digest; a
     file rewritten in place after it was chosen is refused by the build,
-    which parses the bytes and compares them with that digest. Nothing is
-    published and the job's staging is gone."""
+    which parses the bytes and compares them with that digest, whether or
+    not the new bytes would parse. Nothing is published and the job's
+    staging is gone."""
     from src.api.services import server_lists
     from src.api.services.workspace_builds import start_build
 
@@ -198,15 +207,40 @@ def test_a_store_file_rewritten_after_it_was_chosen_is_refused(world):
     # catch it.
     hpoa.chmod(0o644)
     data = hpoa.read_bytes()
-    assert b"Dravet syndrome" in data
-    hpoa.write_bytes(data.replace(b"Dravet syndrome", b"Dravet Syndrome", 1))
+    assert b"Dravet syndrome" in data and b"\tHP:" in data
+    rewritten = rewrite(data)
+    assert len(rewritten) == len(data) and rewritten != data
+    hpoa.write_bytes(rewritten)
 
     started = start_build(_form(world))
     assert started["success"], started
     status = _wait(manager, started["job_id"])
 
+    log = _log(manager, started["job_id"])
     assert status["status"] == "failed"
-    assert "is not the file chosen" in _log(manager, started["job_id"])
+    assert "is not the file chosen" in log, log
+    assert "no annotation row" not in log
+    assert not (root / "fixture").exists() and _hidden(root) == []
+
+
+def test_a_cancel_while_the_child_starts_is_a_cancel(world):
+    """A08: the runner starts the build child with SIGINT held; the child
+    builds its JobProgress first, inside its cancel handler, so a cancel
+    that lands while it starts ends it with its own cancelled exit (130) and
+    words, before it reports a stage, stages or reads anything."""
+    from src.api.services.workspace_builds import start_build
+
+    manager, root = world["manager"], world["root"]
+    started = start_build(_form(world))
+    assert started["success"], started
+    answer = manager.cancel_job(started["job_id"])
+    status = _wait(manager, started["job_id"])
+
+    log = _log(manager, started["job_id"])
+    assert answer["success"], answer
+    assert (status["status"], status["exit_code"]) == ("cancelled", 130), (status, log)
+    assert "Cancelled: nothing was published" in log, log
+    assert (status.get("progress") or {}).get("stage") is None, status["progress"]
     assert not (root / "fixture").exists() and _hidden(root) == []
 
 

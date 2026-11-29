@@ -391,29 +391,33 @@ def main():
     )
     args = parser.parse_args()
 
-    # **The progress first** (a data job's child, `src.utils.job_progress`):
-    # it takes the cancel the runner held while this process started, and
-    # from then on the parent is watched, before any staging exists.
     from src.utils.job_progress import JobOrphaned, JobProgress
 
-    args.progress = JobProgress(Path(args.progress_file)) if args.progress_file else None
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    )
-
-    from src.ontology.loader import OntologyFetchError, OntologyImportError
-    from src.ontology.resolver import OntologyResolutionError
-    from src.ontology.roles import OntologyRoleError
-    from src.ontology.settings import OntologySettingsError
-
     try:
-        _run_build(args)
-    except (OntologyResolutionError, OntologyRoleError, OntologyImportError,
-            OntologyFetchError, OntologySettingsError) as exc:
-        # The refusals are written for an operator; a traceback would bury them.
-        print(f"\nOntology selection stopped the build:\n{exc}", file=sys.stderr)
-        sys.exit(EXIT_SELECTION)
+        # **The progress first, inside the cancel handler** (a data job's
+        # child, `src.utils.job_progress`): it takes the cancel the runner held
+        # while this process started, and from then on the parent is watched,
+        # before any staging exists. A cancel that lands here, or while the
+        # imports below run, ends the build as a cancel (exit 130, the words
+        # below), never as a traceback.
+        args.progress = JobProgress(Path(args.progress_file)) if args.progress_file else None
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        )
+
+        from src.ontology.loader import OntologyFetchError, OntologyImportError
+        from src.ontology.resolver import OntologyResolutionError
+        from src.ontology.roles import OntologyRoleError
+        from src.ontology.settings import OntologySettingsError
+
+        try:
+            _run_build(args)
+        except (OntologyResolutionError, OntologyRoleError, OntologyImportError,
+                OntologyFetchError, OntologySettingsError) as exc:
+            # The refusals are written for an operator; a traceback would bury them.
+            print(f"\nOntology selection stopped the build:\n{exc}", file=sys.stderr)
+            sys.exit(EXIT_SELECTION)
     except KeyboardInterrupt:
         print("Cancelled: nothing was published, and this build's files were removed.",
               file=sys.stderr, flush=True)
