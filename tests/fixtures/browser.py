@@ -563,6 +563,17 @@ LOOK_JS = r"""
     return !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
       || (parseFloat(cs.borderLeftWidth) > 0 && !['none', 'hidden'].includes(cs.borderLeftStyle));
   };
+  /* A box where it is laid out: a turned one (a spinner's ring) by its own width and height, at
+     the centre it turns about, never the box round its turned corners, which grows and shrinks
+     as it turns (2026-11-29, the Datasets round's GUI fix stage: a sending line's spinner on a
+     panel's edge read 2 px off it at some frames). A scale is kept; an svg is read as drawn. */
+  const unturned = (x) => {
+    const r = x.getBoundingClientRect(), t = getComputedStyle(x).transform;
+    if (t === 'none' || !(x instanceof HTMLElement)) { return r; }
+    const m = new DOMMatrixReadOnly(t);
+    const w = x.offsetWidth * Math.hypot(m.a, m.b), h = x.offsetHeight * Math.hypot(m.c, m.d);
+    return new DOMRect((r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h);
+  };
   const marks = (e) => {
     const out = [];
     const take = (q) => { if (q.width > 0 && q.height > 0) { out.push(q); } };
@@ -573,7 +584,7 @@ LOOK_JS = r"""
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (getComputedStyle(n.nodeType === 3 ? n.parentElement : n).visibility !== 'visible') { continue; }
       if (n.nodeType === 1) {
-        if (n.matches('svg, img') || drawsBox(n)) { take(n.getBoundingClientRect()); }
+        if (n.matches('svg, img') || drawsBox(n)) { take(unturned(n)); }
         continue;
       }
       if (!/\S/.test(n.data)) { continue; }
@@ -1091,8 +1102,11 @@ LOOK_JS = r"""
         }
       }
       // edgeHead (R-CUE): the last line in view is a heading or a field's label while everything
-      // it heads (its controls: a field's own, a heading's up to the next heading) lies under the
-      // edge, so the region seems to end at a title.
+      // it heads (its controls in the region: a field's own, a heading's up to the next heading)
+      // lies under the edge, so the region seems to end at a title. A control after the region
+      // (its panel's footer: Import beside a preview's heading) is no part of what the heading
+      // heads and lies under no edge of the region (the Datasets round's A17 walk, G3: the rule
+      // read Evaluation data's footer as the preview heading's controls).
       if (sy && below.length) {
         // A line is shown by half of it, as a control is seen (`seenAt`; the shell's `shows`).
         const shownLines = lines.filter((it) => g.contains(it.el) && scroller(it.el, 'y') === g
@@ -1104,7 +1118,7 @@ LOOK_JS = r"""
           const next = field ? null : [...g.querySelectorAll(HEADS)].find((h) => h !== head
             && !h.matches('[data-testid="block-info"]')
             && (head.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING));
-          const own = ctl.filter((c) => !c.matches('.shep-i, .shep-copy, .shep-help, button.shep-why')
+          const own = ctl.filter((c) => g.contains(c) && !c.matches('.shep-i, .shep-copy, .shep-help, button.shep-why')
             && (field ? field.contains(c) : ((head.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
               && !head.contains(c) && (!next || (c.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)))));
           // A control is seen by its value line where it holds one (its content box), else by
@@ -1643,8 +1657,23 @@ UI_PAGES = ("clinical", "datasets", "training", "finetune", "test", "models", "s
 #: diagnosis on Diagnosis first and waits for its rows to be drawn; the
 #: result stays for the stops after it. A checked stop also records
 #: ``repeats`` (each fingerprint drawn and how many times the page's text
-#: says it, `repeat_problems`); ``tag`` names its screenshot apart. The
-#: walk's browser sends `walk_ui`'s ``headers`` with every request
+#: says it, `repeat_problems`); ``tag`` names the stop and its screenshot apart.
+#: A stop with ``act`` (a list of steps: ``{"click": selector}``, ``{"fill":
+#: selector, "value": words}``, ``{"wait": selector}``, with ``"text"``: words
+#: it must come to hold, or ``{"top": true}``: every region scrolled back to its
+#: top, as the reader first sees it; and for a file sent from this computer,
+#: ``{"uploads": "hold" | answer | "pass"}``: the page's requests to the browser
+#: receiver (``…/api/v1/uploads/…``) held unanswered, answered with ``answer``
+#: (``{"status", "body"}``) or let through to the server, ``{"throttle": bytes a
+#: second | null}``: the page's uploads slowed so (Chromium's network
+#: conditions) or no longer, and ``{"send": a file input, "name": its name,
+#: "bytes": its size}``: a file of that many bytes chosen in it; ``{"reveal":
+#: selector}`` scrolls its region to show that element) takes them in
+#: order once its page is shown and settled, each
+#: step's requests answered before the next, so a state reached by acting on
+#: the page (a view switched to, a row chosen, a form opened and filled, a file
+#: being sent) is measured as the reader sees it; what they leave stays for the
+#: stops after it. The walk's browser sends `walk_ui`'s ``headers`` with every request
 #: (`READ_ONLY_HEADERS`: a read-only viewer), at its ``device_scale``.
 UI_WALK_JS = r"""
 const { chromium } = require('playwright');
@@ -1790,6 +1819,61 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
                                spec.rows, { timeout: 120000 });
     await idle();
   };
+  // A stop's steps (`stop.act`), taken once the page holds still at the stop's size: each
+  // waits for its element to be drawn, acts, and waits for the page's own requests to be
+  // answered (`idle`), so the next step sees what the one before it drew. A step that cannot
+  // be taken names itself and the stop it was at.
+  let uploads = null, cdp = null;
+  const act = async (steps) => {
+    await idle(); await settle();
+    for (const [n, step] of steps.entries()) {
+      const was = at;
+      at = `${was}, step ${n + 1} ${JSON.stringify(step)}`;
+      if (step.uploads) {
+        uploads = step.uploads === 'pass' ? null : step.uploads;
+        await page.unroute('**/api/v1/uploads/**');
+        if (uploads) {
+          const answer = uploads;
+          await page.route('**/api/v1/uploads/**', (route) => {
+            if (answer === 'hold') { return; }   // never answered: the file stays "being sent"
+            route.fulfill({ status: answer.status, contentType: 'application/json',
+                            body: JSON.stringify(answer.body) });
+          });
+        }
+      } else if (step.throttle !== undefined) {
+        cdp = cdp || await page.context().newCDPSession(page);
+        await cdp.send('Network.enable');
+        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0,
+          downloadThroughput: -1, uploadThroughput: step.throttle === null ? -1 : step.throttle });
+      } else if (step.reveal) {
+        await page.waitForSelector(step.reveal, { state: 'visible', timeout: 30000 });
+        await page.$eval(step.reveal, (e) => e.scrollIntoView({ block: 'nearest' }));
+      } else if (step.send) {
+        await page.setInputFiles(step.send, { name: step.name, mimeType: 'application/octet-stream',
+                                              buffer: Buffer.alloc(step.bytes, 0x61) });
+      } else if (step.click) {
+        await page.waitForSelector(step.click, { state: 'visible', timeout: 30000 });
+        await page.click(step.click, { force: true });
+      } else if (step.fill) {
+        await page.waitForSelector(step.fill, { state: 'visible', timeout: 30000 });
+        await page.fill(step.fill, step.value);
+      } else if (step.wait) {
+        await page.waitForSelector(step.wait, { state: 'visible', timeout: 30000 });
+      } else if (step.top) {
+        await page.evaluate(() => { for (const e of document.querySelectorAll('*')) {
+          if (e.scrollTop) { e.scrollTop = 0; } } });
+      }
+      if (step.text) {
+        const sel = step.wait || step.click || step.fill;
+        await page.waitForFunction(([s, t]) => { const e = document.querySelector(s);
+          return !!e && new RegExp(t).test(e.textContent.replace(/\s+/g, ' ')); },
+                                   [sel, step.text], { timeout: 30000, polling: 'raf' });
+      }
+      await idle();
+      at = was;
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+  };
   const options = async () => {
     // Each select by a locator, found again at each act: a page's answer can
     // draw a select anew between two of them.
@@ -1825,10 +1909,12 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
     await page.setViewportSize({ width: w, height: h });
     if (stop.page !== shown) { await open(stop.page); shown = stop.page; }
     await page.evaluate(() => window.scrollTo(0, 0));
+    if (stop.act) { await act(stop.act); }
     if (stop.diagnose) { await diagnose(stop.diagnose); }
     if (stop.open) { await drawer(stop.open, true); }
     const held = await settle();
     const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames };
+    if (stop.tag) { seen.tag = stop.tag; }
     if (held.frames < 0) { seen.restless = { moved: held.moved, marks: held.marks }; }
     if (stop.open) { seen.open = stop.open.shown; }
     // A drawer opened with a row chosen (`stop.open.pick`): the chosen model whose facts it drew,
@@ -1841,7 +1927,6 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
     if (stop.check !== false) {
       seen.check = await page.evaluate(() => window.__shepLook.check());
       seen.repeats = await page.evaluate(() => window.__shepLook.repeats());
-      if (stop.tag) { seen.tag = stop.tag; }
       const name = `${stop.page}${stop.tag ? '_' + stop.tag : ''}${stop.open ? '_' + stop.open.shown.replace(/[^\w-]/g, '') : ''}_${w}x${h}`;
       if (shots) { await page.screenshot({ path: `${shots}/${name}.png` }); }
       if (stop.focus !== false) {
@@ -1937,7 +2022,8 @@ def ui_problems(seen: list[dict[str, Any]]) -> list[str]:
     - a choice or a select's option with more than one " · "."""
     problems: list[str] = []
     for stop in (s for s in seen if "check" in s):
-        where, check = f"{stop['size']} {stop['page']}", stop["check"]
+        where = " ".join(p for p in (stop["size"], stop["page"], stop.get("tag")) if p)
+        check = stop["check"]
 
         def found(what: str, where: str = where) -> None:
             problems.append(f"{where}: {what}")

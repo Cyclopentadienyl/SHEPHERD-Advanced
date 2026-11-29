@@ -1,0 +1,1044 @@
+"""
+Research › Prepare › Datasets › Workspaces: New workspace…, and the build it starts
+==================================================================================
+The Datasets round (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §2.8, §2.10,
+§4.4, §5.6; the CP0 mockups B1-B5). Build is no fourth view: it is the Workspaces
+view's **New workspace…**, in its list's footer, which opens the build form in the
+details' place (no third panel, no drawer over the list), and the build it starts is
+drawn there too, as its stages. What the details' place shows is the view's one
+``place``: the selected workspace (``details``), the form (``form``), or the latest
+build (``job``).
+
+**The form** (B1, B2) names the new workspace; a ready file of each of the four source
+roles, one select a role, each option the file's declared version and its 12-hex digest
+("2026-11-03 · 4f1c2e9a07bd", its value the full digest), the one ready file of a role
+chosen for the reader and none of several ("2 files are ready: choose one. A build never
+picks for you."); and the samples, under one line saying the shared rules check them.
+**One function decides every problem known before the build starts**
+(`workspace_builds.check_build_form`, A14): its words stand under the field they are
+about once the reader has changed that field, and the first problem's need stands
+beside the dimmed **Build workspace** ("Choose a MONDO file first."). A field the reader
+has not touched yet says no problem in red: a fresh form is not a page of errors.
+
+**Build workspace** submits the form exactly as drawn: the chosen digests, by role, the
+name and the numbers (`workspace_builds.start_build`, which checks the same way again,
+resolves each digest in the source store and starts the runner's data job). A refusal's
+words stand beside the button, and every field's problem under its field.
+
+**The build, drawn where it runs** (B3): the build lane's progress stages (`STAGES`,
+from the child's progress file: checked, loaded, read, built, written, checked,
+published), done ●, the current one's spinner, the rest plain; that it runs on the
+server; and what it was started from (the job's own record: name, time, each role's
+version and digest, the samples). **Cancel build** names what it removes and carries
+the exact id of the job drawn (`TrainingManager.cancel_job`). Every opening of the
+page, switch of view and tick reads the runner's latest build again
+(`TrainingManager.last_job`): a refresh, another page and back or a restart reattach
+to the same job id (A08). While the view is shown the shell's fast timer asks whether
+the data slot or the build moved (`sources_view.data_job_poll`) and hands a change to
+one redraw in the Datasets selection group.
+
+**How a build ends:**
+
+- **failed** (B4): "✕ Not built: <the reason's first sentence>", then that nothing was
+  published and that the form keeps its values, the long reason, the stage it reached
+  and the job behind "Details ›" (`renderers.job_state_html`); the form refilled from
+  the job's record (`BuildForm.from_inputs`) once, and **Build again**;
+- **cancelled**, and **interrupted** before its publish: the same, with a grey lead;
+- **done**, and interrupted after its publish (complete, §4.4): this tab's own build,
+  or one this tab was watching, selects its new workspace in the list, whose details
+  open with "● New: your build published it." (`NEW_LINE`, B5); the primary stays
+  "Use for training ›", which selects it in this tab's run bar only: nothing on the
+  server, served model included, changes (A19).
+
+An ended build that did not publish comes back in the details' place when the page
+opens on the day it ended, until the reader closes it (**Close**); a running build
+always does. A workspace chosen in the list while a build runs shows its details, and
+the line beside the dimmed New workspace… then offers "Show it ›".
+
+**While a data job runs, only what waits on the data slot dims** (A09): New
+workspace… and Build workspace, each beside its need ("A source download is
+running."); the list, the details and Close stay usable. A folder that is not set dims
+New workspace… beside its phrase ("Needs a workspaces folder", "Needs a source files
+folder"; spec §2.10: a build needs both).
+
+**D8.** Every handler that acts calls `operator_access(request)` first: New
+workspace…, a field's check, Build and Cancel build. A read-only viewer sees a running
+or ended build, every control locked with "Operator controls only" beside it, and no
+form to fill. No server path is shown to anyone: the job's words name a folder by its
+name (`workspaces.server_words`), and the record's paths are never drawn.
+
+Module: src/webui/components/build_form.py
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import asdict
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+
+import gradio as gr
+
+from src.api.services import workspace_builds
+from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
+from src.config import server_settings
+from src.config.kg_sources import SOURCE_ROLES
+from src.webui.components import renderers as r
+from src.webui.components import sources_view as sv
+from src.webui.components.chips import gated
+from src.webui.components.workspaces import path_roots, server_words, setting_notice
+from src.webui.operator_access import operator_access
+from src.webui.shell import page_elem_id, picked, plain_html
+
+#: The Workspaces view's value in the Datasets page's switch (`datasets_page.VIEWS`).
+VIEW = "workspaces"
+#: The runner's job type a Build starts (`workspace_builds.JOB_KIND`).
+JOB_KIND = workspace_builds.JOB_KIND
+#: What the Workspaces view's details' place shows: the selected workspace, the form, or
+#: the latest build.
+DETAILS, FORM, JOB = "details", "form", "job"
+#: The statuses of a build that holds the data slot, and of one that ended unpublished.
+_BUSY = ("starting", "running", "stopping")
+_UNBUILT = ("failed", "cancelled", "interrupted")
+
+# ---------------------------------------------------------------------------
+# Words (INTERFACE_SPEC §4.4; the CP0 mockups B1-B5)
+# ---------------------------------------------------------------------------
+NEW = "New workspace…"
+FORM_TITLE = "New workspace"
+FORM_SIDE = "from four source files"
+JOB_TITLE = "Workspace build"
+JOB_SIDE = "the latest build"
+BUILD = "Build workspace"
+BUILD_AGAIN = "Build again"
+CANCEL_BUILD = "Cancel build"
+CLOSE = "Close"
+SHOW_BUILD = "Show it ›"
+NAME_LABEL = "Name"
+#: Under the name, on one line: its format (the service's rule, `workspace_builds.NAME_RULE`,
+#: in short; a name it refuses is answered in its whole words) and what a build never does.
+NAME_NOTE = "Lowercase letters, digits, “-”, “_” and “.”. Nothing is replaced."
+SOURCES_TITLE = "Source files"
+SAMPLES_TITLE = "Samples"
+SAMPLES_NOTE = ("Checked by the same rules as the command line. How many the graph can hold "
+                "is known once it is built.")
+RUNNING_NOTE = ("It runs on the server: leaving or refreshing this page does not stop it. "
+                "Nothing is listed until it is checked and published.")
+CANCEL_NOTE = "Removes its unfinished files. Nothing is published."
+BUILT_FROM = "Built from"
+NOTHING_PUBLISHED = "Nothing was published."
+KEEPS_VALUES = "The form keeps its values: change what the reason names, then build again."
+KEEPS_VALUES_SHORT = "The form keeps its values."
+#: The selected workspace's first line when this tab's build published it (B5).
+NEW_LINE = "New: your build published it."
+#: The need lines beside a dimmed New workspace… or Build (`renderers.need_words`).
+BUILD_RUNNING = r.need_words("a workspace build is running")
+
+#: **The build's stages, as the build lane reports them** (`workspace_build.build_workspace`
+#: through its job's progress file): ``(stage, role, words)``, a stage with a role matched
+#: by both. The two annotation files are one stage here, "Read the annotations".
+STAGES: Tuple[Tuple[str, Optional[str], str], ...] = (
+    ("checking", None, "Check the form"),
+    ("loading", "mondo", "Load MONDO"),
+    ("loading", "hpo", "Load HPO"),
+    ("parsing", None, "Read the annotations"),
+    ("building", None, "Build the graph"),
+    ("writing", None, "Write the files"),
+    ("verifying", None, "Check the workspace"),
+    ("publishing", None, "Publish"),
+)
+#: The stage after the last (`job_progress.PUBLISHED`): every stage done.
+PUBLISHED = "published"
+
+#: The samples' fields: ``(BuildForm field, label, Gradio Number precision)``.
+NUMBERS: Tuple[Tuple[str, str, Optional[int]], ...] = (
+    ("num_train", "Train samples", 0),
+    ("num_val", "Val samples", 0),
+    ("val_disease_fraction", "Val fraction", None),
+    ("sample_seed", "Sample seed", 0),
+    ("feature_dim", "Feature size", 0),
+)
+#: The form's defaults: the service's own (`BuildForm`'s fields; the budgets have none).
+DEFAULTS = workspace_builds.BuildForm(name="")
+#: Every field of the form, in its order on the screen and in which a problem is named first.
+FIELDS: Tuple[str, ...] = ("name", *SOURCE_ROLES, *(key for key, _label, _p in NUMBERS))
+#: Each field's label, as a sentence names it.
+LABELS: Dict[str, str] = {"name": NAME_LABEL, **r.SOURCE_ROLE_NAMES,
+                          **{key: label for key, label, _p in NUMBERS}}
+
+#: The element ids of the view's controls (R-WHY's ``data-for``).
+NEW_ID = "shep-ds-new"
+BUILD_ID = "shep-ds-build"
+CANCEL_ID = "shep-ds-build-cancel"
+#: The hidden component the page's tick hands a change of the latest build over through, whose
+#: ``.change`` runs the redraw: a component, not a ``gr.State``, since the answer to a
+#: ``queue=False`` request dispatches no State's ``.change`` (`sources_view.HANDOFF_ID`).
+HANDOFF_ID = "shep-ds-build-handoff"
+CLOSE_ID = "shep-ds-build-close"
+NAME_ID = "shep-ds-build-name"
+
+
+def pick_id(role: str) -> str:
+    return f"shep-ds-pick-{role}"
+
+
+def number_id(key: str) -> str:
+    return f"shep-ds-build-{key.replace('_', '-')}"
+
+
+# ---------------------------------------------------------------------------
+# Reading
+# ---------------------------------------------------------------------------
+def _roots(job: Optional[Mapping[str, Any]]) -> List[Tuple[str, str]]:
+    """The server folders a build's words may name: the dashboard's, and the two its record
+    names (the workspaces root it was started against and the source files folder)."""
+    roots = list(path_roots())
+    inputs = (job or {}).get("inputs") or {}
+    for key, token in ((INPUTS_WORKSPACES_ROOT, "<workspaces>"), ("sources_dir", "<sources>")):
+        if isinstance(inputs.get(key), str) and inputs[key]:
+            roots.append((inputs[key], token))
+    return sorted(roots, key=lambda pair: -len(pair[0]))
+
+
+def read_job() -> Optional[Dict[str, Any]]:
+    """**The runner's latest build** (`TrainingManager.last_job`: memory, else its newest
+    record), its words without a server path; None before any. Read again at every
+    drawing, so the browser holds no job (A08)."""
+    job = training_manager.last_job(JOB_KIND)
+    if job is None:
+        return None
+    job = dict(job)
+    job["roots"] = _roots(job)
+    return job
+
+
+def read_source_files() -> Tuple[List[Dict[str, Any]], Any]:
+    """**The source store's files**, as plain data (`server_lists.list_sources`: stats and
+    receipts, nothing hashed), and the source files folder's notice (None while it is
+    usable: `workspaces.setting_notice`): the form's choices, and the details' Sources
+    joined by digest (`datasets_page.read_datasets`). A file's problem is not shown on this
+    view (its words are the Sources view's), so none is kept here. **Read again wherever
+    the form is drawn from a fresh read** (`fresh_files`): a file kept while Datasets stays
+    open is offered at once."""
+    from src.api.services.server_lists import list_sources
+
+    setting = server_settings.sources_directory()
+    if not setting.available:
+        return [], setting_notice(setting)
+    files = []
+    for item in list_sources().items:
+        found = asdict(item)
+        found["problem"] = bool(found.get("problem"))
+        files.append(found)
+    return files, None
+
+
+def fresh_files(data: Mapping[str, Any]) -> Dict[str, Any]:
+    """The page's data with the source store read again (`read_source_files`): what the
+    build's drawing from a fresh read (an opening, a view chosen, a tick's hand-off, New
+    workspace…) offers and writes back to the page. Read only at the page's opening (G2),
+    files got while Datasets stayed open were offered by no select ("No MONDO file is
+    ready.") until a reload (the fix stage's F5, 2026-11-29)."""
+    files, notice = read_source_files()
+    return {**dict(data or {}), "source_files": files, "sources_notice": notice}
+
+
+def form_roots() -> List[Tuple[str, str]]:
+    """The server folders the service's words on a form may name: the dashboard's and the
+    source files folder (a chosen file's refusal names it)."""
+    roots = list(path_roots())
+    setting = server_settings.sources_directory()
+    if setting.available:
+        roots.append((str(setting.value), "<sources>"))
+    return sorted(roots, key=lambda pair: -len(pair[0]))
+
+
+def ready_files(data: Mapping[str, Any], role: str) -> List[Dict[str, Any]]:
+    """The store's files of `role` a build may use (checked as buildable, no problem),
+    newest acquired first (`server_lists.list_sources`, read once per refresh)."""
+    files = [f for f in data.get("source_files") or []
+             if f.get("role") == role and f.get("buildable") and not f.get("problem")]
+
+    def newest(item: Mapping[str, Any]) -> str:
+        receipts = item.get("receipts") or ()
+        return str(receipts[-1].get("acquired_at") or "") if receipts else ""
+    return sorted(files, key=newest, reverse=True)
+
+
+def pick_choices(data: Mapping[str, Any], role: str) -> List[Tuple[str, str]]:
+    """A role's select: each ready file by its declared version and its 12-hex digest (one
+    separator, `renderers.fit_options`), its value the full digest (a label never changes
+    what is chosen)."""
+    return r.fit_options([(r.release_words(f.get("declared_version")) or r.NOT_DECLARED,
+                           r.short_hex(f.get("sha256")), str(f.get("sha256")))
+                          for f in ready_files(data, role)])
+
+
+def fresh_values(data: Mapping[str, Any]) -> Dict[str, Any]:
+    """A new form: no name, each role's one ready file chosen (none of several: a build
+    never picks for the reader, §4.4), and the service's defaults (`DEFAULTS`)."""
+    values: Dict[str, Any] = {"name": ""}
+    for role in SOURCE_ROLES:
+        ready = ready_files(data, role)
+        values[role] = ready[0]["sha256"] if len(ready) == 1 else None
+    values.update({key: getattr(DEFAULTS, key) for key, _label, _p in NUMBERS})
+    return values
+
+
+def recorded_values(job: Mapping[str, Any]) -> Dict[str, Any]:
+    """The form a build job recorded (`BuildForm.from_inputs`: Build again after a refresh)."""
+    form = workspace_builds.BuildForm.from_inputs((job or {}).get("inputs") or {})
+    values: Dict[str, Any] = {"name": form.name}
+    values.update({role: (form.sources or {}).get(role) for role in SOURCE_ROLES})
+    values.update({key: getattr(form, key) for key, _label, _p in NUMBERS})
+    return values
+
+
+def _whole(value: Any) -> Any:
+    """A Number field's value as the form keeps it: a whole float as its int (Gradio sends
+    floats), anything else as given (the service's check names what is wrong)."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def form_of(values: Mapping[str, Any]) -> workspace_builds.BuildForm:
+    """**The form as drawn**, as the service takes it: the name as typed, each chosen digest
+    by its role (a role not chosen is left out), and the numbers."""
+    numbers = {key: (float(values.get(key)) if precision is None and values.get(key) is not None
+                     and not isinstance(values.get(key), bool)
+                     else _whole(values.get(key)))
+               for key, _label, precision in NUMBERS}
+    sources = {role: str(values[role]) for role in SOURCE_ROLES if values.get(role)}
+    return workspace_builds.BuildForm(name=str(values.get("name") or ""), sources=sources,
+                                      **numbers)
+
+
+def values_of(fields: Sequence[Any]) -> Dict[str, Any]:
+    """The form's components' values, by field (`FIELDS`' order)."""
+    return dict(zip(FIELDS, fields))
+
+
+def problems_of(values: Mapping[str, Any], roots: Sequence[Tuple[str, str]]) -> Dict[str, str]:
+    """**Every problem known before the build starts** (`check_build_form`, the one
+    function, A14), each in the service's words without a server path, one message a
+    sentence (`workspaces.server_words`)."""
+    found = workspace_builds.check_build_form(form_of(values))
+    return {key: server_words(words, roots) for key, words in found.items()}
+
+
+# ---------------------------------------------------------------------------
+# The form's words
+# ---------------------------------------------------------------------------
+def _listed(data: Mapping[str, Any]) -> List[str]:
+    return [str(row.get("name")) for row in data.get("rows") or []]
+
+
+def name_note_html(values: Mapping[str, Any], problems: Mapping[str, str],
+                   touched: Sequence[str], data: Mapping[str, Any]) -> str:
+    """Under Name: its rule (`NAME_NOTE`), or once the reader typed a name the service
+    refuses, why: a name the list beside it shows in the page's words (B2, "A workspace
+    named demo exists. Choose a new name."), any other in the service's."""
+    if "name" in problems and "name" in touched:
+        name = str(values.get("name") or "")
+        if name in _listed(data):
+            return r.marked_line("error", f"A workspace named {name} exists. Choose a new name.")
+        return r.marked_line("error", problems["name"])
+    return f'<p class="shep-ds-sub2">{r.e(NAME_NOTE)}</p>'
+
+
+def pick_note_html(role: str, values: Mapping[str, Any], problems: Mapping[str, str],
+                   touched: Sequence[str], data: Mapping[str, Any]) -> str:
+    """Under a role's select: that no file of it is ready (and where to get one), that
+    several are and the reader chooses, or, once chosen, why the service refuses it."""
+    name = r.SOURCE_ROLE_NAMES[role]
+    ready = ready_files(data, role)
+    if not ready:
+        return r.marked_line("neutral", f"No {name} file is ready. Get one in Sources.")
+    if role in problems and role in touched and values.get(role):
+        return r.marked_line("error", problems[role])
+    if len(ready) > 1 and not values.get(role):
+        return (f'<p class="shep-ds-sub2">{len(ready)} files are ready: choose one. A build never '
+                "picks for you.</p>")
+    return ""
+
+
+def samples_note_html(problems: Mapping[str, str], touched: Sequence[str]) -> str:
+    """Under the samples: the one line on the shared rules, then each touched number's
+    problem, named by its field."""
+    lines = [r.marked_line("error", f"{LABELS[key]}: {problems[key]}")
+             for key, _label, _p in NUMBERS if key in problems and key in touched]
+    return "".join(lines) + f'<p class="shep-ds-sub2">{r.e(SAMPLES_NOTE)}</p>'
+
+
+def _need(key: str, values: Mapping[str, Any], data: Mapping[str, Any]) -> str:
+    """The need of the first problem (`FIELDS`' order), led by what to do."""
+    value = values.get(key)
+    if key == "name":
+        if not value:
+            return r.need_words("name the workspace first")
+        return r.need_words("choose a new name" if str(value) in _listed(data)
+                            else "correct the name first")
+    if key in SOURCE_ROLES:
+        name = r.SOURCE_ROLE_NAMES[key]
+        return r.need_words(f"choose a {name} file first" if ready_files(data, key)
+                            else f"get a {name} file in Sources first")
+    if key in LABELS:
+        what = LABELS[key].lower()
+        return r.need_words(f"set the {what} first" if value is None
+                            else f"correct the {what} first")
+    return r.need_words("correct the form first")
+
+
+def _slot_need(slot: Optional[Mapping[str, Any]]) -> str:
+    """Why a build waits on the data slot (A09): the job that holds it, or the service
+    stopping."""
+    if slot.get("status") == "closed":
+        return sv.SLOTS_CLOSED
+    if slot.get("kind") == JOB_KIND:
+        return BUILD_RUNNING
+    return r.need_words(f"{slot.get('noun') or 'a data job'} is running")
+
+
+def build_state(values: Mapping[str, Any], problems: Mapping[str, str],
+                slot: Optional[Mapping[str, Any]], data: Mapping[str, Any],
+                access: Mapping[str, Any]) -> Tuple[bool, str]:
+    """**Whether Build can be pressed, and the line beside it**: D8's lock and phrase; a
+    folder's phrase (R-WHY); the data slot's need (A09); the first problem's need; else
+    usable, with nothing beside it."""
+    if not access.get("allowed"):
+        return False, r.phrase_line("d8", control=BUILD_ID, lock=True)
+    for key, notice in ((workspace_builds.WORKSPACES_ROOT, data.get("notice")),
+                        (workspace_builds.SOURCES_DIR, data.get("sources_notice"))):
+        if key in problems and notice:
+            return False, r.phrase_line(notice, control=BUILD_ID)
+    if slot:
+        return False, r.marked_line("neutral", _slot_need(slot))
+    first = next((key for key in FIELDS if key in problems), None)
+    if first is None:
+        first = next((key for key in problems), None)
+    if first is not None:
+        return False, r.marked_line("neutral", _need(first, values, data))
+    return True, ""
+
+
+# ---------------------------------------------------------------------------
+# The build, as its place draws it
+# ---------------------------------------------------------------------------
+def _stage_index(progress: Mapping[str, Any]) -> int:
+    """Where the build is in `STAGES` (the stage after the last once published)."""
+    stage, role = progress.get("stage"), progress.get("role")
+    if stage == PUBLISHED:
+        return len(STAGES)
+    for index, (name, wanted, _words) in enumerate(STAGES):
+        if stage == name and (wanted is None or wanted == role):
+            return index
+    return 0
+
+
+def _progress(job: Optional[Mapping[str, Any]]) -> Mapping[str, Any]:
+    progress = (job or {}).get("progress")
+    return progress if isinstance(progress, Mapping) else {}
+
+
+def stage_words(job: Optional[Mapping[str, Any]]) -> str:
+    """The stage a build reached, in `STAGES`' words."""
+    index = _stage_index(_progress(job))
+    return "Published" if index >= len(STAGES) else STAGES[index][2]
+
+
+def stages_html(job: Mapping[str, Any]) -> str:
+    """**The running build's stages** (B3): each done ●, the current one's spinner (or the
+    stop square while it is cancelled), the rest plain on the marks' word edge."""
+    index = _stage_index(_progress(job))
+    current = "stopping" if job.get("status") == "stopping" else "running"
+    items = []
+    for place, (_stage, _role, words) in enumerate(STAGES):
+        if place < index:
+            mark = r.status_mark("ok", words)
+        elif place == index:
+            mark = r.status_mark(current, words)
+        else:
+            mark = f'<span class="shep-ds-wait">{r.e(words)}</span>'
+        items.append(f"<li>{mark}</li>")
+    return f'<ol class="shep-ds-stages" aria-label="Build stages">{"".join(items)}</ol>'
+
+
+def _started(stamp: Any) -> str:
+    text = str(stamp or "")
+    return text[:16].replace("T", " ") if len(text) >= 16 else r.NOT_RECORDED.lower()
+
+
+def built_from_html(job: Mapping[str, Any], data: Mapping[str, Any]) -> str:
+    """**What the build was started from** (the job's record, never the form as it is now):
+    the name, when, each role's declared version and 12-hex digest (from the source
+    store's receipt, by digest), and the samples."""
+    values = recorded_values(job)
+    store = {(f.get("role"), f.get("sha256")): f for f in data.get("source_files") or []}
+    rows = [(NAME_LABEL, r.e(values["name"])), ("Started (UTC)", r.e(_started(job.get("started"))))]
+    for role in SOURCE_ROLES:
+        digest = values.get(role)
+        kept = store.get((role, digest))
+        version = r.source_version_html((kept or {}).get("declared_version"),
+                                        known=bool((kept or {}).get("receipts")))
+        rows.append((r.SOURCE_ROLE_NAMES[role],
+                     f'{version} {r.fingerprint_value(digest, what=f"{role} digest", copy=False)}'))
+    rows.append(("Samples (train / val)",
+                 r.e(r.pair_text(values.get("num_train"), values.get("num_val")))))
+    return (f'<h3 class="shep-ds-vt shep-ds-src-gt shep-ds-gt">{BUILT_FROM}</h3>'
+            + r.summary_list(rows))
+
+
+def running_html(job: Mapping[str, Any], data: Mapping[str, Any]) -> str:
+    """The running build's place (B3): its stages, that it runs on the server, and what it
+    was started from; a cancel under way said first."""
+    stopping = (r.job_state_html("stopping", "Cancelling the build.")
+                if job.get("status") == "stopping" else "")
+    return (stopping + stages_html(job) + f'<p class="shep-ds-sub2">{r.e(RUNNING_NOTE)}</p>'
+            + built_from_html(job, data))
+
+
+#: A logging line the build's child prints (`logging.basicConfig`'s format).
+_LOG_LINE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d+)? - ")
+#: Where the runner's failure words put the child's last output.
+_LAST_OUTPUT = "\n\n--- Last output ---\n"
+
+
+def build_reason(message: Any) -> str:
+    """**Why a build failed, in the build's own words**: the runner keeps the child's last
+    output (`TrainingManager._failure_text`), and the build's last words there are its
+    refusal (`BuildRefused`, the ontology selection's, a traceback's last line), after its
+    log lines; else the runner's own first line ("Process exited with code 1")."""
+    first, _sep, tail = str(message or "").partition(_LAST_OUTPUT)
+    block: List[str] = []
+    for line in reversed(tail.splitlines()):
+        text = line.strip()
+        if not text or _LOG_LINE.match(text):
+            if block:
+                break
+            continue
+        block.append(text)
+    block.reverse()
+    if any(line.startswith("Traceback (most recent call last)") for line in block):
+        block = block[-1:]
+    return " ".join(block) or first.strip()
+
+
+def _first_sentence(text: str) -> str:
+    head = text.split(". ", 1)[0].rstrip(".")
+    return r.short_reason(head, 100).rstrip(".")
+
+
+def ended_html(job: Mapping[str, Any]) -> str:
+    """**A build that ended without publishing** (B4; cancelled and interrupted as B4 with a
+    grey lead): its state's lead, that nothing was published and that the form keeps its
+    values, and, for a failure, its long reason, the stage it reached and its job behind
+    "Details ›" (`renderers.job_state_html`)."""
+    status = job.get("status")
+    when = r.job_time(job.get("ended"))
+    at = f" at {when}" if when else ""
+    if status == "cancelled":
+        return r.job_state_html(status, f"Cancelled{at}.",
+                                then=f"{NOTHING_PUBLISHED} {KEEPS_VALUES_SHORT}")
+    if status == "interrupted":
+        return r.job_state_html(status, "Interrupted when the service stopped.",
+                                then=f"{NOTHING_PUBLISHED} {KEEPS_VALUES_SHORT}")
+    reason = server_words(build_reason(job.get("error_message")), job.get("roots") or [])
+    lead = f"Not built: {_first_sentence(reason)}." if reason else "Not built."
+    rows = [("Stage", r.e(stage_words(job))), ("Why", r.e(reason or r.UNKNOWN)),
+            ("Job", r.token_html(job.get("job_id")))]
+    return r.job_state_html("failed", lead, then=f"{NOTHING_PUBLISHED} {KEEPS_VALUES}",
+                            rows=rows, keep=str(job.get("job_id") or ""))
+
+
+def _busy(job: Optional[Mapping[str, Any]]) -> bool:
+    return bool(job) and job.get("status") in _BUSY
+
+
+def _published(job: Optional[Mapping[str, Any]]) -> bool:
+    """Done: completed, or interrupted after its publish (complete, §4.4)."""
+    return bool(job) and (job.get("status") == "completed"
+                          or (job.get("status") == "interrupted" and bool(job.get("after_publish"))))
+
+
+def _unbuilt(job: Optional[Mapping[str, Any]]) -> bool:
+    return bool(job) and job.get("status") in _UNBUILT and not _published(job)
+
+
+def _today(job: Mapping[str, Any]) -> bool:
+    return str(job.get("ended") or "").startswith(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+
+
+def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any, *,
+           opening: bool) -> Tuple[str, Optional[str]]:
+    """**What the details' place shows now, and a workspace this tab's build published**
+    (its name, to select; None): a build that published while this tab started it or
+    watched it gives way to its new workspace (B5); a running build is shown on an opening
+    (A08) and kept while shown; one that ended unpublished stays while shown, and comes
+    back on an opening the day it ended (or when this tab started it) until closed; the
+    place shows the selected workspace otherwise. `opening`: the page opened or its view
+    was chosen."""
+    place = place if place in (DETAILS, FORM, JOB) else DETAILS
+    if job is None:
+        return (DETAILS if place == JOB else place), None
+    job_id = job.get("job_id")
+    if _published(job) and job_id != closed and (place == JOB or job_id == mine):
+        return DETAILS, recorded_values(job)["name"] or None
+    if _busy(job):
+        return (JOB if opening or place == JOB else place), None
+    if _unbuilt(job) and job_id != closed:
+        if place == JOB or (opening and place != FORM and (job_id == mine or _today(job))):
+            return JOB, None
+    return (DETAILS if place == JOB else place), None
+
+
+# ---------------------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------------------
+def head_html(title: str, side: str) -> str:
+    return (f'<div class="shep-panel-hd"><h2>{r.e(title)}</h2><span class="shep-panel-right">'
+            f"{r.e(side)}</span></div>")
+
+
+def new_state(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
+              slot: Optional[Mapping[str, Any]], place: str,
+              access: Mapping[str, Any]) -> Tuple[Dict[str, Any], str]:
+    """**New workspace…** in the list's footer (the gated-button rule) and the line beside
+    it: D8's lock and phrase; a folder's phrase (a build needs both, §2.10); the data
+    slot's need (A09), with "Show it ›" while a build runs and its place shows something
+    else; nothing while it can be pressed."""
+    allowed = bool(access.get("allowed"))
+    if not allowed:
+        return gated(NEW, False), r.phrase_line("d8", control=NEW_ID, lock=True)
+    for notice in (data.get("notice"), data.get("sources_notice")):
+        if notice:
+            return gated(NEW, True, interactive=False), r.phrase_line(notice, control=NEW_ID)
+    if slot:
+        show = (f'<button type="button" class="shep-link" data-act="show">{SHOW_BUILD}</button>'
+                if slot.get("kind") == JOB_KIND and _busy(job) and place != JOB else "")
+        return (gated(NEW, True, interactive=False),
+                r.marked_line("neutral", _slot_need(slot), after=show))
+    return gated(NEW, True), ""
+
+
+class Drawn(NamedTuple):
+    """What `draw` decided, kept for the acts that follow (`gr.State`): the job drawn
+    (Cancel carries its id), whether Build may be pressed now, and the form's values as
+    drawn (a field the reader changed since is touched)."""
+
+    job_id: Optional[str]
+    build: bool
+    values: Dict[str, Any]
+
+
+def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
+         slot: Optional[Mapping[str, Any]], place: str, values: Mapping[str, Any],
+         touched: Sequence[str], access: Mapping[str, Any], said: Optional[Mapping[str, Any]],
+         *, fill: bool) -> List[Any]:
+    """**Every component the view writes**, in `DRAWN`'s order, from the data read: the
+    details panel and this place's panel (shown only on the Workspaces view), its header
+    and lead, the form (its fields written only when `fill`: a fresh form or a record's;
+    otherwise only their choices and whether they can change), each field's note, Build,
+    Cancel build, Close and the footer's line, New workspace… and its line, and what was
+    drawn (`Drawn`)."""
+    data = data or {}
+    access = access or {}
+    allowed = bool(access.get("allowed"))
+    shown = view == VIEW
+    running = place == JOB and _busy(job)
+    ended = place == JOB and _unbuilt(job)
+    form_shown = place == FORM or ended
+    problems = problems_of(values, form_roots()) if form_shown else {}
+    if running:
+        head, lead = head_html(JOB_TITLE, JOB_SIDE), running_html(job, data)
+    elif ended:
+        head, lead = head_html(JOB_TITLE, JOB_SIDE), ended_html(job)
+    else:
+        head, lead = head_html(FORM_TITLE, FORM_SIDE), ""
+    fields: List[Any] = []
+    editable = allowed and form_shown
+    for key in FIELDS:
+        update: Dict[str, Any] = {"interactive": editable}
+        if key in SOURCE_ROLES:
+            update["choices"] = pick_choices(data, key)
+        if fill:
+            update["value"] = values.get(key)
+        fields.append(gr.update(**update))
+    usable, line = build_state(values, problems, slot, data, access)
+    if said and said.get("words"):
+        line = r.marked_line(said.get("kind") or "error", said["words"])
+    if running:
+        cancellable = job.get("status") in ("starting", "running")
+        foot = (r.phrase_line("d8", control=CANCEL_ID, lock=True) if not allowed
+                else (f'<span class="shep-note">{r.e(CANCEL_NOTE)}</span>' if cancellable else ""))
+        if said and said.get("words"):
+            foot = r.marked_line(said.get("kind") or "error", said["words"])
+        cancel = {"visible": True, **gated(CANCEL_BUILD, allowed, interactive=cancellable)}
+    else:
+        foot = line if form_shown else ""
+        cancel = {"visible": False}
+    new_update, new_line = new_state(data, job, slot, place, access)
+    build_update = {"visible": form_shown,
+                    **gated(BUILD_AGAIN if ended else BUILD, allowed, interactive=usable)}
+    drawn = Drawn(job_id=(job or {}).get("job_id") if place == JOB else None,
+                  build=bool(usable and form_shown), values=dict(values))
+    return [
+        gr.update(visible=place == DETAILS) if shown else gr.update(),
+        gr.update(visible=place != DETAILS) if shown else gr.update(),
+        head,
+        lead,
+        gr.update(visible=form_shown),
+        *fields,
+        name_note_html(values, problems, touched, data) if form_shown else "",
+        *[pick_note_html(role, values, problems, touched, data) if form_shown else ""
+          for role in SOURCE_ROLES],
+        samples_note_html(problems, touched) if form_shown else "",
+        gr.update(**build_update),
+        gr.update(**cancel),
+        gr.update(visible=form_shown),
+        foot,
+        gr.update(**new_update),
+        new_line,
+        drawn._asdict(),
+    ]
+
+
+#: How many components `draw` writes.
+DRAWN = 5 + len(FIELDS) + 1 + len(SOURCE_ROLES) + 1 + 4 + 2 + 1
+
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+def _event_data(evt: Any) -> Dict[str, Any]:
+    raw = getattr(evt, "_data", None)
+    return dict(raw) if isinstance(raw, Mapping) else {}
+
+
+def _touched(drawn: Mapping[str, Any], values: Mapping[str, Any],
+             touched: Sequence[str]) -> List[str]:
+    """The fields the reader changed: those already touched, and each whose value differs
+    from the one drawn."""
+    before = (drawn or {}).get("values") or {}
+    changed = [key for key in FIELDS if key in before and values.get(key) != before.get(key)]
+    return sorted(set(touched or ()) | set(changed), key=FIELDS.index)
+
+
+def _on_new(view: Any, data: Mapping[str, Any], access: Mapping[str, Any],
+            request: gr.Request) -> List[Any]:
+    """**New workspace…** (D8 first): a fresh form in the details' place (`fresh_values`)
+    over the source store read now (`fresh_files`, written back to the page's data),
+    nothing touched. Starts nothing."""
+    decision = operator_access(request)
+    if not decision.allowed:
+        return [gr.update()] * (4 + DRAWN)
+    data = fresh_files(data)
+    values = fresh_values(data)
+    return [FORM, [], None, *draw(view, data, read_job(), sv.data_slot(), FORM, values, [],
+                                  access, None, fill=True), data]
+
+
+def _on_field(view: Any, data: Mapping[str, Any], place: Any, touched: Sequence[str],
+              drawn: Mapping[str, Any], access: Mapping[str, Any], name: Any, mondo: Any,
+              hpo: Any, phenotype_hpoa: Any, genes_to_phenotype: Any, num_train: Any,
+              num_val: Any, val_disease_fraction: Any, sample_seed: Any, feature_dim: Any,
+              request: gr.Request) -> List[Any]:
+    """**A field changed** (D8 first): it is touched, and every field's note, Build and the
+    line beside it are drawn again from the service's one check (A14). Reads only; starts
+    nothing. The form's values come in `FIELDS`' order."""
+    decision = operator_access(request)
+    if not decision.allowed or place not in (FORM, JOB):
+        return [gr.update()] * (2 + DRAWN)
+    values = values_of([name, mondo, hpo, phenotype_hpoa, genes_to_phenotype, num_train,
+                        num_val, val_disease_fraction, sample_seed, feature_dim])
+    touched = _touched(drawn, values, touched)
+    return [touched, None, *draw(view, data, read_job(), sv.data_slot(), place, values, touched,
+                                 access, None, fill=False)]
+
+
+def _on_build(drawn: Mapping[str, Any], name: Any, mondo: Any, hpo: Any, phenotype_hpoa: Any,
+              genes_to_phenotype: Any, num_train: Any, num_val: Any, val_disease_fraction: Any,
+              sample_seed: Any, feature_dim: Any, request: gr.Request) -> List[Any]:
+    """**Build workspace** or **Build again** (D8 first): the form exactly as the screen
+    holds it (`form_of`: the chosen digests by role, the name, the numbers; in `FIELDS`'
+    order) to `workspace_builds.start_build`. Started, this tab owns the job (``mine``)
+    and the place shows it; refused, the service's words beside Build and every field's
+    problem under it."""
+    fields = [name, mondo, hpo, phenotype_hpoa, genes_to_phenotype, num_train, num_val,
+              val_disease_fraction, sample_seed, feature_dim]
+    decision = operator_access(request)
+    if not decision.allowed:
+        return [gr.update(), gr.update(), gr.update(), {"kind": "error", "words": decision.refusal}]
+    if not (drawn or {}).get("build"):
+        return [gr.update(), gr.update(), gr.update(), None]
+    result = workspace_builds.start_build(form_of(values_of(fields)))
+    if not result.get("success"):
+        words = server_words(result.get("error") or "Nothing was started.", form_roots())
+        return [gr.update(), gr.update(), list(FIELDS), {"kind": "error", "words": words}]
+    return [JOB, result.get("job_id"), [], None]
+
+
+def _cancelling(drawn: Mapping[str, Any]) -> Any:
+    """Cancel pressed: dimmed at once while the stop runs (reads nothing)."""
+    return gr.update(interactive=False)
+
+
+def _on_cancel(drawn: Mapping[str, Any], request: gr.Request) -> Any:
+    """**Cancel build** (D8 first): exactly the job the screen drew (`Drawn.job_id`, A08),
+    never "whatever runs now" (`TrainingManager.cancel_job`, which waits for its end);
+    refused, the runner's words beside it."""
+    decision = operator_access(request)
+    if not decision.allowed:
+        return {"kind": "error", "words": decision.refusal}
+    job_id = (drawn or {}).get("job_id")
+    if not job_id:
+        return None
+    result = training_manager.cancel_job(job_id)
+    if result.get("success"):
+        return None
+    return {"kind": "error", "words": server_words(result.get("error") or "Nothing was cancelled.",
+                                                  path_roots())}
+
+
+def _on_close(drawn: Mapping[str, Any], closed: Any) -> List[Any]:
+    """**Close**: the selected workspace's details again; a build that ended unpublished is
+    closed for this tab (an opening does not bring it back). Navigation only."""
+    return [DETAILS, (drawn or {}).get("job_id") or closed, None]
+
+
+def _on_show(evt: gr.EventData) -> Any:
+    """**Show it ›** beside the dimmed New workspace… while a build runs: the build in the
+    details' place again. Navigation only."""
+    return JOB if _event_data(evt).get("act") == "show" else gr.update()
+
+
+# ---------------------------------------------------------------------------
+# The view's components
+# ---------------------------------------------------------------------------
+class BuildHost(NamedTuple):
+    """What the Datasets page gives the build: D8's answer for the session, the view switch,
+    the page's data (`datasets_page.read_datasets`), the keyword arguments of the page's
+    one selection group, the details panel it takes the place of, and New workspace… and
+    its line in the list's footer."""
+
+    access: Any
+    view: Any
+    data: Any
+    selection: Dict[str, Any]
+    details: Any
+    new_button: Any
+    new_note: Any
+
+
+class BuildView(NamedTuple):
+    """The build as the Datasets page shows it: its panel, the place (`gr.State`), the
+    workspace a build of this tab published (`gr.State`: ``{"name", "at"}``, which the page
+    selects), and the events that draw it from a fresh read (`refresh` on an opening or a
+    view chosen, `redraw` otherwise: keyword arguments for ``.then``)."""
+
+    panel: Any
+    place: Any
+    built: Any
+    refresh: Dict[str, Any]
+    redraw: Dict[str, Any]
+    seen: Any
+    handoff: Any
+
+
+def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
+    """Build the build's panel inside the Datasets page's row, after the details panel whose
+    place it takes, wire its events, and return what the page switches (`BuildView`)."""
+    place = gr.State(DETAILS)
+    mine = gr.State(None)
+    closed = gr.State(None)
+    touched = gr.State([])
+    said = gr.State(None)
+    drawn = gr.State({})
+    seen = gr.State(None)
+    built = gr.State(None)
+
+    with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
+                   elem_id="shep-ds-build-panel") as panel:
+        # The tick's hand-off (`HANDOFF_ID`): a hidden component, never drawn.
+        handoff = gr.JSON(value=None, visible=False, elem_id=HANDOFF_ID)
+        head = plain_html(head_html(FORM_TITLE, FORM_SIDE), elem_id="shep-ds-build-hd")
+        with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-form"], elem_id="shep-ds-build-body"):
+            lead = plain_html("", elem_id="shep-ds-build-lead")
+            with gr.Column(elem_classes=["shep-ds-buildform"], elem_id="shep-ds-build-fields") as box:
+                name = gr.Textbox(label=NAME_LABEL, max_lines=1, elem_id=NAME_ID,
+                                  elem_classes=["shep-w-name"])
+                name_note = plain_html("", elem_id="shep-ds-build-name-note")
+                plain_html(f'<h3 class="shep-ds-vt shep-ds-src-gt shep-ds-gt">{SOURCES_TITLE}</h3>',
+                           elem_id="shep-ds-build-sources-title")
+                picks, pick_notes = [], []
+                with gr.Row(elem_classes=["shep-ds-picks"]):
+                    for role in SOURCE_ROLES:
+                        with gr.Column(min_width=0, elem_classes=["shep-ds-pick"]):
+                            picks.append(gr.Dropdown(label=r.SOURCE_ROLE_NAMES[role], choices=[],
+                                                     value=None, elem_id=pick_id(role)))
+                            pick_notes.append(plain_html("", elem_id=f"{pick_id(role)}-note"))
+                plain_html(f'<h3 class="shep-ds-vt shep-ds-src-gt shep-ds-gt">{SAMPLES_TITLE}</h3>',
+                           elem_id="shep-ds-build-samples-title")
+                numbers = []
+                with gr.Row(elem_classes=["shep-ds-nums"]):
+                    for key, label, precision in NUMBERS:
+                        numbers.append(gr.Number(label=label, value=getattr(DEFAULTS, key),
+                                                 precision=precision, elem_id=number_id(key),
+                                                 elem_classes=["shep-w-num"]))
+                samples_note = plain_html("", elem_id="shep-ds-build-samples-note")
+        with gr.Row(elem_classes=["shep-panel-ft"]):
+            build = gr.Button(BUILD, variant="primary", interactive=False, elem_id=BUILD_ID, scale=0)
+            cancel = gr.Button(CANCEL_BUILD, variant="secondary", visible=False, elem_id=CANCEL_ID,
+                               scale=0)
+            close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
+            foot = plain_html("", elem_id="shep-ds-build-note", elem_classes=["shep-ds-ftnote"])
+
+    fields = [name, *picks, *numbers]
+    drawn_outputs = [host.details, panel, head, lead, box, *fields, name_note, *pick_notes,
+                     samples_note, build, cancel, close, foot, host.new_button, host.new_note,
+                     drawn]
+    assert len(drawn_outputs) == DRAWN
+
+    def _redraw(view, data, place_, mine_, closed_, touched_, access, said_, drawn_, *values,
+                opening=False):
+        """The view drawn from a fresh read of the latest build and the data slot (an opening,
+        a switch to it, a tick's hand-off, the read after an act), in the Datasets selection
+        group; nothing while another view is shown. A build that published gives way to its
+        workspace (`built`); a build that ended unpublished, shown for the first time, fills
+        the form from its record once."""
+        if view != VIEW:
+            return [gr.update()] * (6 + DRAWN)
+        data = fresh_files(data)
+        job = read_job()
+        slot = sv.data_slot()
+        new_place, published = settle(place_, job, mine_, closed_, opening=opening)
+        current = values_of(values)
+        fill = False
+        if new_place == JOB and _unbuilt(job) and (drawn_ or {}).get("job_id") != job.get("job_id"):
+            current, fill, touched_ = recorded_values(job), True, list(FIELDS)
+        done = ({"name": published, "at": time.monotonic_ns()} if published else gr.update())
+        closed_ = job.get("job_id") if published else closed_
+        return [new_place, closed_, touched_, signature(job, slot), done,
+                *draw(view, data, job, slot, new_place, current, touched_, access, said_,
+                      fill=fill), data]
+
+    def _opening(*args):
+        return _redraw(*args, opening=True)
+
+    redraw_inputs = [host.view, host.data, place, mine, closed, touched, host.access, said, drawn,
+                     *fields]
+    # The page's data last: the source store as this drawing read it (`fresh_files`).
+    redraw_outputs = [place, closed, touched, seen, built, *drawn_outputs, host.data]
+    refresh = {"fn": _opening, "inputs": redraw_inputs, "outputs": redraw_outputs,
+               "show_progress": "hidden", **host.selection}
+    redraw = {"fn": _redraw, "inputs": redraw_inputs, "outputs": redraw_outputs,
+              "show_progress": "hidden", **host.selection}
+
+    host.new_button.click(_on_new, inputs=[host.view, host.data, host.access],
+                          outputs=[place, touched, said, *drawn_outputs, host.data],
+                          show_progress="hidden",
+                          **host.selection).then(**ctx.chip_refresh)
+    field_inputs = [host.view, host.data, place, touched, drawn, host.access, *fields]
+    field_outputs = [touched, said, *drawn_outputs]
+    for field in fields:
+        listen = (picked(field) if isinstance(field, gr.Dropdown) else field.input)
+        listen(_on_field, inputs=field_inputs, outputs=field_outputs, show_progress="hidden",
+               trigger_mode="always_last", **host.selection)
+    build.click(_on_build, inputs=[drawn, *fields], outputs=[place, mine, touched, said],
+                show_progress="minimal", concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
+        .then(**redraw).then(**ctx.chip_refresh)
+    cancel.click(_cancelling, inputs=[drawn], outputs=[cancel], show_progress="hidden",
+                 queue=False) \
+        .then(_on_cancel, inputs=[drawn], outputs=[said], show_progress="minimal",
+              concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
+        .then(**redraw).then(**ctx.chip_refresh)
+    close.click(_on_close, inputs=[drawn, closed], outputs=[place, closed, said],
+                show_progress="hidden", **host.selection).then(**redraw)
+    host.new_note.click(_on_show, outputs=[place], show_progress="hidden",
+                        **host.selection).then(**redraw)
+    # The tick is the page's one for its data views (`sources_view.data_job_poll`): it
+    # writes `seen` and `handoff`.
+    handoff.change(**redraw)
+    return BuildView(panel=panel, place=place, built=built, refresh=refresh, redraw=redraw,
+                     seen=seen, handoff=handoff)
+
+
+#: The poll's comparison (`sources_view.signature`: the slot, the job's id, status and stage).
+signature = sv.signature
+
+#: "Show it ›" in the line beside New workspace… becomes that line's click event.
+SHOW_JS = r"""
+element.addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('button[data-act]') : null;
+  if (b && !b.disabled) { trigger('click', {act: b.getAttribute('data-act')}); }
+});
+"""
+
+
+_PAGE = "#" + page_elem_id("datasets")
+
+#: The build's style sheet (`datasets_page.PAGE_CSS` appends it): the CP0 mockups' proposed
+#: sheet (`docs/working/datasets-pipeline/mockups/src/mockup.css`), the build's part. Tokens
+#: only, no new colour.
+PAGE_CSS = f"""
+/* The build's stages: each a status mark and its word; a stage not reached is plain text on
+   the marks' word edge. */
+{_PAGE} .shep-ds-stages {{
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  gap: var(--shep-space-item);
+}}
+{_PAGE} .shep-ds-stages > li > .shep-ds-wait {{ padding-left: 20px; }}
+{_PAGE} #shep-ds-build-lead .shep-ds-stages + .shep-ds-sub2 {{ margin-top: var(--shep-space-2); }}
+{_PAGE} #shep-ds-build-lead .shep-ds-job {{ margin: 0 0 var(--shep-space-2); }}
+/* The form's fields: a column of blocks on the panel's one content edge, the pick and the
+   number rows wrapping whole fields (R-WIDTH), each field's note under its control. */
+{_PAGE} .shep-ds-buildform {{ gap: var(--shep-space-2) !important; }}
+{_PAGE} .shep-ds-buildform > * {{ flex: none !important; }}
+{_PAGE} .shep-ds-buildform .block {{ margin-inline: 0 !important; }}
+{_PAGE} .shep-ds-buildform .block.padded {{ padding-inline: 0 !important; }}
+{_PAGE} .shep-ds-buildform > .block.shep-w-name {{ max-width: 20rem; }}
+{_PAGE} .shep-ds-buildform > .row {{
+  gap: var(--shep-space-2) var(--shep-space-4) !important; flex-wrap: wrap !important;
+  justify-content: flex-start !important;
+}}
+{_PAGE} .shep-ds-picks > .column.shep-ds-pick {{
+  flex: 1 1 15rem !important; min-width: min(15rem, 100%) !important; gap: var(--shep-space-1) !important;
+}}
+{_PAGE} .shep-ds-nums > .form {{
+  flex: 1 1 100% !important; flex-wrap: wrap !important; gap: var(--shep-space-2) !important;
+}}
+/* A number's width (R-WIDTH: `--shep-w-num`) with room for its one-line label: the five sit on one
+   line at the owner's window (the details' 628 px there: a 12 px gap put Feature size on a
+   second line and the form past its body) and wrap whole below it. */
+{_PAGE} .shep-ds-nums > .form > .block {{
+  flex: 0 0 auto !important; width: calc(var(--shep-w-num) + 3ch) !important; min-width: 0 !important;
+}}
+/* A note with nothing to say takes no gap. */
+{_PAGE} .shep-ds-buildform .block.shep-html:has(> .html-container > div:empty) {{ display: none !important; }}
+{_PAGE} .shep-ds-buildform .shep-reason {{ margin: 0; }}
+{_PAGE} .shep-ds-buildform .shep-ds-gt {{ margin-top: var(--shep-space-3); }}
+{_PAGE} #shep-ds-ws-main .shep-link {{
+  border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit;
+  cursor: pointer; white-space: nowrap;
+}}
+{_PAGE} #shep-ds-ws-main .shep-link:hover {{ text-decoration: underline; }}
+"""
+
+
+__all__ = [
+    "BuildHost",
+    "BuildView",
+    "DETAILS",
+    "FORM",
+    "HANDOFF_ID",
+    "JOB",
+    "NEW",
+    "NEW_ID",
+    "NEW_LINE",
+    "PAGE_CSS",
+    "SHOW_JS",
+    "VIEW",
+    "create_build_view",
+    "fresh_files",
+    "read_source_files",
+]

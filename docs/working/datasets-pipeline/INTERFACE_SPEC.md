@@ -1640,6 +1640,13 @@ on `claude/datasets-pipeline` itself.
   (`BUILD_COMMAND`, `DEMO_COMMAND`, `COMMANDS`, `commands_html`, `BUILD_STEP`, `BUILD_LINE`,
   `build_line_html` and their tests in `test_webui_datasets.py`, left drawn by L-intake-eval until the
   build form exists: §5.5, 2026-11-29).
+- *2026-11-29, L-gui stage G4:* **Sources' Add a file › This computer is built**, on the intake lane's one
+  control (`file_intake`, merged at `81bce93`), with the sending state S9 and the sent state walked at every
+  layout size (A17). What it is and where it differs from the mockups: §5.6.1's dated G4 block.
+- *2026-11-29, L-gui fix stage:* the lane's functional and design reviews of `2447217` are answered: every
+  writer of a Datasets panel reads the view in the selection group, Get spends only what it started, Retry
+  follows the service's rule, the build form reads the source store where it is drawn, and Add a file, the
+  forms' notes and the selected row follow the mockups. §5.6.1's dated fix-stage block.
 
 ### 5.6.1 Mockup changes, and spec changes the mockups caused
 
@@ -1675,6 +1682,291 @@ only the notice (kept: T06.2); 4, a third `.shep-link` copy. That last one is a 
 `renderers.py` and `model_list.py` also draw the class, so a SHELL_CSS rule changes other pages, and L-gui moves it
 only if the shared walk shows no change elsewhere. Also 5, `#shep-ds-table` `flex: 1 1 auto`; and 6, a named
 renderer for a job's state.
+
+*2026-11-29, L-gui stage G1 (the Sources view, `src/webui/components/sources_view.py`), where it
+differs from the mockups or decides what they left open:*
+
+- **Row order** is the order a Get runs the roles (`kg_sources.SOURCE_ROLES`: MONDO, HPO, Disease
+  annotations, Gene annotations), so a running batch fills the rows from the top; the mockups drew
+  HPO first.
+- **Check and Add start nothing.** Each makes its file that role's part of the next Get and ticks
+  the role (§5.6.1 item 2); Get submits the batch exactly as drawn (a Check by its digest, a pick
+  by its import-folder name). **Retry** stands in Get's place after a failed batch while the reader
+  has changed nothing, and retries that job by its id; Cancel download is drawn only for a job that
+  runs. "Another URL…" (§4.4) is not drawn: no mockup has it, and Change source… covers a lasting
+  address. While a sources job runs, the Get column shows its batch, dimmed (S4).
+- **The job line is the shared reason line** (`.shep-reason`) beside Get, so a dimmed Get has its
+  reason beside it (R-WHY); the done, failed, cancelled and interrupted words count the files
+  actually kept ("Nothing was kept." only when none was).
+- **Add a file shows the import folder only** until the intake lane's `file_intake` merges: its
+  seam is `sources_view._add_group` (This computer and S9's sending state join there). A failed
+  sent file's details already say "Send the file again from this computer." from the job record.
+  The size limit beside the pick reads `source_store.SIZE_LIMITS` (`uploads.UPLOAD_LIMITS` is not on
+  this branch; §3.1 has it derived from the same table).
+- **Change source…** opens in the details' place; its Save is secondary (the view's one primary
+  stays Get); the field's format is said under it, then `check_source_url`'s words per line.
+- **A failure's words** are the server's, each message its own sentence (no semicolon) and no
+  server path; the redirect hops ("Answered by" in S6) are not drawn: a failed item's progress
+  carries none.
+- **Read-only**: the import folder is not listed (it is declared patient-level), Check is not
+  drawn, the ticks are dimmed, and Get, Add and Change source… carry the lock with D8's phrase.
+- **The poll** is on the shell's fast timer, as §2.10 says; it reads the runner's memory only, and
+  the latest sources job only while a data job holds the slot or held it at the last tick.
+- `.shep-link` gets a third, page-scoped copy (open point 4 stays open).
+
+*2026-11-29, L-gui stage G2 (the build, `src/webui/components/build_form.py`, and Workspaces' Sources
+group), where it differs from the mockups B1-B5 and W1-W3 or decides what they left open:*
+
+- **Roles** read in `SOURCE_ROLES` order everywhere (MONDO, HPO, Disease annotations, Gene annotations),
+  as in Sources; the mockups drew HPO first.
+- **A select's option** is "release · 12-hex digest", the release being the declared version's last
+  segment (`renderers.release_words`: "hp/releases/2026-09-01" reads "2026-09-01"; the whole value is the
+  Sources view's and the cell's title), "Not declared" where none is; its value is the full digest, and
+  Build hands `start_build` exactly the digests chosen (A18). A role with one ready file is chosen for the
+  reader; with several, none is ("2 files are ready: choose one. A build never picks for you."); with none,
+  the select's note says where to get one.
+- **Field problems** come from `check_build_form` alone (A14). A field's problem stands under it once the
+  reader has changed that field; until then the form's first need stands beside the dimmed Build ("○ Name
+  the workspace first."), so a fresh form is not a page of red. A name the list shows reads in the page's
+  words ("A workspace named demo exists. Choose a new name."); every other problem in the service's words,
+  each message its own sentence, no server path. The numbers' words name the request's parameters
+  ("num_train must be >= 0, got -1."): the build lane's wording (§6).
+- **The samples** are five numbers on one line at the owner's window (Train samples, Val samples, Val
+  fraction, Sample seed, Feature size; "Val fraction" for the mockups' "Val disease fraction", which wrapped
+  its label and put the numbers on two lines), under them the one line on the shared rules.
+- **A running build** shows the build lane's stages (`workspace_build` progress) as eight steps: "Check the
+  form" first, and the two annotation files' parse as one step ("Read the annotations"); B3 drew seven.
+  Under them "Built from": the job record's form (name, start in UTC, each role's release and digest, the
+  samples), no server path. The build's output is not drawn: the runner keeps its last lines, and a
+  failure's reason reads them.
+- **A failed build** leads with "✕ Not built: <the reason's first sentence>.", then "Nothing was published.
+  The form keeps its values."; Details › holds the stage it reached, the whole reason (the child's last
+  line that is not a logging line, or a traceback's last line: `build_form.build_reason`) and the job. The
+  form is filled from the job's record (`BuildForm.from_inputs`) once, never over the reader's edits after;
+  the primary is Build again. Cancelled and interrupted read grey with the same "Nothing was published."
+- **The details' place** follows the runner's latest build (`build_form.settle`): a running build is shown
+  when the page or the view opens (A08) and kept while shown; a workspace chosen meanwhile is shown, and
+  the line beside the dimmed New workspace… says "○ A workspace build is running. Show it ›". A build that
+  ended unpublished comes back on an opening the day it ended (or when this tab started it) until Close. A
+  build this tab started or watched that published selects its workspace, whose details lead with "● New:
+  your build published it." (B5; interrupted after its publish counts as published, §4.4). The page's
+  data views share one tick (`sources_view.data_job_poll`, wired by `datasets_page`): the fast timer,
+  off the queue, the runner's memory only, a change handed to the view shown through a hidden component
+  (`sources_view.HANDOFF_ID`, `build_form.HANDOFF_ID`), not a ``gr.State``: the answer to a ``queue=False``
+  request dispatches no State's ``.change``, so G1's Sources view did not move while it stayed open (a
+  download started elsewhere was drawn only once the reader acted). One listener, since each listener a
+  tick is one more request on every page.
+- **Sources (4)** in the details: Role, Version ⓘ, Digest, Acquired, joined by digest to the store's
+  receipts; a file the store no longer keeps reads the record's declared release (an annotation file,
+  whose release no record declares, "Unknown") and "Unknown" for how it was acquired. A synthetic build
+  draws no group. The table's Sources cell names the two ontology releases, each one fact of a chain
+  (`chain_html`), " · " between them (§4.4's example has a comma).
+- **An empty Workspaces list** says its state and one next step, the button that takes it ("No workspace
+  yet. Next, build one from the four source files with New workspace."); an unset folder, its notice
+  alone. The CLI-only build words and the read-only docstring are retired (§5.6).
+- **`renderers.py`** holds the one renderer of a data job's state (`job_state_html`, `job_mark`,
+  `job_time`: the mockups' open point 6), the source row (`source_row_html`, `source_version_html`,
+  `acquired_words`), the role names (`SOURCE_ROLE_NAMES`) and the size words (`size_words`,
+  `progress_words`, one unit table). The Sources view (G1) draws through them; its cancelled line, which
+  closed its paragraph with `</span>`, is well-formed, and a download interrupted after every file was
+  kept now wears the done mark.
+- **Data locations**: the source files folder's Holds entry reads `list_sources`. No density change: at
+  1850 × 960 with nothing set the body is 747 px and its rows 860 px; the four suggestion lines under
+  Create are 120 px of that, and putting each beside its Create needs every box at most 16.9em (from 30em),
+  the floor kept for a path, at the owner's window only. The body scrolls with the shared cue (SW-LK1's
+  done-when), as before.
+- **Read-only**: New workspace…, the fields, Build and Cancel build are locked with D8's phrase.
+- Firefox is not installed in this environment; the look ran in Chromium only.
+
+*2026-11-29, L-gui stage G3 (the lane's checks and records), what was checked and where, what it
+found, and the built screens against the CP0 mockups:*
+
+- **A17, every state rendered** (`test_webui_shell.py::test_every_datasets_state_at_every_layout_size_has_no_finding`):
+  the real dashboard (`app.create_gradio_app`, mounted as the API mounts it) over real folders
+  (`tests/fixtures/datasets_states.py`: a store with all four roles and an older MONDO, one with three and a
+  digest-named MONDO of no receipt, an empty one; a workspace built from the four files and the demo, whose
+  model is served, with two versions in the registry), the runner's answers standing in for a job
+  (`last_job`, `running_jobs`). Nine states (zero setup, empty, partial with an unknown version and a saved
+  address not in effect yet, downloading with a declared total, receiving without one, building, failed with
+  long errors, cancelled, interrupted), each view they change reached by acting on the page
+  (`browser.UI_WALK_JS`' new ``act`` steps: a view chosen, a row chosen, a form opened, Evaluation data's
+  preview made and then changed for its two-line warning), at every layout size, as an operator and as a
+  read-only viewer: 46 views, 598 stops. `layout_problems` at zero everywhere, `ui_problems` at zero at every
+  window at or above the floor (under it the document scrolls by design), the focus walked at 1850 × 960
+  and 1280 × 720, each view's primary inside the window, each state's own words drawn where it is said, D8's
+  phrase in every read-only state but zero setup. Sending a file (S9) is not walked: the intake lane's browser
+  receiver is not on this branch.
+- **What the walk found.** The walk's ``edge-heading`` rule counted the controls after a region (its panel's
+  footer: Import and Close) as the last heading's, so Evaluation data's form ending at its preview's heading
+  over words alone read as a lone title at 1280 × 720 (the rule fixed: only the heading's controls in the
+  region; its self-test fails on the old rule). Nothing else: no page change was needed for A17. Seen in the
+  shots and recorded for the owner's look, not changed: a long failure reason leads Sources' failure block
+  cut at 140 characters ("… not …"), its whole text behind Details ›; at 1280 × 720 the stale preview's ▲
+  lies under the import form's fade, Import dimmed beside "Preview again first.".
+- **A18, controlled event order** (an `threading.Event` holding one handler inside its work, never a sleep):
+  Get right after a Check (`test_webui_sources.py`; **a defect of G1's wiring, fixed**: Get ran in the acts'
+  group alone and read the batch drawn before a Check, a tick or an Add still waiting in the selection group,
+  so it started the old batch; Get now first waits in the selection group, `sources_view._after_the_choices`,
+  while Cancel still carries the job drawn when pressed); a click and a tick during a held Sources read;
+  Build right after another MONDO file is chosen (`test_webui_datasets.py`: the digest shown is the one
+  submitted); a fast switch, a Workspaces row then Evaluation data's Workspace select, the first held; search,
+  clear and paste in the build form's MONDO select, then Build (a real browser); a slow download completing
+  while Sources stays open, the reader's chosen role kept (a real browser, the tick's hand-off). The slow
+  workspace read is G4's existing test.
+- **A19**: no Datasets listener writes the served model and no Datasets module reaches the serving lifecycle;
+  Workspaces and Evaluation data draw the one selected workspace, Sources takes none.
+  **A08** in a real browser: Sources opened, the page reloaded, Training and Datasets again each draw the same
+  job, and Cancel download asks for exactly its id. **A09**: the walk's downloading and receiving states keep
+  Use for training pressable beside the dimmed New workspace… and its need line (G1 and G2's unit tests
+  keep the rest). **A03** and **T02.3** are G1's tests.
+- **Mutations** (each broken variant fails its test, the lane's evidence `ev/g3/mutations`): Get without its
+  wait; a role chosen outside the selection group; Build handing the drawn values; a row's choice outside the
+  group; the old ``edge-heading`` rule; Use for training writing the served model; the tick never handing a
+  job's end over; a download's job line not drawn (the A17 walk).
+- **The built screens against the mockups** (the mockups README dates its own changes, §5.6.1's items 1-6):
+
+  | Mockup | Built | Why |
+  |---|---|---|
+  | Roles HPO first (all S and B states) | MONDO, HPO, Disease annotations, Gene annotations | the order a Get runs them (G1, G2) |
+  | Add a file: This computer and Import folder (S2, S3, S9) | Import folder only; S9 not built | the intake lane's `file_intake` is not on this branch; the seam is `sources_view._add_group` |
+  | "Another URL…" (§4.4) | not built | no mockup drew it; Change source… keeps a lasting address (G1) |
+  | Change source…: a help bubble on the format | the format words under the field, Save secondary | `test_webui_help` forbids a new `info=` source; the view's one primary stays Get |
+  | S6 details: Reached, Refused at, Why, Asked, Answered by, Then | Reached, Why, Asked, Then | a failed item's progress carries no hops |
+  | S6 lead: the reason in a few words | the server's reason, cut at 140 characters | the server's words are kept; the whole reason is under Details › (an owner look) |
+  | Job line in its own footer note | the shared reason line beside Get (`.shep-reason`) | R-WHY: a dimmed Get has its reason beside it |
+  | B3: seven stages | eight: "Check the form" first, the two annotation parses one stage | the build lane's progress stages |
+  | B1: "Val disease fraction" | "Val fraction" | the five numbers fit one line at 1850 |
+  | B1 options: declared version · digest | release · 12-hex digest | the version's last segment (`renderers.release_words`) |
+  | B2: the field's ✕ shown at once | under a field once it is touched; the first need beside Build | a fresh form is not a page of red |
+  | W3 Sources cell: a comma | " · " between the two releases | each release one fact (`chain_html`) |
+  | B4: Log behind Details › | Stage, Why, Job | the runner keeps its last lines; the reason reads them |
+  | S12 (added): Get ended, a sent file | as drawn, the need line over the job line | — |
+  | Data locations (not mocked): five rows in view | the body scrolls with the shared cue at 1850 × 960 | five rows fit only at 16.9em boxes (G2's measure) |
+
+- Firefox is not installed here: every browser check ran in Chromium only.
+
+*2026-11-29, L-gui stage G4 (Sources' Add a file › This computer, on the intake lane's `file_intake`), what
+is built and where it differs from the mockups S2, S9, S10 and §5.6.1 item 2 (this block takes the place of
+the G1 block's "Add a file shows the import folder only" and the G3 table's Add a file row):*
+
+- **From** (`sources_view.FROM_CHOICES`): **Import folder**, then **This computer**, a segmented control under
+  "Add a file", Import folder chosen when the page opens; the mockups drew This computer first and chosen.
+  The order and the default are Evaluation data's "Case file from" (one control, one order on the page) and
+  G1's group as it stood. A role chosen opens Add a file where its choice was made (a sent file on This
+  computer, a pick on Import folder), else where the reader left it (`origin_for`).
+- **One control a role.** Each role has the one "This computer" control (`file_intake.create_file_intake`)
+  of its own kind, posting to the receiver's route for that kind, its limit beside Choose a file… ("Up to
+  1 GB. Checked as MONDO before it is kept.", §4.4; the mockups put it under the button). Only the selected
+  role's is shown, and only with This computer chosen, by a class (`add_classes`, `PAGE_CSS`), never by
+  ``visible``: Gradio 6.30 unmounts what ``visible`` hides (measured: the view's script runs again, a fresh
+  control). So a send goes on, drawn, while another role is chosen, and its answer is its own role's: one
+  listener a role (`_on_sent` with that role), never the role shown. Trade-off: four controls in the page
+  for one shown, against a send that would otherwise draw itself under the wrong role or lose its line.
+- **The answer** is taken by the step Evaluation data's case file used inline, moved into `file_intake`
+  (`take_sent`, `discard`, `Taken`) and called by both views (§5.8 row): D8 asked again by the handler, the
+  id resolved by the receiver (`uploads.resolve_upload`) for the role's kind, so a forged id, one of another
+  role or a case file's is refused in the receiver's words, and the name and size drawn are the server's.
+- **The sent file is the role's choice** exactly as a pick is (§5.6.1 item 2): ticked, its row "○ Sent, not
+  checked yet" (§4.4), the details "Chosen for the next Get: the file sent from this computer. A file sent
+  after it takes its place." with "Use the configured source"; the name and size are said once, by the
+  control ("● mondo-2026-11-03.obo sent, 53.4 MB."). Get's line counts it ("1 downloaded, 1 sent from this
+  computer.", §4.4) and Get submits `RequestItem(role, "upload", upload_id=…)` through
+  `source_acquisition.start`, nothing else of it.
+- **The file a role holds** (the phase B review's B-R2, as Evaluation data keeps it, said in the page by the
+  details' line): it stays the role's choice while another role is chosen (each role holds its own), and
+  stays said beside a later send the browser refuses, that fails or that is cancelled; a later file the
+  receiver takes replaces it and the one replaced is removed; an answer the receiver refuses leaves the role
+  holding none (the step's one rule, both views); Use the configured source, an import-folder pick (Add) and
+  Check take its place and remove it; Get gives it to its job (spent, not removed: the job owns it). Sources
+  has no form to close; a reload ends the page's session and the receiver's sweep removes an unused file
+  after a day (§2.3).
+- **A send uses no data slot**, so nothing waits for it and nothing dims (A09): Get stays pressable and
+  submits the batch drawn; a file still being sent joins the batch when it arrives (its role ticked). An
+  answer asked before Get is drawn before Get starts (the answer runs in the Datasets selection group, where
+  Get first waits: A18, "Get right after a send").
+- **S9** is the control's own: the spinner and "Sending <name>", the bar with its figures, "Keep this page
+  open until the file is sent." and Cancel sending, Choose a file… dimmed meanwhile. "It is checked when you
+  press Get." (item 2's S9 words) is not drawn while a file is sent: once sent, the row's "Sent, not checked
+  yet" and Get's line say it where the reader looks next (the mockups README's dated G4 line).
+- **Found and fixed at the root (`file_intake`, §5.8 row):** the control dimmed its own Choose a file…
+  while a file was sent with no shared reason beside it (the walk's ``disabled-reason`` rule at 1850 × 960
+  and 1280 × 720): its sending line is now drawn as the shared reason line (`shep-reason`), so "◌ Sending
+  <name>" is the dimmed button's reason, for Evaluation data's case file too.
+- **Read-only**: Choose a file… is locked with D8's phrase under it (`send_note_html`); From still shows
+  either way (it changes the view only).
+- **Known limit, recorded:** switching the Datasets view, opening Change source… or another page during a
+  send unmounts the Sources panels (they are switched by ``visible``, as G1 built them): the send goes on and
+  its answer is still taken when it arrives (probed: a closure's ``trigger`` reaches the server after its
+  component was unmounted), but its line is not drawn again on return and Choose a file… is usable again.
+  Evaluation data's "Case file from" hides its control by ``visible`` too, the same way (L-intake-eval's
+  view, unchanged). "Keep this page open until the file is sent." stays the control's words.
+- **Tests**: `test_webui_sources.py` (the control a role with its limit, D8, the server's name, forged and
+  other kinds' ids refused, Get's exact upload id, the held file's life, escaping, the listeners in the
+  selection group; A18: Get right after a send, a role chosen while an answer is taken, and in a real
+  browser a send going on while another role is shown and Cancel sending keeping the held file; the real-app
+  look through the service's own receiver); `test_webui_shell.py`'s A17 walk with two states added,
+  ``sending`` and ``sent`` (an operator's only); `test_operator_access.py` (`_on_sent` gated). Nine
+  deliberately broken variants each fail their test (the lane's evidence, `ev/g4/mutations.txt`).
+- Firefox is not installed here: every browser check ran in Chromium only.
+
+*2026-11-29, L-gui fix stage (the lane's functional review F1-F6 and design review D1-D9 of `2447217`), what
+changed and why (this block takes the place of the G4 block's "its limit beside Choose a file…" and
+"D8's phrase under it"):*
+
+- **A panel follows the view shown** (F1, F2; §2.10's one selection group). Every writer of a Datasets
+  panel's visibility runs in the selection group, with the view switch as an input, and writes only for
+  its own view: Evaluation data's Import version…, Close and the read after an Import leave its details
+  and form to one step after them (`evaluation_import._panels`, `EvaluationHost.view`); Sources' Close runs
+  in the group and Change source… opens the form only while Sources is shown; a Workspaces row writes its
+  panels only while Workspaces is shown (`view_updates`' rule). An act answered after another view was
+  chosen changes its view's state, which that view's switch draws when it is chosen again. Import
+  version…'s slow read of the import folder stays outside the group, so a slow folder never holds a switch.
+- **Get spends only what it started** (F3). Get's own step (the acts' group) writes none of the selection:
+  it answers what it gave its job (`_on_get`'s ``spent``), and the batch is spent from the selection as it
+  is by then, in the selection group (`sources_view._spend`): a role's tick and choice go where they are
+  still what was submitted, so an answer, a tick, a Check or an Add drawn while the service started the job
+  stays the reader's.
+- **Retry is the service's rule** (F4): the items not kept (`_kept`: refused, and never reached), as
+  `source_acquisition.retry` takes them; the job line counts the same once the job reached a file, and a
+  job that ended before its first file says why in the runner's words.
+- **The build form reads the store where it is drawn** (F5): `build_form.read_source_files` (moved from
+  `datasets_page`, which calls it for the page's opening) is read again by the build's drawing from a fresh
+  read (the opening, a view chosen, a tick's hand-off) and by New workspace…, and written back to the
+  page's data (`fresh_files`), so a field's check sees the same files.
+- **One sight of the job** (F6): `read_sources` takes the tick's sight (`seen`) from the runner's job before
+  its words are made the page's, so a reason with "; " no longer redraws the view at every tick.
+- **Add a file › This computer** (D1, D8, D9; the shared control, §5.8 row). Choose a file… with only its
+  reason beside it (the control's ``why``: D8's phrase for a read-only viewer, as beside Get and Change
+  source…); the limit, the file held and a send on the lines under it, on its edge, as the mockup S9 stacks
+  them; Cancel sending drawn as a Gradio secondary button. T02.3's "beside Choose a file…" is read as next
+  to it: the limit is the line under it, as the import folder's is under its pick and Add.
+- **The Datasets forms' spacing** (D5, D6, D7): in `.shep-ds-form` a field's block pads nothing above or
+  below it, so the form's one gap (8 px) spaces the fields, a field's note sits that gap under its control,
+  From is as far from the import folder's pick as from Choose a file…, Add's bottom is the select's, and
+  Add a file's title is closer to its content than to the files above it. Evaluation data's import form
+  shares the rule.
+- **Each fact once** (D2): the details' moved Sources row (a narrow table drops its column) is drawn only
+  for a workspace with no Sources group.
+- **No row marked beside the build** (D4): while the build's panel is mounted (New workspace, a build
+  running or ended unpublished), the table draws no row's mark; the selection stays (``aria-current``;
+  Evaluation data and Use for training read it). The mockups B1 and B3 mark none.
+- **Not taken:** D3, the failed build's lead naming a request parameter ("Not built: num_train=2400 cannot
+  cover 2914 allocated diseases."). The words are the build lane's allocation refusal
+  (`src/kg/workspace_build.py`, like G2's number problems), a back-end module this lane does not edit; the
+  lead taking the server's own first sentence is DS-9's owner look. Recorded for the build lane.
+- **The walk's edge rule reads a turned mark where it is laid out** (`tests/fixtures/browser.py`, found by
+  this stage's rerun): with a send's lines on the panel's edge, the walk read the sending line's spinner
+  by the box round its turned corners, up to 3 px left of the title's edge at some frames, and failed on
+  a line that is on it. A mark is read by its own box at the centre it turns about; one laid out off the
+  edge is still found.
+- **Tests**: `test_webui_datasets.py` (every panel writer in the group with the view; an act asked after
+  another view was chosen; five real-browser races, each failing at `2447217`; New workspace… after files
+  kept with the page open; the moved Sources row; the design review's geometry at 1850 × 960 and
+  1280 × 720, operator, read-only and sending, with no layout or UI finding); `test_webui_sources.py`
+  (Retry against the real `retry`; the tick's sight after a "; " reason; a sent file and a tick drawn
+  while Get starts its job, through Gradio's queue); `test_webui_shell.py`'s edge rule self-test (a
+  spinner turned 45 degrees, on the edge and 14 px in). Evidence: the lane's `ev/fix/`.
+- Firefox is not installed here: every browser check ran in Chromium only.
 
 ### 5.7 L-integration (T07, T08 preparation)
 
@@ -1742,9 +2034,13 @@ renderer for a job's state.
 | `tests/unit/test_webui_runtime_settings.py` | Added 2026-11-29 by L-settings, which found it: its Display test at 1850 × 960 held every Settings panel's body to no scroll. Data locations' fifth row (Source files folder, §2.1) runs that body past the window, so it now accepts that body scrolling with the shared scroll cue, SW-LK1's done-when, as `test_webui_data_locations.py` checks it. Runtime settings, Display and the page still may not scroll. Nothing else in it changes |
 | `src/kg/disease_allocation.py` | Added 2026-11-29 by L-build, which found it: the fraction rule of `allocate_diseases` (`:334-340`) becomes `validate_val_fraction`, called by `allocate_diseases` and by the build's phase-one check (§2.8 step 1), so the check before reading anything is the allocator's own rule, not a copy. Words and behaviour unchanged; nothing else in it changes |
 | `tests/unit/test_generated_versions.py`, `tests/unit/test_kg_edge_versions.py`, `tests/unit/test_webui_renderers.py`, `tests/unit/test_webui_help.py` | Added 2026-11-29 by L-intake-eval (phase A): no lane listed them. L-intake-eval only, for the lines that pinned Test's retired import pieces (`kg_edges_empty_html`, `import_reason_html`, N01) and, in `test_webui_help.py`, the Test texts' count and the visible-note list that the moved import texts now meet in Datasets › Evaluation data; nothing else in them changes |
+| `tests/unit/test_webui_renderers.py` (sources pins) | Added 2026-11-29 by L-gui (stage G2): `renderers.sources_html` draws each release as one fact of a chain (`chain_html`), so its two pins in `test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown` read the fact's markup. Nothing else in it changes |
 | `tests/unit/test_acquire_sources.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-sources → L-intake-eval for its `sent` fixture only, which stood in for the receiver until it merged and now sends the file through the real one (`tests/fixtures/uploads.py`); its tests take the upload id from the sent file's name. Nothing else in it changes |
 | `src/utils/deployment_view.py` | Added 2026-11-29 by L-intake-eval (phase B), which found it: L-settings → L-intake-eval for one phrase, the import folder's purpose, which named the retired Test › Import drawer; it names Datasets › Evaluation data. Nothing else in it changes |
 | `src/webui/style.py` | Added 2026-11-29 by L-intake-eval (phase A fix stage): no lane listed it. L-intake-eval only, for one rule: R-ALIGN's "a field's note follows its control" in `SHELL_CSS` (the box holding label, note and control drawn as a table, the note its caption), which gives that box its own height, so a select's note is never cut by its field (Gradio sets a select's box to `height: 100%`). The Datasets-only copy of the rule in `datasets_page.PAGE_CSS` goes with it; nothing else in `style.py` changes |
+
+| `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` | Added 2026-11-29 by L-gui (stage G4), which needs them: L-intake-eval (merged and closed) → L-gui for two things only. (1) The step that takes the control's answer (`sent_id`, `uploads.resolve_upload`, the held file replaced and removed, a refused answer leaving none), which Evaluation data's `_on_sent` did inline, moved into `file_intake` (`take_sent`, `discard`, `Taken`) so Sources' Add a file calls the same one; `evaluation_import._on_sent` and `_discard` call it, their behaviour unchanged. (2) The control's script draws its line (`lead`) as the shared reason line (`shep-reason`): found by G4's walk of the sending state, Choose a file…, which the control dims while a file is sent, had no shared reason beside it (R-WHY). Nothing else in them changes |
+| `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` (fix stage) | Added 2026-11-29 by L-gui (fix stage), whose reviews found them: L-intake-eval (merged and closed) → L-gui for two things only. (1) `evaluation_import`: the form's two panels are written by one step in the Datasets selection group with the view switch as an input (`_panels`, `EvaluationHost.view`, `VIEW`), after Import version…, Close and the read after an Import, which no longer write them; an answer that came after another view was chosen showed the form or the details in that view (F1). (2) `file_intake`: the control's layout, Choose a file… with only its reason's place beside it (`FileIntake.why`) and the view on the line under it, and Cancel sending drawn as Gradio's secondary button (D1, D8, D9). Nothing else in them changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

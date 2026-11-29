@@ -1,6 +1,6 @@
 """
-Research › Prepare › Datasets (M5-2, UI-A): the server's workspaces, read-only.
-================================================================================
+Research › Prepare › Datasets (M5-2, UI-A): the server's workspaces, and building one.
+=======================================================================================
 `src/webui/components/datasets_page.py`. What these pin:
 
 - **the server's list, through WP1's one reader** (`list_workspaces`), drawn by
@@ -46,6 +46,7 @@ Module: tests/unit/test_webui_datasets.py
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -462,7 +463,7 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     answer = refresh.fn(None, None, dsp.WORKSPACES, None, None, False,
                         operator_request(monkeypatch))
     data, chosen, allowed, back, handed, shown = answer[:6]
-    header, table, details, use, note = answer[11:16]
+    header, table, details, use, note = answer[12:17]
     assert allowed["allowed"] is True and back is None and handed is None
     assert shown == dsp.WORKSPACES
     assert chosen == data["rows"][0]["name"]
@@ -475,7 +476,7 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
         _data = {"key": "scratch_ws"}
 
     key, back, _header, table, details, use, note, *_evaluation = select.fn(
-        data, chosen, None, None, allowed, None, Event())
+        dsp.WORKSPACES, data, chosen, None, None, allowed, None, Event())
     assert key == "scratch_ws" and back is None and use["interactive"] is False
     # Its reason once in the details: the line that says the manifest was not
     # read, not again as a "Not trainable" row.
@@ -488,7 +489,8 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Forged:
         _data = {"key": "../../etc"}
 
-    assert select.fn(data, chosen, None, None, allowed, None, Forged()) == [gr.update()] * 19
+    assert select.fn(dsp.WORKSPACES, data, chosen, None, None, allowed, None,
+                     Forged()) == [gr.update()] * 22
 
 
 def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, monkeypatch):
@@ -502,53 +504,6 @@ def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, m
     assert r.need_words("choose a workspace in the list first") in dsp.use_note_html(data, None)
 
 
-def test_the_build_line_is_one_quiet_paragraph_drawn_only_under_a_listed_table():
-    """M5-3: the reason row was a flex row, so the build line's text and code
-    chips became four columns at 1536 x 760. The UI sweep of 2026-11-22
-    (B-07): the line sat in body text as a reason under an empty list, 80 px
-    below the list's own reason, with its own left edge. Now it is one
-    paragraph, each command a literal token (never broken inside a word), on
-    the panel's content edge, and drawn only under a listed table: an empty
-    list says how in its own place (`empty_html`)."""
-    import inspect
-
-    from src.webui.components import renderers as r
-
-    line = dsp.build_line_html()
-    assert line == f'<p class="shep-ds-build">{r.e(dsp.BUILD_LINE)}</p>{dsp.commands_html()}'
-    assert "shep-reason" not in line and line.count('<code class="shep-tok">') == 2
-    assert "build_line_html()" in inspect.getsource(dsp.create_datasets_page)
-    css = " ".join(dsp.PAGE_CSS.split())
-    assert (f"{dsp._PAGE} .shep-ds-main:not(:has(table.shep-dstbl)) #shep-ds-notes "
-            "{ display: none !important; }") in css
-    assert f"{dsp._PAGE} #shep-ds-notes {{ padding: 0 var(--shep-inset) " in css
-
-
-def test_the_build_commands_are_rows_with_copy_never_inside_a_sentence():
-    """The independent check of the UI sweep (C2, the reviewer's GB10-UI-02:
-    the build command between ordinary words): the first-use step and the
-    line under a listed table said both commands in one sentence (51 and 21
-    characters, and a parenthesis), and at 1550 x 830 the step, at the
-    measure, broke "scripts/build_knowledge_graph" from ".py --generate-
-    samples". Each sentence now says the act in words, with no token; each
-    command is a key-value row of its own (the text brief's §8), its token
-    whole and its Copy holding the full command."""
-    import html as html_lib
-
-    from src.webui.components import renderers as r
-
-    for sentence in (dsp.BUILD_STEP, dsp.BUILD_LINE):
-        assert "shep-tok" not in r.literal_html(sentence), sentence
-        assert ";" not in sentence and "(" not in sentence
-    rows = dsp.commands_html()
-    assert rows.startswith('<dl class="shep-kv') and "shep-ds-cmds" in rows
-    keys = re.findall(r'<dt class="shep-k">(.*?)</dt>', rows)
-    assert keys == [key for key, _command, _what in dsp.COMMANDS]
-    for _key, command, _what in dsp.COMMANDS:
-        assert f'data-copy="{html_lib.escape(command, quote=True)}"' in rows
-        assert r.token_html(command) in rows
-
-
 def test_nothing_listed_says_why(monkeypatch):
     monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT", raising=False)
     monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
@@ -557,18 +512,19 @@ def test_nothing_listed_says_why(monkeypatch):
     assert "No workspaces folder is set" in dsp.table_html(data, None, None)
 
 
-def test_at_first_use_the_list_says_its_cause_once_as_numbered_steps(monkeypatch):
+def test_at_first_use_the_list_says_its_cause_once_with_one_next_step(monkeypatch):
     """The UI sweep of 2026-11-22 (B-07, GB10-UI-02, the owner's screenshot
     03): with no workspaces folder the list's place drew the whole server
     sentence (296 characters, the variable inside it) as a reason with its
     own left edge, 16 px off the title's, and the build command 80 px below
     it in body text. Now it is the folder's one notice (`notice_block`,
     from the setting's parts, never from its words) on the panel's content
-    edge: its state, then numbered steps, its link to Settings › Data
-    locations first, the build second (its commands literal tokens); the
-    variable only under Details ›. The details and Use for training say a
-    relation, never the notice again; with a folder that lists nothing, the
-    list's own words and the same build step."""
+    edge: its state and its one next step, the link to Settings › Data
+    locations; the variable only under Details ›. The details and Use for
+    training say a relation, never the notice again; with a folder that lists
+    nothing, the list's own words and its one next step, New workspace…
+    (the Datasets round, T06: the command-line build words are retired, the
+    GUI builds; INTERFACE_SPEC §5.6)."""
     from src.webui.components import renderers as r
     from src.webui.components.workspaces import notice_view
     from src.config.server_settings import WORKSPACES_ROOT_NOTICE
@@ -578,15 +534,15 @@ def test_at_first_use_the_list_says_its_cause_once_as_numbered_steps(monkeypatch
     data = dsp.read_datasets()
     assert data["notice"] == notice_view(WORKSPACES_ROOT_NOTICE)
     table = dsp.table_html(data, None, None)
-    assert table == (f'<div class="shep-ds-empty">'
-                     f'{r.notice_block(data["notice"], steps=(dsp.BUILD_STEP,))}'
-                     f'{dsp.commands_html()}</div>')
+    assert table == f'<div class="shep-ds-empty">{r.notice_block(data["notice"])}</div>'
     assert table.count('data-notice="workspaces_root"') == 1
-    steps = re.search(r'<ol class="shep-nb-steps">(.*?)</ol>', table).group(1)
-    first, second = re.findall(r"<li>(.*?)</li>", steps)
-    assert 'data-shep-go="settings" data-shep-focus="shep-dl"' in first
-    assert second == r.e(dsp.BUILD_STEP) and "shep-tok" not in second
-    lead = table.split('<ol class="shep-nb-steps">')[0]
+    # One next step: the notice's link, no numbered list and no command (a token only under
+    # its Details, the variable and the suggested folder).
+    assert "shep-nb-steps" not in table
+    assert "shep-tok" not in re.sub(r"<details.*?</details>", "", table, flags=re.S)
+    assert table.count("data-shep-go=") == 1
+    assert 'data-shep-go="settings" data-shep-focus="shep-dl"' in table
+    lead = table
     # Only under Details (R-DETAILS: its "Details ›" closes the lead's line, its rows under it).
     assert "<details" in lead
     assert "SHEPHERD_" not in re.sub(r"<details.*?</details>|<[^>]+>", "", lead, flags=re.S)
@@ -599,11 +555,11 @@ def test_at_first_use_the_list_says_its_cause_once_as_numbered_steps(monkeypatch
     assert 'data-notice-rel="workspaces_root"' in note
     assert dsp.DETAILS_NONE in dsp.details_html(data, None)
     assert dsp.DETAILS_SELECT not in dsp.details_html(data, None)
-    # A folder set that lists no workspace: its own words and the build step, no notice.
+    # A folder set that lists no workspace: its own words and its one next step, no notice.
     empty = {"rows": [], "notice": None, "problem": None}
     said = dsp.table_html(empty, None, None)
-    assert dsp.NO_WORKSPACE_YET in said and r.e(dsp.BUILD_STEP) in said
-    assert dsp.commands_html() in said
+    assert dsp.NO_WORKSPACE_YET in said and r.e(dsp.BUILD_NEXT) in said
+    assert "New workspace" in dsp.BUILD_NEXT and "shep-tok" not in said
     assert "data-notice" not in said and said.startswith('<div class="shep-ds-empty">')
     assert r.need_words("no workspace is listed yet") in dsp.use_note_html(empty, None)
     assert 'class="shep-reason"' in dsp.use_note_html(empty, None)
@@ -631,26 +587,6 @@ def test_the_model_lists_workspace_select_reads_the_same_list_the_same_way(root,
     labels = {name: label for label, name in workspace_choices(listing["workspaces"])}
     assert labels["scratch_ws"] == "scratch_ws · no split manifest"
     assert str(root) not in repr(listing["workspaces"])
-
-
-#: A script left as a docstring only: it does nothing and exits 0.
-_PLANNED_STUB = "PLANNED — NOT YET IMPLEMENTED"
-
-
-def test_the_build_line_names_only_a_command_that_builds_a_dataset():
-    """M5-3 review ARCH-1: the page named ``scripts/preprocess_data.py``, an
-    empty placeholder that prints nothing and exits 0, as a dataset build tool.
-    Every script the line names exists and has a command-line entry; the
-    command that writes a trainable workspace is the one named."""
-    repo = Path(__file__).resolve().parents[2]
-    commands = " ".join(command for _key, command, _what in dsp.COMMANDS)
-    named = re.findall(r"scripts/[\w./-]+\.py", commands)
-    assert "scripts/build_knowledge_graph.py" in named
-    assert "--generate-samples" in dsp.BUILD_COMMAND
-    for script in named:
-        text = (repo / script).read_text(encoding="utf-8")
-        assert _PLANNED_STUB not in text, script
-        assert "def main(" in text and "argparse" in text, script
 
 
 def test_the_placeholder_script_is_retired_and_no_shipped_text_sends_an_operator_to_it():
@@ -1397,8 +1333,9 @@ def test_the_panels_are_sized_by_what_they_hold_and_the_table_drops_optional_col
     columns = [b for b in demo.blocks.values()
                if {"shep-ds-main", "shep-ds-details", "shep-ds-details-panel"}
                & set(getattr(b, "elem_classes", None) or [])]
-    # Workspaces' two panels, Evaluation data's list, details and form.
-    assert len(columns) == 5 and all("shep-sized" in b.elem_classes for b in columns)
+    # Workspaces' two panels and the build's (in the details' place), Sources' list, details
+    # and source form, Evaluation data's list, details and form.
+    assert len(columns) == 9 and all("shep-sized" in b.elem_classes for b in columns)
     assert len({b.scale for b in columns}) == 1               # Gradio's default: no share of a window
     _serving(monkeypatch, None)
     html = dsp.table_html(dsp.read_datasets(), None, "demo")
@@ -1498,8 +1435,9 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
 
 
 #: At first use, as drawn: the notice's and the title's left edges, how many
-#: notices the page draws, whether the build line is drawn, and the gap
-#: between the Use for training relation's mark and its words.
+#: notices the page draws, whether a command-line build is drawn (retired, the
+#: Datasets round: a token naming a script), and the gap between the Use for
+#: training relation's mark and its words.
 _FIRST_USE_JS = r"""() => {
   const q = (s) => document.querySelector(s);
   const drawn = (e) => !!e && e.getClientRects().length > 0;
@@ -1512,7 +1450,7 @@ _FIRST_USE_JS = r"""() => {
   const shape = mark ? ink(mark)[0] : null, text = words ? ink(words)[0] : null;
   return { notices: [...page.querySelectorAll('[data-notice]')].filter(drawn).length,
            edge: nb && head ? Math.round(left(nb) - left(head)) : null,
-           build: drawn(q('#shep-ds-notes')),
+           build: [...page.querySelectorAll('.shep-tok')].filter(drawn).some((t) => /\.py\b/.test(t.textContent)),
            markGap: shape && text ? Math.round(text.left - shape.right) : null };
 }"""
 
@@ -1521,8 +1459,8 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
     """B-07 and the owner's screenshot 03 as the dashboard draws them with no
     workspaces folder (the first-use walk's service): at every walked window
     the list's place holds the folder's one notice, starting on the title's
-    edge (it started 16 px left of it), the build line is not drawn under an
-    empty list, the page's layout rules find nothing, and the relation beside
+    edge (it started 16 px left of it), no command-line build is drawn (the
+    GUI builds: New workspace…), the page's layout rules find nothing, and the relation beside
     Use for training keeps its mark beside its words (it grew to the
     footer's width, its mark 56 px from them)."""
     from tests.fixtures.browser import layout_problems, node_with_playwright, walk_state
@@ -1556,7 +1494,7 @@ def test_every_writer_of_the_selection_is_in_one_queued_group_of_one():
                if {selected, table, view} & set(fn.outputs) and fn.fn is not None]
     names = sorted(fn.name for fn in writers)
     assert names == sorted(["_refresh", "_select", "_pick_workspace", "_switch",
-                            "_run_bar_changed"]), names
+                            "_run_bar_changed", "_built"]), names
     for fn in writers:
         assert fn.queue is not False, fn.name
         assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), fn.name
@@ -1588,8 +1526,9 @@ def test_a_view_another_page_asks_for_is_taken_once_as_the_page_opens(root, monk
                         operator_request(monkeypatch))
     _data, chosen, _allowed, back, cleared, shown = answer[:6]
     assert (chosen, back, cleared, shown) == ("resampled", "test", None, dsp.EVALUATION)
-    ws_main, ws_side, ev_main, ev_side, ev_form = answer[6:11]
+    ws_main, ws_side, build_panel, ev_main, ev_side, ev_form = answer[6:12]
     assert ws_main["visible"] is False and ev_main["visible"] is True
+    assert ws_side["visible"] is False and build_panel["visible"] is False
     assert ev_side["visible"] is True and ev_form["visible"] is False
     # IE-8: the page opened again with no request (the reader left Datasets another way and
     # came back) keeps its view and workspace, and the return ended with the visit Test
@@ -1628,9 +1567,9 @@ def test_another_workspace_chosen_ends_the_return_to_test(root, monkeypatch):
         def __init__(self, key):
             self._data = {"key": key}
 
-    same = select.fn(data, "demo", None, None, allowed, back, Row("demo"))
+    same = select.fn(dsp.WORKSPACES, data, "demo", None, None, allowed, back, Row("demo"))
     assert same[1] == "test" and same[button]["value"] == ev.BACK_TO_TEST
-    other = select.fn(data, "demo", None, None, allowed, back, Row("resampled"))
+    other = select.fn(dsp.WORKSPACES, data, "demo", None, None, allowed, back, Row("resampled"))
     assert other[:2] == ["resampled", None] and other[button]["value"] == ev.OPEN_IN_TEST
     picked = pick.fn(data, "resampled", "demo", None, None, allowed, back)
     assert picked[:2] == ["resampled", None] and picked[button]["value"] == ev.OPEN_IN_TEST
@@ -1700,3 +1639,1452 @@ def test_a_slow_opening_never_writes_back_the_selection_over_a_choice_made_meanw
         drawn = held(lambda: browser.join(pick, data))
         assert browser.state(selected) == first, "the pick was undone"
         assert r.keep_as(first) in drawn[pick.outputs.index(details)]
+
+
+# --------------------------------------------------------------------------- the build (G2)
+# The Datasets round's T06, stage G2 (`src/webui/components/build_form.py`, the CP0 mockups
+# B1-B5 and W1-W3): New workspace… opens the build form in the Workspaces view's details'
+# place; Build workspace starts the build service with exactly the digests chosen; the build
+# is drawn there as the build lane's stages; it ends failed (the form kept, Build again from
+# the job's record), cancelled, interrupted or published (its workspace selected, "● New:
+# your build published it."); the selected workspace's details list its four sources joined
+# by digest to the source store's receipts.
+from src.webui.components import build_form as bf  # noqa: E402
+
+SOURCE_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
+SOURCE_FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+                "genes_to_phenotype": "genes_to_phenotype.txt"}
+BUILD_JOB = "build-20261129-075200-ab12cd"
+
+
+@pytest.fixture(scope="module")
+def source_world(tmp_path_factory):
+    """The four synthetic source files (`tests/fixtures/sources`) kept in a source store by the
+    real acquisition, a second, older MONDO kept beside them (two ready files: the reader
+    chooses), and one workspace built from the first four by the one build, in process."""
+    from src.evaluation.workspace_check import verify_workspace
+    from src.kg import source_store
+    from src.kg.acquire import AcquireItem, acquire
+    from src.kg.workspace import SampleBudget
+    from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, build_workspace
+    from src.ontology.download import DestinationPolicy
+
+    base = tmp_path_factory.mktemp("g2")
+    root, sources, picked = base / "workspaces", base / "sources", base / "picked"
+    for folder in (root, sources, picked):
+        folder.mkdir()
+    for name in SOURCE_FILES.values():
+        shutil.copyfile(SOURCE_FIXTURE / name, picked / name)
+    acquire(sources, [AcquireItem(role=role, method="server_file", path=picked / name)
+                      for role, name in SOURCE_FILES.items()],
+            job_id="sources-20261129-000000-abcdef", policy=DestinationPolicy())
+    digests = {e.role: e.sha256 for e in source_store.list_store(sources)}
+    paths = {role: source_store.resolve(sources, role, sha) for role, sha in digests.items()}
+    build_workspace(WorkspaceBuildRequest(
+        target=root / "fixture-2026-11",
+        sources={role: SourceInput(paths[role], digests[role]) for role in SOURCE_FILES},
+        feature_dim=64, samples=SampleBudget(num_train=200, num_val=50,
+                                             val_disease_fraction=0.2, seed=42)),
+        verify=verify_workspace)
+    older = (SOURCE_FIXTURE / "mondo.obo").read_text(encoding="utf-8").replace(
+        "2026-11-03", "2026-10-01")
+    (picked / "mondo-older.obo").write_text(older, encoding="utf-8")
+    acquire(sources, [AcquireItem(role="mondo", method="server_file",
+                                  path=picked / "mondo-older.obo")],
+            job_id="sources-20261129-010000-abcdef", policy=DestinationPolicy())
+    older_sha = next(e.sha256 for e in source_store.list_store(sources)
+                     if e.role == "mondo" and e.sha256 != digests["mondo"])
+    return {"root": root, "sources": sources, "digests": digests, "older": older_sha}
+
+
+@pytest.fixture
+def built(source_world, monkeypatch):
+    """The world in effect for this test, and no build or download running."""
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(source_world["root"]))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(source_world["sources"]))
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    _no_build(monkeypatch)
+    return source_world
+
+
+def _no_build(monkeypatch, job=None, running=()):
+    from src.api.services.training_manager import training_manager
+
+    monkeypatch.setattr(training_manager, "last_job", lambda kind: job if kind == "build" else None)
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: list(running))
+    monkeypatch.setattr(training_manager, "busy_reason", lambda resource="gpu": None)
+
+
+def _build_job(status, digests, *, progress=None, error=None, ended=None, after_publish=False,
+               job_id=BUILD_JOB, name="hpo-2026-11"):
+    return {"job_id": job_id, "kind": "build", "noun": "A workspace build", "resource": "data",
+            "status": status, "started": "2026-11-29T07:52:00Z", "ended": ended,
+            "elapsed_seconds": 3.0, "exit_code": None, "error_message": error,
+            "inputs": {"workspaces_root": "/srv/secret-root/ws", "sources_dir": "/srv/secret-src",
+                       "files": {role: f"/srv/secret-src/{role}/x" for role in digests},
+                       "form": {"name": name, "sources": dict(digests), "feature_dim": 128,
+                                "num_train": 2400, "num_val": 600,
+                                "val_disease_fraction": 0.15, "sample_seed": 42}},
+            "progress": progress, "after_publish": after_publish}
+
+
+def _slot(kind="build", job_id=BUILD_JOB):
+    return [{"job_type": kind, "job_id": job_id, "status": "running", "resource": "data",
+             "noun": "A workspace build" if kind == "build" else "A source download"}]
+
+
+def _today_stamp():
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _text(markup) -> str:
+    import html
+
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(markup))).replace("\u00a0", " ")
+                    .split())
+
+
+#: `build_form.draw`'s components by name, in its order.
+_DRAWN = ("details", "panel", "head", "lead", "fields", *bf.FIELDS, "name_note",
+          *[f"note_{role}" for role in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")],
+          "samples_note", "build", "cancel", "close", "foot", "new", "new_note", "drawn")
+assert len(_DRAWN) == bf.DRAWN
+
+OPERATOR_ACCESS = {"allowed": True, "reason": None}
+READ_ONLY_ACCESS = {"allowed": False, "reason": "forwarded by a proxy"}
+
+
+def _draw(data, job=None, slot=None, place=bf.FORM, values=None, touched=(), access=None,
+          said=None, fill=True):
+    out = bf.draw(dsp.WORKSPACES, data, job, slot, place, values or bf.fresh_values(data),
+                  list(touched), access or OPERATOR_ACCESS, said, fill=fill)
+    return dict(zip(_DRAWN, out))
+
+
+def test_the_cli_build_words_are_retired_and_the_empty_states_keep_one_next_step(built):
+    """INTERFACE_SPEC §5.5/§5.6: the command-line build words (the build and the demo's
+    commands, their rows and the lines naming them) stood under every empty or listed table
+    until the GUI could build. They are retired with the build form, and nothing on the page
+    names a build script; an empty folder's list says what to do with the one button that
+    does it (New workspace…). Fails at f5f7f28: the page drew `BUILD_COMMAND` and its rows."""
+    for name in ("BUILD_COMMAND", "DEMO_COMMAND", "COMMANDS", "commands_html", "BUILD_STEP",
+                 "BUILD_LINE", "build_line_html"):
+        assert not hasattr(dsp, name), name
+    import inspect
+
+    source = inspect.getsource(dsp)
+    assert "build_knowledge_graph.py" not in source and "setup_demo.py" not in source
+    data = dsp.read_datasets()
+    screen = dsp.header_html(data) + dsp.table_html(data, None, None) + dsp.details_html(data, None)
+    assert ".py" not in _text(screen)
+    empty = dsp.table_html({"rows": [], "notice": None, "problem": None}, None, None)
+    assert _text(empty) == f"{dsp.NO_WORKSPACE_YET} {dsp.BUILD_NEXT}"
+    assert bf.NEW.rstrip("…") in dsp.BUILD_NEXT
+
+
+def test_new_workspace_opens_a_form_with_each_roles_one_ready_file_chosen(built):
+    """B1: the form names the new workspace, a ready file of each role (its option the
+    declared release and the 12-hex digest, its value the full digest), and the samples under
+    one line on the shared rules. A role with one ready file is chosen for the reader, one
+    with several is not (a build never picks); a fresh form is no page of errors: the first
+    need stands beside the dimmed Build, no field is red."""
+    data = dsp.read_datasets()
+    digests, older = built["digests"], built["older"]
+    values = bf.fresh_values(data)
+    assert values["mondo"] is None and values["num_train"] is None
+    assert all(values[role] == digests[role] for role in ("hpo", "phenotype_hpoa",
+                                                          "genes_to_phenotype"))
+    choices = bf.pick_choices(data, "mondo")
+    assert sorted(value for _label, value in choices) == sorted([digests["mondo"], older])
+    labels = {value: label for label, value in choices}
+    assert labels[digests["mondo"]] == f"2026-11-03 · {digests['mondo'][:12]}"
+    assert labels[older] == f"2026-10-01 · {older[:12]}"
+    assert bf.pick_choices(data, "genes_to_phenotype")[0][0].startswith(r.NOT_DECLARED + " · ")
+    drawn = _draw(data, values=values)
+    assert drawn["details"]["visible"] is False and drawn["panel"]["visible"] is True
+    assert "<h2>New workspace</h2>" in drawn["head"] and drawn["lead"] == ""
+    assert "2 files are ready: choose one. A build never picks for you." in drawn["note_mondo"]
+    assert drawn["build"]["interactive"] is False and drawn["build"]["value"] == bf.BUILD
+    assert _text(drawn["foot"]) == "○ Name the workspace first."
+    assert "shep-st-error" not in "".join(str(drawn[k]) for k in _DRAWN if "note" in k)
+    assert bf.SAMPLES_NOTE in drawn["samples_note"] and bf.NAME_NOTE in drawn["name_note"]
+    assert drawn["mondo"]["value"] is None and drawn["hpo"]["value"] == digests["hpo"]
+
+
+def test_a_fields_problem_is_the_services_and_stands_under_it_once_touched(built, monkeypatch):
+    """A14 (B2): every problem known before the build starts comes from the one function
+    (`workspace_builds.check_build_form`), stands under its field once the reader changed that
+    field, and its need beside the dimmed Build. A name the list beside it shows is said in
+    the page's words; any other problem in the service's words, with no server path and no
+    semicolon."""
+    from src.api.services import workspace_builds
+
+    data = dsp.read_datasets()
+    values = {**bf.fresh_values(data), "mondo": built["digests"]["mondo"],
+              "name": "fixture-2026-11", "num_train": -1, "num_val": 50}
+    touched = bf._touched({"values": bf.fresh_values(data)}, values, [])
+    assert touched == ["name", "mondo", "num_train", "num_val"]
+    drawn = _draw(data, values=values, touched=touched, fill=False)
+    assert _text(drawn["name_note"]) == "✕ A workspace named fixture-2026-11 exists. Choose a new name."
+    assert _text(drawn["foot"]) == "○ Choose a new name."
+    assert "✕ Train samples: num_train must be >= 0, got -1." in _text(drawn["samples_note"])
+    # The service's words, whatever they are: the one function decides.
+    said = {"name": "the one rule; at /srv/secret-root/ws/x", "num_val": "too few"}
+    monkeypatch.setattr(workspace_builds, "check_build_form", lambda form, environ=None: said)
+    drawn = _draw(data, values={**values, "name": "brand-new"}, touched=touched, fill=False)
+    assert _text(drawn["name_note"]) == "✕ The one rule. At a server path."
+    assert "✕ Val samples: Too few." in _text(drawn["samples_note"])
+    # An untouched field's problem is not red: its need stands beside Build instead.
+    drawn = _draw(data, values={**values, "name": "brand-new"}, touched=[], fill=False)
+    assert "shep-st-error" not in drawn["name_note"] + drawn["samples_note"]
+    assert _text(drawn["foot"]) == "○ Correct the name first."
+
+
+def test_build_submits_exactly_the_digests_chosen_and_the_tab_owns_the_job(built, monkeypatch):
+    """A18: Build workspace hands the service the form exactly as the screen holds it: the
+    digest chosen for each role (here the older of two MONDO files), the name and the numbers,
+    nothing defaulted on the way. Started, this tab owns the job and the details' place shows
+    it; refused, the service's words beside Build and every field touched."""
+    from src.api.services import workspace_builds
+    from tests.fixtures.operator_access import operator_request
+
+    asked = []
+
+    def start_build(form):
+        asked.append(form)
+        return {"success": True, "job_id": BUILD_JOB, "status": "running", "error": None}
+
+    monkeypatch.setattr(workspace_builds, "start_build", start_build)
+    digests, older = built["digests"], built["older"]
+    fields = ["fresh", older, digests["hpo"], digests["phenotype_hpoa"],
+              digests["genes_to_phenotype"], 200, 50, 0.2, 7, 64.0]
+    place, mine, touched, said = bf._on_build({"build": True}, *fields,
+                                              operator_request(monkeypatch))
+    assert (place, mine, touched, said) == (bf.JOB, BUILD_JOB, [], None)
+    form = asked[0]
+    assert form.sources == {"mondo": older, "hpo": digests["hpo"],
+                            "phenotype_hpoa": digests["phenotype_hpoa"],
+                            "genes_to_phenotype": digests["genes_to_phenotype"]}
+    assert (form.name, form.num_train, form.num_val, form.val_disease_fraction,
+            form.sample_seed, form.feature_dim) == ("fresh", 200, 50, 0.2, 7, 64)
+    assert type(form.feature_dim) is int
+    # Not drawn as pressable: nothing is asked.
+    assert bf._on_build({"build": False}, *fields, operator_request(monkeypatch))[3] is None
+    assert len(asked) == 1
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form: {
+        "success": False, "job_id": None, "error": "A source download is running; job x at "
+                                                  "/srv/secret-src.", "problems": {}})
+    place, mine, touched, said = bf._on_build({"build": True}, *fields,
+                                              operator_request(monkeypatch))
+    assert place == gr.update() and touched == list(bf.FIELDS)
+    assert ";" not in said["words"] and "/srv/secret-src" not in said["words"]
+
+
+def test_every_build_handler_that_acts_refuses_a_request_d8_refuses(built, monkeypatch):
+    """D8: New workspace…, a field's check, Build and Cancel build each ask `operator_access`
+    first; refused, nothing is read, started or cancelled, and each answers as many updates
+    as it writes. A read-only viewer sees every control locked with D8's phrase."""
+    from src.api.services import workspace_builds
+    from src.api.services.training_manager import training_manager
+    from tests.fixtures.operator_access import gradio_request
+
+    called = []
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form: called.append("start"))
+    monkeypatch.setattr(workspace_builds, "check_build_form",
+                        lambda form, environ=None: called.append("check") or {})
+    monkeypatch.setattr(training_manager, "cancel_job", lambda job_id: called.append("cancel"))
+    refused = gradio_request(server=("192.0.2.10", 8264))
+    data = dsp.read_datasets()
+    fields = [None] * len(bf.FIELDS)
+    assert bf._on_new(dsp.WORKSPACES, data, OPERATOR_ACCESS, refused) == [gr.update()] * (4 + bf.DRAWN)
+    assert bf._on_field(dsp.WORKSPACES, data, bf.FORM, [], {}, OPERATOR_ACCESS, *fields,
+                        refused) == [gr.update()] * (2 + bf.DRAWN)
+    from src.webui.operator_access import operator_access
+
+    said = {"kind": "error", "words": operator_access(refused).refusal}
+    assert bf._on_build({"build": True}, *fields, refused) == [gr.update()] * 3 + [said]
+    assert bf._on_cancel({"job_id": BUILD_JOB}, refused) == said
+    assert called == []
+    locked = _draw(data, access=READ_ONLY_ACCESS)
+    assert locked["build"]["interactive"] is False and "🔒" in locked["build"]["value"]
+    assert "Operator controls only" in _text(locked["foot"])
+    assert locked["new"]["interactive"] is False and "Operator controls only" in _text(locked["new_note"])
+    assert all(locked[key]["interactive"] is False for key in bf.FIELDS)
+    running = _draw(data, _build_job("running", built["digests"], progress={"stage": "building"}),
+                    _slot()[0], bf.JOB, access=READ_ONLY_ACCESS)
+    assert running["cancel"]["interactive"] is False and "🔒" in running["cancel"]["value"]
+    assert "Operator controls only" in _text(running["foot"])
+
+
+def test_a_running_build_shows_its_stages_and_cancel_carries_its_id(built, monkeypatch):
+    """B3 and A08: a running build in the details' place, the build lane's stages (done ●,
+    the current one's spinner, the rest plain), that it runs on the server, and what the job
+    was started from (its record's form: each role's release and 12-hex digest; no server
+    path of its record). Cancel build carries the exact id drawn, never the build running
+    when it is pressed."""
+    from src.api.services.training_manager import training_manager
+
+    data = dsp.read_datasets()
+    digests = built["digests"]
+    job = {**_build_job("running", digests, progress={"stage": "loading", "role": "hpo"}),
+           "roots": []}
+    drawn = _draw(data, job, _slot()[0], bf.JOB, fill=False)
+    assert "<h2>Workspace build</h2>" in drawn["head"] and drawn["fields"]["visible"] is False
+    stages = re.findall(r"<li>(.*?)</li>", drawn["lead"])
+    assert [_text(s).lstrip("● ") for s in stages] == [w for _s, _r, w in bf.STAGES]
+    assert "shep-st-ok" in stages[0] and "shep-st-ok" in stages[1]
+    assert "shep-spinner" in stages[2] and "shep-ds-wait" in stages[3]
+    assert bf.RUNNING_NOTE in _text(drawn["lead"])
+    assert "hpo-2026-11" in drawn["lead"] and digests["mondo"][:12] in drawn["lead"]
+    assert "2026-11-03" in _text(drawn["lead"]) and "secret" not in drawn["lead"]
+    assert drawn["cancel"]["visible"] is True and drawn["cancel"]["interactive"] is True
+    assert bf.CANCEL_NOTE in _text(drawn["foot"])
+    assert drawn["build"]["visible"] is False and drawn["close"]["visible"] is False
+    assert drawn["drawn"]["job_id"] == BUILD_JOB
+    assert _text(drawn["new_note"]) == "○ A workspace build is running."
+    assert drawn["new"]["interactive"] is False
+    # A08: another build runs by the time Cancel is pressed: the one drawn is asked.
+    asked = []
+    monkeypatch.setattr(training_manager, "cancel_job",
+                        lambda job_id: asked.append(job_id) or {"success": True})
+    _no_build(monkeypatch, _build_job("running", digests, job_id="build-other"), _slot())
+    from tests.fixtures.operator_access import operator_request
+
+    assert bf._on_cancel(drawn["drawn"], operator_request(monkeypatch)) is None
+    assert asked == [BUILD_JOB]
+    stopping = _draw(data, {**job, "status": "stopping"}, _slot()[0], bf.JOB, fill=False)
+    assert stopping["cancel"]["interactive"] is False
+    assert "Cancelling the build." in _text(stopping["lead"])
+
+
+def test_the_place_follows_the_runners_latest_build(built):
+    """A08: what the details' place shows is decided again at every drawing from the runner's
+    latest build (`settle`): a running build is shown on an opening and kept while shown, a
+    workspace chosen meanwhile keeps its details; one that ended unpublished comes back on an
+    opening the day it ended (or when this tab started it) until closed; one that published
+    while this tab started or watched it gives way to its workspace, once."""
+    d = built["digests"]
+    running = _build_job("running", d)
+    assert bf.settle(bf.DETAILS, running, None, None, opening=True) == (bf.JOB, None)
+    assert bf.settle(bf.DETAILS, running, None, None, opening=False) == (bf.DETAILS, None)
+    assert bf.settle(bf.JOB, running, None, None, opening=False) == (bf.JOB, None)
+    failed = _build_job("failed", d, ended=_today_stamp())
+    assert bf.settle(bf.DETAILS, failed, None, None, opening=True) == (bf.JOB, None)
+    assert bf.settle(bf.DETAILS, failed, None, BUILD_JOB, opening=True) == (bf.DETAILS, None)
+    assert bf.settle(bf.FORM, failed, None, None, opening=True) == (bf.FORM, None)
+    old = _build_job("failed", d, ended="2026-01-02T03:04:05Z")
+    assert bf.settle(bf.DETAILS, old, None, None, opening=True) == (bf.DETAILS, None)
+    assert bf.settle(bf.DETAILS, old, BUILD_JOB, None, opening=True) == (bf.JOB, None)
+    done = _build_job("completed", d)
+    assert bf.settle(bf.JOB, done, None, None, opening=False) == (bf.DETAILS, "hpo-2026-11")
+    assert bf.settle(bf.DETAILS, done, BUILD_JOB, None, opening=False) == (bf.DETAILS,
+                                                                           "hpo-2026-11")
+    assert bf.settle(bf.DETAILS, done, None, None, opening=True) == (bf.DETAILS, None)
+    assert bf.settle(bf.JOB, done, BUILD_JOB, BUILD_JOB, opening=False) == (bf.DETAILS, None)
+    # Interrupted after its publish is complete (§4.4): as done.
+    late = _build_job("interrupted", d, after_publish=True)
+    assert bf.settle(bf.JOB, late, None, None, opening=False) == (bf.DETAILS, "hpo-2026-11")
+    assert bf.settle(bf.JOB, None, None, None, opening=False) == (bf.DETAILS, None)
+
+
+def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(built, monkeypatch):
+    """B4: a failed build's place leads with "✕ Not built: <its first sentence>", says that
+    nothing was published and that the form keeps its values, its long reason, the stage it
+    reached and its job behind one "Details ›"; the form is refilled from the job's record
+    (`BuildForm.from_inputs`) the first time it is shown, never over the reader's edits after
+    (a tick's redraw kept writing the record's values back), and the primary is Build again."""
+    tail = ("Process exited with code 1\n\n--- Last output ---\n"
+            "2026-11-29 07:53:01,100 - src.kg.workspace_build - INFO - Loading MONDO\n"
+            "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
+            "receive at least one sample. Nothing was written: /srv/secret-root/ws/.build-x")
+    job = _build_job("failed", built["digests"], progress={"stage": "writing"}, error=tail,
+                     ended=_today_stamp())
+    assert bf.build_reason(tail).startswith("num_train=2400 cannot cover 2914 allocated")
+    assert bf.build_reason("Process exited with code 1") == "Process exited with code 1"
+    assert bf.build_reason("x\n\n--- Last output ---\nTraceback (most recent call last):\n"
+                           "  File \"a\"\nValueError: bad") == "ValueError: bad"
+    _no_build(monkeypatch, job)
+    demo, ctx, fns = _page()
+    opening = fns["_opening"]
+    data = dsp.read_datasets()
+    values = list(bf.values_of([None] * len(bf.FIELDS)).values())
+    inputs = [dsp.WORKSPACES, data, bf.DETAILS, None, None, [], OPERATOR_ACCESS, None, {}, *values]
+    out = opening.fn(*inputs)
+    place, closed, touched, seen, done, *rest = out
+    drawn = dict(zip(_DRAWN, rest))
+    assert place == bf.JOB and done == gr.update() and touched == list(bf.FIELDS)
+    lead = drawn["lead"]
+    assert _text(lead).startswith("✕ Not built: num_train=2400 cannot cover 2914 allocated "
+                                  "diseases. Nothing was published. The form keeps its values")
+    assert "Write the files" in lead and BUILD_JOB in lead and "<details" in lead
+    assert ";" not in _text(lead) and "secret" not in lead
+    assert drawn["name"]["value"] == "hpo-2026-11" and drawn["num_train"]["value"] == 2400
+    assert drawn["build"]["value"] == bf.BUILD_AGAIN and drawn["close"]["visible"] is True
+    # The next tick: the reader has changed the name meanwhile; the record is not written back.
+    again = opening.fn(dsp.WORKSPACES, data, place, None, closed, touched, OPERATOR_ACCESS,
+                       None, drawn["drawn"], *[("mine" if k == "name" else None) for k in bf.FIELDS])
+    assert dict(zip(_DRAWN, again[5:]))["name"] == gr.update(interactive=True)
+    # Cancelled and interrupted: a grey lead, nothing published, the form kept.
+    for status, words in (("cancelled", "○ Cancelled at"), ("interrupted",
+                                                           "○ Interrupted when the service stopped.")):
+        ended = bf.ended_html({**job, "status": status})
+        assert _text(ended).startswith(words) and "Nothing was published." in _text(ended)
+        assert "shep-st-error" not in ended
+
+
+def test_a_published_build_selects_its_workspace_and_changes_nothing_served(built, monkeypatch):
+    """B5 and A19: a build this tab started or watched that published selects its new
+    workspace in the list, whose details open with "● New: your build published it."; the
+    primary stays Use for training ›, which writes this tab's run bar only. Neither the
+    build's handlers nor the selection they write touch the served model."""
+    demo, ctx, fns = _page()
+    built_fn = fns["_built"]
+    assert ctx.served_model_changed not in built_fn.outputs
+    assert ctx.training_workspace not in built_fn.outputs
+    out = built_fn.fn({"name": "fixture-2026-11", "at": 1}, None, None, OPERATOR_ACCESS, None)
+    data, selected, fresh = out[:3]
+    header, table, details = out[3:6]
+    assert selected == fresh == "fixture-2026-11"
+    assert _text(details).startswith(f"Selected workspace ● record verified ● {bf.NEW_LINE}")
+    assert 'aria-current="true"' in re.search(r'<tr[^>]*data-key="fixture-2026-11"[^>]*>',
+                                              table).group(0)
+    # Another row chosen: its details have no New line.
+    assert bf.NEW_LINE not in dsp.details_html(data, "other", "fixture-2026-11")
+    for name in ("_on_new", "_on_field", "_on_build", "_on_cancel", "_built", "_opening",
+                 "_redraw", "_use"):
+        for fn in (f for f in demo.fns.values() if f.name == name):
+            assert ctx.served_model_changed not in fn.outputs, name
+    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+
+
+def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tmp_path,
+                                                                       monkeypatch):
+    """W3: the selected workspace's Sources (4), by role in the order a build reads them, each
+    its declared release, its 12-hex digest and how it was acquired, joined by digest to the
+    source store's receipts. A file the store no longer keeps reads Unknown for how it was
+    acquired (and, for an annotation file, whose release no record declares, for its
+    version); a synthetic workspace names no source and draws no group."""
+    from tests.fixtures.registered_cohort import write_demo_workspace
+
+    data = dsp.read_datasets()
+    html = dsp.sources_group_html(data, next(x for x in data["rows"]
+                                             if x["name"] == "fixture-2026-11"))
+    rows = [_text(row) for row in re.findall(r"<tr>(.*?)</tr>", html)][1:]
+    d = built["digests"]
+    assert rows == [f"MONDO 2026-11-03 {d['mondo'][:12]} From the import folder",
+                    f"HPO 2026-09-01 {d['hpo'][:12]} From the import folder",
+                    f"Disease annotations 2026-09-02 {d['phenotype_hpoa'][:12]} From the import folder",
+                    f"Gene annotations ○ Not declared {d['genes_to_phenotype'][:12]} From the import folder"]
+    assert _text(html).startswith("Sources (4)")
+    # The store no longer holds the files: the record's releases, the rest Unknown.
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(tmp_path))
+    data = dsp.read_datasets()
+    html = dsp.sources_group_html(data, data["rows"][0])
+    rows = [_text(row) for row in re.findall(r"<tr>(.*?)</tr>", html)][1:]
+    assert rows[0] == f"MONDO 2026-11-03 {d['mondo'][:12]} ○ Unknown"
+    assert rows[2] == f"Disease annotations ○ Unknown {d['phenotype_hpoa'][:12]} ○ Unknown"
+    write_demo_workspace(tmp_path / "ws" / "demo")
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "ws"))
+    data = dsp.read_datasets()
+    assert dsp.sources_group_html(data, data["rows"][0]) == ""
+
+
+def test_a_files_builds_table_cell_names_its_two_ontology_releases_each_whole(built):
+    """§4.4: the Workspaces table's Sources cell names the two ontology releases, each by
+    its release ("2026-09-01", the full declared version in the details), and each is one
+    fact, never broken inside where its line holds it (the layout walk's chain-break: "HPO
+    hp/releases/" / "2026-09-01"). The annotation files a build now records, whose releases
+    none declares, are named in the details' Sources group, not here. Fails at f5f7f28: the
+    cell read "MONDO releases/2026-11-03 · HPO hp/releases/2026-09-01 · PHENOTYPE_HPOA
+    release not declared · GENES_TO_PHENOTYPE release not declared"."""
+    data = dsp.read_datasets()
+    row = next(x for x in data["rows"] if x["name"] == "fixture-2026-11")
+    cell = r.sources_html(row)
+    assert _text(cell) == "MONDO 2026-11-03 · HPO 2026-09-01"
+    assert cell.count('class="shep-fact"') == 2
+    assert r.sources_text(row["declared_releases"]) == "MONDO 2026-11-03 · HPO 2026-09-01"
+    assert r.release_words("hp/releases/2026-09-01") == "2026-09-01"
+    assert r.release_words("2026-09-02") == "2026-09-02" and r.release_words(None) == ""
+
+
+def test_only_what_waits_on_the_data_slot_dims_while_a_data_job_runs(built):
+    """A09: while a download holds the data slot, New workspace… and Build wait beside its
+    need; the list, the details and Close stay usable. While a build runs and the details'
+    place shows a workspace, the line beside New workspace… offers the build again."""
+    data = dsp.read_datasets()
+    values = {**bf.fresh_values(data), "name": "fresh", "mondo": built["digests"]["mondo"],
+              "num_train": 200, "num_val": 50}
+    ready = _draw(data, values=values)
+    assert ready["build"]["interactive"] is True and ready["foot"] == ""
+    assert ready["new"]["interactive"] is True and ready["new_note"] == ""
+    download = _slot("sources", "sources-20261129-074500-abcdef")[0]
+    slot = {"kind": "sources", "noun": "A source download", "job_id": download["job_id"],
+            "status": "running"}
+    waiting = _draw(data, slot=slot, values=values)
+    assert waiting["build"]["interactive"] is False and waiting["close"]["visible"] is True
+    assert _text(waiting["foot"]) == "○ A source download is running."
+    assert _text(waiting["new_note"]) == "○ A source download is running."
+    build_slot = {"kind": "build", "noun": "A workspace build", "job_id": BUILD_JOB,
+                  "status": "running"}
+    shown = _draw(data, _build_job("running", built["digests"]), build_slot, bf.DETAILS)
+    assert _text(shown["new_note"]) == f"○ A workspace build is running. {bf.SHOW_BUILD}"
+    assert 'data-act="show"' in shown["new_note"]
+    assert shown["details"]["visible"] is True and shown["panel"]["visible"] is False
+
+
+def test_new_workspace_waits_for_both_folders_beside_each_ones_phrase(tmp_path, monkeypatch):
+    """§2.10: a build needs the workspaces folder and the source files folder. With either
+    unset, New workspace… is dimmed beside that folder's phrase (R-WHY), never a form that
+    can only be refused."""
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT", raising=False)
+    monkeypatch.delenv("SHEPHERD_SOURCES_DIR", raising=False)
+    _no_build(monkeypatch)
+    data = dsp.read_datasets()
+    update, line = bf.new_state(data, None, None, bf.DETAILS, OPERATOR_ACCESS)
+    assert update["interactive"] is False and "Needs a workspaces folder" in line
+    (tmp_path / "ws").mkdir()
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "ws"))
+    data = dsp.read_datasets()
+    update, line = bf.new_state(data, None, None, bf.DETAILS, OPERATOR_ACCESS)
+    assert update["interactive"] is False and "Needs a source files folder" in line
+    (tmp_path / "src").mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(tmp_path / "src"))
+    data = dsp.read_datasets()
+    assert bf.new_state(data, None, None, bf.DETAILS, OPERATOR_ACCESS) == (
+        {"value": bf.NEW, "interactive": True}, "")
+    # A role with no ready file says so under its select, and where to get one.
+    note = bf.pick_note_html("mondo", bf.fresh_values(data), {}, [], data)
+    assert _text(note) == "○ No MONDO file is ready. Get one in Sources."
+
+
+def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(monkeypatch):
+    """The build's writers of the page run in the Datasets selection group; Build and Cancel
+    build in the data acts' one group (a start and a cancel never overlap, Get's included);
+    the page's data views share one tick (each listener a tick is one more request on every
+    page: a second one made the shared help walk's wait for a quiet page time out under
+    load), which reads only the runner's memory off the queue and hands a change to the
+    view shown; the opening and a view chosen are followed by the build's read (A08)."""
+    from src.webui.components import sources_view as sv
+
+    demo, ctx, fns = _page()
+    # The build's own writers, by their module: another view's handler of the same name
+    # (Evaluation data's Close, since L-intake-eval's phase B merged, 2026-11-29) is not one.
+    builds = (bf.__name__, dsp.__name__)
+    for name in ("_on_new", "_on_field", "_on_close", "_on_show", "_opening", "_redraw",
+                 "_built"):
+        found = [f for f in demo.fns.values() if f.name == name and f.fn.__module__ in builds]
+        assert found, name
+        for fn in found:
+            assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), name
+    for name in ("_on_build", "_on_cancel"):
+        assert (fns[name].concurrency_id, fns[name].concurrency_limit) == (sv.ACT_CONCURRENCY, 1)
+    polls = [fn for fn in demo.fns.values() if fn.name == "_poll" and fn.fn.__module__ == sv.__name__]
+    assert len(polls) == 1 and polls[0].queue is False
+    assert polls[0].targets == [(ctx.timer_fast._id, "tick")]
+    assert len(polls[0].inputs) == 4 and len(polls[0].outputs) == 4
+    # Workspaces shown: the build's latest job is read and handed to the build view only.
+    from src.api.services.training_manager import training_manager
+
+    reads = []
+    monkeypatch.setattr(training_manager, "last_job", lambda kind: reads.append(kind) or
+                        _build_job("running", {}))
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: _slot())
+    poll = sv.data_job_poll({sv.VIEW: sv.JOB_KIND, bf.VIEW: bf.JOB_KIND})
+    out = poll(sv.PAGE, bf.VIEW, None, None)
+    assert reads == ["build"] and out[:2] == [gr.update(), gr.update()]
+    assert out[2]["job"][0] == BUILD_JOB and out[3]["at"]
+    assert poll(sv.PAGE, bf.VIEW, None, out[2]) == [gr.update()] * 4
+    assert poll("training", bf.VIEW, None, None) == [gr.update()] * 4
+    openings = [fn for fn in demo.fns.values() if fn.name == "_opening"]
+    assert len(openings) == 2     # the page's opening and a view chosen
+
+
+def test_the_builds_new_public_names_have_production_callers():
+    """A22: every public name G2 adds is called by the production code that needs it."""
+    import inspect
+
+    from src.webui.components import renderers as rr
+    from src.webui.components import sources_view as sv
+    from src.webui.components import workspaces as ws
+
+    source = "".join(inspect.getsource(m) for m in (bf, dsp, sv, rr, ws))
+    names = [*bf.__all__, "SOURCE_ROLE_NAMES", "ACQUIRED_WORDS", "job_state_html", "job_mark",
+             "job_time", "source_row_html", "source_version_html", "acquired_words",
+             "progress_words", "release_words", "record_sources", "server_words",
+             "own_sentences", "data_job_poll", "data_slot"]
+    for name in names:
+        assert len(re.findall(rf"\b{re.escape(name)}\b", source)) >= 2, name
+
+
+#: The build's parts as drawn (§12's geometry): the panel and its scroll body, Build, Cancel
+#: build, New workspace…, the four selects' and five numbers' tops, the stages, the lead.
+# --------------------------------------------------------------------------- races (A18)
+# Through the page served by Gradio (`served_page.ServedSession`), the event order controlled
+# by holding one handler inside its work until the test releases it, never by a sleep.
+def _held(real, hold, entered, release):
+    """`real`, held inside its call while `hold` is set (once), with its own signature, so
+    Gradio still hands it the event and the request."""
+    import functools
+
+    @functools.wraps(real)
+    def held(*args, **kwargs):
+        if hold.is_set():
+            hold.clear()
+            entered.set()
+            assert release.wait(30), "never released"
+        return real(*args, **kwargs)
+
+    return held
+
+
+def test_build_right_after_a_source_change_submits_the_file_just_chosen(built, monkeypatch):
+    """**A18: Build right after a source change** (controlled order, no sleep). The form holds
+    a buildable choice (MONDO's newer file); the reader chooses the older one and presses
+    Build workspace while that choice's check (`_on_field`, in the selection group) is still
+    held. Build hands the service the older file's digest, exactly as chosen, with the other
+    three as drawn: the form's values are the ones on the screen when Build is pressed, never
+    the ones its last drawing kept (a Build reading the drawn values started the newer file:
+    G3's mutations record)."""
+    import threading
+
+    from src.api.services import workspace_builds
+    from tests.fixtures.datasets_states import clicked, join_data, listener
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import ServedSession, served
+
+    operator_mode(monkeypatch)
+    asked = []
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+        "success": True, "job_id": BUILD_JOB, "status": "running", "error": None})
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+    monkeypatch.setattr(bf, "_on_field", _held(bf._on_field, hold, entered, release))
+    digests, older = built["digests"], built["older"]
+    form = {bf.NAME_ID: "fresh", **{bf.pick_id(role): sha for role, sha in digests.items()},
+            **{bf.number_id(key): value for key, value in (
+                ("num_train", 200), ("num_val", 50), ("val_disease_fraction", 0.2),
+                ("sample_seed", 7), ("feature_dim", 64))}}
+    demo, _ctx, _fns = _page()
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        opening = listener(demo, "_refresh")
+        assert browser.wait(browser.join(opening, join_data(opening, **{"shep-ds-view": dsp.WORKSPACES})))
+        new = listener(demo, "_on_new")
+        assert browser.wait(browser.join(new, join_data(new, **{"shep-ds-view": dsp.WORKSPACES})))
+        field = listener(demo, "_on_field")
+        assert browser.wait(browser.join(field, join_data(field, **{"shep-ds-view": dsp.WORKSPACES},
+                                                          **form)))
+        hold.set()
+        changed = {**form, bf.pick_id("mondo"): older}
+        checking = browser.join(field, join_data(field, **{"shep-ds-view": dsp.WORKSPACES}, **changed))
+        assert entered.wait(30), "the choice's check did not start"
+        steps = clicked(demo, bf.BUILD_ID)
+        assert steps[0].name == "_on_build", [fn.name for fn in steps]
+        assert browser.wait(browser.join(steps[0], join_data(steps[0], **changed)), timeout=30)
+        release.set()
+        assert browser.wait(checking)
+    assert len(asked) == 1
+    assert asked[0].sources == {**digests, "mondo": older}, asked[0].sources
+
+
+def test_a_fast_workspace_switch_ends_on_the_last_workspace_chosen(root, monkeypatch):
+    """**A18: a fast workspace switch** (controlled order, no sleep). The reader chooses a row
+    in Workspaces, then another workspace in Evaluation data's Workspace select before the
+    first choice is drawn (its details held inside their drawing): the two writers run in the
+    selection's one group, the first one first, and the page ends on the second workspace, its
+    details drawn last and the Workspace select on it, the one identity the three views share
+    (A19). The row's choice outside the group, the pick ran beside it and the row's choice,
+    ending last, wrote back its workspace over the pick (G3's mutations record)."""
+    import threading
+
+    from tests.fixtures.datasets_states import drawn, join_data, listener
+    from tests.fixtures.served_page import ServedSession, served
+
+    _serving(monkeypatch, None)
+    hold, entered, release = threading.Event(), threading.Event(), threading.Event()
+    monkeypatch.setattr(dsp, "details_html", _held(dsp.details_html, hold, entered, release))
+    demo, _ctx, fns = _page()
+    select, pick = fns["_select"], fns["_pick_workspace"]
+    selected = select.outputs[0]
+    with served(demo) as base:
+        browser = ServedSession(base, demo)
+        opening = listener(demo, "_refresh")
+        assert browser.wait(browser.join(opening, join_data(opening, **{"shep-ds-view": dsp.WORKSPACES})))
+        hold.set()
+        first = browser.join(select, join_data(select), {"key": "resampled"})
+        assert entered.wait(30), "the first choice was not drawn"
+        second = browser.join(pick, join_data(pick, **{"shep-ds-ev-workspace": "demo_copy"}))
+        assert not browser.wait(second, timeout=1.5), "the second choice ran beside the first"
+        release.set()
+        assert browser.wait(first, second)
+        assert browser.order.index(first) < browser.order.index(second)
+        assert browser.state(selected) == "demo_copy"
+        assert r.keep_as("demo_copy") in drawn(browser, second, pick, "shep-ds-details")
+        assert drawn(browser, second, pick, "shep-ds-ev-workspace")["value"] == "demo_copy"
+
+
+def test_the_three_views_share_one_workspace_and_no_act_changes_what_is_served():
+    """**A19** over the whole page, every listener the Datasets page wires: the served model
+    is never an output (only Diagnosis' Load writes `served_model_changed`), and no Datasets
+    module reaches the serving lifecycle, so Use for training (this tab's run bar alone) and
+    a new build change no served identity; the selected workspace is the one identity
+    Workspaces and Evaluation data draw from (one State, written in the selection's group),
+    and Sources takes none: raw source files are never shown as a workspace's (§2.10)."""
+    import inspect
+
+    from src.webui.components import build_form, evaluation_import, sources_view
+
+    demo, ctx, fns = _page()
+    selected = fns["_select"].outputs[0]
+    for fn in demo.fns.values():
+        assert ctx.served_model_changed not in fn.outputs, fn.name
+        if fn.fn is not None and getattr(fn.fn, "__module__", "") == sources_view.__name__:
+            assert selected not in fn.inputs, fn.name
+    for module in (dsp, build_form, evaluation_import, sources_view):
+        source = inspect.getsource(module)
+        for serving in ("run_reload", "pipeline/reload", "run_stop", "served_model_changed"):
+            assert serving not in source, (module.__name__, serving)
+    readers = {fn.name for fn in demo.fns.values() if selected in fn.inputs}
+    assert {"_select", "_pick_workspace", "_refresh", "_switch", "_use", "_to_test"} <= readers
+    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+
+
+#: Search, clear and paste in a select of the build form (A18), as a reader types: MONDO's
+#: select searched by part of a release and the match taken with Enter; its text cleared
+#: and the field left; then an option's whole words pasted and taken with Enter; then Build.
+#: What the select shows and the options its search lists, after each step.
+_SEARCH_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const [base, search, paste] = [process.argv[2], process.argv[3], process.argv[4]];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-new:not([disabled])', { state: 'visible' });
+  await quiet();
+  await page.click('#shep-ds-new');
+  await page.waitForSelector('#shep-ds-build-panel', { state: 'visible' });
+  await quiet();
+  await page.fill('#shep-ds-build-name input', 'fresh-a');
+  for (const [key, value] of [['num-train', '200'], ['num-val', '50']]) {
+    await page.fill(`#shep-ds-build-${key} input`, value);
+  }
+  await quiet();
+  const input = page.locator('#shep-ds-pick-mondo input[role="combobox"]');
+  const list = async () => { const id = await input.getAttribute('aria-controls');
+    return page.$$eval(`#${id} [role=option]`, (os) => os.map((o) => o.getAttribute('aria-label') || o.textContent.trim()))
+      .catch(() => []); };
+  const out = {};
+  await input.click();
+  await page.keyboard.type(search);
+  out.searched = await list();
+  await page.keyboard.press('Enter');
+  await quiet();
+  out.afterSearch = await input.inputValue();
+  await input.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  out.whileCleared = await list();
+  await page.keyboard.press('Tab');
+  await quiet();
+  out.afterClear = await input.inputValue();
+  await input.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText(paste);
+  await page.keyboard.press('Enter');
+  await quiet();
+  out.afterPaste = await input.inputValue();
+  out.build = await page.$eval('#shep-ds-build', (b) => !b.disabled);
+  out.why = await page.$eval('#shep-ds-build-note', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+  out.name = await page.inputValue('#shep-ds-build-name input');
+  if (out.build) { await page.click('#shep-ds-build'); await quiet(); }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows(built, tmp_path,
+                                                                             monkeypatch):
+    """**A18: search, clear and paste in the lists**, in a real browser (the build form's
+    MONDO select, two ready files, none chosen for the reader): part of a release typed
+    lists the one file it names and Enter takes it; the search text cleared and the field
+    left keeps that file chosen (a select never reads half-typed words as a choice); an
+    option's whole words pasted and Enter take that file; Build workspace then
+    hands the service exactly the digest the select shows, never one typed or drawn before.
+    The waits are the page's own requests answered (`QUEUE_JS`), never a sleep."""
+    from src.api.services import workspace_builds
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    asked = []
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+        "success": False, "job_id": None, "error": "Nothing was started.", "problems": {}})
+    labels = dict((value, label) for label, value in bf.pick_choices(dsp.read_datasets(), "mondo"))
+    newer, older = built["digests"]["mondo"], built["older"]
+    assert set(labels) == {newer, older}, labels
+    from src.webui.app import create_gradio_app, mount_options
+
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_SEARCH_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], "2026-10", labels[newer], timeout=300)
+    assert seen["build"] is True, seen
+    assert seen["searched"] == [labels[older]], seen
+    assert seen["afterSearch"] == labels[older], seen
+    assert seen["afterClear"] == labels[older], seen
+    assert seen["afterPaste"] == labels[newer], seen
+    assert seen["build"] is True, seen
+    assert len(asked) == 1 and asked[0].sources["mondo"] == newer, asked
+
+
+_BUILD_JS = """() => {
+  const rect = (e) => e && e.getClientRects().length ? e.getBoundingClientRect() : null;
+  const at = (q) => q && { top: q.top, bottom: q.bottom, left: q.left, right: q.right };
+  const one = (s) => at(rect(document.querySelector(s)));
+  const all = (s) => [...document.querySelectorAll(s)].map((e) => at(rect(e))).filter(Boolean);
+  const scroller = document.querySelector('#shep-ds-build-body');
+  return { height: window.innerHeight, panel: one('#shep-ds-build-panel'),
+           fits: !!scroller && scroller.scrollHeight <= scroller.clientHeight + 1,
+           body: one('#shep-ds-build-body'), build: one('#shep-ds-build'),
+           cancel: one('#shep-ds-build-cancel'), news: one('#shep-ds-new'),
+           picks: all('.shep-ds-picks input'), nums: all('.shep-ds-nums input'),
+           stages: all('.shep-ds-stages li'), lead: one('#shep-ds-build-lead .shep-nb, #shep-ds-build-lead p') };
+}"""
+
+
+def test_in_a_browser_the_build_fits_the_owners_window_and_a_laptop(built, tmp_path, monkeypatch):
+    """§12 (the CP0 mockups B1, B3, B4, W1): the Workspaces view with its New workspace…, the
+    form, a running build and a failed one, at the owner's window and a laptop, as an
+    operator, through the real app: no shared UI or layout problem; the view's primary in
+    view; on the form at the owner's window, the four selects two by two and the five
+    numbers on one line, the whole form in its body (the first look: a two-line name rule,
+    "Val disease fraction" wrapped and the numbers on two lines ran the form past its body);
+    a running build's eight stages and Cancel build in view; a failed build's lead and Build
+    again in view."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import (layout_problems, node_with_playwright, ui_problems,
+                                        walk_ui)
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    from src.api.services.training_manager import training_manager
+
+    state = {"job": None, "running": []}
+    monkeypatch.setattr(training_manager, "last_job",
+                        lambda kind: state["job"] if kind == "build" else None)
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: list(state["running"]))
+    tail = ("Process exited with code 1\n\n--- Last output ---\n"
+            "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
+            "receive at least one sample. Nothing was written.")
+    scenarios = {
+        "list": (None, []),
+        "form": (None, []),
+        "running": (_build_job("running", built["digests"],
+                               progress={"stage": "loading", "role": "hpo"}), _slot()),
+        "failed": (_build_job("failed", built["digests"], progress={"stage": "writing"},
+                              error=tail, ended=_today_stamp()), []),
+    }
+    shots = os.environ.get("SHEP_DS_SHOTS")
+    seen = []
+    with served(create_gradio_app(), **mount_options()) as base:
+        for tag, (job, running) in scenarios.items():
+            state["job"], state["running"] = job, running
+            # The laptop first: each view is measured as it opens there (a focus walk at the
+            # owner's window left the form's body scrolled for the next stop).
+            stops = [{"size": list(size), "page": "datasets", "tag": tag}
+                     for size in ((1280, 720), (1850, 960))]
+            if tag == "form":
+                for stop in stops:
+                    stop["open"] = {"click": f"#{bf.NEW_ID}", "shown": "#shep-ds-build-panel"}
+            folder = tmp_path / tag
+            folder.mkdir()
+            seen += walk_ui(base[:-len("gradio_api")], folder, stops, extra_js=_BUILD_JS,
+                            shots=Path(shots) if shots else None)
+    problems = ui_problems(seen) + layout_problems(seen, pages=("datasets",))
+    assert not problems, "\n".join(problems)
+
+    def in_view(part, stop):
+        return part and part["top"] >= 0 and part["bottom"] <= stop["extra"]["height"] + 0.5
+
+    for stop in seen:
+        tag, size, extra = stop.get("tag"), stop["size"], stop["extra"]
+        where = f"{tag} {size}"
+        if tag == "list":
+            assert in_view(extra["news"], stop) and extra["panel"] is None, where
+            continue
+        assert extra["panel"], where
+        if tag == "form":
+            assert in_view(extra["build"], stop), where
+            if size == "1850x960":
+                tops = [round(p["top"]) for p in extra["picks"]]
+                assert len(tops) == 4 and len(set(tops)) == 2, (where, extra["picks"])
+                assert len({round(n["top"]) for n in extra["nums"]}) == 1, (where, extra["nums"])
+                assert extra["build"]["top"] >= extra["body"]["bottom"] - 0.5, where
+                assert extra["fits"], (where, "the form scrolls in its body")
+        if tag == "running":
+            assert len(extra["stages"]) == len(bf.STAGES), where
+            assert in_view(extra["cancel"], stop), where
+            assert all(s["bottom"] <= extra["body"]["bottom"] + 0.5 for s in extra["stages"]), where
+        if tag == "failed":
+            assert in_view(extra["build"], stop) and in_view(extra["lead"], stop), where
+            assert extra["lead"]["top"] < extra["body"]["bottom"], where
+
+
+#: The page open at Workspaces, then Sources, while a build and then a download start
+#: elsewhere (`flag`'s file: the runner's answers in the test flip when it exists): what the
+#: line beside New workspace… and Sources' job line say before and after.
+_HANDOFF_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const [base, flag] = [process.argv[2], process.argv[3]];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  // The walk's wait (`QUEUE_JS`' held): none of the page's own requests asked or answered for
+  // ten frames in a row, the timers' ticks aside. The opening's chain has ended, so what moves
+  // the view after the runner's answer flips is the tick's hand-off alone.
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-new', { state: 'visible' });
+  const words = (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
+  await quiet();
+  const out = { build: [await words('#shep-ds-new-note')] };
+  fs.writeFileSync(flag, 'build');
+  await page.waitForFunction(() => /build is running/.test(
+    (document.querySelector('#shep-ds-new-note') || {}).textContent || ''), null, { timeout: 20000 })
+    .catch(() => {});
+  out.build.push(await words('#shep-ds-new-note'));
+  await page.click('#shep-ds-view label:has-text("Sources")');
+  await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
+  await quiet();
+  out.sources = [await words('#shep-ds-src-note')];
+  fs.writeFileSync(flag, 'sources');
+  await page.waitForFunction(() => /Downloading/.test(
+    (document.querySelector('#shep-ds-src-note') || {}).textContent || ''), null, { timeout: 20000 })
+    .catch(() => {});
+  out.sources.push(await words('#shep-ds-src-note'));
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_a_tick_hands_a_job_started_elsewhere_to_the_open_view(built, tmp_path,
+                                                                           monkeypatch):
+    """A08 and §2.10: while Datasets stays open, the shell's fast tick hands a data job's
+    move to the view shown, which draws it at once: a build started from another tab puts
+    "A workspace build is running. Show it ›" beside New workspace…, a download started
+    elsewhere fills Sources' job line. Fails at 7e703f6 (G1) for Sources, and at this
+    stage's first wiring for the build: the tick handed over through a ``gr.State``, whose
+    ``.change`` the answer to a ``queue=False`` request never dispatches, so neither view
+    moved until the reader acted (`sources_view.HANDOFF_ID`)."""
+    from src.api.services.training_manager import training_manager
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    flag = tmp_path / "flag"
+    build = _build_job("running", built["digests"], progress={"stage": "building"})
+    download = {"job_id": "sources-20261129-074500-abcdef", "kind": "sources",
+                "noun": "A source download", "resource": "data", "status": "running",
+                "started": "2026-11-29T07:45:00Z", "ended": None, "elapsed_seconds": 3.0,
+                "exit_code": None, "error_message": None,
+                "inputs": {"sources_dir": "/srv/sources", "allowed_hosts": [],
+                           "items": [{"role": "mondo", "choice": "configured",
+                                      "urls": ["https://x.test/mondo.obo"]}]},
+                "progress": {"stage": "receiving", "role": "mondo", "done": 5, "total": 10,
+                             "items": {}}, "after_publish": False}
+
+    def now():
+        return flag.read_text() if flag.exists() else ""
+
+    monkeypatch.setattr(training_manager, "last_job", lambda kind: (
+        build if kind == "build" and now() == "build" else
+        download if kind == "sources" and now() == "sources" else None))
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: (
+        _slot() if now() == "build" else
+        _slot("sources", download["job_id"]) if now() == "sources" else []))
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(_HANDOFF_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], str(flag), timeout=300)
+    assert seen["build"][0] == "", seen
+    assert seen["build"][1] == f"○ A workspace build is running. {bf.SHOW_BUILD}", seen
+    assert "Downloading" not in seen["sources"][0], seen
+    assert "Downloading" in seen["sources"][1], seen
+
+
+# --------------------------------------------------------------------------- the fix stage (2026-11-29)
+#: The nine panels the Datasets view switch shows and hides (each view's list, details and form
+#: or build place).
+_PANELS = ("shep-ds-ws-main", "shep-ds-ws-side", "shep-ds-build-panel", "shep-ds-src-main",
+           "shep-ds-src-side", "shep-ds-src-form", "shep-ds-ev-main", "shep-ds-ev-side",
+           "shep-ds-ev-form")
+
+
+def test_every_writer_of_a_views_panels_reads_the_view_in_the_selection_group():
+    """**A panel follows the view shown** (§2.10's one selection group; the fix stage's F1 and
+    F2). Every listener that writes a panel's visibility runs in the Datasets selection group
+    and takes the view switch as an input, so it writes after a view chosen before it and
+    knows which view that is. At 2447217 Evaluation data's Import version…, Close and the
+    read after an Import, Sources' Close and Change source…, and a row of Workspaces wrote
+    their panels blind to the view (three of them outside the group): an answer that came
+    after another view was chosen showed its form or its details in that view."""
+    demo, _ctx, _fns = _page()
+    panels = {b for b in demo.blocks.values() if getattr(b, "elem_id", None) in _PANELS}
+    assert len(panels) == len(_PANELS)
+    view = _elem(demo, "shep-ds-view")
+    writers = [fn for fn in demo.fns.values() if fn.fn is not None and panels & set(fn.outputs)]
+    blind = [f"{fn.fn.__module__}.{fn.name}" for fn in writers
+             if (fn.concurrency_id, fn.concurrency_limit) != (dsp.DATASETS_SELECTION, 1)
+             or view not in fn.inputs]
+    assert blind == [], blind
+    names = {f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}" for fn in writers}
+    assert {"datasets_page._refresh", "datasets_page._switch", "datasets_page._select",
+            "evaluation_import._panels", "sources_view._close", "sources_view._on_details_act",
+            "build_form._redraw", "build_form._on_new"} <= names, names
+
+
+def test_a_views_act_asked_after_another_view_was_chosen_shows_none_of_its_panels(root,
+                                                                                monkeypatch):
+    """The panels' writers, asked with another view shown (the press came after the view was
+    chosen): Change source… opens nothing, Sources' Close and a Workspaces row write no panel,
+    and Evaluation data's panels step writes nothing; with their own view shown, each draws
+    its panels."""
+    from src.webui.components import sources_view as sv
+    from tests.fixtures.operator_access import operator_request
+
+    _serving(monkeypatch, None)
+    demo, _ctx, fns = _page()
+    request = operator_request(monkeypatch)
+    data = dsp.read_datasets()
+
+    class Row:
+        _data = {"key": data["rows"][0]["name"]}
+
+    allowed = {"allowed": True, "reason": None}
+    for shown, visible in ((dsp.SOURCES, False), (dsp.WORKSPACES, True)):
+        out = fns["_select"].fn(shown, data, None, None, None, allowed, None, Row())
+        side = out[fns["_select"].outputs.index(_elem(demo, "shep-ds-ws-side"))]
+        assert (side == gr.update()) is not visible, shown
+    assert ev._panels(dsp.SOURCES, True) == [gr.update(), gr.update()]
+    side, form = ev._panels(dsp.EVALUATION, True)
+    assert (side["visible"], form["visible"]) == (False, True)
+    close = next(fn for fn in demo.fns.values() if fn.name == "_close"
+                 and fn.fn.__module__ == sv.__name__)
+    shut = close.fn(dsp.WORKSPACES, {}, "mondo", "", {})
+    assert shut[1] == gr.update() and shut[2] == gr.update() and shut[0] is False
+    shut = close.fn(sv.VIEW, {}, "mondo", "", {})
+    assert shut[1]["visible"] is True and shut[2]["visible"] is False
+    sources = sv.read_sources(operator=True)
+
+    class Change:
+        _data = {"act": "change"}
+
+    assert all(u == gr.update() for u in sv._on_details_act(
+        dsp.WORKSPACES, sources, "mondo", {}, {}, allowed, {}, None, Change(), request))
+    opened = sv._on_details_act(sv.VIEW, sources, "mondo", {}, {}, allowed, {}, None, Change(),
+                                request)
+    assert opened[2] is True and opened[4]["visible"] is True
+
+
+_RACE_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const QUEUE_JS = __QUEUE_JS__;
+const PANELS = __PANELS__;
+(async () => {
+  const [base, dir, scenario, shot] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  const waitFile = async (p) => {
+    for (let i = 0; i < 600; i++) { if (fs.existsSync(p)) { return; } await page.waitForTimeout(50); }
+    throw new Error('never entered: ' + p);
+  };
+  const facts = () => page.evaluate((panels) => {
+    const shown = (s) => { const e = document.querySelector('#' + s); return !!e && e.getClientRects().length > 0; };
+    const on = document.querySelector('#shep-ds-view input:checked');
+    const out = { view: on && on.value };
+    for (const p of panels) { out[p] = shown(p); }
+    return out;
+  }, PANELS);
+  const view = async (v, panel) => {
+    await page.click(`#shep-ds-view label:has(input[value='${v}'])`);
+    await page.waitForSelector(panel, { state: 'visible' });
+  };
+  // The act asked while a held step runs: then the view chosen, drawn, and the step released.
+  const during = async (act, v, gone) => {
+    fs.writeFileSync(dir + '/hold', '');
+    await page.click(act);
+    await waitFile(dir + '/entered');
+    await page.click(`#shep-ds-view label:has(input[value='${v}'])`);
+    await page.waitForSelector(gone, { state: 'detached' });
+    fs.writeFileSync(dir + '/release', '');
+  };
+  // The view chosen while its switch is held, then the act pressed on the panel still drawn.
+  const pending = async (v, act) => {
+    fs.writeFileSync(dir + '/hold', '');
+    await page.click(`#shep-ds-view label:has(input[value='${v}'])`);
+    await waitFile(dir + '/entered');
+    await page.click(act);
+    await page.waitForTimeout(300);
+    fs.writeFileSync(dir + '/release', '');
+  };
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-view', { state: 'visible' });
+  await quiet();
+  if (scenario === 'open') {
+    await view('evaluation', '#shep-ds-ev-main'); await quiet();
+    await during('#shep-ds-ev-open', 'sources', '#shep-ds-ev-main');
+  } else if (scenario === 'close') {
+    await view('evaluation', '#shep-ds-ev-main'); await quiet();
+    await page.click('#shep-ds-ev-open');
+    await page.waitForSelector('#shep-ds-ev-form', { state: 'visible' }); await quiet();
+    await during('#shep-ds-ev-close', 'sources', '#shep-ds-ev-form');
+  } else if (scenario === 'srcclose') {
+    await view('sources', '#shep-ds-src-main'); await quiet();
+    await page.click('#shep-ds-src-details button[data-act="change"]');
+    await page.waitForSelector('#shep-ds-src-form', { state: 'visible' }); await quiet();
+    await during('#shep-ds-src-close', 'workspaces', '#shep-ds-src-form');
+  } else if (scenario === 'change') {
+    await view('sources', '#shep-ds-src-main'); await quiet();
+    await pending('workspaces', '#shep-ds-src-details button[data-act="change"]');
+  } else if (scenario === 'row') {
+    await pending('sources', '#shep-ds-table tr[data-key] td:first-child');
+  }
+  await page.waitForTimeout(500);
+  await quiet();
+  const after = await facts();
+  await page.screenshot({ path: shot });
+  console.log(JSON.stringify(after));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def _hold_once(real, flags: Path):
+    """`real`, held once while the flag file ``hold`` exists: it writes ``entered`` and waits
+    for ``release`` (the browser script writes both ends), so the event order is the test's."""
+    import functools
+    import time
+
+    @functools.wraps(real)
+    def held(*args, **kwargs):
+        hold = flags / "hold"
+        if hold.exists():
+            hold.unlink()
+            (flags / "entered").write_text("")
+            deadline = time.monotonic() + 30
+            while not (flags / "release").exists():
+                assert time.monotonic() < deadline, "never released"
+                time.sleep(0.02)
+        return real(*args, **kwargs)
+    return held
+
+
+#: Each race: what is held, the view shown after it, and the panels that view must not show.
+_RACES = {
+    "open": ("evaluation_import.read_intake", "sources", ("shep-ds-ev-form", "shep-ds-ev-side")),
+    "close": ("evaluation_import._discard", "sources", ("shep-ds-ev-side", "shep-ds-ev-form")),
+    "srcclose": ("sources_view._unsaved", "workspaces", ("shep-ds-src-side", "shep-ds-src-form")),
+    "change": ("datasets_page.view_updates", "workspaces", ("shep-ds-src-form", "shep-ds-src-side")),
+    "row": ("datasets_page.view_updates", "sources", ("shep-ds-ws-side", "shep-ds-ws-main")),
+}
+
+
+@pytest.mark.parametrize("scenario", list(_RACES))
+def test_in_a_browser_an_answer_after_a_view_chosen_shows_no_panel_of_another_view(
+        scenario, tmp_path, monkeypatch):
+    """**F1 and F2 of the fix stage, in a real browser** (the event order fixed by holding one
+    server step on flag files, never a sleep): Evaluation data's Import version… answered
+    after Sources was chosen (its import folder slow to list), its Close answered after
+    Sources was chosen, Sources' Close answered after Workspaces was chosen, Change source…
+    pressed on Sources' details while the switch to Workspaces was still being drawn, and a
+    Workspaces row clicked while the switch to Sources was. In each, the view chosen shows
+    its own panels and none of the view left. At 2447217 each showed the left view's form or
+    details as a third panel (the functional review's out/open.png, out/pendingswitch.png)."""
+    import importlib
+
+    from src.api.services.training_manager import training_manager
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.registered_cohort import (graph_source_cases, import_version,
+                                                  write_demo_workspace, write_source)
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    roots = {k: tmp_path / k for k in ("workspaces", "registry", "intake", "sources")}
+    for folder in roots.values():
+        folder.mkdir()
+    demo = write_demo_workspace(roots["workspaces"] / "demo")
+    import_version(roots["registry"], demo,
+                   write_source(tmp_path / "cases.json", graph_source_cases(demo)),
+                   label="ref-demo", role="demo")
+    write_source(roots["intake"] / "clinic-cases.json", graph_source_cases(demo))
+    for key, name in (("workspaces", "SHEPHERD_WORKSPACES_ROOT"), ("registry", "SHEPHERD_REGISTRY"),
+                      ("intake", "SHEPHERD_INTAKE_DIR"), ("sources", "SHEPHERD_SOURCES_DIR")):
+        monkeypatch.setenv(name, str(roots[key]))
+    operator_mode(monkeypatch)
+    monkeypatch.setattr(training_manager, "last_job", lambda kind: None)
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: [])
+    monkeypatch.setattr(training_manager, "busy_reason", lambda resource="gpu": None)
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    flags = tmp_path / "flags"
+    flags.mkdir()
+    held, shown, absent = _RACES[scenario]
+    module, name = held.split(".")
+    target = importlib.import_module(f"src.webui.components.{module}")
+    monkeypatch.setattr(target, name, _hold_once(getattr(target, name), flags))
+    shots = Path(os.environ.get("SHEP_SHOTS") or tmp_path / "shots")
+    shots.mkdir(parents=True, exist_ok=True)
+    script = (_RACE_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+              .replace("__PANELS__", json.dumps(list(_PANELS))))
+    with served(create_gradio_app(), **mount_options()) as base:
+        after = run_node(script, tmp_path, base[:-len("gradio_api")], str(flags), scenario,
+                         str(shots / f"race-{scenario}.png"), timeout=300)
+    assert after["view"] == shown, after
+    assert not any(after[panel] for panel in absent), f"{scenario}: {after}"
+    own = {"sources": "shep-ds-src-main", "workspaces": "shep-ds-ws-main"}[shown]
+    assert after[own], after
+
+
+def test_new_workspace_offers_a_file_kept_while_the_page_stays_open(built, tmp_path, monkeypatch):
+    """**The build form reads the store where it is drawn** (the fix stage's F5). The page's
+    data was read as it opened, before any source file was kept; the files are kept while
+    Datasets stays open (a download ending). New workspace… offers them at once, each role's
+    one ready file chosen, and writes the store as read back to the page's data (a field's
+    check then sees the same files); so does the build's read when Workspaces is chosen. At
+    2447217 every select was empty and said "No MONDO file is ready. Get one in Sources." until
+    the page was reloaded (the functional review's r2-at-head.txt)."""
+    from tests.fixtures.operator_access import operator_request
+
+    empty = tmp_path / "no-files-yet"
+    empty.mkdir()
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(empty))
+    stale = dsp.read_datasets()
+    assert stale["source_files"] == []
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(built["sources"]))      # now kept
+    out = bf._on_new(dsp.WORKSPACES, stale, OPERATOR_ACCESS, operator_request(monkeypatch))
+    drawn = dict(zip(_DRAWN, out[3:3 + bf.DRAWN]))
+    digests = built["digests"]
+    assert drawn["hpo"]["value"] == digests["hpo"], drawn["hpo"]
+    assert sorted(v for _l, v in drawn["mondo"]["choices"]) == sorted([digests["mondo"],
+                                                                         built["older"]])
+    assert "No MONDO file is ready" not in _text(drawn["note_mondo"])
+    assert {f["sha256"] for f in out[-1]["source_files"]} >= set(digests.values())
+    demo, _ctx, fns = _page()
+    opening = fns["_opening"]
+    values = list(bf.values_of([None] * len(bf.FIELDS)).values())
+    shown = opening.fn(dsp.WORKSPACES, stale, bf.DETAILS, None, None, [], OPERATOR_ACCESS, None,
+                       {}, *values)
+    assert {f["sha256"] for f in shown[-1]["source_files"]} >= set(digests.values())
+    assert opening.outputs[-1] is fns["_refresh"].outputs[0]      # the page's data, written last
+
+
+def test_a_built_workspaces_releases_are_said_once_in_its_details(built):
+    """**Each fact once** (the fix stage's D2). A narrow table drops its Sources column and the
+    details say the row's facts first (`optional_html`); a workspace built from files also
+    draws its Sources group, which lists each release with its file, so the moved Sources row
+    is drawn only for a workspace with no group (a synthetic one, its cell's words). At
+    2447217 the details at 1280 x 720 said "MONDO 2026-11-03 · HPO 2026-09-01" just above the
+    Sources (4) group that names the same releases."""
+    data = dsp.read_datasets()
+    details = dsp.details_html(data, "fixture-2026-11")
+    moved = re.search(r'class="shep-ds-optkv">(.*?)</dl>', details, re.S).group(1)
+    assert "Built (UTC)" in moved and "Sources" not in _text(moved), _text(moved)
+    assert "2026-11-03" not in _text(moved)
+    assert "Sources (4)" in _text(details) and "2026-11-03" in _text(details)
+    row = next(x for x in data["rows"] if x["name"] == "fixture-2026-11")
+    assert "Sources" in _text(dsp.optional_html(row))          # no group: the row says them
+    assert "Sources" not in _text(dsp.optional_html(row, grouped=True))
+
+
+#: The design review's geometry (the fix stage's D1 and D4-D9), read at each stop: the boxes of
+#: Choose a file…, the line beside it, the limit and a send under it, Cancel sending's look
+#: against Choose a file…'s; Add a file's title, From, the import folder's pick and Add; the
+#: build form's and Change source…'s first field and its note; the workspaces table's marked
+#: row against a plain one.
+_DESIGN_JS = r"""() => {
+  const q = (s) => document.querySelector(s);
+  const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none';
+  const box = (e) => { if (!shown(e)) { return null; } const r = e.getBoundingClientRect();
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const words = (e) => { if (!shown(e)) { return null; } const g = document.createRange(); g.selectNodeContents(e);
+    const rs = [...g.getClientRects()].filter((x) => x.width > 1 && x.height > 1);
+    return rs.length ? { l: Math.min(...rs.map((x) => x.left)), t: Math.min(...rs.map((x) => x.top)),
+                         r: Math.max(...rs.map((x) => x.right)), b: Math.max(...rs.map((x) => x.bottom)) } : null; };
+  const look = (e) => { if (!shown(e)) { return null; } const s = getComputedStyle(e);
+    return { h: Math.round(e.getBoundingClientRect().height * 2) / 2, fs: s.fontSize, fw: s.fontWeight,
+             bg: s.backgroundColor, radius: s.borderTopLeftRadius }; };
+  const mark = (td) => { if (!shown(td)) { return null; } const s = getComputedStyle(td); return [s.backgroundColor, s.boxShadow]; };
+  const send = '#shep-ds-src-send-mondo';
+  const tables = [...document.querySelectorAll('#shep-ds-src-details .shep-tbl-wrap')].filter(shown);
+  return {
+    choose: box(q(send + '-choose')), chooseLook: look(q(send + '-choose')),
+    why: words(q(send + '-why .shep-why-line')), limit: words(q(send + ' .shep-intake-limit')),
+    sending: box(q(send + ' .shep-intake-sending:not(:empty)')),
+    cancel: look(q(send + ' [data-act="cancel"]')),
+    title: words(q('#shep-ds-src-add-title h3')), from: box(q('#shep-ds-src-from .wrap:not(.default)')),
+    above: tables.length ? box(tables[tables.length - 1]) : null,
+    pickLabel: words(q('#shep-ds-src-intake .container > span')),
+    select: box(q('#shep-ds-src-intake .wrap:has(> .wrap-inner)')), add: box(q('#shep-ds-src-add')),
+    name: box(q('#shep-ds-build-name .input-container')), nameNote: words(q('#shep-ds-build-name-note .shep-ds-sub2')),
+    urls: box(q('#shep-ds-src-urls textarea')), urlsNote: words(q('#shep-ds-src-urls-note .shep-ds-sub2')),
+    build: shown(q('#shep-ds-build-panel')),
+    marked: [...document.querySelectorAll('#shep-ds-table tr.shep-on td:first-child')].map(mark).filter(Boolean),
+    plain: mark(q('#shep-ds-table tbody tr:not(.shep-on) td:first-child')),
+  };
+}"""
+
+
+def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_path):
+    """**The design review's layout findings, measured in the real page** (the fix stage's D1,
+    D4 to D9; the WebUI skill's §2, §3 and §12), at the owner's window and the display floor,
+    with no layout finding or shared UI problem at any stop:
+
+    - D1: a file being sent draws its block (Sending, the bar, Keep this page open, Cancel
+      sending) under Choose a file…, on its edge, as the limit; nothing but a reason stands
+      beside the dimmed button (at 2447217 a four-line column beside it, 146 px in);
+    - D9: Cancel sending has Choose a file…'s height, size and weight (it was a third style);
+    - D8: a read-only viewer's "Operator controls only" stands beside 🔒 Choose a file…;
+    - D5: Add's bottom is the import folder select's bottom (11 px lower);
+    - D6: From is as far from the pick's label as from Choose a file… (34 px against 19), and
+      Add a file's title is closer to its content than to the files table above it;
+    - D7: a field's note sits the form's gap under its field (23 px, as far as the next title);
+    - D4: while the build occupies the details' place, no row is marked (the mockups B1, B3)."""
+    import os
+
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import (READ_ONLY_HEADERS, layout_problems, node_with_playwright,
+                                        ui_problems, walk_ui)
+    from tests.fixtures.datasets_states import (SOURCES, THIS_COMPUTER, WORKSPACES, _role,
+                                                _sending, build_world, use_state)
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    shots = Path(os.environ.get("SHEP_SHOTS") or tmp_path / "shots")
+    shots.mkdir(parents=True, exist_ok=True)
+    sizes = ((1850, 960), (1280, 720))
+
+    def stops(views):
+        return [{"size": list(size), "page": "datasets", "tag": tag, "focus": False,
+                 "act": [{"top": True}, *steps] if n == 0 else [{"top": True}]}
+                for tag, steps in views for n, size in enumerate(sizes)]
+
+    world = build_world(tmp_path / "world")
+    seen = []
+    with served(create_gradio_app(), **mount_options()) as base:
+        page = base[:-len("gradio_api")]
+        with use_state("partial", world):
+            (tmp_path / "op").mkdir()
+            seen += walk_ui(page, tmp_path / "op", stops((
+                ("intake", [*SOURCES, *_role("mondo")]), ("computer", THIS_COMPUTER),
+                ("source-form", [{"click": "#shep-ds-src-change"}, {"wait": "#shep-ds-src-form"}]),
+                ("build-form", [*WORKSPACES, {"click": "#shep-ds-new"},
+                                {"wait": "#shep-ds-build-panel"}]))),
+                shots=shots / "operator", extra_js=_DESIGN_JS)
+            (tmp_path / "ro").mkdir()
+            seen += walk_ui(page, tmp_path / "ro", stops((
+                ("ro-computer", [*SOURCES, *_role("mondo"), *THIS_COMPUTER]),)),
+                shots=shots / "read_only", extra_js=_DESIGN_JS, headers=READ_ONLY_HEADERS)
+        with use_state("sending", world):
+            (tmp_path / "send").mkdir()
+            seen += walk_ui(page, tmp_path / "send", stops((
+                ("sending", [*_sending("hold", 2_000_000),
+                             {"wait": '#shep-ds-src-send-mondo [data-act="cancel"]'}]),)),
+                shots=shots / "operator", extra_js=_DESIGN_JS)
+    by = {(s["tag"], s["size"]): s["extra"] for s in seen}
+    assert len(by) == 6 * len(sizes), sorted(by)
+    found = []
+
+    def check(name, ok, *facts):
+        if not ok:
+            found.append(f"{name}: {facts}")
+
+    for w, h in sizes:
+        size = f"{w}x{h}"
+        g = by[("sending", size)]
+        choose, sending, limit = g["choose"], g["sending"] or {}, g["limit"]
+        check(f"D1 {size} the send under Choose a file…, on its edge",
+              sending and abs(sending["l"] - choose["l"]) <= 1 and sending["t"] >= choose["b"],
+              choose, sending)
+        check(f"D1 {size} the limit under Choose a file…, on its edge",
+              abs(limit["l"] - choose["l"]) <= 1 and limit["t"] >= choose["b"], choose, limit)
+        check(f"D9 {size} Cancel sending drawn as Choose a file…",
+              g["cancel"]["h"] == g["chooseLook"]["h"]
+              and (g["cancel"]["fs"], g["cancel"]["fw"]) == (g["chooseLook"]["fs"],
+                                                            g["chooseLook"]["fw"]),
+              g["cancel"], g["chooseLook"])
+        g = by[("ro-computer", size)]
+        choose, why = g["choose"], g["why"]
+        check(f"D8 {size} Operator controls only beside 🔒 Choose a file…",
+              why and why["l"] >= choose["r"] - 1
+              and choose["t"] <= (why["t"] + why["b"]) / 2 <= choose["b"], choose, why)
+        g = by[("intake", size)]
+        check(f"D5 {size} Add's bottom on the select's",
+              abs(g["add"]["b"] - g["select"]["b"]) <= 1, g["add"], g["select"])
+        pick_gap = g["pickLabel"]["t"] - g["from"]["b"]
+        check(f"D6 {size} Add a file's title nearer its content than the table above",
+              (g["from"]["t"] - g["title"]["b"]) <= (g["title"]["t"] - g["above"]["b"]) / 2,
+              g["above"], g["title"], g["from"])
+        g = by[("computer", size)]
+        choose_gap = g["choose"]["t"] - g["from"]["b"]
+        check(f"D6 {size} From as far from the pick as from Choose a file…, within a group",
+              abs(pick_gap - choose_gap) <= 4 and max(pick_gap, choose_gap) <= 12,
+              pick_gap, choose_gap)
+        g = by[("source-form", size)]
+        check(f"D7 {size} the addresses' note under its field",
+              0 <= g["urlsNote"]["t"] - g["urls"]["b"] <= 10, g["urls"], g["urlsNote"])
+        g = by[("build-form", size)]
+        check(f"D7 {size} the name's note under its field",
+              g["build"] and 0 <= g["nameNote"]["t"] - g["name"]["b"] <= 10,
+              g["name"], g["nameNote"])
+        check(f"D4 {size} no row marked beside the build",
+              g["marked"] and g["plain"] and all(m == g["plain"] for m in g["marked"]),
+              g["marked"], g["plain"])
+    assert found == [], "\n".join(found)
+    assert ui_problems(seen) == []
+    assert layout_problems(seen, pages=("datasets",)) == []

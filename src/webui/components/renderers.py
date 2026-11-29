@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from typing import (Any, Callable, Dict, Hashable, Iterable, List, Mapping, NamedTuple,
                     Optional, Sequence, Tuple)
 
+from src.config.kg_sources import SOURCE_ROLES
 from src.config.recipe import FROZEN_PARTS, unread_settings
 from src.config.server_settings import (
     GPU_LOCK_NOTICE,
@@ -44,6 +45,7 @@ from src.config.server_settings import (
     PLACE_NAMES,
     REGISTRY_NOTICE,
     SEVERAL_ACTIONS,
+    SOURCES_DIR_NOTICE,
     WORKSPACES_ROOT_NOTICE,
 )
 from src.evaluation.caveats import (
@@ -640,18 +642,45 @@ def built_text(build: Optional[Mapping[str, Any]]) -> Optional[str]:
     return "built " + moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def sources_text(releases: Any) -> str:
-    """The dataset record's sources as each declares its release: "HPO 2026-09-01 ·
-    MONDO release not declared"; empty when it declares none (`sources_html`
-    says why)."""
+#: The source roles whose release a dataset record never declares: the two annotation
+#: files (a build records ``null`` for them, INTERFACE_SPEC §6 risk 1; their release is
+#: the source store's receipt's, joined by digest in the workspace's details).
+ANNOTATION_ROLES = ("phenotype_hpoa", "genes_to_phenotype")
+
+
+def release_words(version: Any) -> str:
+    """**A declared version as the GUI says it**: its release, the last part of a path-like
+    ``data-version`` ("hp/releases/2026-09-01" and "releases/2026-11-03" read "2026-09-01"
+    and "2026-11-03", as the CP0 mockups draw them), any other version as declared; the
+    whole declaration stays in the source store's receipt and the dataset record."""
+    text = str(version or "")
+    last = text.rstrip("/").rsplit("/", 1)[-1]
+    return last if "/" in text and last else text
+
+
+def _release_facts(releases: Any) -> List[str]:
+    """Each ontology release a dataset record declares, "HPO 2026-09-01" (`sources_text`)."""
     parts = []
     for source in releases or ():
-        if not isinstance(source, Mapping):
+        if not isinstance(source, Mapping) or source.get("role") in ANNOTATION_ROLES:
             continue
         role = str(source.get("role") or "source").upper()
         version = source.get("declared_version")
-        parts.append(f"{role} {version}" if version else f"{role} release not declared")
-    return " · ".join(parts)
+        parts.append(f"{role} {release_words(version)}" if version
+                     else f"{role} release not declared")
+    return parts
+
+
+def sources_text(releases: Any) -> str:
+    """The dataset record's sources as each declares its release: "HPO 2026-09-01 ·
+    MONDO release not declared"; empty when it declares none (`sources_html`
+    says why). **The two ontology releases** (INTERFACE_SPEC §4.4): the
+    annotation files are left out, since no record declares their release (a
+    build from four files read "… · PHENOTYPE_HPOA release not declared ·
+    GENES_TO_PHENOTYPE release not declared", the Datasets round, 2026-11-29);
+    the workspace's details list all four (`source_row_html`). Each release in
+    its words (`release_words`)."""
+    return " · ".join(_release_facts(releases))
 
 
 def origin_of(item: Any) -> Optional[str]:
@@ -736,10 +765,13 @@ def sources_html(item: Any) -> str:
     record's own missing state, "Not recorded" (no split manifest, a manifest
     that binds no record, or a build from files that declares no release)
     apart from "Unknown" (the record was not read): the fingerprint cell's
-    word for the same cause. Never "—", which means "no value here"."""
-    text = sources_text(_get(item, "declared_releases"))
-    if text:
-        return e(text)
+    word for the same cause. Never "—", which means "no value here". Each
+    release is one fact of a chain, whole on its line where the line holds it
+    (`chain_html`: a files build's "MONDO 2026-11-03 · HPO 2026-09-01" broke
+    inside "HPO hp/releases/…" in Datasets' table, the Datasets round)."""
+    facts = _release_facts(_get(item, "declared_releases"))
+    if facts:
+        return chain_html(*facts)
     origin = origin_of(item)
     if origin == "synthetic":
         return e(SYNTHETIC_SOURCES)
@@ -772,6 +804,11 @@ def count_text(value: Any) -> str:
             else NOT_RECORDED.lower())
 
 
+#: **The decimal units every size the GUI names is said in** (the Datasets round's §4.2:
+#: MB = 10**6 bytes), largest first: `size_words` and `progress_words` alike.
+SIZE_UNITS = (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3))
+
+
 def size_words(size: Any) -> Optional[str]:
     """**A file's size in decimal units**, as every size limit and file the GUI names one
     (MB = 10**6 bytes, the Datasets round's §4.2, so the words beside a limit are exact):
@@ -781,13 +818,25 @@ def size_words(size: Any) -> Optional[str]:
     binary fraction's tie to even)."""
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
         return None
-    for unit, scale in (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3)):
+    for unit, scale in SIZE_UNITS:
         if size >= scale:
             if size < 100 * scale:
                 whole, tenth = divmod((size * 10 + scale // 2) // scale, 10)
                 return f"{whole}.{tenth} {unit}" if tenth else f"{whole} {unit}"
             return f"{(size + scale // 2) // scale} {unit}"
     return f"{size} byte{'' if size == 1 else 's'}"
+
+
+def progress_words(done: Any, total: Any) -> str:
+    """**Real bytes only** (T03.2): "23.4 of 53.4 MB", both in the total's unit, while the
+    total is declared; else "12.1 MB received" (`size_words`); never a percent or a time
+    estimate."""
+    if isinstance(total, int) and total > 0 and isinstance(done, int):
+        for unit, scale in SIZE_UNITS:
+            if total >= scale:
+                return f"{done / scale:.1f} of {total / scale:.1f} {unit}"
+        return f"{done} of {total} bytes"
+    return f"{size_words(done if isinstance(done, int) else 0)} received"
 
 
 def dataset_details_html(row: Mapping[str, Any], facts: Optional[Mapping[str, Any]], *,
@@ -1030,13 +1079,15 @@ def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
     return _marked(kind, f"{inner} {more}", classes, tag="div")
 
 
-def marked_line(kind: str, words: Any) -> str:
+def marked_line(kind: str, words: Any, *, after: str = "") -> str:
     """**A state said as a sentence** (more than a state's word: "Nothing is
     set yet. …"): a reason line (``shep-reason``, at the measure) led by the
     state's mark in a column of its own (`_marked`), so a long sentence wraps
     at the measure, its lines on its words' edge; `status_mark` is for a
-    state's word in a line of other words. `words` escaped."""
-    return _marked(kind, e(words), "shep-reason")
+    state's word in a line of other words. `words` escaped; `after`, HTML these
+    renderers built (a link-styled button to where the state is shown), closes
+    the line's words."""
+    return _marked(kind, e(words) + (f" {after}" if after else ""), "shep-reason")
 
 
 def _go(notice: Mapping[str, Any], go: bool) -> str:
@@ -1289,10 +1340,13 @@ REASONS: Dict[str, Reason] = {
     "workspaces_root": Reason("Needs a workspaces folder", "notice", WORKSPACES_ROOT_NOTICE.key),
     "registry": Reason("Needs a results registry", "notice", REGISTRY_NOTICE.key),
     "intake": Reason("Needs an import folder", "notice", INTAKE_DIR_NOTICE.key),
+    "sources_dir": Reason("Needs a source files folder", "notice", SOURCES_DIR_NOTICE.key),
     "workspaces_root_unusable": Reason("Workspaces folder not usable", "notice",
                                        WORKSPACES_ROOT_NOTICE.key),
     "registry_unusable": Reason("Results registry not usable", "notice", REGISTRY_NOTICE.key),
     "intake_unusable": Reason("Import folder not usable", "notice", INTAKE_DIR_NOTICE.key),
+    "sources_dir_unusable": Reason("Source files folder not usable", "notice",
+                                   SOURCES_DIR_NOTICE.key),
     "gpu_busy": Reason("GPU in use", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
     "gpu_problem": Reason("GPU lock not usable", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
 }
@@ -1300,11 +1354,12 @@ REASONS: Dict[str, Reason] = {
 REASON_PHRASES: Dict[str, str] = {key: reason.phrase for key, reason in REASONS.items()}
 #: A notice's key as a cause key (``intake_dir`` is the cause ``intake``).
 _NOTICE_CAUSE = {WORKSPACES_ROOT_NOTICE.key: "workspaces_root", REGISTRY_NOTICE.key: "registry",
-                 INTAKE_DIR_NOTICE.key: "intake"}
+                 INTAKE_DIR_NOTICE.key: "intake", SOURCES_DIR_NOTICE.key: "sources_dir"}
 #: Where each notice's next step is in the GUI, for a phrase whose notice the
 #: screen does not draw.
 _NOTICE_TARGET = {n.key: n.target for n in (WORKSPACES_ROOT_NOTICE, REGISTRY_NOTICE,
-                                            INTAKE_DIR_NOTICE, GPU_LOCK_NOTICE)}
+                                            INTAKE_DIR_NOTICE, SOURCES_DIR_NOTICE,
+                                            GPU_LOCK_NOTICE)}
 
 
 def reason_key(cause: Any) -> Optional[str]:
@@ -1419,6 +1474,110 @@ def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False
         return (f'<p class="shep-reason shep-why-line"{rel}><span aria-hidden="true">{LOCK}</span>'
                 f'<span class="shep-nb-text">{phrase}</span></p>')
     return _marked("neutral", phrase, "shep-reason shep-nb-rel shep-why-line", rel)
+
+
+# ---------------------------------------------------------------------------
+# The Datasets round (INTERFACE_SPEC §2.10, §4.4): a source file's row, a data job's state
+# ---------------------------------------------------------------------------
+#: **The four source roles by their names in the GUI** (§4.4: front-loaded and plain; the
+#: file name is secondary), in `SOURCE_ROLES`' order: the order a Get runs them and a
+#: build reads them, so every list of them on the Datasets page reads alike.
+SOURCE_ROLE_NAMES: Dict[str, str] = dict(zip(SOURCE_ROLES, (
+    "MONDO", "HPO", "Disease annotations", "Gene annotations")))
+#: **How a kept source file was acquired**, by its newest receipt's ``method``
+#: (`source_store.Receipt`).
+ACQUIRED_WORDS = {"download": "Downloaded", "upload": "From this computer",
+                  "server_file": "From the import folder", "adopted": "Checked where kept"}
+#: A file that names no release inside itself (§4.4: never "—").
+NOT_DECLARED = "Not declared"
+
+
+def source_version_html(version: Any, *, known: bool = True) -> str:
+    """**A source file's declared version** (§4.4): the release it names inside itself;
+    "○ Not declared" when it names none (never "—"); "○ Unknown" when nothing checked it
+    (`known` False: no receipt says what was read)."""
+    if not known:
+        return status_mark("neutral", UNKNOWN)
+    if not version:
+        return status_mark("neutral", NOT_DECLARED)
+    shown = release_words(version)
+    title = f' title="{e(version)}"' if shown != str(version) else ""
+    return f'<span class="shep-nowrap"{title}>{e(shown)}</span>'
+
+
+
+def acquired_words(receipts: Any) -> Optional[str]:
+    """How a kept source file was acquired, by its newest receipt (`ACQUIRED_WORDS`); None
+    with no receipt (INTERFACE_SPEC §3: a missing receipt reads as unknown)."""
+    receipts = [x for x in receipts or () if isinstance(x, Mapping)]
+    if not receipts:
+        return None
+    return ACQUIRED_WORDS.get(str(receipts[-1].get("method")), "Acquired")
+
+
+def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optional[str]) -> str:
+    """**One source file as a table row** (a workspace's Sources (n), each file joined by its
+    digest to the source store's receipts, INTERFACE_SPEC §2.6): the role by its GUI name
+    (`SOURCE_ROLE_NAMES`), its declared version (`source_version_html`), its 12-hex digest
+    (no Copy: the full value is its title) and how it was acquired, "○ Unknown" with no
+    receipt (`acquired_words`)."""
+    name = SOURCE_ROLE_NAMES.get(str(role), str(role))
+    how = e(acquired) if acquired else status_mark("neutral", UNKNOWN)
+    return (f'<tr><td class="shep-w600">{e(name)}</td><td class="shep-nowrap">{version_html}</td>'
+            f'<td class="shep-nowrap">{fingerprint_value(digest, what=f"{name} digest", copy=False)}'
+            f"</td><td>{how}</td></tr>")
+
+
+#: **A data job's status** (`TrainingManager.job_status`) **as its status mark** (the
+#: skill's §6): running the spinner, a cancel under way the stop square, done filled, a
+#: failure the cross, cancelled and interrupted hollow.
+JOB_MARKS = {"starting": "running", "running": "running", "stopping": "stopping",
+             "completed": "ok", "failed": "error", "cancelled": "neutral",
+             "interrupted": "neutral"}
+
+
+def job_time(stamp: Any) -> Optional[str]:
+    """**A data job's UTC stamp** ("…Z", `TrainingManager.job_status`) as its state says
+    it: "07:44 UTC", with its date when it is not today's (UTC); None for no stamp."""
+    try:
+        moment = datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return None
+    day = moment.strftime("%Y-%m-%d")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return moment.strftime("%H:%M UTC") + ("" if day == today else f" on {day}")
+
+
+def job_mark(status: Any, *, after_publish: bool = False) -> str:
+    """The status mark row of a data job's `status` (`JOB_MARKS`): a job interrupted after
+    its publish is complete (§4.4), so it is done; a status this build does not name, an
+    error."""
+    if status == "interrupted" and after_publish:
+        return "ok"
+    return JOB_MARKS.get(str(status), "error")
+
+
+def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then: str = "",
+                   rows: Sequence[Tuple[str, str]] = (), keep: str = "") -> str:
+    """**A data job's state, the one renderer** (the CP0 mockups' open point 6: a named
+    renderer, not a setting's notice dressed as one), for both kinds of data job, where
+    each is drawn (a download in Datasets › Sources, a build in Workspaces' details' place):
+    the state's mark (`job_mark`), its colour and its `lead` (the state and what it means,
+    in 20 words or fewer). Alone, one line (``shep-ds-job``: the running spinner included);
+    with `then` (the consequence, then the next step) or `rows` (the long reason as term
+    rows: HTML these renderers built and escaped), the message shape (the skill's §2): the
+    mark in a column of its own, the lead, `then`, and "Details ›" closing the last line,
+    its rows under it (R-DETAILS), kept open as the reader left it while it shows the same
+    job (`keep`). No ``data-notice`` key: it is no setting's notice."""
+    kind = job_mark(status, after_publish=after_publish)
+    if not then and not rows:
+        return f'<p class="shep-reason shep-ds-job">{status_mark(kind, lead)}</p>'
+    inner = f'<span class="shep-st-w shep-st-{STATUS_MARKS[kind][1]}">{e(lead)}</span>'
+    if then:
+        inner += f' <span class="shep-nb-then">{e(then)}</span>'
+    more = _details((), lead=summary_list(rows), keep=keep) if rows else ""
+    return (f'<div class="shep-nb shep-nb-{kind}">'
+            f'{_with_details(kind, inner, "shep-nb-line", more)}</div>')
 
 
 #: Why a workspace without a readable manifest is not trainable, in short words:
@@ -3870,6 +4029,20 @@ def model_facts_html(facts: ModelFacts, *, focus: Optional[str] = None,
 
 
 __all__ = [
+    "ACQUIRED_WORDS",
+    "ANNOTATION_ROLES",
+    "JOB_MARKS",
+    "NOT_DECLARED",
+    "SIZE_UNITS",
+    "SOURCE_ROLE_NAMES",
+    "acquired_words",
+    "job_mark",
+    "job_time",
+    "job_state_html",
+    "progress_words",
+    "release_words",
+    "source_row_html",
+    "source_version_html",
     "CURRENT_DATASET",
     "DETAILS_WORD",
     "DISABLED_MARK",

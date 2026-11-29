@@ -4,11 +4,13 @@ Research › Prepare › Datasets: the server's workspaces and their evaluation 
 `docs/working/PLAN_TEST_RESULTS.md` §6, "M5's boundaries", and the Datasets
 round (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §2.10, phase 1): one
 page, its views chosen by a level-3 segmented control over both panels
-(`VIEWS`, ``#shep-ds-view``): **Workspaces** (the default) and **Evaluation
-data** (`evaluation_import.create_evaluation_view`; the Sources view is the GUI
-lane's). Every view has one form: a list on the left, the selected item's
-details on the right, each panel one scroll region between its header and its
-footer, the footer holding its one primary action.
+(`VIEWS`, ``#shep-ds-view``): **Workspaces** (the default), **Sources** (the
+four source files a workspace is built from, and the data job that gets them:
+`sources_view.create_sources_view`) and **Evaluation data**
+(`evaluation_import.create_evaluation_view`). Every view has one form: a list
+on the left, the selected item's details on the right, each panel one scroll
+region between its header and its footer, the footer holding its one primary
+action.
 
 - **One selection.** The views share the workspace selected (``selected``), and
   every writer of it or of the view shown (the page's opening, a row chosen, the
@@ -60,20 +62,28 @@ dataset renderer (`renderers.dataset_identity_html` and its pieces).
   link's target outside the root) becomes "a path outside the workspaces
   root", and a refused root setting is said without its path.
 - **"Use for training ›"** selects the workspace in this session's Training run
-  bar and opens Training; it changes nothing on the server (`USE_NOTE`, the one
-  place the page says so). It is queued in the group of every writer of that workspace
+  bar and opens Training; it changes nothing on the server, the served model
+  included (`USE_NOTE`, the one place the page says so; A19). It is queued in the
+  group of every writer of that workspace
   (`PageContext.training_workspace_writes`), after any render of Training's run
   bar asked before it.
-- **Building datasets**: they are built on the server with the CLI
-  (`BUILD_COMMAND`, the demo's `DEMO_COMMAND`). With no workspaces folder,
-  the table's place shows the folder's notice (`workspaces.setting_notice`,
-  drawn once by `renderers.notice_block`) as numbered steps: choose the
-  folder (the notice's link to Settings › Data locations), then build a
-  dataset in it (`BUILD_STEP`), the commands a row each under the steps
-  (`commands_html`: the token and its Copy, never inside a sentence); with
-  a folder that lists no workspace, its own empty words, the same step and
-  rows. Under a listed table, one quiet line (`BUILD_LINE`) and the rows;
-  nothing else on the page repeats it.
+- **Building a workspace** (the Datasets round, T06): **New workspace…** in the
+  list's footer opens the build form in the details' place, and the build it
+  starts is drawn there, as its stages (`build_form`); a build this tab started
+  selects its new workspace when it is published, its details opening with
+  "● New: your build published it." (`build_form.NEW_LINE`). With no workspaces
+  folder, the table's place shows the folder's notice
+  (`workspaces.setting_notice`, drawn once by `renderers.notice_block`), its
+  link to Settings › Data locations the one next step; with a folder that lists
+  no workspace, its own empty words and the one next step, New workspace…
+  (`BUILD_NEXT`). The command line stays documented in the deployment guides,
+  never shown here (INTERFACE_SPEC §5.5, §5.6).
+- **Sources (n)** in the selected workspace's details: the source files its
+  dataset record names, each by role, declared version, digest and how it was
+  acquired, joined by digest to the source store's receipts
+  (`workspaces.record_sources`, `server_lists.list_sources`,
+  `renderers.source_row_html`); a file the store does not keep reads "Unknown"
+  (INTERFACE_SPEC §3).
 - **Laid out by what it holds** (the UI sweep of 2026-11-22): the two panels
   grow from their own bases (`--shep-panel-basis`, `--shep-panel-grow`), the
   table's panel no narrower than the table with its optional columns
@@ -82,10 +92,12 @@ dataset renderer (`renderers.dataset_identity_html` and its pieces).
   say them), and an empty list asks for no table's width.
 
 What every request sees is read from small JSON files (the manifest, the
-dataset record, the build record, the registry's version manifests), never a
-checkpoint, so a request D8 refuses sees the same lists. The acts are gated
-(D8): an import and the checkpoint list a KG edge set is taken from
-(`evaluation_import`); "Use for training ›" changes only this session's run bar.
+dataset record, the build record, the registry's version manifests, the source
+store's receipts), never a checkpoint, so a request D8 refuses sees the same
+lists. The acts are gated (D8): a build and its cancel (`build_form`), a
+download and the source settings (`sources_view`), an import and the checkpoint
+list a KG edge set is taken from (`evaluation_import`); "Use for training ›"
+changes only this session's run bar.
 
 Module: src/webui/components/datasets_page.py
 """
@@ -96,10 +108,12 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
 
+from src.webui.components import build_form as bf
 from src.webui.components import evaluation_import as ev
 from src.webui.components import file_intake
 from src.webui.components import renderers as r
-from src.webui.components.help import copy_button, help_button
+from src.webui.components import sources_view as sv
+from src.webui.components.help import help_button
 from src.webui.components.served_status import read_status, serving_workspace
 from src.webui.components.workspaces import (
     OUTSIDE_PATH,
@@ -120,9 +134,9 @@ from src.webui.style import (CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARRO
 logger = logging.getLogger(__name__)
 
 #: **The page's views**, the level-3 segmented control's options (label, value):
-#: Workspaces first, the default. The GUI lane adds Sources between them.
-WORKSPACES, EVALUATION = "workspaces", "evaluation"
-VIEWS = (("Workspaces", WORKSPACES), ("Evaluation data", EVALUATION))
+#: Workspaces first, the default, then Sources and Evaluation data.
+WORKSPACES, SOURCES, EVALUATION = bf.VIEW, sv.VIEW, ev.VIEW
+VIEWS = (("Workspaces", WORKSPACES), ("Sources", SOURCES), ("Evaluation data", EVALUATION))
 #: **The one queued group of every writer of the Datasets selection** (the
 #: workspace selected, the version chosen, the view shown): one event at a time,
 #: first asked first run, each starting from what the one before it wrote (G4:
@@ -137,25 +151,12 @@ SELECTION = {"concurrency_id": DATASETS_SELECTION, "concurrency_limit": 1}
 EVERY_ONE = {"trigger_mode": "multiple"}
 
 
-#: How a dataset is built (no building in the WebUI, BACKLOG 29): the command
-#: that writes a trainable workspace (graph, samples, manifest and dataset
-#: record), and the demo's. Each is a key-value row of its own, the command a
-#: literal token with its Copy (`commands_html`), never inside a sentence (the
-#: text brief's §8: a token of over 30 characters, or a second one, is a row).
-BUILD_COMMAND = "scripts/build_knowledge_graph.py --generate-samples"
-DEMO_COMMAND = "scripts/setup_demo.py"
-#: The commands' rows: each key names what its command does.
-COMMANDS = (("Build", BUILD_COMMAND, "the build command"),
-            ("Demo", DEMO_COMMAND, "the demo's command"))
-#: The step after choosing the workspaces folder (the first-use notice's step
-#: 2), and the next step of a folder that lists no workspace yet: the act in
-#: words, its commands the rows under it.
-BUILD_STEP = "Build a dataset in it on the server, with a command below."
-#: The one quiet line under a listed table: how another dataset is added.
-BUILD_LINE = "Add a dataset on the server, with a command below."
 #: A workspaces folder that is set and lists no workspace (its own words; the
 #: folder's notice is for a folder not set or not usable).
 NO_WORKSPACE_YET = "No workspace in this folder yet."
+#: Its one next step: the button that builds one (the empty state's one action, the
+#: WebUI skill's §9).
+BUILD_NEXT = "Next, build one from the four source files with New workspace."
 #: What "Use for training ›" does, beside it: the one place the page says what
 #: "in your Training run bar" means (the In use ⓘ names the button, B51-h).
 USE_NOTE = ("Selects it in your Training run bar, for this browser tab only, and opens "
@@ -209,8 +210,11 @@ def read_datasets() -> Dict[str, Any]:
     """The page's data for one session, read once per refresh: the server's
     workspaces as the dashboard shows them (`workspaces.read_workspaces`: every
     reason without an absolute path, each manifest's state), each manifest's
-    facts (what it binds, seeds, split counts), the serving workspace's name,
-    and why none is listed. Each name resolves through one listing of the root."""
+    facts (what it binds, seeds, split counts, the source files its record
+    names), the serving workspace's name, and why none is listed; the source
+    store's files (`build_form.read_source_files`: the build form's choices and the
+    details' Sources, joined by digest). Each name resolves through one listing
+    of the root."""
     listed = read_workspaces()
     root, directories = listed["root"], listed["directories"]
     rows = []
@@ -226,10 +230,12 @@ def read_datasets() -> Dict[str, Any]:
     versions, registry_problem, registry_notice = _read_versions(root)
     for row in rows:
         row["versions"] = _bound_versions(row, versions, directories)
+    source_files, sources_notice = bf.read_source_files()
     return {"rows": rows, "serving": serving, "problem": listed["problem"],
             "notice": listed["notice"], "status_read": status is not None,
             "versions": versions, "registry_problem": registry_problem,
-            "registry_notice": registry_notice}
+            "registry_notice": registry_notice, "source_files": source_files,
+            "sources_notice": sources_notice}
 
 
 def _read_versions(root: Any) -> tuple:
@@ -310,31 +316,21 @@ CURRENT = ' aria-current="true"'
 
 def empty_html(data: Mapping[str, Any]) -> str:
     """**The table's place with no workspace listed**, on the panel's content
-    edge (`shep-ds-empty`), in its own words per cause (the WebUI skill's
-    §9): no workspaces folder, the folder's notice (`renderers.notice_block`,
-    said once on the page) with its link as step 1 and the build as step 2
-    (`BUILD_STEP`); a folder set and not usable, its notice alone (the
-    folder comes first); a folder that lists none, `NO_WORKSPACE_YET` and the
-    build; a list that could not be read, its reason."""
+    edge (`shep-ds-empty`), in its own words per cause, each with one next step
+    (the WebUI skill's §9): no workspaces folder, or one set and not usable, the
+    folder's notice (`renderers.notice_block`, said once on the page), its link
+    to Settings › Data locations the step; a folder that lists none,
+    `NO_WORKSPACE_YET` and the build's button below (`BUILD_NEXT`); a list that
+    could not be read, its reason."""
     notice = data.get("notice")
     if notice:
-        build = notice.get("kind", "neutral") == "neutral"
-        inner = (r.notice_block(notice, steps=(BUILD_STEP,) if build else ())
-                 + (commands_html() if build else ""))
+        inner = r.notice_block(notice)
     elif data.get("problem"):
         inner = f'<p class="shep-empty">{r.status_mark("error", data["problem"])}</p>'
     else:
         inner = (f'<div class="shep-empty"><p>{r.e(NO_WORKSPACE_YET)}</p>'
-                 f"<p>{r.e(BUILD_STEP)}</p></div>{commands_html()}")
+                 f"<p>{r.e(BUILD_NEXT)}</p></div>")
     return f'<div class="shep-ds-empty">{inner}</div>'
-
-
-def commands_html() -> str:
-    """**The build commands**, a key-value row each (`COMMANDS`): its key,
-    the command a literal token broken only before its own separators, and
-    its Copy (the full command on the clipboard)."""
-    return r.summary_list([(key, f"{r.token_html(command)} {copy_button(command, what)}")
-                           for key, command, what in COMMANDS], classes="shep-ds-cmds")
 
 
 class Column(NamedTuple):
@@ -440,12 +436,6 @@ def table_html(data: Mapping[str, Any], run_bar: Optional[str], selected: Option
         f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def build_line_html() -> str:
-    """The quiet line under a listed table (`BUILD_LINE`), its commands the
-    rows under it (`commands_html`)."""
-    return f'<p class="shep-ds-build">{r.e(BUILD_LINE)}</p>{commands_html()}'
-
-
 #: The first panel's one-line description, under its title.
 INTRO = "On the server: the same list Training, Test and Models choose from."
 
@@ -519,12 +509,15 @@ DETAILS_SELECT = "Select a dataset to see what its manifest binds."
 DETAILS_NONE = "A workspace’s details show here once the list holds one."
 
 
-def details_html(data: Mapping[str, Any], name: Optional[str]) -> str:
+def details_html(data: Mapping[str, Any], name: Optional[str], fresh: Optional[str] = None) -> str:
     """The selected workspace's details: titled by its relation
     (`DETAILS_TITLE`), with its origin and record in the run bar's form
-    (`renderers.dataset_marks_html`; the table shows neither), the shared
-    details body (`renderers.dataset_details_html`, as Training's popover
-    shows it, less what the selected row shows) and how it compares with the
+    (`renderers.dataset_marks_html`; the table shows neither); first, when this
+    tab's build published it (`fresh`), "● New: your build published it."
+    (`build_form.NEW_LINE`, B5); the shared details body
+    (`renderers.dataset_details_html`, as Training's popover shows it, less what
+    the selected row shows), the source files it was built from
+    (`sources_group_html`), its data versions and how it compares with the
     other listed workspaces."""
     rows = data.get("rows") or []
     row = next((x for x in rows if x["name"] == name), None)
@@ -537,21 +530,69 @@ def details_html(data: Mapping[str, Any], name: Optional[str]) -> str:
     body = r.dataset_details_html(row, row.get("facts"), problem=row.get("facts_problem"))
     # Named by the workspace (`renderers.keep_as`): its manifest's and its
     # versions' disclosures are never drawn open for another one selected.
-    return (head + f'<div class="shep-panel-bd"{r.keep_as(row["name"])}>' + optional_html(row)
-            + body + versions_html(data, row)
-            + comparison_html(row, list(rows)) + "</div>")
+    new = (f'<p class="shep-ds-lead">{r.status_mark("ok", bf.NEW_LINE)}</p>'
+           if fresh and fresh == row["name"] else "")
+    group = sources_group_html(data, row)
+    return (head + f'<div class="shep-panel-bd"{r.keep_as(row["name"])}>' + new
+            + optional_html(row, grouped=bool(group)) + body + group
+            + versions_html(data, row) + comparison_html(row, list(rows)) + "</div>")
 
 
-def optional_html(row: Mapping[str, Any]) -> str:
+#: The Sources group's title and its table's accessible name.
+SOURCES_TITLE = "Sources"
+
+
+def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    """**Sources (n)**: each source file the workspace's dataset record names
+    (`workspaces.record_sources`), by role in the order a build reads them, its
+    declared version, its 12-hex digest and how it was acquired, joined by digest
+    to the source store's receipts (`renderers.source_row_html`, INTERFACE_SPEC
+    §2.6). A file the store keeps with a receipt reads the receipt's version and
+    method; an ontology the store does not keep reads the release its record
+    declares, an annotation file (whose release no record declares) and the way
+    either was acquired read "Unknown" (§3). Nothing for a synthetic build, which
+    names none (its table cell says so), or a record not verified (its state is
+    the header's)."""
+    entries = ((row.get("facts") or {}).get("sources")) or []
+    if not entries:
+        return ""
+    store = {(f.get("role"), f.get("sha256")): f for f in data.get("source_files") or []}
+    order = {role: place for place, role in enumerate(r.SOURCE_ROLE_NAMES)}
+    body = []
+    for entry in sorted(entries, key=lambda x: order.get(x.get("role"), len(order))):
+        role, digest = entry.get("role"), entry.get("digest")
+        receipts = (store.get((role, digest)) or {}).get("receipts") or ()
+        if receipts:
+            version = r.source_version_html(store[(role, digest)].get("declared_version"))
+        elif role in r.ANNOTATION_ROLES:
+            version = r.source_version_html(None, known=False)
+        else:
+            version = r.source_version_html(entry.get("declared_version"))
+        body.append(r.source_row_html(role, digest, version, r.acquired_words(receipts)))
+    title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">{SOURCES_TITLE} '
+             f'<span class="shep-muted">({len(body)})</span></h3>')
+    head = ('<thead><tr><th scope="col">Role</th>'
+            f'<th scope="col" class="shep-nowrap">Version{help_button("ds-src-version", "Declared version")}</th>'
+            '<th scope="col">Digest</th><th scope="col">Acquired</th></tr></thead>')
+    return (f'<div class="shep-ds-versions">{title}<div class="shep-tbl-wrap">'
+            f'<table class="shep-tbl shep-ds-srctbl" aria-label="{SOURCES_TITLE}">{head}'
+            f'<tbody>{"".join(body)}</tbody></table></div></div>')
+
+
+def optional_html(row: Mapping[str, Any], *, grouped: bool = False) -> str:
     """The selected row's facts of the columns a narrow table drops (Built,
     Sources: `table_html`'s optional columns), drawn only while the table
     drops them (`PAGE_CSS`): each fact is said once on the screen, in the
     row while it shows the column, else here, first (what the row said
-    first)."""
+    first). Sources only where the details draw no Sources group (`grouped`:
+    `sources_group_html`, which lists each release with its file): with it, the
+    row said the releases a second time just above the group (the fix stage's
+    D2, 2026-11-29)."""
     built = r.built_date(row.get("build"))
-    return ('<div class="shep-ds-optkv">' + r.summary_list([
-        ("Built (UTC)", r.e(built) if built else r.NOT_RECORDED.lower()),
-        ("Sources", r.sources_html(row))]) + "</div>")
+    rows = [("Built (UTC)", r.e(built) if built else r.NOT_RECORDED.lower())]
+    if not grouped:
+        rows.append(("Sources", r.sources_html(row)))
+    return '<div class="shep-ds-optkv">' + r.summary_list(rows) + "</div>"
 
 
 #: Where the workspace's data versions are listed and imported: the Evaluation
@@ -622,13 +663,24 @@ element.addEventListener('keydown', function (e) {
 """
 
 
-def view_updates(view: Any, form_open: Any) -> List[Any]:
-    """The panels the view shows (Workspaces' two, Evaluation data's list and its
-    details or its form), in `create_datasets_page`'s ``panels`` order."""
-    workspaces, evaluation = view != EVALUATION, view == EVALUATION
-    return [gr.update(visible=workspaces), gr.update(visible=workspaces),
+def view_updates(view: Any, form_open: Any, place: Any = bf.DETAILS) -> List[Any]:
+    """The panels the view shows (Workspaces' list and, in its details' place, the
+    selected workspace or the build, `build_form`'s `place`; Evaluation data's list
+    and its details or its form), in `create_datasets_page`'s ``panels`` order."""
+    workspaces, evaluation = view not in (SOURCES, EVALUATION), view == EVALUATION
+    details = place not in (bf.FORM, bf.JOB)
+    return [gr.update(visible=workspaces), gr.update(visible=workspaces and details),
+            gr.update(visible=workspaces and not details),
             gr.update(visible=evaluation), gr.update(visible=evaluation and not form_open),
             gr.update(visible=evaluation and bool(form_open))]
+
+
+def sources_updates(view: Any) -> List[Any]:
+    """Sources' list and details shown with its view (its source form closed: a page
+    opening or a view chosen starts from the details; the drafts stay), in
+    ``source_panels`` order, with the form's open state."""
+    shown = view == SOURCES
+    return [gr.update(visible=shown), gr.update(visible=shown), gr.update(visible=False), False]
 
 
 def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
@@ -640,7 +692,7 @@ def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
     without its workspace to a Test page that never asked for it (IE-8)."""
     if not isinstance(handed, Mapping):
         return view, name, None
-    view = handed.get("view") if handed.get("view") in (WORKSPACES, EVALUATION) else view
+    view = handed.get("view") if handed.get("view") in (WORKSPACES, SOURCES, EVALUATION) else view
     name = handed.get("workspace") or name
     return view, name, handed.get("return_to")
 
@@ -652,6 +704,8 @@ def create_datasets_page(ctx: Any) -> None:
     selected = gr.State(None)
     access = gr.State({"allowed": False, "reason": None})
     return_to = gr.State(None)
+    # The workspace this tab's build published (`build_form.NEW_LINE` in its details).
+    fresh = gr.State(None)
     with gr.Column(elem_classes=["shep-ds-frame"], elem_id="shep-ds-frame"):
         with gr.Row(elem_classes=["shep-bar", "shep-ds-viewbar"], elem_id="shep-ds-viewbar"):
             view = gr.Radio(choices=list(VIEWS), value=WORKSPACES, label="Datasets view",
@@ -667,9 +721,12 @@ def create_datasets_page(ctx: Any) -> None:
                     table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s '
                                        'workspace list…</p>', elem_id="shep-ds-table",
                                        js_on_load=_ROWS_JS)
-                    # The one quiet line under a listed table (drawn only with one,
-                    # `PAGE_CSS`): an empty list says how in its own place.
-                    plain_html(build_line_html(), elem_id="shep-ds-notes")
+                with gr.Row(elem_classes=["shep-panel-ft"]):
+                    # New workspace… (`build_form`): the form opens in the details' place.
+                    new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
+                                           elem_id=bf.NEW_ID, scale=0)
+                    new_note = plain_html("", elem_id="shep-ds-new-note",
+                                          elem_classes=["shep-ds-ftnote"], js_on_load=bf.SHOW_JS)
             with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"],
                            elem_id="shep-ds-ws-side") as ws_side:
                 details = plain_html(details_html({}, None), elem_id="shep-ds-details",
@@ -678,17 +735,30 @@ def create_datasets_page(ctx: Any) -> None:
                     use = gr.Button("Use for training ›", variant="primary", interactive=False,
                                     elem_id=USE_ID, scale=0)
                     use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note")
+            build = bf.create_build_view(ctx, bf.BuildHost(
+                access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
+                new_button=new_button, new_note=new_note))
+            sources = sv.create_sources_view(ctx, sv.SourcesHost(
+                access=access, view=view, selection=SELECTION))
             evaluation = ev.create_evaluation_view(ctx, ev.EvaluationHost(
                 data=data_state, workspace=selected, access=access, return_to=return_to,
-                selection=SELECTION, read=read_datasets))
-    panels = [ws_main, ws_side, evaluation.main, evaluation.side, evaluation.form]
+                selection=SELECTION, read=read_datasets, view=view))
+    # One tick for the page's data jobs (Sources' downloads, Workspaces' builds): the shell's
+    # fast timer, off the queue, the runner's memory only, a change handed to the view shown.
+    ctx.timer_fast.tick(sv.data_job_poll({sv.VIEW: sv.JOB_KIND, bf.VIEW: bf.JOB_KIND}),
+                        inputs=[ctx.location, view, sources.seen, build.seen],
+                        outputs=[sources.seen, sources.handoff, build.seen, build.handoff],
+                        queue=False, show_progress="hidden")
+    panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form]
+    source_panels = [sources.main, sources.side, sources.form, sources.form_open]
     workspaces_outputs = [header, table, details, use, use_note]
 
-    def _workspaces(data, name, run_bar):
-        return [header_html(data), table_html(data, run_bar, name), details_html(data, name),
+    def _workspaces(data, name, run_bar, new=None):
+        return [header_html(data), table_html(data, run_bar, name), details_html(data, name, new),
                 _use_update(data, name), use_note_html(data, name)]
 
-    def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request):
+    def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request,
+                 place=bf.DETAILS, new=None):
         """The page shown: everything read again (`read_datasets`) and D8's answer for
         this request; a view another page asked for taken and cleared, its return
         with it (`handed_view`)."""
@@ -699,19 +769,23 @@ def create_datasets_page(ctx: Any) -> None:
         decision = operator_access(request)
         allowed = {"allowed": decision.allowed, "reason": decision.reason}
         opened = bool(form_open) and shown == EVALUATION
-        return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened),
-                *_workspaces(data, chosen, run_bar),
-                *evaluation.draw(data, chosen, label, allowed, back)]
+        return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened, place),
+                *_workspaces(data, chosen, run_bar, new),
+                *evaluation.draw(data, chosen, label, allowed, back), *sources_updates(shown)]
 
     refresh_outputs = [data_state, selected, access, return_to, ctx.datasets_view, view, *panels,
-                       *workspaces_outputs, *evaluation.outputs]
+                       *workspaces_outputs, *evaluation.outputs, *source_panels]
+    # Sources reads its own data once the view and D8's answer are written (its source
+    # files, the runner's latest sources job: a reopening reattaches to the same job, A08).
+    # So does the build (the runner's latest build: a running one takes the details' place).
     ctx.on_page_open("datasets", {
         "fn": _refresh,
         "inputs": [selected, ctx.training_workspace, view, evaluation.version,
-                   ctx.datasets_view, evaluation.form_open],
-        "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION})
+                   ctx.datasets_view, evaluation.form_open, build.place, fresh],
+        "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION}) \
+        .then(**sources.refresh).then(**build.refresh)
 
-    def _chosen(data, name, current, run_bar, label, allowed, back):
+    def _chosen(data, name, current, run_bar, label, allowed, back, new=None):
         """A workspace chosen in the page (a row, the Workspace select): the selection
         and everything drawn from it. Another workspace than the one chosen ends a
         return to Test: "Back to Test ›" hands a version only, for Test's own
@@ -721,38 +795,74 @@ def create_datasets_page(ctx: Any) -> None:
         if name not in names:
             return [gr.update()] * (2 + len(workspaces_outputs) + len(evaluation.outputs))
         back = back if name == current else None
-        return [name, back, *_workspaces(data, name, run_bar),
+        return [name, back, *_workspaces(data, name, run_bar, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
-    def _select(data, current, run_bar, label, allowed, back, evt: gr.EventData):
+    def _select(shown, data, current, run_bar, label, allowed, back, evt: gr.EventData,
+                new=None):
+        """A row chosen: its workspace's details in the details' place (the form or
+        a build there gives way; a running build is offered again beside New
+        workspace…, `build_form`). The panels are written only while Workspaces is the
+        view (`shown`, as the click asked; `view_updates`' rule): a row clicked on the
+        list still drawn while another view's switch waited showed the details in that
+        view (the fix stage's F2)."""
         raw = getattr(evt, "_data", None)
         key = raw.get("key") if isinstance(raw, Mapping) else None
-        return _chosen(data, key, current, run_bar, label, allowed, back)
+        chosen = _chosen(data, key, current, run_bar, label, allowed, back, new)
+        if key not in [x["name"] for x in data.get("rows") or []]:
+            return chosen + [gr.update()] * 3
+        if shown in (SOURCES, EVALUATION):
+            return chosen + [bf.DETAILS, gr.update(), gr.update()]
+        return chosen + [bf.DETAILS, gr.update(visible=True), gr.update(visible=False)]
 
     select_outputs = [selected, return_to, *workspaces_outputs, *evaluation.outputs]
-    table.click(_select, inputs=[data_state, selected, ctx.training_workspace, evaluation.version,
-                                 access, return_to],
-                outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
+    table.click(_select, inputs=[view, data_state, selected, ctx.training_workspace,
+                                 evaluation.version, access, return_to, fresh],
+                outputs=[*select_outputs, build.place, ws_side, build.panel],
+                show_progress="hidden", **SELECTION, **EVERY_ONE).then(**build.redraw)
 
-    def _pick_workspace(data, name, current, run_bar, label, allowed, back):
+    def _pick_workspace(data, name, current, run_bar, label, allowed, back, new=None):
         """Evaluation data's Workspace select: the shared selection, as a row's choice."""
-        return _chosen(data, name, current, run_bar, label, allowed, back)
+        return _chosen(data, name, current, run_bar, label, allowed, back, new)
 
     picked(evaluation.workspace_select)(
         _pick_workspace, inputs=[data_state, evaluation.workspace_select, selected,
-                                 ctx.training_workspace, evaluation.version, access, return_to],
+                                 ctx.training_workspace, evaluation.version, access, return_to,
+                                 fresh],
         outputs=select_outputs, show_progress="hidden", **SELECTION, **EVERY_ONE)
 
-    def _switch(data, name, run_bar, shown, label, allowed, back, form_open):
+    def _switch(data, name, run_bar, shown, label, allowed, back, form_open, place=bf.DETAILS,
+                new=None):
         """A view chosen: its panels, each drawn from the data read (a read after an
         import included), the selection kept."""
-        return [*view_updates(shown, form_open), *_workspaces(data, name, run_bar),
-                *evaluation.draw(data, name, label, allowed, back)]
+        return [*view_updates(shown, form_open, place), *_workspaces(data, name, run_bar, new),
+                *evaluation.draw(data, name, label, allowed, back), *sources_updates(shown)]
 
     view.input(_switch, inputs=[data_state, selected, ctx.training_workspace, view,
-                                evaluation.version, access, return_to, evaluation.form_open],
-               outputs=[*panels, *workspaces_outputs, *evaluation.outputs],
-               show_progress="hidden", **SELECTION, **EVERY_ONE)
+                                evaluation.version, access, return_to, evaluation.form_open,
+                                build.place, fresh],
+               outputs=[*panels, *workspaces_outputs, *evaluation.outputs, *source_panels],
+               show_progress="hidden", **SELECTION, **EVERY_ONE) \
+        .then(**sources.refresh).then(**build.refresh)
+
+    def _built(built, run_bar, label, allowed, back):
+        """**A build of this tab published its workspace** (`build_form`'s `built`): the
+        list read again, the new workspace selected and its details opening with
+        "● New: your build published it." (B5). Nothing served or in the run bar
+        changes (A19)."""
+        if not isinstance(built, Mapping) or not built.get("name"):
+            return [gr.update()] * (3 + len(workspaces_outputs) + len(evaluation.outputs))
+        data = read_datasets()
+        names = [x["name"] for x in data["rows"]]
+        name = built["name"] if built["name"] in names else (names[0] if names else None)
+        return [data, name, built["name"], *_workspaces(data, name, run_bar, built["name"]),
+                *evaluation.draw(data, name, label, allowed, back)]
+
+    build.built.change(_built, inputs=[build.built, ctx.training_workspace, evaluation.version,
+                                       access, return_to],
+                       outputs=[data_state, selected, fresh, *workspaces_outputs,
+                                *evaluation.outputs],
+                       show_progress="hidden", **SELECTION)
 
     def _use(data, name):
         row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
@@ -796,16 +906,10 @@ _PAGE = "#" + page_elem_id("datasets")
 #: ``PAGE_CSS``). A long name or source list wraps in its cell at every size,
 #: so the "In use" column stays in view.
 PAGE_CSS = f"""
-/* One content edge (the panel's inset): the empty list's words and the quiet build line start
-   where the title and the intro do. */
+/* One content edge (the panel's inset): the empty list's words start where the title and the
+   intro do. */
 {_PAGE} .shep-ds-empty {{ padding: var(--shep-space-2) var(--shep-inset) var(--shep-space-3); }}
 {_PAGE} .shep-ds-empty .shep-empty > p + p {{ margin-top: var(--shep-space-para); }}
-{_PAGE} #shep-ds-notes {{ padding: 0 var(--shep-inset) var(--shep-space-3); }}
-{_PAGE} .shep-ds-build {{ margin: 0; font-size: 14px; line-height: var(--shep-lh-prose); color: var(--shep-text-2); }}
-/* The build commands, a row each under the step or the line that names them. */
-{_PAGE} .shep-ds-cmds {{ margin-top: var(--shep-space-item); }}
-/* The build line belongs to a listed table: an empty list says how in its own place. */
-{_PAGE} .shep-ds-main:not(:has(table.shep-dstbl)) #shep-ds-notes {{ display: none !important; }}
 {_PAGE} #shep-ds-table .shep-tbl-wrap {{ margin: 10px var(--shep-inset); }}
 /* A name breaks only before its own separators (`renderers.name_pieces_html`): its column is as
    narrow as its longest piece, never an em floor (11.5em held 173 px for "demo" and wrapped In use
@@ -833,6 +937,12 @@ PAGE_CSS = f"""
 /* The selected row's Built and Sources, said by its details only while the table drops those
    columns (the shell's fit marks the table's box, `{NARROW_ATTR}`): each fact once on the screen. */
 {_PAGE}:not(:has(#shep-ds-table [{NARROW_ATTR}])) .shep-ds-optkv {{ display: none !important; }}
+/* While the details' place shows the build (New workspace, a build running or ended unpublished:
+   the build's panel, mounted only then), no row is marked as the one beside its details: the
+   selection stays the page's (Evaluation data and Use for training read it) and its mark comes
+   back with its details (the fix stage's D4; the CP0 mockups B1, B3 mark none). */
+{_PAGE} .shep-datasets:has(#shep-ds-build-panel) #shep-ds-table tr.shep-on td {{ background: transparent; }}
+{_PAGE} .shep-datasets:has(#shep-ds-build-panel) #shep-ds-table tr.shep-on td:first-child {{ box-shadow: none; }}
 /* The details' summary lists share one key column, so their values start on one edge. */
 {_PAGE} #shep-ds-details .shep-panel-bd > .shep-kv,
 {_PAGE} #shep-ds-details .shep-ds-optkv > .shep-kv {{ grid-template-columns: 10em minmax(0, 1fr); }}
@@ -902,6 +1012,13 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-form > fieldset.block {{ padding-inline: 0 !important; }}
 {_PAGE} .shep-ds-form > .row {{ gap: var(--shep-space-2) var(--shep-space-4) !important; flex-wrap: wrap !important; justify-content: flex-start !important; }}
 {_PAGE} .shep-ds-form .block {{ margin-inline: 0 !important; }}
+/* A field pads no block of its own above or below it: the form's one gap (8 px) spaces its fields,
+   a field's note sits that gap under its control, and a group's title keeps its margin above
+   (the skill's §2: 8 px inside a group, a heading closer to its content than to the group above).
+   Gradio's 10 px over and under each field put a note 23 px under its field, nearly as far as the
+   next title, the import folder's pick 34 px under From against This computer's 19 px, and Add
+   11 px below the select's box it acts on (the fix stage's D5, D6 and D7, 2026-11-29). */
+{_PAGE} .shep-ds-form .block.padded {{ padding-block: 0 !important; }}
 /* Gradio wraps a row's fields in one `.form` box: it takes the row and wraps them, each at its
    own width (the CP0 mockups draw the fields without it). */
 {_PAGE} .shep-ds-form > .row > .form {{
@@ -915,16 +1032,21 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-row > .form > .block.shep-w-num2 {{ flex: 0 1 11rem !important; }}
 /* Evaluation data's own rules, a view of this page (`evaluation_import.PAGE_CSS`). */
 {ev.PAGE_CSS}
-/* "This computer", the control that sends a file (`file_intake.CSS`): this page's two views use it. */
+/* Sources' own rules, a view of this page (`sources_view.PAGE_CSS`). */
+{sv.PAGE_CSS}
+/* The selected workspace's sources and its first line after this tab's build. */
+{_PAGE} .shep-ds-srctbl td {{ padding-top: 7px; padding-bottom: 7px; }}
+{_PAGE} .shep-ds-srctbl th .shep-i {{ margin-left: 4px; }}
+{_PAGE} .shep-ds-lead {{ margin: 0; font-size: var(--shep-body-size); }}
+/* The build's own rules, in the Workspaces view's details' place (`build_form.PAGE_CSS`). */
+{bf.PAGE_CSS}
+/* "This computer", the one control that sends a file (`file_intake.CSS`): Evaluation data's case
+   file and Sources' Add a file, one control a source role. */
 {file_intake.CSS}"""
 
 
 __all__ = [
-    "BUILD_COMMAND",
-    "BUILD_LINE",
-    "BUILD_STEP",
-    "COMMANDS",
-    "DEMO_COMMAND",
+    "BUILD_NEXT",
     "DETAILS_NONE",
     "DETAILS_SELECT",
     "DATASETS_SELECTION",
@@ -936,11 +1058,10 @@ __all__ = [
     "PAGE_CSS",
     "PAGE_HELP",
     "ROOT_REFUSED",
+    "SOURCES",
     "USE_NOTE",
     "USE_FOR_TRAINING",
     "VIEWS",
-    "build_line_html",
-    "commands_html",
     "comparison_html",
     "create_datasets_page",
     "details_html",
@@ -949,6 +1070,7 @@ __all__ = [
     "optional_html",
     "read_datasets",
     "redact",
+    "sources_updates",
     "table_html",
     "use_note_html",
     "view_updates",

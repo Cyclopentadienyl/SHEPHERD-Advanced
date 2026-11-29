@@ -98,6 +98,8 @@ e = r.e
 #: The one server-wide group of one that every Preview and Import runs in (renamed from
 #: the Test drawer's ``shep-test-import``, G15): two sessions' imports wait for each other.
 IMPORT_CONCURRENCY = "shep-eval-import"
+#: The view's value in the Datasets page's switch (`datasets_page.VIEWS`).
+VIEW = "evaluation"
 
 #: The kinds the form offers, in the spec's order, each by the one wording of a data kind
 #: (`renderers.kind_label`, `caveats.DATA_KIND_WORDS`), its value the registry's kind.
@@ -948,8 +950,8 @@ class EvaluationHost(NamedTuple):
     """What the Datasets page gives the view (`create_evaluation_view`): its read data
     (`gr.State`), its shared workspace selection (`gr.State`), D8's answer for the session
     (`gr.State`), where the view returns to (`gr.State`, ``"test"`` or None), the
-    keyword arguments of its one selection group, and its reader (``read()``: the
-    Datasets data, read again)."""
+    keyword arguments of its one selection group, its reader (``read()``: the Datasets
+    data, read again) and the view switch (its value says whether this view is shown)."""
 
     data: Any
     workspace: Any
@@ -957,6 +959,7 @@ class EvaluationHost(NamedTuple):
     return_to: Any
     selection: Dict[str, Any]
     read: Callable[[], Dict[str, Any]]
+    view: Any
 
 
 class EvaluationView(NamedTuple):
@@ -1056,18 +1059,15 @@ def _form_updates(kind: Any, data: Mapping[str, Any], name: Any, intake: Mapping
 #: How many components the form's opening writes (`_on_import_open`), and a kind's or a
 #: workspace's choice (`_kind_fields`: the listing, the kind's fields, the label and the
 #: label filled); where the role's radio is among the kind's fields.
-_OPEN_OUTPUTS = 27
+_OPEN_OUTPUTS = 25
 _KIND_FIELDS = 15
 _ROLE_PICK = 8
 
 
 def _discard(sent: Any) -> None:
-    """The case file this form sent from this computer, removed by its receiver."""
-    from src.api.services import uploads
-
-    upload_id = sent.get("upload_id") if isinstance(sent, Mapping) else None
-    if upload_id:
-        uploads.discard_upload(CASES, upload_id)
+    """The case file this form sent from this computer, removed by its receiver
+    (`file_intake.discard`, the step Sources' Add a file shares)."""
+    file_intake.discard(CASES, sent)
 
 
 def _send_view(sent: Any = None, refused: Optional[str] = None) -> Dict[str, Any]:
@@ -1079,7 +1079,8 @@ def _on_import_open(data: Mapping[str, Any], name: Any, sent: Any,
                     request: gr.Request) -> List[Any]:
     """**Import version…**: D8 on this request (the import folder holds patient-level
     data), then the form for a supplied cohort over the import folder's listing; the
-    form takes the details' place. A case file this form sent before is removed."""
+    form takes the details' place (`_panels`, the step after it, in the Datasets
+    selection group). A case file this form sent before is removed."""
     decision = operator_access(request)
     if not decision.allowed:
         return [gr.update()] * (_OPEN_OUTPUTS - 1) + [r.phrase_line("d8", control=OPEN_ID,
@@ -1087,8 +1088,7 @@ def _on_import_open(data: Mapping[str, Any], name: Any, sent: Any,
     _discard(sent)
     intake = read_intake()
     update, note = import_state(None, ())
-    return [True, gr.update(visible=False), gr.update(visible=True),
-            gr.update(value=SUPPLIED), intake, {"items": [], "problem": None},
+    return [True, gr.update(value=SUPPLIED), intake, {"items": [], "problem": None},
             *_form_updates(SUPPLIED, data, name, intake, {}, None, reset=True),
             gr.update(value=""), None, None, "", gr.update(**update), note, None, _send_view(),
             ""]
@@ -1178,35 +1178,39 @@ def _on_sent(sent: Any, evt: gr.EventData, request: gr.Request) -> List[Any]:
     in effect now (`uploads.resolve_upload`); its name and size are the server's. It takes
     the place of a file this form sent before, which is removed. Refused by the receiver,
     the refusal is said in the control and the form holds no sent file; refused by D8, the
-    form keeps the file it held, said above the refusal (`file_intake.view_html`)."""
-    from src.api.services import uploads
-
+    form keeps the file it held, said above the refusal (`file_intake.view_html`). The
+    answer is taken by the step Sources' Add a file shares (`file_intake.take_sent`)."""
     decision = operator_access(request)
     if not decision.allowed:
         return [gr.update(), _send_view(sent, refused=decision.refusal)]
-    upload_id = file_intake.sent_id(evt)
-    if upload_id is None:
+    taken = file_intake.take_sent(CASES, sent, evt)
+    if taken is None:
         return [gr.update(), gr.update()]
-    previous = sent.get("upload_id") if isinstance(sent, Mapping) else None
-    try:
-        staged = uploads.resolve_upload(CASES, upload_id)
-    except uploads.UploadRefused as exc:
-        _discard(sent)
-        return [None, _send_view(refused=exc.words)]
-    if previous and previous != staged.upload_id:
-        _discard(sent)
-    held = {"upload_id": staged.upload_id, "name": staged.name, "size_bytes": staged.size_bytes}
-    return [held, _send_view(held)]
+    return [taken.held, _send_view(taken.held, refused=taken.refused)]
 
 
 def _on_close(sent: Any, request: gr.Request) -> List[Any]:
-    """**Close**: the form gives the details their place back; a case file it sent from
-    this computer is removed (for an operator, D8 on this request)."""
+    """**Close**: the form gives the details their place back (`_panels`, the step after
+    it); a case file it sent from this computer is removed (for an operator, D8 on this
+    request)."""
     if operator_access(request).allowed:
         _discard(sent)
     update, note = import_state(None, ())
-    return [False, gr.update(visible=True), gr.update(visible=False), None, "",
-            gr.update(**update), note, None]
+    return [False, None, "", gr.update(**update), note, None]
+
+
+def _panels(view: Any, opened: Any) -> List[Any]:
+    """**The view's details and its form as the view shows them now**: the form while it is
+    open, else the details; nothing while another view is shown (the switch drew that
+    view's panels, and draws these when this view is chosen again,
+    `datasets_page.view_updates`). The one writer of the two panels after an act that opens
+    or closes the form (Import version…, Close, an Import), in the Datasets selection
+    group, with the view as the browser asked it: the acts wrote them themselves, outside
+    the group and blind to the view, so an answer that came after another view was chosen
+    showed this form or these details in that view (the fix stage's F1, 2026-11-29)."""
+    if view != VIEW:
+        return [gr.update(), gr.update()]
+    return [gr.update(visible=not opened), gr.update(visible=bool(opened))]
 
 
 def _on_preview(models, kind, workspace, origin, source, sent, checkpoint, role_text, role_pick,
@@ -1388,17 +1392,23 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                    role_pick, policy, label]
     kind_outputs = [origin, source, source_note, send.row, run, checkpoint, checkpoint_why,
                     role_text, role_pick, policy, preview_btn, preview_why]
-    open_outputs = [form_open, side, form, kind, intake_state, models_state, *kind_outputs,
+    open_outputs = [form_open, kind, intake_state, models_state, *kind_outputs,
                     label, filled, preview_state, preview_out, import_btn, import_note,
                     sent_state, send.view, open_why]
     field_outputs = [models_state, *kind_outputs, label, filled]
     assert len(open_outputs) == _OPEN_OUTPUTS and len(field_outputs) == _KIND_FIELDS
     assert kind_outputs[_ROLE_PICK] is role_pick
+    # The form's panels after an act that opens or closes it: in the selection group, with
+    # the view as asked then (`_panels`).
+    panels = {"fn": _panels, "inputs": [page.view, form_open], "outputs": [side, form],
+              "show_progress": "hidden", **page.selection}
     open_btn.click(_on_import_open, inputs=[page.data, page.workspace, sent_state],
-                   outputs=open_outputs, show_progress="minimal").then(**ctx.chip_refresh)
+                   outputs=open_outputs, show_progress="minimal") \
+        .then(**panels).then(**ctx.chip_refresh)
     close_btn.click(_on_close, inputs=[sent_state],
-                    outputs=[form_open, side, form, preview_state, preview_out, import_btn,
-                             import_note, sent_state], show_progress="hidden")
+                    outputs=[form_open, preview_state, preview_out, import_btn,
+                             import_note, sent_state], show_progress="hidden") \
+        .then(**panels)
     kind.input(_on_kind, inputs=[page.data, page.workspace, kind, origin, intake_state, role_pick,
                                  label, filled],
                outputs=field_outputs, show_progress="minimal") \
@@ -1441,12 +1451,11 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
 
     def _after_import(data, name, access, return_to, done, opened):
         """The read after an Import, in the Datasets selection group: the data read again,
-        the new version chosen and its details shown, the form closed."""
+        the new version chosen and its details drawn; the form closed (`_panels`, next)."""
         if not done:
-            return [gr.update(), gr.update(), gr.update(), *[gr.update()] * len(outputs)]
+            return [gr.update(), *[gr.update()] * len(outputs)]
         fresh = page.read()
-        return [fresh, gr.update(visible=True), gr.update(visible=False),
-                *draw(fresh, name, done.get("label"), access, return_to, done)]
+        return [fresh, *draw(fresh, name, done.get("label"), access, return_to, done)]
 
     import_btn.click(_on_import, inputs=[preview_state, models_state, *form_fields],
                      outputs=[preview_state, import_note, imported, form_open, sent_state],
@@ -1454,9 +1463,9 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                      concurrency_limit=1) \
         .then(_after_import, inputs=[page.data, page.workspace, page.access, page.return_to,
                                      imported, form_open],
-              outputs=[page.data, side, form, *outputs], show_progress="hidden",
+              outputs=[page.data, *outputs], show_progress="hidden",
               **page.selection) \
-        .then(**ctx.chip_refresh)
+        .then(**panels).then(**ctx.chip_refresh)
 
     return EvaluationView(main=main, side=side, form=form, workspace_select=workspace_select,
                           version=version, form_open=form_open, test_button=test_btn,
@@ -1496,6 +1505,7 @@ __all__ = [
     "ImportForm",
     "OPEN_IN_TEST",
     "PAGE_CSS",
+    "VIEW",
     "binding_changes",
     "bound_versions",
     "case_free",

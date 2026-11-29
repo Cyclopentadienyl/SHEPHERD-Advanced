@@ -13,14 +13,22 @@ browser path: Gradio's own upload route stays refused in front of the dashboard
 **What the reader sees**:
 
 - **Choose a file…** (a ``gr.Button``, so it is drawn and gated as every button
-  is, `chips.gated`), and beside it, before a file is chosen, how large a
-  file of this kind may be ("Up to 64 MB.", from `uploads.UPLOAD_LIMITS` in the
-  page's size words, `renderers.size_words`), with what follows ("Checked as
-  MONDO before it is kept.") when the page gives it;
-- while it is sent: the spinner and "Sending cases.json"; the bar with its
-  figures ("0.4 of 1.2 MB"); "Keep this page open until the file is sent."; and
-  **Cancel sending**. A refresh or a closed page ends the transfer, and the
-  receiver keeps nothing of it;
+  is, `chips.gated`); beside it only why the page dims it (``why``: D8's phrase,
+  R-WHY's place beside a dimmed control); under it, on its edge, how large a file
+  of this kind may be ("Up to 64 MB.", from `uploads.UPLOAD_LIMITS` in the page's
+  size words, `renderers.size_words`), with what follows ("Checked as MONDO
+  before it is kept.") when the page gives it;
+- while it is sent, under the limit: the spinner and "Sending cases.json"; the
+  bar with its figures ("0.4 of 1.2 MB"); "Keep this page open until the file is
+  sent."; and **Cancel sending**, drawn as every secondary button is. A refresh
+  or a closed page ends the transfer, and the receiver keeps nothing of it.
+  Choose a file… is dimmed meanwhile, and the sending line is drawn as the shared
+  reason line (``shep-reason``: the dimmed button's reason, under it, as R-WHY
+  draws a reason longer than a phrase; Sources' G4 walk, 2026-11-29). **Nothing
+  but a short reason stands beside the button** (the fix stage's D1, D8 and D9,
+  2026-11-29: the limit and the sending block stood in a column beside it, 146 px
+  in from the panel's edge, with Cancel sending in a third button style; the CP0
+  mockup S9 stacks them under it);
 - once sent, "● cases.json sent, 1.2 MB." (drawn by the page from the
   receiver's record, `view_html`); refused, the receiver's own words, led by
   ✕. A file over the limit is refused here, before a byte is sent, in the
@@ -38,10 +46,13 @@ the bar's (its ``aria-valuetext``), outside it.
 **How the answer reaches the page**: the control's script posts the file's
 bytes (an ``XMLHttpRequest``, for its progress) and hands the receiver's answer
 to the page as the control's click (``trigger('click', {sent: …})``, the app's
-one way from a page's script to its handler). The page takes only the upload
-id from it (`sent_id`); its handler asks D8 again on its own request and asks
-the receiver for that id (`uploads.resolve_upload`), so the name, size and
-digest it shows are the server's, never the browser's.
+one way from a page's script to its handler). The page's handler asks D8 again
+on its own request, then takes the answer by the one step both pages share
+(`take_sent`): only the upload id (`sent_id`), asked of the receiver for that
+id (`uploads.resolve_upload`), so the name, size and digest it shows are the
+server's, never the browser's. **A held file's life** is that step's too: a
+file the receiver takes for the page replaces the one it held, which is
+removed (`discard`); a refused answer leaves the page holding none.
 
 Everything the script draws is built with ``createElement`` and
 ``textContent``; a file's name is never parsed as HTML.
@@ -52,10 +63,11 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Mapping, NamedTuple, Optional
+from typing import Any, Dict, Mapping, NamedTuple, Optional
 
 import gradio as gr
 
+from src.api.services import uploads
 from src.api.services.uploads import UPLOAD_KINDS, UPLOAD_LIMITS
 from src.webui.components import renderers as r
 from src.webui.shell import plain_html
@@ -74,13 +86,16 @@ _UPLOAD_ID = re.compile(r"up-[0-9a-f]{32}")
 
 class FileIntake(NamedTuple):
     """The control as a page wires it: its row (the page shows or hides it
-    whole), its **Choose a file…** button (the page gates it) and its view
+    whole), its **Choose a file…** button (the page gates it), its view
     (``gr.HTML``: the file input, the limit, the sending line; its ``click``
-    carries the receiver's answer, `sent_id`)."""
+    carries the receiver's answer, `sent_id`) and ``why`` (``gr.HTML``, beside
+    the button: the page's phrase for why it dims the button, D8's "Operator
+    controls only"; empty, it takes no room)."""
 
     row: Any
     choose: Any
     view: Any
+    why: Any
 
 
 def limit_words(kind: str, then: Optional[str] = None) -> str:
@@ -132,6 +147,54 @@ def sent_id(evt: Any) -> Optional[str]:
     return upload_id if isinstance(upload_id, str) and _UPLOAD_ID.fullmatch(upload_id) else None
 
 
+class Taken(NamedTuple):
+    """What the control's answer leaves the page holding (`take_sent`): the file
+    the receiver holds for it (``held``: its ``upload_id``, ``name`` and
+    ``size_bytes``, the server's), or None; and the receiver's refusal of the
+    answer (``refused``, its own words), or None."""
+
+    held: Optional[Dict[str, Any]]
+    refused: Optional[str]
+
+
+def discard(kind: str, held: Any) -> None:
+    """**A file the page held for `kind`, removed by its receiver**
+    (`uploads.discard_upload`): replaced by another, taken back, or its form
+    closed. Only an operator's act calls it (the caller asked D8); a held value
+    of another shape, or none, removes nothing."""
+    upload_id = held.get("upload_id") if isinstance(held, Mapping) else None
+    if upload_id:
+        uploads.discard_upload(kind, upload_id)
+
+
+def take_sent(kind: str, held: Any, evt: Any) -> Optional[Taken]:
+    """**The control's answer taken by its page** (the step Evaluation data's case
+    file and Sources' Add a file share), after the page's handler asked D8 on
+    its own request: the upload id the click carries (`sent_id`; None for any
+    other click: no answer, nothing changes), resolved by the receiver as a file
+    of `kind` in the folder that kind is received into now
+    (`uploads.resolve_upload`), so the name and size the page shows are the
+    server's. It takes the place of the file the page held (`held`), which is
+    removed when it is another (`discard`). Refused (an id of another kind, one
+    the receiver does not know, a folder changed since it was sent), the
+    receiver's words, and the page holds no sent file: the one it held is
+    removed too. A send the browser refused, ended or cancelled never reaches
+    this step, and the held file stays (the phase B review's B-R2)."""
+    upload_id = sent_id(evt)
+    if upload_id is None:
+        return None
+    previous = held.get("upload_id") if isinstance(held, Mapping) else None
+    try:
+        staged = uploads.resolve_upload(kind, upload_id)
+    except uploads.UploadRefused as exc:
+        discard(kind, held)
+        return Taken(None, exc.words)
+    if previous and previous != staged.upload_id:
+        discard(kind, held)
+    return Taken({"upload_id": staged.upload_id, "name": staged.name,
+                  "size_bytes": staged.size_bytes}, None)
+
+
 #: The control's script (its view's ``js_on_load``): the chosen file checked
 #: against the limit, posted with its progress drawn (built once, then updated in
 #: place), Cancel sending, and the answer handed to the page (module docstring).
@@ -181,7 +244,9 @@ _VIEW_JS = r"""
     return span;
   }
   function empty(n) { while (n.firstChild) { n.removeChild(n.firstChild); } }
-  function lead(kind, text) { var p = node('p', 'shep-intake-lead'); p.appendChild(mark(kind, text)); return p; }
+  // A line the control says (`say`), a shared reason line (`shep-reason`): while a file is sent
+  // it is why Choose a file… is dimmed, beside it (R-WHY), as a refusal under it is the page's.
+  function lead(kind, text) { var p = node('p', 'shep-intake-lead shep-reason'); p.appendChild(mark(kind, text)); return p; }
   // What the control says now, in its live region, under the file the form holds (the
   // server's line, which stays: a send that fails leaves that file the form's).
   function say(p) {
@@ -301,22 +366,30 @@ def choose_js(view_id: str) -> str:
 def create_file_intake(kind: str, *, elem_id: str, then: Optional[str] = None,
                        visible: bool = True) -> FileIntake:
     """Build the control for `kind` in the current layout: **Choose a file…**
-    (``<elem_id>-choose``) and its view (`elem_id`), in one row, with the button
-    opening the view's file input. The page wires the view's ``click``
-    (`sent_id`) and gates the button (`chips.gated`)."""
+    (``<elem_id>-choose``) with its reason's place beside it (``<elem_id>-why``),
+    and its view (`elem_id`) on the line under them, with the button opening the
+    view's file input. The page wires the view's ``click`` (`sent_id`) and gates
+    the button (`chips.gated`), its phrase in ``why``."""
     with gr.Row(elem_classes=["shep-intake-row"], visible=visible) as row:
         choose = gr.Button(CHOOSE, variant="secondary", scale=0, elem_id=f"{elem_id}-choose")
+        why = plain_html("", elem_id=f"{elem_id}-why", elem_classes=["shep-intake-why"])
         view = plain_html(view_html(kind, then=then, choose=f"{elem_id}-choose"), elem_id=elem_id,
                           js_on_load=_VIEW_JS, elem_classes=["shep-intake-view"])
     choose.click(None, js=choose_js(elem_id))
-    return FileIntake(row=row, choose=choose, view=view)
+    return FileIntake(row=row, choose=choose, view=view, why=why)
 
 
-#: The control's style sheet (the Datasets page's, where both uses are).
+#: The control's style sheet (the Datasets page's, where both uses are: Evaluation
+#: data's case file and Sources' Add a file).
 CSS = """
-.shep-intake-row { align-items: flex-start !important; gap: var(--shep-space-3) !important; flex-wrap: wrap !important; }
-.shep-intake-row > .shep-intake-view { flex: 1 1 16rem !important; min-width: min(16rem, 100%) !important; }
-.shep-intake { display: flex; flex-direction: column; gap: var(--shep-space-1); padding-top: 9px; }
+/* Choose a file… and only its reason's phrase on one line; the view (the limit, the file held,
+   a send) on the line under them, from the button's edge (the CP0 mockup S9; R-WHY). */
+.shep-intake-row { align-items: center !important; gap: var(--shep-space-2) var(--shep-space-3) !important; flex-wrap: wrap !important; }
+.shep-intake-row > .shep-intake-why { flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; }
+.shep-intake-row > .shep-intake-why:has(> .html-container > div:empty) { display: none !important; }
+.gradio-container .shep-intake-why .shep-reason { margin: 0; }
+.shep-intake-row > .shep-intake-view { flex: 1 1 100% !important; min-width: 0 !important; }
+.shep-intake { display: flex; flex-direction: column; gap: var(--shep-space-1); }
 .shep-intake-state:empty, .shep-intake-sending:empty { display: none; }
 .shep-intake-state, .shep-intake-sending { display: flex; flex-direction: column; gap: var(--shep-space-1); max-width: var(--shep-measure); }
 .gradio-container .shep-intake-state p, .gradio-container .shep-intake-sending p { margin: 0; }
@@ -324,10 +397,24 @@ CSS = """
 .shep-intake-bar { display: block; flex: 0 1 16rem; min-width: 4rem; height: 8px; border-radius: 4px; background: var(--shep-grey-200); overflow: hidden; }
 .shep-intake-figures { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .shep-intake-bar > i { display: block; height: 100%; background: var(--shep-accent); }
-.gradio-container .shep-intake button.shep-btn { height: 32px; padding: 0 12px; font-size: 14px; color: var(--shep-text); }
-.gradio-container .shep-intake button.shep-btn:hover { background: var(--shep-grey-50); }
+/* Cancel sending, built by the script, drawn as Gradio draws a secondary button (Choose a file…,
+   Cancel download): one kind of control, one look, its line Gradio's (`--line-md`), not its
+   paragraph's (a 21 px line drew it 1.5 px shorter than Choose a file…). */
+.shep-intake-act { margin-top: var(--shep-space-1); }
+.gradio-container .shep-intake button.shep-btn {
+  height: auto; line-height: var(--line-md); border: var(--button-border-width) solid var(--button-secondary-border-color);
+  border-radius: var(--button-large-radius); padding: var(--button-large-padding);
+  font-weight: var(--button-large-text-weight); font-size: var(--button-large-text-size);
+  background: var(--button-secondary-background-fill); color: var(--button-secondary-text-color);
+  box-shadow: var(--button-secondary-shadow);
+}
+.gradio-container .shep-intake button.shep-btn:hover {
+  background: var(--button-secondary-background-fill-hover); color: var(--button-secondary-text-color-hover);
+  border-color: var(--button-secondary-border-color-hover); box-shadow: var(--button-secondary-shadow-hover);
+}
 .gradio-container .shep-intake button.shep-btn:focus-visible { outline: 2px solid var(--shep-accent); outline-offset: 2px; }
 """
 
 
-__all__ = ["CSS", "FileIntake", "create_file_intake", "sent_id", "view_html"]
+__all__ = ["CSS", "FileIntake", "Taken", "create_file_intake", "discard", "sent_id", "take_sent",
+           "view_html"]

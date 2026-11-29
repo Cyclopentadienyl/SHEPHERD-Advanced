@@ -708,7 +708,9 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
     `HOLDS`' old reason, INTERFACE_SPEC §5.2. And since that round's import flow, 2026-11-29,
     a version is imported, and a case file placed in the import folder offered, in Datasets ›
     Evaluation data: the words named Research › Test and Test › Import, the retired drawer,
-    §5.8.)"""
+    §5.8.) The source files folder answers the same way since stage G2, 2026-11-29: it held
+    no `HOLDS` entry, so an empty one said nothing of what it holds or where its files
+    appear."""
     from html.parser import HTMLParser
 
     class Lines(HTMLParser):
@@ -727,7 +729,7 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
                 self.lines[-1]["text"] += data
 
     places = {"workspaces_root": "Datasets", "registry": "Datasets › Evaluation data",
-              "intake_dir": "Datasets › Evaluation data"}
+              "intake_dir": "Datasets › Evaluation data", "sources_dir": "Datasets › Sources"}
     for key, place in places.items():
         folder = tmp_path / f"empty-{key}"
         folder.mkdir(mode=0o700)
