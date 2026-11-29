@@ -4,6 +4,14 @@
 **最後更新**: 2025-10-07  
 **重大變更**: ✅ 分層本體架構 | ✅ 知識超圖 | ✅ 跨平台兼容
 
+> **2026-11-29, a dated pointer (this blueprint is kept as written).** What is built is described in
+> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), which keeps "checked on a branch" apart from "merged into
+> `main`". The current round's plan and record is
+> [`docs/working/datasets-pipeline/README.md`](docs/working/datasets-pipeline/README.md) (getting the four graph
+> sources, building a workspace and importing evaluation data, on `claude/datasets-pipeline`; not merged into
+> `main`). Nothing in this blueprint is marked done by this note: its marks and targets are its own, as of
+> 2025-10-07, and ARCHITECTURE.md is where what runs is stated.
+
 ---
 
 ## 專案概述

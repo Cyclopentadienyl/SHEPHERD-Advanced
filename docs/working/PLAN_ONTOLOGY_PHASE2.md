@@ -515,6 +515,34 @@ verifies. So a successful build must not be implemented as an automatic switch,
 and the settings surface gets no route to swap a running pipeline's graph —
 which is bound by its manifest, as it was before this plan.
 
+**Follow-up (2026-11-29, the Datasets round; checked on `claude/datasets-pipeline`,
+stacked on `claude/ops-wiring-and-ui-ux`, not merged into `main`).** The round
+takes up the slot this section owed ([`datasets-pipeline/INTERFACE_SPEC.md`](datasets-pipeline/INTERFACE_SPEC.md)
+§2.1, §2.6). Its back end is on the branch:
+
+- **One configuration model, now with a saved layer.** The URLs of each role are
+  saved as `source_urls` in the deployment's settings file, beside the data
+  locations, through its one writer (`settings_store`; `data_locations.save_source_urls`),
+  and `load_ontology_settings` reads four layers, each attributed
+  (`OntologySettings.url_layers`): an explicit URL for one job, the saved URLs,
+  the legacy `ontology.sources` YAML (read, never written), the built-in
+  `DEFAULT_ONTOLOGY_SOURCES`, which now names the two annotation files too, every
+  entry https.
+- **The surface stays constrained, as this section asks.** A saved or explicit URL
+  is http or https with a host and no user name, password, query or fragment
+  (`src/config/kg_sources.py` `check_source_url`); §3.5's destination rule still
+  runs on every request and every redirect.
+- **One download-and-verify entry point, shared.** `kg.acquire` gets a file
+  through `loader.download_first` (the URL-list rule of this plan, moved, not
+  changed) and checks it with the build's own reader before it is kept, with a
+  receipt; `scripts/acquire_sources.py` and the dashboard's service run it alike.
+- **Changing a source is still not switching a graph.** A build publishes a new
+  workspace under a name nothing holds and never replaces one; serving is unchanged.
+
+Not on the branch: the interface itself (Datasets' Sources view, its Change
+source…), which another lane of the round builds; this section's requirement is
+met only when it lands, and the owner's acceptance of it is pending.
+
 ### 3.7 What this does not build
 
 - **No registry, no version negotiation, no install-state database.** A path is
