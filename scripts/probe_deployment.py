@@ -395,6 +395,12 @@ sys.path.insert(0, str(project_root))
 
 # Standard library only (no torch), so it is safe before `_apply_allocator`.
 from src.utils.pyg_native_check import normalised_name as _normalised  # noqa: E402
+# **The whole workspace check** a graph consumer makes (contract M2.1, M3b).
+# It was defined here, the only full check; since the Datasets round
+# (2026-11-29) it lives in `src` (`src.evaluation.workspace_check`), where a
+# build runs it before it publishes, and the probe uses that one. The module
+# imports nothing heavy until it is called, so this is safe here too.
+from src.evaluation.workspace_check import verify_workspace  # noqa: E402
 
 REPORT_SCHEMA_VERSION = 1
 
@@ -613,50 +619,6 @@ def refuses(
             f"raised {type(exc).__name__} rather than {expected.__name__}"
         ) from None
     raise AssertionError(f"accepted an input that should have been refused ({fragment!r})")
-
-
-def verify_workspace(directory: Path):
-    """The workspace checks a graph consumer makes, from one read of each file.
-
-    Contract M2.1: the manifest, `kg.json`, the graph tensors and both generated
-    cohorts are each read once through the shared readers, and the read-form
-    verifiers compare those reads with that one manifest reading — `kg.json` as
-    serving checks it (`verify_graph_source_read`, on the identity of the bytes
-    the graph was parsed from) and the cohorts as training and measurement check
-    them (`verify_cohort_reads`). The dataset record is read once and checked
-    against the same manifest reading and graph (`verify_dataset_record`,
-    contract M3b). Nothing is hashed by path. Returns the manifest-bound digests
-    of the four graph roles, the verified cohorts, the digest of each file as
-    these reads returned it, by file name, and the verified dataset record.
-    """
-    from src.evaluation.cohort import GENERATED_SPLITS, resolve_cohort, verify_cohort_reads
-    from src.kg.artifacts import (
-        GRAPH_ARTIFACTS,
-        read_split_manifest,
-        verify_dataset_record,
-        verify_graph_source_read,
-    )
-    from src.kg.graph import KnowledgeGraph
-    from src.kg.storage.file_storage import read_graph_artifacts, read_samples
-
-    for split in GENERATED_SPLITS:
-        resolve_cohort(directory, split)
-    manifest = read_split_manifest(directory)
-    kg_path = directory / GRAPH_ARTIFACTS["kg"]
-    if not kg_path.is_file():
-        raise ValueError(
-            f"{kg_path} does not exist, and {manifest.identity.path} records a kg artifact "
-            "for this workspace"
-        )
-    _, graph = KnowledgeGraph.read_json(kg_path)
-    tensors = read_graph_artifacts(directory, map_location="cpu")
-    samples = {split: read_samples(directory, split) for split in GENERATED_SPLITS}
-    bound = verify_graph_source_read(manifest, graph, tensors.reads)
-    record = verify_dataset_record(manifest, bound["kg"])
-    cohorts = verify_cohort_reads(manifest, samples)
-    reads = [manifest.identity, graph, *tensors.reads.values(),
-             *(read.identity for read in samples.values()), record.identity]
-    return bound, cohorts, {Path(read.path).name: read.sha256 for read in reads}, record
 
 
 def _kg_and_record(directory: Path) -> Tuple[str, Any]:
@@ -3804,9 +3766,11 @@ GATED_EVENTS: Tuple[Tuple[str, str, Tuple[Any, ...], str], ...] = (
 #: service the local default mode. The saved settings file is not: the probe
 #: names one of its own for its whole run (`_probes_own_settings_file`) and
 #: each service it starts one of that service's own (`_ProbeServer`).
+#: The source files folder (`SHEPHERD_SOURCES_DIR`, a server setting since the
+#: Datasets round, 2026-11-29) is one of them like every other.
 _M5_SETTINGS: Tuple[str, ...] = (
     "SHEPHERD_DEPLOYMENT_MODE", "SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY",
-    "SHEPHERD_INTAKE_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS",
+    "SHEPHERD_INTAKE_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS", "SHEPHERD_SOURCES_DIR",
     "SHEPHERD_ACCEPT_UNAUTHENTICATED_NETWORK_BIND", "SHEPHERD_BIND_HOST", "SHEPHERD_DEVICE",
     "SHEPHERD_KG_PATH", "SHEPHERD_CHECKPOINT_PATH", "SHEPHERD_DATA_DIR",
     "SHEPHERD_LOCAL_ENTRY",
@@ -9118,10 +9082,34 @@ def phase_real_build(
     mondo_path: Optional[Path] = None, hpo_path: Optional[Path] = None,
 ) -> None:
     print("\nF. The real-data build")
+    #: The first build of this run, once it has published (F2 compares only
+    #: it; review of wt/build, BUILD-R6, 2026-11-29).
+    built: Dict[str, Path] = {}
 
-    def _build() -> Tuple[str, Dict[str, Any]]:
+    def _built(**kwargs: Any) -> None:
+        """One build through the build's thin entry, its refusal reported as
+        this probe's failure, by its reason, not as the process's exit.
+
+        **The build refuses a name that is taken** (the Datasets round,
+        2026-11-29): it publishes a workspace whole under a name nothing
+        holds, so a re-used `--work-dir` that holds `real_workspace` from an
+        earlier run is refused before anything is read, never rebuilt in
+        place. Its refusal is a `SystemExit` (the entry's exit convention),
+        which is not an `Exception`, so it is caught here: a refusal is a
+        result, and the rest of the report still runs. The words name paths,
+        so only the reason reaches the report."""
         from scripts.build_knowledge_graph import build_knowledge_graph
 
+        try:
+            build_knowledge_graph(**kwargs)
+        except SystemExit as exc:
+            reason = getattr(exc.__cause__, "reason", None)
+            hint = ("the workspace name is taken in the work directory; run the probe with a "
+                    "fresh --work-dir" if reason == "name_taken" else "see the console")
+            raise ProbeFailure(f"the build was refused ({hint})",
+                               {"outcome": "refused", "reason": reason}) from None
+
+    def _build() -> Tuple[str, Dict[str, Any]]:
         missing = [
             name for name in ("phenotype.hpoa", "genes_to_phenotype.txt")
             if not (external / name).exists()
@@ -9131,12 +9119,13 @@ def phase_real_build(
 
         workspace = work / "real_workspace"
         started = time.time()
-        build_knowledge_graph(
+        _built(
             external_dir=external, workspace=workspace,
             generate_samples=True, num_train=num_train, num_val=num_val,
             val_disease_fraction=0.15, sample_seed=SEED,
             mondo_path=mondo_path, hpo_path=hpo_path,
         )
+        built["first"] = workspace
         elapsed = round(time.time() - started, 1)
 
         digests, cohorts, _, record = verify_workspace(workspace)
@@ -9174,14 +9163,20 @@ def phase_real_build(
         can be compared directly, which is the cross-site claim this exists for
         and which one machine cannot settle.
         """
-        from scripts.build_knowledge_graph import build_knowledge_graph
         from src.utils.fingerprint import file_sha256
 
-        first = work / "real_workspace"
-        if not (first / "kg.json").exists():
-            raise SkipProbe("the first build did not complete")
+        # **Only a first build of this run.** Since a build never replaces a
+        # name, a re-used work directory's `real_workspace` is the earlier
+        # run's (F1 is then refused by name), built from whatever files were
+        # there then; comparing a fresh build with it would call a change of
+        # inputs a non-reproducible build. *Review of wt/build (BUILD-R6,
+        # 2026-11-29): it checked only that `real_workspace/kg.json` was
+        # there.*
+        first = built.get("first")
+        if first is None:
+            raise SkipProbe("the first build did not complete in this run")
         second = work / "real_workspace_again"
-        build_knowledge_graph(
+        _built(
             external_dir=external, workspace=second,
             generate_samples=True, num_train=num_train, num_val=num_val,
             val_disease_fraction=0.15, sample_seed=SEED,
@@ -9322,8 +9317,8 @@ def _outside_work_dir(settings) -> List[Path]:
 def phase_download(report: Report, work: Path) -> None:
     """The production fetch path, end to end, on this machine's network.
 
-    **The same call the build makes**, `_select_and_load(..., force_download=
-    True)`, so the configured sources, the scheme and destination rules on every
+    **The same call the build makes**, `select_and_load(..., force_download=
+    True)` (`src.kg.workspace_build`), so the configured sources, the scheme and destination rules on every
     redirect, per-fetch staging, the imports policy, the role check and the
     publish all run as they do in a build. Nothing here decides a rule; this
     only reports what the rules decided. A successful HTTP transfer is not a
@@ -9361,7 +9356,7 @@ def phase_download(report: Report, work: Path) -> None:
     report.run("G0", "download", "the ontology configuration is readable", _before)
 
     def _download(name: str) -> Tuple[str, Dict[str, Any]]:
-        from scripts.build_knowledge_graph import _select_and_load
+        from src.kg.workspace_build import select_and_load
         from src.ontology.loader import OntologyFetchError, OntologyImportError, OntologyLoader
         from src.ontology.roles import OntologyRoleError
         from src.ontology.settings import DEFAULT_ONTOLOGY_SOURCES
@@ -9387,7 +9382,7 @@ def phase_download(report: Report, work: Path) -> None:
             return ProbeFailure(f"{name}: {detail}", facts)
 
         try:
-            ontology = _select_and_load(loader, name, None, cache, True)
+            ontology = select_and_load(loader, name, None, cache, True)
         except OntologyFetchError as exc:
             facts["attempts"] = attempts(exc.attempts)
             facts["outcome"] = exc.reason

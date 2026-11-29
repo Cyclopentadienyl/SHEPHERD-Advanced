@@ -862,6 +862,37 @@ rule of §2.7 reads that root).
 - Allocation minimums are known only after the graph is built. They are reported by the shared
   `require_budget_coverage` refusal, and nothing is published.
 
+**2026-11-29, L-build (the code as built, and its review fixes BUILD-R1..R8).** Where the code differs from
+the blocks above:
+
+- `WorkspaceBuildRequest(target, sources, feature_dim, samples, ontology_cache_dir, force_download,
+  staging_name, train_label, val_label)`. The fraction and the seed are not request fields: they are in
+  `samples` (`kg.workspace.SampleBudget`, the writer's existing type: `val_disease_fraction`, `seed`).
+  `train_label`/`val_label` name the budgets in the coverage refusal: the flags for a CLI run by hand, the
+  form's fields (`num_train`, `num_val`, the defaults) for a Datasets build's child (BUILD-R7).
+- No `settings` snapshot, and no `OntologyLoader(settings=)`: no caller had one to give. A Datasets build
+  names all four files and reads no settings; a CLI build makes one loader, which reads them once through
+  `OntologyLoader.settings` (the property that replaced `_settings()`; callers `select_and_load` and the
+  loader itself) (BUILD-R7).
+- `SourceInput.path` is `Optional[Path]`: None for an ontology the CLI leaves to the selection, carrying
+  the digest it must have, which is checked on the file taken (BUILD-R1). An annotation role needs a path.
+- `BuildRefused(words, *, reason, problems)`; `reason` in `REFUSAL_REASONS`, `problems` field -> words for
+  the phase-one checks.
+- Phase one is `check_request(request)`; its numbers are `check_values(feature_dim, samples)`, which need
+  no target. `check_build_form` runs `check_values` whatever the name and the folders are, so a bad name or
+  a missing workspaces folder no longer hides them (BUILD-R3). The CLI has no budget check of its own any
+  more (`require_usable_budgets` retired): its refusal is `SystemExit(str(BuildRefused))` with the
+  `BuildRefused` as `__cause__`, every phase-one problem at once (BUILD-R4).
+- `write_and_publish(target, write, *, staging_name, progress)` is the one staged publish: steps 2 and 8-9
+  of `build_workspace`, and `setup_demo.py`'s producer.
+- The commit point holds for every CLI build, by hand as for a job's child: the CLI always builds a
+  `JobProgress` (no file by hand), and from the last check before the publish on a SIGINT is held by a
+  Python handler, not a signal mask (a mask in the main thread does not hold a SIGINT the kernel gives one
+  of torch's threads). After the publish the build ends as published, exit 0 (BUILD-R5).
+- `setup_demo.py` no longer prints a `setup_demo.py --train-model` command for the demo it just made (it is
+  refused by name); the command-line route is `train_model.py --data-dir` (BUILD-R2). The probe's F2
+  compares only a first build of the same run (BUILD-R6).
+
 ### 2.9 Shared evaluation import flow (intake-eval lane)
 
 **Core** (`cohort_registry.py`; the CLI moves onto the same dispatch):
@@ -1034,6 +1065,17 @@ Each new public name has a production caller at the integrated head, and none is
 | `evaluation_import.create_evaluation_view`, `case_free` | `datasets_page`; `test_page` (`case_free`) |
 | `file_intake` | the Sources view; `evaluation_import` |
 | `ctx.datasets_view`; `ctx.test_model["version"]`, `["manifest_sha256"]` | `test_page` (Import a version…, its opening); `datasets_page` (Back to Test ›, Open in Test ›) |
+
+2026-11-29, L-build (review fix BUILD-R8): the build lane's public names as built. Besides its row above:
+`workspace_build.check_request` (`build_workspace`; `workspace_builds.check_build_form`/`start_build`),
+`check_values` (`check_request`; `workspace_builds.check_build_form`), `write_and_publish`
+(`build_workspace`; `setup_demo.py`), `WorkspaceBuildResult` (what `build_workspace` returns; the CLI's
+summary), the module constants `ONTOLOGY_ROLES`, `MIN_FREE_BYTES`, `STAGING_PREFIX`, `REFUSAL_REASONS` (used
+by the module; `REFUSAL_REASONS` is what `BuildRefused.reason` holds, which the probe's phase F reads), and
+`ANNOTATION_ROLES`, the parser's own, re-exported; `OntologyLoader.settings` (`select_and_load`); and
+`disease_allocation.validate_val_fraction` (`allocate_diseases`; `check_values`; its §5.8 row).
+`workspace_builds` adds `JOB_KIND`, `NAME_RULE`, `WORKSPACES_ROOT`, `SOURCES_DIR` (its own refusals and
+problem keys). `OntologyLoader(settings=)` is not added: no caller had a snapshot to give (§2.8, dated line).
 
 ---
 
@@ -1499,11 +1541,12 @@ renderer for a job's state.
 | `src/api/operator_access.py` | L-settings (env tuple) → L-intake-eval (docstring route list `:10-17`) |
 | `src/webui/components/datasets_page.py`, `shell.py`, `renderers.py`, `app.py`, `test_webui_datasets.py`, `test_webui_shell.py`, `test_operator_access.py` | L-intake-eval → L-gui |
 | `scripts/probe_deployment.py` | L-build (imports, phase F; and, added 2026-11-29 by L-settings, which found it, `SHEPHERD_SOURCES_DIR` in `_M5_SETTINGS`: the probe's M5 isolation holds back and restores every deployment setting, and `test_probe_m5_acceptance.py::test_the_m5_settings_cover_every_deployment_setting` fails until it names L-settings' new one) → L-integration (T08 checks) |
-| `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`) |
+| `tests/unit/test_probe_download_phase.py` | L-sources → L-build (only the import of the moved `select_and_load`). 2026-11-29, L-build: also its one call of the renamed `OntologyLoader.fetch_ontology` (was `_fetch_ontology`, `:202`); nothing else |
 | `src/webui/components/training_console.py` | L-jobs (`confirm_stop` only); no one else this round |
 | `tests/unit/test_training_page.py`, `tests/unit/test_training_console_resume.py`, `tests/unit/test_webui_finetune_page.py` | Added 2026-11-29 by L-jobs, which found them: their `stop_training` stand-ins take the `job_id` that `confirm_stop` now passes (§5.1). Nothing else in them changes |
 | `tests/unit/test_job_slots.py` | Added 2026-11-29 by L-settings, which found it: once `run_while_idle` is deleted (§5.2's hand-off), the one test that called it asks the same answers of `run_with_slots` (closed slots, an unknown resource). Nothing else in it changes |
 | `tests/unit/test_webui_runtime_settings.py` | Added 2026-11-29 by L-settings, which found it: its Display test at 1850 × 960 held every Settings panel's body to no scroll. Data locations' fifth row (Source files folder, §2.1) runs that body past the window, so it now accepts that body scrolling with the shared scroll cue, SW-LK1's done-when, as `test_webui_data_locations.py` checks it. Runtime settings, Display and the page still may not scroll. Nothing else in it changes |
+| `src/kg/disease_allocation.py` | Added 2026-11-29 by L-build, which found it: the fraction rule of `allocate_diseases` (`:334-340`) becomes `validate_val_fraction`, called by `allocate_diseases` and by the build's phase-one check (§2.8 step 1), so the check before reading anything is the allocator's own rule, not a copy. Words and behaviour unchanged; nothing else in it changes |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

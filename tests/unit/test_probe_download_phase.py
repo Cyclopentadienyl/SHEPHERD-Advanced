@@ -199,7 +199,7 @@ class TestEachFailureIsNamedByWhatDecidedIt:
         loader = OntologyLoader(cache_dir=world["work"] / "c")
 
         with pytest.raises(OntologyFetchError) as caught:
-            loader._fetch_ontology("mondo", True, roots=[])
+            loader.fetch_ontology("mondo", force_download=True, roots=[])
 
         assert loader.last_fetch_attempts == caught.value.attempts
         assert [a.outcome for a in loader.last_fetch_attempts] == ["transfer_failed"] * 2

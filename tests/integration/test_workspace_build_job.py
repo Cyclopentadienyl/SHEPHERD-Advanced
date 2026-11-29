@@ -1,0 +1,511 @@
+"""A workspace build as a data job: the service, the runner and a real child.
+
+The Datasets round (T04; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
+§2.8, §5.4). Datasets › Workspaces' **Build workspace** is
+`src.api.services.workspace_builds.start_build`: it checks the form, resolves
+each chosen file in the source store once, and starts the build CLI in the
+job runner's data slot (`TrainingManager.start_data_job`). These tests run it
+for real: the four synthetic source files (`tests/fixtures/sources/`) are got
+into a real source store by the real acquisition, the runner starts the real
+`scripts/build_knowledge_graph.py`, and the published workspace is read by
+the real consumers. Where a test must hold the child at one point (a cancel,
+a SIGKILL, an orphaned child), the runner starts the same script through a
+small driver that waits at the build's verify step; nothing else differs.
+
+Module: tests/integration/test_workspace_build_job.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("torch")
+pytest.importorskip("pronto")
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+FIXTURE = REPO / "tests" / "fixtures" / "sources"
+SCRIPT = REPO / "scripts" / "build_knowledge_graph.py"
+ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
+FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+         "genes_to_phenotype": "genes_to_phenotype.txt"}
+ENDED = ("completed", "failed", "cancelled", "interrupted")
+
+#: The build CLI, held at its verify step until a file appears: the same
+#: script, run as itself (`runpy`), with the one function it calls there
+#: wrapped. READY and GO name the files, from the environment the runner
+#: passes on.
+DRIVER = textwrap.dedent('''
+    import os, runpy, sys, time
+    from pathlib import Path
+    sys.path.insert(0, {repo!r})
+    import src.evaluation.workspace_check as check
+    real = check.verify_workspace
+    ready, go = Path(os.environ["BUILD_TEST_READY"]), Path(os.environ["BUILD_TEST_GO"])
+    def held(directory):
+        ready.write_text(str(directory))
+        while not go.exists():
+            time.sleep(0.05)
+        return real(directory)
+    check.verify_workspace = held
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A workspaces folder and a source files folder in effect (by their
+    variables, as a service started with them reads them), the four fixture
+    files kept in the source store by the real acquisition, and a runner of
+    the test's own behind the build service."""
+    import src.api.services.training_manager as tm
+    import src.api.services.workspace_builds as workspace_builds
+    from src.kg import source_store
+    from src.kg.acquire import AcquireItem, acquire
+    from src.ontology.download import DestinationPolicy
+
+    root = tmp_path / "workspaces"
+    sources = tmp_path / "sources"
+    intake = tmp_path / "picked"
+    for directory in (root, sources, intake):
+        directory.mkdir()
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    items = []
+    for role in ROLES:
+        shutil.copyfile(FIXTURE / FILES[role], intake / FILES[role])
+        items.append(AcquireItem(role=role, method="server_file", path=intake / FILES[role]))
+    results = acquire(sources, items, job_id="sources-20261129-000000-abcdef",
+                      policy=DestinationPolicy())
+    assert all(result.kept for result in results), results
+    digests = {entry.role: entry.sha256 for entry in source_store.list_store(sources)}
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(workspace_builds, "training_manager", manager)
+    yield {"root": root, "sources": sources, "digests": digests, "manager": manager,
+           "tmp": tmp_path}
+    for job in list(manager._last.values()):
+        if job.process is not None and job.process.poll() is None:
+            job.process.kill()
+            job.process.wait(timeout=30)
+        job.done.wait(30)
+
+
+def _form(world, name="fixture", **overrides):
+    from src.api.services.workspace_builds import BuildForm
+
+    values = dict(name=name, sources=dict(world["digests"]), feature_dim=64, num_train=200,
+                  num_val=50, val_disease_fraction=0.2, sample_seed=42)
+    values.update(overrides)
+    return BuildForm(**values)
+
+
+def _wait(manager, job_id: str, seconds: float = 180.0) -> dict:
+    deadline = time.monotonic() + seconds
+    while True:
+        status = manager.job_status(job_id)
+        if status is not None and status["status"] in ENDED:
+            return status
+        assert time.monotonic() < deadline, f"the build did not end: {status}"
+        time.sleep(0.1)
+
+
+def _log(manager, job_id: str) -> str:
+    return "\n".join(manager.get_log("build", job_id=job_id).get("lines") or [])
+
+
+def _hidden(root: Path) -> list:
+    return sorted(p.name for p in Path(root).iterdir() if p.name.startswith("."))
+
+
+def _contract(workspace: Path) -> dict:
+    """What a workspace is, as content: the four graph digests and both
+    cohorts the manifest binds, its allocation, and the dataset record (its
+    sources by role, filename, digest and declared version). Timestamps (the
+    build record) are not part of it."""
+    manifest = json.loads((workspace / "split_manifest.json").read_text())
+    record = json.loads((workspace / "kg.provenance.json").read_text())
+    return {"artifacts": manifest["artifacts"], "allocation": manifest["allocation"],
+            "sources": sorted((e["role"], e["filename"], e["digest"], e["declared_version"])
+                              for e in record["sources"]),
+            "origin": record["origin"], "kg_digest": record["kg_digest"]}
+
+
+# ---------------------------------------------------------------------------
+def test_the_build_job_and_the_cli_publish_the_same_workspace(world):
+    """A11, A20: the fixture's four files, kept in the store, built through
+    `start_build` (a real child of the runner) and through the CLI by hand
+    from the same files. Both are published whole, both pass the full
+    workspace check and the server's listing, and their content is the same
+    (graph digests, cohorts, allocation, dataset record)."""
+    from scripts.build_knowledge_graph import build_knowledge_graph
+    from src.api.services import server_lists
+    from src.api.services.workspace_builds import BuildForm, start_build
+    from src.evaluation.workspace_check import verify_workspace
+
+    manager, root = world["manager"], world["root"]
+    started = start_build(_form(world))
+    assert started["success"], started
+    status = _wait(manager, started["job_id"])
+    assert status["status"] == "completed", (status, _log(manager, started["job_id"]))
+    assert status["progress"]["stage"] == "published"
+    assert status["inputs"]["workspaces_root"] == str(root)
+    assert BuildForm.from_inputs(status["inputs"]) == _form(world), "Build again would differ"
+
+    built = root / "fixture"
+    _, cohorts, _, record = verify_workspace(built)
+    assert (record.binding, record.origin) == ("verified", "files")
+    assert cohorts.verified == ("train", "val")
+    listed = {item.name: item for item in server_lists.list_workspaces().items}
+    assert "fixture" in listed and _hidden(root) == []
+
+    by_hand = world["tmp"] / "by-hand" / "fixture"
+    paths = {role: server_lists.resolve_source(role, digest)
+             for role, digest in world["digests"].items()}
+    build_knowledge_graph(
+        external_dir=world["tmp"], workspace=by_hand, generate_samples=True,
+        num_train=200, num_val=50, val_disease_fraction=0.2, sample_seed=42, feature_dim=64,
+        mondo_path=paths["mondo"], hpo_path=paths["hpo"],
+        phenotype_hpoa_path=paths["phenotype_hpoa"],
+        genes_to_phenotype_path=paths["genes_to_phenotype"])
+    verify_workspace(by_hand)
+    assert _contract(by_hand) == _contract(built)
+    assert {entry[0]: entry[2] for entry in _contract(built)["sources"]} == world["digests"]
+
+
+@pytest.mark.parametrize("rewrite", [
+    # An edit the parser reads as an annotation file still.
+    lambda data: data.replace(b"Dravet syndrome", b"Dravet Syndrome", 1),
+    # An edit that leaves no annotation row (no HPO term in its column), which
+    # the parse refuses on its own (SRC-R3): the changed file is still said
+    # first, because the bytes the build read are not the ones chosen.
+    lambda data: data.replace(b"\tHP:", b"\tXP:"),
+], ids=["still-an-annotation-file", "no-annotation-row-left"])
+def test_a_store_file_rewritten_after_it_was_chosen_is_refused(world, rewrite):
+    """A12 (the Datasets path): the form names each file by its digest; a
+    file rewritten in place after it was chosen is refused by the build,
+    which parses the bytes and compares them with that digest, whether or
+    not the new bytes would parse. Nothing is published and the job's
+    staging is gone."""
+    from src.api.services import server_lists
+    from src.api.services.workspace_builds import start_build
+
+    manager, root = world["manager"], world["root"]
+    hpoa = server_lists.resolve_source("phenotype_hpoa", world["digests"]["phenotype_hpoa"])
+    # Rewritten in place with its size kept, so the store's own size check
+    # (against the receipt) passes and only the build's digest check can
+    # catch it.
+    hpoa.chmod(0o644)
+    data = hpoa.read_bytes()
+    assert b"Dravet syndrome" in data and b"\tHP:" in data
+    rewritten = rewrite(data)
+    assert len(rewritten) == len(data) and rewritten != data
+    hpoa.write_bytes(rewritten)
+
+    started = start_build(_form(world))
+    assert started["success"], started
+    status = _wait(manager, started["job_id"])
+
+    log = _log(manager, started["job_id"])
+    assert status["status"] == "failed"
+    assert "is not the file chosen" in log, log
+    assert "no annotation row" not in log
+    assert not (root / "fixture").exists() and _hidden(root) == []
+
+
+def test_a_cancel_while_the_child_starts_is_a_cancel(world):
+    """A08: the runner starts the build child with SIGINT held; the child
+    builds its JobProgress first, inside its cancel handler, so a cancel
+    that lands while it starts ends it with its own cancelled exit (130) and
+    words, before it reports a stage, stages or reads anything."""
+    from src.api.services.workspace_builds import start_build
+
+    manager, root = world["manager"], world["root"]
+    started = start_build(_form(world))
+    assert started["success"], started
+    answer = manager.cancel_job(started["job_id"])
+    status = _wait(manager, started["job_id"])
+
+    log = _log(manager, started["job_id"])
+    assert answer["success"], answer
+    assert (status["status"], status["exit_code"]) == ("cancelled", 130), (status, log)
+    assert "Cancelled: nothing was published" in log, log
+    assert (status.get("progress") or {}).get("stage") is None, status["progress"]
+    assert not (root / "fixture").exists() and _hidden(root) == []
+
+
+@pytest.mark.parametrize("field,value,words", [
+    ("num_train", None, "num_train is required and has no default"),
+    ("num_val", 2.5, "num_val must be an integer, got 2.5"),
+    ("num_train", -1, "num_train must be >= 0"),
+    ("val_disease_fraction", 1.5, "val_fraction must be finite and strictly between 0 and 1"),
+    ("feature_dim", 0, "feature_dim must be >= 1, got 0"),
+    ("sample_seed", "42", "seed must be an integer"),
+])
+def test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere(
+        world, field, value, words):
+    """A14: one rule decides each phase-one problem. The form's answer beside
+    the field (`check_build_form`), the runner start's refusal (`start_build`,
+    which starts nothing) and the CLI's refusal carry the same words."""
+    from scripts.build_knowledge_graph import build_knowledge_graph
+    from src.api.services.workspace_builds import check_build_form, start_build
+
+    form = _form(world, **{field: value})
+    problems = check_build_form(form)
+    assert list(problems) == [field] and words in problems[field]
+
+    started = start_build(form)
+    assert started["success"] is False and started["job_id"] is None
+    assert started["problems"] == problems and problems[field] in started["error"]
+    assert world["manager"].last_job("build") is None, "a job was started"
+
+    cli = {"num_train": 200, "num_val": 50, "val_disease_fraction": 0.2, "sample_seed": 42,
+           "feature_dim": 64, field: value}
+    with pytest.raises(SystemExit) as refused:
+        build_knowledge_graph(external_dir=FIXTURE, workspace=world["tmp"] / "cli",
+                              generate_samples=True, mondo_path=FIXTURE / "mondo.obo",
+                              hpo_path=FIXTURE / "hp.obo", **cli)
+    # The CLI's refusal is the build's own phase one (review of wt/build,
+    # BUILD-R4): the same field's same words, carried by its BuildRefused.
+    from src.kg.workspace_build import BuildRefused
+
+    cause = refused.value.__cause__
+    assert isinstance(cause, BuildRefused) and cause.problems == problems, cause
+    assert str(refused.value) == str(cause)
+    assert not (world["tmp"] / "cli").exists()
+
+
+def test_the_cli_says_every_phase_one_problem_a_taken_name_among_them(tmp_path):
+    """Review of wt/build (BUILD-R4, 2026-11-29): the CLI checked its budgets
+    on its own, ahead of the build's phase one, so a taken name and every
+    other field problem went unsaid, only the first bad budget was named,
+    and the refusal carried no `BuildRefused` (no reason, no problems).
+    It is now the build's phase one, whole."""
+    from scripts.build_knowledge_graph import build_knowledge_graph
+    from src.kg.workspace_build import BuildRefused
+
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    with pytest.raises(SystemExit) as refused:
+        build_knowledge_graph(external_dir=FIXTURE, workspace=taken, generate_samples=True,
+                              num_train=None, num_val=-1, feature_dim=0,
+                              mondo_path=FIXTURE / "mondo.obo", hpo_path=FIXTURE / "hp.obo")
+    cause = refused.value.__cause__
+    assert isinstance(cause, BuildRefused), cause
+    assert cause.reason == "name_taken"
+    assert sorted(cause.problems) == ["feature_dim", "name", "num_train", "num_val"]
+    assert str(refused.value) == str(cause)
+    assert list(taken.iterdir()) == []
+
+
+@pytest.mark.parametrize("where", ["a name that is not one", "no workspaces folder"])
+def test_every_field_problem_is_said_whatever_the_name_and_the_folder(tmp_path, monkeypatch,
+                                                                      where):
+    """Review of wt/build (BUILD-R3, 2026-11-29): the build's number checks
+    ran only once the workspaces folder was there and the name was valid, so
+    a bad name (or the zero-setup state, no folder) hid every numeric
+    field's problem until it was fixed. They need no target, and are said
+    in one round whatever the name and the folder are, in the same words."""
+    from src.api.services.workspace_builds import BuildForm, check_build_form
+
+    root, sources = tmp_path / "workspaces", tmp_path / "sources"
+    sources.mkdir()
+    root.mkdir()
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    numbers = dict(feature_dim=0, num_train=None, num_val=-1, val_disease_fraction=1.5,
+                   sample_seed="x")
+    reference = check_build_form(BuildForm(name="okname", sources={}, **numbers))
+    assert set(numbers) <= set(reference)
+
+    name = "okname"
+    if where == "a name that is not one":
+        name = "My Workspace"
+    else:
+        root.rmdir()
+    problems = check_build_form(BuildForm(name=name, sources={}, **numbers))
+    assert {field: problems.get(field) for field in numbers} == {
+        field: reference[field] for field in numbers}
+    assert ("name" if where == "a name that is not one" else "workspaces_root") in problems
+
+
+def test_a_name_that_is_not_a_workspace_name_or_is_taken_is_refused(world):
+    from src.api.services.workspace_builds import NAME_RULE, check_build_form
+
+    assert check_build_form(_form(world, name="My Workspace"))["name"].endswith(NAME_RULE)
+    assert check_build_form(_form(world, name=".hidden"))["name"].endswith(NAME_RULE)
+    (world["root"] / "taken").mkdir()
+    assert "already there" in check_build_form(_form(world, name="taken"))["name"]
+    assert check_build_form(_form(world, sources={}))["mondo"] == "Choose a ready MONDO file."
+
+
+def test_budgets_too_small_for_the_allocation_are_refused_before_the_publish(world):
+    """A14: the allocation's minimums are known once the graph is built; the
+    build refuses them then, in the shared coverage words, and publishes
+    nothing. *Review of wt/build (BUILD-R7, 2026-11-29):* a Datasets build
+    names the budgets as its form does (``num_train``, the words its other
+    budget problems use), not by the CLI's flags, which the form does not
+    have."""
+    from src.api.services.workspace_builds import start_build
+
+    manager, root = world["manager"], world["root"]
+    started = start_build(_form(world, num_train=2))
+    status = _wait(manager, started["job_id"])
+
+    log = _log(manager, started["job_id"])
+    assert status["status"] == "failed"
+    assert "num_train=2 cannot cover 4 allocated diseases" in log, log
+    assert "--num-train" not in log
+    assert not (root / "fixture").exists() and _hidden(root) == []
+
+
+# ---------------------------------------------------------------------------
+# A child held at its verify step
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def held(world, monkeypatch, tmp_path):
+    """The runner's ``build`` job type starting the build CLI through the
+    driver that holds it at its verify step (same script, same arguments)."""
+    import src.api.services.training_manager as tm
+
+    driver = tmp_path / "held_build.py"
+    driver.write_text(DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    row = tm.JOB_TYPES["build"]
+    monkeypatch.setitem(tm.JOB_TYPES, "build", tm.JobType(
+        row.name, row.noun, row.none_running, str(driver), row.stopped_status,
+        resource=row.resource))
+    ready, go = tmp_path / "ready", tmp_path / "go"
+    monkeypatch.setenv("BUILD_TEST_READY", str(ready))
+    monkeypatch.setenv("BUILD_TEST_GO", str(go))
+    return {"ready": ready, "go": go}
+
+
+def _until(path: Path, seconds: float = 180.0) -> None:
+    deadline = time.monotonic() + seconds
+    while not path.exists():
+        assert time.monotonic() < deadline, f"{path.name} never appeared"
+        time.sleep(0.05)
+
+
+def test_a_cancel_in_the_middle_of_the_build_leaves_nothing(world, held):
+    """A13, A08: Cancel build while the workspace is written and not yet
+    checked: the child takes the SIGINT, removes its staging and exits 130;
+    the job reads cancelled; nothing is published."""
+    from src.api.services.workspace_builds import start_build
+
+    manager, root = world["manager"], world["root"]
+    started = start_build(_form(world))
+    assert started["success"], started
+    _until(held["ready"])
+    staging = Path(held["ready"].read_text())
+    assert staging.parent == root and staging.name == f".build-{started['job_id']}"
+    assert (staging / "kg.json").is_file()
+
+    answer = manager.cancel_job(started["job_id"])
+    status = _wait(manager, started["job_id"])
+
+    assert answer["success"], answer
+    assert (status["status"], status["exit_code"]) == ("cancelled", 130)
+    assert not (root / "fixture").exists() and _hidden(root) == []
+
+
+def test_a_sigkilled_build_child_is_cleaned_up_by_the_runner(world, held):
+    """A13: a child killed outright (SIGKILL) removes nothing itself; the
+    runner removes the staging the job owns, by the root its record holds,
+    once the process group is gone. Nothing is published."""
+    from src.api.services.workspace_builds import start_build
+
+    manager, root = world["manager"], world["root"]
+    started = start_build(_form(world))
+    _until(held["ready"])
+    staging = Path(held["ready"].read_text())
+    assert staging.is_dir()
+    os.kill(manager._slots["data"].process.pid, signal.SIGKILL)
+    status = _wait(manager, started["job_id"])
+
+    assert status["status"] == "failed" and status["exit_code"] == -signal.SIGKILL
+    assert not staging.exists(), "the runner left the job's staging"
+    assert not (root / "fixture").exists() and _hidden(root) == []
+
+
+#: A stand-in for the service: it starts the build child as the runner does
+#: (its pid named in `OWNER_ENV`, a progress file, a job id) and then waits to
+#: be killed.
+SERVICE = textwrap.dedent('''
+    import os, subprocess, sys, time
+    sys.path.insert(0, {repo!r})
+    from src.utils.job_progress import OWNER_ENV
+    child = subprocess.Popen([sys.executable, *sys.argv[1:]],
+                             env={{**os.environ, OWNER_ENV: str(os.getpid())}},
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(child.pid, flush=True)
+    time.sleep(600)
+''')
+
+
+def _gone(pid: int, seconds: float = 60.0) -> None:
+    deadline = time.monotonic() + seconds
+    while Path(f"/proc/{pid}").exists():
+        status = Path(f"/proc/{pid}/status").read_text() if Path(f"/proc/{pid}").exists() else ""
+        if "State:\tZ" in status:
+            return
+        assert time.monotonic() < deadline, f"process {pid} did not end"
+        time.sleep(0.05)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_a_build_child_whose_service_died_publishes_nothing(world, held, tmp_path):
+    """A10, a really orphaned child: the service that started the build is
+    SIGKILLed while the build is written and not yet checked. When the child
+    goes on, its parent check before the publish sees that its parent is not
+    the service any more: it removes its staging and exits, and nothing is
+    published (the next service start marks its record interrupted)."""
+    root = world["root"]
+    job_id = "build-20261129-000000-0a0b0c"
+    target, staging = root / "fixture", root / f".build-{job_id}"
+    paths = {role: str(world["sources"] / role / digest / FILES[role])
+             for role, digest in world["digests"].items()}
+    args = [str(tmp_path / "held_build.py"), "--workspace", str(target),
+            "--mondo-path", paths["mondo"], "--hpo-path", paths["hpo"],
+            "--phenotype-hpoa-path", paths["phenotype_hpoa"],
+            "--genes-to-phenotype-path", paths["genes_to_phenotype"],
+            "--generate-samples", "--num-train", "200", "--num-val", "50",
+            "--val-disease-fraction", "0.2", "--feature-dim", "64",
+            "--job-id", job_id, "--progress-file", str(tmp_path / f"{job_id}.progress.json")]
+    service = subprocess.Popen([sys.executable, "-c", SERVICE.format(repo=str(REPO)), *args],
+                               stdout=subprocess.PIPE, text=True)
+    try:
+        child = int(service.stdout.readline())
+        _until(held["ready"])
+        assert Path(held["ready"].read_text()) == staging and staging.is_dir()
+        service.kill()
+        service.wait(timeout=30)
+        held["go"].touch()
+        _gone(child)
+    finally:
+        if service.poll() is None:
+            service.kill()
+            service.wait()
+    assert not target.exists(), "an orphaned build published"
+    assert not staging.exists(), "an orphaned build left its staging"
+    progress = json.loads((tmp_path / f"{job_id}.progress.json").read_text())
+    assert progress["stage"] != "published"
+
+
+def test_the_build_job_type_is_a_data_job_of_the_build_script():
+    import src.api.services.training_manager as tm
+
+    row = tm.JOB_TYPES["build"]
+    assert (row.resource, row.script, row.stopped_status) == (
+        tm.DATA, "scripts/build_knowledge_graph.py", "cancelled")
+    assert (REPO / row.script).is_file()

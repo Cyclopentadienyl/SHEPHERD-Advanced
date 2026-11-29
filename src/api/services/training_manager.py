@@ -287,6 +287,10 @@ JOB_TYPES: Dict[str, JobType] = {
     # A Get on Datasets › Sources (`src.api.services.source_acquisition`).
     "sources": JobType("sources", "A source download", "No source download is running",
                        "scripts/acquire_sources.py", "cancelled", resource=DATA),
+    # A workspace build (L-build, 2026-11-29): Datasets › Workspaces' Build
+    # workspace, through `src.api.services.workspace_builds.start_build`.
+    "build": JobType("build", "A workspace build", "No workspace build is running",
+                     "scripts/build_knowledge_graph.py", "cancelled", resource=DATA),
 }
 
 #: What measure_scorer's exit statuses say, as its module docstring defines

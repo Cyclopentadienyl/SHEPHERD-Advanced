@@ -2,170 +2,91 @@
 """
 Build Knowledge Graph for SHEPHERD-Advanced
 =============================================
-Constructs a production-scale knowledge graph from locally provided
-annotation files and ontologies (HPO, MONDO).
+Builds a workspace (the knowledge graph, its tensors and, with
+``--generate-samples``, its bound cohorts) from the four source files: MONDO,
+HPO, phenotype.hpoa and genes_to_phenotype.txt.
 
-Before running, manually download the annotation files into data/external/:
-    See data/external/README.md for download links and instructions.
+**A thin entry** (the Datasets round, 2026-11-29; INTERFACE_SPEC §2.8): the
+build itself is `src.kg.workspace_build.build_workspace`, which writes the
+workspace into a hidden staging directory beside the target, checks it whole
+(`src.evaluation.workspace_check.verify_workspace`) and only then publishes it
+under its name in one step that never replaces anything. Datasets ›
+Workspaces runs this command as the job runner's ``build`` job, with every
+file named by path and digest (`src.api.services.workspace_builds`).
+
+**An existing --workspace is refused before anything is read** (a behaviour
+change: rebuilding into a directory in place is gone). A workspace is
+published whole under a name nothing holds, or not at all.
+
+Where the files come from: Datasets › Sources gets them into the source files
+folder; by hand, the one list of sources is
+`src.ontology.settings.DEFAULT_ONTOLOGY_SOURCES` (see data/external/README.md).
+Without ``--mondo-path``/``--hpo-path`` the ontologies are chosen among the
+configured roots and the ontology cache, or downloaded into that cache (the
+automation path; it writes no receipt). Without
+``--phenotype-hpoa-path``/``--genes-to-phenotype-path`` the annotation files
+are ``<--external-dir>/phenotype.hpoa`` and ``genes_to_phenotype.txt``.
 
 Usage:
-    # Build KG with training samples
+    # Build a workspace with training samples
     python scripts/build_knowledge_graph.py \\
         --workspace data/workspaces/hpo_2026/ \\
         --external-dir data/external/ \\
         --generate-samples --num-train 100000 --num-val 15000
 
-    # Build KG only (no training samples)
+    # Build a graph export only (no training samples; not trainable)
     python scripts/build_knowledge_graph.py \\
-        --workspace data/workspaces/hpo_2026/ \\
+        --workspace data/workspaces/hpo_2026_graph/ \\
         --external-dir data/external/
+
+    # Every file named, each checked against the digest it was chosen by
+    python scripts/build_knowledge_graph.py --workspace W --generate-samples \\
+        --num-train N --num-val N --mondo-path M --hpo-path H \\
+        --phenotype-hpoa-path P --genes-to-phenotype-path G \\
+        --expect-sha256 mondo=<hex> --expect-sha256 hpo=<hex> ...
+
+Exit status: 0 published; 1 refused or failed (nothing published); 2 an
+ontology selection or settings refusal (nothing published); 130 cancelled
+(SIGINT): nothing published, the staging removed. The publish is the commit
+point: a SIGINT from the last check before it on is held, and the build ends
+as published (0), its summary printed.
 
 Output files:
     <workspace>/kg.json             - Knowledge graph (JSON)
     <workspace>/node_features.pt    - Node feature tensors
     <workspace>/edge_indices.pt     - Edge index tensors
     <workspace>/num_nodes.json      - Node counts per type
+    <workspace>/kg.provenance.json  - The four source files, by digest
     <workspace>/train_samples.json  - Training samples (if --generate-samples)
     <workspace>/val_samples.json    - Validation samples (if --generate-samples)
+    <workspace>/split_manifest.json - Binds them to one build (if --generate-samples)
 """
 from __future__ import annotations
 
 import argparse
 import logging
+import re
 import sys
-import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.core.types import DataSource, NodeType
-from src.kg.builder import KnowledgeGraphBuilder, KGBuilderConfig
-from src.data_sources.hpo_annotations import HPOAnnotationParser
-from src.ontology.loader import OntologyLoader
-from src.kg.workspace import WorkspaceRefusal, SampleBudget, write_workspace
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
 logger = logging.getLogger(__name__)
 
-
-def require_usable_budgets(num_train: Optional[int], num_val: Optional[int]) -> None:
-    """Preflight phase one: are these budgets numbers at all?
-
-    Runs before an ontology is opened, because it needs nothing but the two
-    arguments. **A default that cannot succeed is worse than no default** — full
-    coverage requires one sample per allocated disease, and the audited universe
-    allocates 8,990 training and 1,587 validation diseases at f = 0.15, so the
-    former 5,000 / 1,000 could never work on a real workspace.
-
-    Those two numbers were "roughly 8,990 and 1,586" until a build on the
-    deployment machine measured them: 10,577 eligible, cut 8,990 / 1,587.
-    ``withheld_count(10577, 0.15)`` is 1,587 — ``floor(1586.55 + 0.5)`` — so the
-    1,586 was arithmetic nobody had run.
-
-    The domain rules live in ``validate_sample_budgets``, shared with the
-    generator, so the entry point and the library cannot disagree about what a
-    budget is. This adds only what the library must not know: the flag names, and
-    the exit convention of a command-line tool.
-    """
-    from src.kg.sample_generator import validate_sample_budgets
-
-    try:
-        validate_sample_budgets(num_train, num_val)
-    except ValueError as exc:
-        raise SystemExit(
-            f"{exc}. --num-train and --num-val must both be supplied with "
-            "--generate-samples, as non-negative integers; their minimums are "
-            "the allocated disease counts, which this build reports once the "
-            "graph exists. Nothing was read or written."
-        ) from exc
+#: The fixed names of the annotation files in ``--external-dir``.
+ANNOTATION_NAMES = {"phenotype_hpoa": "phenotype.hpoa",
+                    "genes_to_phenotype": "genes_to_phenotype.txt"}
+#: Exit statuses (module docstring).
+EXIT_PUBLISHED, EXIT_REFUSED, EXIT_SELECTION, EXIT_CANCELLED = 0, 1, 2, 130
+_ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
 
 
-def _select_and_load(
-    loader,
-    ontology: str,
-    explicit_path,
-    cache_dir,
-    force_download: bool,
-):
-    """One ontology, chosen then loaded. **`PLAN_ONTOLOGY_PHASE2.md` §3.1.**
-
-    The precedence table, in order:
-
-    ==========================================  =============================
-    Given                                       Taken
-    ==========================================  =============================
-    an explicit path                            that file; missing refuses
-    no path, exactly one candidate              that file
-    no path, more than one candidate            refuse, listing them
-    no path, none, a source configured          download
-    no path, none, no source                    refuse with the manual hints
-    ==========================================  =============================
-
-    **`--force-download` with an explicit path refuses.** Naming a file and
-    demanding a fresh download are two different instructions, and the shape
-    this must not take is a flag that survives in the signature while the
-    resolver returns before anything reads it — a control that looks live and
-    is not, which is the defect `_require_supported_version` was added for on
-    the `version` argument.
-
-    The role check runs inside `load`, so a file that is not the ontology this
-    slot asked for stops the build here rather than producing a workspace with
-    an entire node type missing.
-    """
-    from src.ontology.resolver import (
-        NoOntologyCandidateError,
-        OntologyResolutionError,
-        select_ontology_file,
-    )
-    from src.ontology.settings import load_ontology_settings
-
-    # **Typed errors, not SystemExit.** This is also called as a function —
-    # `scripts/probe_deployment.py` does — and SystemExit is not an Exception:
-    # a refusal here went straight past the probe's handler, ended the process
-    # and lost the whole report. Only `main` turns these into an exit status.
-    if explicit_path is not None and force_download:
-        raise OntologyResolutionError(
-            f"--{ontology}-path names a file and --force-download asks for a "
-            "fresh copy; those are two different instructions and this build "
-            "will not guess which one you meant. Drop one of them."
-        )
-
-    settings = load_ontology_settings()
-    roots = list(settings.roots)
-    # **The cache is a root whether it was named or defaulted**, and the first
-    # version of this only added it when `--ontology-cache-dir` was passed.
-    # That silently dropped `~/.shepherd/ontologies` — the default, and where
-    # every existing install's files already are — so a build that used to open
-    # them would have found no candidate and re-downloaded. `loader.cache_dir`
-    # is the resolved one either way.
-    #
-    # **Last, and not special beyond that.** Its position is not precedence:
-    # two candidates still refuse, wherever they are.
-    cache_root = Path(cache_dir) if cache_dir is not None else getattr(loader, "cache_dir", None)
-    if cache_root is not None:
-        roots.append(Path(cache_root))
-
-    if force_download:
-        logger.info("--force-download: fetching %s rather than using what is present", ontology)
-        return loader._fetch_ontology(ontology, True, roots=roots)
-
-    try:
-        candidate = select_ontology_file(
-            ontology, roots=roots, explicit_path=explicit_path
-        )
-    except NoOntologyCandidateError:
-        logger.info(
-            "no %s file under %s; falling back to the configured sources",
-            ontology, ", ".join(str(root) for root in roots) or "(no roots)",
-        )
-        return loader._fetch_ontology(ontology, False, roots=roots)
-
-    return loader.load(candidate.path, expect=ontology)
+def _annotation_path(explicit: Optional[Path], external_dir: Path, role: str) -> Path:
+    """An annotation file's path: the flag naming it, else its fixed name in
+    ``--external-dir``."""
+    return Path(explicit) if explicit is not None else Path(external_dir) / ANNOTATION_NAMES[role]
 
 
 def build_knowledge_graph(
@@ -181,234 +102,109 @@ def build_knowledge_graph(
     mondo_path: Path | None = None,
     hpo_path: Path | None = None,
     force_download: bool = False,
+    *,
+    phenotype_hpoa_path: Path | None = None,
+    genes_to_phenotype_path: Path | None = None,
+    expect_sha256: Optional[Mapping[str, str]] = None,
+    staging_name: Optional[str] = None,
+    progress: Any = None,
 ) -> None:
+    """Build a workspace from its four source files and publish it at
+    `workspace`, which must not exist (`src.kg.workspace_build`).
+
+    **The thin entry**, with its signature kept: its `main`, the deployment
+    probe's phase F and the tests call it. It turns its arguments into a
+    `WorkspaceBuildRequest`, calls `build_workspace` with the whole workspace
+    check (`src.evaluation.workspace_check.verify_workspace`), and prints
+    what was built. A refusal is a `SystemExit` carrying `BuildRefused`'s
+    words (its `__cause__`); an ontology selection's refusal keeps its own
+    type, as before.
+
+    **The phase-one checks are the build's own, whole** (`check_request`,
+    before anything is read): a taken name, the feature width, both budgets,
+    the fraction and the seed, every problem at once, in the words the
+    Datasets form and the runner's start give. *Review of wt/build (BUILD-R4,
+    2026-11-29): this entry checked its budgets on its own first
+    (`require_usable_budgets`, retired), so a taken name and every other
+    problem went unsaid behind the first bad budget, and its refusal carried
+    no `BuildRefused`.* The budgets have no default: full coverage needs a
+    sample per allocated disease, and the audited universe allocates 8,990
+    training and 1,587 validation diseases at f = 0.15 (measured on the
+    deployment machine: 10,577 eligible), so no fixed default would succeed.
+
+    **The budgets are named as the caller knows them** when the allocation
+    turns out larger than they cover (`require_budget_coverage`): by their
+    flags (``--num-train``) for a run by hand, by the form's fields
+    (``num_train``, the words of every other budget problem) for a Datasets
+    build, whose child reports its progress to the runner. *Review of
+    wt/build (BUILD-R7, 2026-11-29): a Datasets build was told about a
+    ``--num-train`` the form does not have.*
+
+    **An expected digest goes with its role** (``expect_sha256``), whether
+    the file is named here or the build chooses it (an ontology without
+    ``--mondo-path`` / ``--hpo-path``, from the roots, the cache or a
+    download): a file whose bytes are another's is refused, and nothing is
+    published. *Review of wt/build (BUILD-R1, 2026-11-29): an expectation for
+    an ontology with no path was dropped.*
+
+    Order matters, and is the build's: MONDO (disease nodes), HPO (phenotype
+    nodes), phenotype.hpoa (phenotype-disease edges), genes_to_phenotype.txt
+    (gene nodes, gene-phenotype and gene-disease edges).
     """
-    Build a production knowledge graph from HPO annotation files.
-
-    Order matters:
-      1. MONDO ontology (disease nodes)
-      2. HPO ontology (phenotype nodes)
-      3. phenotype.hpoa (phenotype-disease edges)
-      4. genes_to_phenotype.txt (gene nodes + gene-phenotype/gene-disease edges)
-    """
-    # **Not created here.** Every refusal below this line -- checkpoints already
-    # present, budgets out of domain or too small, annotation files missing --
-    # happens before anything is written, and an empty directory left behind by
-    # one of them is a small lie about what the run did. The writer creates it,
-    # immediately before the first file goes into it.
-    t0 = time.time()
-
-    # **Refuse before the first byte, not before the last.** The generator
-    # carries the same check, but by the time it runs kg.json and the graph
-    # tensors have already been overwritten — leaving old checkpoints paired with
-    # a new graph and only then refusing to regenerate samples. A workspace half
-    # rebuilt under trained checkpoints is worse than one not rebuilt at all.
-    from src.kg.sample_generator import refuse_if_checkpoints_exist
-
-    refuse_if_checkpoints_exist(Path(workspace))
-
-    # **Phase one of the budget preflight, before anything is read.** A budget's
-    # own domain — supplied, integral, non-negative — needs no ontology, no
-    # parser and no graph, so refusing here costs the operator seconds instead of
-    # the minutes an ontology load and KG build take. Phase two, which needs the
-    # allocation, runs below.
-    if generate_samples:
-        require_usable_budgets(num_train, num_val)
-
-    # --- Validate annotation files exist (fail fast before expensive ontology loading) ---
-    required_files = {
-        "phenotype.hpoa": "https://hpo.jax.org/data/annotations -> phenotype.hpoa",
-        "genes_to_phenotype.txt": "https://hpo.jax.org/data/annotations -> genes_to_phenotype.txt",
-    }
-    missing = [
-        (name, hint)
-        for name, hint in required_files.items()
-        if not (external_dir / name).exists()
-    ]
-    if missing:
-        print("\nERROR: Required annotation files not found.", file=sys.stderr)
-        print(f"Expected location: {external_dir}/\n", file=sys.stderr)
-        for name, hint in missing:
-            print(f"  Missing: {name}", file=sys.stderr)
-            print(f"    Download from: {hint}", file=sys.stderr)
-        print(f"\nSee data/external/README.md for detailed instructions.", file=sys.stderr)
-        sys.exit(1)
-
-    # --- Load ontologies ---
-    # **Selection, not convention** (`PLAN_ONTOLOGY_PHASE2.md` §3.1). The build
-    # used to open `<cache_dir>/<name>.obo` by name, so Phase 1's provenance
-    # recorded what was used for an input nobody chose. Now a path names the
-    # file, the configured roots are searched when none is given, and more than
-    # one candidate refuses rather than picking.
-    logger.info("Loading ontologies...")
-    # **Both slots checked before either is fetched.** Checking inside each
-    # slot meant `--hpo-path` with `--force-download` was refused only after
-    # MONDO had already been downloaded and the cached `mondo.obo` replaced.
-    if force_download and (mondo_path is not None or hpo_path is not None):
-        from src.ontology.resolver import OntologyResolutionError
-
-        named = ", ".join(
-            flag for flag, value in (("--mondo-path", mondo_path), ("--hpo-path", hpo_path))
-            if value is not None
-        )
-        raise OntologyResolutionError(
-            f"{named} names a file and --force-download asks for a fresh copy; "
-            "those are two different instructions and this build will not guess "
-            "which one you meant. Nothing has been fetched. Drop one of them."
-        )
-    ont_loader = OntologyLoader(cache_dir=ontology_cache_dir)
-    mondo = _select_and_load(
-        ont_loader, "mondo", mondo_path, ontology_cache_dir, force_download
-    )
-    hpo = _select_and_load(
-        ont_loader, "hpo", hpo_path, ontology_cache_dir, force_download
+    from src.evaluation.workspace_check import verify_workspace
+    from src.kg.workspace import SampleBudget
+    from src.kg.workspace_build import (
+        BuildRefused,
+        SourceInput,
+        WorkspaceBuildRequest,
+        build_workspace,
     )
 
-    # --- Build KG ---
-    config = KGBuilderConfig(
-        include_ontology_hierarchy=True,
-        include_orthologs=False,
-        include_literature=False,
+    expected = dict(expect_sha256 or {})
+    named = {"mondo": mondo_path, "hpo": hpo_path,
+             "phenotype_hpoa": _annotation_path(phenotype_hpoa_path, external_dir,
+                                                "phenotype_hpoa"),
+             "genes_to_phenotype": _annotation_path(genes_to_phenotype_path, external_dir,
+                                                    "genes_to_phenotype")}
+    # By hand, the flags; a Datasets build's child, the request's own names.
+    labels = (dict(train_label="--num-train", val_label="--num-val")
+              if getattr(progress, "path", None) is None else {})
+    request = WorkspaceBuildRequest(
+        target=Path(workspace),
+        sources={role: SourceInput(Path(path) if path is not None else None,
+                                   expected.get(role))
+                 for role, path in named.items()
+                 if path is not None or expected.get(role) is not None},
+        feature_dim=feature_dim,
+        samples=(SampleBudget(num_train=num_train, num_val=num_val,
+                              val_disease_fraction=val_disease_fraction, seed=sample_seed)
+                 if generate_samples else None),
+        ontology_cache_dir=ontology_cache_dir,
+        force_download=force_download,
+        staging_name=staging_name,
+        **labels,
     )
-    builder = KnowledgeGraphBuilder(config=config)
-
-    # Step 1: Add MONDO disease nodes (must be first so disease nodes exist for edges)
-    logger.info("Adding MONDO disease nodes...")
-    n_diseases = builder.add_ontology(mondo, NodeType.DISEASE)
-    logger.info(f"  -> {n_diseases} disease nodes")
-
-    # Step 2: Add HPO phenotype nodes
-    logger.info("Adding HPO phenotype nodes...")
-    n_phenos = builder.add_ontology(hpo, NodeType.PHENOTYPE)
-    logger.info(f"  -> {n_phenos} phenotype nodes")
-
-    # --- Parse annotation files ---
-    parser = HPOAnnotationParser(mondo_ontology=mondo)
-
-    # Step 3: Phenotype-disease annotations
-    hpoa_path = external_dir / "phenotype.hpoa"
-    logger.info("Adding phenotype-disease annotations...")
-    pheno_disease = parser.parse_phenotype_hpoa(hpoa_path)
-    n_pd_edges = builder.add_phenotype_disease_annotations(pheno_disease)
-    logger.info(f"  -> {n_pd_edges} phenotype-disease edges")
-
-    # Step 4: Gene-phenotype and gene-disease associations
-    g2p_path = external_dir / "genes_to_phenotype.txt"
-    logger.info("Adding gene associations...")
-    gene_pheno, gene_disease = parser.parse_genes_to_phenotype(g2p_path)
-
-    n_genes, n_gd_edges = builder.add_gene_disease_associations(
-        gene_disease, source=DataSource.HPO
-    )
-    logger.info(f"  -> {n_genes} gene nodes, {n_gd_edges} gene-disease edges")
-
-    n_gp_edges = builder.add_gene_phenotype_associations(
-        gene_pheno, source=DataSource.HPO
-    )
-    logger.info(f"  -> {n_gp_edges} gene-phenotype edges")
-
-    # --- What this build consumed, collected from what it actually opened ---
-    #
-    # **Collected here, not discovered later.** This function is the only place
-    # that holds all four handles at once; a scan of the ontology cache after
-    # the fact would record whatever sits there now, which is a fact about the
-    # machine and not about this build. The writer takes them as given for the
-    # same reason it takes the graph digests as given.
-    from src.kg.provenance import source_entry
-    from src.utils.fingerprint import file_sha256
-
-    sources = []
-    for role, ontology in (("mondo", mondo), ("hpo", hpo)):
-        path = ontology.source_path
-        # **The digest of what was parsed**, taken by the loader from the
-        # handle it parsed. Hashing `path` here, after both slots had loaded,
-        # recorded whatever the path named by then — a replacement published in
-        # between was recorded against this slot. The fallback is only for an
-        # ontology the loader did not produce.
-        digest = getattr(ontology, "source_digest", None) or (
-            file_sha256(path) if path is not None else None
-        )
-        if digest is None:
-            # **Refused, not recorded as missing** (contract M3b). Every role is
-            # an input this build requires, so a `files` record without one says
-            # a required input went unidentified, and training, serving and
-            # measurement refuse it. The check is not relaxed; the build stops
-            # here, before anything is written.
-            raise SystemExit(
-                f"The {role} ontology this build parsed cannot be identified: the "
-                "loader recorded no digest of its bytes and no file path. Its "
-                "workspace would be refused by training, serving and measurement "
-                "(contract M3b). Load it from a file. Nothing was written."
-            )
-        sources.append(source_entry(
-            role=role, path=path, digest=digest,
-            # The raw `data-version`, never `version` — that property falls back
-            # to the OBO format version, which would record a file format as
-            # though it were a release.
-            declared_version=ontology.declared_version,
-        ))
-    for role, path in (("phenotype_hpoa", hpoa_path), ("genes_to_phenotype", g2p_path)):
-        sources.append(source_entry(role=role, path=path, digest=file_sha256(path)))
-
-    # Named by the file and the stage they were counted at, because
-    # `rows_skipped_unresolved_disease_id` is rows of one file at one parse and
-    # not a total of everything a build discarded.
-    source_counters = dict(getattr(parser, "last_hpoa_counts", {}) or {})
-
-    # --- Finalize KG, in memory ---
-    kg = builder.build()
-    stats = kg.get_statistics()
-
-    # **One writer produces a workspace, and this is a call to it.** Allocate,
-    # refuse, write, digest, generate — that ordering is what binds the six
-    # artifacts into one production event, and it lives in `src.kg.workspace`
-    # so this script is not the only place that knows it. The refusals that are
-    # decidable before the first workspace byte are the writer's, and this tool
-    # supplies only the names its operator typed. The superseded ordering wrote
-    # the graph and only then discovered the budgets were too small, leaving a
-    # rebuilt graph beside stale samples.
     try:
-        written = write_workspace(
-            kg,
-            workspace,
-            feature_dim=feature_dim,
-            sources=sources,
-            source_counters=source_counters,
-            samples=(
-                SampleBudget(
-                    num_train=num_train,
-                    num_val=num_val,
-                    val_disease_fraction=val_disease_fraction,
-                    seed=sample_seed,
-                )
-                if generate_samples
-                else None
-            ),
-            train_label="--num-train",
-            val_label="--num-val",
-        )
-    except WorkspaceRefusal as exc:
-        # **Only this exception, and that is the point.** `WorkspaceRefusal` is
-        # raised before the writer touches the workspace, so "Nothing was
-        # written" is true by construction. Catching `ValueError` broadly would
-        # attach the same sentence to failures that happen after the graph is
-        # already on disk.
-        raise SystemExit(f"{exc} Nothing was written.") from exc
-    train_samples, val_samples = written.train_samples, written.val_samples
+        result = build_workspace(request, verify=verify_workspace, progress=progress)
+    except BuildRefused as exc:
+        raise SystemExit(str(exc)) from exc
+    _print_summary(result, workspace=Path(workspace), external_dir=Path(external_dir),
+                   generate_samples=generate_samples)
 
-    elapsed = time.time() - t0
 
-    # --- Summary ---
+def _print_summary(result: Any, *, workspace: Path, external_dir: Path,
+                   generate_samples: bool) -> None:
+    stats = result.statistics
     print("\n" + "=" * 60)
     print("Knowledge Graph Construction Complete")
     print("=" * 60)
-    print(f"  Time: {elapsed:.1f}s")
+    print(f"  Time: {result.seconds:.1f}s")
     print(f"  Total nodes: {stats['total_nodes']:,}")
     print(f"  Total edges: {stats['total_edges']:,}")
-    print(f"  Nodes by type:")
+    print("  Nodes by type:")
     for nt, count in sorted(stats["nodes_by_type"].items()):
         print(f"    {nt}: {count:,}")
-    print(f"  Edges by type:")
+    print("  Edges by type:")
     for et, count in sorted(stats["edges_by_type"].items()):
         print(f"    {et}: {count:,}")
     print(f"  Workspace: {workspace}")
@@ -419,8 +215,8 @@ def build_knowledge_graph(
     # both refuse it. Printing the training command anyway is how an operator
     # learns that at the end of a 30-minute build instead of at the start.
     if generate_samples:
-        print(f"\n  Training samples: {len(train_samples)}")
-        print(f"  Validation samples: {len(val_samples)}")
+        print(f"\n  Training samples: {len(result.written.train_samples)}")
+        print(f"  Validation samples: {len(result.written.val_samples)}")
     else:
         print("\n  Cohorts: none (graph export only, --generate-samples not given)")
         print("  This workspace CANNOT be trained on or served:")
@@ -445,15 +241,32 @@ def build_knowledge_graph(
     else:
         print("  # Complete the workspace before training. Cohorts cannot be")
         print("  # added to an export afterwards -- only the writer that exported")
-        print("  # the tensors can vouch for their digests -- so this rebuilds:")
-        print(f"  python scripts/build_knowledge_graph.py --workspace {workspace} \\")
+        print("  # the tensors can vouch for their digests -- so this builds another")
+        print("  # workspace (a build never replaces one):")
+        print("  python scripts/build_knowledge_graph.py --workspace <new workspace> \\")
         print(f"      --external-dir {external_dir} --generate-samples \\")
         # **The files this build used, named.** Without them the printed
         # command rebuilt from whatever the roots held next time, which after a
         # new release lands is a different ontology under the same command.
-        print(f"      --mondo-path {mondo.source_path} --hpo-path {hpo.source_path} \\")
+        paths = result.ontology_paths
+        print(f"      --mondo-path {paths['mondo']} --hpo-path {paths['hpo']} \\")
         print("      --num-train <n> --num-val <n>")
     print("=" * 60)
+
+
+def _expected_digests(values: List[str]) -> Dict[str, str]:
+    """``--expect-sha256 ROLE=HEX`` pairs, by role."""
+    out: Dict[str, str] = {}
+    for value in values:
+        role, sep, digest = value.partition("=")
+        if not sep or role not in _ROLES or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise SystemExit(f"--expect-sha256 {value[:80]!r} is not ROLE=HEX, a role "
+                             f"({', '.join(_ROLES)}) and a SHA-256 in lower-case hex. Nothing "
+                             "was read or written.")
+        if role in out:
+            raise SystemExit(f"--expect-sha256 names {role} twice. Nothing was read or written.")
+        out[role] = digest
+    return out
 
 
 def main():
@@ -464,13 +277,32 @@ def main():
         "--workspace",
         type=str,
         required=True,
-        help="Workspace directory for all output files",
+        help="The workspace to build. It must not exist: a build is published whole "
+             "under a name nothing holds, and never replaces anything",
     )
     parser.add_argument(
         "--external-dir",
         type=str,
         default="data/external",
-        help="Directory containing downloaded annotation files (default: data/external/)",
+        help="Directory holding phenotype.hpoa and genes_to_phenotype.txt, for a file "
+             "not named by its own flag (default: data/external/)",
+    )
+    parser.add_argument(
+        "--phenotype-hpoa-path", type=str, default=None,
+        help="The disease annotation file (phenotype.hpoa) to build from; default "
+             "<--external-dir>/phenotype.hpoa",
+    )
+    parser.add_argument(
+        "--genes-to-phenotype-path", type=str, default=None,
+        help="The gene annotation file (genes_to_phenotype.txt) to build from; default "
+             "<--external-dir>/genes_to_phenotype.txt",
+    )
+    parser.add_argument(
+        "--expect-sha256", action="append", default=[], metavar="ROLE=HEX",
+        help="The SHA-256 a source file must have (repeat per role: mondo, hpo, "
+             "phenotype_hpoa, genes_to_phenotype), whether its flag names it or the "
+             "build chooses it (an ontology from the roots, the cache or a download). "
+             "A file whose bytes are another's is refused, and nothing is published",
     )
     parser.add_argument(
         "--feature-dim",
@@ -544,23 +376,64 @@ def main():
              "least the number of diseases allocated to validation. No default, "
              "for the same reason as --num-train.",
     )
+    parser.add_argument(
+        "--job-id", default=None,
+        help="The job this build is (the job runner gives it): its staging is "
+             "<parent>/.build-<job id>",
+    )
+    parser.add_argument(
+        "--progress-file", default=None,
+        help="Where this build reports its progress (the job runner gives it)",
+    )
     args = parser.parse_args()
 
-    from src.ontology.loader import OntologyFetchError, OntologyImportError
-    from src.ontology.resolver import OntologyResolutionError
-    from src.ontology.roles import OntologyRoleError
-    from src.ontology.settings import OntologySettingsError
+    from src.utils.job_progress import JobOrphaned, JobProgress
 
     try:
-        _run_build(args)
-    except (OntologyResolutionError, OntologyRoleError, OntologyImportError,
-            OntologyFetchError, OntologySettingsError) as exc:
-        # The refusals are written for an operator; a traceback would bury them.
-        print(f"\nOntology selection stopped the build:\n{exc}", file=sys.stderr)
-        sys.exit(2)
+        # **The progress first, inside the cancel handler** (a data job's
+        # child, `src.utils.job_progress`): it takes the cancel the runner held
+        # while this process started, and from then on the parent is watched,
+        # before any staging exists. A cancel that lands here, or while the
+        # imports below run, ends the build as a cancel (exit 130, the words
+        # below), never as a traceback. A run by hand has one too, with no
+        # file (it writes nothing and watches no parent): the publish is this
+        # process's commit point either way, so a SIGINT from the last check
+        # before it on is held and the build ends as published, never called
+        # cancelled (`workspace_build._hold_cancel`; review of wt/build,
+        # BUILD-R5, 2026-11-29).
+        args.progress = JobProgress(Path(args.progress_file) if args.progress_file else None)
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        )
+
+        from src.ontology.loader import OntologyFetchError, OntologyImportError
+        from src.ontology.resolver import OntologyResolutionError
+        from src.ontology.roles import OntologyRoleError
+        from src.ontology.settings import OntologySettingsError
+
+        try:
+            _run_build(args)
+        except (OntologyResolutionError, OntologyRoleError, OntologyImportError,
+                OntologyFetchError, OntologySettingsError) as exc:
+            # The refusals are written for an operator; a traceback would bury them.
+            print(f"\nOntology selection stopped the build:\n{exc}", file=sys.stderr)
+            sys.exit(EXIT_SELECTION)
+    except KeyboardInterrupt:
+        print("Cancelled: nothing was published, and this build's files were removed.",
+              file=sys.stderr, flush=True)
+        sys.exit(EXIT_CANCELLED)
+    except JobOrphaned as exc:
+        print(f"Stopped: {exc}. This build's files were removed.", file=sys.stderr,
+              flush=True)
+        sys.exit(EXIT_REFUSED)
 
 
 def _run_build(args):
+    if args.job_id is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",
+                                                    args.job_id):
+        raise SystemExit(f"--job-id {args.job_id[:80]!r} is not a plain job id. Nothing was "
+                         "read or written.")
     build_knowledge_graph(
         external_dir=Path(args.external_dir),
         workspace=Path(args.workspace),
@@ -574,6 +447,13 @@ def _run_build(args):
         mondo_path=Path(args.mondo_path) if args.mondo_path else None,
         hpo_path=Path(args.hpo_path) if args.hpo_path else None,
         force_download=args.force_download,
+        phenotype_hpoa_path=(Path(args.phenotype_hpoa_path) if args.phenotype_hpoa_path
+                             else None),
+        genes_to_phenotype_path=(Path(args.genes_to_phenotype_path)
+                                 if args.genes_to_phenotype_path else None),
+        expect_sha256=_expected_digests(args.expect_sha256),
+        staging_name=f".build-{args.job_id}" if args.job_id else None,
+        progress=getattr(args, "progress", None),
     )
 
 

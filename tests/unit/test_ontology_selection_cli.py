@@ -98,12 +98,14 @@ def owl(path: Path, *, version="http://purl.obolibrary.org/obo/mondo/2026-09-01/
 
 @pytest.fixture
 def select(tmp_path, monkeypatch):
-    """`_select_and_load` with the deployment configuration held empty.
+    """`select_and_load` with the deployment configuration held empty.
 
     Without this the test would read the committed `configs/deployment.yaml`,
     which is a different input on a machine that has configured roots.
+    *Since the Datasets round (2026-11-29) the selection is the build's,
+    `src.kg.workspace_build.select_and_load`, moved from the script.*
     """
-    module = build_module()
+    from src.kg import workspace_build as module
     # **Empty means nothing to fetch.** `{}` left the default PURLs in place,
     # so a regression in selection would have downloaded real MONDO during a
     # unit test and passed — on this sandbox the network is reachable.
@@ -121,7 +123,7 @@ def select(tmp_path, monkeypatch):
 
     def run(*, ontology="mondo", explicit_path=None, cache_dir=None,
             force_download=False, loader=None):
-        return module._select_and_load(
+        return module.select_and_load(
             loader or OntologyLoader(cache_dir=tmp_path / "loader_cache"),
             ontology, explicit_path, cache_dir, force_download,
         )
@@ -761,11 +763,13 @@ class TestTwoFetchesAtOnce:
 
         def b_fetches_hpo_bytes_into_the_mondo_slot():
             with pytest.raises(OntologyRoleError):
-                OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+                OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
             outcome["b_refused"] = True
 
         between(b_fetches_hpo_bytes_into_the_mondo_slot)
-        a = OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+        a = OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
 
         assert outcome == {"b_refused": True}
         assert len({p.name for p in staged}) == 2, "the two fetches shared a staging file"
@@ -789,10 +793,12 @@ class TestTwoFetchesAtOnce:
         seen = {}
 
         def b_publishes_another_release():
-            seen["b"] = OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+            seen["b"] = OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
 
         between(b_publishes_another_release)
-        a = OntologyLoader(cache_dir=cache)._fetch_ontology("mondo", True, roots=[cache])
+        a = OntologyLoader(cache_dir=cache).fetch_ontology(
+                    "mondo", force_download=True, roots=[cache])
 
         assert a.source_digest == hashlib.sha256(MONDO_NEW).hexdigest()
         assert seen["b"].source_digest == hashlib.sha256(mondo_b).hexdigest()
@@ -864,7 +870,9 @@ class TestTheBuildEntryPoint:
             def __init__(self, *a, **k):
                 raise AssertionError("a loader was constructed, so a fetch could follow")
 
-        monkeypatch.setattr(module, "OntologyLoader", Detonator)
+        import src.kg.workspace_build as workspace_build
+
+        monkeypatch.setattr(workspace_build, "OntologyLoader", Detonator)
         hpo = obo(tmp_path / "hp.obo", ontology="hpo", terms=("HP:1",))
 
         with pytest.raises(OntologyResolutionError, match="Nothing has been fetched"):
@@ -912,6 +920,55 @@ class TestTheBuildEntryPoint:
         assert caught.value.code == 2
         assert "two candidates" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("wrong", [None, "mondo", "hpo"])
+    def test_an_expected_digest_is_checked_on_the_file_the_selection_takes(
+        self, tmp_path, select, wrong
+    ):
+        """Review of wt/build (BUILD-R1, 2026-11-29): `--expect-sha256 mondo=`
+        and `hpo=` were dropped unless `--mondo-path` / `--hpo-path` named the
+        file, so an ontology the selection took from the roots or the cache
+        was built and published whatever its bytes, while the flag promised a
+        refusal. The expectation now goes with its role to the file the
+        selection takes: the real fixture files, found in the cache, build
+        with their own digests and are refused with another's, and nothing
+        is published."""
+        import hashlib
+        import shutil
+
+        pytest.importorskip("torch")
+        from src.kg.workspace_build import BuildRefused
+
+        module = build_module()
+        fixture = REPO / "tests" / "fixtures" / "sources"
+        cache, external = tmp_path / "cache", tmp_path / "external"
+        cache.mkdir()
+        external.mkdir()
+        for name in ("mondo.obo", "hp.obo"):
+            shutil.copyfile(fixture / name, cache / name)
+        for name in ("phenotype.hpoa", "genes_to_phenotype.txt"):
+            shutil.copyfile(fixture / name, external / name)
+        expected = {role: hashlib.sha256((cache / name).read_bytes()).hexdigest()
+                    for role, name in (("mondo", "mondo.obo"), ("hpo", "hp.obo"))}
+        if wrong is not None:
+            expected[wrong] = "0" * 64
+        target = tmp_path / "root" / "ws"
+        build = dict(external_dir=external, workspace=target, generate_samples=True,
+                     num_train=200, num_val=50, val_disease_fraction=0.2, feature_dim=64,
+                     ontology_cache_dir=cache, expect_sha256=expected)
+
+        if wrong is None:
+            module.build_knowledge_graph(**build)
+            assert (target / "kg.json").is_file()
+            return
+        with pytest.raises(SystemExit) as refused:
+            module.build_knowledge_graph(**build)
+        cause = refused.value.__cause__
+        assert isinstance(cause, BuildRefused) and cause.reason == "digest_mismatch", cause
+        assert str(cache / {"mondo": "mondo.obo", "hpo": "hp.obo"}[wrong]) in str(cause)
+        assert "is not the one expected" in str(cause)
+        assert not target.exists()
+        assert sorted(p.name for p in target.parent.iterdir()) == []
+
     def test_the_probe_passes_the_paths_through(self, tmp_path, monkeypatch):
         """Both phase-F builds, observed rather than read from the source: a
         probe that dropped the paths would build from whatever the roots held,
@@ -940,11 +997,12 @@ class TestTheBuildEntryPoint:
 
         def record(**kwargs):
             calls.append((kwargs.get("mondo_path"), kwargs.get("hpo_path")))
-            # Enough for the second probe to run, and nothing more.
+            # Enough for the second probe to run, and nothing more: the first
+            # build returns (F2 compares only a first build of this run,
+            # BUILD-R6), and its check then fails on what it did not write.
             workspace = Path(kwargs["workspace"])
             workspace.mkdir(parents=True, exist_ok=True)
             (workspace / "kg.json").write_text("{}")
-            raise RuntimeError("recorded, not built")
 
         monkeypatch.setattr(build, "build_knowledge_graph", record)
         external = tmp_path / "external"

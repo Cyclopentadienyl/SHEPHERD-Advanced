@@ -49,17 +49,30 @@ the limit of that fallback is stated at ``publish_bytes``. That placement is
 caller wrote itself: the source store keeps each checked source file with it
 (``src.kg.source_store.publish``), so there is one no-clobber placement.
 
+**Publishing a directory without replacing** (``publish_directory``, the
+Datasets round, 2026-11-29): a workspace is written whole into a staging
+directory beside its target and then renamed to its name in one step that
+never replaces anything there, a file, a link, an empty directory or a full
+one. On Linux that step is the kernel's ``renameat2(..., RENAME_NOREPLACE)``,
+which checks for the name and renames under the parent directory's lock, so
+of several publishers of one name exactly one succeeds.
+
 Module: src/utils/file_modes.py
 """
 from __future__ import annotations
 
+import ctypes
 import errno
 import hashlib
+import logging
 import os
 import secrets
 import stat
+import sys
 from pathlib import Path
-from typing import IO, Iterable, Tuple
+from typing import IO, Any, Iterable, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 #: Only permission bits are carried over: a setuid, setgid or sticky bit on a
 #: data file is not something a rewrite should reproduce.
@@ -296,4 +309,126 @@ def place_new(staged: str | os.PathLike[str], target: str | os.PathLike[str]) ->
         pass
 
 
-__all__ = ["create_staging_file", "place_new", "publish_bytes", "publish_chunks"]
+#: ``renameat2``'s "the current directory" descriptor and its no-replace flag
+#: (Linux, ``<fcntl.h>`` and ``<linux/fs.h>``).
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1
+#: The answers of ``renameat2`` that mean "not here" (a filesystem without
+#: the flag, NFS for one, or a kernel without the call), after which the
+#: fallback runs; any other error is the publish's own failure.
+_NO_RENAMEAT2 = (errno.EINVAL, errno.ENOSYS)
+
+
+def _renameat2() -> Optional[Any]:
+    """glibc's ``renameat2`` (2.28 and later) through ctypes, or None where
+    this is not Linux or the C library has no such symbol."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        function = ctypes.CDLL(None, use_errno=True).renameat2
+    except (OSError, AttributeError):
+        return None
+    function.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
+                         ctypes.c_uint]
+    function.restype = ctypes.c_int
+    return function
+
+
+def _taken_directory(target: Path) -> FileExistsError:
+    """The collision `publish_directory` raises: `target` only."""
+    return FileExistsError(errno.EEXIST, "something is already there and is never replaced",
+                           str(target))
+
+
+def _sync_directory(directory: Path) -> None:
+    """fsync `directory`, so the rename that published into it is on disk.
+    After the commit point: a failure is logged, never raised, since the
+    directory is published whatever this answers."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        fd = os.open(directory, flags)
+    except OSError as exc:
+        logger.warning("%s could not be opened to sync it: %s", directory, exc)
+        return
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        logger.warning("%s could not be synced: %s", directory, exc)
+    finally:
+        os.close(fd)
+
+
+def _claim_then_rename(staged: Path, target: Path) -> None:
+    """The fallback of `publish_directory`: `target` is claimed as a new empty
+    directory (``mkdir`` fails when anything is there), then `staged` is
+    renamed onto that claim. ``rename(2)`` replaces only an empty directory,
+    so content is never overwritten; the cost is a moment in which the empty
+    claim is visible. On Windows ``os.rename`` itself refuses an existing
+    target."""
+    if os.name == "nt":
+        try:
+            os.rename(staged, target)
+        except FileExistsError:
+            raise _taken_directory(target) from None
+        return
+    try:
+        os.mkdir(target)
+    except FileExistsError:
+        raise _taken_directory(target) from None
+    try:
+        os.rename(staged, target)
+    except BaseException:
+        # Only this call's own claim, and only while it is still empty:
+        # rmdir refuses a directory another writer has put anything in.
+        try:
+            os.rmdir(target)
+        except OSError:
+            pass
+        raise
+    _sync_directory(target.parent)
+
+
+def publish_directory(staged: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+    """Rename the whole, written directory `staged` to `target`, **which is
+    never replaced**: if anything is at `target` (a file, a link, a dangling
+    link, an empty directory or a full one), nothing changes and
+    `FileExistsError` names `target`.
+
+    `staged` must be beside `target` (one filesystem), as a build's staging
+    is (`src.kg.workspace_build`).
+
+    - **Linux**: ``renameat2(AT_FDCWD, staged, AT_FDCWD, target,
+      RENAME_NOREPLACE)``, then an fsync of the parent. The kernel checks for
+      the name and renames as one operation under the parent directory's
+      lock, so of several concurrent publishers to one name exactly one
+      succeeds and every other gets ``EEXIST``. (``os.rename`` silently
+      replaces an empty directory; this does not.)
+    - **Fallback**, where the symbol is missing or the call answers
+      ``EINVAL`` or ``ENOSYS`` (a filesystem without the flag, NFS for one),
+      and on other POSIX systems: claim `target` with ``mkdir``, then rename
+      onto that empty claim (`_claim_then_rename`). On Windows,
+      ``os.rename``, which refuses an existing target.
+
+    Raises:
+        FileExistsError: something is at `target`; `staged` is left as it
+            was, for the caller to remove.
+        OSError: the rename failed otherwise; `staged` is left as it was.
+    """
+    staged, target = Path(staged), Path(target)
+    rename = _renameat2()
+    if rename is not None:
+        answer = rename(_AT_FDCWD, os.fsencode(staged), _AT_FDCWD, os.fsencode(target),
+                        _RENAME_NOREPLACE)
+        if answer == 0:
+            _sync_directory(target.parent)
+            return
+        code = ctypes.get_errno()
+        if code == errno.EEXIST:
+            raise _taken_directory(target)
+        if code not in _NO_RENAMEAT2:
+            raise OSError(code, os.strerror(code), str(staged), None, str(target))
+    _claim_then_rename(staged, target)
+
+
+__all__ = ["create_staging_file", "place_new", "publish_bytes", "publish_chunks",
+           "publish_directory"]
