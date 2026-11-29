@@ -57,8 +57,7 @@ def service(monkeypatch, tmp_path):
     monkeypatch.setattr(tm, "training_manager", runner)
     workspace = served_workspace(tmp_path / "ws")
     yield builds, runner, workspace
-    if runner.active_job() is not None:
-        runner.end_active_job()
+    runner.end_running_jobs()
 
 
 def _held_by() -> dict:

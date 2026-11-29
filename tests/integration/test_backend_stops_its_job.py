@@ -4,7 +4,7 @@ Stopping the backend stops its jobs (the owner's decision of 2026-10-22)
 Each GPU job now leads its own process group (review of 8242b47, P2-3), so a
 Ctrl-C, a Ctrl-\\ or a hangup of the terminal the backend runs in, or a SIGTERM
 sent to the backend alone, no longer reaches the job. The backend stops the
-job its runner holds (`end_active_job`) from the signal on (`src.api.main`'s
+jobs its runner holds (`end_running_jobs`) from the signal on (`src.api.main`'s
 `_ShutdownSignals`), and a hangup and a Ctrl-\\ (SIGQUIT), which uvicorn does
 not handle, are routed to its orderly shutdown (root-cause review, P23-2).
 From the signal on the GPU slot is closed, so a start still under way is
