@@ -49,10 +49,16 @@ what happened without its words; a 4xx or 5xx answer carries its `status`.
 **No address is ever said with its credentials**: every URL in a refusal, a
 log line or a `TransferResult` goes through
 `src.utils.pyg_native_check.strip_credentials`, so a redirect hop's signed
-query (the last hop of a release asset) is never stored or shown. A cancel
-needs no exception of its own: the runner's SIGINT (`KeyboardInterrupt`) and
-an orphaned job's `JobOrphaned` are `BaseException`s, and the cleanup below
-already removes the staging for those.
+query (the last hop of a release asset) is never stored or shown. **Nor does
+the HTTP library say one** (2026-11-29, review SRC-R1, SRC-R4): `http.client`
+refuses an address with a user name and password (it reads them as part of
+the host), a space or a control character, and the standard redirect handler
+refuses a target outside http, https and ftp, each in words that repeat the
+address whole. The gate (`check_destination`) refuses all of these first, for
+the first URL and every redirect hop, so the library is never handed one. A
+cancel needs no exception of its own: the runner's SIGINT
+(`KeyboardInterrupt`) and an orphaned job's `JobOrphaned` are `BaseException`s,
+and the cleanup below already removes the staging for those.
 
 Module: src/ontology/download.py
 
@@ -65,14 +71,16 @@ import errno
 import ipaddress
 import logging
 import os
+import re
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from src.config.kg_sources import ALLOWED_SCHEMES
 from src.utils.file_modes import create_staging_file
@@ -105,6 +113,12 @@ __all__ = [
 #: fresh destination decision and an unbounded chain is an unbounded number of
 #: them.
 MAX_REDIRECTS = 5
+
+#: What `http.client` refuses anywhere in an address, in words that repeat it
+#: (``URL can't contain control characters``): a space or a control
+#: character. `urlsplit` silently drops tabs and line ends, so the gate looks
+#: at the address as written, the one the opener is handed.
+_UNSENDABLE = re.compile(r"[\x00-\x20\x7f]")
 
 #: How much one read of a response may return. A read returns what one receive
 #: gave (`read1`), so the deadline and the progress hook see a slow server
@@ -294,6 +308,25 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
             "than a download URL should mean."
         )
 
+    # **What the HTTP library would refuse, refused first** (review SRC-R1).
+    # `urllib` has no use for a user name and password in an address: it
+    # reads them as part of the host name, so `http.client` either looks the
+    # whole of it up (sending the password to the resolver) or refuses it
+    # with "nonnumeric port: '<password>@host'"; through a proxy it would
+    # hand them to the proxy. A space or a control character it refuses in
+    # words that repeat the address with its query. None of these ever
+    # fetched anything, and an allowed host does not change that.
+    if "@" in parts.netloc:
+        raise OntologyDestinationRefused(
+            f"the {why} {named!r} carries a user name or password; this server "
+            "never sends credentials in an address, so it is not fetched"
+        )
+    if _UNSENDABLE.search(str(url)):
+        raise OntologyDestinationRefused(
+            f"the {why} {named!r} holds a space or a control character, which an "
+            "address may not; it is not fetched"
+        )
+
     if not host:
         raise OntologyDestinationRefused(f"the {why} {named!r} names no host")
 
@@ -413,6 +446,28 @@ class _GuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         self._policy = policy
         self.hops: List[str] = []
 
+    def http_error_302(self, req, fp, code, msg, headers):
+        """**A target outside the allowed schemes is the gate's to refuse**
+        (review SRC-R4). The standard handler checks the scheme itself before
+        it asks `redirect_request`, and refuses one outside http, https and
+        ftp with an `HTTPError` whose reason holds the whole target, a signed
+        query included, which then read as "answered HTTP 302". The target is
+        taken as the standard handler takes it (``Location``, else ``URI``,
+        joined to the request's address); one the gate admits goes on to the
+        standard handler, and so to `redirect_request`, unchanged."""
+        target = headers.get("location") or headers.get("uri")
+        if target is not None:
+            joined = urljoin(req.full_url, str(target))
+            try:
+                scheme = (urlsplit(joined).scheme or "").lower()
+            except ValueError:
+                scheme = None
+            if scheme not in ALLOWED_SCHEMES:
+                check_destination(joined, self._policy, why="redirect target")
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_destination(newurl, self._policy, why="redirect target")
         self.hops.append(newurl)
@@ -423,6 +478,113 @@ class _GuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
                 "chain is bounded on purpose"
             )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class _Deadline:
+    """**The whole-transfer deadline, over every connection the transfer
+    opens** (review SRC-R5). A socket timeout bounds one receive, and a server
+    that sends its status line and headers a byte at a time answers every
+    receive in time, so a deadline checked between body reads did not bound
+    the head of an answer or a redirect hop at all. At `seconds` this shuts
+    down each connection made for the transfer (the first URL's and every
+    hop's), which wakes a receive that is waiting, for the head, a TLS
+    handshake or the body alike; `passed` then says why the transfer ended.
+
+    A connection is watched from the moment it is connected: the HTTP and
+    HTTPS handlers below make each one through `connection`, which keeps a
+    duplicate of its socket (`socket.dup`), since a TLS socket takes over
+    the one it wraps; shutting down the duplicate shuts down the connection.
+    Making the connection itself (the name lookup and the connect) is one
+    operation, bounded by the socket timeout."""
+
+    def __init__(self, seconds: float):
+        self._lock = threading.Lock()
+        self._sockets: List[socket.socket] = []
+        self.passed = False
+        self._timer = threading.Timer(max(0.0, seconds), self._cut)
+        self._timer.daemon = True
+        self._started = False
+
+    def start(self) -> None:
+        self._timer.start()
+        self._started = True
+
+    def _watch(self, sock: socket.socket) -> None:
+        duplicate = sock.dup()
+        with self._lock:
+            self._sockets.append(duplicate)
+            passed = self.passed
+        if passed:
+            self._shut(duplicate)
+
+    @staticmethod
+    def _shut(sock: socket.socket) -> None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # already closed by the other end, or never connected
+
+    def _cut(self) -> None:
+        with self._lock:
+            self.passed = True
+            sockets = list(self._sockets)
+        for sock in sockets:
+            self._shut(sock)
+
+    def close(self) -> None:
+        """Stop the timer and let go of the duplicates; the connections
+        themselves are the opener's. A cut under way finishes first, so no
+        duplicate is closed while it is being shut down."""
+        self._timer.cancel()
+        if self._started:
+            self._timer.join()
+        with self._lock:
+            sockets, self._sockets = self._sockets, []
+        for sock in sockets:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def connection(self, http_class: Callable[..., Any]) -> Callable[..., Any]:
+        """`http_class` (`http.client.HTTPConnection` or its HTTPS twin) as
+        `AbstractHTTPHandler.do_open` builds it, its socket watched once it
+        is connected."""
+        def made(host: str, **kwargs: Any) -> Any:
+            connection = http_class(host, **kwargs)
+            create = connection._create_connection
+
+            def connected(*args: Any, **more: Any) -> socket.socket:
+                sock = create(*args, **more)
+                self._watch(sock)
+                return sock
+
+            connection._create_connection = connected
+            return connection
+        return made
+
+
+class _DeadlineHTTPHandler(urllib.request.HTTPHandler):
+    """The standard HTTP handler, its connections watched by a `_Deadline`."""
+
+    def __init__(self, deadline: _Deadline):
+        super().__init__()
+        self._deadline = deadline
+
+    def do_open(self, http_class, req, **http_conn_args):
+        return super().do_open(self._deadline.connection(http_class), req, **http_conn_args)
+
+
+class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
+    """The standard HTTPS handler (its default TLS context and hostname
+    check), its connections watched by a `_Deadline`."""
+
+    def __init__(self, deadline: _Deadline):
+        super().__init__()
+        self._deadline = deadline
+
+    def do_open(self, http_class, req, **http_conn_args):
+        return super().do_open(self._deadline.connection(http_class), req, **http_conn_args)
 
 
 def download_ontology(
@@ -452,10 +614,12 @@ def download_ontology(
         max_bytes: the most the file may be. A response that declares more is
             refused before its body is read, and one that sends more is
             stopped at the first byte past it (``reason="too_large"``).
-        deadline_seconds: the most the whole transfer may take, redirects and
-            body included (``reason="timed_out"``). Each socket operation then
-            waits at most this long too, so a server that stops sending
-            cannot hold the transfer past it.
+        deadline_seconds: the most the whole transfer may take: every
+            connection it makes (the first URL's and each redirect hop's) is
+            shut down at it, so the head of an answer, a TLS handshake and the
+            body are all bounded, however slowly a server sends them
+            (``reason="timed_out"``; `_Deadline`). Each socket operation then
+            waits at most this long too.
         progress: called with ``(received, declared)`` once the response has
             arrived (``received`` 0) and after every read; ``declared`` is
             the response's length, or None when it declares none. Whatever it
@@ -481,10 +645,23 @@ def download_ontology(
     if policy.proxies is not None:
         # The rule decided on these proxies; the request must use the same.
         handlers.append(urllib.request.ProxyHandler(policy.proxies))
+    deadline = None if deadline_seconds is None else _Deadline(deadline_seconds)
+    if deadline is not None:
+        # Every connection the transfer makes, the first URL's and each
+        # redirect hop's, is cut at the deadline (`_Deadline`).
+        handlers += [_DeadlineHTTPHandler(deadline), _DeadlineHTTPSHandler(deadline)]
     opener = factory(*handlers)
 
     deadline_at = None if deadline_seconds is None else time.monotonic() + deadline_seconds
     wait = timeout if deadline_seconds is None else min(timeout, deadline_seconds)
+    received = 0
+
+    def too_late() -> OntologyDownloadError:
+        return OntologyDownloadError(
+            f"{named} did not arrive within {deadline_seconds:g} s "
+            f"({received:,} bytes had arrived); nothing was kept",
+            reason="timed_out",
+        )
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     # `NamedTemporaryFile` created this 0600, and `urlretrieve` before it wrote
@@ -494,6 +671,8 @@ def download_ontology(
     handle, name = create_staging_file(destination, binary=True, suffix=".part")
     staged = Path(name)
     try:
+        if deadline is not None:
+            deadline.start()
         with handle:
             # **The digest is of the bytes written**, as they are written: the
             # file is never read back to be identified.
@@ -507,16 +686,11 @@ def download_ontology(
                         reason="too_large",
                     )
                 read = getattr(response, "read1", None) or response.read
-                received = 0
                 if progress is not None:
                     progress(0, declared)
                 while True:
                     if deadline_at is not None and time.monotonic() > deadline_at:
-                        raise OntologyDownloadError(
-                            f"{named} did not arrive within {deadline_seconds:g} s "
-                            f"({received:,} bytes had arrived); nothing was kept",
-                            reason="timed_out",
-                        )
+                        raise too_late()
                     chunk = read(_CHUNK)
                     if not chunk:
                         break
@@ -533,6 +707,11 @@ def download_ontology(
                 # urllib sets `url` on the response it returns: the address
                 # that answered, after the redirects.
                 final_url = getattr(response, "url", None) or url
+            if deadline is not None and deadline.passed and (
+                    declared is None or received < declared):
+                # The deadline shut the connection: the body ended at its
+                # cut, not where the server ended it.
+                raise too_late()
             # **A short read ends the loop exactly like a complete one.**
             # `HTTPResponse.read(amt)` returns b"" when the connection closes
             # early; it does not raise. `urlretrieve`, which this replaced,
@@ -565,6 +744,10 @@ def download_ontology(
         ) from None
     except Exception as exc:
         staged.unlink(missing_ok=True)
+        if deadline is not None and deadline.passed:
+            # Whatever the cut connection raised (no status line, a TLS
+            # read cut short), the deadline is why.
+            raise too_late() from None
         cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
         if isinstance(cause, TimeoutError):
             raise OntologyDownloadError(
@@ -586,6 +769,9 @@ def download_ontology(
         # behind.
         staged.unlink(missing_ok=True)
         raise
+    finally:
+        if deadline is not None:
+            deadline.close()
 
     if result is not None:
         result.final_url = _named(final_url)

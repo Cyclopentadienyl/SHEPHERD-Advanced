@@ -26,8 +26,20 @@ host is contacted. What these pin:
 - **no credential or signed query anywhere** the child writes: its output
   (the runner's log tail), the receipt, the refusal words (A06);
 - **one batch** of files sent from the browser (already in the job's staging,
-  where the service moves them) and a download (A04), and **Check** adopting
-  an unreceipted stored file without inventing its history (A07).
+  where the service puts them) and a download (A04), and **Check** adopting
+  an unreceipted stored file without inventing its history (A07);
+- **through the job runner**, as Datasets › Sources runs it
+  (`source_acquisition.start` and `retry` over `TrainingManager`, records
+  kept): a Cancel during a slow body and one while the child starts both end
+  cancelled, with no staging, nothing published and no further URL tried
+  (A05, A08); the progress file says each role's level, reason, digest and
+  size, the bytes received of the declared total, and ``published`` only for
+  a batch that kept every file; the runner's log line, the record's inputs,
+  the progress file, the child's log tail and the status hold no credential
+  or signed query (A06); a URL saved while a job runs reaches the next job,
+  never the running one (A03);
+- **an orphaned job** (its service gone) stops before it publishes anything,
+  at its first report or at the check immediately before a publish.
 
 Module: tests/integration/test_acquire_http.py
 """
@@ -49,10 +61,13 @@ import pytest
 
 pytest.importorskip("pronto")
 
+from src.api.services import source_acquisition  # noqa: E402
+from src.api.services.source_acquisition import RequestItem  # noqa: E402
 from src.kg import acquire as acquire_module  # noqa: E402
 from src.kg import source_store  # noqa: E402
 from src.kg.acquire import NOT_RECEIVED, AcquireItem, acquire  # noqa: E402
 from src.ontology.download import DestinationPolicy  # noqa: E402
+from src.utils.job_progress import OWNER_ENV, PUBLISHED, JobOrphaned, JobProgress  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "tests" / "fixtures" / "sources"
@@ -112,10 +127,25 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(route[1])
+        elif kind == "drip-head":
+            # The status line and the headers a byte at a time: every
+            # receive returns well within the socket timeout.
+            body, pause = route[1], route[2]
+            head = (b"HTTP/1.0 200 OK\r\nX-Pad: " + b"a" * 60
+                    + f"\r\nContent-Length: {len(body)}\r\n\r\n".encode())
+            try:
+                for index in range(len(head)):
+                    self.wfile.write(head[index:index + 1])
+                    self.wfile.flush()
+                    time.sleep(pause)
+                self.wfile.write(body)
+            except OSError:
+                pass
         elif kind in ("stall", "slow"):
             body, declared, pause = route[1], route[2], route[3]
             self.send_response(200)
-            self.send_header("Content-Length", str(declared))
+            if declared is not None:
+                self.send_header("Content-Length", str(declared))
             self.end_headers()
             try:
                 for start in range(0, len(body), 64):
@@ -272,6 +302,11 @@ FAILURES = {
     "drip": ("genes_to_phenotype",
              ("slow", (FIXTURE / "genes_to_phenotype.txt").read_bytes()[:1280], 1280, 0.3),
              NOT_RECEIVED, "did not arrive in time"),
+    # The same with no declared length: the deadline's cut of the connection
+    # ends the body, and that end is never taken for the file's (SRC-R5).
+    "drip-unsized": ("genes_to_phenotype",
+                     ("slow", (FIXTURE / "genes_to_phenotype.txt").read_bytes()[:1280], None, 0.3),
+                     NOT_RECEIVED, "did not arrive in time"),
 }
 
 
@@ -304,6 +339,31 @@ class TestEachFailureIsRefusedAtItsLevel:
         after = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
         assert after == before, "a refused file changed the store"
         assert not (root / ".incoming" / "sources-after").exists()
+
+
+# ---------------------------------------------------------------------------
+class TestTheDeadlineBoundsTheWholeTransfer:
+    """SRC-R5. The whole-transfer deadline was checked only between body
+    reads, so a server that sent its status line and headers a byte at a time
+    (every receive in time) held the transfer, and the data slot, for as long
+    as its headers lasted. The deadline bounds the answer's head and every
+    redirect hop as well as the body."""
+
+    @pytest.mark.parametrize("first", ["/drip", "/hop"], ids=["the-first-answer", "a-redirect-hop"])
+    def test_an_answer_whose_head_arrives_a_byte_at_a_time(self, http, tmp_path, first):
+        from src.ontology.download import OntologyDownloadError, download_ontology
+
+        http.routes["/drip"] = ("drip-head", b"format-version: 1.2\n", 0.1)
+        http.routes["/hop"] = ("redirect", f"{http.base}/drip")
+        started = time.monotonic()
+        with pytest.raises(OntologyDownloadError) as caught:
+            download_ontology(f"{http.base}{first}", tmp_path / "hp.obo", policy=POLICY,
+                              deadline_seconds=1.0)
+        elapsed = time.monotonic() - started
+
+        assert caught.value.reason == "timed_out", caught.value
+        assert elapsed < 4.0, f"the transfer took {elapsed:.1f} s with a 1 s deadline"
+        assert list(tmp_path.iterdir()) == []
 
 
 # ---------------------------------------------------------------------------
@@ -376,6 +436,30 @@ class TestNoCredentialOrSignedQuery:
         for secret in SECRETS:
             assert secret not in done.stdout + done.stderr, secret
 
+    @pytest.mark.parametrize("hop,secrets", [
+        ("http://USERsecret:PWsecret@127.0.0.1/asset/mondo.obo", ("USERsecret", "PWsecret")),
+        (f"gopher://127.0.0.1/asset/mondo.obo?{SIGNED}", SECRETS),
+    ], ids=["a-user-name-and-password", "a-scheme-not-fetched"])
+    def test_a_hop_the_http_library_would_repeat_is_refused_by_the_gate(self, http, root,
+                                                                         hop, secrets):
+        """SRC-R1 and SRC-R4 in the child. A hop carrying a user name and a
+        password reached `http.client`, which repeats them in its own refusal
+        ("nonnumeric port"); a hop to a scheme that is not fetched was refused
+        by the standard library itself, its whole target (the signed query
+        too) in the words, and reported as "answered HTTP 302". Both reached
+        the child's log, which is the job's log tail. The gate refuses both
+        first, as any refused redirect."""
+        http.routes["/obo/mondo.obo"] = ("redirect", hop)
+        done = _child(root, f"mondo={http.base}/obo/mondo.obo")
+
+        said = done.stdout + done.stderr
+        assert done.returncode == 1, said
+        assert "MONDO: not kept" in done.stdout and "is refused" in done.stdout, said
+        assert "HTTP 302" not in said
+        for secret in secrets:
+            assert secret not in said, secret
+        assert source_store.list_store(root) == []
+
     def test_a_url_with_credentials_is_refused_before_anything(self, http, root):
         done = _child(root, "mondo=http://reader:hunter2@127.0.0.1:1/obo/mondo.obo")
         assert done.returncode == 2
@@ -389,7 +473,7 @@ class TestOneBatchAndCheck:
 
     def test_files_sent_from_the_browser_and_a_download_in_one_batch(self, http, root):
         """A04: three roles sent (in the job's staging, where the service
-        moves them before the job starts) and one downloaded."""
+        puts them before the job starts) and one downloaded."""
         staging = root / ".incoming" / JOB
         staging.mkdir(parents=True)
         items, names = [], []
@@ -437,3 +521,277 @@ class TestOneBatchAndCheck:
         assert done.returncode == 1
         assert "not the digest" in done.stdout
         assert list(directory.iterdir()) == [directory / "hp.obo"]
+
+
+# ---------------------------------------------------------------------------
+# Through the job runner: Get, Cancel and Retry as the Sources view runs them
+# (`source_acquisition.start`/`retry` over `TrainingManager.start_data_job`,
+# `job_status` and `cancel_job`), the child the runner starts, and the records
+# the service keeps (`open_records`).
+# ---------------------------------------------------------------------------
+_ENDED = ("completed", "failed", "cancelled", "interrupted")
+
+
+@pytest.fixture
+def service(root, tmp_path, monkeypatch):
+    """The service as Datasets › Sources runs it: a source files folder and an
+    import folder in the settings, the deployment's allowed hosts admitting the
+    test server (``ontology.allowed_hosts`` in its YAML, as for an in-house
+    mirror), and a job runner that keeps records."""
+    from src.api.services.training_manager import TrainingManager
+    from src.config import server_settings
+    import src.ontology.settings as settings_module
+
+    intake = tmp_path / "intake"
+    intake.mkdir()
+    monkeypatch.setenv(server_settings.ENV_SOURCES_DIR, str(root))
+    monkeypatch.setenv(server_settings.ENV_INTAKE_DIR, str(intake))
+    yaml = tmp_path / "deployment.yaml"
+    yaml.write_text("ontology:\n  allowed_hosts: [\"127.0.0.1\"]\n")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", yaml)
+    manager = TrainingManager()
+    records = tmp_path / "records"
+    manager.open_records(records)
+    monkeypatch.setattr(source_acquisition, "training_manager", manager)
+    try:
+        yield {"root": root, "intake": intake, "manager": manager, "records": records}
+    finally:
+        manager.end_running_jobs()
+
+
+def _saved(urls: Dict[str, List[str]]) -> None:
+    """Source URLs saved and applied through the settings' one writer."""
+    from src.config.deployment_settings import KEY_SOURCE_URLS
+    from src.utils import settings_store
+
+    assert settings_store.save({KEY_SOURCE_URLS: urls}).saved
+    assert KEY_SOURCE_URLS in settings_store.apply_saved(keys=[KEY_SOURCE_URLS]).applied_keys
+
+
+def _until(what, predicate, timeout: float = 60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(0.02)
+    raise AssertionError(f"{what} did not happen in {timeout} s")
+
+
+def _ended(manager, job_id: str) -> Dict:
+    return _until(f"job {job_id} ending", lambda: (
+        lambda s: s if s and s["status"] in _ENDED else None)(manager.job_status(job_id)),
+        timeout=120)
+
+
+def _receiving(manager, job_id: str, role: str) -> Dict:
+    """The job's progress once `role`'s bytes have begun to arrive."""
+    def seen():
+        progress = (manager.job_status(job_id) or {}).get("progress") or {}
+        if progress.get("stage") == "receiving" and progress.get("role") == role \
+                and (progress.get("done") or 0) > 0:
+            return progress
+        return None
+    return _until(f"{role} receiving", seen)
+
+
+class TestThroughTheRunner:
+
+    def test_a_cancel_during_a_slow_body(self, http, service):
+        """A05, A08: Cancel on a Get whose MONDO arrives slowly: the job ends
+        cancelled (its child's own exit), with no staging, nothing published,
+        and the OWL address after it never tried."""
+        body = (FIXTURE / "mondo.obo").read_bytes() * 40
+        http.routes["/mondo.obo"] = ("slow", body, len(body), 0.05)
+        http.routes["/mondo.owl"] = ("file", b'<?xml version="1.0"?><rdf:RDF/>')
+        _saved({"mondo": [f"{http.base}/mondo.obo", f"{http.base}/mondo.owl"]})
+        manager, root = service["manager"], service["root"]
+
+        started = source_acquisition.start([RequestItem("mondo", "configured")])
+        assert started["success"], started
+        job_id = started["job_id"]
+        _receiving(manager, job_id, "mondo")
+        assert (root / ".incoming" / job_id).is_dir()
+        cancelled = manager.cancel_job(job_id)
+
+        assert cancelled["success"], cancelled
+        status = manager.job_status(job_id)
+        assert (status["status"], status["exit_code"]) == ("cancelled", 130), status
+        assert not status["after_publish"]
+        assert not (root / ".incoming" / job_id).exists(), "the staging was left"
+        assert source_store.list_store(root) == []
+        assert "/mondo.owl" not in http.requests, "the next URL was tried after the cancel"
+        assert "Cancelled" in "\n".join(manager.get_log("sources", job_id)["lines"])
+
+    def test_a_cancel_while_the_child_starts_is_a_cancel(self, http, service):
+        """The runner starts the child with SIGINT held; the child builds its
+        JobProgress first, so a cancel that lands while it starts ends it with
+        its cancelled exit, before it stages or fetches anything."""
+        http.routes["/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())
+        manager, root = service["manager"], service["root"]
+        started = source_acquisition.start([RequestItem("hpo", "url", url=f"{http.base}/hp.obo")])
+        assert started["success"], started
+        cancelled = manager.cancel_job(started["job_id"])
+
+        assert cancelled["success"], cancelled
+        status = manager.job_status(started["job_id"])
+        assert (status["status"], status["exit_code"]) == ("cancelled", 130), status
+        assert http.requests == [] and source_store.list_store(root) == []
+        assert not (root / ".incoming" / started["job_id"]).exists()
+
+    def test_the_progress_file_says_each_roles_level_and_its_bytes(self, http, service):
+        """The child reports through the runner's progress file: while a file
+        arrives, its role, the bytes received of the declared total (no total,
+        no percentage); at the end, each role's level, reason, digest and
+        size, and the stage ``published`` only when every file was kept."""
+        hp = (FIXTURE / "hp.obo").read_bytes()
+        http.routes["/hp.obo"] = ("slow", hp, len(hp), 0.1)
+        http.routes["/phenotype.hpoa"] = ("file", HTML)
+        manager, records = service["manager"], service["records"]
+
+        started = source_acquisition.start([
+            RequestItem("hpo", "url", url=f"{http.base}/hp.obo"),
+            RequestItem("phenotype_hpoa", "url", url=f"{http.base}/phenotype.hpoa")])
+        assert started["success"], started
+        job_id = started["job_id"]
+        during = _receiving(manager, job_id, "hpo")
+        status = _ended(manager, job_id)
+
+        assert (during["unit"], during["total"]) == ("bytes", len(hp))
+        assert 0 < during["done"] <= len(hp)
+        assert (status["status"], status["exit_code"]) == ("failed", 1)
+        on_disk = json.loads((records / f"{job_id}.progress.json").read_text())
+        assert on_disk == status["progress"]
+        assert on_disk["format"] == "shepherd-job-progress/1" and on_disk["job_id"] == job_id
+        items = on_disk["items"]
+        assert items["hpo"] == {"level": "buildable", "reason": None, "sha256": _sha(hp),
+                                "size_bytes": len(hp)}
+        assert items["phenotype_hpoa"]["level"] == "received"
+        assert "HTML page" in items["phenotype_hpoa"]["reason"]
+        assert items["phenotype_hpoa"]["size_bytes"] == len(HTML)
+        assert on_disk["stage"] != PUBLISHED and not status["after_publish"]
+
+        http.routes["/phenotype.hpoa"] = ("file", (FIXTURE / "phenotype.hpoa").read_bytes())
+        again = source_acquisition.retry(job_id)
+        assert again["success"], again
+        status = _ended(manager, again["job_id"])
+        assert (status["status"], status["exit_code"]) == ("completed", 0), status
+        assert status["progress"]["stage"] == PUBLISHED and status["after_publish"]
+        assert set(status["progress"]["items"]) == {"phenotype_hpoa"}
+        assert [item["role"] for item in status["inputs"]["items"]] == ["phenotype_hpoa"]
+
+    def test_no_credential_or_signed_query_in_anything_the_job_leaves(self, http, service,
+                                                                     caplog):
+        """A06: one role kept through a chain that ends at an asset URL with a
+        signed query, one refused at a redirect to a private address carrying
+        one. The runner's log line, the record's inputs, the progress file,
+        the child's log tail, the status, the receipts and the refusal words
+        hold neither the signature nor the credential."""
+        manager, records, root = service["manager"], service["records"], service["root"]
+        hpo = _chain(http, "hp.obo", (FIXTURE / "hp.obo").read_bytes())
+        http.routes["/obo/mondo.obo"] = ("redirect", PRIVATE_HOP)
+        caplog.set_level("INFO", logger="src.api.services.training_manager")
+
+        started = source_acquisition.start([
+            RequestItem("hpo", "url", url=hpo),
+            RequestItem("mondo", "url", url=f"{http.base}/obo/mondo.obo")])
+        assert started["success"], started
+        job_id = started["job_id"]
+        status = _ended(manager, job_id)
+
+        assert status["status"] == "failed", status
+        tail = "\n".join(manager.get_log("sources", job_id)["lines"])
+        record = (records / f"{job_id}.json").read_text()
+        progress = (records / f"{job_id}.progress.json").read_text()
+        receipts = json.dumps(_receipts(root))
+        refusal = status["progress"]["items"]["mondo"]["reason"]
+        # What each one says, so the checks below are not of empty text.
+        assert f"Starting sources job {job_id}" in caplog.text
+        recorded = {i["role"]: i for i in json.loads(record)["inputs"]["items"]}
+        assert recorded["hpo"]["urls"] == [hpo]
+        assert "MONDO: not kept" in tail and "HPO: kept" in tail
+        assert "10.255.255.1" in tail, "the refused hop is named, without its query"
+        assert "refused" in refusal
+        for name, said in {"log line": caplog.text, "record": record, "progress": progress,
+                           "log tail": tail, "status": json.dumps(status),
+                           "receipts": receipts, "refusal": refusal}.items():
+            for secret in SECRETS:
+                assert secret not in said, (name, secret)
+
+    def test_a_saved_url_changed_during_a_job_changes_nothing_about_it(self, http, service):
+        """A03 with a real job: the URLs saved while a job runs reach the next
+        job, never the running one (its command line and record were resolved
+        once, at its start)."""
+        mondo = (FIXTURE / "mondo.obo").read_bytes()
+        hp = (FIXTURE / "hp.obo").read_bytes()
+        http.routes["/one/mondo.obo"] = ("slow", mondo, len(mondo), 0.05)
+        http.routes["/one/hp.obo"] = ("file", hp)
+        http.routes["/two/mondo.obo"] = ("file", mondo)
+        http.routes["/two/hp.obo"] = ("file", hp)
+        _saved({"mondo": [f"{http.base}/one/mondo.obo"], "hpo": [f"{http.base}/one/hp.obo"]})
+        manager, root = service["manager"], service["root"]
+        items = [RequestItem("mondo", "configured"), RequestItem("hpo", "configured")]
+
+        first = source_acquisition.start(items)
+        assert first["success"], first
+        _receiving(manager, first["job_id"], "mondo")
+        _saved({"mondo": [f"{http.base}/two/mondo.obo"], "hpo": [f"{http.base}/two/hp.obo"]})
+        status = _ended(manager, first["job_id"])
+
+        assert status["status"] == "completed", status
+        assert http.requests == ["/one/mondo.obo", "/one/hp.obo"]
+        assert [i["urls"] for i in status["inputs"]["items"]] == [
+            [f"{http.base}/one/mondo.obo"], [f"{http.base}/one/hp.obo"]]
+        locators = {e.role: e.receipts[0].locator for e in source_store.list_store(root)}
+        assert locators == {"mondo": f"{http.base}/one/mondo.obo",
+                            "hpo": f"{http.base}/one/hp.obo"}
+
+        second = source_acquisition.start(items)
+        assert second["success"], second
+        status = _ended(manager, second["job_id"])
+        assert status["status"] == "completed", status
+        assert http.requests[2:] == ["/two/mondo.obo", "/two/hp.obo"]
+        assert [i["urls"] for i in status["inputs"]["items"]] == [
+            [f"{http.base}/two/mondo.obo"], [f"{http.base}/two/hp.obo"]]
+
+
+# ---------------------------------------------------------------------------
+class TestAnOrphanedJob:
+    """A job whose service is gone (`JobOrphaned`) publishes nothing more."""
+
+    def test_the_child_of_a_service_that_is_gone_stops_before_anything(self, http, root):
+        http.routes["/hp.obo"] = ("file", (FIXTURE / "hp.obo").read_bytes())
+        env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}
+        # The runner it names is not its parent: the service that started it
+        # is gone, and it was adopted.
+        env[OWNER_ENV] = "999999999"
+        progress = root.parent / f"{JOB}.progress.json"
+        done = subprocess.run(
+            [sys.executable, str(SCRIPT), "--sources-dir", str(root), "--job-id", JOB,
+             "--progress-file", str(progress), "--allowed-host", "127.0.0.1",
+             f"hpo={http.base}/hp.obo"],
+            cwd=str(REPO), env=env, capture_output=True, text=True, timeout=120)
+
+        assert done.returncode == 130, done.stdout + done.stderr
+        assert "is gone" in done.stdout
+        assert http.requests == [] and source_store.list_store(root) == []
+        assert not (root / ".incoming" / JOB).exists()
+
+    def test_the_parent_is_checked_immediately_before_each_publish(self, root, monkeypatch,
+                                                                   tmp_path):
+        """The service dies while a file is checked: the check that comes
+        right before its publish stops the job, and nothing is published."""
+        progress = JobProgress(tmp_path / f"{JOB}.progress.json")
+        real = acquire_module.verify_source
+
+        def service_dies_during_the_check(role, path):
+            verified = real(role, path)
+            monkeypatch.setattr(os, "getppid", lambda: 1)
+            return verified
+
+        monkeypatch.setattr(acquire_module, "verify_source", service_dies_during_the_check)
+        with pytest.raises(JobOrphaned):
+            acquire(root, [AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo")],
+                    job_id=JOB, policy=POLICY, progress=progress)
+        assert source_store.list_store(root) == []
+        assert not (root / ".incoming" / JOB).exists()

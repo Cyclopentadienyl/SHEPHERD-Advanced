@@ -17,6 +17,7 @@ Module: tests/unit/test_ontology_download_policy.py
 """
 from __future__ import annotations
 
+import json
 import sys
 import urllib.request
 from pathlib import Path
@@ -1180,3 +1181,63 @@ class TestNoCredentialOrSignedQueryInAnyWord:
         assert "https://purl.example/mondo.obo" in said
         for secret in ("hunter2", "reader", "tok42"):
             assert secret not in said, secret
+
+    @pytest.mark.parametrize("url,secrets", [
+        ("http://reader:hunter2@127.0.0.1/mondo.obo", ("hunter2", "reader")),
+        ("http://127.0.0.1/mondo.obo?token=tok42 x", ("tok42",)),
+        ("http://127.0.0.1/mondo.obo?token=tok42\nx", ("tok42",)),
+    ], ids=["a-user-name-and-password", "a-space-in-the-query", "a-line-end-in-the-query"])
+    def test_an_address_the_http_library_would_repeat_is_refused_by_the_gate(
+            self, tmp_path, monkeypatch, caplog, url, secrets):
+        """SRC-R1, through the real opener (no canned transport). `http.client`
+        refuses a user name and password (it reads them as part of the host:
+        "nonnumeric port") and a space or a control character itself, in words
+        that repeat the address whole; the loader then said those words in its
+        refusal and its log. The one gate refuses such an address first, as a
+        policy refusal naming it without its credentials, so the library never
+        sees it. Nothing is connected: the address is a literal loopback one
+        and the library refuses it before it would connect."""
+        import src.ontology.settings as settings_module
+        from src.ontology.loader import OntologyFetchError, OntologyLoader
+
+        for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.upper(), raising=False)
+        config = tmp_path / "c.yaml"
+        config.write_text("ontology:\n  allowed_hosts:\n    - 127.0.0.1\n  sources:\n    mondo:\n"
+                          f"      - {json.dumps(url)}\n")
+        genuine = settings_module.load_ontology_settings
+        monkeypatch.setattr(settings_module, "load_ontology_settings",
+                            lambda config_path=None: genuine(config))
+
+        with caplog.at_level("DEBUG"):
+            with pytest.raises(OntologyFetchError) as caught:
+                OntologyLoader(cache_dir=tmp_path / "cache")._download_ontology("mondo", False)
+
+        said = str(caught.value) + caplog.text
+        for secret in secrets:
+            assert secret not in said, secret
+        assert "http://127.0.0.1/mondo.obo" in said
+        assert [a.outcome for a in caught.value.attempts] == ["refused_by_policy"]
+
+    @pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+    def test_a_redirect_to_a_scheme_not_fetched_is_a_policy_refusal_without_its_query(
+            self, tmp_path, caplog, code):
+        """SRC-R4. The standard library refuses a redirect target outside
+        http, https and ftp itself, before the guarded handler is asked, with
+        an HTTPError whose reason holds the whole target (a signed query
+        included), which was then reported as "answered HTTP 302". The gate
+        decides it first, as for any other hop, whichever redirect status
+        carries it."""
+        answer = _redirect(f"gopher://purl.example/asset?{SECRET}").replace(
+            b"302 Found", f"{code} Moved".encode())
+        transport = _CannedTransport({"https://purl.example/m.obo": answer})
+        with caplog.at_level("DEBUG"):
+            with pytest.raises(OntologyDownloadError) as caught:
+                download_ontology("https://purl.example/m.obo", tmp_path / "m.obo",
+                                  policy=self._policy(), opener_factory=_opener_with(transport))
+        assert caught.value.reason == "refused_by_policy" and caught.value.status is None
+        assert "gopher://purl.example/asset" in str(caught.value)
+        assert "SECRET" not in str(caught.value) + caplog.text
+        assert f"HTTP {code}" not in str(caught.value)
+        assert list(tmp_path.iterdir()) == []

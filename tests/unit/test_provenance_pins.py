@@ -101,6 +101,14 @@ ALLOWED = {
     ("scripts/audit_generator_fidelity.py", "build_report", "read_once"):
         (1, "S9: the fidelity audit reads phenotype.hpoa once and counts its rows from those "
             "bytes; the digest it reports is that read's"),
+    # BACKLOG 19.13 (the Datasets round, INTERFACE_SPEC §2.5; L-sources): the
+    # annotation parsers read each file once and parse those bytes, so the
+    # digest a build records (`last_reads`) is of the bytes it parsed, and a
+    # Datasets check (`scan`) reads the file the same way.
+    ("src/data_sources/hpo_annotations.py", "HPOAnnotationParser._read", "read_once"):
+        (1, "the annotation parsers' one read of a phenotype.hpoa or genes_to_phenotype.txt "
+            "file; every parse, and the scan, is of those bytes, and `last_reads` holds their "
+            "digest, which a build records"),
     # --- Stated exceptions and decisions (M2.1) ------------------------------
     ("src/kg/artifacts.py", "check_unparsed_kg_json", "file_sha256"):
         (1, "M2.1 decision 1: identifies kg.json before a run that does not parse it, "
@@ -256,6 +264,12 @@ ALLOWED = {
     ("src/utils/job_progress.py", "read_progress", "json.loads"):
         (1, _NOT_INPUT.format(what="a data job's progress file, written by its child, read "
                                    "for display and for its published stage")),
+    # The source store (INTERFACE_SPEC §2.6; L-sources, 2026-11-29).
+    ("src/kg/source_store.py", "read_receipt", "json.loads"):
+        (1, _NOT_INPUT.format(what="a stored source file's receipt (how, from where and when "
+                                   "it was acquired, and the level its check reached), joined "
+                                   "to a workspace's provenance by digest; a build reads and "
+                                   "hashes the file itself")),
     ("src/config/runtime_presets.py", "_read_runtime_settings", "json.load"):
         (1, _NOT_INPUT.format(what="a user's persisted runtime UI settings")),
     ("src/config/deployment_settings.py", "parse", "json.loads"):
