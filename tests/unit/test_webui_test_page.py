@@ -218,7 +218,7 @@ class FakeManager:
     """The job runner's surface the page uses, recording what it is given."""
 
     def __init__(self, status=None):
-        self.started, self.cancelled = [], 0
+        self.started, self.cancelled, self.cancelled_ids = [], 0, []
         self.status = status or {"status": "idle", "job_id": None, "inputs": None,
                                  "outcome": None}
 
@@ -226,8 +226,9 @@ class FakeManager:
         self.started.append(inputs)
         return {"success": True, "job_id": "test-1", "status": "running"}
 
-    def cancel_test(self):
+    def cancel_test(self, job_id=None):
         self.cancelled += 1
+        self.cancelled_ids.append(job_id)
         return {"success": True, "status": "cancelled", "outcome": None}
 
     def get_test_status(self):
@@ -1487,10 +1488,64 @@ def test_a_checkpoint_the_server_no_longer_lists_is_refused_at_start(site, monke
 
 def test_cancel_is_refused_for_a_read_only_request(monkeypatch):
     manager = FakeManager()
-    assert tp.cancel_test_run(_readonly(), manager=manager)["success"] is False
+    assert tp.cancel_test_run(_readonly(), job_id="test-1", manager=manager)["success"] is False
     assert manager.cancelled == 0
-    assert tp.cancel_test_run(operator_request(monkeypatch), manager=manager)["success"] is True
-    assert manager.cancelled == 1
+    assert tp.cancel_test_run(operator_request(monkeypatch), job_id="test-1",
+                              manager=manager)["success"] is True
+    assert manager.cancelled_ids == ["test-1"]
+
+
+def test_a_cancel_shown_no_run_cancels_nothing(monkeypatch):
+    """A Cancel is bound to the run its card drew; with none drawn it reaches no run."""
+    manager = FakeManager()
+    refused = tp.cancel_test_run(operator_request(monkeypatch), job_id=None, manager=manager)
+    assert refused["success"] is False and "nothing was cancelled" in refused["error"]
+    assert manager.cancelled == 0
+
+
+def test_a_late_cancel_never_cancels_a_newer_run(monkeypatch, tmp_path):
+    """A08 (INTERFACE_SPEC §2.9, §5.5): the page's card drew test run A; A ended and run B
+    started before the reader's Cancel arrived. The Cancel carries A's id (the card's
+    `cancel_job`), so the runner refuses it and B runs on. It used to call the runner's
+    unbound `cancel_test()`, which stopped whichever run held the slot: B. Through the real
+    runner, with stand-ins for the two runs' processes."""
+    import subprocess
+
+    from src.api.services import training_manager as tm
+    from src.evaluation import protocols
+    from tests.fixtures.capabilities import described
+    from tests.fixtures.job_processes import FakeProcess
+
+    first, second = FakeProcess(pid=11), FakeProcess(pid=12)
+    queue, real = [first, second], subprocess.Popen
+    monkeypatch.setattr("subprocess.Popen", lambda argv, **kw: queue.pop(0)
+                        if "measure_scorer.py" in str(argv[1]) else real(argv, **kw))
+    monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    workspace = tmp_path / "workspaces" / "ws"
+    inputs = tm.TestRunInputs(
+        registry=registry, version_label="v1", version_sha256="e" * 64, workspace=workspace,
+        checkpoint=workspace / "runs" / "gatv2" / "r1" / "checkpoints" / "b.pt",
+        checkpoint_sha256="c" * 64, protocol="disease", learning_stage="finetune",
+        task="disease", capabilities=described("finetune", "disease"),
+        version_kind=protocols.SUPPLIED,
+        version_counts={"source_cases": 3, "ranked_eligible": 3,
+                        "genes": {"cases_with_causal_genes": 3,
+                                  "cases_with_candidate_genes": 3}})
+    manager = tm.TrainingManager()
+    a = manager.start_test(inputs)["job_id"]
+    shown = tp.read_job(manager=manager)["job_id"]       # what the card drew
+    first.finish(0)
+    assert manager._last["test"].done.wait(30)
+    b = manager.start_test(inputs)["job_id"]
+    assert shown == a != b
+
+    late = tp.cancel_test_run(operator_request(monkeypatch), job_id=shown, manager=manager)
+    assert late["success"] is False and f"(job {a}) is no longer running" in late["error"]
+    assert second.signals == [] and manager.get_test_status()["status"] == "running"
+    assert tp.cancel_test_run(operator_request(monkeypatch), job_id=b,
+                              manager=manager)["status"] == "cancelled"
 
 
 def test_register_files_the_record_beside_the_listed_checkpoint(site, monkeypatch):

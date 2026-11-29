@@ -2392,16 +2392,21 @@ def start_test_run(page: Mapping[str, Any], models: Mapping[str, Any], workspace
     return manager.start_test(inputs)
 
 
-def cancel_test_run(request: Any, *, manager: Any = None) -> Dict[str, Any]:
+def cancel_test_run(request: Any, *, job_id: Any = None, manager: Any = None) -> Dict[str, Any]:
     """"Cancel": D8 on this request; the runner's stop for test runs only (a
-    training job is never stopped by it). Returns once the run has ended, with
-    what it left."""
+    training job is never stopped by it), **bound to the run the page shows**
+    (`job_id`, the job its card drew): a run that ended is not cancelled, and a
+    run started since is never reached by a Cancel that arrives late (A08; the
+    runner's `cancel_test(job_id=…)`). Without a run shown, nothing is
+    cancelled. Returns once the run has ended, with what it left."""
     access = operator_access(request)
     if not access.allowed:
         return {"success": False, "error": access.refusal}
+    if not isinstance(job_id, str) or not job_id:
+        return {"success": False, "error": "No test run is shown here, so nothing was cancelled."}
     if manager is None:
         from src.api.services.training_manager import training_manager as manager
-    return manager.cancel_test()
+    return manager.cancel_test(job_id=job_id)
 
 
 def register_selected(page: Mapping[str, Any], reports: Mapping[str, Any],
@@ -2577,6 +2582,8 @@ def create_test_page(ctx: Any) -> None:
     model_state = gr.State(None)
     # What this session saw of the job: the poll's alone (`_poll`).
     job_state = gr.State({})
+    # The run the job card shows, which its Cancel is bound to (A08, `_job_outputs`).
+    cancel_job = gr.State(None)
 
     with gr.Row(elem_classes=["shep-page", "shep-test"], elem_id="shep-test-row", equal_height=False):
         # ------------------------------------------------------------ Cohort
@@ -2772,9 +2779,9 @@ def create_test_page(ctx: Any) -> None:
     def _job_outputs(page, job, gpu):
         """The job's title row, Cancel and Cancel's reason (the Run panel's
         foot) and its card (in the panel's body), from the job alone
-        (`job_outputs`). Cancel is drawn only while a run is busy (R-81);
-        refused, it shows the lock then, and its reason beside it
-        (`chips.gated`)."""
+        (`job_outputs`), and the run Cancel is bound to: the one drawn (A08).
+        Cancel is drawn only while a run is busy (R-81); refused, it shows the
+        lock then, and its reason beside it (`chips.gated`)."""
         roots = page.get("roots") or []
         allowed = bool((page.get("access") or {}).get("allowed"))
         status = job.get("status") or "idle"
@@ -2784,7 +2791,8 @@ def create_test_page(ctx: Any) -> None:
         return [job_head_html(job), job_body_html(job, roots, gpu),
                 gr.update(**gated(GATED_LABELS["cancel"], allowed, interactive=can_cancel),
                           visible=busy),
-                _reason_html(cancel_why, kind="lock", control=CANCEL_ID)]
+                _reason_html(cancel_why, kind="lock", control=CANCEL_ID),
+                job.get("job_id") if busy else None]
 
     def _run_outputs(page, models, binding, ws, label, key, protocol, job, gpu):
         allowed = bool((page.get("access") or {}).get("allowed"))
@@ -2815,7 +2823,7 @@ def create_test_page(ctx: Any) -> None:
     # wrote the card too, a tick that read the job before an act's read and
     # answered after it brought back the older card).
     start_outputs = [start, start_reason]
-    job_outputs = [job_head, job_out, cancel, cancel_reason]
+    job_outputs = [job_head, job_out, cancel, cancel_reason, cancel_job]
     run_outputs = [run_select, model, model_reload, model_why, model_info, measurement, evidence,
                    fixed, *start_outputs, *job_outputs, record, deterministic, measurement_state,
                    model_state]
@@ -3162,15 +3170,16 @@ def create_test_page(ctx: Any) -> None:
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
 
-    def _on_cancel(page, request: gr.Request):
-        result = cancel_test_run(request)
+    def _on_cancel(page, shown, request: gr.Request):
+        result = cancel_test_run(request, job_id=shown)
         roots = (page or {}).get("roots") or []
         if result.get("success"):
             summary = ((result.get("outcome") or {}).get("summary") or "")
             return _outcome_box("grey", f"The test run ended: {result.get('status')}. {summary}", roots)
         return _outcome_box("amber", str(result.get("error") or "Nothing was cancelled."), roots)
 
-    cancel.click(_on_cancel, inputs=[page_state], outputs=[action_out], show_progress="minimal") \
+    cancel.click(_on_cancel, inputs=[page_state, cancel_job], outputs=[action_out],
+                 show_progress="minimal") \
         .then(_after_act, inputs=after_inputs, outputs=after_outputs, show_progress="hidden",
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
