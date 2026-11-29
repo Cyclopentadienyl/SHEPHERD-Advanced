@@ -152,6 +152,7 @@ and other documents.
 | [`../data/external/README.md`](../data/external/README.md) | How to obtain and place external data sources — belongs with the data |
 | [`../configs/deployment/README.md`](../configs/deployment/README.md) | Deployment config conventions |
 | [`../models/pretrained/README.md`](../models/pretrained/README.md) | What belongs in the pretrained-model directory |
+| [`../tests/fixtures/sources/README.md`](../tests/fixtures/sources/README.md) | The synthetic four-file source set (MONDO, HPO, phenotype.hpoa, genes_to_phenotype.txt) the Datasets round's acquisition and build tests use (2026-11-29): what each file holds and the sample budget it supports; it belongs with the fixture |
 
 ## Validation and diagnostic scripts
 
