@@ -45,6 +45,7 @@ import copy
 import functools
 import hashlib
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -1012,8 +1013,10 @@ def test_in_a_browser_a_slow_download_completing_is_drawn_and_keeps_the_readers_
     kept = {"level": "buildable", "reason": None}
     running = _job(progress={"stage": "receiving", "role": "mondo", "done": 23_400_000,
                              "total": 53_400_000, "unit": "bytes", "items": {}})
+    # Ended today (UTC): a job of another day names its date ("… on 2026-11-29").
+    today = datetime.now(timezone.utc)
     done = _job("completed", progress={"items": {"mondo": kept, "genes_to_phenotype": kept}},
-                ended="2026-11-29T07:44:00Z")
+                ended=today.strftime("%Y-%m-%dT07:44:00Z"))
     monkeypatch.setattr(training_manager, "last_job", lambda kind: (
         (done if flag.exists() else running) if kind == "sources" else None))
     monkeypatch.setattr(training_manager, "running_jobs", lambda: [] if flag.exists()

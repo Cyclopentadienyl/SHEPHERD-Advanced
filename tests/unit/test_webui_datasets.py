@@ -2780,12 +2780,15 @@ const PANELS = __PANELS__;
     await page.waitForSelector(panel, { state: 'visible' });
   };
   // The act asked while a held step runs: then the view chosen, drawn, and the step released.
+  // With no `gone` the held step is a writer of the selection group itself, so the switch
+  // waits behind it (the group's order) and nothing is drawn before the release.
   const during = async (act, v, gone) => {
     fs.writeFileSync(dir + '/hold', '');
     await page.click(act);
     await waitFile(dir + '/entered');
     await page.click(`#shep-ds-view label:has(input[value='${v}'])`);
-    await page.waitForSelector(gone, { state: 'detached' });
+    if (gone) { await page.waitForSelector(gone, { state: 'detached' }); }
+    else { await page.waitForTimeout(300); }
     fs.writeFileSync(dir + '/release', '');
   };
   // The view chosen while its switch is held, then the act pressed on the panel still drawn.
@@ -2815,7 +2818,7 @@ const PANELS = __PANELS__;
     await view('sources', '#shep-ds-src-main'); await quiet();
     await page.click('#shep-ds-src-details button[data-act="change"]');
     await page.waitForSelector('#shep-ds-src-form', { state: 'visible' }); await quiet();
-    await during('#shep-ds-src-close', 'workspaces', '#shep-ds-src-form');
+    await during('#shep-ds-src-close', 'workspaces', null);
   } else if (scenario === 'change') {
     await view('sources', '#shep-ds-src-main'); await quiet();
     await pending('workspaces', '#shep-ds-src-details button[data-act="change"]');
@@ -2868,7 +2871,8 @@ def test_in_a_browser_an_answer_after_a_view_chosen_shows_no_panel_of_another_vi
     """**F1 and F2 of the fix stage, in a real browser** (the event order fixed by holding one
     server step on flag files, never a sleep): Evaluation data's Import version… answered
     after Sources was chosen (its import folder slow to list), its Close answered after
-    Sources was chosen, Sources' Close answered after Workspaces was chosen, Change source…
+    Sources was chosen, Workspaces chosen while Sources' Close is held (Close is a writer of
+    the selection group, so the switch is answered after it, in the group's order), Change source…
     pressed on Sources' details while the switch to Workspaces was still being drawn, and a
     Workspaces row clicked while the switch to Sources was. In each, the view chosen shows
     its own panels and none of the view left. At 2447217 each showed the left view's form or
