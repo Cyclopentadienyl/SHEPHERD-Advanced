@@ -1322,8 +1322,11 @@ digest 找回。命令每個角色印一行，例如 `MONDO: kept b5a3d8485786 (
   服務本身檢查（`workspace_builds.check_build_form`）的措辭。
 - **樣本數必須涵蓋每一個被分配的疾病。** 分配多少疾病要等圖建好才知道，所以太小的樣本數會在那時、發布之前
   被拒絕，什麼都不寫出。在上面的官方來源上，以 `--val-disease-fraction 0.2`，8,442 個疾病分到訓練、2,111 個
-  分到驗證，示範資料的 `--num-train 200 --num-val 50` 約 30 秒後被拒絕：「--num-train=200 cannot cover 8442
-  allocated diseases; every allocated disease must receive at least one sample. Nothing was written.」以
+  分到驗證，示範資料的 `--num-train 200 --num-val 50` 約 30 秒後被拒絕。手動執行時的措辭是「--num-train is 200,
+  which cannot cover the 8,442 diseases allocated to training. Every allocated disease must receive at least one
+  sample. Nothing was written.」；Datasets 的建置則以欄位的標籤指名它（「✕ Not built: Train samples is 200, which
+  cannot cover the 8,442 diseases allocated to training.」）。*（2026-11-30：那次執行在 `d73926d`，印出的是 T08
+  修正之前的措辭「--num-train=200 cannot cover 8442 allocated diseases; …」；規則與它拒絕的內容不變。）*以
   `--num-train 10000 --num-val 2500` 建置在那台容器上花了 58 秒（記憶體峰值約 3.1 GB），寫出 262 MB 的
   workspace：57,279 個節點、619,826 條邊。
 - **發布就是提交點。** 從發布前的最後一次檢查起，Ctrl-C 會被暫緩：建置以「已發布」結束（結束碼 0，印出摘要），

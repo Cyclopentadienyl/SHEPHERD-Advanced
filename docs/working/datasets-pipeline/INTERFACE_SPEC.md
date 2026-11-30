@@ -46,6 +46,20 @@ settings these lanes use (the source files folder, the source URLs, the `"upload
 paths, the receiver and the CLI kept for automation, and the UI ledger gains the two GUI rows no lane wrote (DS-12,
 Evaluation data's case file from this computer; DS-13, Test's Cancel bound to its run).
 
+*2026-11-30, at integration (the T08 fixes: `25d54f0`, `2605b12`, `eae9f29`, `13df589`, `60dd3a5` on the fix branch
+`wt/fix8`, merged in `44b0251`; the branch at `5802103`; T08 documents):* the fixes of the A22 audit (F1–F10: one home
+for each rule kept twice, `REFUSAL_REASONS` read, the dead `TrainingManager._active` and two unused loggers removed,
+the runner's "Called by"), of the build's refusal words (DS-9/D3: each number named as the surface names it) and of
+A20's findings on the round's path (receipt rows, the generated preview's words, Workspaces' Fine-tune tasks row, the
+policy refusal's words) are on the branch. Where they land here: §2.2 (the `check_destination` fold, done; where
+`strip_credentials` lives), §2.3 (the plain-name and size-word rules), §2.6 (receipt rows, the roles, the policy
+words), §2.7 (`_active`, the progress file's `refused` key), §2.8 (the request's `names`, `BuildRefused.fields`,
+`REFUSAL_REASONS`), §2.9 (the import plan's fixture state), §3.1 (every new public name of L-gui and of the fixes,
+with its caller), §5.6.1 (G2's number words and D3, superseded), §5.7 and §5.8 (one row a file the fix stage edited).
+What they leave open is BACKLOG 83–90 and the UI ledger's DS-9 (Sources' 140-character lead); the deployment guides'
+quote of the build's refusal is corrected, dated. The full suite at `5802103` and the round's status are the
+integrator's (the round's README).
+
 **Record.**
 
 - Base: `f5f7f28`. T00's one repository change is this folder, `docs/working/datasets-pipeline/` (this spec, the
@@ -386,6 +400,20 @@ above):*
   done. A configured or command-line URL meets `check_source_url` or `check_url_scheme` before it gets there, so only
   a server-chosen redirect hop can reach it.
 
+*2026-11-30, at integration (the T08 fixes, `25d54f0`, A22's F4 and F5; merged in `44b0251`):*
+
+- **The fold is done.** `check_destination` reads every address it is given, a redirect hop included, by
+  `kg_sources.check_fetchable` (new): one piece with no space or control character, then `check_url_scheme`'s read of
+  the host, the port and the scheme, then a host. It keeps only its own refusal of a user name or password (a hop may
+  carry a query, so the rest of `check_source_url` is not its rule) and the host policy. A hop the URL parser cannot
+  read is refused as `refused_by_policy` in that rule's words, never the parser's; its own split, port, scheme and
+  character checks and `_UNSENDABLE` are gone. `check_source_url` runs `check_fetchable` too, so one URL reading
+  serves both. Test: `tests/unit/test_ontology_download_policy.py::test_a_hop_the_parser_cannot_read_is_refused_by_the_one_url_rule`.
+- **`strip_credentials` moved** to `src/config/kg_sources.py`, the lowest layer, which `download.py`, `kg.acquire` and
+  `kg_sources._named` import; `src/utils/pyg_native_check.py` re-exports it, so `test_pyg_install_identity.py`'s
+  import, `loader.py`, `data_locations` and `run_environment` read it unchanged. The bullet above that says it "stays"
+  in `pyg_native_check` held until then; the copy `_named` kept, held equal to it by a test, is gone (RETIREMENT N03).
+
 ### 2.3 Browser intake route (intake-eval lane)
 
 An upload only **stages** a file and returns its id, for a source role as for a case file. No upload starts a job.
@@ -527,6 +555,14 @@ line said it was not on the branch); L-sources' upload path runs through the rea
 Test's Cancel carries the job id its card shows (`8251290`, §2.9). Left open: BACKLOG 77 (the plain-name rule and a
 third size-words rule), 79 (c) and (d) (the focus at a keyboard-started send, the gate that names no folder), 81 and
 82 (a), (c).
+
+*2026-11-30, at integration (the T08 fixes, `25d54f0`, A22's F1 and F2):* BACKLOG 77's two rules here have one home.
+The plain-name rule is `src/utils/file_modes.py`'s `plain_name_problem(name)` (why, or None); the receiver's
+`_name_problem` words it with status 400 (its words unchanged) and `acquire_sources.py --name` as a usage error. The
+size words are `file_modes.size_words` and `SIZE_UNITS`, which `renderers` imports (`renderers.size_words` is that
+function) and `kg.acquire` says its limits in: a refusal says "250 MB" as the page does, where it said "250.0 MB". The
+receiver's refusals keep their exact bytes, as above. BACKLOG 79 (e) (no timer removes a sent file; the two
+docstrings' "after a day") stands at `5802103`.
 
 ### 2.4 Server intake pick (sources lane)
 
@@ -751,6 +787,22 @@ checks `resolve_upload` and a sweep between the link and the start: the sweep re
 name, and the job keeps the file and publishes it with an `upload` receipt. The TLS deadline paths and Windows stay
 untested.
 
+*2026-11-30, at integration (the T08 fixes, `25d54f0`, `eae9f29`, `13df589`):*
+
+- **A receipt's `counts.rows` no longer counts the role's header line** (A20's F6): `HPOAnnotationParser.scan` skips a
+  first structural row whose first field names the role's columns (`_HEADER_FIELDS`), so the fixture's phenotype.hpoa
+  reads 24 rows and genes_to_phenotype.txt 21 (25 and 22 before). The rows a build parses are unchanged; a receipt is
+  never rewritten, so one written before keeps its count.
+- **The roles have one home** (A22's F3): `kg.acquire` imports `ONTOLOGY_ROLES` and `ANNOTATION_ROLES` from
+  `src/config/kg_sources.py` and no longer lists `ONTOLOGY_ROLES` in its `__all__`; the parser's `ANNOTATION_ROLES` is
+  the same tuple. Its refusals say sizes by `file_modes.size_words` (§2.3, dated line) and name a URL by
+  `kg_sources.strip_credentials` (§2.2, dated line).
+- **The policy refusal's words** (A20's F1, the words only): `_TRANSFER_WORDS["refused_by_policy"]` reads "the address
+  or a redirect is refused: only public addresses and hosts an administrator allowed are fetched", true whatever the
+  deployment admits and naming no setting (§6 question 2), and whole within Sources' 140-character lead. What the
+  policy refuses is unchanged; that the GUI cannot admit a host, and that Change source… Save does not warn of one, is
+  BACKLOG 83.
+
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
 **One runner and one lifecycle** (spawn, process group, monitor, log tail, stop escalation, shutdown), with two
@@ -912,6 +964,16 @@ process, as Training and Test do.
 *2026-11-29, at integration (L-intake-eval, `81bce93`):* the `"uploads"` gate is on the branch: `data_locations`
 answers it from the receiver (`uploads.open_upload_reason`) before it asks the runner's `busy`, for the source files
 folder and the registry in effect (§2.3, dated). JOBS-R3's residual is BACKLOG 82 (b).
+
+*2026-11-30, at integration (the T08 fixes, `25d54f0` and `2605b12`):* **`TrainingManager._active` is removed** (A22's
+F7): the read-only alias in the block above had no reader left in `src`, `scripts` or the tests (N06: no dead alias
+kept), and the GPU slot is read as `_slots[GPU]` only (`tests/unit/test_job_slots.py::test_the_gpu_slot_has_no_second_name`).
+The module docstring's "Called by" names the data jobs' services (`source_acquisition`, `workspace_builds`: `new_job_id`,
+`start_data_job`, `job_status`) and Datasets' `sources_view` and `build_form` (`last_job`, `cancel_job`,
+`running_jobs`, `busy_reason`) (F9). The progress file gains one optional key, `refused` (field → the words after its
+name), which only a build refused for its numbers writes (`JobProgress.refused`, §2.8's dated line); `read_progress`
+passes it on unchanged, and a file without it reads as before. JOBS-R3's residual (BACKLOG 82 (b)) was examined and
+not changed.
 
 ### 2.8 Build service and publish (build lane)
 
@@ -1075,6 +1137,41 @@ the blocks above:
 - Not tested: a runner SIGTERM or SIGKILL exactly at the publish; Windows; a real `ENOSPC` (the tests inject it);
   the fallback publish on the GB10's filesystem (§6 risk 4).
 
+*2026-11-30, at integration (the T08 fixes, `25d54f0` and `2605b12`, `13df589`; the UI ledger's DS-9, the GUI lane's
+design review D3):* **each number of a build is named as its surface names it**, with the rule's words after it; what
+is refused is unchanged.
+
+- `WorkspaceBuildRequest.names` (field → the name a refusal uses) replaces `train_label`/`val_label`, which named only
+  the coverage refusal's two budgets. The CLI by hand gives its flags (`build_knowledge_graph.FLAGS`: "--num-train is
+  200, which cannot cover the 8,442 diseases allocated to training. …"); a Datasets build's child gives none, so its
+  words name the field (`num_train`); a field not in `names` is said by its own name.
+- `NUMBER_FIELDS` (the five number fields in the form's order) and `field_words(fields, names)` (a refusal's fields in a
+  surface's words). `check_values(feature_dim, samples, names=None)` asks each rule with the caller's name: the
+  validators take it (`validate_feature_dim(name=)`, `validate_sample_budgets(names=)`, `validate_val_fraction(name=)`,
+  `validate_allocation_seed(name=)`), and their words for their own default names are unchanged.
+  `validate_val_fraction` gives its "use train_only_allocation" hint only to a caller that names the field
+  `val_fraction` (`13df589`), so the page's Val fraction note names no library function.
+- `require_budget_coverage`'s words are "<name> is 2,400, which cannot cover the 2,914 diseases allocated to training.
+  Every allocated disease must receive at least one sample." (was "<name>=2400 cannot cover 2914 allocated diseases;
+  …"), and its `WorkspaceRefusal` carries `fields` (the budget it is about, with the words after its name).
+- `BuildRefused(words, *, reason, problems, fields)`: `fields` is the number fields a refusal is about, with the words
+  after each name (the phase-one number problems, `_phase_one_refusal`; a budget too small for its allocation, whose
+  `problems` are now that budget's too). **`reason` must be one of `REFUSAL_REASONS`** (a `ValueError` otherwise; A22's
+  F6: the set had no reader, and §3.1's dated line said otherwise): the probe's phase F still compares the literal
+  `name_taken`. Test: `tests/unit/test_workspace_publish.py::test_a_refusal_reason_is_one_of_the_listed_reasons`.
+- A Datasets build refused for its numbers reports them in its progress (`build_knowledge_graph.py` calls
+  `JobProgress.refused(exc.fields)`; §2.7's dated line), and the build form names each by its label
+  (`build_form.NUMBER_NAMES`, `ended_html`): "✕ Not built: Train samples is 2,400, which cannot cover the 2,914
+  diseases allocated to training.". `workspace_builds.check_build_form(form, environ=None, *, names=None)` and
+  `start_build(form, *, names=None)` take the page's labels the same way, so a field's problem reads "Train samples
+  must be >= 0, got -1." under it.
+- **The roles have one home** (A22's F3): `ONTOLOGY_ROLES` and `ANNOTATION_ROLES` are `src/config/kg_sources.py`'s,
+  imported here and no longer in this module's `__all__`; the "Open" line above (defined twice) is closed.
+- Tests: `tests/integration/test_workspace_build_job.py::test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere`
+  (the service by its field, the page by its label, the CLI by its flag, no library hint) and
+  `::test_budgets_too_small_for_the_allocation_are_refused_before_the_publish` (the child's `refused`);
+  `tests/unit/test_data_pipeline.py` and `test_workspace_producer.py` (the CLI's flags).
+
 ### 2.9 Shared evaluation import flow (intake-eval lane)
 
 **Core** (`cohort_registry.py`; the CLI moves onto the same dispatch):
@@ -1137,6 +1234,12 @@ cancelled). Graph edges in the request was measured on the demo only (a preview 
 available; A21's graph (619,826 edges) is not measured (BACKLOG 81 (a), §6 item 6). A label the form filled is not
 refilled when the role changes (BACKLOG 81 (b)). The import flow's panels are written in the selection group with the
 view (L-gui's fix stage, §5.8 row).
+
+*2026-11-30, at integration (the T08 fixes, `eae9f29`; A20's F5):* `ImportPlan` gains `task_fixture_state` (one of
+`src.kg.task_fixture.FIXTURE_STATES`: `absent`, `another_build`, `unreadable`), why a generated split keeps no gene
+fixture, beside `task_fixture_note`. The page's preview keeps the state, not the note, and says it in Fine-tune's words
+(`server_lists.READINESS_WORDS`: "none kept: no functional fixture"), never the note's server path and command; the
+command line's preview still prints the note (`scripts/import_cohort.py`). The preview's count says "1 disease".
 
 ### 2.10 Datasets page: three views and cross-page context
 
@@ -1327,6 +1430,66 @@ those two read; in `renderers`, `SOURCE_ROLE_NAMES` and `source_version_html` (`
 `SOURCES_TITLE`, "Source files"); `evaluation_import.VIEW` (`datasets_page`). The other module-level names of
 `sources_view` and `build_form`, their `header_html` and `head_html` among them, are their own words and drawing
 helpers, used in their module; A22 lists them.
+
+*2026-11-30 (T08 documents, A22's F12; at `5802103`):* every public name L-gui added (new at `3175bff`, not at
+`81bce93`) and every one the T08 fixes added, as rows, each with its production caller at `5802103`. The callers are
+module-qualified references (`from M import N`, or `alias.N` where the alias is bound to M), read from the code by an
+AST scan that counts tuple-assigned constants too, and checked by grep; no name below is called only by tests. Two
+lines above no longer hold as written: the L-build paragraph's `REFUSAL_REASONS` had no reader until the T08 fixes
+(A22's F6; `BuildRefused` now refuses a reason outside it, §2.8's dated line, and the probe compares the literal
+`name_taken`), and `ONTOLOGY_ROLES` and the annotation roles have one home in `kg_sources` (§2.8's dated line).
+
+| New name (L-gui, at `3175bff`) | Production caller at `5802103` |
+|---|---|
+| `sources_view.create_sources_view`; `SourcesHost` (`access`, `view`, `selection`); `SourcesView`'s `main`, `side`, `form`, `form_open`, `refresh`, `seen`, `handoff`; `data_job_poll`, `VIEW`, `JOB_KIND`, `PAGE_CSS` | `datasets_page` (it builds the view with a `SourcesHost`, places and switches its panels, runs `data_job_poll` on the shell's fast timer and hands a change to the view shown, and joins its CSS) |
+| `sources_view.data_slot`, `signature`, `ACT_CONCURRENCY`, `SLOTS_CLOSED` | `build_form` (the data slot's need line, the job's sight, the views' one act group, a closed runner) |
+| `sources_view`'s other 93 names, its words, element ids, reads and drawing: `PAGE`, `DATA_SLOT`, `ROLE_NAMES`, `ROLE_WHAT`, `LIST_TITLE`, `LIST_SIDE`, `LIST_INTRO`, `DETAILS_TITLE`, `DETAILS_NONE`, `FORM_TITLE`, `GET`, `CANCEL_DOWNLOAD`, `CHANGE_SOURCE`, `CHECK`, `ADD`, `SAVE`, `CLOSE`, `ADD_TITLE`, `FROM_LABEL`, `FROM_INTAKE`, `FROM_UPLOAD`, `FROM_CHOICES`, `INTAKE_LABEL`, `URLS_LABEL`, `URLS_FORMAT`, `FROM_CONFIGURED`, `FROM_CONFIGURED_ONE`, `TICK_A_FILE`, `BUILD_RUNNING`, `CHOOSE_A_FILE`, `SENT_NOT_CHECKED`, `CHOSEN_SENT`, `NONE_YET`, `NONE_YET_RUNNING`, `NEXT_AFTER_FAILURE`, `SEND_AGAIN`, `NOT_TRIED`, `LEVEL_WORDS`, `LAYER_WORDS`, `GET_ID`, `CANCEL_ID`, `CHANGE_ID`, `INTAKE_ID`, `ADD_ID`, `URLS_ID`, `SAVE_ID`, `FROM_ID`, `SEND_ID`, `HANDOFF_ID`, `TOPIC_HELP`, `CURRENT`, `read_sources`, `job_line_html`, `role_files`, `default_ticks`, `ready_cell`, `version_cell`, `roles_table_html`, `header_html`, `plan`, `foot_note_html`, `source_html`, `files_table_html`, `failure_html`, `choice_html`, `details_html`, `size_note`, `intake_choices`, `add_state`, `send_id`, `choose_id`, `send_then`, `held_file`, `send_view`, `origin_for`, `add_classes`, `send_why_html`, `url_lines`, `urls_check_html`, `form_text`, `form_head_html`, `save_note_html`, `SourcesView`, `selected_role`, `draw`, `DRAWN`, `AddGroup` (`box`, `origin`, `pick`, `add`, `note`, `sends`) | `sources_view` itself (its handlers and drawing); no caller outside it |
+| `build_form.create_build_view`; `BuildHost` (`access`, `view`, `data`, `selection`, `details`, `new_button`, `new_note`); `BuildView`'s `panel`, `place`, `built`, `refresh`, `redraw`, `seen`, `handoff`; `read_source_files`, `VIEW`, `JOB_KIND`, `DETAILS`, `FORM`, `JOB`, `NEW`, `NEW_LINE`, `NEW_ID`, `SHOW_JS`, `PAGE_CSS` | `datasets_page` (it builds the panel with a `BuildHost`, switches the details' place, reads the source files for a workspace's details, and joins the script and CSS) |
+| `build_form`'s other 65 names, its words, element ids, reads and drawing: `FORM_TITLE`, `FORM_SIDE`, `JOB_TITLE`, `JOB_SIDE`, `BUILD`, `BUILD_AGAIN`, `CANCEL_BUILD`, `CLOSE`, `SHOW_BUILD`, `NAME_LABEL`, `NAME_NOTE`, `SOURCES_TITLE`, `SAMPLES_TITLE`, `SAMPLES_NOTE`, `RUNNING_NOTE`, `CANCEL_NOTE`, `BUILT_FROM`, `NOTHING_PUBLISHED`, `KEEPS_VALUES`, `KEEPS_VALUES_SHORT`, `BUILD_RUNNING`, `STAGES`, `PUBLISHED`, `NUMBERS`, `DEFAULTS`, `FIELDS`, `LABELS`, `BUILD_ID`, `CANCEL_ID`, `HANDOFF_ID`, `CLOSE_ID`, `NAME_ID`, `pick_id`, `number_id`, `read_job`, `fresh_files`, `form_roots`, `ready_files`, `pick_choices`, `fresh_values`, `recorded_values`, `form_of`, `values_of`, `problems_of`, `name_note_html`, `pick_note_html`, `samples_note_html`, `build_state`, `stage_words`, `stages_html`, `built_from_html`, `running_html`, `build_reason`, `ended_html`, `settle`, `head_html`, `new_state`, `Drawn` (`job_id`, `build`, `values`), `draw`, `DRAWN`, `BuildView`, `signature` | `build_form` itself (its handlers and drawing); no caller outside it |
+| `datasets_page.SOURCES`, `BUILD_NEXT`, `SOURCES_TITLE`, `sources_group_html`, `sources_updates` | `datasets_page` itself (`build_form` has its own `SOURCES_TITLE`, "Source files") |
+| `renderers.SOURCE_ROLE_NAMES`, `source_version_html` | `sources_view`, `build_form`, `datasets_page` |
+| `renderers.acquired_words` | `sources_view`, `datasets_page` |
+| `renderers.source_row_html` | `datasets_page` |
+| `renderers.job_state_html`, `job_time` | `sources_view`, `build_form` |
+| `renderers.progress_words` | `sources_view` |
+| `renderers.release_words`, `NOT_DECLARED` | `build_form` |
+| `renderers.ACQUIRED_WORDS`, `JOB_MARKS`, `job_mark` | `renderers` itself (`acquired_words`, `job_state_html`) |
+| `renderers.ANNOTATION_ROLES`, `SIZE_UNITS` | no longer `renderers`' own since the T08 fixes: it imports the one definition (`kg_sources.ANNOTATION_ROLES`, `file_modes.SIZE_UNITS`, rows below) and keeps both in its `__all__`; `datasets_page` reads `ANNOTATION_ROLES` through it |
+| `workspaces.server_words` | `sources_view`, `build_form` |
+| `workspaces.own_sentences` | `sources_view` |
+| `workspaces.record_sources` | `workspaces` itself (`manifest_facts`, whose `sources` a workspace's details read) |
+| `file_intake.take_sent`, `discard`; `Taken` (`held`, `refused`), the answer of `take_sent` | `sources_view` (Add a file › This computer) and `evaluation_import` (Case file from) read the fields; `file_intake` builds `Taken` |
+| `file_intake.FileIntake.why` (the fix stage) | `sources_view` (each role's control: its reason's place) |
+| `evaluation_import.VIEW`, `EvaluationHost.view` (the fix stage) | `datasets_page` |
+
+| New name (the T08 fixes, 2026-11-30) | Production caller at `5802103` |
+|---|---|
+| `kg_sources.ONTOLOGY_ROLES`, `ANNOTATION_ROLES` (`SOURCE_ROLES` is now their sum) | `kg.acquire`; `kg.workspace_build`; `hpo_annotations` (`ANNOTATION_ROLES`, its `PHENOTYPE_HPOA` and `GENES_TO_PHENOTYPE`); `renderers` (`ANNOTATION_ROLES`, `_release_facts`) |
+| `kg_sources.ROLE_NAMES` | `workspace_builds` (the form's problem words); `renderers.SOURCE_ROLE_NAMES` is it |
+| `kg_sources.strip_credentials` (moved from `pyg_native_check`, which re-exports it) | `kg_sources._named`; `ontology.download`; `kg.acquire`; through the re-export, `pyg_native_check`'s own records, `ontology.loader`, `data_locations` and `run_environment` |
+| `kg_sources.check_fetchable` | `check_source_url`; `ontology.download.check_destination` |
+| `file_modes.plain_name_problem` | `uploads._name_problem`; `scripts/acquire_sources.py` (`_plain_name`) |
+| `file_modes.size_words`, `SIZE_UNITS` | `kg.acquire` (its refusals); `renderers` (imports both: `size_words` for the page, `SIZE_UNITS` for `progress_words`) |
+| `workspace_build.NUMBER_FIELDS`, `field_words` | `workspace_build` (`check_values`' fields of a refusal; a coverage refusal's problems); `build_form` (`field_words`, a failed build's lead) |
+| `workspace_build.WorkspaceBuildRequest.names` (replaces `train_label`, `val_label`) | `scripts/build_knowledge_graph.py` (`FLAGS` by hand); `workspace_builds` (`check_build_form`, `start_build`); `workspace_build` itself |
+| `workspace_build.BuildRefused.fields`; `kg.workspace.WorkspaceRefusal.fields` | `scripts/build_knowledge_graph.py` (`progress.refused(exc.fields)`); `workspace_build._build_into` (a `WorkspaceRefusal`'s fields into its `BuildRefused`) |
+| `job_progress.JobProgress.refused`; the progress file's optional `refused` key | `scripts/build_knowledge_graph.py` (writes it); `build_form._refused_reason` (reads it from the job's progress, which `TrainingManager` reads with `read_progress`) |
+| `build_knowledge_graph.FLAGS` | the script itself (`build_knowledge_graph()`) |
+| `names=` on `workspace_builds.check_build_form` and `start_build` | `build_form` (`problems_of`, `_on_build`: `NUMBER_NAMES`) |
+| `name=` on `validate_feature_dim`, `validate_val_fraction`, `validate_allocation_seed`; `names=` on `validate_sample_budgets` | `workspace_build.check_values` |
+| `build_form.NUMBER_NAMES` | `build_form` itself (`problems_of`, `_on_build`, `_refused_reason`) |
+| `cohort_registry.ImportPlan.task_fixture_state` | `cohort_registry.prepare_generated_import` (fills it); `evaluation_import.preview_summary` |
+| `renderers.tasks_readiness_words` | `datasets_page.tasks_html`; `renderers.tasks_not_ready_words` |
+| `renderers.tasks_not_ready_words` | `finetune_page.tasks_note_html` |
+| `datasets_page.tasks_html`, `TASKS_TITLE` | `datasets_page` itself (`details_html`) |
+
+Removed by the T08 fixes: `TrainingManager._active` (§2.7's dated line); `WorkspaceBuildRequest`'s `train_label` and
+`val_label`; `ONTOLOGY_ROLES` from `kg.acquire`'s `__all__`, and `ONTOLOGY_ROLES` and `ANNOTATION_ROLES` from
+`kg.workspace_build`'s (both import the one definition); `kg.acquire._size_words`, `workspace_builds._ROLE_NAMES`,
+`build_knowledge_graph.py`'s `_ROLES` and `download._UNSENDABLE` (each a copy of a rule); the definitions of
+`strip_credentials` in `pyg_native_check`, of `ANNOTATION_ROLES` in `hpo_annotations`, and of `ANNOTATION_ROLES`,
+`SIZE_UNITS` and `size_words` in `renderers` (each now imports the one); and two unused module loggers
+(`scripts/acquire_sources.py`, `evaluation_import`).
 
 ---
 
@@ -1807,7 +1970,9 @@ group), where it differs from the mockups B1-B5 and W1-W3 or decides what they l
   the workspace first."), so a fresh form is not a page of red. A name the list shows reads in the page's
   words ("A workspace named demo exists. Choose a new name."); every other problem in the service's words,
   each message its own sentence, no server path. The numbers' words name the request's parameters
-  ("num_train must be >= 0, got -1."): the build lane's wording (§6).
+  ("num_train must be >= 0, got -1."): the build lane's wording (§6). *2026-11-30: superseded by the T08 fixes
+  (`2605b12`): a number's problem names it by its label ("Train samples must be >= 0, got -1."), the rule's words
+  after it, and Val fraction's names no library function (§2.8's dated line; UI ledger DS-9).*
 - **The samples** are five numbers on one line at the owner's window (Train samples, Val samples, Val
   fraction, Sample seed, Feature size; "Val fraction" for the mockups' "Val disease fraction", which wrapped
   its label and put the numbers on two lines), under them the one line on the shared rules.
@@ -2030,7 +2195,11 @@ changed and why (this block takes the place of the G4 block's "its limit beside 
 - **Not taken:** D3, the failed build's lead naming a request parameter ("Not built: num_train=2400 cannot
   cover 2914 allocated diseases."). The words are the build lane's allocation refusal
   (`src/kg/workspace_build.py`, like G2's number problems), a back-end module this lane does not edit; the
-  lead taking the server's own first sentence is DS-9's owner look. Recorded for the build lane.
+  lead taking the server's own first sentence is DS-9's owner look. Recorded for the build lane. *2026-11-30: taken
+  by the T08 fixes (`2605b12`): the build child reports which numbers its refusal is about in its progress
+  (`refused`), and the lead names each by its label: "✕ Not built: Train samples is 2,400, which cannot cover the
+  2,914 diseases allocated to training." (§2.8's dated line). The lead is still the reason's first sentence;
+  Sources' 140-character lead stays DS-9's.*
 - **The walk's edge rule reads a turned mark where it is laid out** (`tests/fixtures/browser.py`, found by
   this stage's rerun): with a send's lines on the panel's edge, the walk read the sending line's spinner
   by the box round its turned corners, up to 3 px left of the title's edge at some frames, and failed on
@@ -2086,6 +2255,11 @@ changed and why (this block takes the place of the G4 block's "its limit beside 
     --workspace` or `setup_demo.py` on the shared workspaces root (§2.8).
 - **Must not:** add features. A defect found is fixed in the lane that owns the file, on a fix branch, then
   re-merged.
+- *2026-11-30:* the T08 fixes (A22's duplicates, DS-9/D3, A20's findings on the round's path) ran on one fix branch,
+  `wt/fix8` from `3175bff`, merged in `44b0251`: every owning lane had merged and closed, so the fix stage edited
+  their files itself, each file under a dated §5.8 row (39 files: 23 in `src` and `scripts`, 16 tests and fixtures).
+  Each change answers one of those findings (the Workspaces details' Fine-tune tasks row is the mockup W3's, which
+  L-gui had not built); a test whose words or names changed is listed with its file.
 
 ### 5.8 Shared-file hand-offs (edit only after the earlier owner has merged)
 
@@ -2118,6 +2292,54 @@ changed and why (this block takes the place of the G4 block's "its limit beside 
 
 | `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` | Added 2026-11-29 by L-gui (stage G4), which needs them: L-intake-eval (merged and closed) → L-gui for two things only. (1) The step that takes the control's answer (`sent_id`, `uploads.resolve_upload`, the held file replaced and removed, a refused answer leaving none), which Evaluation data's `_on_sent` did inline, moved into `file_intake` (`take_sent`, `discard`, `Taken`) so Sources' Add a file calls the same one; `evaluation_import._on_sent` and `_discard` call it, their behaviour unchanged. (2) The control's script draws its line (`lead`) as the shared reason line (`shep-reason`): found by G4's walk of the sending state, Choose a file…, which the control dims while a file is sent, had no shared reason beside it (R-WHY). Nothing else in them changes |
 | `src/webui/components/file_intake.py`, `src/webui/components/evaluation_import.py` (fix stage) | Added 2026-11-29 by L-gui (fix stage), whose reviews found them: L-intake-eval (merged and closed) → L-gui for two things only. (1) `evaluation_import`: the form's two panels are written by one step in the Datasets selection group with the view switch as an input (`_panels`, `EvaluationHost.view`, `VIEW`), after Import version…, Close and the read after an Import, which no longer write them; an answer that came after another view was chosen showed the form or the details in that view (F1). (2) `file_intake`: the control's layout, Choose a file… with only its reason's place beside it (`FileIntake.why`) and the view on the line under it, and Cancel sending drawn as Gradio's secondary button (D1, D8, D9). Nothing else in them changes |
+
+*2026-11-30, the T08 fix stage (`wt/fix8` from `3175bff`, merged in `44b0251`; §5.7's dated line):* every lane
+below had merged and closed; a file no lane listed says so. Each row names the file's owner, then the fix stage, its
+commits and exactly what it adds; nothing else in the file changes. A22's findings F1–F10 are `25d54f0`; DS-9/D3 is
+`2605b12`; A20's findings on the round's path are `eae9f29`; the two follow-ups the A20 rerun showed and the probe
+test's stale words are `13df589`; `60dd3a5` changes two tests only.
+
+| File | Owner, then the T08 fix stage and exactly what it adds |
+|---|---|
+| `scripts/acquire_sources.py` | L-sources → T08 (`25d54f0`): `_plain_name` asks `file_modes.plain_name_problem` and adds its reason to the usage error (F2); the unused module logger removed (F8) |
+| `scripts/build_knowledge_graph.py` | L-build → T08 (`25d54f0`, `2605b12`): `--expect-sha256` checks a role against `kg_sources.SOURCE_ROLES`, its `_ROLES` copy removed (F3); `FLAGS`, each number's flag, given as the request's `names` by hand (none for a job's child), and a refusal's `fields` written to the child's progress (`progress.refused`); the docstring |
+| `src/api/services/training_manager.py` | L-jobs (→ L-settings, L-sources, L-build) → T08 (`25d54f0`): `_active` removed (F7); the module docstring's "Called by" names the data jobs' services and Datasets' views (F9) |
+| `src/api/services/uploads.py` | L-intake-eval → T08 (`25d54f0`): `_name_problem` words `file_modes.plain_name_problem`'s reason (F2); its words unchanged |
+| `src/api/services/workspace_builds.py` | L-build → T08 (`25d54f0`, `2605b12`): role names from `kg_sources.ROLE_NAMES`, its `_ROLE_NAMES` copy removed (F10); `check_build_form` and `start_build` take `names=` and give them to the request |
+| `src/config/kg_sources.py` | L-settings → T08 (`25d54f0`): `ONTOLOGY_ROLES`, `ANNOTATION_ROLES` (`SOURCE_ROLES` their sum) and `ROLE_NAMES` (F3, F10); `strip_credentials`, moved here from `pyg_native_check`, which `_named` uses (F4); `check_fetchable`, which `check_source_url` uses (F5); the module docstring |
+| `src/data_sources/hpo_annotations.py` | L-sources → T08 (`25d54f0`, `eae9f29`): its annotation roles are `kg_sources.ANNOTATION_ROLES` (F3); `scan` does not count the role's header line (A20's F6) |
+| `src/evaluation/cohort_registry.py` | L-intake-eval → T08 (`eae9f29`): `ImportPlan.task_fixture_state`, which `_workspace_task_fixture` returns beside its note (A20's F5) |
+| `src/kg/acquire.py` | L-sources → T08 (`25d54f0`, `eae9f29`, `13df589`): the roles and `strip_credentials` from `kg_sources` (`ONTOLOGY_ROLES` out of `__all__`), its refusals' sizes by `file_modes.size_words`, `_size_words` removed (F1, F3, F4); the `refused_by_policy` words (A20's F1), shortened to stand whole in Sources' lead |
+| `src/kg/disease_allocation.py` | L-build (its row above) → T08 (`2605b12`, `13df589`): `validate_allocation_seed` and `validate_val_fraction` take `name=`; the fraction's `train_only_allocation` hint only for the name `val_fraction`; the words for their own names unchanged |
+| `src/kg/graph.py` | no lane listed it → T08 (`2605b12`): `validate_feature_dim` takes `name=`; its words for `feature_dim` unchanged |
+| `src/kg/sample_generator.py` | no lane listed it → T08 (`2605b12`): `validate_sample_budgets` takes `names=`; its words for its own names unchanged |
+| `src/kg/workspace.py` | no lane listed it → T08 (`2605b12`): `WorkspaceRefusal.fields`; `require_budget_coverage`'s words ("<name> is N, which cannot cover the M diseases allocated to training. …", was "<name>=N cannot cover M allocated diseases; …") and the budget its refusal is about |
+| `src/kg/workspace_build.py` | L-build → T08 (`25d54f0`, `2605b12`): the roles from `kg_sources`, out of `__all__` (F3); `BuildRefused` refuses a reason outside `REFUSAL_REASONS` (F6) and carries `fields`; `NUMBER_FIELDS`, `field_words`, `WorkspaceBuildRequest.names` (replacing `train_label` and `val_label`) and `check_values(…, names)` |
+| `src/ontology/download.py` | L-sources → T08 (`25d54f0`): `check_destination` reads an address by `kg_sources.check_fetchable`, its own split, port, scheme and character checks and `_UNSENDABLE` removed (F5); `strip_credentials` from `kg_sources` (F4) |
+| `src/utils/file_modes.py` | L-sources → L-build → T08 (`25d54f0`): `plain_name_problem` (F2), `size_words` and `SIZE_UNITS` (F1) |
+| `src/utils/job_progress.py` | L-jobs → T08 (`2605b12`): `JobProgress.refused` and the progress file's optional `refused` key |
+| `src/utils/pyg_native_check.py` | no lane listed it → T08 (`25d54f0`): `strip_credentials` moved to `kg_sources` and re-exported here (F4) |
+| `src/webui/components/build_form.py` | L-gui → T08 (`2605b12`): `NUMBER_NAMES`, given to `check_build_form` and `start_build`; the samples' note says the rule's words, which name the field; a failed build's numbers named from its progress (`_refused_reason`, used by `ended_html`) |
+| `src/webui/components/datasets_page.py` | L-intake-eval → L-gui → T08 (`eae9f29`): `read_datasets` reads `task_readiness` for a trainable workspace; `tasks_html` and `TASKS_TITLE`, the details' Fine-tune tasks row (A20's F4, the mockup W3) |
+| `src/webui/components/evaluation_import.py` | L-intake-eval → L-gui (its two rows above) → T08 (`25d54f0`, `eae9f29`): the unused module logger removed (F8); the generated preview's disease count and its fixture state in Fine-tune's words (`preview_summary`'s `fixture_state`, `_fixture_words`) (A20's F5) |
+| `src/webui/components/finetune_page.py` | no lane listed it → T08 (`eae9f29`): `tasks_note_html` says the tasks not ready through `renderers.tasks_not_ready_words`, the words Workspaces' details say too |
+| `src/webui/components/renderers.py` | L-intake-eval → L-gui → T08 (`25d54f0`, `eae9f29`): `size_words` and `SIZE_UNITS` imported from `file_modes`, `ANNOTATION_ROLES` from `kg_sources`, and `SOURCE_ROLE_NAMES` is `kg_sources.ROLE_NAMES` (F1, F3, F10); `tasks_readiness_words` and `tasks_not_ready_words` (A20's F4) |
+| `tests/fixtures/datasets_states.py` | L-gui → T08 (`2605b12`): the failed build's long error in the new words, and its child's `refused` (`LONG_BUILD_REFUSED`) |
+| `tests/integration/test_workspace_build_job.py` | L-build → T08 (`2605b12`, `13df589`): A14's test names each field by surface (the service's field, the page's label, the CLI's flag) and finds no library hint; the coverage test reads the child's `refused` |
+| `tests/unit/test_acquire_sources.py` | L-sources → L-intake-eval (its row above) → T08 (`25d54f0`, `eae9f29`, `13df589`): a limit said by the one size rule; the policy words, whole within 140 characters; the receipts' rows (24 and 21) |
+| `tests/unit/test_annotation_format.py` | L-sources → T08 (`eae9f29`): the scan's rows without the header line |
+| `tests/unit/test_data_pipeline.py` | L-build → T08 (`2605b12`): a run by hand names the budgets by their flags; a stand-in takes `names=` |
+| `tests/unit/test_evaluation_import.py` | L-intake-eval → T08 (`eae9f29`): the generated preview's words |
+| `tests/unit/test_file_modes.py` | no lane listed it → T08 (`25d54f0`): one plain-name rule for the receiver and the CLI |
+| `tests/unit/test_job_slots.py` | L-jobs → L-settings (its row above) → T08 (`25d54f0`): the GPU slot has no second name (`_active`) |
+| `tests/unit/test_ontology_download_policy.py` | L-sources → T08 (`25d54f0`): a hop the parser cannot read, refused by the one URL rule |
+| `tests/unit/test_probe_m5_acceptance.py` | no lane listed it → T08 (`13df589`): the gated-routes test's docstring, and `GUARD` read from the guard's own words (BACKLOG 82 (a)) |
+| `tests/unit/test_pyg_install_identity.py` | no lane listed it → T08 (`25d54f0`): the standard-library-only test allows `src.config.kg_sources` and checks that it is standard library only too |
+| `tests/unit/test_source_settings.py` | L-settings → T08 (`25d54f0`): one definition of the roles and of the credential rule, not two copies held equal; one line that still said an empty source files folder shows no Holds line, from before L-gui's Holds entry |
+| `tests/unit/test_webui_datasets.py` | L-intake-eval → L-gui → T08 (`2605b12`, `eae9f29`, `60dd3a5`): the field words by label, the failed build's lead, the Fine-tune tasks row, stand-ins that take `names=`; the `srcclose` race releases Close after the switch is asked, since Close and the switch share one concurrency group |
+| `tests/unit/test_webui_sources.py` | L-gui → T08 (`60dd3a5`): the slow-download test's job ends today (UTC), not on a date pinned to 2026-11-29 |
+| `tests/unit/test_workspace_producer.py` | L-build → T08 (`2605b12`): the coverage and fraction refusals' new words (the CLI's flags) |
+| `tests/unit/test_workspace_publish.py` | L-build → T08 (`25d54f0`): a refusal reason is one of `REFUSAL_REASONS` |
 
 A file no lane lists is edited by nobody this round. A lane that finds it must change one adds a row here first.
 

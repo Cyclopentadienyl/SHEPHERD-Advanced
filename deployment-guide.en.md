@@ -902,8 +902,13 @@ needs nothing done (BACKLOG 75).
   is refused then, before the publish, with nothing written. On the official
   sources above, at `--val-disease-fraction 0.2`, 8,442 diseases went to training
   and 2,111 to validation, and the demo's `--num-train 200 --num-val 50` was refused
-  after about 30 s: "--num-train=200 cannot cover 8442 allocated diseases; every
-  allocated disease must receive at least one sample. Nothing was written." With
+  after about 30 s. A run by hand says it as "--num-train is 200, which cannot cover
+  the 8,442 diseases allocated to training. Every allocated disease must receive at
+  least one sample. Nothing was written."; a Datasets build names the field by its
+  label ("✕ Not built: Train samples is 200, which cannot cover the 8,442 diseases
+  allocated to training."). *(2026-11-30: that run, at `d73926d`, printed the words
+  from before the T08 fixes, "--num-train=200 cannot cover 8442 allocated diseases;
+  …"; the rule and what it refuses are unchanged.)* With
   `--num-train 10000 --num-val 2500` the build took 58 s on that container (peak
   memory about 3.1 GB) and wrote a 262 MB workspace: 57,279 nodes and 619,826
   edges.
