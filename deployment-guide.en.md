@@ -696,8 +696,10 @@ into `main`):* a role's URLs are read in four layers, role by role
 (`src/ontology/settings.py`, `load_ontology_settings`; `docs/CONFIG_AUTHORITY.md`):
 a URL given for one run (`acquire_sources.py ROLE=URL`), the URLs saved for the
 role in the deployment's settings file (`source_urls`, beside the data locations;
-written by Datasets › Sources' **Change source…** since `3175bff`, §4.14, "Datasets:
-Workspaces, Sources and Evaluation data"), the `ontology.sources` block above (read for a deployment that set it, written by
+nothing on that branch writes it yet, since the dashboard's page for it is still
+being built; *2026-11-29, at `3175bff` on that branch: Datasets › Sources' **Change
+source…** writes it, §4.14, "Datasets: Workspaces, Sources and Evaluation data"*),
+the `ontology.sources` block above (read for a deployment that set it, written by
 nothing), and the built-in list, `DEFAULT_ONTOLOGY_SOURCES`. The built-in list now
 names the two annotation files too (`phenotype_hpoa`, `genes_to_phenotype`), and
 every entry is `https`: a plaintext first hop lets anyone on the path redirect it
@@ -787,11 +789,15 @@ or roots it reports which location and how many files, not their names.
 
 ### Source files and a build from them (since the Datasets round, 2026-11-29)
 
-**Where this stands.** Checked on `claude/datasets-pipeline` (at `3175bff`), which is
-stacked on `claude/ops-wiring-and-ui-ux`; neither is merged into `main`, and nothing of
-it is reviewed externally, accepted on the GB10 or deployed. This section describes the
-command line, which stays for automation. The dashboard's Datasets views run the same
-code: §4.14, "Datasets: Workspaces, Sources and Evaluation data".
+**Where this stands.** Checked on `claude/datasets-pipeline`, which is stacked on
+`claude/ops-wiring-and-ui-ux`; neither is merged into `main`, and nothing of it is
+reviewed externally, accepted on the GB10 or deployed. This section describes the
+command line, which stays for automation. The dashboard's Datasets views that run
+the same code are still being built and are not described here. *(2026-11-29, at
+`3175bff` on that branch, checked there and still not merged into `main`, reviewed
+externally, accepted or deployed: those views are built and are described in §4.14,
+"Datasets: Workspaces, Sources and Evaluation data"; this section still describes the
+command line.)*
 
 **The source files folder** (`SHEPHERD_SOURCES_DIR`, `sources_dir`; Settings › Data
 locations, "Source files folder"; §4.12) keeps each of the four files a build reads
@@ -2799,10 +2805,11 @@ after a publish, "Interrupted when the service stopped, after its result was pub
 staging it owned is removed; nothing is relaunched. A data job's process whose service is gone stops at its next check,
 or at the one just before it publishes, and publishes nothing. A stop of the backend ends the jobs of both slots in
 parallel, within the same bound as before (`TimeoutStopSec=150`), and Restart Backend and Stop service are refused
-while either slot holds a job, naming it ("A workspace build is running"). The dashboard starts data jobs from
-Datasets (since `3175bff`, on that branch): Sources' **Get N files** and **Retry** a sources job, Workspaces' **Build
-workspace** a build, each stopped by **Cancel download** or **Cancel build** sent to the exact job id drawn (§4.14,
-"Datasets: Workspaces, Sources and Evaluation data"); the scripts run by hand outside the runner, as before.
+while either slot holds a job, naming it ("A workspace build is running"). The dashboard's views that start data jobs
+are still being built; the scripts run by hand outside the runner, as before. *(2026-11-29, at `3175bff` on that branch:
+the dashboard starts data jobs from Datasets: Sources' **Get N files** and **Retry** a sources job, Workspaces' **Build
+workspace** a build, each stopped by **Cancel download** or **Cancel build** sent to the exact job id drawn; §4.14,
+"Datasets: Workspaces, Sources and Evaluation data". The scripts still run by hand outside the runner.)*
 
 ---
 
@@ -3799,7 +3806,10 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   name and size as the server received them. A reload or a closed tab ends the send, and the
   server keeps nothing of it. A sent file stays the role's choice until something takes its place
   (a later file sent, a pick, Check or "Use the configured source"), which removes it; Get gives
-  it to its job; one never used is removed after a day. A send needs no data slot, so it goes on
+  it to its job. Nothing removes one nobody uses on a timer: it stays in the source files folder's
+  `.incoming/` until, once it is a day old, another file is sent into that folder, whose sweep
+  removes it; with no later send it stays (after a restart the service no longer knows its id, so
+  only that sweep can remove it). A send needs no data slot, so it goes on
   while a build runs. *Known limit:* changing the view, opening Change source… or another page
   while a file is being sent hides its line: the file is still taken when it arrives, but its
   sending line is not drawn again (BACKLOG 79).
@@ -3871,7 +3881,10 @@ chosen.
   preview, and Import is dimmed beside "Preview again first.". One Preview or Import runs at a
   time, on the whole server. After an Import the list is read again, the new version chosen. A
   case file sent from this computer is removed after its Import, when another is sent in its
-  place, or when the form opens again or closes; one left is removed after a day.
+  place, or when the form opens again or closes. One left behind (a reload, a closed tab, a
+  restart) is not removed on a timer: it stays in the results registry's `.incoming/` until, once
+  it is a day old, another file is sent into the registry, whose sweep removes it; with no later
+  send it stays, patient-level data in the registry (BACKLOG 79 (e)).
 - Import version… is dimmed beside "Needs a results registry" or "Needs a workspaces folder". A
   KG edge set's import runs inside the request, as the command line's does: measured on the demo
   workspace (a preview in 0.54 s, its import in 0.05 s), not yet on a graph built from the official sources
@@ -3898,9 +3911,10 @@ only the last part of its path), and answers 201 `{"upload_id", "kind", "name", 
 or a Preview takes it. A refusal is the service's error shape, `{"error", "status_code",
 "path"}`, with `connection: close`: 400 (the kind, the name, an empty file, a transfer that ended
 short), 403 (D8), 408 (no bytes for 60 s), 409 (the folder is not set or not usable), 411 (no
-length), 413 (over the limit, or more bytes than the length said) or 507 (no space); only that
-one file is removed. An Apply of the source files folder or the results registry waits while a
-file is being sent into either (§4.12).
+length), 413 (over the limit, or more bytes than the length said), 507 (no space, or its free
+space cannot be read) or 500 (the file could not be written for another reason; nothing was
+kept); only that one file is removed. An Apply of the source files folder or the results
+registry waits while a file is being sent into either (§4.12).
 
 ### Research › Prepare › Training
 

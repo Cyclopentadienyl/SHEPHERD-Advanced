@@ -1945,12 +1945,13 @@ differs. **The browser upload D7 foresaw** feeds that importer through a control
 its cleanup: `POST /api/v1/uploads/{kind}` (D8 on the route; the kind, the plain name, the registry,
 the length within 64 MB for a case file and the free space checked before the body is read), staged
 under an upload id in the registry's `.incoming/`, outside `versions/`, and removed after its Import,
-when another file takes its place, when the form opens again or closes, or after a day. D7's rules
-stand: the preview keeps aggregates only and no case id reaches the browser, a refused source is
-shown by case index, and the version records the user's file name as its source's. Gradio's own
-upload route stays refused. The page also gets the graph's source files and builds a workspace
-(BACKLOG 29), each an operator control. The rest of M5's boundaries is unchanged. Contract:
-`datasets-pipeline/INTERFACE_SPEC.md` §2.3, §2.9.
+when another file takes its place, or when the form opens again or closes; one left behind is not
+removed on a timer, only by the sweep of the next file sent into the registry once it is a day old,
+and with no later send it stays (BACKLOG 79 (e)). D7's rules stand: the preview keeps aggregates
+only and no case id reaches the browser, a refused source is shown by case index, and the version
+records the user's file name as its source's. Gradio's own upload route stays refused. The page
+also gets the graph's source files and builds a workspace (BACKLOG 29), each an operator control.
+The rest of M5's boundaries is unchanged. Contract: `datasets-pipeline/INTERFACE_SPEC.md` §2.3, §2.9.
 
 - **Deployment:** mode M1 (§4.9 question 3; D8 above). *Its setting (M5-1, 2026-10-20):*
   `SHEPHERD_DEPLOYMENT_MODE`, read at each use. D8's check applies it (D8, "As implemented"):

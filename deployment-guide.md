@@ -1166,8 +1166,9 @@ loader.py` 裡的常數，PURL 失效就得改程式碼；現在改設定即可�
 *自 Datasets 這一輪起（2026-11-29；在 `claude/datasets-pipeline` 上，未合併進 `main`）：*每個角色的 URL
 依四層、逐一角色讀取（`src/ontology/settings.py` 的 `load_ontology_settings`；`docs/CONFIG_AUTHORITY.md`）：
 為單次執行給的 URL（`acquire_sources.py ROLE=URL`）、部署設定檔中為該角色儲存的 URL（`source_urls`，與各
-資料位置放在一起；自 `3175bff` 起由 Datasets › Sources 的 **Change source…** 寫入，見 §4.14「Datasets：
-Workspaces、Sources 與 Evaluation data」）、上面的
+資料位置放在一起；這個分支上目前沒有任何東西寫入它，因為儀表板中編輯它的頁面仍在建置中；*2026-11-29，在該分支的
+`3175bff`：由 Datasets › Sources 的 **Change source…** 寫入，見 §4.14「Datasets：Workspaces、Sources 與 Evaluation
+data」*）、上面的
 `ontology.sources` 區塊（只為曾設定它的部署而讀，沒有任何東西寫入它），以及內建清單
 `DEFAULT_ONTOLOGY_SOURCES`。內建清單現在也列出兩個註解檔（`phenotype_hpoa`、`genes_to_phenotype`），而且
 每一項都是 `https`：明文的第一跳會讓路徑上的任何人把它轉址到任何公開位址，而 `https` 形式的轉址鏈相同。
@@ -1238,9 +1239,11 @@ BACKLOG 49）。
 
 ### 來源檔與由它們建置（自 Datasets 這一輪起，2026-11-29）
 
-**目前狀態。** 已在 `claude/datasets-pipeline`（`3175bff`）上檢查，這個分支疊在 `claude/ops-wiring-and-ui-ux`
-之上；兩者都未合併進 `main`，這一輪的任何部分都未經外部審查、未在 GB10 上驗收、也未部署。本節說明命令列，它保留給
-自動化使用。儀表板中執行同一套程式碼的 Datasets 頁面見 §4.14「Datasets：Workspaces、Sources 與 Evaluation data」。
+**目前狀態。** 已在 `claude/datasets-pipeline` 上檢查，這個分支疊在 `claude/ops-wiring-and-ui-ux` 之上；兩者
+都未合併進 `main`，這一輪的任何部分都未經外部審查、未在 GB10 上驗收、也未部署。本節說明命令列，它保留給自動化
+使用。儀表板中執行同一套程式碼的 Datasets 頁面仍在建置中，這裡不描述。*（2026-11-29，在該分支的 `3175bff`，已在
+那裡檢查，仍未合併進 `main`、未經外部審查、未驗收也未部署：這些頁面已建置，見 §4.14「Datasets：Workspaces、Sources
+與 Evaluation data」；本節仍說明命令列。）*
 
 **來源檔資料夾**（`SHEPHERD_SOURCES_DIR`，`sources_dir`；Settings › Data locations 的「Source files folder」；
 §4.12）把建圖所讀的四個檔案依內容各存一份，並附上每份如何取得的收據。它必須是位於 repository 之外的已存在
@@ -2882,10 +2885,11 @@ the service stopped.」；發布之後則是「Interrupted when the service stop
 is complete.」），它擁有的暫存會被移除；不會重新啟動任何東西。服務已不在的資料工作行程，會在下一次檢查、或
 在發布前的那一次檢查時停止，什麼都不發布。停止後端時，兩個槽位的工作會平行結束，仍在原本的時限內
 （`TimeoutStopSec=150`）；任一槽位有工作時，Restart Backend 與 Stop service 都會被拒絕，並指名該工作
-（「A workspace build is running」）。儀表板從 Datasets 啟動資料工作（自 `3175bff` 起，在該分支上）：Sources 的
-**Get N files** 與 **Retry** 啟動來源工作，Workspaces 的 **Build workspace** 啟動建置，各自以 **Cancel download** 或
-**Cancel build** 停止，送往畫面所畫工作的確切 id（§4.14「Datasets：Workspaces、Sources 與 Evaluation data」）；
-手動執行的腳本照舊在 runner 之外執行。
+（「A workspace build is running」）。儀表板中啟動資料工作的頁面仍在建置中；手動執行的腳本照舊在 runner
+之外執行。*（2026-11-29，在該分支的 `3175bff`：儀表板從 Datasets 啟動資料工作：Sources 的 **Get N files** 與
+**Retry** 啟動來源工作，Workspaces 的 **Build workspace** 啟動建置，各自以 **Cancel download** 或 **Cancel build**
+停止，送往畫面所畫工作的確切 id；見 §4.14「Datasets：Workspaces、Sources 與 Evaluation data」。手動執行的腳本仍在
+runner 之外執行。）*
 
 ---
 
@@ -3704,8 +3708,10 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   由 Get 與其他檔案一起檢查。送出時顯示「Sending <name>」、附數字的進度條（「31.2 of 53.4 MB」）、「Keep this page
   open until the file is sent.」與 **Cancel sending**，之後是「● mondo.obo sent, 53.4 MB.」，名稱與大小為伺服器
   收到的。重新載入或關閉分頁會結束送出，伺服器不保留任何部分。送出的檔案一直是該角色的選擇，直到有東西取代它（之後
-  送出的檔案、挑選、Check 或「Use the configured source」），被取代的會被移除；Get 會把它交給自己的工作；從未使用的
-  會在一天後移除。送出不需要資料槽位，所以建置執行時也能進行。*已知限制：*送出期間切換檢視、打開 Change source…
+  送出的檔案、挑選、Check 或「Use the configured source」），被取代的會被移除；Get 會把它交給自己的工作。沒有人使用的
+  檔案不會依時間自動移除：它留在 source files folder 的 `.incoming/` 中，直到它滿一天之後又有檔案送入同一個資料夾，
+  由那次送出的清理移除；之後沒有送出就一直留著（重新啟動後服務不再知道它的 id，只有那次清理能移除它）。送出不需要
+  資料槽位，所以建置執行時也能進行。*已知限制：*送出期間切換檢視、打開 Change source…
   或切到別頁會讓它的那一行消失：檔案到達時仍會被接收，但送出那一行不會再畫出（BACKLOG 79）。
 - **沒有 source files folder 時**，清單的位置顯示該資料夾的通知，連到 Settings › Data locations，Get 變暗，旁邊寫
   「Needs a source files folder」。
@@ -3757,7 +3763,9 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   id 提交；若種類、results registry、workspace、案例檔、checkpoint、role、規則或 label 自預覽後有變，或內容有變，
   就拒絕且不寫入任何東西。預覽後改過的表單會在預覽上方以 ▲ 說明，Import 變暗，旁邊寫「Preview again first.」。
   整個伺服器一次只執行一個 Preview 或 Import。Import 之後清單會重新讀取，並選好新版本。從這台電腦送出的案例檔會在
-  它的 Import 之後、另一個檔案送出取代它時、或表單再次打開或關閉時移除；留下的會在一天後移除。
+  它的 Import 之後、另一個檔案送出取代它時、或表單再次打開或關閉時移除。留下的（重新載入、關閉分頁、重新啟動）
+  不會依時間自動移除：它留在 results registry 的 `.incoming/` 中，直到它滿一天之後又有檔案送入 registry，由那次
+  送出的清理移除；之後沒有送出就一直留著，是留在 registry 中的病患層級資料（BACKLOG 79 (e)）。
 - Import version… 會變暗，旁邊寫「Needs a results registry」或「Needs a workspaces folder」。KG 邊集合的匯入與命令
   列一樣在請求內執行：在示範 workspace 上量測為預覽 0.54 秒、匯入 0.05 秒，尚未在由官方來源建置的圖上量測（BACKLOG 81）。
 - **從 Test 來**：Research › Evaluate › Test 的 **Import a version…** 會在 Test 的 workspace 上打開這個檢視；之後
@@ -3775,9 +3783,9 @@ Gradio 自己的上傳路由仍被拒絕（§4.10）。這是操作者路由（D
 路徑的最後一段），並回應 201 `{"upload_id", "kind", "name", "size_bytes", "sha256"}`。送出的檔案只是等待：它不
 啟動任何工作，在 Get 或 Preview 取用之前，沒有任何東西檢查它的內容。拒絕時使用服務的錯誤格式
 `{"error", "status_code", "path"}`，並附 `connection: close`：400（種類、名稱、空檔案、提早結束的傳輸）、403（D8）、
-408（60 秒沒有位元組）、409（資料夾未設定或不可用）、411（沒有長度）、413（超過上限，或位元組多於長度所說）或 507
-（空間不足）；只移除那一個檔案。有檔案正送入 source files folder 或 results registry 其中任一個時，對兩者的 Apply
-都會等待（§4.12）。
+408（60 秒沒有位元組）、409（資料夾未設定或不可用）、411（沒有長度）、413（超過上限，或位元組多於長度所說）、507
+（空間不足，或讀不到可用空間）或 500（因其他原因無法寫入檔案；不保留任何東西）；只移除那一個檔案。有檔案正送入
+source files folder 或 results registry 其中任一個時，對兩者的 Apply 都會等待（§4.12）。
 
 ### Research › Prepare › Training
 

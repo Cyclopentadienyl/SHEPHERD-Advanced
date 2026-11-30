@@ -1312,17 +1312,21 @@ the dataset record's files, `workspaces.record_sources`), `workspace_builds.Buil
 and Evaluation data). One row differs as built: `job_status` has no GUI caller (the views read `last_job`); its
 production callers are `source_acquisition.retry` and the runner's own `cancel_job` and `start_data_job`. L-gui's
 public names beyond the rows, each with its production caller: `sources_view.create_sources_view`, `SourcesHost`,
-`header_html`, `data_job_poll` and `build_form.create_build_view`, `BuildHost`, `head_html`, `read_source_files`
-(`datasets_page`; `data_job_poll` and `data_slot` also `build_form`); `file_intake.take_sent`, `discard`, `Taken`
-(`evaluation_import`, `sources_view`); in `renderers`, `SOURCE_ROLE_NAMES`, `source_version_html`, `job_state_html`,
-`job_time` (`sources_view`, `build_form`, `datasets_page`), `source_row_html` and `acquired_words` (`datasets_page`,
-`sources_view`), `release_words` and `NOT_DECLARED` (`build_form`), `progress_words` (`sources_view`), and
-`ACQUIRED_WORDS`, `JOB_MARKS`, `SIZE_UNITS`, `job_mark` (the module's own); in `workspaces`, `record_sources`
-(`datasets_page`), `server_words` (`sources_view`, `build_form`), `own_sentences` (`sources_view`); in
-`datasets_page`, `sources_updates` (`sources_view`), `SOURCES_TITLE` (`build_form`), `BUILD_NEXT`, `SOURCES`,
-`sources_group_html` (the module's own); `evaluation_import.VIEW` (`datasets_page`, `sources_view`, `build_form`). The
-other module-level names of `sources_view` and `build_form` are their own words and drawing helpers, used in their
-module; A22 lists them.
+`data_job_poll`, `VIEW`, `JOB_KIND` and `PAGE_CSS` (`datasets_page`), and `data_slot`, `signature`, `ACT_CONCURRENCY`
+and `SLOTS_CLOSED` (`build_form`); `build_form.create_build_view`, `BuildHost`, `read_source_files`, `VIEW`,
+`JOB_KIND`, `PAGE_CSS`, `SHOW_JS`, `DETAILS`, `FORM`, `JOB`, `NEW`, `NEW_ID` and `NEW_LINE` (`datasets_page`);
+`file_intake.take_sent` and `discard` (`evaluation_import`, `sources_view`), and `Taken`, the answer of `take_sent`
+those two read; in `renderers`, `SOURCE_ROLE_NAMES` and `source_version_html` (`sources_view`, `build_form`,
+`datasets_page`), `job_state_html` and `job_time` (`sources_view`, `build_form`), `source_row_html` and
+`ANNOTATION_ROLES` (`datasets_page`; the second a copy of `hpo_annotations.ANNOTATION_ROLES`, BACKLOG 77),
+`acquired_words` (`datasets_page`, `sources_view`), `release_words` and `NOT_DECLARED` (`build_form`),
+`progress_words` (`sources_view`), and `ACQUIRED_WORDS`, `JOB_MARKS`, `SIZE_UNITS`, `job_mark` (the module's own); in
+`workspaces`, `record_sources` (the module's own `manifest_facts`, whose `sources` Datasets' details read),
+`server_words` (`sources_view`, `build_form`), `own_sentences` (`sources_view`); in `datasets_page`, `SOURCES_TITLE`,
+`sources_updates`, `BUILD_NEXT`, `SOURCES` and `sources_group_html` (the module's own; `build_form` has its own
+`SOURCES_TITLE`, "Source files"); `evaluation_import.VIEW` (`datasets_page`). The other module-level names of
+`sources_view` and `build_form`, their `header_html` and `head_html` among them, are their own words and drawing
+helpers, used in their module; A22 lists them.
 
 ---
 
@@ -2208,7 +2212,12 @@ outside the repository, in the round's scratch `a21/evidence/`, for the delivery
   81 (a)).
 - Item 8, as built: besides a refresh, changing the Datasets view, opening Change source… or another page during a
   send unmounts the panels drawing it; the send goes on and its file is taken, but its line is not drawn again
-  (BACKLOG 79 (a)). A sent file waits up to 24 h, as said.
+  (BACKLOG 79 (a)). "For up to 24 h" does not hold as built: nothing removes a sent file on a timer. `sweep_uploads`
+  has one caller, the receiver's `_create`, on the folder a file is being sent into (§2.3 says so: "a sweep runs at
+  each upload, on the root it receives into"), so a sent file nobody uses stays in its folder's `.incoming/` until the
+  next file is sent into that same folder after it is a day old, whose sweep removes it; with no later send it stays,
+  and after a restart the service no longer knows its id, so only that sweep can remove it. For a case file that is
+  patient-level data left in the registry (BACKLOG 79 (e)).
 
 Evidence files referenced (T00's scratch evidence, not in the repository; carried in the round's delivery package
 under `evidence/t00/`):
