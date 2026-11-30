@@ -139,9 +139,10 @@ class TestVerifySourceByLevel:
 
         said = _fetch_words([SimpleNamespace(reason="refused_by_policy", outcome=None,
                                              status=None)])
-        assert said == ("Nothing was received: the address, or a redirect it gave, is refused: "
-                        "this server fetches public http and https addresses, and others only "
-                        "where its administrator has allowed the host."), said
+        assert said == ("Nothing was received: the address or a redirect is refused: only "
+                        "public addresses and hosts an administrator allowed are fetched."), said
+        # Whole in Sources' lead, which keeps 140 characters (DS-9).
+        assert len(f"Not kept. {said}") <= 140
         assert "allowed_hosts" not in said and "yaml" not in said.lower()
 
     def test_a_limit_is_said_as_the_page_says_it(self, tmp_path, monkeypatch):

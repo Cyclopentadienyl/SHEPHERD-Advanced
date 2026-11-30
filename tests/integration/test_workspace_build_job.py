@@ -272,6 +272,8 @@ def test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere(
 
     labelled = check_build_form(form, names=NUMBER_NAMES)
     assert labelled[field].startswith(NUMBER_NAMES[field] + words), labelled
+    # A library caller's hint (a function to call) is no surface's to say.
+    assert "train_only_allocation" not in labelled[field] + problems[field]
     started = start_build(form, names=NUMBER_NAMES)
     assert started["success"] is False and started["job_id"] is None
     assert started["problems"] == labelled and labelled[field] in started["error"]

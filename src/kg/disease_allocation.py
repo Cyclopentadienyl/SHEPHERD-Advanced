@@ -133,9 +133,13 @@ def validate_val_fraction(value: Any, *, name: str = "val_fraction") -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a number, got {value!r}")
     if not math.isfinite(value) or not 0.0 < value < 1.0:
+        # The way round it is this module's own function, a hint for a caller
+        # of the library only: a page or a CLI that names the field its own
+        # way (`name`) has no such call to make (T08, 2026-11-30).
+        hint = (" (use train_only_allocation for no validation partition)"
+                if name == "val_fraction" else "")
         raise ValueError(
-            f"{name} must be finite and strictly between 0 and 1 "
-            f"(use train_only_allocation for no validation partition), got {value}"
+            f"{name} must be finite and strictly between 0 and 1{hint}, got {value}"
         )
 
 
