@@ -58,6 +58,7 @@ A row is closed only with its scope, its tests and the screen it was seen on; a 
 - **At the Datasets round's GUI stage G4 (2026-11-29, lane `wt/gui`, local, after `b071781`)**: 382 rows: the 381 above and DS-10, Sources' Add a file › This computer and its sending state (S9), built on the intake lane's one control; dated lines on DS-1 and DS-4. By state: 4 to do, 15 partly done, 267 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 21 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged or reviewed; the owner's look (H01), Firefox included, is pending.
 - **At the Datasets round's GUI fix stage (2026-11-29, lane `wt/gui`, local, after `2447217`)**: 383 rows: the 382 above and DS-11, the lane's two reviews answered (a panel follows the view shown, Get spends only what it started, Retry is the service's rule, the build form reads the store where it is drawn, one sight of the job; Add a file stacked under Choose a file…, the forms' notes under their fields, each fact once, no row marked beside the build); dated lines on DS-9 and DS-10. By state: 4 to do, 15 partly done, 268 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 21 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged; the owner's look (H01), Firefox included, is pending.
 - **At the Datasets round's integration (2026-11-29, `claude/datasets-pipeline` at `3175bff`, T07 documents)**: 385 rows: the 383 above and two for what merged with no row of its own: DS-12, Evaluation data's case file from this computer (the evaluation-import lane's phase B), and DS-13, Test's Cancel bound to the run its card shows; a dated line on DS-3. By state: 4 to do, 15 partly done, 269 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 22 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged into `main`, not reviewed externally; the owner's look (H01), Firefox included, is pending.
+- **At the Datasets round's T08 fixes (2026-11-30, `claude/datasets-pipeline` at `5802103`, the fix branch `wt/fix8` merged in `44b0251`)**: 389 rows: the 385 above and four for the UI changes `eae9f29` made from the A20 real-launcher run's findings: DS-14, Workspaces' Fine-tune tasks row; DS-15, a source receipt's Rows without the header line; DS-16, the generated split's preview words; DS-17, the destination policy's refusal words (with `13df589`'s shortening). DS-9 is partly done: the build's refusal names each number by its label (`2605b12`, the design review's D3), Sources' 140-character lead is left. By state: 3 to do, 16 partly done, 273 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 22 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged into `main`, not reviewed externally; the full suite at `5802103` is the integrator's; the owner's look (H01), Firefox included, is pending.
 
 ## Rows by task
 
@@ -4277,6 +4278,8 @@ The owner's direction of 2026-11-28, relayed with the external recheck of `ffb14
 
 *2026-11-29, at integration (`3175bff`, T07 documents):* 13 rows: 1 to do, 1 partly done, 5 awaiting owner acceptance, 6 code-verified (DS-12 and DS-13 added, for what the evaluation-import lane merged at `81bce93` with no GUI row).
 
+*2026-11-30, the T08 fixes (`wt/fix8`, merged in `44b0251`; `claude/datasets-pipeline` at `5802103`):* 17 rows: 2 partly done, 5 awaiting owner acceptance, 10 code-verified (DS-14 to DS-17 added, for the UI changes `eae9f29` made from A20's findings; DS-9 partly done).
+
 The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5.6, §5.6.1, §2.10, §4.4), on the GUI lane `wt/gui` (local): G1 `7e703f6` (the Sources view), G2 `3be32bf` (the build, Workspaces' Sources group, Data locations' Holds entry) and G3, the commit after `3be32bf` (the walks, the races, the records); L-intake-eval's phase A (`cfc0c7d`..`7540b94`, merged at `64fcf26`) drew the view switch and Evaluation data. The CP0 mockups (`docs/working/datasets-pipeline/mockups/`, self-checked, not owner-approved) are the design; the spec's dated G1, G2 and G3 blocks record where the built screens differ. Evidence: scratchpad/c6a5/D2/gui/ev/g1, g2 and g3.
 
 #### DS-1 · Datasets › Sources: the four source files, their job and their settings, built to S1-S10
@@ -4362,12 +4365,13 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 
 #### DS-9 · Sources' failure lead cuts a long server reason at 140 characters
 
-- **State**: to do · found by G3's look (2026-11-29) · severity low · page: datasets
+- **State**: partly done (2026-11-30: the build's part, D3; Sources' lead left) · found by G3's look (2026-11-29) · severity low · page: datasets
 - **Problem**: A long failure reason leads Sources' failure block cut mid-sentence ("… a sign-in or error page, not …"), over the skill's 20-word lead; the whole reason is under Details ›. The build's lead takes the reason's first sentence instead.
 - **Done when**: The lead ends at a sentence or within 20 words, the whole reason under Details ›.
 - **Sources**: scratchpad/c6a5/D2/gui/ev/g3/shots/operator/datasets_failed-sources_1850x960.png
 - **Left**: all (recorded for the owner's look; no change in G3).
 - *2026-11-29, fix stage:* the design review's D3 joins it: a failed build's lead takes the build's first sentence, which names a request parameter ("✕ Not built: num_train=2400 cannot cover 2914 allocated diseases."), against the mockup B4's "too few training diseases for 2,400 samples". The words are the build lane's allocation refusal (`src/kg/workspace_build.py`), a back-end module the GUI lane does not edit (INTERFACE_SPEC §5.6); recorded for that lane, with DS-2's number problems. No change here.
+- *2026-11-30, the T08 fixes (`2605b12`, `13df589` on `wt/fix8`, merged in `44b0251`):* **D3 is done.** A build's refusal carries which number fields it is about, each with the words after its name (`workspace_build.BuildRefused.fields`); a Datasets build's child writes them to its progress (`refused`), and the failed build's lead names each by its label (`build_form.NUMBER_NAMES`): "✕ Not built: Train samples is 2,400, which cannot cover the 2,914 diseases allocated to training." (was "num_train=2400 cannot cover 2914 allocated diseases."). DS-2's number problems under the samples name their field the same way ("✕ Train samples must be >= 0, got -1.", was "Train samples: num_train must be >= 0, got -1."), and Val fraction's note no longer names a library function (`train_only_allocation`, which the rule says only to a caller that names the field `val_fraction`). The command line names each number by its flag ("--num-train is 200, …"). What is refused is unchanged. **Left:** Sources' failure lead still cuts a long server reason at 140 characters (`sources_view`, `short_reason(…, 140)`); only the destination policy's words were shortened to fit whole (DS-17), not the rule. Tests: `test_webui_datasets.py::test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once` and `::test_a_fields_problem_is_the_services_and_stands_under_it_once_touched`; `tests/integration/test_workspace_build_job.py::test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere` (the service by its field, the page by its label, the CLI by its flag) and `::test_budgets_too_small_for_the_allocation_are_refused_before_the_publish` (the child's `refused`). Seen in the GUI by the T08 rerun of A20's steps (Chromium): "✕ Not built: Train samples is 2, which cannot cover the 4 diseases allocated to training." (scratchpad/c6a5/D2/fix8/a20r/ev/r-03-build-small.json, shots r-03-*).
 
 #### DS-10 · Datasets › Sources: Add a file › This computer and its sending state (S9)
 
@@ -4409,6 +4413,47 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Fixed**: `8251290` (`test_page.cancel_test_run(request, job_id=…)`, the job id kept beside the card's state; the runner's `cancel_test(job_id=…)`), merged at `81bce93`.
 - **Tests**: `test_webui_test_page.py::test_a_late_cancel_never_cancels_a_newer_run` (the real runner, a stand-in process), `::test_a_cancel_shown_no_run_cancels_nothing`
 - **Left**: none.
+
+#### DS-14 · Datasets › Workspaces: a workspace's details say which tasks it can be fine-tuned for (the mockup W3's Fine-tune tasks)
+
+- **State**: code-verified · found by A20, the real-launcher CPU flow (2026-11-29, A20-F4) · severity low · page: datasets
+- **Problem**: A built workspace's details had no "Fine-tune tasks" row, which the mockup W3 draws from `task_readiness`: which tasks a build is ready for was seen only on Fine-tune, and H04 asks the owner to review them at the end of a build.
+- **At 3175bff**: the details held the fingerprint, Diseases 4/1, the two seeds, Manifest contents, Sources (4) and Data versions, and no task row (scratchpad/c6a5/D2/a20/ev/shots/a20-03-06-build-done.png, a20-03-07-manifest.png).
+- **Done when**: a trainable workspace's details say which tasks it is ready for and why the others are not, in Fine-tune's words and from Fine-tune's own answer; nothing for a workspace that is not trainable, whose details say so already.
+- **Fixed**: `eae9f29` (T08, 2026-11-30): `datasets_page.read_datasets` reads `server_lists.task_readiness` for a trainable row and `tasks_html` draws "Fine-tune tasks" after the details' facts, in `renderers.tasks_readiness_words` ("Disease is ready. Gene and Patients-like-me are not ready: no functional fixture."); Fine-tune's note under its Tasks says the same reasons through `renderers.tasks_not_ready_words`.
+- **Tests**: `test_webui_datasets.py::test_the_details_say_which_tasks_the_workspace_can_be_fine_tuned_for`
+- **Screens**: after: scratchpad/c6a5/D2/fix8/a20r/ev/shots/r-ws-details.png (the T08 rerun of A20's steps, Chromium)
+- **Left**: the graph's size (node and edge counts), which H04 also asks the owner to review, is not in the details (BACKLOG 86); the owner's look (H01).
+
+#### DS-15 · Datasets › Sources: a receipt's Rows count the role's rows, not its header line
+
+- **State**: code-verified · found by A20 (2026-11-29, A20-F6) · severity low · page: datasets
+- **Problem**: A source receipt's Rows counted the role's header line: Sources showed phenotype.hpoa as "Rows 25" for its 24 annotation rows and genes_to_phenotype.txt as "Rows 22" for 21, which the fixture's README counts without it.
+- **Done when**: a receipt's `counts.rows` is the role's rows without the header line, for both annotation roles; nothing a build parses changes.
+- **Fixed**: `eae9f29` (T08, 2026-11-30): `HPOAnnotationParser.scan` skips a first structural row whose first field names the role's columns (`_HEADER_FIELDS`); the build's parse is unchanged. A receipt is never rewritten, so one written before keeps its count.
+- **Tests**: `test_annotation_format.py::TestTheScan::test_each_fixture_file_reads_as_its_role` (24 and 21), `test_acquire_sources.py::TestVerifySourceByLevel::test_what_the_check_counts`
+- **Screens**: before: scratchpad/c6a5/D2/a20/ev/shots/a20-02-13-receipt-phenotype_hpoa.png and -genes_to_phenotype.png; after: scratchpad/c6a5/D2/fix8/a20r/ev/shots/a20-02-13-receipt-*.png and r-02-receipts.json (Rows 24 and 21)
+- **Left**: the owner's look (H01).
+
+#### DS-16 · Datasets › Evaluation data: a generated split's preview says its count and a fixture not kept in the page's words
+
+- **State**: code-verified · found by A20 (2026-11-29, A20-F5) · severity low · page: datasets
+- **Problem**: The Generated split preview said "50 generated patients of 1 diseases", and its Gene fixture row printed the import's note as it is: a server path and a command line ("none kept: absent: No gene task fixture at /tmp/…/derived/gene_fixture; derive one with scripts/derive_task_fixture.py --data-dir …"), which a reader of the page cannot act on.
+- **Done when**: the count's noun follows its number; a fixture not kept is said in the words Fine-tune says a fixture's state in, with no server path or command.
+- **Fixed**: `eae9f29` (T08, 2026-11-30): the import plan carries the reason's fixture state (`cohort_registry.ImportPlan.task_fixture_state`, one of `task_fixture.FIXTURE_STATES`); `evaluation_import.preview_summary` keeps the state, not the note, and `preview_html` says it in `server_lists.READINESS_WORDS` ("none kept: no functional fixture"). The command line's preview keeps the note (`scripts/import_cohort.py`).
+- **Tests**: `test_evaluation_import.py::test_a_generated_preview_says_one_disease_and_a_missing_fixture_in_the_page_s_words`
+- **Screens**: before: scratchpad/c6a5/D2/a20/ev/shots/a20-05-07-preview-generated.png; after: scratchpad/c6a5/D2/fix8/a20r/ev/shots/a20-05-07-preview-r-generated.png and r-05-generated.json ("50 generated patients of 1 disease", "none kept: no functional fixture")
+- **Left**: the owner's look (H01).
+
+#### DS-17 · Datasets › Sources: a source refused by the destination policy is said as the server fetches
+
+- **State**: code-verified · found by A20 (2026-11-29, A20-F1, its words) · severity medium · page: datasets
+- **Problem**: A source refused by the destination policy (A20's fixture route on 127.0.0.1) read "Nothing was received: the address, or a redirect it gave, is refused: only public http and https addresses are fetched.", which is untrue where an administrator allows a host; the GUI offers no way to allow one.
+- **Done when**: the words say what the server truly fetches, public addresses and the hosts an administrator allowed, name no setting (INTERFACE_SPEC §6 question 2), and stand whole in Sources' 140-character lead.
+- **Fixed**: `eae9f29` (T08, 2026-11-30; `kg.acquire._TRANSFER_WORDS["refused_by_policy"]`), shortened by `13df589` to stand whole in the lead: "Not kept. Nothing was received: the address or a redirect is refused: only public addresses and hosts an administrator allowed are fetched." What is refused is unchanged.
+- **Tests**: `test_acquire_sources.py::TestVerifySourceByLevel::test_a_policy_refusal_says_what_the_server_fetches_truly` (the words, whole within 140 characters, no setting named)
+- **Screens**: before: scratchpad/c6a5/D2/a20/ev/shots/a20-02-08-get-done.png, a20-02-09-refusal-details.png; after: scratchpad/c6a5/D2/fix8/a20r/ev/r-06-get.json and shots r-06-* (the fixture route on 127.0.0.1, Get after a restart through Stop service)
+- **Left**: no GUI way to admit a loopback or private host, and Change source… Save gives no warning for one: the owner's decision (INTERFACE_SPEC §6 question 2; BACKLOG 83); Sources' 140-character cut itself (DS-9); the owner's look (H01).
 
 ## Commit IDs rewritten by the rebase (2026-11-17)
 
