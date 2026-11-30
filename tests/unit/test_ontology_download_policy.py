@@ -1241,3 +1241,23 @@ class TestNoCredentialOrSignedQueryInAnyWord:
         assert "SECRET" not in str(caught.value) + caplog.text
         assert f"HTTP {code}" not in str(caught.value)
         assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("url,parser_words", [
+    ("https://alice:s3cret@mirror.example\u2100org/hp.obo", "NFKC"),
+    ("http://[::1/mondo.obo", "Invalid IPv6 URL"),
+    ("https://alice:s3cret@mirror.example.org:x/hp.obo", "could not be cast"),
+], ids=["nfkc-host-with-credentials", "open-bracket", "port-not-a-number"])
+def test_a_hop_the_parser_cannot_read_is_refused_by_the_one_url_rule(url, parser_words):
+    """A22 audit (2026-11-30): the gate read an address with its own split, port, scheme and
+    character checks beside `kg_sources.check_url_scheme`, and refused one it could not read
+    in the parser's own words, which quote the netloc a host NFKC changes, user name and
+    password included. It now reads every address, a redirect hop included, by the one rule
+    (`kg_sources.check_fetchable`): the refusal is a policy one, in that rule's words."""
+    with pytest.raises(OntologyDownloadError) as caught:
+        check_destination(url, policy(), why="redirect target")
+    words = str(caught.value)
+    assert caught.value.reason == "refused_by_policy"
+    assert "well-formed" in words and parser_words not in words, words
+    assert "alice" not in words and "s3cret" not in words, words
+

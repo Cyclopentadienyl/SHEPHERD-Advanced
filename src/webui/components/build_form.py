@@ -165,6 +165,11 @@ FIELDS: Tuple[str, ...] = ("name", *SOURCE_ROLES, *(key for key, _label, _p in N
 #: Each field's label, as a sentence names it.
 LABELS: Dict[str, str] = {"name": NAME_LABEL, **r.SOURCE_ROLE_NAMES,
                           **{key: label for key, label, _p in NUMBERS}}
+#: **How the build's words name each number here**: by its label, never the request's
+#: parameter (`workspace_build.check_values`' names; a failed build's numbers are named
+#: from its progress, `ended_html`). *T08 (2026-11-30, DS-9/D3): "Train samples: num_train
+#: must be >= 0" under the field, and "✕ Not built: num_train=2400 cannot cover …".*
+NUMBER_NAMES: Dict[str, str] = {key: label for key, label, _p in NUMBERS}
 
 #: The element ids of the view's controls (R-WHY's ``data-for``).
 NEW_ID = "shep-ds-new"
@@ -323,7 +328,7 @@ def problems_of(values: Mapping[str, Any], roots: Sequence[Tuple[str, str]]) -> 
     """**Every problem known before the build starts** (`check_build_form`, the one
     function, A14), each in the service's words without a server path, one message a
     sentence (`workspaces.server_words`)."""
-    found = workspace_builds.check_build_form(form_of(values))
+    found = workspace_builds.check_build_form(form_of(values), names=NUMBER_NAMES)
     return {key: server_words(words, roots) for key, words in found.items()}
 
 
@@ -365,8 +370,8 @@ def pick_note_html(role: str, values: Mapping[str, Any], problems: Mapping[str, 
 
 def samples_note_html(problems: Mapping[str, str], touched: Sequence[str]) -> str:
     """Under the samples: the one line on the shared rules, then each touched number's
-    problem, named by its field."""
-    lines = [r.marked_line("error", f"{LABELS[key]}: {problems[key]}")
+    problem, which names it by its label (`NUMBER_NAMES`)."""
+    lines = [r.marked_line("error", problems[key])
              for key, _label, _p in NUMBERS if key in problems and key in touched]
     return "".join(lines) + f'<p class="shep-ds-sub2">{r.e(SAMPLES_NOTE)}</p>'
 
@@ -524,6 +529,23 @@ def build_reason(message: Any) -> str:
     return " ".join(block) or first.strip()
 
 
+def _refused_reason(job: Mapping[str, Any]) -> Optional[str]:
+    """**A build refused for its numbers, in this page's words**: the fields its refusal
+    is about, which its child reports in its progress (``refused``: each with the words
+    after its name), each named by its label (`NUMBER_NAMES`,
+    `workspace_build.field_words`), then that nothing was written; None when the refusal
+    was about no number (the child's own words are then the reason, `build_reason`)."""
+    from src.kg.workspace_build import field_words
+
+    refused = _progress(job).get("refused")
+    if not isinstance(refused, Mapping) or not refused:
+        return None
+    fields = {str(key): str(words) for key, words in refused.items() if key in NUMBER_NAMES}
+    if not fields:
+        return None
+    return " ".join(field_words(fields, NUMBER_NAMES).values()) + " Nothing was written."
+
+
 def _first_sentence(text: str) -> str:
     head = text.split(". ", 1)[0].rstrip(".")
     return r.short_reason(head, 100).rstrip(".")
@@ -543,7 +565,8 @@ def ended_html(job: Mapping[str, Any]) -> str:
     if status == "interrupted":
         return r.job_state_html(status, "Interrupted when the service stopped.",
                                 then=f"{NOTHING_PUBLISHED} {KEEPS_VALUES_SHORT}")
-    reason = server_words(build_reason(job.get("error_message")), job.get("roots") or [])
+    reason = _refused_reason(job) or server_words(build_reason(job.get("error_message")),
+                                                 job.get("roots") or [])
     lead = f"Not built: {_first_sentence(reason)}." if reason else "Not built."
     rows = [("Stage", r.e(stage_words(job))), ("Why", r.e(reason or r.UNKNOWN)),
             ("Job", r.token_html(job.get("job_id")))]
@@ -771,7 +794,7 @@ def _on_build(drawn: Mapping[str, Any], name: Any, mondo: Any, hpo: Any, phenoty
         return [gr.update(), gr.update(), gr.update(), {"kind": "error", "words": decision.refusal}]
     if not (drawn or {}).get("build"):
         return [gr.update(), gr.update(), gr.update(), None]
-    result = workspace_builds.start_build(form_of(values_of(fields)))
+    result = workspace_builds.start_build(form_of(values_of(fields)), names=NUMBER_NAMES)
     if not result.get("success"):
         words = server_words(result.get("error") or "Nothing was started.", form_roots())
         return [gr.update(), gr.update(), list(FIELDS), {"kind": "error", "words": words}]

@@ -257,8 +257,9 @@ class TestTheBuildRefusesWhatItCannotParse:
 class TestTheScan:
 
     @pytest.mark.parametrize("role,name,rows,with_hp,version", [
-        ("phenotype_hpoa", "phenotype.hpoa", 25, 24, "2026-09-02"),
-        ("genes_to_phenotype", "genes_to_phenotype.txt", 22, 21, None),
+        # Rows without the header line (A20, T08 2026-11-30).
+        ("phenotype_hpoa", "phenotype.hpoa", 24, 24, "2026-09-02"),
+        ("genes_to_phenotype", "genes_to_phenotype.txt", 21, 21, None),
     ])
     def test_each_fixture_file_reads_as_its_role(self, role, name, rows, with_hp, version):
         parser = HPOAnnotationParser()

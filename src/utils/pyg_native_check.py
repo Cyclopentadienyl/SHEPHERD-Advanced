@@ -54,6 +54,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+# `url` with no user information, query or fragment: the one rule, at the lowest layer
+# (`src.config.kg_sources`), which this module re-exports for its install records.
+from src.config.kg_sources import strip_credentials
+
 logger = logging.getLogger(__name__)
 
 #: Native extensions PyG can offload kernels to, by import name. Tuple order =
@@ -424,22 +428,6 @@ _REQUIREMENT = re.compile(
 #: A version specifier set (PEP 440 operators and version characters), or none.
 _SPECIFIER = re.compile(r"^(?:(?:===|==|!=|~=|<=|>=|<|>)[A-Za-z0-9.*+!_-]+"
                         r"(?:,(?:===|==|!=|~=|<=|>=|<|>)[A-Za-z0-9.*+!_-]+)*)?$")
-
-
-def strip_credentials(url: str) -> str:
-    """`url` with no user information (user name or password), query or
-    fragment: what is left names the place, not who fetched from it or with
-    which token."""
-    parts = urllib.parse.urlsplit(url)
-    host = parts.hostname or ""
-    if ":" in host:
-        host = f"[{host}]"
-    try:
-        port = parts.port
-    except ValueError:
-        port = None
-    netloc = host + (f":{port}" if port else "")
-    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
 def tree_sha256(root: os.PathLike) -> str:

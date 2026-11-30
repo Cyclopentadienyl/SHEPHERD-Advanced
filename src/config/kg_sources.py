@@ -9,12 +9,17 @@ at the lowest layer, so the settings, the ontology readers and the graph code
 import one answer:
 
 - `SOURCE_ROLES`: the four roles a build consumes (`src.kg.provenance`
-  re-exports it);
+  re-exports it), the two ontologies (`ONTOLOGY_ROLES`) then the two
+  annotation files (`ANNOTATION_ROLES`); and `ROLE_NAMES`, how the Datasets
+  page and its services name each one (INTERFACE_SPEC §4.4);
 - `ALLOWED_SCHEMES`: http and https (the download's request-time check and the
   configuration's read-time check name these);
 - `check_url_scheme`: the part of the rule below that a legacy
   ``configs/deployment.yaml`` URL meets too (it can be read, and it is http
   or https), by which `src.ontology.settings` reads that file;
+- `check_fetchable`: what any address this server sends a request to is,
+  a redirect hop included (`src.ontology.download.check_destination` adds
+  its host policy to it);
 - `check_source_url`: one URL, by the rule below;
 - `normalise_source_urls`: the ``source_urls`` setting
   (``{role: [url, ...]}``) as the saved settings file holds it, each URL
@@ -26,12 +31,12 @@ query and no fragment. The check runs wherever a URL enters this round's
 paths (the Settings save, a one-off URL, ``acquire_sources.py ROLE=URL`` and
 the acquisition's snapshot of every layer), so no argument list, job record,
 progress file or child log can hold a credential, and nothing has to be
-stripped after the fact. A refusal names the URL without the parts it refuses
-(`_named`): the scheme, host, port and path, the rule
-`src.utils.pyg_native_check.strip_credentials` keeps, which this layer cannot
-import. It never carries the URL parser's own words, which quote what they
-cannot read, a user name and password included (a full-width colon or slash
-in the host, as an input method types it, is one such case).
+stripped after the fact. A refusal names the URL without the parts it refuses:
+the scheme, host, port and path (`strip_credentials`, the one rule, which
+`src.utils.pyg_native_check` re-exports for the install records). It never
+carries the URL parser's own words, which quote what they cannot read, a user
+name and password included (a full-width colon or slash in the host, as an
+input method types it, is one such case).
 
 Standard library only: the launcher reads the settings file, which this
 module checks, before anything starts.
@@ -43,8 +48,18 @@ from __future__ import annotations
 import urllib.parse
 from typing import Any, Dict, Mapping, Tuple
 
+#: The roles loaded as ontologies, in the order a build loads them.
+ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
+#: The roles read as annotation files, in the order a build parses them (the
+#: parser's, `src.data_sources.hpo_annotations`).
+ANNOTATION_ROLES: Tuple[str, ...] = ("phenotype_hpoa", "genes_to_phenotype")
 #: The roles a build consumes, in the order a build and its record name them.
-SOURCE_ROLES: Tuple[str, ...] = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
+SOURCE_ROLES: Tuple[str, ...] = ONTOLOGY_ROLES + ANNOTATION_ROLES
+#: **Each role by its name on the Datasets page** (INTERFACE_SPEC §4.4: front-loaded and
+#: plain; the file name is secondary), which the build form's service words use too
+#: (`src.api.services.workspace_builds`, `src.webui.components.renderers.SOURCE_ROLE_NAMES`).
+ROLE_NAMES: Mapping[str, str] = dict(zip(SOURCE_ROLES, (
+    "MONDO", "HPO", "Disease annotations", "Gene annotations")))
 #: The schemes a source URL may have.
 ALLOWED_SCHEMES: Tuple[str, ...] = ("http", "https")
 #: How many URLs one role may list (tried in order), and how long one may be.
@@ -53,30 +68,50 @@ MAX_URL_CHARS = 2048
 
 __all__ = [
     "ALLOWED_SCHEMES",
+    "ANNOTATION_ROLES",
     "MAX_URLS_PER_ROLE",
     "MAX_URL_CHARS",
+    "ONTOLOGY_ROLES",
+    "ROLE_NAMES",
     "SOURCE_ROLES",
+    "check_fetchable",
     "check_source_url",
     "check_url_scheme",
     "normalise_source_urls",
+    "strip_credentials",
 ]
 
 
-def _named(url: str) -> str:
-    """`url` as a refusal may name it: its scheme, host, port and path, with
-    no user name, password, query or fragment (`strip_credentials`'s rule;
-    `tests/unit/test_source_settings.py` holds the two to the same answer)."""
+def strip_credentials(url: str) -> str:
+    """`url` with no user information (user name or password), query or
+    fragment: what is left names the place, not who fetched from it or with
+    which token. **The one rule** for naming a URL without them: a refusal
+    here (`_named`), a download's words and log lines
+    (`src.ontology.download`, `src.ontology.loader`, `src.kg.acquire`) and
+    the install records (`src.utils.pyg_native_check`, which re-exports it).
+    *A22 audit (2026-11-30): this layer kept its own copy, held to
+    pyg_native_check's by a test.*
+
+    Raises:
+        ValueError: an address the URL parser cannot take apart.
+    """
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
     try:
-        parts = urllib.parse.urlsplit(url)
-        host = parts.hostname or ""
-        if ":" in host:
-            host = f"[{host}]"
-        try:
-            port = parts.port
-        except ValueError:
-            port = None
-        netloc = host + (f":{port}" if port else "")
-        return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+        port = parts.port
+    except ValueError:
+        port = None
+    netloc = host + (f":{port}" if port else "")
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def _named(url: str) -> str:
+    """`url` as a refusal may name it (`strip_credentials`), or what it is
+    when it cannot be taken apart."""
+    try:
+        return strip_credentials(url)
     except ValueError:
         return "an address that cannot be read"
 
@@ -114,6 +149,29 @@ def check_url_scheme(url: str) -> urllib.parse.SplitResult:
     return parts
 
 
+def check_fetchable(url: str) -> urllib.parse.SplitResult:
+    """`url` split, when it is an address this server can send a request to:
+    one piece, with no space or control character, read by
+    `check_url_scheme`, and naming a host. **What every address fetched
+    meets**, a source URL (`check_source_url` adds the rest of this module's
+    rule) and each redirect hop alike (`src.ontology.download.check_destination`
+    adds the host policy, and refuses a user name or password in a hop, which
+    may carry a query). *A22 audit (2026-11-30): the download kept its own
+    split, port, scheme and character checks beside these, and quoted the
+    parser's own words for a hop it could not read.*
+
+    Raises:
+        ValueError: naming the URL without its credentials (`_named`) and why.
+    """
+    if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in url):
+        raise ValueError(f"{_named(url)} holds a space or a control character; give the "
+                         "address as one piece")
+    parts = check_url_scheme(url)
+    if not parts.hostname:
+        raise ValueError(f"{_named(url)} names no host")
+    return parts
+
+
 def check_source_url(url: str) -> str:
     """`url`, with the spaces around it removed, when it is a source URL by
     the rule of the module docstring.
@@ -129,12 +187,7 @@ def check_source_url(url: str) -> str:
     if len(text) > MAX_URL_CHARS:
         raise ValueError(f"{_named(text)[:80]}… is {len(text):,} characters long; a source URL "
                          f"has at most {MAX_URL_CHARS:,}")
-    if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in text):
-        raise ValueError(f"{_named(text)} holds a space or a control character; give the "
-                         "address as one piece")
-    parts = check_url_scheme(text)
-    if not parts.hostname:
-        raise ValueError(f"{_named(text)} names no host")
+    parts = check_fetchable(text)
     refused = [what for what, present in (
         ("a user name or password", "@" in parts.netloc),
         ("a query", "?" in text),

@@ -77,10 +77,17 @@ LONG_DOWNLOAD_ERROR = (
     "stops the list.")
 LONG_BUILD_ERROR = (
     "Process exited with code 1\n\n--- Last output ---\n"
-    "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
-    "receive at least one training sample, so the budget must be at least the number of "
-    "allocated diseases (raise --num-train, or lower --val-disease-fraction so fewer "
+    "num_train is 2,400, which cannot cover the 2,914 diseases allocated to training. Every "
+    "allocated disease must receive at least one sample, so the budget must be at least the "
+    "number of allocated diseases (raise it, or lower the validation fraction so fewer "
     "diseases are allocated). Nothing was written.")
+#: What that build's child reports in its progress: the field its refusal is about, with
+#: the words after its name (`JobProgress.refused`), which the page names by its label.
+LONG_BUILD_REFUSED = {"num_train": (
+    " is 2,400, which cannot cover the 2,914 diseases allocated to training. Every allocated "
+    "disease must receive at least one sample, so the budget must be at least the number of "
+    "allocated diseases (raise it, or lower the validation fraction so fewer diseases are "
+    "allocated).")}
 
 
 def _now() -> str:
@@ -206,7 +213,8 @@ def runner_answers(state: str, world: Mapping[str, Any]) -> Tuple[Dict[str, Any]
             "mondo": {"level": "format_ok", "size_bytes": 35_816_037,
                       "reason": LONG_DOWNLOAD_ERROR},
             "genes_to_phenotype": kept}}, ended=_now(), error="1 of 2 files not kept.")
-        build = _build_job("failed", world["digests"], progress={"stage": "writing"},
+        build = _build_job("failed", world["digests"],
+                           progress={"stage": "writing", "refused": LONG_BUILD_REFUSED},
                            error=LONG_BUILD_ERROR, ended=_now())
         return {"sources": sources, "build": build}, []
     if state == "cancelled":
@@ -438,7 +446,7 @@ def drawn(browser: Any, event: str, fn: Any, elem_id: str) -> Any:
                                      if getattr(o, "elem_id", None) == elem_id))]
 
 
-__all__ = ["BUILD_JOB", "BUILT", "DEMO", "FOCUS_SIZES", "LONG_BUILD_ERROR", "LONG_DOWNLOAD_ERROR",
+__all__ = ["BUILD_JOB", "BUILT", "DEMO", "FOCUS_SIZES", "LONG_BUILD_ERROR", "LONG_BUILD_REFUSED", "LONG_DOWNLOAD_ERROR",
            "OPERATOR_STATES", "SENT_NAME", "SOURCES_JOB", "STATES", "THIS_COMPUTER", "build_world",
            "clicked", "drawn", "join_data", "listener", "runner_answers", "state_stops",
            "use_state", "views"]

@@ -1045,9 +1045,10 @@ def test_d8_s_allowance_check_fails_on_a_refused_control(probe, change, message)
 
 
 def test_every_gated_api_route_is_d8_s_and_found(probe):
-    """The routes D8's dependency gates are the six its contract names
-    (src/api/operator_access.py); the probe finds them from the application,
-    so one added later is asked too, and asks the six whatever is found."""
+    """The routes D8's dependency gates are the ones its contract names
+    (src/api/operator_access.py; `OPERATOR_ROUTES`, the receiver's included);
+    the probe finds them from the application, so one added later is asked
+    too, and asks every listed one whatever is found."""
     import src.api.main as api
 
     assert probe._gated_api_routes(api.app) == sorted(
@@ -1098,7 +1099,11 @@ def test_a_cors_grant_is_seen_whatever_its_case(probe):
         "access-control-allow-credentials", "access-control-allow-origin"]
 
 
-GUARD = "Refused: the dashboard takes no file uploads; nothing was written."
+# The route guard's own refusal of Gradio's upload route (its words since the browser
+# receiver arrived, 2026-11-29; T08: this line still quoted the words from before it).
+from src.api.middleware.gradio_routes import REFUSALS as _GUARD_REFUSALS  # noqa: E402
+
+GUARD = _GUARD_REFUSALS["upload"]
 
 
 def _raw(status_line, headers, body=b""):

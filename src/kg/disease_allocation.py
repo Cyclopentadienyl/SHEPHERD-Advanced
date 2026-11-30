@@ -85,7 +85,7 @@ ALLOCATION_ALGORITHM_VERSION = 1
 DiseaseProfile = Tuple[int, Dict[str, Any]]
 
 
-def validate_allocation_seed(value: Any) -> None:
+def validate_allocation_seed(value: Any, *, name: str = "seed") -> None:
     """The root seed an allocation is cut with.
 
     **A seed is not only a source of randomness here; it is provenance.**
@@ -116,10 +116,10 @@ def validate_allocation_seed(value: Any) -> None:
     what a caller writing ``seed=True`` meant.
     """
     if type(value) is not int:
-        raise ValueError(f"seed must be an integer, got {value!r}")
+        raise ValueError(f"{name} must be an integer, got {value!r}")
 
 
-def validate_val_fraction(value: Any) -> None:
+def validate_val_fraction(value: Any, *, name: str = "val_fraction") -> None:
     """The fraction of eligible diseases an allocation withholds for
     validation: a number, finite and strictly between 0 and 1.
 
@@ -131,11 +131,15 @@ def validate_val_fraction(value: Any) -> None:
     extended.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"val_fraction must be a number, got {value!r}")
+        raise ValueError(f"{name} must be a number, got {value!r}")
     if not math.isfinite(value) or not 0.0 < value < 1.0:
+        # The way round it is this module's own function, a hint for a caller
+        # of the library only: a page or a CLI that names the field its own
+        # way (`name`) has no such call to make (T08, 2026-11-30).
+        hint = (" (use train_only_allocation for no validation partition)"
+                if name == "val_fraction" else "")
         raise ValueError(
-            "val_fraction must be finite and strictly between 0 and 1 "
-            f"(use train_only_allocation for no validation partition), got {value}"
+            f"{name} must be finite and strictly between 0 and 1{hint}, got {value}"
         )
 
 

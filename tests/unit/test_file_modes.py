@@ -504,3 +504,38 @@ def test_the_default_still_replaces(tmp_path):
     target.write_bytes(b"old")
     publish_bytes(target, b"new")
     assert target.read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("name,why", [
+    ("", "it is empty"), (".", "it starts with a dot"), ("..", "it starts with a dot"),
+    (".hidden.obo", "it starts with a dot"),
+    ("a/b.obo", "it holds a path separator or a control character"),
+    ("a\\b.obo", "it holds a path separator or a control character"),
+    ("a\x7fb.obo", "it holds a path separator or a control character"),
+    ("é" * 128 + ".obo", "it is longer than 255 bytes"),
+    ("hp.obo", None),
+])
+def test_one_plain_name_rule_for_the_receiver_and_the_cli(name, why):
+    """A22 audit (2026-11-30): the browser receiver and ``acquire_sources.py --name`` kept a
+    copy each of the plain-name rule. Both say the one rule's reason now."""
+    import importlib.util
+
+    from src.api.services import uploads
+
+    assert file_modes.plain_name_problem(name) == why
+    received = uploads._name_problem(name)
+    if why is None:
+        assert received is None
+    elif name:
+        assert received.endswith(f"is not a plain file name: {why}"), received
+    spec = importlib.util.spec_from_file_location(
+        "acquire_sources_cli", Path(__file__).resolve().parents[2] / "scripts" / "acquire_sources.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    if why is None:
+        assert cli._plain_name(name) == name
+    else:
+        with pytest.raises(cli.UsageError) as caught:
+            cli._plain_name(name)
+        assert str(caught.value).endswith(f"is not a plain file name: {why}"), str(caught.value)
+
