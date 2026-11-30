@@ -203,6 +203,22 @@ def test_a_refused_root_setting_is_said_without_its_path(tmp_path, monkeypatch):
     assert "secret-place" not in dsp.table_html(data, None, None)
 
 
+def test_the_details_say_which_tasks_the_workspace_can_be_fine_tuned_for(root, monkeypatch):
+    """A20 (T08, 2026-11-30; the mockup W3, H04): a built workspace's details had no task
+    row, so which tasks it is ready for was seen only on Fine-tune. They say it in
+    Fine-tune's words, from its own answer (`server_lists.task_readiness`)."""
+    from src.api.services import server_lists
+
+    _serving(monkeypatch, None)
+    data = dsp.read_datasets()
+    row = next(x for x in data["rows"] if x["name"] == "demo")
+    assert row["tasks"] == server_lists.task_readiness("demo")
+    html = dsp.details_html(data, "demo")
+    assert f'<dt class="shep-k">{dsp.TASKS_TITLE}</dt>' in html
+    assert r.tasks_readiness_words(row["tasks"]) in _text(html)
+    assert "Disease is ready." in _text(html)
+
+
 def test_the_details_show_what_the_manifest_binds(root, monkeypatch):
     """R-35: on ba6e85e the details led with the full 64-hex fingerprint
     under "SHA-256 of split_manifest.json", then a bordered card inside the
@@ -1829,13 +1845,20 @@ def test_a_fields_problem_is_the_services_and_stands_under_it_once_touched(built
     drawn = _draw(data, values=values, touched=touched, fill=False)
     assert _text(drawn["name_note"]) == "✕ A workspace named fixture-2026-11 exists. Choose a new name."
     assert _text(drawn["foot"]) == "○ Choose a new name."
-    assert "✕ Train samples: num_train must be >= 0, got -1." in _text(drawn["samples_note"])
-    # The service's words, whatever they are: the one function decides.
-    said = {"name": "the one rule; at /srv/secret-root/ws/x", "num_val": "too few"}
-    monkeypatch.setattr(workspace_builds, "check_build_form", lambda form, environ=None: said)
+    # The rule's words, the field named by its label (T08, 2026-11-30, DS-9/D3: "Train
+    # samples: num_train must be >= 0", the request's parameter under the field).
+    assert "✕ Train samples must be >= 0, got -1." in _text(drawn["samples_note"])
+    assert "num_train" not in _text(drawn["samples_note"])
+    # The service's words, whatever they are: the one function decides, asked with the
+    # page's labels.
+    said = {"name": "the one rule; at /srv/secret-root/ws/x", "num_val": "Val samples too few"}
+    asked = []
+    monkeypatch.setattr(workspace_builds, "check_build_form",
+                        lambda form, environ=None, names=None: asked.append(names) or said)
     drawn = _draw(data, values={**values, "name": "brand-new"}, touched=touched, fill=False)
+    assert asked and all(names == bf.NUMBER_NAMES for names in asked)
     assert _text(drawn["name_note"]) == "✕ The one rule. At a server path."
-    assert "✕ Val samples: Too few." in _text(drawn["samples_note"])
+    assert "✕ Val samples too few." in _text(drawn["samples_note"])
     # An untouched field's problem is not red: its need stands beside Build instead.
     drawn = _draw(data, values={**values, "name": "brand-new"}, touched=[], fill=False)
     assert "shep-st-error" not in drawn["name_note"] + drawn["samples_note"]
@@ -1852,7 +1875,7 @@ def test_build_submits_exactly_the_digests_chosen_and_the_tab_owns_the_job(built
 
     asked = []
 
-    def start_build(form):
+    def start_build(form, names=None):
         asked.append(form)
         return {"success": True, "job_id": BUILD_JOB, "status": "running", "error": None}
 
@@ -1873,7 +1896,7 @@ def test_build_submits_exactly_the_digests_chosen_and_the_tab_owns_the_job(built
     # Not drawn as pressable: nothing is asked.
     assert bf._on_build({"build": False}, *fields, operator_request(monkeypatch))[3] is None
     assert len(asked) == 1
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: {
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: {
         "success": False, "job_id": None, "error": "A source download is running; job x at "
                                                   "/srv/secret-src.", "problems": {}})
     place, mine, touched, said = bf._on_build({"build": True}, *fields,
@@ -1891,9 +1914,9 @@ def test_every_build_handler_that_acts_refuses_a_request_d8_refuses(built, monke
     from tests.fixtures.operator_access import gradio_request
 
     called = []
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: called.append("start"))
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: called.append("start"))
     monkeypatch.setattr(workspace_builds, "check_build_form",
-                        lambda form, environ=None: called.append("check") or {})
+                        lambda form, environ=None, names=None: called.append("check") or {})
     monkeypatch.setattr(training_manager, "cancel_job", lambda job_id: called.append("cancel"))
     refused = gradio_request(server=("192.0.2.10", 8264))
     data = dsp.read_datasets()
@@ -1995,13 +2018,18 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
     reached and its job behind one "Details ›"; the form is refilled from the job's record
     (`BuildForm.from_inputs`) the first time it is shown, never over the reader's edits after
     (a tick's redraw kept writing the record's values back), and the primary is Build again."""
+    words = (" is 2,400, which cannot cover the 2,914 diseases allocated to training. Every "
+             "allocated disease must receive at least one sample.")
     tail = ("Process exited with code 1\n\n--- Last output ---\n"
             "2026-11-29 07:53:01,100 - src.kg.workspace_build - INFO - Loading MONDO\n"
-            "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
-            "receive at least one sample. Nothing was written: /srv/secret-root/ws/.build-x")
-    job = _build_job("failed", built["digests"], progress={"stage": "writing"}, error=tail,
-                     ended=_today_stamp())
-    assert bf.build_reason(tail).startswith("num_train=2400 cannot cover 2914 allocated")
+            f"num_train{words} Nothing was written: /srv/secret-root/ws/.build-x")
+    # The child reports which number its refusal is about (`JobProgress.refused`), and the
+    # page names it by its label (T08, 2026-11-30, DS-9/D3: the lead read "✕ Not built:
+    # num_train=2400 cannot cover 2914 allocated diseases", the request's parameter).
+    job = _build_job("failed", built["digests"],
+                     progress={"stage": "writing", "refused": {"num_train": words}},
+                     error=tail, ended=_today_stamp())
+    assert bf.build_reason(tail).startswith("num_train is 2,400, which cannot cover")
     assert bf.build_reason("Process exited with code 1") == "Process exited with code 1"
     assert bf.build_reason("x\n\n--- Last output ---\nTraceback (most recent call last):\n"
                            "  File \"a\"\nValueError: bad") == "ValueError: bad"
@@ -2016,8 +2044,10 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
     drawn = dict(zip(_DRAWN, rest))
     assert place == bf.JOB and done == gr.update() and touched == list(bf.FIELDS)
     lead = drawn["lead"]
-    assert _text(lead).startswith("✕ Not built: num_train=2400 cannot cover 2914 allocated "
-                                  "diseases. Nothing was published. The form keeps its values")
+    assert _text(lead).startswith("✕ Not built: Train samples is 2,400, which cannot cover "
+                                  "the 2,914 diseases allocated to training. Nothing was "
+                                  "published. The form keeps its values"), _text(lead)
+    assert "num_train" not in _text(lead)
     assert "Write the files" in lead and BUILD_JOB in lead and "<details" in lead
     assert ";" not in _text(lead) and "secret" not in lead
     assert drawn["name"]["value"] == "hpo-2026-11" and drawn["num_train"]["value"] == 2400
@@ -2257,7 +2287,7 @@ def test_build_right_after_a_source_change_submits_the_file_just_chosen(built, m
 
     operator_mode(monkeypatch)
     asked = []
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: asked.append(form) or {
         "success": True, "job_id": BUILD_JOB, "status": "running", "error": None})
     hold, entered, release = threading.Event(), threading.Event(), threading.Event()
     monkeypatch.setattr(bf, "_on_field", _held(bf._on_field, hold, entered, release))
@@ -2434,7 +2464,7 @@ def test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows(bui
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
     asked = []
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: asked.append(form) or {
         "success": False, "job_id": None, "error": "Nothing was started.", "problems": {}})
     labels = dict((value, label) for label, value in bf.pick_choices(dsp.read_datasets(), "mondo"))
     newer, older = built["digests"]["mondo"], built["older"]
@@ -2493,8 +2523,8 @@ def test_in_a_browser_the_build_fits_the_owners_window_and_a_laptop(built, tmp_p
                         lambda kind: state["job"] if kind == "build" else None)
     monkeypatch.setattr(training_manager, "running_jobs", lambda: list(state["running"]))
     tail = ("Process exited with code 1\n\n--- Last output ---\n"
-            "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
-            "receive at least one sample. Nothing was written.")
+            "num_train is 2,400, which cannot cover the 2,914 diseases allocated to training. "
+            "Every allocated disease must receive at least one sample. Nothing was written.")
     scenarios = {
         "list": (None, []),
         "form": (None, []),
@@ -2750,12 +2780,15 @@ const PANELS = __PANELS__;
     await page.waitForSelector(panel, { state: 'visible' });
   };
   // The act asked while a held step runs: then the view chosen, drawn, and the step released.
+  // With no `gone` the held step is a writer of the selection group itself, so the switch
+  // waits behind it (the group's order) and nothing is drawn before the release.
   const during = async (act, v, gone) => {
     fs.writeFileSync(dir + '/hold', '');
     await page.click(act);
     await waitFile(dir + '/entered');
     await page.click(`#shep-ds-view label:has(input[value='${v}'])`);
-    await page.waitForSelector(gone, { state: 'detached' });
+    if (gone) { await page.waitForSelector(gone, { state: 'detached' }); }
+    else { await page.waitForTimeout(300); }
     fs.writeFileSync(dir + '/release', '');
   };
   // The view chosen while its switch is held, then the act pressed on the panel still drawn.
@@ -2785,7 +2818,7 @@ const PANELS = __PANELS__;
     await view('sources', '#shep-ds-src-main'); await quiet();
     await page.click('#shep-ds-src-details button[data-act="change"]');
     await page.waitForSelector('#shep-ds-src-form', { state: 'visible' }); await quiet();
-    await during('#shep-ds-src-close', 'workspaces', '#shep-ds-src-form');
+    await during('#shep-ds-src-close', 'workspaces', null);
   } else if (scenario === 'change') {
     await view('sources', '#shep-ds-src-main'); await quiet();
     await pending('workspaces', '#shep-ds-src-details button[data-act="change"]');
@@ -2838,7 +2871,8 @@ def test_in_a_browser_an_answer_after_a_view_chosen_shows_no_panel_of_another_vi
     """**F1 and F2 of the fix stage, in a real browser** (the event order fixed by holding one
     server step on flag files, never a sleep): Evaluation data's Import version… answered
     after Sources was chosen (its import folder slow to list), its Close answered after
-    Sources was chosen, Sources' Close answered after Workspaces was chosen, Change source…
+    Sources was chosen, Workspaces chosen while Sources' Close is held (Close is a writer of
+    the selection group, so the switch is answered after it, in the group's order), Change source…
     pressed on Sources' details while the switch to Workspaces was still being drawn, and a
     Workspaces row clicked while the switch to Sources was. In each, the view chosen shows
     its own panels and none of the view left. At 2447217 each showed the left view's form or

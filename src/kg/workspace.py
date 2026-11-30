@@ -77,7 +77,16 @@ class WorkspaceRefusal(ValueError):
     It covers every input whose domain is knowable up front — the two budgets,
     their coverage of the allocation, the phenotype floor that decides
     eligibility, and the feature width the export uses.
+
+    `fields` names the budget a coverage refusal is about (``num_train`` or
+    ``num_val``, `SampleBudget`'s), each with the words after its name, so a
+    caller that names it otherwise (a form's label) says the same refusal in
+    its own words (`src.kg.workspace_build.field_words`); empty otherwise.
     """
+
+    def __init__(self, words: str, *, fields: Optional[Dict[str, str]] = None) -> None:
+        super().__init__(words)
+        self.fields = dict(fields or {})
 
 
 def require_budget_coverage(
@@ -90,21 +99,25 @@ def require_budget_coverage(
 ) -> None:
     """Every allocated disease must receive at least one sample.
 
-    **One implementation, two vocabularies.** A command-line tool wants to name
-    its flags and a library caller wants to name its arguments, but the
-    comparison is the same one and a second copy of it would be a second thing
-    to keep true. The labels are the only part the caller supplies.
+    **One implementation, many vocabularies.** A command-line tool wants to
+    name its flags, a form its fields' labels and a library caller its
+    arguments, but the comparison is the same one and a second copy of it
+    would be a second thing to keep true. The labels are the only part the
+    caller supplies, and the refusal carries which budget it is about
+    (`WorkspaceRefusal.fields`) for a caller that names it later.
+    *T08 (2026-11-30): the words read "num_train=200 cannot cover 8442
+    allocated diseases", the request's parameter as the Datasets page's
+    failed-build lead (DS-9, D3).*
     """
-    for budget, partition, label in (
-        (num_train, allocation.train, train_label),
-        (num_val, allocation.val, val_label),
+    for budget, partition, label, field_name, part in (
+        (num_train, allocation.train, train_label, "num_train", "training"),
+        (num_val, allocation.val, val_label, "num_val", "validation"),
     ):
         if budget < len(partition):
-            raise WorkspaceRefusal(
-                f"{label}={budget} cannot cover {len(partition)} allocated "
-                "diseases; every allocated disease must receive at least one "
-                "sample."
-            )
+            rest = (f" is {budget:,}, which cannot cover the {len(partition):,} diseases "
+                    f"allocated to {part}. Every allocated disease must receive at least "
+                    "one sample.")
+            raise WorkspaceRefusal(f"{label}{rest}", fields={field_name: rest})
 
 
 class WorkspaceWrite(NamedTuple):

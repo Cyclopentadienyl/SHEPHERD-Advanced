@@ -112,9 +112,13 @@ Called by:
       refused while any slot holds a job, `close_if_idle`)
     - src/api/services/data_locations.py (an Apply of the data locations,
       gated key by key: `run_with_slots`, `busy_reason`)
+    - the data jobs' services: src/api/services/source_acquisition.py and
+      workspace_builds.py (`new_job_id`, `start_data_job`, `job_status`)
     - the WebUI in process: src/webui/components/training_console.py,
       finetune_page.py and test_page.py (starts, stops, statuses), chips.py
-      (the GPU chip, `active_job`) and diagnosis_panel.py (system resources)
+      (the GPU chip, `active_job`) and diagnosis_panel.py (system resources);
+      Datasets' sources_view.py and build_form.py (`last_job`, `cancel_job`,
+      `running_jobs`, `busy_reason`)
     - scripts/probe_deployment.py (its own runner, without records)
 
 Version: 2.0.0
@@ -1257,9 +1261,6 @@ class TrainingManager:
         #: refused run leaves nothing behind; its logs are read from inside it.
         self.run_dir: Optional[Path] = None
         self._snapshot_cache: Optional[tuple] = None
-
-    #: The job holding the GPU slot: a read of `_slots`, never a second truth.
-    _active = property(lambda self: self._slots[GPU])
 
     @property
     def log_dir(self) -> Optional[Path]:

@@ -439,9 +439,21 @@ def test_the_module_imports_the_standard_library_only():
             roots |= {alias.name.split(".")[0] for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             roots.add(node.module.split(".")[0])
-    # src.utils.file_modes, for the receipt's whole-file write, is itself stdlib only.
+    # src.utils.file_modes, for the receipt's whole-file write, and src.config.kg_sources,
+    # whose `strip_credentials` this module re-exports (the one rule, A22 audit 2026-11-30),
+    # are themselves stdlib only.
     assert roots - {"src"} <= set(sys.stdlib_module_names), roots
-    assert all(name == "src.utils.file_modes" for name in _src_imports(tree))
+    allowed = {"src.utils.file_modes", "src.config.kg_sources"}
+    assert set(_src_imports(tree)) <= allowed, set(_src_imports(tree))
+    for module in allowed:
+        path = REPO / (module.replace(".", "/") + ".py")
+        inner = ast.parse(path.read_text(encoding="utf-8"))
+        assert not list(_src_imports(inner)), module
+        names = {alias.name.split(".")[0] for node in ast.walk(inner)
+                 if isinstance(node, ast.Import) for alias in node.names}
+        names |= {node.module.split(".")[0] for node in ast.walk(inner)
+                  if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module}
+        assert names <= set(sys.stdlib_module_names), (module, names)
 
 
 def _src_imports(tree):

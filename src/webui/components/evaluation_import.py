@@ -72,7 +72,6 @@ Module: src/webui/components/evaluation_import.py
 """
 from __future__ import annotations
 
-import logging
 import re
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -90,8 +89,6 @@ from src.webui.components.help import help_button
 from src.webui.components.workspaces import path_roots, redact_server, setting_notice
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html
-
-logger = logging.getLogger(__name__)
 
 e = r.e
 
@@ -669,7 +666,7 @@ def preview_summary(plan: Any, binding: Mapping[str, Any]) -> Dict[str, Any]:
         summary["split_manifest"] = (manifest.get("split_manifest") or {}).get("sha256")
         summary["fixture"] = (None if fixture is None
                               else (fixture.get("record") or {}).get("sha256"))
-        summary["fixture_note"] = plan.task_fixture_note
+        summary["fixture_state"] = plan.task_fixture_state
     return summary
 
 
@@ -747,14 +744,16 @@ def preview_html(preview: Optional[Mapping[str, Any]], changed: Sequence[str] = 
         split = preview.get("split") or {}
         rows.append(("Edge split", e(f"{split.get('rule')}, seed {split.get('seed')}")))
     else:
+        diseases = counts.get("diseases")
         rows.append(("Samples", e(f"{r.count_text(counts.get('samples'))} generated patients of "
-                                  f"{r.count_text(counts.get('diseases'))} diseases")))
+                                  f"{r.count_text(diseases)} "
+                                  f"disease{'' if diseases == 1 else 's'}")))
         rows.append(("Split manifest", r.fingerprint_value(preview.get("split_manifest"),
                                                            what="split manifest digest",
                                                            copy=False)))
         rows.append(("Gene fixture", ("kept, " + r.fingerprint_value(
             preview.get("fixture"), what="gene fixture digest", copy=False))
-            if preview.get("fixture") else e(f"none kept: {preview.get('fixture_note')}")))
+            if preview.get("fixture") else e(f"none kept: {_fixture_words(preview)}")))
     rows.append(("Preview id", f'<code>{e(preview.get("preview_id"))}</code>'
                  + help_button("eval-preview-id", "Preview id")))
     stale = (f'<p class="shep-ds-stale">{r.status_mark("warn", "This preview no longer matches the form: " + changes_words(changed) + " changed after it was made.")}</p>'
@@ -765,6 +764,16 @@ def preview_html(preview: Optional[Mapping[str, Any]], changed: Sequence[str] = 
                if preview.get("nothing") else "")
     return (f'<div class="shep-ds-preview"><h3 class="shep-ds-vt">Preview</h3>{stale}'
             f"{r.summary_list(rows)}{synthetic}{nothing}</div>")
+
+
+def _fixture_words(preview: Mapping[str, Any]) -> str:
+    """Why a generated split keeps no gene fixture, in the words Fine-tune says a
+    fixture's state in (`server_lists.READINESS_WORDS`, by the plan's
+    ``task_fixture_state``): never the import's note, which names a server path and a
+    command for the CLI (A20, T08 2026-11-30)."""
+    from src.api.services.server_lists import READINESS_WORDS
+
+    return READINESS_WORDS.get(str(preview.get("fixture_state")), READINESS_WORDS["unreadable"])
 
 
 def import_state(preview: Optional[Mapping[str, Any]], changed: Sequence[str]

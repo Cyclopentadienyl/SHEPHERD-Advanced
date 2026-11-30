@@ -46,15 +46,14 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
 
+from src.config.kg_sources import ANNOTATION_ROLES
 from src.utils.fingerprint import FileRead, read_once
 
 logger = logging.getLogger(__name__)
 
-#: The two annotation roles, as a build and its record name them
-#: (`src.config.kg_sources.SOURCE_ROLES`).
-PHENOTYPE_HPOA = "phenotype_hpoa"
-GENES_TO_PHENOTYPE = "genes_to_phenotype"
-ANNOTATION_ROLES: Tuple[str, ...] = (PHENOTYPE_HPOA, GENES_TO_PHENOTYPE)
+#: The two annotation roles, as a build and its record name them: the one
+#: definition (`src.config.kg_sources.ANNOTATION_ROLES`), not a copy.
+PHENOTYPE_HPOA, GENES_TO_PHENOTYPE = ANNOTATION_ROLES
 
 #: How a refusal names each role's file.
 _ROLE_WORDS = {
@@ -112,8 +111,10 @@ class AnnotationRead(NamedTuple):
 
 class AnnotationScan(NamedTuple):
     """`HPOAnnotationParser.scan`'s answer: how many rows have the parser's
-    structural form (`_structural_rows`), how many of them carry an HPO term
-    in the role's column, and the declared version."""
+    structural form (`_structural_rows`), the role's header line not counted,
+    how many of them carry an HPO term in the role's column, and the declared
+    version. *T08 (2026-11-30, A20): the header was counted, so a source
+    receipt said "Rows 25" of phenotype.hpoa's 24 rows.*"""
 
     rows: int
     rows_with_hp_id: int
@@ -191,7 +192,7 @@ def _refuse_no_row(path: Path, role: str, rows: int, with_hp_id: int) -> None:
     """**What an annotation row is, for the parse and the scan alike**: a row
     of the structural form (`_structural_rows`) with an HPO term in the
     role's column (`_HPO_COLUMN`). A file with none is not an annotation file
-    of this role, however many structural rows it has (a header line is one).
+    of this role, however many structural rows it has.
     Rows that do not map to MONDO are annotation rows: the build counts them."""
     if not with_hp_id:
         raise AnnotationFormatError(
@@ -381,6 +382,8 @@ class HPOAnnotationParser:
         column = _HPO_COLUMN[role]
         rows = with_hp_id = 0
         for parts in _structural_rows(data, role):
+            if not rows and parts[0].lstrip("#").strip().lower() in _HEADER_FIELDS[role]:
+                continue  # the header line names the columns; it is not a row
             rows += 1
             if parts[column].startswith("HP:"):
                 with_hp_id += 1

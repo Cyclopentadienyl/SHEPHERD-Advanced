@@ -232,23 +232,45 @@ class TestTheSourceUrlRule:
         "https://u:p@h.example:8443/a/b.obo?q=1#f", "http://[::1]:8080/x", "https://H.Example/x",
         "https://h.example/x?", "https://h.example", "http://h.example:0/x",
     ])
-    def test_a_refusal_names_a_url_as_strip_credentials_does(self, url):
-        """This layer cannot import `src.utils`, so it names a URL by its own few lines: they
-        give `strip_credentials`' answer, so the two never name one URL differently."""
-        from src.utils.pyg_native_check import strip_credentials
+    def test_a_refusal_names_a_url_by_the_one_credential_rule(self, url):
+        """A URL is named without its credentials by one rule (`strip_credentials`, here),
+        which the install records' module re-exports: not two copies a test holds equal
+        (A22 audit, 2026-11-30; RETIREMENT N03)."""
+        from src.utils import pyg_native_check
 
-        assert kg_sources._named(url) == strip_credentials(url)
+        assert pyg_native_check.strip_credentials is kg_sources.strip_credentials
+        assert kg_sources._named(url) == kg_sources.strip_credentials(url)
 
     def test_one_definition_of_the_roles_and_the_schemes(self):
-        """`provenance.SOURCE_ROLES` and `download.ALLOWED_SCHEMES` are to import these
-        (§3.1: the build and sources lanes); until they do, they must say the same."""
-        from src.kg import provenance
+        """The roles, their two kinds and their names are defined here once, and every
+        reader imports them: the parser, the acquisition, the build, its CLI, the build
+        form's service and the page (A22 audit, 2026-11-30: `ONTOLOGY_ROLES` was defined
+        twice, and the annotation roles, the CLI's roles and the role names copied)."""
+        import importlib.util
+
+        from src.api.services import workspace_builds
+        from src.data_sources import hpo_annotations
+        from src.kg import acquire, provenance, workspace_build
         from src.ontology import download
+        from src.webui.components import renderers
 
         assert kg_sources.SOURCE_ROLES == ("mondo", "hpo", "phenotype_hpoa",
                                            "genes_to_phenotype")
+        assert kg_sources.SOURCE_ROLES == kg_sources.ONTOLOGY_ROLES + kg_sources.ANNOTATION_ROLES
         assert tuple(provenance.SOURCE_ROLES) == kg_sources.SOURCE_ROLES
         assert tuple(download.ALLOWED_SCHEMES) == kg_sources.ALLOWED_SCHEMES
+        assert hpo_annotations.ANNOTATION_ROLES is kg_sources.ANNOTATION_ROLES
+        assert renderers.ANNOTATION_ROLES is kg_sources.ANNOTATION_ROLES
+        assert renderers.SOURCE_ROLE_NAMES is kg_sources.ROLE_NAMES
+        for module in (acquire, workspace_build):
+            assert module.ONTOLOGY_ROLES is kg_sources.ONTOLOGY_ROLES, module.__name__
+            assert module.ANNOTATION_ROLES is kg_sources.ANNOTATION_ROLES, module.__name__
+        assert workspace_builds.ROLE_NAMES is kg_sources.ROLE_NAMES
+        spec = importlib.util.spec_from_file_location(
+            "build_cli_roles", REPO / "scripts" / "build_knowledge_graph.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        assert cli.SOURCE_ROLES is kg_sources.SOURCE_ROLES and not hasattr(cli, "_ROLES")
 
     def test_a_url_with_credentials_is_never_saved(self, folders):
         from src.utils import settings_store
@@ -492,8 +514,11 @@ class TestTheSourceFilesFolder:
         assert "Not usable" in said and "lies inside the workspaces folder" in said
         said = check_words("workspaces_root", str(folders["sources"]))
         assert "Not usable" in said and "is the source files folder" in said
-        assert "shep-dl-holds" not in check_words("sources_dir", str(folders["other"])), (
-            "a folder the server lists nothing of says no Holds line")
+        # L-gui's Holds entry for the folder (INTERFACE_SPEC §5.8; its pin is in
+        # test_webui_data_locations.py): an empty folder says where its files will appear.
+        # *2026-11-30 (T08): this line still said "no Holds line" from before that entry.*
+        assert "Holds no source file yet. Each file got or added appears in Datasets" in (
+            check_words("sources_dir", str(folders["other"])))
 
     def test_a_read_refuses_an_overlap_a_start_up_setting_made(self, folders, monkeypatch):
         """A save cannot see a variable set at a later start: the read refuses the overlap

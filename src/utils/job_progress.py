@@ -13,7 +13,13 @@ doing through `JobProgress`, and the runner reads it back with
 
     {"format": "shepherd-job-progress/1", "job_id": "...", "updated_at": "...Z",
      "stage": "...", "role": null, "done": 0, "total": null, "unit": null,
-     "items": {role: {"level", "reason", "sha256", "size_bytes"}}}
+     "items": {role: {"level", "reason", "sha256", "size_bytes"}},
+     "refused": {field: "the words after its name"}}
+
+``refused`` is written only by a build refused for its numbers (`refused`):
+which fields the refusal is about, so the page that started the job names
+each by its own label (T08, 2026-11-30); a reader of an older file finds no
+such key.
 
 `total` is null when it is not known: there are no made-up percentages and no
 time estimate. A CLI run by hand passes no file (`path=None`): nothing is
@@ -67,7 +73,7 @@ import os
 import signal
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from src.config.atomic_json import write_json_atomic
 from src.config.deployment_settings import utc_stamp
@@ -191,6 +197,15 @@ class JobProgress:
         self.check_parent()
         self._state["items"][role] = {"level": level, "reason": reason, "sha256": sha256,
                                       "size_bytes": size_bytes}
+        self._write()
+
+    def refused(self, fields: Mapping[str, str]) -> None:
+        """Which number fields the child's refusal is about, each with the
+        words after its name (`src.kg.workspace_build.BuildRefused.fields`),
+        so the page that started the job names each by its label. Written at
+        once, after the parent check."""
+        self.check_parent()
+        self._state["refused"] = {str(key): str(words) for key, words in fields.items()}
         self._write()
 
     def _write(self) -> None:

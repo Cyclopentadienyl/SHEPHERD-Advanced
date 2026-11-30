@@ -77,8 +77,6 @@ if str(project_root) not in sys.path:
 
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url  # noqa: E402
 
-logger = logging.getLogger("acquire_sources")
-
 #: Exit statuses (module docstring).
 EXIT_KEPT, EXIT_NOT_KEPT, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
 
@@ -106,10 +104,13 @@ def _pairs(values: Sequence[str], what: str) -> List[Tuple[str, str]]:
 
 
 def _plain_name(name: str) -> str:
-    if (not name or name in (".", "..") or name.startswith(".") or "/" in name or "\\" in name
-            or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in name)
-            or len(name.encode("utf-8")) > 255):
-        raise UsageError(f"{name[:80]!r} is not a plain file name")
+    """`name`, when it is a plain file name (`file_modes.plain_name_problem`,
+    the receiver's rule too)."""
+    from src.utils.file_modes import plain_name_problem
+
+    why = plain_name_problem(name)
+    if why:
+        raise UsageError(f"{name[:80]!r} is not a plain file name: {why}")
     return name
 
 

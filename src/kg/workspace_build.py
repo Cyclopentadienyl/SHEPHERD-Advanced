@@ -68,10 +68,9 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTuple, Optional,
                     Tuple, TypeVar)
 
-from src.config.kg_sources import SOURCE_ROLES
+from src.config.kg_sources import ANNOTATION_ROLES, ONTOLOGY_ROLES, SOURCE_ROLES
 from src.core.types import DataSource, NodeType
-from src.data_sources.hpo_annotations import (ANNOTATION_ROLES, AnnotationFormatError,
-                                              HPOAnnotationParser)
+from src.data_sources.hpo_annotations import AnnotationFormatError, HPOAnnotationParser
 from src.kg.builder import KGBuilderConfig, KnowledgeGraphBuilder
 from src.kg.workspace import SampleBudget, WorkspaceRefusal, WorkspaceWrite, write_workspace
 from src.ontology.loader import OntologyLoader
@@ -85,10 +84,9 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 __all__ = [
-    "ANNOTATION_ROLES",
     "BuildRefused",
     "MIN_FREE_BYTES",
-    "ONTOLOGY_ROLES",
+    "NUMBER_FIELDS",
     "REFUSAL_REASONS",
     "STAGING_PREFIX",
     "SourceInput",
@@ -97,15 +95,15 @@ __all__ = [
     "build_workspace",
     "check_request",
     "check_values",
+    "field_words",
     "select_and_load",
     "verify_graph_only",
     "write_and_publish",
 ]
 
-#: The roles loaded as ontologies, in the order a build loads them. The
-#: roles read as annotation files, in the order a build parses them, are the
-#: parser's own (`ANNOTATION_ROLES`, imported above, not a copy).
-ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
+# The roles loaded as ontologies and read as annotation files, in the order a
+# build takes them, are the one definition's (`src.config.kg_sources`:
+# `ONTOLOGY_ROLES`, `ANNOTATION_ROLES`), imported above, not a copy.
 #: The least free space a build starts with (INTERFACE_SPEC §4.2): there is no
 #: measured workspace size, so no tighter number is invented; a disk that
 #: fills while writing is refused on its own (`no_space`).
@@ -142,14 +140,28 @@ class BuildRefused(Exception):
     Attributes:
         reason: one of `REFUSAL_REASONS`.
         problems: for the phase-one checks, each field's own problem
-            (`check_request`); empty otherwise.
+            (`check_request`), and for a budget too small for its
+            allocation, that budget's; empty otherwise. Each names its field
+            as the request does (`WorkspaceBuildRequest.names`).
+        fields: **which number fields the refusal is about**, each with the
+            words after its name (`NUMBER_FIELDS`), so a surface that names
+            them otherwise says them in its own words (`field_words`: the
+            Datasets page's labels, read back from a job's progress).
     """
 
     def __init__(self, words: str, *, reason: str,
-                 problems: Optional[Mapping[str, str]] = None) -> None:
+                 problems: Optional[Mapping[str, str]] = None,
+                 fields: Optional[Mapping[str, str]] = None) -> None:
+        # The reasons are a closed set a caller compares against (the probe's
+        # phase F reads ``name_taken``): one outside it is this module's error.
+        # *A22 audit (2026-11-30): the set had no reader.*
+        if reason not in REFUSAL_REASONS:
+            raise ValueError(f"{reason!r} is not a build refusal reason "
+                             f"({', '.join(REFUSAL_REASONS)})")
         super().__init__(words)
         self.reason = reason
         self.problems = dict(problems or {})
+        self.fields = dict(fields or {})
 
 
 @dataclass(frozen=True)
@@ -192,10 +204,14 @@ class WorkspaceBuildRequest:
             explicit ontology path.
         staging_name: ``.build-<job_id>`` for a job; None for
             ``.build-<pid>-<8 hex>``.
-        train_label / val_label: how a coverage refusal names the two budgets:
-            the CLI's flags for a run by hand, the form's fields (the
-            defaults, which the phase-one words use too) for a Datasets
-            build's child (`scripts/build_knowledge_graph.py`).
+        names: how this build's refusals name each number field
+            (`NUMBER_FIELDS`): the CLI's flags for a run by hand; a field
+            not named here is said by its own name (a Datasets build's
+            child, whose page names it by its label from the refusal's
+            `BuildRefused.fields`). *T08 (2026-11-30): ``train_label`` /
+            ``val_label`` named the two budgets of the coverage refusal only,
+            and every other number's words named the library's parameter
+            (``val_fraction``, ``seed``) whatever the caller called it.*
 
     *Review of wt/build (BUILD-R7, 2026-11-29):* the ``settings`` snapshot
     of INTERFACE_SPEC §2.8 is gone: no caller had one to give (a Datasets
@@ -210,8 +226,7 @@ class WorkspaceBuildRequest:
     ontology_cache_dir: Optional[Path] = None
     force_download: bool = False
     staging_name: Optional[str] = None
-    train_label: str = "num_train"
-    val_label: str = "num_val"
+    names: Mapping[str, str] = field(default_factory=dict)
 
 
 class WorkspaceBuildResult(NamedTuple):
@@ -244,37 +259,72 @@ def _problem(check: Callable[[], Any]) -> Optional[str]:
     return None
 
 
-def check_values(feature_dim: Any, samples: Optional[SampleBudget]) -> Dict[str, str]:
+#: The build's number fields, in the order a form shows them: each refusal of one
+#: names it (`WorkspaceBuildRequest.names`), and `BuildRefused.fields` carries which.
+NUMBER_FIELDS: Tuple[str, ...] = ("num_train", "num_val", "val_disease_fraction",
+                                  "sample_seed", "feature_dim")
+
+
+def field_words(fields: Mapping[str, str], names: Mapping[str, str]) -> Dict[str, str]:
+    """**A refusal's number fields in a surface's words**: each field of `fields`
+    (`BuildRefused.fields`: the words after its name) named as `names` names it (the
+    Datasets page's labels, the CLI's flags), else by its own name, in `NUMBER_FIELDS`'
+    order. The words are the rule's; only the name is the surface's."""
+    order = {key: place for place, key in enumerate(NUMBER_FIELDS)}
+    return {key: f"{names.get(key, key)}{fields[key]}"
+            for key in sorted(fields, key=lambda key: order.get(key, len(order)))}
+
+
+def check_values(feature_dim: Any, samples: Optional[SampleBudget],
+                 names: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """**The build's numbers, checked**: the feature width and, for a sampled
     build, the two budgets, the validation fraction and the seed, each by the
     rule the writer and the allocator apply later (`validate_feature_dim`,
     `validate_sample_budgets`, `validate_val_fraction`,
-    `validate_allocation_seed`), never a copy. Field -> words; {} when all
-    are in their domains. They need no target, so the Datasets form
+    `validate_allocation_seed`), never a copy. Field -> words, each naming its
+    field as `names` does (the Datasets page's labels, the CLI's flags; else the
+    field's own name, `NUMBER_FIELDS`); {} when all are in their domains. They
+    need no target, so the Datasets form
     (`src.api.services.workspace_builds.check_build_form`) says them whatever
     its name and folder are; `check_request` runs them for every build.
     *Review of wt/build (BUILD-R3, 2026-11-29): they ran only inside
     `check_request`, so a bad name or a missing workspaces folder hid
-    them.*"""
+    them.* *T08 (2026-11-30): the words named the library's parameters
+    (``num_train``, ``val_fraction``, ``seed``) on every surface.*"""
     from src.kg.disease_allocation import validate_allocation_seed, validate_val_fraction
     from src.kg.graph import validate_feature_dim
     from src.kg.sample_generator import validate_sample_budgets
 
-    problems: Dict[str, str] = {}
-    found = _problem(lambda: validate_feature_dim(feature_dim))
-    if found:
-        problems["feature_dim"] = found
+    def name(key: str) -> str:
+        return (names or {}).get(key, key)
+
+    checks: List[Tuple[str, Callable[[], Any]]] = []
     if samples is not None:
-        for key, check in (
-            ("num_train", lambda: validate_sample_budgets(samples.num_train, 0)),
-            ("num_val", lambda: validate_sample_budgets(0, samples.num_val)),
-            ("val_disease_fraction", lambda: validate_val_fraction(samples.val_disease_fraction)),
-            ("sample_seed", lambda: validate_allocation_seed(samples.seed)),
-        ):
-            found = _problem(check)
-            if found:
-                problems[key] = found
+        checks += [
+            ("num_train", lambda: validate_sample_budgets(
+                samples.num_train, 0, names=(name("num_train"), name("num_val")))),
+            ("num_val", lambda: validate_sample_budgets(
+                0, samples.num_val, names=(name("num_train"), name("num_val")))),
+            ("val_disease_fraction", lambda: validate_val_fraction(
+                samples.val_disease_fraction, name=name("val_disease_fraction"))),
+            ("sample_seed", lambda: validate_allocation_seed(samples.seed,
+                                                             name=name("sample_seed"))),
+        ]
+    checks.append(("feature_dim", lambda: validate_feature_dim(feature_dim,
+                                                               name=name("feature_dim"))))
+    problems: Dict[str, str] = {}
+    for key, check in checks:
+        found = _problem(check)
+        if found:
+            problems[key] = found
     return problems
+
+
+def _value_fields(feature_dim: Any, samples: Optional[SampleBudget]) -> Dict[str, str]:
+    """`check_values`' problems as `BuildRefused.fields`: the words after each name
+    (each rule's words begin with the name, then a space)."""
+    return {key: f" {words}" for key, words
+            in check_values(feature_dim, samples, dict.fromkeys(NUMBER_FIELDS, "")).items()}
 
 
 def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
@@ -302,7 +352,7 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
                              or name == target.name):
         problems["staging_name"] = (f"{str(name)[:80]!r} is not a staging name: one hidden "
                                     "plain name beside the target.")
-    problems.update(check_values(request.feature_dim, request.samples))
+    problems.update(check_values(request.feature_dim, request.samples, request.names))
     unknown = sorted(str(role) for role in request.sources if role not in SOURCE_ROLES)
     if unknown:
         problems["sources"] = (f"{', '.join(unknown)} is not a source role "
@@ -335,11 +385,13 @@ def _where_to_get(role: str) -> str:
             "(see data/external/README.md).")
 
 
-def _phase_one_refusal(problems: Mapping[str, str]) -> BuildRefused:
+def _phase_one_refusal(problems: Mapping[str, str], request: WorkspaceBuildRequest
+                       ) -> BuildRefused:
     reason = "name_taken" if "name" in problems else (
         "missing_source" if set(problems) <= set(ANNOTATION_ROLES) else "invalid_input")
     return BuildRefused(" ".join(problems.values()) + " Nothing was written.",
-                        reason=reason, problems=problems)
+                        reason=reason, problems=problems,
+                        fields=_value_fields(request.feature_dim, request.samples))
 
 
 def _require_free_space(directory: Path) -> None:
@@ -620,7 +672,7 @@ def build_workspace(request: WorkspaceBuildRequest, *, verify: Callable[[Path], 
     _stage(progress, "checking")
     problems = check_request(request)
     if problems:
-        raise _phase_one_refusal(problems)
+        raise _phase_one_refusal(problems, request)
     # **Both slots checked before either is fetched.** Checking inside each
     # slot meant `--hpo-path` with `--force-download` was refused only after
     # MONDO had already been downloaded and the cached `mondo.obo` replaced.
@@ -825,15 +877,18 @@ def _build_into(request: WorkspaceBuildRequest, staging: Path, *,
             sources=sources,
             source_counters=source_counters,
             samples=request.samples,
-            train_label=request.train_label,
-            val_label=request.val_label,
+            train_label=request.names.get("num_train", "num_train"),
+            val_label=request.names.get("num_val", "num_val"),
         )
     except WorkspaceRefusal as exc:
         # **Only this exception, and that is the point.** `WorkspaceRefusal` is
         # raised before the writer touches the directory, so "Nothing was
-        # written" is true by construction.
+        # written" is true by construction. A budget too small for its
+        # allocation says which it is (`fields`), for a page that names it.
         raise BuildRefused(f"{_sentence(exc)} Nothing was written.",
-                           reason="invalid_input") from exc
+                           reason="invalid_input",
+                           problems=field_words(exc.fields, request.names),
+                           fields=exc.fields) from exc
     except OSError as exc:
         if exc.errno == errno.ENOSPC:
             raise _no_space(exc, staging.parent) from exc

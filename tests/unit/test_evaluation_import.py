@@ -183,6 +183,26 @@ def test_a_preview_keeps_aggregates_and_says_them_by_kind_never_a_case_id(site, 
     assert "generated patients of" in said and "Split manifest" in said
 
 
+def test_a_generated_preview_says_one_disease_and_a_missing_fixture_in_the_page_s_words():
+    """A20 (T08, 2026-11-30): the generated split's preview read "50 generated patients of 1
+    diseases" and its Gene fixture row the import's note verbatim, a server path and a
+    command line ("derive one with scripts/derive_task_fixture.py --data-dir /srv/…"),
+    which a page reader cannot act on. It says the count's noun by its number, and why no
+    fixture is kept by the fixture's state in Fine-tune's words."""
+    from src.api.services.server_lists import READINESS_WORDS
+
+    preview = {"kind": ev.GENERATED, "preview_id": "0" * 16, "label": "g", "role": "val",
+               "counts": {"samples": 50, "diseases": 1}, "split_manifest": "a" * 64,
+               "fixture": None, "fixture_state": "absent"}
+    said = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", ev.preview_html(preview)))
+    assert "50 generated patients of 1 disease " in said and "1 diseases" not in said, said
+    assert f"none kept: {READINESS_WORDS['absent']}" in said, said
+    assert "derive_task_fixture" not in said and "/srv" not in said
+    two = re.sub(r"<[^>]+>", " ", ev.preview_html({**preview, "counts": {"samples": 50,
+                                                                        "diseases": 2}}))
+    assert "of 2 diseases" in two
+
+
 # --------------------------------------------------------------------------- A16
 @pytest.mark.parametrize("change", ["workspace", "source", "role", "content", "registry"])
 def test_import_refuses_what_changed_since_the_preview_and_writes_nothing(site, monkeypatch,

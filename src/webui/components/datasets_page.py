@@ -217,12 +217,16 @@ def read_datasets() -> Dict[str, Any]:
     of the root."""
     listed = read_workspaces()
     root, directories = listed["root"], listed["directories"]
+    from src.api.services.server_lists import task_readiness
+
     rows = []
     for row in listed["rows"]:
         facts, problem = (manifest_facts(directories[row["name"]], root)
                           if row["manifest"] == "read" and row["name"] in directories
                           else (None, row["not_trainable"]))
         row["facts"], row["facts_problem"] = facts, problem
+        # Fine-tune's own answer, from small JSON files (W3's "Fine-tune tasks").
+        row["tasks"] = task_readiness(row["name"]) if row.get("trainable") else None
         rows.append(row)
     status, _problem = read_status()
     serving = (serving_workspace(status, rows, directories=directories)
@@ -534,8 +538,27 @@ def details_html(data: Mapping[str, Any], name: Optional[str], fresh: Optional[s
            if fresh and fresh == row["name"] else "")
     group = sources_group_html(data, row)
     return (head + f'<div class="shep-panel-bd"{r.keep_as(row["name"])}>' + new
-            + optional_html(row, grouped=bool(group)) + body + group
+            + optional_html(row, grouped=bool(group)) + body + tasks_html(row) + group
             + versions_html(data, row) + comparison_html(row, list(rows)) + "</div>")
+
+
+#: The details' row naming which tasks a trainable workspace can be fine-tuned for.
+TASKS_TITLE = "Fine-tune tasks"
+
+
+def tasks_html(row: Mapping[str, Any]) -> str:
+    """**Fine-tune tasks** (the mockup W3; H04): which tasks this workspace is ready for
+    and why the others are not, in Fine-tune's words ("Disease is ready. Gene and
+    Patients-like-me are not ready: no functional fixture.";
+    `server_lists.task_readiness`, `renderers.tasks_readiness_words`). Nothing for a
+    workspace that is not trainable, which its details already say. *A20 (T08,
+    2026-11-30): the details had no task row, so a build's tasks were seen only on
+    Fine-tune.*"""
+    readiness = row.get("tasks")
+    if not row.get("trainable") or not isinstance(readiness, Mapping):
+        return ""
+    said = r.tasks_readiness_words(readiness)
+    return r.summary_list([(TASKS_TITLE, r.e(said))]) if said else ""
 
 
 #: The Sources group's title and its table's accessible name.

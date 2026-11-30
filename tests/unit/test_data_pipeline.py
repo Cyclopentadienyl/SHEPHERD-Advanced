@@ -1153,12 +1153,14 @@ class TestSharedBudgetDomain:
         import scripts.build_knowledge_graph as build
         from src.kg.workspace_build import BuildRefused
 
+        # By hand, each budget is named by its flag (T08, 2026-11-30); the rule's words.
+        message = message.replace("num_train", "--num-train").replace("num_val", "--num-val")
         with pytest.raises(SystemExit, match=message) as refused:
             build.build_knowledge_graph(
                 external_dir=self._external(tmp_path), workspace=tmp_path / "ws",
                 generate_samples=True, num_train=num_train, num_val=num_val)
         assert isinstance(refused.value.__cause__, BuildRefused)
-        field = "num_train" if message.startswith("num_train") else "num_val"
+        field = "num_train" if message.startswith("--num-train") else "num_val"
         assert list(refused.value.__cause__.problems) == [field]
 
     def test_the_script_accepts_what_the_library_accepts(self):
@@ -1189,7 +1191,7 @@ class TestSharedBudgetDomain:
 
         seen = []
 
-        def _refuse(num_train, num_val):
+        def _refuse(num_train, num_val, **names):
             seen.append((num_train, num_val))
             raise _Sentinel("replaced")
 
@@ -1405,13 +1407,14 @@ class TestBuildPathOrdering:
     @pytest.mark.parametrize(
         "num_train,num_val,expected",
         [
-            # Both said at once, by the build's phase one (BUILD-R4).
-            (None, None, "num_train is required.* num_val is required"),
-            (50000.0, 5, "num_train must be an integer"),
-            (5, 50000.0, "num_val must be an integer"),
-            (True, 5, "num_train must be an integer"),
-            (5, True, "num_val must be an integer"),
-            (-1, 5, "num_train must be >= 0"),
+            # Both said at once, by the build's phase one (BUILD-R4), each by the flag a
+            # run by hand typed (T08, 2026-11-30).
+            (None, None, "--num-train is required.* --num-val is required"),
+            (50000.0, 5, "--num-train must be an integer"),
+            (5, 50000.0, "--num-val must be an integer"),
+            (True, 5, "--num-train must be an integer"),
+            (5, True, "--num-val must be an integer"),
+            (-1, 5, "--num-train must be >= 0"),
             (1, 1, "cannot cover"),
         ],
         ids=["missing", "float-train", "float-val", "bool-train", "bool-val",
@@ -1465,7 +1468,7 @@ class TestBuildPathOrdering:
             monkeypatch.setattr(workspace_build, name, _MustNotRun)
         self._satisfy_input_validation(tmp_dir)
 
-        with pytest.raises(SystemExit, match="num_train is required"):
+        with pytest.raises(SystemExit, match="--num-train is required"):
             build.build_knowledge_graph(
                 external_dir=tmp_dir, workspace=tmp_dir / "ws", generate_samples=True,
                 num_train=None, num_val=None,

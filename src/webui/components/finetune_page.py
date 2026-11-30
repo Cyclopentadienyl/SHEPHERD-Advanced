@@ -248,17 +248,10 @@ def task_choices(readiness: Mapping[str, Optional[str]]) -> List[Tuple[str, str]
 def tasks_note_html(readiness: Mapping[str, Optional[str]]) -> str:
     """Why each task that is not ready is not, one sentence per reason, its
     tasks named together ("Gene and Patients-like-me are not ready: no
-    functional fixture."), escaped; empty when every task is ready."""
-    reasons: Dict[str, List[str]] = {}
-    for task in TASKS:
-        why = readiness.get(task)
-        if why is not None:
-            reasons.setdefault(why, []).append(TASK_NAMES[task])
-    if not reasons:
-        return ""
-    parts = [f"{task_list_text(names)} {'is' if len(names) == 1 else 'are'} not ready: {why}."
-             for why, names in reasons.items()]
-    return f'<p class="shep-ft-why">{r.e(" ".join(parts))}</p>'
+    functional fixture."), escaped; empty when every task is ready
+    (`renderers.tasks_not_ready_words`, the words Datasets' details say too)."""
+    why = r.tasks_not_ready_words(readiness)
+    return f'<p class="shep-ft-why">{r.e(why)}</p>' if why else ""
 
 
 def _readiness(ws: Mapping[str, Any]) -> Dict[str, Optional[str]]:

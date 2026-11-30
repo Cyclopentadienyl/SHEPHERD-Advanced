@@ -244,29 +244,40 @@ def test_a_cancel_while_the_child_starts_is_a_cancel(world):
     assert not (root / "fixture").exists() and _hidden(root) == []
 
 
-@pytest.mark.parametrize("field,value,words", [
-    ("num_train", None, "num_train is required and has no default"),
-    ("num_val", 2.5, "num_val must be an integer, got 2.5"),
-    ("num_train", -1, "num_train must be >= 0"),
-    ("val_disease_fraction", 1.5, "val_fraction must be finite and strictly between 0 and 1"),
-    ("feature_dim", 0, "feature_dim must be >= 1, got 0"),
-    ("sample_seed", "42", "seed must be an integer"),
+@pytest.mark.parametrize("field,value,flag,words", [
+    ("num_train", None, "--num-train", " is required and has no default"),
+    ("num_val", 2.5, "--num-val", " must be an integer, got 2.5"),
+    ("num_train", -1, "--num-train", " must be >= 0"),
+    ("val_disease_fraction", 1.5, "--val-disease-fraction",
+     " must be finite and strictly between 0 and 1"),
+    ("feature_dim", 0, "--feature-dim", " must be >= 1, got 0"),
+    ("sample_seed", "42", "--sample-seed", " must be an integer"),
 ])
 def test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere(
-        world, field, value, words):
+        world, field, value, flag, words):
     """A14: one rule decides each phase-one problem. The form's answer beside
     the field (`check_build_form`), the runner start's refusal (`start_build`,
-    which starts nothing) and the CLI's refusal carry the same words."""
+    which starts nothing) and the CLI's refusal carry the same words, each
+    surface naming the field its own way: the service by its field, the page
+    by its label, the CLI by its flag. *T08 (2026-11-30, DS-9/D3): every
+    surface named the library's parameter (``val_fraction``, ``seed``,
+    ``num_train`` on the page and by hand).*"""
     from scripts.build_knowledge_graph import build_knowledge_graph
     from src.api.services.workspace_builds import check_build_form, start_build
+    from src.webui.components.build_form import NUMBER_NAMES
 
     form = _form(world, **{field: value})
     problems = check_build_form(form)
-    assert list(problems) == [field] and words in problems[field]
+    assert list(problems) == [field] and problems[field].startswith(field + words)
 
-    started = start_build(form)
+    labelled = check_build_form(form, names=NUMBER_NAMES)
+    assert labelled[field].startswith(NUMBER_NAMES[field] + words), labelled
+    # A library caller's hint (a function to call) is no surface's to say.
+    assert "train_only_allocation" not in labelled[field] + problems[field]
+    started = start_build(form, names=NUMBER_NAMES)
     assert started["success"] is False and started["job_id"] is None
-    assert started["problems"] == problems and problems[field] in started["error"]
+    assert started["problems"] == labelled and labelled[field] in started["error"]
+    assert start_build(form)["problems"] == problems
     assert world["manager"].last_job("build") is None, "a job was started"
 
     cli = {"num_train": 200, "num_val": 50, "val_disease_fraction": 0.2, "sample_seed": 42,
@@ -280,7 +291,9 @@ def test_a_budget_out_of_its_domain_is_refused_in_the_same_words_everywhere(
     from src.kg.workspace_build import BuildRefused
 
     cause = refused.value.__cause__
-    assert isinstance(cause, BuildRefused) and cause.problems == problems, cause
+    assert isinstance(cause, BuildRefused), cause
+    assert list(cause.problems) == [field] and cause.problems[field].startswith(flag + words)
+    assert cause.fields[field] == problems[field][len(field):], cause.fields
     assert str(refused.value) == str(cause)
     assert not (world["tmp"] / "cli").exists()
 
@@ -364,9 +377,14 @@ def test_budgets_too_small_for_the_allocation_are_refused_before_the_publish(wor
 
     log = _log(manager, started["job_id"])
     assert status["status"] == "failed"
-    assert "num_train=2 cannot cover 4 allocated diseases" in log, log
+    assert "num_train is 2, which cannot cover the 4 diseases allocated to training" in log, log
     assert "--num-train" not in log
     assert not (root / "fixture").exists() and _hidden(root) == []
+    # T08 (2026-11-30, DS-9/D3): the child says which field its refusal is about, in its
+    # progress, so the page names it by its label ("Train samples"), not "num_train".
+    assert status["progress"]["refused"] == {"num_train": (
+        " is 2, which cannot cover the 4 diseases allocated to training. Every allocated "
+        "disease must receive at least one sample.")}, status["progress"]
 
 
 # ---------------------------------------------------------------------------

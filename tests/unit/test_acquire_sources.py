@@ -82,8 +82,13 @@ class TestVerifySourceByLevel:
 
     def test_what_the_check_counts(self):
         assert verify_source("hpo", FIXTURE / "hp.obo").counts == {"terms": 12}
+        # The fixture's 24 annotation rows; its header line names the columns and is not
+        # one (A20, T08 2026-11-30: the receipt said "Rows 25").
         assert verify_source("phenotype_hpoa", FIXTURE / "phenotype.hpoa").counts == {
-            "rows": 25, "rows_with_hp_id": 24}
+            "rows": 24, "rows_with_hp_id": 24}
+        assert verify_source("genes_to_phenotype",
+                             FIXTURE / "genes_to_phenotype.txt").counts == {
+            "rows": 21, "rows_with_hp_id": 21}
 
     def test_an_owl_file_is_named_as_owl(self, tmp_path):
         owl = tmp_path / "m.owl"
@@ -123,6 +128,38 @@ class TestVerifySourceByLevel:
         with pytest.raises(SourceRefused) as caught:
             verify_source("phenotype_hpoa", path)
         assert caught.value.reason.startswith("Received 35.8 MB; this is an HTML page")
+
+    def test_a_policy_refusal_says_what_the_server_fetches_truly(self):
+        """A20 (T08, 2026-11-30): a loopback fixture refused by the destination policy read
+        "only public http and https addresses are fetched", untrue where an administrator
+        allows a host; the words say both, and name no setting (INTERFACE_SPEC §6 q. 2)."""
+        from types import SimpleNamespace
+
+        from src.kg.acquire import _fetch_words
+
+        said = _fetch_words([SimpleNamespace(reason="refused_by_policy", outcome=None,
+                                             status=None)])
+        assert said == ("Nothing was received: the address or a redirect is refused: only "
+                        "public addresses and hosts an administrator allowed are fetched."), said
+        # Whole in Sources' lead, which keeps 140 characters (DS-9).
+        assert len(f"Not kept. {said}") <= 140
+        assert "allowed_hosts" not in said and "yaml" not in said.lower()
+
+    def test_a_limit_is_said_as_the_page_says_it(self, tmp_path, monkeypatch):
+        """A22 audit (2026-11-30): a refusal said a limit by its own rule ("250.0 MB") beside
+        the page's "Up to 250 MB."; both say sizes by the one rule (`file_modes.size_words`)."""
+        from src.utils import file_modes
+        from src.webui.components import renderers
+
+        assert renderers.size_words is file_modes.size_words
+        monkeypatch.setitem(source_store.SIZE_LIMITS, "hpo", 250 * source_store.MB)
+        path = tmp_path / "hp.obo"
+        with path.open("wb") as handle:
+            handle.truncate(250 * source_store.MB + 1)
+        with pytest.raises(SourceRefused) as caught:
+            verify_source("hpo", path)
+        assert caught.value.reason == ("The file is 250 MB, more than the 250 MB a HPO file "
+                                       "may be."), caught.value.reason
 
     def test_a_file_over_its_limit_is_refused_before_it_is_read(self, tmp_path, monkeypatch):
         monkeypatch.setitem(source_store.SIZE_LIMITS, "hpo", 100)
