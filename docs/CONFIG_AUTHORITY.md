@@ -130,7 +130,11 @@ concern — a modularity violation. Removing it **serves** the principle.
   role, each attributed (`OntologySettings.url_layers`):
   1. an explicit URL for one job (Datasets' "Another URL…", `acquire_sources.py ROLE=URL`), which
      never passes through the reader; an explicit `config_path` is explicit too, and the YAML it
-     names wins for the roles it sets;
+     names wins for the roles it sets; *(checked 2026-11-29 at `3175bff`, where the GUI merged:
+     Datasets draws no "Another URL…". The GUI lane did not build it (`working/datasets-pipeline/
+     INTERFACE_SPEC.md` §5.6.1, stage G1), so a one-job URL comes from `acquire_sources.py ROLE=URL`
+     only (the service takes a URL item, `RequestItem(role, "url", url=…)`, which no page submits);
+     a lasting address is saved with Sources' Change source…, layer 2)*
   2. the URLs saved and applied in Datasets › Sources (`source_urls` in the same saved settings
      file, written only by `settings_store`; an unreadable file is refused, never read as empty);
   3. the legacy `ontology.sources` block of `configs/deployment.yaml`, read for compatibility and
