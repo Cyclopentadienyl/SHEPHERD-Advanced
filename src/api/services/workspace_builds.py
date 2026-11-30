@@ -44,7 +44,7 @@ from typing import Any, Dict, Mapping, Optional
 from src.api.services import server_lists
 from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
 from src.config import server_settings
-from src.config.kg_sources import SOURCE_ROLES
+from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 
 __all__ = ["BuildForm", "JOB_KIND", "check_build_form", "start_build"]
 
@@ -54,9 +54,6 @@ JOB_KIND = "build"
 #: (`src.evaluation.cohort.SPLIT_NAME`), worded for a workspace.
 NAME_RULE = ("A workspace name is 1 to 64 lowercase letters, digits, underscores, hyphens or "
              "dots, starting with a letter or a digit.")
-#: How a sentence names each role's file (INTERFACE_SPEC §4.4).
-_ROLE_NAMES = {"mondo": "MONDO", "hpo": "HPO", "phenotype_hpoa": "Disease annotations",
-               "genes_to_phenotype": "Gene annotations"}
 #: The keys of a form's problems that are not its own fields: the folders.
 WORKSPACES_ROOT, SOURCES_DIR = "workspaces_root", "sources_dir"
 
@@ -118,14 +115,14 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]]) -> tuple:
     for role in SOURCE_ROLES:
         digest = form.sources.get(role) if isinstance(form.sources, Mapping) else None
         if not digest:
-            problems[role] = f"Choose a ready {_ROLE_NAMES[role]} file."
+            problems[role] = f"Choose a ready {ROLE_NAMES[role]} file."
             continue
         if sources_root is None:
             continue
         try:
             path = server_lists.resolve_source(role, digest, environ=environ)
         except server_lists.ServerListRefused as exc:
-            problems[role] = f"{_ROLE_NAMES[role]}: {exc}."
+            problems[role] = f"{ROLE_NAMES[role]}: {exc}."
             continue
         chosen[role] = SourceInput(Path(path), digest)
     extra = sorted(str(role) for role in (form.sources or {}) if role not in SOURCE_ROLES)

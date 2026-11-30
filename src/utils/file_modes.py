@@ -430,5 +430,54 @@ def publish_directory(staged: str | os.PathLike[str], target: str | os.PathLike[
     _claim_then_rename(staged, target)
 
 
-__all__ = ["create_staging_file", "place_new", "publish_bytes", "publish_chunks",
-           "publish_directory"]
+# ---------------------------------------------------------------------------
+# A file's name and size, in the words every surface says them
+# ---------------------------------------------------------------------------
+def plain_name_problem(name: str) -> Optional[str]:
+    """**Why `name` is not a plain file name**, or None: one component a
+    folder can hold under that name and nothing else, so it can never name a
+    place outside the folder, a hidden file or a device. Empty, ``.`` and
+    ``..``, a leading dot, a path separator (``/`` or ``\\``), a character
+    below 0x20 or 0x7F, more than 255 bytes in UTF-8 are not. The words say
+    why without the name; each caller names it its own way (the browser
+    receiver, `src.api.services.uploads`, with status 400; the acquisition
+    CLI, ``scripts/acquire_sources.py --name``, as a usage error). *A22 audit
+    (2026-11-30): the two kept a copy each.*"""
+    if not name:
+        return "it is empty"
+    if name in (".", "..") or name.startswith("."):
+        return "it starts with a dot"
+    if any(ch in name for ch in "/\\") or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in name):
+        return "it holds a path separator or a control character"
+    if len(name.encode("utf-8")) > 255:
+        return "it is longer than 255 bytes"
+    return None
+
+
+#: **The decimal units every size is said in** (the Datasets round's §4.2: MB = 10**6
+#: bytes), largest first.
+SIZE_UNITS = (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3))
+
+
+def size_words(size: Any) -> Optional[str]:
+    """**A file's size in decimal units**, as every size limit and file is said (MB =
+    10**6 bytes, the Datasets round's §4.2, so the words beside a limit are exact):
+    "1.2 MB", "640 kB", "12 bytes", "1.3 GB"; None for no size. One decimal under 100
+    units, none from 100, **rounded half up on the exact count** (whole numbers only, so
+    the browser's control, `src.webui.components.file_intake`, says the same words for the
+    same size). **The one rule**: the GUI (`src.webui.components.renderers.size_words`)
+    and a download's or a copy's refusal (`src.kg.acquire`) say a limit alike. *A22 audit
+    (2026-11-30): the refusal had its own rule, "250.0 MB" beside the page's "250 MB".*"""
+    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+        return None
+    for unit, scale in SIZE_UNITS:
+        if size >= scale:
+            if size < 100 * scale:
+                whole, tenth = divmod((size * 10 + scale // 2) // scale, 10)
+                return f"{whole}.{tenth} {unit}" if tenth else f"{whole} {unit}"
+            return f"{(size + scale // 2) // scale} {unit}"
+    return f"{size} byte{'' if size == 1 else 's'}"
+
+
+__all__ = ["SIZE_UNITS", "create_staging_file", "place_new", "plain_name_problem",
+           "publish_bytes", "publish_chunks", "publish_directory", "size_words"]

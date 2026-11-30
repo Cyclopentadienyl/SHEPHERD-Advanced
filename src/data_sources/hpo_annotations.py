@@ -46,15 +46,14 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
 
+from src.config.kg_sources import ANNOTATION_ROLES
 from src.utils.fingerprint import FileRead, read_once
 
 logger = logging.getLogger(__name__)
 
-#: The two annotation roles, as a build and its record name them
-#: (`src.config.kg_sources.SOURCE_ROLES`).
-PHENOTYPE_HPOA = "phenotype_hpoa"
-GENES_TO_PHENOTYPE = "genes_to_phenotype"
-ANNOTATION_ROLES: Tuple[str, ...] = (PHENOTYPE_HPOA, GENES_TO_PHENOTYPE)
+#: The two annotation roles, as a build and its record name them: the one
+#: definition (`src.config.kg_sources.ANNOTATION_ROLES`), not a copy.
+PHENOTYPE_HPOA, GENES_TO_PHENOTYPE = ANNOTATION_ROLES
 
 #: How a refusal names each role's file.
 _ROLE_WORDS = {

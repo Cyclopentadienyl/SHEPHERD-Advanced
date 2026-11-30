@@ -72,7 +72,6 @@ Module: src/webui/components/evaluation_import.py
 """
 from __future__ import annotations
 
-import logging
 import re
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -90,8 +89,6 @@ from src.webui.components.help import help_button
 from src.webui.components.workspaces import path_roots, redact_server, setting_notice
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html
-
-logger = logging.getLogger(__name__)
 
 e = r.e
 

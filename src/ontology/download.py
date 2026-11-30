@@ -48,7 +48,7 @@ an `OntologyDownloadError` whose `reason` (`DOWNLOAD_FAILURE_REASONS`) says
 what happened without its words; a 4xx or 5xx answer carries its `status`.
 **No address is ever said with its credentials**: every URL in a refusal, a
 log line or a `TransferResult` goes through
-`src.utils.pyg_native_check.strip_credentials`, so a redirect hop's signed
+`src.config.kg_sources.strip_credentials`, so a redirect hop's signed
 query (the last hop of a release asset) is never stored or shown. **Nor does
 the HTTP library say one** (2026-11-29, review SRC-R1, SRC-R4): `http.client`
 refuses an address with a user name and password (it reads them as part of
@@ -71,7 +71,6 @@ import errno
 import ipaddress
 import logging
 import os
-import re
 import socket
 import threading
 import time
@@ -82,10 +81,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urljoin, urlsplit
 
-from src.config.kg_sources import ALLOWED_SCHEMES
+from src.config.kg_sources import ALLOWED_SCHEMES, check_fetchable, strip_credentials
 from src.utils.file_modes import create_staging_file
 from src.utils.fingerprint import DigestingFile
-from src.utils.pyg_native_check import strip_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -113,12 +111,6 @@ __all__ = [
 #: fresh destination decision and an unbounded chain is an unbounded number of
 #: them.
 MAX_REDIRECTS = 5
-
-#: What `http.client` refuses anywhere in an address, in words that repeat it
-#: (``URL can't contain control characters``): a space or a control
-#: character. `urlsplit` silently drops tabs and line ends, so the gate looks
-#: at the address as written, the one the opener is handed.
-_UNSENDABLE = re.compile(r"[\x00-\x20\x7f]")
 
 #: How much one read of a response may return. A read returns what one receive
 #: gave (`read1`), so the deadline and the progress hook see a slow server
@@ -290,45 +282,35 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
         OntologyDownloadError: naming the URL (without its credentials, query
             or fragment) and which rule refused it.
     """
+    # **What any address fetched must be, by the one rule**
+    # (`src.config.kg_sources.check_fetchable`): one piece with no space or
+    # control character, which `http.client` would refuse in words repeating
+    # the address whole (`urlsplit` silently drops tabs and line ends, so it
+    # is read as written); a host and a port that can be read, never in the
+    # parser's own words, which quote what they cannot read; http or https,
+    # since `urlretrieve` would otherwise accept file://, ftp:// and data:
+    # URLs. *A22 audit (2026-11-30): this gate kept its own copy of those
+    # checks, and quoted the parser's words for a hop it could not read.*
     try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        parts.port  # raises for a port that is not a number
+        parts = check_fetchable(str(url))
     except ValueError as exc:
-        raise OntologyDestinationRefused(
-            f"the {why} is not a well-formed URL ({exc})"
-        ) from None
+        raise OntologyDestinationRefused(f"the {why} is refused: {exc}") from None
+    host, scheme = parts.hostname, parts.scheme.lower()
     named = _named(url)
-    scheme = (parts.scheme or "").lower()
-    if scheme not in ALLOWED_SCHEMES:
-        raise OntologyDestinationRefused(
-            f"the {why} {named!r} uses the scheme {scheme or '(none)'!r}; only "
-            f"{', '.join(ALLOWED_SCHEMES)} are permitted. urlretrieve would "
-            "otherwise accept file://, ftp:// and data: URLs, which is more "
-            "than a download URL should mean."
-        )
 
-    # **What the HTTP library would refuse, refused first** (review SRC-R1).
-    # `urllib` has no use for a user name and password in an address: it
-    # reads them as part of the host name, so `http.client` either looks the
-    # whole of it up (sending the password to the resolver) or refuses it
-    # with "nonnumeric port: '<password>@host'"; through a proxy it would
-    # hand them to the proxy. A space or a control character it refuses in
-    # words that repeat the address with its query. None of these ever
-    # fetched anything, and an allowed host does not change that.
+    # **A user name and password, refused first** (review SRC-R1). `urllib`
+    # has no use for them in an address: it reads them as part of the host
+    # name, so `http.client` either looks the whole of it up (sending the
+    # password to the resolver) or refuses it with "nonnumeric port:
+    # '<password>@host'"; through a proxy it would hand them to the proxy.
+    # None of these ever fetched anything, and an allowed host does not
+    # change that. A hop may carry a query (a release asset's signed one), so
+    # the rest of `check_source_url` is not this gate's.
     if "@" in parts.netloc:
         raise OntologyDestinationRefused(
             f"the {why} {named!r} carries a user name or password; this server "
             "never sends credentials in an address, so it is not fetched"
         )
-    if _UNSENDABLE.search(str(url)):
-        raise OntologyDestinationRefused(
-            f"the {why} {named!r} holds a space or a control character, which an "
-            "address may not; it is not fetched"
-        )
-
-    if not host:
-        raise OntologyDestinationRefused(f"the {why} {named!r} names no host")
 
     if policy.permits_host(host):
         logger.info("%s: %s is on the configured allow list", why, host)

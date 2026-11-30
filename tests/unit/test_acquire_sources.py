@@ -124,6 +124,22 @@ class TestVerifySourceByLevel:
             verify_source("phenotype_hpoa", path)
         assert caught.value.reason.startswith("Received 35.8 MB; this is an HTML page")
 
+    def test_a_limit_is_said_as_the_page_says_it(self, tmp_path, monkeypatch):
+        """A22 audit (2026-11-30): a refusal said a limit by its own rule ("250.0 MB") beside
+        the page's "Up to 250 MB."; both say sizes by the one rule (`file_modes.size_words`)."""
+        from src.utils import file_modes
+        from src.webui.components import renderers
+
+        assert renderers.size_words is file_modes.size_words
+        monkeypatch.setitem(source_store.SIZE_LIMITS, "hpo", 250 * source_store.MB)
+        path = tmp_path / "hp.obo"
+        with path.open("wb") as handle:
+            handle.truncate(250 * source_store.MB + 1)
+        with pytest.raises(SourceRefused) as caught:
+            verify_source("hpo", path)
+        assert caught.value.reason == ("The file is 250 MB, more than the 250 MB a HPO file "
+                                       "may be."), caught.value.reason
+
     def test_a_file_over_its_limit_is_refused_before_it_is_read(self, tmp_path, monkeypatch):
         monkeypatch.setitem(source_store.SIZE_LIMITS, "hpo", 100)
         path = tmp_path / "hp.obo"

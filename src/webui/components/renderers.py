@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from typing import (Any, Callable, Dict, Hashable, Iterable, List, Mapping, NamedTuple,
                     Optional, Sequence, Tuple)
 
-from src.config.kg_sources import SOURCE_ROLES
+from src.config.kg_sources import ANNOTATION_ROLES, ROLE_NAMES
 from src.config.recipe import FROZEN_PARTS, unread_settings
 from src.config.server_settings import (
     GPU_LOCK_NOTICE,
@@ -70,6 +70,7 @@ from src.evaluation.caveats import (
     recorded_value_text,
     version_words,
 )
+from src.utils.file_modes import SIZE_UNITS, size_words
 from src.utils.run_environment import native_identity_lines
 from src.utils.run_plan import recorded_frozen_parts
 from src.webui.components.chips import CHIP_TITLES, D8_WHY_ID, GPU_TEXT_ID, LOCK, OPERATOR_ONLY
@@ -642,10 +643,10 @@ def built_text(build: Optional[Mapping[str, Any]]) -> Optional[str]:
     return "built " + moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-#: The source roles whose release a dataset record never declares: the two annotation
-#: files (a build records ``null`` for them, INTERFACE_SPEC §6 risk 1; their release is
-#: the source store's receipt's, joined by digest in the workspace's details).
-ANNOTATION_ROLES = ("phenotype_hpoa", "genes_to_phenotype")
+# The source roles whose release a dataset record never declares are the two annotation
+# files (`ANNOTATION_ROLES`, the one definition's, imported above: a build records ``null``
+# for them, INTERFACE_SPEC §6 risk 1; their release is the source store's receipt's,
+# joined by digest in the workspace's details).
 
 
 def release_words(version: Any) -> str:
@@ -804,27 +805,10 @@ def count_text(value: Any) -> str:
             else NOT_RECORDED.lower())
 
 
-#: **The decimal units every size the GUI names is said in** (the Datasets round's §4.2:
-#: MB = 10**6 bytes), largest first: `size_words` and `progress_words` alike.
-SIZE_UNITS = (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3))
-
-
-def size_words(size: Any) -> Optional[str]:
-    """**A file's size in decimal units**, as every size limit and file the GUI names one
-    (MB = 10**6 bytes, the Datasets round's §4.2, so the words beside a limit are exact):
-    "1.2 MB", "640 kB", "12 bytes", "1.3 GB"; None for no size. One decimal under 100 units,
-    none from 100, **rounded half up on the exact count** (whole numbers only, so the browser's
-    control, `file_intake`, says the same words for the same size: 2026-11-29, it rounded a
-    binary fraction's tie to even)."""
-    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
-        return None
-    for unit, scale in SIZE_UNITS:
-        if size >= scale:
-            if size < 100 * scale:
-                whole, tenth = divmod((size * 10 + scale // 2) // scale, 10)
-                return f"{whole}.{tenth} {unit}" if tenth else f"{whole} {unit}"
-            return f"{(size + scale // 2) // scale} {unit}"
-    return f"{size} byte{'' if size == 1 else 's'}"
+# **A file's size in decimal units** (`size_words`, MB = 10**6 bytes, the Datasets round's
+# §4.2) and its units (`SIZE_UNITS`, which `progress_words` says a count in too) are the
+# one rule's, `src.utils.file_modes`, imported above: a download's refusal says a limit as
+# the page does (A22 audit, 2026-11-30).
 
 
 def progress_words(done: Any, total: Any) -> str:
@@ -1482,8 +1466,7 @@ def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False
 #: **The four source roles by their names in the GUI** (§4.4: front-loaded and plain; the
 #: file name is secondary), in `SOURCE_ROLES`' order: the order a Get runs them and a
 #: build reads them, so every list of them on the Datasets page reads alike.
-SOURCE_ROLE_NAMES: Dict[str, str] = dict(zip(SOURCE_ROLES, (
-    "MONDO", "HPO", "Disease annotations", "Gene annotations")))
+SOURCE_ROLE_NAMES: Mapping[str, str] = ROLE_NAMES
 #: **How a kept source file was acquired**, by its newest receipt's ``method``
 #: (`source_store.Receipt`).
 ACQUIRED_WORDS = {"download": "Downloaded", "upload": "From this computer",

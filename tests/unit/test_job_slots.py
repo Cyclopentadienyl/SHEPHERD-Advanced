@@ -529,3 +529,11 @@ def test_a_job_id_is_one_form_for_every_type():
         assert tm._job_id_kind(job_id) == kind
     with pytest.raises(ValueError, match="not a job type"):
         manager.new_job_id("nonsense")
+
+
+def test_the_gpu_slot_has_no_second_name():
+    """A22 audit (2026-11-30): ``TrainingManager._active``, a read of the GPU slot kept
+    after its readers moved to `_slots`, had no reader left: a dead alias the round's
+    retirement rules exclude. The slot is read by one name."""
+    assert not hasattr(tm.TrainingManager, "_active")
+    assert not hasattr(tm.TrainingManager(), "_active")

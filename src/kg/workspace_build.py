@@ -68,10 +68,9 @@ from pathlib import Path
 from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTuple, Optional,
                     Tuple, TypeVar)
 
-from src.config.kg_sources import SOURCE_ROLES
+from src.config.kg_sources import ANNOTATION_ROLES, ONTOLOGY_ROLES, SOURCE_ROLES
 from src.core.types import DataSource, NodeType
-from src.data_sources.hpo_annotations import (ANNOTATION_ROLES, AnnotationFormatError,
-                                              HPOAnnotationParser)
+from src.data_sources.hpo_annotations import AnnotationFormatError, HPOAnnotationParser
 from src.kg.builder import KGBuilderConfig, KnowledgeGraphBuilder
 from src.kg.workspace import SampleBudget, WorkspaceRefusal, WorkspaceWrite, write_workspace
 from src.ontology.loader import OntologyLoader
@@ -85,10 +84,8 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 __all__ = [
-    "ANNOTATION_ROLES",
     "BuildRefused",
     "MIN_FREE_BYTES",
-    "ONTOLOGY_ROLES",
     "REFUSAL_REASONS",
     "STAGING_PREFIX",
     "SourceInput",
@@ -102,10 +99,9 @@ __all__ = [
     "write_and_publish",
 ]
 
-#: The roles loaded as ontologies, in the order a build loads them. The
-#: roles read as annotation files, in the order a build parses them, are the
-#: parser's own (`ANNOTATION_ROLES`, imported above, not a copy).
-ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
+# The roles loaded as ontologies and read as annotation files, in the order a
+# build takes them, are the one definition's (`src.config.kg_sources`:
+# `ONTOLOGY_ROLES`, `ANNOTATION_ROLES`), imported above, not a copy.
 #: The least free space a build starts with (INTERFACE_SPEC §4.2): there is no
 #: measured workspace size, so no tighter number is invented; a disk that
 #: fills while writing is refused on its own (`no_space`).
@@ -147,6 +143,12 @@ class BuildRefused(Exception):
 
     def __init__(self, words: str, *, reason: str,
                  problems: Optional[Mapping[str, str]] = None) -> None:
+        # The reasons are a closed set a caller compares against (the probe's
+        # phase F reads ``name_taken``): one outside it is this module's error.
+        # *A22 audit (2026-11-30): the set had no reader.*
+        if reason not in REFUSAL_REASONS:
+            raise ValueError(f"{reason!r} is not a build refusal reason "
+                             f"({', '.join(REFUSAL_REASONS)})")
         super().__init__(words)
         self.reason = reason
         self.problems = dict(problems or {})

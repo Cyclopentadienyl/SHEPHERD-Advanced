@@ -86,6 +86,7 @@ from src.config import server_settings
 from src.config.deployment_settings import KEY_REGISTRY, KEY_SOURCES_DIR
 from src.config.kg_sources import SOURCE_ROLES
 from src.kg import source_store
+from src.utils.file_modes import plain_name_problem
 from src.utils.fingerprint import DigestingFile
 
 logger = logging.getLogger(__name__)
@@ -203,17 +204,12 @@ def _folder(kind: str, environ: Optional[Mapping[str, str]] = None) -> server_se
 
 
 def _name_problem(name: Any) -> Optional[str]:
-    """Why `name` is not a plain file name (module docstring, rule 2), or None."""
+    """Why `name` is not a plain file name (module docstring, rule 2; the one
+    rule, `file_modes.plain_name_problem`), or None."""
     if not isinstance(name, str) or not name:
         return "Name the file: the request gives no file name"
-    if name in (".", "..") or name.startswith("."):
-        return f"{_echo(name)} is not a plain file name: it starts with a dot"
-    if any(ch in name for ch in "/\\") or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in name):
-        return (f"{_echo(name)} is not a plain file name: it holds a path separator or a "
-                "control character")
-    if len(name.encode("utf-8")) > 255:
-        return f"{_echo(name)} is not a plain file name: it is longer than 255 bytes"
-    return None
+    why = plain_name_problem(name)
+    return f"{_echo(name)} is not a plain file name: {why}" if why else None
 
 
 def _admit(kind: Any, name: Any, length_header: Optional[str],

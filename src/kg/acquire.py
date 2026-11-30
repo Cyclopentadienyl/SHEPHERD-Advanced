@@ -54,8 +54,9 @@ from pathlib import Path
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
 from src.config.deployment_settings import utc_stamp
-from src.config.kg_sources import SOURCE_ROLES
-from src.data_sources.hpo_annotations import ANNOTATION_ROLES, AnnotationFormatError, HPOAnnotationParser
+from src.config.kg_sources import (ANNOTATION_ROLES, ONTOLOGY_ROLES, SOURCE_ROLES,
+                                   strip_credentials)
+from src.data_sources.hpo_annotations import AnnotationFormatError, HPOAnnotationParser
 from src.kg import source_store
 from src.kg.source_store import (
     INCOMING,
@@ -66,25 +67,21 @@ from src.kg.source_store import (
     StoredSource,
     canonical_name,
 )
-from src.utils.file_modes import create_staging_file
+from src.utils.file_modes import create_staging_file, size_words
 from src.utils.fingerprint import DigestingFile
 from src.utils.interrupts import interrupt_deferred
-from src.utils.pyg_native_check import strip_credentials
 
 __all__ = [
     "AcquireItem",
     "FREE_SPACE_MARGIN",
     "ItemResult",
     "NOT_RECEIVED",
-    "ONTOLOGY_ROLES",
     "TRANSFER_DEADLINE_SECONDS",
     "Verified",
     "acquire",
     "verify_source",
 ]
 
-#: The two ontology roles; the other two are the annotation files.
-ONTOLOGY_ROLES: Tuple[str, ...] = ("mondo", "hpo")
 #: The most one URL's whole transfer may take (INTERFACE_SPEC §4.2): 1 GB at
 #: about 0.6 MB/s. It stops a slow-drip server holding the data slot.
 TRANSFER_DEADLINE_SECONDS = 30 * 60
@@ -158,18 +155,8 @@ class ItemResult:
     stored: Optional[StoredSource] = None
 
 
-def _size_words(size: int) -> str:
-    """A size in decimal units, as the GUI says it (MB = 10**6)."""
-    if size < 1000:
-        return f"{size} bytes"
-    for unit, scale in (("kB", 10 ** 3), ("MB", 10 ** 6), ("GB", 10 ** 9)):
-        if size < scale * 1000 or unit == "GB":
-            return f"{size / scale:.1f} {unit}"
-    return f"{size} bytes"  # pragma: no cover
-
-
 def _received(size: int, why: str) -> str:
-    return f"Received {_size_words(size)}; {why}."
+    return f"Received {size_words(size)}; {why}."
 
 
 def _ontology_form(head: bytes) -> Tuple[Optional[str], str]:
@@ -223,8 +210,8 @@ def verify_source(role: str, path: Path) -> Verified:
         raise SourceRefused("The file is empty.")
     limit = SIZE_LIMITS[role]
     if size > limit:
-        raise SourceRefused(f"The file is {_size_words(size)}, more than the "
-                            f"{_size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
+        raise SourceRefused(f"The file is {size_words(size)}, more than the "
+                            f"{size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
 
     if role in ANNOTATION_ROLES:
         parser = HPOAnnotationParser()
@@ -289,8 +276,8 @@ def _fetch_words(attempts: Sequence[Any]) -> str:
 def _require_space(directory: Path, size: int) -> None:
     free = shutil.disk_usage(directory).free
     if free < size + FREE_SPACE_MARGIN:
-        raise SourceRefused(f"Not received: the file is {_size_words(size)} and "
-                            f"{_size_words(free)} is free; {_size_words(FREE_SPACE_MARGIN)} more "
+        raise SourceRefused(f"Not received: the file is {size_words(size)} and "
+                            f"{size_words(free)} is free; {size_words(FREE_SPACE_MARGIN)} more "
                             "than the file is kept free.")
 
 
@@ -348,8 +335,8 @@ def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obta
         if not stat.S_ISREG(info.st_mode):
             raise SourceRefused("Not received: this is not a regular file.")
         if info.st_size > limit:
-            raise SourceRefused(f"Not received: the file is {_size_words(info.st_size)}, more than "
-                                f"the {_size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
+            raise SourceRefused(f"Not received: the file is {size_words(info.st_size)}, more than "
+                                f"the {size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
         _require_space(staging, info.st_size)
         handle, name = create_staging_file(staging / canonical_name(role, _form_of(role, source)),
                                            prefix=f".{role}.", suffix=".copy")
@@ -365,7 +352,7 @@ def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obta
                     copied += len(chunk)
                     if copied > limit:
                         raise SourceRefused(f"Not received: the file grew past the "
-                                            f"{_size_words(limit)} limit while it was copied.")
+                                            f"{size_words(limit)} limit while it was copied.")
                     sink.write(chunk)
                     if progress is not None:
                         progress.advance(copied, info.st_size)

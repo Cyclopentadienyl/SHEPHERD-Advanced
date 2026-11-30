@@ -570,3 +570,25 @@ def test_probe_phase_f_into_a_re_used_work_directory_refuses_its_real_workspace(
     assert changed["F2"].status == "skipped", (changed["F2"].status, changed["F2"].detail)
     assert "this run" in changed["F2"].detail
     assert not (work / "real_workspace_again").exists()
+
+
+def test_a_refusal_reason_is_one_of_the_listed_reasons():
+    """A22 audit (2026-11-30): `REFUSAL_REASONS`, the set a caller compares a refusal's
+    reason against (the probe's phase F reads ``name_taken``), had no reader, so a reason
+    outside it would have been raised unnoticed. A refusal now takes only a listed reason,
+    and every reason the build raises is listed."""
+    import ast
+
+    from src.kg import workspace_build
+    from src.kg.workspace_build import REFUSAL_REASONS, BuildRefused
+
+    with pytest.raises(ValueError, match="not a build refusal reason"):
+        BuildRefused("words", reason="taken")
+    assert BuildRefused("words", reason="name_taken").reason == "name_taken"
+    raised = set()
+    tree = ast.parse(Path(workspace_build.__file__).read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "reason" and isinstance(node.value,
+                                                                                ast.Constant):
+            raised.add(node.value.value)
+    assert raised and raised <= set(REFUSAL_REASONS), raised - set(REFUSAL_REASONS)

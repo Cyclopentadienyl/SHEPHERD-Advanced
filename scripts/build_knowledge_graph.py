@@ -73,6 +73,8 @@ from typing import Any, Dict, List, Mapping, Optional
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root))
 
+from src.config.kg_sources import SOURCE_ROLES  # noqa: E402 - after the path is set
+
 logger = logging.getLogger(__name__)
 
 #: The fixed names of the annotation files in ``--external-dir``.
@@ -80,7 +82,6 @@ ANNOTATION_NAMES = {"phenotype_hpoa": "phenotype.hpoa",
                     "genes_to_phenotype": "genes_to_phenotype.txt"}
 #: Exit statuses (module docstring).
 EXIT_PUBLISHED, EXIT_REFUSED, EXIT_SELECTION, EXIT_CANCELLED = 0, 1, 2, 130
-_ROLES = ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")
 
 
 def _annotation_path(explicit: Optional[Path], external_dir: Path, role: str) -> Path:
@@ -259,9 +260,9 @@ def _expected_digests(values: List[str]) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for value in values:
         role, sep, digest = value.partition("=")
-        if not sep or role not in _ROLES or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        if not sep or role not in SOURCE_ROLES or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise SystemExit(f"--expect-sha256 {value[:80]!r} is not ROLE=HEX, a role "
-                             f"({', '.join(_ROLES)}) and a SHA-256 in lower-case hex. Nothing "
+                             f"({', '.join(SOURCE_ROLES)}) and a SHA-256 in lower-case hex. Nothing "
                              "was read or written.")
         if role in out:
             raise SystemExit(f"--expect-sha256 names {role} twice. Nothing was read or written.")
