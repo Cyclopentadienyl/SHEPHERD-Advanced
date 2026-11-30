@@ -82,6 +82,11 @@ ANNOTATION_NAMES = {"phenotype_hpoa": "phenotype.hpoa",
                     "genes_to_phenotype": "genes_to_phenotype.txt"}
 #: Exit statuses (module docstring).
 EXIT_PUBLISHED, EXIT_REFUSED, EXIT_SELECTION, EXIT_CANCELLED = 0, 1, 2, 130
+#: **How a run by hand names each number in a refusal**: by its flag
+#: (`src.kg.workspace_build.NUMBER_FIELDS`, `WorkspaceBuildRequest.names`).
+FLAGS = {"num_train": "--num-train", "num_val": "--num-val",
+         "val_disease_fraction": "--val-disease-fraction", "sample_seed": "--sample-seed",
+         "feature_dim": "--feature-dim"}
 
 
 def _annotation_path(explicit: Optional[Path], external_dir: Path, role: str) -> Path:
@@ -133,13 +138,17 @@ def build_knowledge_graph(
     training and 1,587 validation diseases at f = 0.15 (measured on the
     deployment machine: 10,577 eligible), so no fixed default would succeed.
 
-    **The budgets are named as the caller knows them** when the allocation
-    turns out larger than they cover (`require_budget_coverage`): by their
-    flags (``--num-train``) for a run by hand, by the form's fields
-    (``num_train``, the words of every other budget problem) for a Datasets
-    build, whose child reports its progress to the runner. *Review of
-    wt/build (BUILD-R7, 2026-11-29): a Datasets build was told about a
-    ``--num-train`` the form does not have.*
+    **Each number is named as the caller knows it** in every refusal of it
+    (the phase-one checks, and a budget the allocation turns out larger than,
+    `require_budget_coverage`): by its flag (``--num-train``, `FLAGS`) for a
+    run by hand. A Datasets build's child names it by the request's field
+    (``num_train``) and reports which fields its refusal is about in its
+    progress (`JobProgress.refused`), so the page that started it names each
+    by its own label ("Train samples"). *Review of wt/build (BUILD-R7,
+    2026-11-29): a Datasets build was told about a ``--num-train`` the form
+    does not have.* *T08 (2026-11-30, DS-9/D3): the page then said
+    ``num_train`` instead, and every other number's words named the
+    library's parameter (``val_fraction``, ``seed``) on every surface.*
 
     **An expected digest goes with its role** (``expect_sha256``), whether
     the file is named here or the build chooses it (an ontology without
@@ -168,8 +177,7 @@ def build_knowledge_graph(
              "genes_to_phenotype": _annotation_path(genes_to_phenotype_path, external_dir,
                                                     "genes_to_phenotype")}
     # By hand, the flags; a Datasets build's child, the request's own names.
-    labels = (dict(train_label="--num-train", val_label="--num-val")
-              if getattr(progress, "path", None) is None else {})
+    names = FLAGS if getattr(progress, "path", None) is None else {}
     request = WorkspaceBuildRequest(
         target=Path(workspace),
         sources={role: SourceInput(Path(path) if path is not None else None,
@@ -183,11 +191,15 @@ def build_knowledge_graph(
         ontology_cache_dir=ontology_cache_dir,
         force_download=force_download,
         staging_name=staging_name,
-        **labels,
+        names=names,
     )
     try:
         result = build_workspace(request, verify=verify_workspace, progress=progress)
     except BuildRefused as exc:
+        if exc.fields and progress is not None:
+            # Which numbers the refusal is about, for the page that started
+            # this job to name by its labels (a run by hand writes nothing).
+            progress.refused(exc.fields)
         raise SystemExit(str(exc)) from exc
     _print_summary(result, workspace=Path(workspace), external_dir=Path(external_dir),
                    generate_samples=generate_samples)

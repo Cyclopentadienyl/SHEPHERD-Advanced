@@ -499,7 +499,7 @@ class TestTheRefusalOrderHasNoHookInIt:
         from scripts.setup_demo import build_demo_kg
         from src.kg.workspace import WorkspaceRefusal, SampleBudget, write_workspace
 
-        with pytest.raises(WorkspaceRefusal, match=r"--num-val=0 cannot cover"):
+        with pytest.raises(WorkspaceRefusal, match=r"--num-val is 0, which cannot cover"):
             write_workspace(
                 build_demo_kg(), tmp_path / "ws", feature_dim=8,
                 samples=SampleBudget(num_train=50, num_val=0,
@@ -527,7 +527,7 @@ class TestTheRefusalOrderHasNoHookInIt:
                 generate_samples=True, num_train=1, num_val=1,
             )
         message = str(excinfo.value)
-        assert "--num-train=1 cannot cover" in message
+        assert "--num-train is 1, which cannot cover" in message
         assert "Nothing was written" in message
         assert not (tmp_path / "ws").exists()
 
@@ -911,7 +911,7 @@ class TestThePreWriteBoundaryRefusesEarlyAndInOneVocabulary:
                 generate_samples=True, num_train=60, num_val=20,
                 val_disease_fraction=1.5,
             )
-        assert "val_fraction must be finite" in str(excinfo.value)
+        assert "--val-disease-fraction must be finite" in str(excinfo.value)
         assert "Nothing was written" in str(excinfo.value)
         assert not (tmp_path / "ws").exists()
 

@@ -1829,13 +1829,20 @@ def test_a_fields_problem_is_the_services_and_stands_under_it_once_touched(built
     drawn = _draw(data, values=values, touched=touched, fill=False)
     assert _text(drawn["name_note"]) == "✕ A workspace named fixture-2026-11 exists. Choose a new name."
     assert _text(drawn["foot"]) == "○ Choose a new name."
-    assert "✕ Train samples: num_train must be >= 0, got -1." in _text(drawn["samples_note"])
-    # The service's words, whatever they are: the one function decides.
-    said = {"name": "the one rule; at /srv/secret-root/ws/x", "num_val": "too few"}
-    monkeypatch.setattr(workspace_builds, "check_build_form", lambda form, environ=None: said)
+    # The rule's words, the field named by its label (T08, 2026-11-30, DS-9/D3: "Train
+    # samples: num_train must be >= 0", the request's parameter under the field).
+    assert "✕ Train samples must be >= 0, got -1." in _text(drawn["samples_note"])
+    assert "num_train" not in _text(drawn["samples_note"])
+    # The service's words, whatever they are: the one function decides, asked with the
+    # page's labels.
+    said = {"name": "the one rule; at /srv/secret-root/ws/x", "num_val": "Val samples too few"}
+    asked = []
+    monkeypatch.setattr(workspace_builds, "check_build_form",
+                        lambda form, environ=None, names=None: asked.append(names) or said)
     drawn = _draw(data, values={**values, "name": "brand-new"}, touched=touched, fill=False)
+    assert asked and all(names == bf.NUMBER_NAMES for names in asked)
     assert _text(drawn["name_note"]) == "✕ The one rule. At a server path."
-    assert "✕ Val samples: Too few." in _text(drawn["samples_note"])
+    assert "✕ Val samples too few." in _text(drawn["samples_note"])
     # An untouched field's problem is not red: its need stands beside Build instead.
     drawn = _draw(data, values={**values, "name": "brand-new"}, touched=[], fill=False)
     assert "shep-st-error" not in drawn["name_note"] + drawn["samples_note"]
@@ -1995,13 +2002,18 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
     reached and its job behind one "Details ›"; the form is refilled from the job's record
     (`BuildForm.from_inputs`) the first time it is shown, never over the reader's edits after
     (a tick's redraw kept writing the record's values back), and the primary is Build again."""
+    words = (" is 2,400, which cannot cover the 2,914 diseases allocated to training. Every "
+             "allocated disease must receive at least one sample.")
     tail = ("Process exited with code 1\n\n--- Last output ---\n"
             "2026-11-29 07:53:01,100 - src.kg.workspace_build - INFO - Loading MONDO\n"
-            "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
-            "receive at least one sample. Nothing was written: /srv/secret-root/ws/.build-x")
-    job = _build_job("failed", built["digests"], progress={"stage": "writing"}, error=tail,
-                     ended=_today_stamp())
-    assert bf.build_reason(tail).startswith("num_train=2400 cannot cover 2914 allocated")
+            f"num_train{words} Nothing was written: /srv/secret-root/ws/.build-x")
+    # The child reports which number its refusal is about (`JobProgress.refused`), and the
+    # page names it by its label (T08, 2026-11-30, DS-9/D3: the lead read "✕ Not built:
+    # num_train=2400 cannot cover 2914 allocated diseases", the request's parameter).
+    job = _build_job("failed", built["digests"],
+                     progress={"stage": "writing", "refused": {"num_train": words}},
+                     error=tail, ended=_today_stamp())
+    assert bf.build_reason(tail).startswith("num_train is 2,400, which cannot cover")
     assert bf.build_reason("Process exited with code 1") == "Process exited with code 1"
     assert bf.build_reason("x\n\n--- Last output ---\nTraceback (most recent call last):\n"
                            "  File \"a\"\nValueError: bad") == "ValueError: bad"
@@ -2016,8 +2028,10 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
     drawn = dict(zip(_DRAWN, rest))
     assert place == bf.JOB and done == gr.update() and touched == list(bf.FIELDS)
     lead = drawn["lead"]
-    assert _text(lead).startswith("✕ Not built: num_train=2400 cannot cover 2914 allocated "
-                                  "diseases. Nothing was published. The form keeps its values")
+    assert _text(lead).startswith("✕ Not built: Train samples is 2,400, which cannot cover "
+                                  "the 2,914 diseases allocated to training. Nothing was "
+                                  "published. The form keeps its values"), _text(lead)
+    assert "num_train" not in _text(lead)
     assert "Write the files" in lead and BUILD_JOB in lead and "<details" in lead
     assert ";" not in _text(lead) and "secret" not in lead
     assert drawn["name"]["value"] == "hpo-2026-11" and drawn["num_train"]["value"] == 2400
@@ -2493,8 +2507,8 @@ def test_in_a_browser_the_build_fits_the_owners_window_and_a_laptop(built, tmp_p
                         lambda kind: state["job"] if kind == "build" else None)
     monkeypatch.setattr(training_manager, "running_jobs", lambda: list(state["running"]))
     tail = ("Process exited with code 1\n\n--- Last output ---\n"
-            "num_train=2400 cannot cover 2914 allocated diseases; every allocated disease must "
-            "receive at least one sample. Nothing was written.")
+            "num_train is 2,400, which cannot cover the 2,914 diseases allocated to training. "
+            "Every allocated disease must receive at least one sample. Nothing was written.")
     scenarios = {
         "list": (None, []),
         "form": (None, []),

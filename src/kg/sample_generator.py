@@ -361,7 +361,8 @@ def generate_training_samples(
     return train_samples, val_samples, manifest
 
 
-def validate_sample_budgets(num_train: Any, num_val: Any) -> None:
+def validate_sample_budgets(num_train: Any, num_val: Any, *,
+                            names: Tuple[str, str] = ("num_train", "num_val")) -> None:
     """The sample budgets, checked against their whole domain — the one copy.
 
     **Phase one of a two-phase preflight, and the reason it is here rather than
@@ -381,8 +382,12 @@ def validate_sample_budgets(num_train: Any, num_val: Any) -> None:
     ``None`` is refused here rather than by a separate "explicit budgets" check,
     because a missing budget and a nonsensical one are the same event to every
     caller: no usable number was supplied.
+
+    `names` are how the caller names the two budgets (the build's Datasets
+    form, its CLI's flags: `src.kg.workspace_build.check_values`); the rule
+    is the same whatever they are called.
     """
-    for name, value in (("num_train", num_train), ("num_val", num_val)):
+    for name, value in zip(names, (num_train, num_val)):
         if value is None:
             raise ValueError(
                 f"{name} is required and has no default; every allocated disease "

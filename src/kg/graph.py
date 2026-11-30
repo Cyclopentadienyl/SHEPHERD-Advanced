@@ -92,7 +92,7 @@ def validate_feature_seed(value: Any) -> None:
         )
 
 
-def validate_feature_dim(value: Any) -> None:
+def validate_feature_dim(value: Any, *, name: str = "feature_dim") -> None:
     """The width of the node feature vectors this export writes.
 
     **Zero is the case that makes this necessary.** A negative width raises and
@@ -107,9 +107,9 @@ def validate_feature_dim(value: Any) -> None:
     ``int``, and a one-wide feature vector is not what the caller meant.
     """
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"feature_dim must be an integer, got {value!r}")
+        raise ValueError(f"{name} must be an integer, got {value!r}")
     if value < 1:
-        raise ValueError(f"feature_dim must be >= 1, got {value}")
+        raise ValueError(f"{name} must be >= 1, got {value}")
 
 
 def _write_json(sink: Any, value: Any, **options: Any) -> None:

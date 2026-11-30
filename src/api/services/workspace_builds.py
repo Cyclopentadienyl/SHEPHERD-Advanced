@@ -98,9 +98,11 @@ def _folder(setting: Any, key: str, problems: Dict[str, str]) -> Optional[Path]:
     return Path(setting.value)
 
 
-def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]]) -> tuple:
-    """`check_build_form`'s work: the problems, and what was resolved for a
-    start (the workspaces root, the sources root, the build request)."""
+def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]],
+              names: Optional[Mapping[str, str]] = None) -> tuple:
+    """`check_build_form`'s work: the problems (each number named as `names`
+    names it), and what was resolved for a start (the workspaces root, the
+    sources root, the build request)."""
     from src.evaluation.cohort import SPLIT_NAME
     from src.kg.workspace import SampleBudget
     from src.kg.workspace_build import (SourceInput, WorkspaceBuildRequest, check_request,
@@ -133,26 +135,30 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]]) -> tuple:
     # **The numbers need no target**, so they are said whatever the name and
     # the folder are (review of wt/build, BUILD-R3, 2026-11-29: a bad name or
     # no workspaces folder hid them until it was fixed).
-    for key, words in check_values(form.feature_dim, samples).items():
+    for key, words in check_values(form.feature_dim, samples, names).items():
         problems.setdefault(key, words)
     request = None
     if root is not None and "name" not in problems:
         request = WorkspaceBuildRequest(target=root / form.name, sources=chosen,
-                                        feature_dim=form.feature_dim, samples=samples)
+                                        feature_dim=form.feature_dim, samples=samples,
+                                        names=dict(names or {}))
         for key, words in check_request(request).items():
             problems.setdefault(key, words)
     return problems, root, sources_root, request
 
 
-def check_build_form(form: BuildForm, environ: Optional[Mapping[str, str]] = None
-                     ) -> Dict[str, str]:
+def check_build_form(form: BuildForm, environ: Optional[Mapping[str, str]] = None, *,
+                     names: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """**Every problem of `form` that can be known before the build starts**,
     field -> words; {} when it can start. Keys: ``name``, ``feature_dim``,
     ``num_train``, ``num_val``, ``val_disease_fraction``, ``sample_seed``,
     each source role, and the folders it needs (``workspaces_root``,
-    ``sources_dir``). Reads stats and the store's small receipts; hashes
-    nothing (the build compares the bytes it parses with each digest)."""
-    return _resolved(form, environ)[0]
+    ``sources_dir``). A number's words name it as `names` does (the Datasets
+    page's labels), else by its field (``num_train``): the rule's words, the
+    surface's name (`workspace_build.check_values`). Reads stats and the
+    store's small receipts; hashes nothing (the build compares the bytes it
+    parses with each digest)."""
+    return _resolved(form, environ, names)[0]
 
 
 def _form_inputs(form: BuildForm) -> Dict[str, Any]:
@@ -167,14 +173,18 @@ def _refused(error: str, problems: Mapping[str, str]) -> Dict[str, Any]:
             "problems": dict(problems)}
 
 
-def start_build(form: BuildForm) -> Dict[str, Any]:
+def start_build(form: BuildForm, *, names: Optional[Mapping[str, str]] = None
+                ) -> Dict[str, Any]:
     """**Build workspace** (and **Build again**): check `form`
     (`check_build_form`), resolve each chosen file once, and start the build
     job (`TrainingManager.start_data_job`), which owns its staging,
     ``<workspaces root>/.build-<job_id>``. Returns the runner's ``{"success",
     "job_id", "status", "error"}``; a form with a problem starts nothing and
-    answers with ``problems`` (field -> words) beside the error."""
-    problems, root, sources_root, request = _resolved(form, None)
+    answers with ``problems`` (field -> words) beside the error, each number
+    named as `names` names it (`check_build_form`). The job's child names a
+    number by its field, and reports which fields its refusal is about in its
+    progress (``refused``), for the page to name by its labels."""
+    problems, root, sources_root, request = _resolved(form, None, names)
     if problems:
         return _refused(" ".join(problems.values()) + " Nothing was started.", problems)
     job_id = training_manager.new_job_id(JOB_KIND)
