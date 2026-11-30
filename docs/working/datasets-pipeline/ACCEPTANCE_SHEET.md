@@ -14,7 +14,8 @@ words and a third case, a budget too small (R2, R3); part B step 7's copy keeps 
 line is the Get footer's (R7); H04's 200 / 50 attempt is a failed build, in the words 2605b12 gave it, and its
 screenshot is `H04-build-refused.png` (R5); H10 waits for H09's data job before Stop service and builds again under
 another name after the restart (R6); and the names the T08 fixes changed: Workspaces details' **Fine-tune tasks**
-row (H04), the receipt's **Rows** (H02), a refused address's words (H02) and the build's refusal words (H04).
+row (H04), the receipt's **Rows** count (H02: the header line no longer counted since `eae9f29`), a refused address's
+words (H02) and the build's refusal words (H04).
 
 **What it does not close.** The ops-wiring round's H01 (the look and feel, Firefox 1550 × 830 included) and H02 (the
 GB10 flow) stay pending ([`../ops-wiring-and-ui-ux/README.md`](../ops-wiring-and-ui-ux/README.md)): the steps below are
@@ -77,11 +78,14 @@ Run once, on the day, in this order. Record each answer in `environment.md` (sec
    15). Keep `probe-report.json`. K1–K4 run on the synthetic source set over loopback HTTP and say nothing about the
    official sources or the network. K3's `publish` records the type of the filesystem that holds the probe's
    `--work-dir` (K3 publishes in `<work>/k/workspaces`) and whether it answers the kernel's no-replace rename, never
-   judged: it is the GB10's workspaces filesystem only if the work directory is on it. **Record the shared
-   workspaces root's own filesystem type** too, read-only, in `environment.md`: `findmnt -no FSTYPE -T <the shared
-   workspaces root>`, and the same for the probe's work directory, so the two can be compared. Real builds publish
-   in that root, beside their target, so its type is the one INTERFACE_SPEC §6 risk 4 asks for (2026-11-30,
-   review R1).
+   judged: it is the GB10's workspaces filesystem only if the work directory is on it. **Record the filesystem types**
+   too, read-only, in `environment.md`, with `findmnt -no FSTYPE -T <folder>` for (1) the shared workspaces root,
+   (2) the acceptance's own workspaces folder (part B step 4's `workspaces`, where H04 and H10 publish; if H01
+   creates the suggested folder instead, read that one after H01, since `findmnt -T` prints nothing for a folder
+   that does not exist yet) and (3) the probe's work directory, so the three can be compared. Real builds publish
+   in their workspaces root, beside their target (`<root>/.build-<job>`, then a rename), so the shared root's type
+   is the one INTERFACE_SPEC §6 risk 4 asks for (2026-11-30, review R1), and the acceptance's folder's type says
+   whether H04 and H10 took the same publish route (2026-11-30, review CR-1).
 7. **The test files** (synthetic only; never patient data), placed by Codex and listed with their SHA-256 in
    `inputs.md`:
    - for H03: one source file already obtained in H02 (or the synthetic one, `tests/fixtures/sources/phenotype.hpoa`)
@@ -300,7 +304,7 @@ model, no `.venv`, no real or institutional data; the package stays under 30 MB.
 | File | What it holds |
 |---|---|
 | `README.md` | The record table below, the four verdicts (automatic checks, official sources, the owner's feel, GB10 CUDA), each with its own conclusion, and what stays pending |
-| `environment.md` | Part B: each slot's head, processes and settings sources that day, the slot updated and the one kept for rollback, the installer diff, the two starts (zero setup, kept settings), the settings-file hashes before and after |
+| `environment.md` | Part B: each slot's head, processes and settings sources that day, the slot updated and the one kept for rollback, the installer diff, the two starts (zero setup, kept settings), the settings-file hashes before and after, and the filesystem types of part B step 6 |
 | `inputs.md` | The test files of part B step 7, each with its SHA-256 and where it was placed |
 | `identity.md` | The chain of part D: source digests (H02) → workspace fingerprint (H04) → checkpoint digests (H05, H06) → version manifests (H07) → report and ledger digests (H08) → what was displayed and exported → the model loaded for H09's diagnosis |
 | `probe-report.json` | Part B step 6's report (K1–K4 among its probes) |
