@@ -1,10 +1,20 @@
 # The Datasets round: the manual acceptance sheet (H01–H11)
 
-**Status (2026-11-29): prepared, not run.** Written at the round's integrated head `3175bff` (T08), with the page,
+**Status (2026-11-30): prepared, not run.** Written at the round's integrated head `3175bff` (T08), with the page,
 view, button and field names read from `src/webui/**` there. Nothing below has run on the GB10 or in the owner's
 hands, and nothing here says it did. It is the owner's package's part C (`ACCEPTANCE.txt`, H01–H11) in the product's
 own words, its part B (the environment, before the owner starts) and an evidence template. It runs after the
 external review, by the owner's instruction ([`README.md`](README.md), "Not done here").
+
+**2026-11-30.** Revised at `5802103` (the T08 code fixes and the T07 documents merged) for the probe and sheet
+review's T08-R1 to R8, and the names read again from `src/webui/**` there: part B step 6 records the shared
+workspaces root's filesystem type itself, since the probe's K3 records only the filesystem of its `--work-dir`
+(R1); the probe's K1–K4 run as their jobs run, with the runner's progress file, and K4 checks each refusal's own
+words and a third case, a budget too small (R2, R3); part B step 7's copy keeps its role's suffix (R8); H02's quoted
+line is the Get footer's (R7); H04's 200 / 50 attempt is a failed build, in the words 2605b12 gave it, and its
+screenshot is `H04-build-refused.png` (R5); H10 waits for H09's data job before Stop service and builds again under
+another name after the restart (R6); and the names the T08 fixes changed: Workspaces details' **Fine-tune tasks**
+row (H04), the receipt's **Rows** (H02), a refused address's words (H02) and the build's refusal words (H04).
 
 **What it does not close.** The ops-wiring round's H01 (the look and feel, Firefox 1550 × 830 included) and H02 (the
 GB10 flow) stay pending ([`../ops-wiring-and-ui-ux/README.md`](../ops-wiring-and-ui-ux/README.md)): the steps below are
@@ -65,13 +75,20 @@ Run once, on the day, in this order. Record each answer in `environment.md` (sec
    [`../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md`](../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md) §4 step 1 gives it (its
    dated line of 2026-11-29: the required demo list now has 73 entries, `K1`–`K4` the data-flow checks; real data
    15). Keep `probe-report.json`. K1–K4 run on the synthetic source set over loopback HTTP and say nothing about the
-   official sources or the network; K3's `publish` records the GB10's filesystem type and whether it answers the
-   kernel's no-replace rename, never judged.
+   official sources or the network. K3's `publish` records the type of the filesystem that holds the probe's
+   `--work-dir` (K3 publishes in `<work>/k/workspaces`) and whether it answers the kernel's no-replace rename, never
+   judged: it is the GB10's workspaces filesystem only if the work directory is on it. **Record the shared
+   workspaces root's own filesystem type** too, read-only, in `environment.md`: `findmnt -no FSTYPE -T <the shared
+   workspaces root>`, and the same for the probe's work directory, so the two can be compared. Real builds publish
+   in that root, beside their target, so its type is the one INTERFACE_SPEC §6 risk 4 asks for (2026-11-30,
+   review R1).
 7. **The test files** (synthetic only; never patient data), placed by Codex and listed with their SHA-256 in
    `inputs.md`:
    - for H03: one source file already obtained in H02 (or the synthetic one, `tests/fixtures/sources/phenotype.hpoa`)
-     copied into the acceptance's import folder under another name, and the same bytes on the owner's desktop; a
-     wrong file in the import folder (for example the synthetic `genes_to_phenotype.txt` saved as
+     copied into the acceptance's import folder under another name **that keeps its role's suffix** (for example
+     `phenotype-copy.hpoa`: the import folder offers a role only files with its suffixes, `.obo`/`.owl` for MONDO
+     and HPO, `.hpoa` for disease annotations, `.txt`/`.tsv` for gene annotations), and the same bytes on the
+     owner's desktop; a wrong file in the import folder (for example the synthetic `genes_to_phenotype.txt` saved as
      `disease-annotations.hpoa`, or a saved HTML page named `mondo.obo`);
    - for H07: a synthetic supplied case file for the workspace H04 builds, in the import folder (its cases written
      from that workspace's own ids, as the probe's M4 source is), and its copy on the owner's desktop;
@@ -106,22 +123,30 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
 
 - **Do.** **Datasets › Sources**. Select each of the four roles (**HPO** `hp.obo`, **MONDO** `mondo.obo`, **Disease
   annotations** `phenotype.hpoa`, **Gene annotations** `genes_to_phenotype.txt`) and read its details: what it is, its
-  configured source ("From each configured source, one after another."), **Change source…** (open it, read, **Close**
-  without saving). Tick the four roles in the **Get** column and press **Get 4 files**. While it runs, open another
-  page and come back, and refresh the browser once.
+  **Configured source** (the address, then its fallbacks and where the address comes from), **Change source…** (open
+  it, read, **Close** without saving). Tick the four roles in the **Get** column: the footer's line beside **Get 4
+  files** says where they come from, "From each configured source, one after another." (with one role ticked, "From
+  its configured source."). Press **Get 4 files**. While it runs, open another page and come back, and refresh the
+  browser once.
 - **Look for.** Progress in each role's row as real bytes ("23.4 of 53.4 MB" with a bar when the server declared the
   total), "Waiting" for a role not reached yet, one job line in the footer ("Downloading 1 of 4: MONDO", then
   "Downloaded 4 files at hh:mm UTC."), **Cancel download** while it runs. After the page change and the refresh, the
   same job is drawn again. Afterwards each role says **Ready to build** and its **Version** (phenotype.hpoa's
   declared date; "Not declared" for genes_to_phenotype.txt, which declares none, never "—"); **Files (1)** shows the
-  12-hex digest with Copy, the declared version, the check state and "Downloaded", the receipt behind "Details ›".
-  **Workspaces** has no new workspace: a download is not a build.
+  12-hex digest with Copy, the declared version, the check state and "Downloaded", the receipt behind "Details ›"
+  (**From**, **Size**, **Job**, and for the two annotation files **Rows**: their rows, the header line not counted
+  since `eae9f29`). **Workspaces** has no new workspace: a download is not a build.
 - **If the network fails.** The role says "✕ Not kept." with why and the addresses tried behind "Details ›", and
   **Retry** is offered; the failure is recorded as it is, and H03 continues from the import folder. It is never
-  recorded as passed.
+  recorded as passed. The why is the server's, per address: for example "its host name has no answer from this
+  machine", or, for an address the server's rule refuses (a host that is not public and not one the deployment
+  allows), "the address or a redirect is refused: only public addresses and hosts an administrator allowed are
+  fetched" (those words since `13df589`).
 - **Codex.** In the source files folder, one `<role>/<sha256>/` per file, each with its receipt
   (`receipt-<time>-<job id>.json`: method `download`, the URL asked for without a query, the hops); the four
-  digests; the job's record and log tail (no credential or signed query in either); the time taken.
+  digests; each annotation file's `counts.rows` against the file (tab-separated rows of four fields or more, the
+  `#` lines and the header line not counted); the job's record and log tail (no credential or signed query in
+  either); the time taken.
 - **Record.** `H02-sources-running.png`, `H02-sources-ready.png`, the digests and declared versions in `identity.md`.
 
 ### H03. A file from this computer and the import folder, a wrong file, a cancel
@@ -148,22 +173,34 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
   `acceptance-<date>`), each of **MONDO**, **HPO**, **Disease annotations**, **Gene annotations** (each option is the
   file's declared version and 12-hex digest; with two ready files the form makes you choose), and **Samples**:
   **Train samples**, **Val samples**, **Val fraction**, **Sample seed**, **Feature size**. First try the demo's
-  200 / 50 with Val fraction 0.2 on the official files: the shared rule refuses it before anything is published (A21
-  measured "--num-train=200 cannot cover 8442 allocated diseases" with these files). Then use numbers that cover the
-  graph (A21 built with 10,000 / 2,500, fraction 0.2, seed 42: 58 s and about 3.1 GB on the round's container), and
-  press **Build workspace**. While it runs, open another page and come back, and refresh once.
-- **Look for.** A problem stands under its field once you changed it, the first one beside the dimmed Build
-  workspace; a refusal keeps the form's values. The running build is drawn as its stages (Check the form, Load
-  MONDO, Load HPO, Read the annotations, Build the graph, Write the files, Check the workspace, Publish), with what it
-  was started from and **Cancel build**; the refresh draws the same build again. Done: the new workspace is selected
-  with "● New: your build published it.", its details give the sources by digest, the dataset fingerprint, the
-  disease split and the samples, and its version count. A failed build says "✕ Not built: …", "Nothing was
-  published." and offers **Build again**; no half-built workspace is listed. There is no "Suggest counts" yet (INTERFACE_SPEC §6 item 10).
-- **Codex.** One new directory under the workspaces folder, none beside it (no `.build-*`); the workspace check passes
-  (`verify_workspace`, as the probe's K3 runs it); its `kg.provenance.json` names the store's four digests from H02;
-  the build job's record and time; peak memory if available.
-- **Record.** `H04-form-refused.png`, `H04-build-running.png`, `H04-published.png`, the workspace fingerprint in
-  `identity.md`.
+  200 / 50 with Val fraction 0.2 on the official files and press **Build workspace**. The form finds no problem in
+  these numbers: how many diseases training gets is known only once the build has read the files and allocated
+  them. So the build starts, runs Load MONDO, Load HPO, Read the annotations and Build the graph, and is refused at
+  Write the files, with nothing published (A21 met the same refusal with these files: 8,442 diseases allocated to
+  training). Then change the numbers to ones that cover the graph (A21 built with 10,000 / 2,500, fraction 0.2, seed
+  42: 58 s and about 3.1 GB on the round's container) and press **Build again**. While it runs, open another page and
+  come back, and refresh once.
+- **Look for.** A problem stands under its field once you changed it, named by the field's label, the first one
+  beside the dimmed Build workspace; a refusal keeps the form's values. The running build is drawn as its stages
+  (Check the form, Load MONDO, Load HPO, Read the annotations, Build the graph, Write the files, Check the workspace,
+  Publish), with what it was started from and **Cancel build**; the refresh draws the same build again. **The 200 /
+  50 attempt** ends as a failed build: "✕ Not built: Train samples is 200, which cannot cover the 8,442 diseases
+  allocated to training." (the count is the day's files'; 8,442 is A21's), then "Nothing was published. The form
+  keeps its values: change what the reason names, then build again.", and behind "Details ›" **Stage** Write the
+  files, **Why** (the whole reason, "… Every allocated disease must receive at least one sample. Nothing was
+  written.") and **Job**; **Build again** is offered, and no half-built workspace is listed. The field is named by
+  its label since `2605b12` (BACKLOG 80, UI ledger DS-9: before it, "num_train=200 cannot cover …"). Done: the new
+  workspace is selected with "● New: your build published it.", its details give the sources by digest, the dataset
+  fingerprint, the disease split and the samples, **Fine-tune tasks** (since `eae9f29`; for a build with no gene
+  fixture: "Disease is ready. Gene and Patients-like-me are not ready: no functional fixture."), and its version
+  count. There is no "Suggest counts" yet (INTERFACE_SPEC §6 item 10).
+- **Codex.** For the 200 / 50 attempt, the build job's record (failed, its exit) and nothing new under the
+  workspaces folder (no workspace and no `.build-*`). One new directory under the workspaces folder after the second
+  build, none beside it (no `.build-*`); the workspace check passes (`verify_workspace`, as the probe's K3 runs
+  it); its `kg.provenance.json` names the store's four digests from H02; the build job's record and time; peak
+  memory if available.
+- **Record.** `H04-build-refused.png` (the 200 / 50 attempt's failed build), `H04-build-running.png`,
+  `H04-published.png`, the workspace fingerprint in `identity.md`.
 
 ### H05. A base training on the new workspace
 
@@ -230,11 +267,15 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
 
 ### H10. Stop the service and start again
 
-- **Do.** **⚙ Settings › Runtime settings**, **Stop service**, then **Stop service now**. Double-click the same entry
-  again.
+- **Do.** First wait until H09's Get or build has ended (Datasets shows it done or failed): while a data job runs,
+  Stop service is off, and beside it "Restart and Stop service are off while a source download runs." (or "… a
+  workspace build runs."). Then **⚙ Settings › Runtime settings**, **Stop service**, then **Stop service now**.
+  Double-click the same entry again. After the restart: **Datasets › Workspaces › New workspace…** with another
+  name (the files and numbers of H04's build), **Build workspace**, and wait for it to end.
 - **Look for.** Data locations show the same folders, "Saved in Settings"; Sources lists the kept files and the last
   job as it ended; Workspaces, Evaluation data and Models › Results read as before. Nothing downloads or builds by
-  itself. A second build under another name leaves the first workspace as it was.
+  itself. The second build, under another name, is published as its own workspace and leaves the first workspace as
+  it was.
 - **Codex.** The kept-settings start (B02's second start), the hashes of part B step 4 again (only the acceptance's
   settings file differs), no new job record at the start, the first workspace's files unchanged after the second
   build.

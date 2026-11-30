@@ -14,12 +14,14 @@ owes its reader:
   * the report carries no path, no source host and no proxy credential.
 
 **Phase K, the Datasets round's data flow (T08)**, is tested here too, for
-real: the two commands as their own processes, the synthetic source set
-served on 127.0.0.1, every folder under the test's own directory. It passes,
-with its facts held to each other and no path or host in the report; it runs
-in every run but a download-only one; and each of K1-K4 fails against a
-deliberately broken variant of what it checks (`BROKEN`), a command stood in
-for or its output changed after it ran.
+real: the two commands as their own processes, given the job runner's
+progress file, the synthetic source set served on 127.0.0.1, every folder
+under the test's own directory (HOME included: the builds make the ontology
+loader's empty default cache there). It passes, with its facts held to each
+other and no path or host in the report; it runs in every run but a
+download-only one; and each of K1-K4 fails against a deliberately broken
+variant of what it checks (`BROKEN`), a command stood in for, its arguments
+changed, or its output changed after it ran.
 
 Module: tests/unit/test_probe_download_phase.py
 """
@@ -530,10 +532,13 @@ def data_flow(tmp_path, monkeypatch):
     """The probe module and a work directory, with a saved settings file of
     the test's own that does not exist, as the probe names one of its own for
     its run (`_probes_own_settings_file`), so no account's saved settings
-    reach the two commands."""
+    reach the two commands; and a HOME of the test's own, where the builds
+    make the ontology loader's default cache (`phase_data_flow`'s docstring)."""
     from src.config.deployment_settings import ENV_SETTINGS_FILE
 
     monkeypatch.setenv(ENV_SETTINGS_FILE, str(tmp_path / "no-settings" / "deployment.json"))
+    (tmp_path / "home").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     work = tmp_path / "work"
     work.mkdir()
     return _probe(), work
@@ -548,8 +553,11 @@ def _run_data_flow(probe, work):
 def test_the_data_flow_passes_and_its_report_names_no_path_or_host(data_flow, tmp_path):
     """K1-K4 on the synthetic source set: every one passes, the digests the
     acquisition took are the ones the build's record names, each file has the
-    download's receipt and the import folder's, and nothing in the report
-    names a directory, the loopback host or a port."""
+    download's receipt and the import folder's, each job's progress says how
+    it ended (published, or the number fields its refusal is about), and
+    nothing in the report names a directory, the loopback host or a port.
+    Outside the work directory, HOME holds only the loader's empty default
+    cache folder (T08 review R4)."""
     probe, work = data_flow
     ran = _run_data_flow(probe, work)
 
@@ -566,13 +574,22 @@ def test_the_data_flow_passes_and_its_report_names_no_path_or_host(data_flow, tm
     assert ran["K3"].facts["dataset_record"]["origin"] == "files"
     assert (ran["K3"].facts["train_diseases"], ran["K3"].facts["val_diseases"]) == (4, 1)
     assert ran["K3"].facts["publish"]["judged"] is False
-    assert ran["K4"].facts == {"taken": {"exit": 1, "written": False},
-                               "not_chosen": {"exit": 1, "written": False}}
+    assert [ran[k].facts["progress_stage"] for k in ("K1", "K2", "K3")] == ["published"] * 3
+    assert ran["K4"].facts == {
+        "taken": {"exit": 1, "written": False, "refused_fields": []},
+        "not_chosen": {"exit": 1, "written": False, "refused_fields": []},
+        "budget": {"exit": 1, "written": False, "refused_fields": ["num_train"]}}
     text = json.dumps([(p.detail, p.facts) for p in ran.values()])
     for forbidden in (str(tmp_path), "127.0.0.1", "localhost", "http://"):
         assert forbidden not in text, f"the report carries {forbidden!r}"
     workspaces = work / "k" / "workspaces"
     assert sorted(p.name for p in workspaces.iterdir()) == [probe.DATA_FLOW_WORKSPACE]
+    # The runner's progress files, one per job, named as the runner names them.
+    assert sorted(p.name for p in (work / "k").glob("*.progress.json")) == sorted(
+        f"{job}.progress.json" for job in probe.DATA_FLOW_JOBS.values())
+    home = tmp_path / "home"
+    assert sorted(str(p.relative_to(home)) for p in home.rglob("*")) == [
+        ".shepherd", ".shepherd/ontologies"]
 
 
 def _store_file(work, role):
@@ -634,8 +651,32 @@ def _without_expectation(argv, role):
     return out
 
 
+def _without(argv, flag):
+    """`argv` without `flag` and its value: a command run without that argument."""
+    out = list(argv)
+    at = out.index(flag)
+    del out[at:at + 2]
+    return out
+
+
+def _progress_without_refusal(work, job):
+    """Job `job`'s progress file rewritten without its ``refused`` key, as a
+    build before 2605b12 left it: refused for a number, without saying which."""
+    path = work / "k" / f"{job}.progress.json"
+    progress = json.loads(path.read_text())
+    progress.pop("refused", None)
+    path.write_text(json.dumps(progress))
+
+
 class _Done:
     returncode, stdout, stderr = 0, "", ""
+
+
+class _Crashed:
+    """A build that ended with exit 1 before writing anything, for a reason of
+    its own: not a refusal (T08 review R2)."""
+    returncode, stdout = 1, ""
+    stderr = "Traceback (most recent call last):\n  ...\nMemoryError\n"
 
 
 #: Each check's broken variants: the job whose command is changed, how (run,
@@ -671,6 +712,18 @@ BROKEN = {
         "build-probe-k4-not-chosen", "argv",
         lambda probe, work, argv: _without_expectation(argv, "mondo"),
         "K4", "the build of not chosen ended with exit 0", ()),
+    # T08 review R2-R3 (2026-11-30): an exit 1 is not the refusal by itself,
+    # and the job's progress is what its page reads.
+    "K3: a build run without the runner's progress file": (
+        "build-probe-k3", "argv", lambda probe, work, argv: _without(argv, "--progress-file"),
+        "K3", "the build's progress does not say it published", ("K4",)),
+    "K4: a build that crashed with exit 1 instead of refusing the taken name": (
+        "build-probe-k4-taken", "instead", lambda *args: _Crashed(),
+        "K4", "the build of taken ended with exit 1, not with the refusal it is for", ()),
+    "K4: a budget refusal whose progress does not say which field": (
+        "build-probe-k4-budget", "after",
+        lambda probe, work: _progress_without_refusal(work, "build-probe-k4-budget"),
+        "K4", "names [] as the number fields its refusal is about, not ['num_train']", ()),
 }
 
 
