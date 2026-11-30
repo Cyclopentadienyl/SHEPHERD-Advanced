@@ -93,7 +93,9 @@ python scripts/build_knowledge_graph.py \
   validation, so `--num-train 200 --num-val 50` (the demo's budget) was refused: "--num-train=200 cannot cover 8442
   allocated diseases; every allocated disease must receive at least one sample. Nothing was written." The build
   above (10,000 and 2,500, at that fraction) built 57,279 nodes and 619,826 edges in about a minute on a CPU
-  container.
+  container. *(2026-11-30: since the T08 fix that gives each refusal its field, the same refusal reads "--num-train
+  is 200, which cannot cover the 8,442 diseases allocated to training. Every allocated disease must receive at least
+  one sample."; the Datasets page names the field "Train samples" instead.)*
 
 The deployment guide (§4.5) has the build's other flags, its exit codes and what each refusal means.
 
