@@ -13,6 +13,40 @@ the base the check was last revised on.
 isolation; what that adds to the GB10 run is §5. The text above and §1–§4 are as written at `500a8d6`, with a pointer
 where a sentence no longer holds.
 
+**2026-11-29 (the Datasets round's T08).** The probe adds four required probes, `K1`–`K4` (phase `"data_flow"`),
+appended to `m2_acceptance.demo.required` after `W12`: **73** entries, the 69 above unchanged in name and order; the
+real-data list stays 15, S1 stays informational, and no option or earlier key changed, so §4's command runs them. They
+run in every run but `--download-only`, after phases M, R and F, on the synthetic source set in the checkout
+(`tests/fixtures/sources/`) served on 127.0.0.1, through the two commands the Datasets page runs
+(`scripts/acquire_sources.py`, `scripts/build_knowledge_graph.py`) under `<work>/k`: K1 `sources` (per role `sha256`,
+`size_bytes`, `method` `"download"`, `verification` `"buildable"`, `hops` 1, `counts`, the declared release) and
+`requests` 8; K2 `stored_files` 4, `receipts_per_file` 2, `methods` `["download", "server_file"]`; K3 `kg_digest`,
+`dataset_record` (origin `"files"`, its four `sources` digests K1's), `train_diseases` 4, `val_diseases` 1,
+`disease_overlap` 0, `files_verified`, `build_seconds` and `publish` (`filesystem`, `rename_noreplace`, `judged`
+`false`: the filesystem type INTERFACE_SPEC §6 risk 4 asks T08 to record, never a pass condition *(2026-11-30: the
+type of the filesystem that holds `--work-dir`, not the deployment's workspaces root's; see below)*); K4 `taken` and
+`not_chosen`, each `{"exit": 1, "written": false}`. §3's next revision requires them by the tested commit's lists (73
+and 15) and gates on no time. They check no official release, network or device. Run on the CPU in the round's
+container only (`tests/unit/test_probe_download_phase.py`); the owner's steps for the data flow are
+[`../datasets-pipeline/ACCEPTANCE_SHEET.md`](../datasets-pipeline/ACCEPTANCE_SHEET.md).
+
+**2026-11-30 (the probe and sheet review, T08-R1 to R4).** The list and the IDs are unchanged (73 and 15); K1–K4
+check more, and three keys are new. **The filesystem** (R1): K3 publishes in `<work>/k/workspaces`, so its `publish`
+names the filesystem that holds the run's `--work-dir` and whether that answers the no-replace rename. It is the
+GB10's workspaces filesystem only if §4 step 1's `--work-dir` is on it; real builds publish in the shared workspaces
+root, beside their target, and the acceptance records that root's type itself, read-only (`findmnt -no FSTYPE -T
+<root>`, the sheet's part B step 6, into its `environment.md`). **As jobs** (R3): each command now gets the job
+runner's `--job-id` and `--progress-file` (`<work>/k/<job id>.progress.json`, named as the runner names it), so it
+runs as a Datasets job runs, not as by hand, and the progress is read as the job's page reads it: K1, K2 and K3 add
+`progress_stage` `"published"` (K1 also checks each role's progress item buildable by the stored digest). **The
+refusals** (R2, R3): each K4 case must also say its own refusal in its output (looked for, never reported: a crash
+or another refusal that exits 1 fails K4), its progress must stop short of a publish and name exactly the number
+fields its refusal is about, and a third case, `budget` (a train budget of 3 for the 4 diseases the set allocates to
+training), is refused for `num_train`: K4 is `taken`, `not_chosen` and `budget`, each `{"exit": 1, "written":
+false, "refused_fields": [...]}`, `[]`, `[]` and `["num_train"]`. **Outside the work directory** (R4): the builds
+make an empty `~/.shepherd/ontologies` in the probe's HOME when it is missing (the ontology loader's default cache,
+as a product build job makes it), and nothing else.
+
 - **What was verified, and where.** On the CPU in the round's container only: `tests/unit/test_probe_m2_phase.py`
   runs the demo phase end to end and checks every new probe's facts against the disk
   (`test_the_demo_phase_passes_and_every_required_probe_runs`, with `_check_the_research_comparison_flow` and

@@ -371,6 +371,38 @@ which stays that script's record:
     inside the server's process and no route exposes it, and a figure taken
     in the probe's process would describe the probe. What the readings do not
     cover is listed with them (`SERVED_READINGS_NOT_COVERED`).
+
+The Datasets round's data flow (its T08; docs/working/datasets-pipeline/
+INTERFACE_SPEC.md §5.7), phase K, in every run but a download-only one, after
+the other phases, and **required**: K1-K4 are in the demo part's list after
+W12 and count for the exit status like every other probe. Functional only,
+on the synthetic source set in the checkout (`tests/fixtures/sources/`)
+served on 127.0.0.1, under <work>/k with a source files folder, an import
+folder and a workspaces folder of its own; each step is one of the two
+commands the Datasets page runs as its data jobs (`scripts/acquire_sources.py`,
+`scripts/build_knowledge_graph.py`), started as its own process with the
+arguments those jobs give it, the job runner's ``--job-id`` and
+``--progress-file`` included, and no deployment setting, and what it left is
+read by the product's own readers (the source store's listing and receipts,
+the whole workspace check, the job's progress as the runner reads it):
+    the four files got over HTTP, one redirect each, each kept once as its
+    role, buildable, with one receipt naming the URL asked for and its hop,
+    the job's progress saying it published (K1); the same bytes from an
+    import folder: the same stored files, each with a second receipt, the
+    user's files copied and unchanged (K2); a workspace built from the four
+    stored files, each named by its path and digest: published whole with
+    nothing left beside it, verified (`verify_workspace`), its dataset record
+    naming the store's four digests, the store unchanged (K3); a build to the
+    taken name, one naming a file whose bytes are not the ones chosen and one
+    whose train budget cannot cover the diseases allocated to training, each
+    refused (exit 1) in its own words with the workspaces folder unchanged,
+    its progress naming the number fields the refusal is about (K4). K3 also
+    records the filesystem that holds ``--work-dir`` (it publishes in
+    <work>/k/workspaces) and whether it answers the kernel's no-replace
+    rename (`_publish_filesystem`), **informational**: recorded, never judged,
+    and the deployment's workspaces root's only when the work directory is on
+    that filesystem. No official release, network or device is checked here:
+    the official sources are phase G's.
 """
 from __future__ import annotations
 
@@ -2318,6 +2350,13 @@ M2_DEMO_REQUIRED: Tuple[str, ...] = (
     # and research is refused naming it, the CPU holds nothing; a bad candidate
     # keeps the model; the stop; research after it; device switches.
     "W12",
+    # The Datasets round's data flow (T08), phase K, after every earlier ID:
+    # the synthetic source files got over loopback HTTP by the acquisition
+    # command and kept with receipts (K1), the same bytes from an import folder
+    # the same stored files (K2), a workspace built from them by the build
+    # command, verified, its record naming the store's digests (K3), and a
+    # taken name and a file not chosen each refused with nothing written (K4).
+    "K1", "K2", "K3", "K4",
 )
 #: R8, the unchanged-workspace check, runs last, after M4's RT1-RT3 and M5's
 #: RW1-RW3; R2 runs after R4.finetune, whose child it strips.
@@ -2401,7 +2440,16 @@ def m2_acceptance(report: Report, real_requested: bool) -> Dict[str, Any]:
             "start, warm-up and steady-state request times and its process's memory, "
             "informational and never required, so no reading, however slow or large, leaves "
             "the acceptance incomplete, and nothing it reads is judged. Nor does its failure "
-            "set the run's exit status."
+            "set the run's exit status. It carries the Datasets round's data flow too "
+            "(K1-K4), on the synthetic source set and this machine's CPU and filesystem, "
+            "loopback only: the four source files got over HTTP by the acquisition command "
+            "into a source files folder of its own, each kept once as its role with a "
+            "receipt; the same bytes from an import folder the same stored files with a second "
+            "receipt; a workspace built from them by the build command, published whole and "
+            "verified, its dataset record naming the store's digests; and a build to a taken "
+            "name and one naming a file that is not the one chosen each refused, nothing "
+            "written. The filesystem the workspace is published on is recorded, never judged. "
+            "No official release, network or device is checked by them."
         ),
     }
 
@@ -9239,6 +9287,544 @@ def phase_real_build(
 
 
 # =============================================================================
+# Phase K — the data flow: source files got over HTTP, a workspace built from them
+# =============================================================================
+#: The Datasets round's data-flow probes (T08; INTERFACE_SPEC §5.7), every one
+#: required, after W12, in the demo part (`M2_DEMO_REQUIRED`): synthetic files,
+#: the CPU and loopback only, so they say nothing of a network or a device.
+DATA_FLOW_PROBES: Tuple[str, ...] = ("K1", "K2", "K3", "K4")
+#: The synthetic source set in the checkout (`tests/fixtures/sources/`, its
+#: README), each file under the name the source store keeps it by
+#: (`source_store.CANONICAL_NAMES`).
+DATA_FLOW_FIXTURE = Path("tests") / "fixtures" / "sources"
+DATA_FLOW_FILES: Dict[str, str] = {
+    "mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+    "genes_to_phenotype": "genes_to_phenotype.txt",
+}
+#: The build the fixture's README states its budget for: 27 nodes, 69 edges,
+#: 4 training diseases and 1 validation disease.
+DATA_FLOW_BUILD: Tuple[str, ...] = (
+    "--feature-dim", "64", "--generate-samples", "--num-train", "200", "--num-val", "50",
+    "--val-disease-fraction", "0.2", "--sample-seed", "42",
+)
+#: K4's third build: the same numbers but a train budget of 3, below the 4
+#: diseases the set allocates to training (`workspace.require_budget_coverage`).
+DATA_FLOW_SHORT_BUILD: Tuple[str, ...] = (
+    "--feature-dim", "64", "--generate-samples", "--num-train", "3", "--num-val", "50",
+    "--val-disease-fraction", "0.2", "--sample-seed", "42",
+)
+DATA_FLOW_WORKSPACE = "probe-sources-build"
+DATA_FLOW_OTHER_WORKSPACE = "probe-sources-not-chosen"
+#: Each command's job id, in the runner's form for its kind: it names the
+#: command's staging (`<sources>/.incoming/<id>/`, `<workspaces>/.build-<id>`),
+#: each receipt and its progress file (`job_progress.progress_file`), so what
+#: a run left behind is told apart by it.
+DATA_FLOW_JOBS: Dict[str, str] = {
+    "download": "sources-probe-k1", "intake": "sources-probe-k2", "build": "build-probe-k3",
+    "taken": "build-probe-k4-taken", "not_chosen": "build-probe-k4-not-chosen",
+    "budget": "build-probe-k4-budget",
+}
+#: **K4's refusals, each by one stable phrase of its own words** (T08 review
+#: R2, 2026-11-30): looked for in the command's output, never copied into the
+#: report (the words name paths), so a build that ends with exit 1 for another
+#: reason (a crash, another refusal) is not taken for the refusal K4 asks for.
+#: The taken name's is `workspace_build.check_request`'s, the file not chosen's
+#: `workspace_build._check_digest`'s, the budget's
+#: `workspace.require_budget_coverage`'s. With them, the number fields each
+#: refusal is about, as its job writes them to its progress (``refused``,
+#: `JobProgress.refused`, since 2605b12): none for the first two.
+DATA_FLOW_REFUSALS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
+    "taken": ("is already there, and a build never replaces anything", ()),
+    "not_chosen": ("is not the file chosen", ()),
+    "budget": ("which cannot cover the", ("num_train",)),
+}
+#: How long one command may take; the synthetic set takes seconds.
+_DATA_FLOW_SECONDS = 600.0
+_DATA_FLOW_SCRIPTS: Dict[str, str] = {
+    "acquire": "scripts/acquire_sources.py", "build": "scripts/build_knowledge_graph.py",
+}
+_BUILD_FLAGS: Dict[str, str] = {
+    "mondo": "--mondo-path", "hpo": "--hpo-path", "phenotype_hpoa": "--phenotype-hpoa-path",
+    "genes_to_phenotype": "--genes-to-phenotype-path",
+}
+_FILESYSTEM_TYPE = re.compile(r"[A-Za-z0-9_.+-]{1,32}")
+
+
+class _SourceServer:
+    """The synthetic set served on 127.0.0.1, as an in-house mirror would
+    serve it: `/obo/<name>` answers with one redirect to `/releases/<name>`,
+    which holds the bytes. Every request is counted; nothing else is served.
+    Loopback only: the phase contacts no other host."""
+
+    def __init__(self, bodies: Mapping[str, bytes]) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        served = dict(bodies)
+        requests: List[str] = []
+        unknown: List[str] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"
+
+            def log_message(self, *args: Any) -> None:  # quiet
+                pass
+
+            def do_GET(self) -> None:  # noqa: N802
+                requests.append(self.path)
+                if self.path.startswith("/obo/") and self.path[5:] in served:
+                    self.send_response(302)
+                    self.send_header("Location", f"{base}/releases/{self.path[5:]}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path.startswith("/releases/") and self.path[10:] in served:
+                    body = served[self.path[10:]]
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                unknown.append(self.path)
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        base = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self.base = base
+        self.requests, self.unknown = requests, unknown
+
+    def url(self, name: str) -> str:
+        return f"{self.base}/obo/{name}"
+
+    def release(self, name: str) -> str:
+        return f"{self.base}/releases/{name}"
+
+    def __enter__(self) -> "_SourceServer":
+        import threading
+
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+def _data_flow_cli(script: str, argv: Sequence[str]) -> Any:
+    """One of the two commands (`_DATA_FLOW_SCRIPTS`) as its own process, from
+    the checkout, as an operator or the job runner starts it, its output
+    captured (the console gets its last lines when it fails; the report never
+    does). **Its environment is the probe's**: no deployment setting
+    (`_M5_SETTINGS`), so neither the deployment's source files folder nor its
+    workspaces root reaches it, which it would not read anyway, since every
+    folder and file is named on its command line; the probe's own saved
+    settings file (`_probes_own_settings_file`, inherited); no proxy, since
+    the only server is on loopback; and no job owner (`OWNER_ENV`): the
+    runner is not there to name itself, so a command given a progress file
+    (`_as_job`) watches the parent it had when it began to report, the probe,
+    which waits for it here (`job_progress.JobProgress`)."""
+    import subprocess
+
+    from src.utils.job_progress import OWNER_ENV
+
+    env = {key: value for key, value in os.environ.items()
+           if key not in _M5_SETTINGS and key != OWNER_ENV and "proxy" not in key.lower()}
+    return subprocess.run(
+        [sys.executable, str(project_root / _DATA_FLOW_SCRIPTS[script]), *argv],
+        cwd=str(project_root), env=env, capture_output=True, text=True,
+        timeout=_DATA_FLOW_SECONDS)
+
+
+def _as_job(job: str, directory: Path) -> List[str]:
+    """**What the job runner appends to a data job's command**
+    (`TrainingManager._data_start_locked`): its id and its progress file,
+    named as the runner names it (`job_progress.progress_file`), here in
+    `directory` instead of beside a job record. *T08 review R3 (2026-11-30):
+    the probe passed the id only, so a command ran as by hand, writing no
+    progress and naming a refused number by its flag.*"""
+    from src.utils.job_progress import progress_file
+
+    return ["--job-id", job, "--progress-file", str(progress_file(directory, job))]
+
+
+def _job_progress(job: str, directory: Path) -> Dict[str, Any]:
+    """What job `job`'s command wrote to its progress file, as the runner reads
+    it for the job's page (`job_progress.read_progress`); {} for none."""
+    from src.utils.job_progress import progress_file, read_progress
+
+    return read_progress(progress_file(directory, job)) or {}
+
+
+def _said_published(job: str, directory: Path, what: str) -> str:
+    """Job `job`'s progress says it published, under its own id, and names no
+    refusal: what the runner reads as a complete job (`PUBLISHED`)."""
+    from src.utils.job_progress import PUBLISHED
+
+    progress = _job_progress(job, directory)
+    assert progress.get("job_id") == job and progress.get("stage") == PUBLISHED, (
+        f"{what}'s progress does not say it published, as its job's page reads it")
+    assert "refused" not in progress, f"{what}'s progress names a refusal"
+    return str(progress["stage"])
+
+
+def _command_failed(done: Any, what: str, outcome: str, *, but: str = "") -> ProbeFailure:
+    """`what` ended with another exit than it should (or with the right one,
+    `but` not as it should): the console gets the command's last lines, the
+    report its exit status only (its words name paths)."""
+    tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-12:])
+    print(f"         {what}: exit {done.returncode}; its last lines:\n{tail}")
+    return ProbeFailure(f"{what} ended with exit {done.returncode}" + (f", {but}" if but else ""),
+                        {"outcome": outcome, "exit": done.returncode})
+
+
+def _publish_filesystem(directory: Path) -> Dict[str, Any]:
+    """Where a build publishes, as this machine's kernel says: the type of the
+    filesystem that holds `directory` (`/proc/self/mountinfo`, the longest
+    mount point above it) and whether it answers ``renameat2``'s no-replace
+    flag, which decides how `file_modes.publish_directory` publishes (the
+    kernel's one step, or the fallback's claim-then-rename, whose empty claim
+    is visible for a moment; INTERFACE_SPEC §6 risk 4). **Recorded, never
+    judged**: either way a workspace is published whole or not at all.
+    **The filesystem of `directory` only**: phase K passes its own
+    <work>/k/workspaces, so this is the filesystem of ``--work-dir``. A real
+    build publishes beside its target in the deployment's workspaces root
+    (`workspace_build.write_and_publish`), which is the same filesystem only
+    when the work directory is on it; the acceptance records the root's type
+    on its own (docs/working/datasets-pipeline/ACCEPTANCE_SHEET.md, part B
+    step 6). *T08 review R1, 2026-11-30.*"""
+    from src.utils import file_modes
+
+    facts: Dict[str, Any] = {"judged": False, "filesystem": None, "rename_noreplace": None}
+    target = directory.resolve()
+    try:
+        lines = Path("/proc/self/mountinfo").read_text().splitlines()
+    except OSError:
+        lines = []
+    best = ""
+    for line in lines:
+        parts = line.split(" ")
+        if "-" not in parts[6:]:
+            continue
+        separator = parts.index("-", 6)
+        point = parts[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+        inside = str(target) == point or str(target).startswith(point.rstrip("/") + "/")
+        if inside and len(point) >= len(best) and len(parts) > separator + 1:
+            best = point
+            kind = parts[separator + 1]
+            facts["filesystem"] = kind if _FILESYSTEM_TYPE.fullmatch(kind) else "unrecognised"
+    import ctypes
+
+    rename = file_modes._renameat2()
+    if rename is None:
+        facts["rename_noreplace"] = "not available here: the fallback publishes"
+        return facts
+    trial = directory / ".probe-rename-trial"
+    trial.mkdir()
+    moved = directory / ".probe-rename-trial-moved"
+    try:
+        answer = rename(file_modes._AT_FDCWD, os.fsencode(trial), file_modes._AT_FDCWD,
+                        os.fsencode(moved), file_modes._RENAME_NOREPLACE)
+        code = 0 if answer == 0 else ctypes.get_errno()
+    finally:
+        for left in (trial, moved):
+            if left.is_dir():
+                left.rmdir()
+    if code == 0:
+        facts["rename_noreplace"] = "answered: the kernel publishes in one step"
+    elif code in file_modes._NO_RENAMEAT2:
+        facts["rename_noreplace"] = "not answered: the fallback publishes"
+    else:
+        facts["rename_noreplace"] = "failed otherwise"
+    return facts
+
+
+def phase_data_flow(report: Report, work: Path) -> None:
+    """**The data path the Datasets page drives, through its two commands**
+    (the Datasets round, T08; INTERFACE_SPEC §5.7), on the synthetic source
+    set (`DATA_FLOW_FIXTURE`) served on loopback (`_SourceServer`), every
+    folder under `<work>/k/`: a source files folder, an import folder and a
+    workspaces folder of the probe's own. Each command runs as its own
+    process (`_data_flow_cli`) with the arguments the page's jobs give it
+    (`source_acquisition`, `workspace_builds`) and those the job runner
+    appends, its id and its progress file (`_as_job`: `<work>/k/<job
+    id>.progress.json`), and what it left is read by the readers the product
+    reads it by: the source store's listing and receipts
+    (`source_store.list_store`, `resolve`), the whole workspace check
+    (`verify_workspace`) and the job's progress as the runner reads it for
+    the job's page (`job_progress.read_progress`: the ``published`` stage, a
+    refusal's ``refused`` fields). Nothing is hashed here: a stored file is
+    held to the bytes served, byte for byte, and its digest to the one the
+    build took from the bytes it parsed.
+
+    - K1: the four files got by `acquire_sources.py` over HTTP, one redirect
+      each: kept once each as its role, buildable, with one receipt naming
+      the URL asked for and the hop, and no staging left; the job's progress
+      says it published, each role buildable by the stored digest.
+    - K2: the same bytes from an import folder: the same four stored files,
+      each with a second receipt, the user's files copied, not linked; the
+      job's progress says it published.
+    - K3: a workspace built by `build_knowledge_graph.py` from the four
+      stored files, each named by path and digest: published whole, verified
+      by the workspace check, its dataset record naming the store's four
+      digests, no staging left, the store unchanged; the job's progress says
+      it published. The filesystem of ``--work-dir`` (where it publishes) is
+      recorded and never judged (`_publish_filesystem`).
+    - K4: a build to the taken name, one naming a file whose bytes are not
+      the ones chosen, and one whose train budget cannot cover the diseases
+      allocated to training, each refused (exit 1) in its own words
+      (`DATA_FLOW_REFUSALS`, looked for in its output, never reported) with
+      nothing written: the workspaces folder unchanged, file by file and
+      directory by directory; its progress does not say published and names
+      exactly the number fields the refusal is about (none, none, the train
+      budget, with its words), which the page names by their labels.
+
+    The builds (K3, and those of K4 that get past their first checks)
+    create ``~/.shepherd/ontologies`` in the HOME they run with when it is
+    missing, as a product build job does: the ontology loader makes its
+    default cache folder (`src.ontology.loader.default_cache_dir`) even when
+    every file is named, and the job's arguments name no other. It is the one
+    folder phase K makes outside `<work>/k`, and it stays empty: nothing is
+    read from it or written into it (T08 review R4, 2026-11-30).
+
+    Functional only: no network but loopback, no official release, no
+    device. The official sources are phase G's and the round's A21; the
+    browser upload, the third way a file arrives, is the service's
+    (`POST /api/v1/uploads/{kind}`, W2-W5 ask it only as a gated route)."""
+    from src.config.kg_sources import SOURCE_ROLES
+    from src.kg import source_store
+    from src.utils.job_progress import PUBLISHED
+
+    print("\nK. The data flow: source files got over HTTP, a workspace built from them")
+    root = work / "k"
+    store, intake, workspaces = root / "sources", root / "intake", root / "workspaces"
+    state: Dict[str, Any] = {}
+
+    def _stored() -> Dict[str, Any]:
+        """The store as its listing reads it, by role; every entry usable."""
+        entries = source_store.list_store(store)
+        roles = [entry.role for entry in entries]
+        assert sorted(roles) == sorted(SOURCE_ROLES) and len(set(roles)) == len(roles), (
+            f"the store lists {len(entries)} file(s) for the roles {sorted(roles)}, not one "
+            "for each of the four")
+        for entry in entries:
+            assert entry.problem is None, f"the stored {entry.role} file is not usable"
+            assert entry.buildable, f"no receipt says the stored {entry.role} file is buildable"
+        return {entry.role: entry for entry in entries}
+
+    def _acquired() -> Tuple[str, Dict[str, Any]]:
+        fixture = project_root / DATA_FLOW_FIXTURE
+        missing = [name for name in DATA_FLOW_FILES.values() if not (fixture / name).is_file()]
+        if missing:
+            raise SkipProbe(f"the synthetic source set is not in this checkout "
+                            f"({DATA_FLOW_FIXTURE}: {', '.join(missing)})")
+        bodies = {role: (fixture / name).read_bytes() for role, name in DATA_FLOW_FILES.items()}
+        store.mkdir(parents=True)
+        job = DATA_FLOW_JOBS["download"]
+        with _SourceServer({DATA_FLOW_FILES[role]: body for role, body in bodies.items()}) \
+                as server:
+            urls = {role: server.url(name) for role, name in DATA_FLOW_FILES.items()}
+            done = _data_flow_cli("acquire", [
+                "--sources-dir", str(store), "--allowed-host", "127.0.0.1",
+                *(f"{role}={urls[role]}" for role in SOURCE_ROLES), *_as_job(job, root)])
+            releases = {role: server.release(name) for role, name in DATA_FLOW_FILES.items()}
+            requests, unknown = len(server.requests), len(server.unknown)
+        if done.returncode != 0:
+            raise _command_failed(done, "the acquisition", "not_kept")
+        stored = _stored()
+        facts: Dict[str, Any] = {}
+        for role in SOURCE_ROLES:
+            entry = stored[role]
+            assert entry.filename == DATA_FLOW_FILES[role], (
+                f"the stored {role} file is not named as the store names it")
+            assert entry.path.read_bytes() == bodies[role], (
+                f"the stored {role} file is not the bytes served")
+            assert entry.size_bytes == len(bodies[role]), (
+                f"the stored {role} file's size is not the bytes served")
+            assert len(entry.receipts) == 1, (
+                f"the {role} file has {len(entry.receipts)} receipts after one acquisition")
+            receipt = entry.receipts[0]
+            assert (receipt.method, receipt.verification, receipt.job_id) == (
+                "download", "buildable", job), (
+                f"the {role} receipt says {receipt.method}, {receipt.verification}, not a "
+                "buildable download of this job")
+            assert receipt.locator == urls[role] and receipt.resolved == (releases[role],), (
+                f"the {role} receipt does not name the URL asked for and its one hop")
+            facts[role] = {"sha256": entry.sha256, "size_bytes": entry.size_bytes,
+                           "method": receipt.method, "verification": receipt.verification,
+                           "hops": len(receipt.resolved), "counts": dict(receipt.counts),
+                           **_reportable_version(receipt.declared_version)}
+        assert not (store / source_store.INCOMING / job).exists(), (
+            "the acquisition left its staging behind")
+        assert unknown == 0 and requests == 2 * len(SOURCE_ROLES), (
+            f"the server was asked {requests} time(s), {unknown} for something it does not "
+            f"serve; the four files and their redirects are {2 * len(SOURCE_ROLES)}")
+        stage = _said_published(job, root, "the acquisition")
+        items = _job_progress(job, root).get("items") or {}
+        for role in SOURCE_ROLES:
+            said = items.get(role) if isinstance(items.get(role), Mapping) else {}
+            assert (said.get("level"), said.get("sha256")) == ("buildable", stored[role].sha256), (
+                f"the acquisition's progress does not say the {role} file is buildable, by the "
+                "stored digest")
+        state.update(bodies=bodies, digests={r: stored[r].sha256 for r in SOURCE_ROLES})
+        return "the four files were got over HTTP and kept once each, with a receipt", {
+            "sources": facts, "requests": requests,
+            "served_from": "loopback, one redirect per file", "progress_stage": stage}
+
+    report.run("K1", "data_flow",
+               "Datasets: the four source files got over HTTP by the acquisition command, "
+               "each kept once as its role with a receipt", _acquired)
+
+    def _same_bytes_again() -> Tuple[str, Dict[str, Any]]:
+        if "digests" not in state:
+            raise SkipProbe("K1 did not keep the four files")
+        intake.mkdir(parents=True)
+        given = {role: intake / name for role, name in DATA_FLOW_FILES.items()}
+        for role, path in given.items():
+            path.write_bytes(state["bodies"][role])
+        job = DATA_FLOW_JOBS["intake"]
+        done = _data_flow_cli("acquire", ["--sources-dir", str(store),
+                                          *(f"{role}={given[role]}" for role in SOURCE_ROLES),
+                                          *_as_job(job, root)])
+        if done.returncode != 0:
+            raise _command_failed(done, "the acquisition from the import folder", "not_kept")
+        stored = _stored()
+        for role in SOURCE_ROLES:
+            entry = stored[role]
+            assert entry.sha256 == state["digests"][role], (
+                f"the {role} file is stored again under another digest")
+            methods = [(r.method, r.job_id) for r in entry.receipts]
+            assert methods == [("download", DATA_FLOW_JOBS["download"]), ("server_file", job)], (
+                f"the {role} file's receipts are {[m for m, _ in methods]}, not the download's "
+                "and then the import folder's")
+            assert entry.receipts[1].locator == DATA_FLOW_FILES[role]
+            assert sum(1 for p in (store / role).iterdir() if not p.name.startswith(".")) == 1, (
+                f"the store holds more than one {role} directory")
+            user = given[role].stat()
+            assert user.st_nlink == 1 and user.st_ino != entry.path.stat().st_ino, (
+                f"the import folder's {role} file was linked into the store, not copied")
+            assert given[role].read_bytes() == state["bodies"][role], (
+                f"the import folder's {role} file was changed")
+        assert not (store / source_store.INCOMING / job).exists(), (
+            "the acquisition left its staging behind")
+        stage = _said_published(job, root, "the acquisition from the import folder")
+        return "the same bytes from the import folder are the same stored files", {
+            "stored_files": len(stored), "receipts_per_file": 2,
+            "methods": ["download", "server_file"], "same_digests": True,
+            "progress_stage": stage}
+
+    report.run("K2", "data_flow",
+               "Datasets: the same bytes from an import folder are the same stored files, "
+               "each with a second receipt", _same_bytes_again)
+
+    def _build_argv(name: str, job: str, expected: Mapping[str, str],
+                    numbers: Sequence[str] = DATA_FLOW_BUILD) -> List[str]:
+        """The arguments the build job gives (`workspace_builds.start_build`):
+        each file by its stored path and the digest it was chosen by, the
+        numbers, then the runner's (`_as_job`)."""
+        argv = ["--workspace", str(workspaces / name)]
+        for role in SOURCE_ROLES:
+            path = source_store.resolve(store, role, state["digests"][role])
+            argv += [_BUILD_FLAGS[role], str(path), "--expect-sha256", f"{role}={expected[role]}"]
+        return [*argv, *numbers, *_as_job(job, root)]
+
+    def _built() -> Tuple[str, Dict[str, Any]]:
+        if "digests" not in state:
+            raise SkipProbe("K1 did not keep the four files")
+        workspaces.mkdir(parents=True)
+        held = snapshot(store, include_dirs=True)
+        started = time.time()
+        done = _data_flow_cli("build", _build_argv(DATA_FLOW_WORKSPACE, DATA_FLOW_JOBS["build"],
+                                                   state["digests"]))
+        seconds = round(time.time() - started, 1)
+        if done.returncode != 0:
+            raise _command_failed(done, "the build", "not_published")
+        workspace = workspaces / DATA_FLOW_WORKSPACE
+        beside = sorted(p.name for p in workspaces.iterdir() if p.name != DATA_FLOW_WORKSPACE)
+        assert workspace.is_dir() and not beside, (
+            f"the workspaces folder holds {beside} beside the workspace")
+        try:
+            bound, cohorts, files, record = verify_workspace(workspace)
+        except Exception as exc:  # noqa: BLE001 — classified, never copied
+            raise ProbeFailure("the published workspace does not verify",
+                               {"outcome": "not_verified", "error_type": type(exc).__name__}
+                               ) from None
+        assert (record.binding, record.origin) == ("verified", "files"), (
+            f"the build's record is {record.binding}, origin {record.origin}")
+        recorded = {entry["role"]: entry["digest"] for entry in record.summary()["sources"]}
+        differ = sorted(role for role in SOURCE_ROLES
+                        if recorded.get(role) != state["digests"][role])
+        assert not differ, (
+            f"the dataset record names other {differ} files than the store's, by digest")
+        overlap = cohorts.disease_sets["train"] & cohorts.disease_sets["val"]
+        assert not overlap, "the built cohorts share a disease"
+        assert_untouched(held, store, "the build", include_dirs=True)
+        stage = _said_published(DATA_FLOW_JOBS["build"], root, "the build")
+        state["workspace"] = workspace
+        return "a workspace was built from the stored files, published and verified", {
+            "kg_digest": bound["kg"],
+            "dataset_record": _record_facts(record),
+            "sources_joined_by_digest": True,
+            "files_verified": len(files),
+            "train_diseases": len(cohorts.disease_sets["train"]),
+            "val_diseases": len(cohorts.disease_sets["val"]),
+            "disease_overlap": len(overlap),
+            "build_seconds": seconds,
+            "progress_stage": stage,
+            "publish": _publish_filesystem(workspaces),
+        }
+
+    report.run("K3", "data_flow",
+               "Datasets: a workspace built from the four stored files by the build command, "
+               "published whole, verified, its record naming the store's digests", _built)
+
+    def _refusals() -> Tuple[str, Dict[str, Any]]:
+        if "workspace" not in state:
+            raise SkipProbe("K3 did not publish a workspace")
+        digests = state["digests"]
+        # The HPO file's digest chosen for MONDO: the file named is not the
+        # one chosen, as after a change of the file between choice and build.
+        not_chosen = {**digests, "mondo": digests["hpo"]}
+        held = snapshot(workspaces, include_dirs=True)
+        facts: Dict[str, Any] = {}
+        for case, name, expected, numbers in (
+                ("taken", DATA_FLOW_WORKSPACE, digests, DATA_FLOW_BUILD),
+                ("not_chosen", DATA_FLOW_OTHER_WORKSPACE, not_chosen, DATA_FLOW_BUILD),
+                ("budget", DATA_FLOW_OTHER_WORKSPACE, digests, DATA_FLOW_SHORT_BUILD)):
+            job, what = DATA_FLOW_JOBS[case], f"the build of {case.replace('_', ' ')}"
+            phrase, fields = DATA_FLOW_REFUSALS[case]
+            done = _data_flow_cli("build", _build_argv(name, job, expected, numbers))
+            if done.returncode != 1:
+                raise _command_failed(done, what,
+                                      "accepted" if done.returncode == 0 else "failed_otherwise")
+            if phrase not in done.stdout + done.stderr:
+                # An exit 1 for another reason (a crash, another refusal):
+                # not the refusal this case asks for (T08 review R2).
+                raise _command_failed(done, what, "failed_otherwise",
+                                      but="not with the refusal it is for")
+            assert_untouched(held, workspaces, f"the refused build ({case})", include_dirs=True)
+            progress = _job_progress(job, root)
+            assert progress.get("job_id") == job and progress.get("stage") not in (
+                None, PUBLISHED), f"{what}'s progress does not say how far it got, short of a publish"
+            refused = progress.get("refused") or {}
+            assert sorted(refused) == sorted(fields), (
+                f"{what}'s progress names {sorted(refused)} as the number fields its refusal is "
+                f"about, not {sorted(fields)}")
+            assert all(phrase in str(words) for words in refused.values()), (
+                f"{what}'s progress does not give each field's words")
+            facts[case] = {"exit": done.returncode, "written": False,
+                           "refused_fields": sorted(refused)}
+        return ("a taken name, a file not chosen and a budget too small were each refused, "
+                "nothing written"), facts
+
+    report.run("K4", "data_flow",
+               "Datasets: a build to a taken name, one naming a file whose bytes are not the "
+               "ones chosen, and one whose train budget cannot cover its diseases, each refused "
+               "with nothing written", _refusals)
+
+
+# =============================================================================
 # Phase G — the download path, for real (opt-in; downloads whole ontologies)
 # =============================================================================
 #: The two ontologies a build consumes, and so the two this phase fetches.
@@ -9713,6 +10299,9 @@ def _run(args: argparse.Namespace, work: Path) -> int:
         if args.external_dir is not None:
             phase_real_build(report, work, args.external_dir, args.num_train, args.num_val,
                              mondo_path=args.mondo_path, hpo_path=args.hpo_path)
+        # The Datasets round's data flow (T08): synthetic files, the CPU and
+        # loopback only, so it runs in every run but a download-only one.
+        phase_data_flow(report, work)
     if args.download or args.download_only:
         phase_download(report, work)
 

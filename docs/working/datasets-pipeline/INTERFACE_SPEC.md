@@ -2148,6 +2148,13 @@ L-integration's, §5.7) must name `SHEPHERD_SOURCES_DIR` in a Ref line, since
 4. **renameat2 on the deployment filesystem.** On NFS-like filesystems the fallback has a visible empty-directory
    window, and a crash in that window leaves an empty directory that lists as "not a workspace". T08 records the GB10
    filesystem type.
+   *2026-11-30 (T08, review R1):* where it is recorded. The acceptance sheet's part B step 6
+   ([`ACCEPTANCE_SHEET.md`](ACCEPTANCE_SHEET.md)) records the shared workspaces root's filesystem type on the GB10,
+   read-only (`findmnt -no FSTYPE -T <root>`), into the run's `environment.md`: that root is where real builds
+   publish, beside their target. The probe's K3 `publish` fact (`_publish_filesystem`) records the filesystem that
+   holds the probe's `--work-dir` and whether it answers the no-replace rename, never judged; it is the root's only
+   when the work directory is on the same filesystem (`../ops-wiring-and-ui-ux/GB10_ACCEPTANCE.md`, its 2026-11-30
+   paragraph). Neither has run on the GB10 yet.
 5. **Parse time and memory.** Verification parses MONDO with pronto (53 MB OBO; 255 MB OWL if the OBO fails), and
    the build parses it again. That is correct: the build must read what it records. It costs about one minute on the
    container, and the measured times go into the evidence. There is no shared cache of parsed ontologies. Because
