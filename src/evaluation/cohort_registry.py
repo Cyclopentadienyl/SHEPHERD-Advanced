@@ -546,6 +546,10 @@ class ImportPlan(NamedTuple):
     task_fixture_bytes: Optional[bytes] = None
     task_fixture_samples_bytes: Optional[bytes] = None
     task_fixture_note: Optional[str] = None
+    #: Why no fixture is kept, as `src.kg.task_fixture.FIXTURE_STATES` names it
+    #: ("absent", "another_build", "unreadable"): what a page says without the
+    #: note, which names a server path and a command (T08, 2026-11-30).
+    task_fixture_state: Optional[str] = None
 
     @property
     def kind(self) -> Optional[str]:
@@ -1772,7 +1776,7 @@ def prepare_generated_import(
     verified_sha256 = reads[role].identity.sha256
     n_samples = len(reads[role].samples)
     del reads
-    fixture, fixture_files, fixture_note = _workspace_task_fixture(
+    fixture, fixture_files, fixture_note, fixture_state = _workspace_task_fixture(
         data_dir, manifest.identity.sha256, bound["kg"], role, verified_sha256)
 
     # The bytes kept are the bytes verified: each file is read once more and
@@ -1814,7 +1818,7 @@ def prepare_generated_import(
     return ImportPlan(label, role, version, preview_id(version), None, None, samples.data,
                       split_manifest_bytes=kept[MANIFEST_FILENAME].data,
                       task_fixture_bytes=record_bytes, task_fixture_samples_bytes=rows_bytes,
-                      task_fixture_note=fixture_note)
+                      task_fixture_note=fixture_note, task_fixture_state=fixture_state)
 
 
 def _generated_roles_of(split_files: Mapping[str, Any]) -> Tuple[str, ...]:
@@ -1842,13 +1846,15 @@ def generated_roles(data_dir: Path) -> Tuple[str, ...]:
 
 def _workspace_task_fixture(
     data_dir: Path, split_manifest_sha256: str, kg: str, role: str, samples_sha256: str,
-) -> Tuple[Optional[Dict[str, Any]], List[Tuple[str, str]], Optional[str]]:
+) -> Tuple[Optional[Dict[str, Any]], List[Tuple[str, str]], Optional[str], Optional[str]]:
     """The workspace's functional gene fixture of the role's split, as a
     generated split version keeps it (research comparison Stage 5b): its
     ``task_fixture`` block (`_task_fixture_block`), the two files to keep
     (the record and the role's rows, each by its path in the workspace and
-    the digest of the read that was parsed), and None; or no block, no file,
-    and why none is kept.
+    the digest of the read that was parsed), and None twice; or no block, no
+    file, why none is kept and that reason's fixture state
+    (`FIXTURE_STATES`; a record that does not describe the split is of
+    another build).
 
     **Read as a ``--split`` measurement of the workspace reads it**, by the
     one reader of a workspace's fixture (`src.kg.task_fixture.read_gene_fixture`),
@@ -1867,16 +1873,16 @@ def _workspace_task_fixture(
     try:
         fixture = read_gene_fixture(data_dir, manifest_sha256=split_manifest_sha256)
     except TaskFixtureError as exc:
-        return None, [], f"{exc.state.replace('_', ' ')}: {exc}"
+        return None, [], f"{exc.state.replace('_', ' ')}: {exc}", exc.state
     except OSError as exc:  # a sample file this account may not read
-        return None, [], f"the fixture cannot be read: {exc}"
+        return None, [], f"the fixture cannot be read: {exc}", "unreadable"
     record = fixture.record
     unbound = _task_fixture_unbound(record, role=role, kg=kg,
                                     split_manifest_sha256=split_manifest_sha256,
                                     samples_sha256=samples_sha256)
     if unbound:
         return None, [], (f"the workspace's fixture record does not describe the {role} split "
-                          f"this version keeps: {'; '.join(unbound)}")
+                          f"this version keeps: {'; '.join(unbound)}"), "another_build"
     block = _task_fixture_block(record, fixture.identity.sha256, role)
     # The reader's rules for the block, so a record the version could not
     # record as it is (a seed that is no whole number, no derivation counts)
@@ -1884,10 +1890,10 @@ def _workspace_task_fixture(
     problems = _task_fixture_shape_problems(block, None)
     if problems:
         return None, [], (f"the workspace's fixture record does not state what a version records "
-                          f"of it: {'; '.join(problems)}")
+                          f"of it: {'; '.join(problems)}"), "unreadable"
     return (block, [(f"{FIXTURE_DIR.as_posix()}/{FIXTURE_RECORD}", fixture.identity.sha256),
                     (f"{FIXTURE_DIR.as_posix()}/{record['files'][role]['name']}",
-                     fixture.samples[role].identity.sha256)], None)
+                     fixture.samples[role].identity.sha256)], None, None)
 
 
 # ---------------------------------------------------------------------------

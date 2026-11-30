@@ -82,8 +82,13 @@ class TestVerifySourceByLevel:
 
     def test_what_the_check_counts(self):
         assert verify_source("hpo", FIXTURE / "hp.obo").counts == {"terms": 12}
+        # The fixture's 24 annotation rows; its header line names the columns and is not
+        # one (A20, T08 2026-11-30: the receipt said "Rows 25").
         assert verify_source("phenotype_hpoa", FIXTURE / "phenotype.hpoa").counts == {
-            "rows": 25, "rows_with_hp_id": 24}
+            "rows": 24, "rows_with_hp_id": 24}
+        assert verify_source("genes_to_phenotype",
+                             FIXTURE / "genes_to_phenotype.txt").counts == {
+            "rows": 21, "rows_with_hp_id": 21}
 
     def test_an_owl_file_is_named_as_owl(self, tmp_path):
         owl = tmp_path / "m.owl"
@@ -123,6 +128,21 @@ class TestVerifySourceByLevel:
         with pytest.raises(SourceRefused) as caught:
             verify_source("phenotype_hpoa", path)
         assert caught.value.reason.startswith("Received 35.8 MB; this is an HTML page")
+
+    def test_a_policy_refusal_says_what_the_server_fetches_truly(self):
+        """A20 (T08, 2026-11-30): a loopback fixture refused by the destination policy read
+        "only public http and https addresses are fetched", untrue where an administrator
+        allows a host; the words say both, and name no setting (INTERFACE_SPEC §6 q. 2)."""
+        from types import SimpleNamespace
+
+        from src.kg.acquire import _fetch_words
+
+        said = _fetch_words([SimpleNamespace(reason="refused_by_policy", outcome=None,
+                                             status=None)])
+        assert said == ("Nothing was received: the address, or a redirect it gave, is refused: "
+                        "this server fetches public http and https addresses, and others only "
+                        "where its administrator has allowed the host."), said
+        assert "allowed_hosts" not in said and "yaml" not in said.lower()
 
     def test_a_limit_is_said_as_the_page_says_it(self, tmp_path, monkeypatch):
         """A22 audit (2026-11-30): a refusal said a limit by its own rule ("250.0 MB") beside

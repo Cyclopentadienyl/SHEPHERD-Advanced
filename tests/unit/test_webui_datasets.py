@@ -203,6 +203,22 @@ def test_a_refused_root_setting_is_said_without_its_path(tmp_path, monkeypatch):
     assert "secret-place" not in dsp.table_html(data, None, None)
 
 
+def test_the_details_say_which_tasks_the_workspace_can_be_fine_tuned_for(root, monkeypatch):
+    """A20 (T08, 2026-11-30; the mockup W3, H04): a built workspace's details had no task
+    row, so which tasks it is ready for was seen only on Fine-tune. They say it in
+    Fine-tune's words, from its own answer (`server_lists.task_readiness`)."""
+    from src.api.services import server_lists
+
+    _serving(monkeypatch, None)
+    data = dsp.read_datasets()
+    row = next(x for x in data["rows"] if x["name"] == "demo")
+    assert row["tasks"] == server_lists.task_readiness("demo")
+    html = dsp.details_html(data, "demo")
+    assert f'<dt class="shep-k">{dsp.TASKS_TITLE}</dt>' in html
+    assert r.tasks_readiness_words(row["tasks"]) in _text(html)
+    assert "Disease is ready." in _text(html)
+
+
 def test_the_details_show_what_the_manifest_binds(root, monkeypatch):
     """R-35: on ba6e85e the details led with the full 64-hex fingerprint
     under "SHA-256 of split_manifest.json", then a bordered card inside the
@@ -1859,7 +1875,7 @@ def test_build_submits_exactly_the_digests_chosen_and_the_tab_owns_the_job(built
 
     asked = []
 
-    def start_build(form):
+    def start_build(form, names=None):
         asked.append(form)
         return {"success": True, "job_id": BUILD_JOB, "status": "running", "error": None}
 
@@ -1880,7 +1896,7 @@ def test_build_submits_exactly_the_digests_chosen_and_the_tab_owns_the_job(built
     # Not drawn as pressable: nothing is asked.
     assert bf._on_build({"build": False}, *fields, operator_request(monkeypatch))[3] is None
     assert len(asked) == 1
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: {
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: {
         "success": False, "job_id": None, "error": "A source download is running; job x at "
                                                   "/srv/secret-src.", "problems": {}})
     place, mine, touched, said = bf._on_build({"build": True}, *fields,
@@ -1898,9 +1914,9 @@ def test_every_build_handler_that_acts_refuses_a_request_d8_refuses(built, monke
     from tests.fixtures.operator_access import gradio_request
 
     called = []
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: called.append("start"))
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: called.append("start"))
     monkeypatch.setattr(workspace_builds, "check_build_form",
-                        lambda form, environ=None: called.append("check") or {})
+                        lambda form, environ=None, names=None: called.append("check") or {})
     monkeypatch.setattr(training_manager, "cancel_job", lambda job_id: called.append("cancel"))
     refused = gradio_request(server=("192.0.2.10", 8264))
     data = dsp.read_datasets()
@@ -2271,7 +2287,7 @@ def test_build_right_after_a_source_change_submits_the_file_just_chosen(built, m
 
     operator_mode(monkeypatch)
     asked = []
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: asked.append(form) or {
         "success": True, "job_id": BUILD_JOB, "status": "running", "error": None})
     hold, entered, release = threading.Event(), threading.Event(), threading.Event()
     monkeypatch.setattr(bf, "_on_field", _held(bf._on_field, hold, entered, release))
@@ -2448,7 +2464,7 @@ def test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows(bui
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
     asked = []
-    monkeypatch.setattr(workspace_builds, "start_build", lambda form: asked.append(form) or {
+    monkeypatch.setattr(workspace_builds, "start_build", lambda form, names=None: asked.append(form) or {
         "success": False, "job_id": None, "error": "Nothing was started.", "problems": {}})
     labels = dict((value, label) for label, value in bf.pick_choices(dsp.read_datasets(), "mondo"))
     newer, older = built["digests"]["mondo"], built["older"]

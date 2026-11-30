@@ -64,6 +64,7 @@ from src.evaluation.caveats import (
     R10_UNVERIFIABLE_REASON,
     TASK_NAMES,
     exposure_text,
+    task_list_text,
     label_words,
     metric_text,
     recorded_metric_lines,
@@ -877,6 +878,34 @@ def dataset_details_html(row: Mapping[str, Any], facts: Optional[Mapping[str, An
                      else f'<details class="shep-more shep-ds-manifest"><summary>{e(title)} ›'
                           f'</summary>{files}</details>')
     return "".join(parts)
+
+
+def tasks_readiness_words(readiness: Mapping[str, Optional[str]]) -> str:
+    """**Which fine-tune tasks a workspace is ready for, and why the others are not**
+    (`server_lists.task_readiness`: task -> None when ready, else why), one sentence for
+    the ready ones and one a reason, the tasks named together in `TASK_NAMES`' order:
+    "Disease is ready. Gene and Patients-like-me are not ready: no functional fixture."
+    A task the readiness does not name is not said. Fine-tune says the reasons under its
+    Tasks (`finetune_page.tasks_note_html`), Datasets › Workspaces the whole in a
+    workspace's details (the mockup W3's "Fine-tune tasks"); not escaped."""
+    ready = [TASK_NAMES[task] for task in TASK_NAMES
+             if task in readiness and readiness[task] is None]
+    reasons: Dict[str, List[str]] = {}
+    for task in TASK_NAMES:
+        why = readiness.get(task)
+        if why is not None:
+            reasons.setdefault(str(why), []).append(TASK_NAMES[task])
+    said = ([f"{task_list_text(ready)} {'is' if len(ready) == 1 else 'are'} ready."]
+            if ready else [])
+    said += [f"{task_list_text(names)} {'is' if len(names) == 1 else 'are'} not ready: {why}."
+             for why, names in reasons.items()]
+    return " ".join(said)
+
+
+def tasks_not_ready_words(readiness: Mapping[str, Optional[str]]) -> str:
+    """`tasks_readiness_words`' reasons only: why each task that is not ready is not."""
+    return tasks_readiness_words({task: why for task, why in readiness.items()
+                                  if why is not None})
 
 
 def dataset_identity_html(item: Any, *, digits: int = SHORT_HEX, name: bool = True,

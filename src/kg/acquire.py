@@ -94,8 +94,12 @@ _ROLE_WORDS = {"hpo": "HPO", "mondo": "MONDO", "phenotype_hpoa": "disease annota
                "genes_to_phenotype": "gene annotation"}
 #: A download error's reason, in words without a host (`FetchAttempt.reason`).
 _TRANSFER_WORDS = {
-    "refused_by_policy": "the address, or a redirect it gave, is refused: only public "
-                         "http and https addresses are fetched",
+    # True whatever the deployment admits (A20, T08 2026-11-30: "only public
+    # addresses are fetched" was said of a loopback fixture an administrator
+    # may allow); naming no setting, as INTERFACE_SPEC §6 question 2 decides.
+    "refused_by_policy": "the address, or a redirect it gave, is refused: this server "
+                         "fetches public http and https addresses, and others only where "
+                         "its administrator has allowed the host",
     "host_unresolved": "its host name has no answer from this machine",
     "truncated": "it ended before all of its bytes arrived",
     "too_large": "it is larger than the size limit",
