@@ -1513,17 +1513,24 @@ def _job_in_resampled(root, monkeypatch):
 
 def _datasets_and_training():
     """Datasets and Training in one Blocks, as the app builds them: both write
-    the session's run-bar workspace (``ctx.training_workspace``)."""
+    the session's run-bar workspace (``ctx.training_workspace``).
+
+    `named` holds the two pages' own listeners by name. Another view's listener
+    of the same name is not one of them (the Sources view's ``_poll`` on the
+    Datasets page, since 2026-11-29), and a name the two pages register more
+    than once is left out, so a lookup of it fails instead of guessing."""
     from src.webui.components import datasets_page
 
     with gr.Blocks() as demo:
         ctx = shell.standalone_context(demo)
         datasets_page.create_datasets_page(ctx)
         tc.create_training_tab(ctx)
-    fns = list(demo.fns.values())
-    named = {}
-    for fn in fns:
-        named.setdefault(fn.name, fn)
+    own = (tc.__name__, datasets_page.__name__)
+    found = {}
+    for fn in demo.fns.values():
+        if getattr(fn.fn, "__module__", None) in own:
+            found.setdefault(fn.name, []).append(fn)
+    named = {name: fns[0] for name, fns in found.items() if len(fns) == 1}
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
     return demo, ctx, named, by_id
 
