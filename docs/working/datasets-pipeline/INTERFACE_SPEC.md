@@ -409,8 +409,8 @@ above):*
   read is refused as `refused_by_policy` in that rule's words, never the parser's; its own split, port, scheme and
   character checks and `_UNSENDABLE` are gone. `check_source_url` runs `check_fetchable` too, so one URL reading
   serves both. Test: `tests/unit/test_ontology_download_policy.py::test_a_hop_the_parser_cannot_read_is_refused_by_the_one_url_rule`.
-- **`strip_credentials` moved** to `src/config/kg_sources.py`, the lowest layer, which `download.py`, `kg.acquire` and
-  `kg_sources._named` import; `src/utils/pyg_native_check.py` re-exports it, so `test_pyg_install_identity.py`'s
+- **`strip_credentials` moved** to `src/config/kg_sources.py`, the lowest layer, which `download.py` and `kg.acquire`
+  import and `kg_sources._named` calls; `src/utils/pyg_native_check.py` re-exports it, so `test_pyg_install_identity.py`'s
   import, `loader.py`, `data_locations` and `run_environment` read it unchanged. The bullet above that says it "stays"
   in `pyg_native_check` held until then; the copy `_named` kept, held equal to it by a test, is gone (RETIREMENT N03).
 
@@ -1476,6 +1476,7 @@ lines above no longer hold as written: the L-build paragraph's `REFUSAL_REASONS`
 | `job_progress.JobProgress.refused`; the progress file's optional `refused` key | `scripts/build_knowledge_graph.py` (writes it); `build_form._refused_reason` (reads it from the job's progress, which `TrainingManager` reads with `read_progress`) |
 | `build_knowledge_graph.FLAGS` | the script itself (`build_knowledge_graph()`) |
 | `names=` on `workspace_builds.check_build_form` and `start_build` | `build_form` (`problems_of`, `_on_build`: `NUMBER_NAMES`) |
+| `names=` on `workspace_build.check_values` | `workspace_builds` (`check_build_form` and `start_build`, through `_resolved`: the page's labels); `workspace_build.check_request` (`request.names`) and `_value_fields` (a refusal's `fields`) |
 | `name=` on `validate_feature_dim`, `validate_val_fraction`, `validate_allocation_seed`; `names=` on `validate_sample_budgets` | `workspace_build.check_values` |
 | `build_form.NUMBER_NAMES` | `build_form` itself (`problems_of`, `_on_build`, `_refused_reason`) |
 | `cohort_registry.ImportPlan.task_fixture_state` | `cohort_registry.prepare_generated_import` (fills it); `evaluation_import.preview_summary` |
