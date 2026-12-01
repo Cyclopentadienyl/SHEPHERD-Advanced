@@ -806,12 +806,16 @@ untested.
 *2026-12-01, review fixes DS-R3 and DS-R1 (the external review of `88bbccd`):*
 
 - **`publish` step 1 compares content, not size** (DS-R3). A file already at the digest's name is reused only when it
-  is a regular file that hashes to that digest (`fingerprint.file_sha256`, as `cohort_registry._keep_source` checks a
-  kept source; one pin entry, `source_store._kept_problem`). Anything else is refused at `buildable` with "The copy
-  kept as <12 hex> does not match its digest. Nothing was replaced. Remove it from the source files folder and
-  retry." (whole within Sources' lead): no receipt is added and nothing is replaced. Size alone let a kept file
-  damaged in place, its size the same, be vouched for by a new buildable receipt. The hash is taken only when the
-  name is taken (the same bytes got again, an upload of them, or Check); `list_store` and `resolve` still hash nothing.
+  is a regular file that hashes to that digest (`fingerprint.file_sha256`, one pin entry, `source_store._kept_problem`:
+  the same no-clobber rule as `cohort_registry._keep_source`, which hashes with `fingerprint.read_once`). Anything else
+  is refused at `buildable`, no receipt added and nothing replaced, its reason naming the case: the copy kept as
+  <12 hex> "does not match its digest" (another size, or another hash), "is not a regular file" (a link or anything
+  else), or "cannot be checked" or "cannot be read" (the system's words). Size alone let a kept file damaged in place,
+  its size the same, be vouched for by a new buildable receipt. The hash is taken only when the name is taken (the
+  same bytes got again, an upload of them, or Check); `list_store` and `resolve` still hash nothing. *Corrected
+  2026-12-01 (R12S-6, the review of this fix): this line said every case was refused with "does not match its digest"
+  and that the check used `_keep_source`'s function; and its quoted words ended in their own way forward, which
+  R12S-4 below removed.*
 - **A receipt is read as plain data** (DS-R1). `read_receipt` holds the receipt's fields to
   `checkpoint_paths.plain_data` before its own field checks, so a string that is not text (a lone surrogate, which
   JSON's escapes allow) makes that receipt unreadable, its file's problem naming the field and never the value; the
@@ -819,6 +823,33 @@ untested.
   import-folder file (`server_lists._intake_item`, §2.4), whose name is not UTF-8 is listed with backslash escapes
   (`checkpoint_paths.shown_path`, BACKLOG 66's rule) and never offered; either one used to make the whole Sources view's
   answer fail.
+
+*2026-12-01, the review of those fixes (R12S-1 to R12S-7):*
+
+- **`publish` adds a receipt only where the store then lists the file usable** (R12S-3). Once the file is placed or
+  found to be those bytes, the digest's folder is read as `list_store` reads it (`_digest_entry`); an entry a new
+  receipt does not make usable (a receipt beside the file that cannot be read, names another file or describes other
+  bytes) is refused at `buildable` with the store's own reason, naming that receipt, and no receipt is added. Getting
+  the file again, or Check, beside a receipt that cannot be read had been reported kept and buildable while the store
+  went on listing the file not usable. Once that receipt is removed, the same Get keeps the file.
+- **The store states the fact, the page the way forward** (R12S-4). A refusal's reason no longer ends in advice
+  ("remove it … and retry", which Sources' own "Retry, change the source, …" then doubled, inviting a Retry refused
+  again). `SourceRefused.cause` names what is in the way (`KEPT_COPY_DIFFERS`, `KEPT_RECEIPT_UNUSABLE`; None for a
+  copy that could not be looked at), `ItemResult.cause` and the job's progress item (`"cause"`, written only when
+  there is one) carry it, and Sources chooses the way forward by it (`sources_view.REMOVE_BY_CAUSE`: "Remove that copy
+  from the source files folder, then retry.", or "…then send the file again from this computer." for a sent file).
+- **A receipt that cannot be read is named once, by its file name** (R12S-7). `read_receipt`'s reason no longer
+  repeats the receipt's absolute path (its folder is the digest's, which the page shows); `_digest_entry` names the
+  receipt. Sources draws a file's receipt facts under its row, across the table (`sources_view._details_row`), where
+  the narrow Acquired cell left them a few pixels wide at the display floor.
+- **The plain-data rule reaches the dataset record and the settings file** (R12S-1, R12S-2). The rule moved, unchanged,
+  to `src.config.plain_data` (the lowest layer that reads such a file; `checkpoint_paths` re-exports it).
+  `provenance.validate_record`, the record's one rule for its reader and its writer, holds the record to it first: a
+  record a manifest binds whose declared version holds a lone surrogate read as *verified* and made the workspace
+  listing and the whole Datasets answer fail; it is now *unverifiable*, and no build writes one.
+  `deployment_settings.parse` holds the whole settings file to it: a source URL or a path holding one was read as
+  fine and made the Sources view's answer fail for every role; the file now reads as unreadable, with its existing
+  words naming the place.
 
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 

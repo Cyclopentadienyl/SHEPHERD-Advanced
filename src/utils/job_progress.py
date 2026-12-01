@@ -192,13 +192,19 @@ class JobProgress:
             self._write()
 
     def item(self, role: str, level: str, *, reason: Optional[str] = None,
-             sha256: Optional[str] = None, size_bytes: Optional[int] = None) -> None:
+             sha256: Optional[str] = None, size_bytes: Optional[int] = None,
+             cause: Optional[str] = None) -> None:
         """How far one role's file got (its level), and why it stopped there
-        (`reason`), with its digest and size once known. Written at once,
-        after the parent check."""
+        (`reason`), with its digest and size once known, and, given one, what
+        is in the way as a code a page chooses its way forward by (`cause`,
+        `source_store.SourceRefused.cause`; review fix R12S-4, 2026-12-01: the
+        item holds the key only then, so an item without one reads as
+        before). Written at once, after the parent check."""
         self.check_parent()
         self._state["items"][role] = {"level": level, "reason": reason, "sha256": sha256,
                                       "size_bytes": size_bytes}
+        if cause is not None:
+            self._state["items"][role]["cause"] = cause
         self._write()
 
     def refused(self, fields: Mapping[str, str]) -> None:

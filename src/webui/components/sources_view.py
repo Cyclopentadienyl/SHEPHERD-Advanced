@@ -130,7 +130,8 @@ from src.api.services import server_lists, source_acquisition
 from src.api.services.training_manager import training_manager
 from src.config import server_settings
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
-from src.kg.source_store import CANONICAL_NAMES, SIZE_LIMITS
+from src.kg.source_store import (CANONICAL_NAMES, KEPT_COPY_DIFFERS, KEPT_RECEIPT_UNUSABLE,
+                                 SIZE_LIMITS)
 from src.webui.components import file_intake
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
@@ -206,6 +207,13 @@ NONE_YET_RUNNING = "None yet: the download is under way."
 #: The next steps after a file was not kept (§5.6.1 item 4: a sent file is sent again).
 NEXT_AFTER_FAILURE = "Retry, change the source, or add the file from the import folder."
 SEND_AGAIN = f"{source_acquisition.SEND_AGAIN} from this computer."
+#: What is in the way, by the store's cause (`source_store.SourceRefused.cause`), as the first
+#: half of the next step: the store's reason states the fact only, and the page says what to do
+#: about it (review fix R12S-4, 2026-12-01). A Retry or a new Get before it is refused again.
+REMOVE_BY_CAUSE = {
+    KEPT_COPY_DIFFERS: "Remove that copy from the source files folder",
+    KEPT_RECEIPT_UNUSABLE: "Remove that receipt from the source files folder",
+}
 #: §5.6.1 item 1: why the next address was not tried after a whole file failed its check.
 NOT_TRIED = ("Not tried: the first address answered with a whole file, and a file that fails "
              "its check is not followed by the next address.")
@@ -813,16 +821,32 @@ def _acquired_cell(item: Mapping[str, Any]) -> str:
             said = r.status_mark("neutral", "Origin unknown") + f'<div class="shep-ds-sub2">{said}</div>'
     else:
         said = r.status_mark("neutral", "Origin unknown")
+    return said
+
+
+#: How many columns a file's row has (Digest, Version, Check, Acquired): its details' row spans them.
+_FILE_COLUMNS = 4
+
+
+def _details_row(item: Mapping[str, Any]) -> str:
+    """**A file's receipt facts, under its row** (review fix R12S-7, 2026-12-01): one "Details ›"
+    on the row's words' edge, its summary list opening across the table's whole width (R-DETAILS;
+    the skill's §4: a key-value summary list, its key column 8–12em). Inside the narrow Acquired
+    cell the list's key column left its values a few pixels at the display floor (1280 × 720),
+    so they were cut, or broken a character a line ("98 / 8 / by / te / s"). "" with no facts."""
     rows = _receipt_rows(item)
-    more = (f'<details class="shep-more shep-ds-rcpt"><summary>{r.e(r.DETAILS_WORD)}</summary>'
-            f"{r.summary_list(rows)}</details>" if rows else "")
-    return said + more
+    if not rows:
+        return ""
+    return (f'<tr class="shep-ds-morerow"><td colspan="{_FILE_COLUMNS}">'
+            f'<details class="shep-more shep-ds-rcpt"><summary>{r.e(r.DETAILS_WORD)}</summary>'
+            f"{r.summary_list(rows)}</details></td></tr>")
 
 
 def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, Any],
                      allowed: bool) -> str:
     """**Files (n)**: each kept file's digest (12 hex, Copy), declared version, check state
-    and how it was acquired, its receipt's facts behind "Details ›"; a file with no receipt
+    and how it was acquired, its receipt's facts behind "Details ›" under its row
+    (`_details_row`); a file with no receipt
     "○ Not checked" with **Check** (operator only), which makes re-checking it this role's
     part of the next Get, said so once chosen."""
     files = role_files(data, role)
@@ -846,8 +870,10 @@ def files_table_html(data: Mapping[str, Any], role: str, choices: Mapping[str, A
                 check += (f' <button type="button" class="shep-btn shep-ds-checkbtn" '
                           f'data-act="check" data-sha="{r.e(item.get("sha256"))}">{CHECK}</button>')
         digest = r.fingerprint_value(item.get("sha256"), what=f"{name} file digest")
-        body.append(f'<tr><td class="shep-nowrap">{digest}</td><td class="shep-nowrap">'
-                    f'{version_html}</td><td>{check}</td><td>{_acquired_cell(item)}</td></tr>')
+        more = _details_row(item)
+        joined = ' class="shep-ds-joined"' if more else ""
+        body.append(f'<tr{joined}><td class="shep-nowrap">{digest}</td><td class="shep-nowrap">'
+                    f'{version_html}</td><td>{check}</td><td>{_acquired_cell(item)}</td></tr>{more}')
     # A group title is a heading, so the shell's scroll cue can see it at a region's edge (R-CUE).
     title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">Files <span class="shep-muted">({len(files)})'
              "</span></h3>")
@@ -870,7 +896,10 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     and why, then the ways forward ("Send the file again from this computer." for a sent
     file, which is not retried); how far the file got, the full reason, the addresses asked
     and, for a whole file that failed its check with a fallback left, why the next was not
-    tried, behind its one "Details ›"."""
+    tried, behind its one "Details ›". **The way forward is chosen by the item's cause**
+    where the store named one (`REMOVE_BY_CAUSE`; review fix R12S-4, 2026-12-01): a copy or a
+    receipt in the way is removed first, and the generic ways, which would be refused again,
+    are not offered."""
     job = data.get("job")
     item = _reached(job, role)
     if not item or not item.get("reason"):
@@ -887,7 +916,12 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
         rows.append(("Asked", "<br>".join(r.token_html(u) for u in urls)))
     if level != "none" and len(urls) > 1 and choice.get("choice") in ("configured", "url"):
         rows.append(("Then", r.e(NOT_TRIED)))
-    then = SEND_AGAIN if choice.get("choice") == "upload" else NEXT_AFTER_FAILURE
+    sent = choice.get("choice") == "upload"
+    remove = REMOVE_BY_CAUSE.get(str(item.get("cause")))
+    if remove:
+        then = f"{remove}, then {SEND_AGAIN[0].lower() + SEND_AGAIN[1:] if sent else 'retry.'}"
+    else:
+        then = SEND_AGAIN if sent else NEXT_AFTER_FAILURE
     return r.job_state_html("failed", lead, then=then, rows=rows,
                             keep=f"{job.get('job_id')}:{role}")
 
@@ -1853,7 +1887,11 @@ PAGE_CSS = f"""
 }}
 {_SEND_OFF} {{ display: none !important; }}
 {_PAGE} .shep-ds-files .shep-ds-checkbtn {{ margin-left: var(--shep-space-2); min-height: 24px; padding: 2px 10px; }}
-{_PAGE} .shep-ds-files .shep-more {{ margin-top: 2px; }}
+/* A file's "Details ›" is a row of its own under the file's row, spanning the table (R12S-7):
+   the two rows read as one item, so no rule between them, and the summary starts on the row's
+   words' edge. */
+{_PAGE} .shep-ds-files tr.shep-ds-joined > td {{ border-bottom: 0; padding-bottom: 0; }}
+{_PAGE} .shep-ds-files tr.shep-ds-morerow > td {{ padding-top: 2px; }}
 /* A link-styled button (the rule Fine-tune and Models each define for their page). */
 {_PAGE} .shep-ds-src-bd .shep-link, {_PAGE} #shep-ds-src-table .shep-link {{
   border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit;

@@ -249,6 +249,37 @@ class TestABatch:
         [third] = acquire(root, [item], job_id="sources-3", policy=POLICY)
         assert third.kept and kept.read_bytes() == right
 
+    def test_getting_a_file_again_beside_a_receipt_that_cannot_be_read_is_not_kept(self, root):
+        """Review fix R12S-3, the reviewer's probe: MONDO's only receipt holds a lone
+        surrogate, so the store lists the file not usable and the page offers Get. Getting
+        it again (or Check) returned kept, buildable and no reason, and added a receipt,
+        while the store went on listing the file not usable. Now the item is not kept, at
+        the level it reached, with the store's reason (naming that receipt) and its cause;
+        nothing is added. Once that receipt is removed, the same Get keeps the file."""
+        item = AcquireItem("mondo", "server_file", path=FIXTURE / "mondo.obo")
+        [first] = acquire(root, [item], job_id="sources-1", policy=POLICY)
+        [bad] = first.stored.path.parent.glob("receipt-*.json")
+        doc = json.loads(bad.read_text())
+        doc["declared_version"] = "bad\ud800text"
+        bad.write_text(json.dumps(doc))
+        [before] = source_store.list_store(root)
+        assert not before.buildable
+
+        adopt = AcquireItem("mondo", "adopted", path=first.stored.path)
+        for again in acquire(root, [item], job_id="sources-2", policy=POLICY) + acquire(
+                root, [adopt], job_id="sources-3", policy=POLICY):
+            assert (again.kept, again.level, again.cause) == (
+                False, "buildable", source_store.KEPT_RECEIPT_UNUSABLE), again
+            assert again.reason.startswith(f"the receipt {bad.name} cannot be read "
+                                           "(declared_version is not text")
+            assert again.reason.endswith("is not usable, and no receipt was added")
+        [after] = source_store.list_store(root)
+        assert after == before
+
+        bad.unlink()  # the operator removes the receipt that cannot be read
+        [third] = acquire(root, [item], job_id="sources-4", policy=POLICY)
+        assert third.kept and third.stored.buildable
+
     def test_check_adopts_a_file_of_unknown_origin_where_it_is(self, root):
         """Check (``adopted``) publishes onto the file already there: the one
         way in whose name is always taken, so it always takes the hash of the

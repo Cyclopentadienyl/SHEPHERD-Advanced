@@ -161,6 +161,67 @@ class TestPublish:
             source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data), receipt)
         assert [p.name for p in directory.iterdir()] == ["phenotype.hpoa"]
 
+    def test_a_refusal_states_the_fact_and_names_its_cause(self, root, tmp_path, monkeypatch):
+        """Review fix R12S-4 (2026-12-01): a refusal of a kept copy says what is in the
+        way and that nothing was replaced, never what to do ("…remove it … and retry" was
+        doubled by the page's own way forward); its cause tells a page which way forward
+        applies. A copy that could not be looked at has none (removing it may not mend it)."""
+        data = (FIXTURE / "phenotype.hpoa").read_bytes()
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
+                                    _receipt(data))
+        kept.path.chmod(0o644)
+        kept.path.write_bytes(data.replace(b"HP:", b"HQ:", 1))
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "b", data),
+                                 _receipt(data, job_id="sources-2", at="2026-11-29T08:00:00Z"))
+        assert refused.value.reason == (f"the copy kept as {kept.sha256[:12]} does not match its "
+                                        "digest; nothing was replaced")
+        assert refused.value.cause == source_store.KEPT_COPY_DIFFERS
+
+        def unreadable(path):
+            raise PermissionError(13, "Permission denied")
+
+        kept.path.write_bytes(data)
+        monkeypatch.setattr(source_store, "file_sha256", unreadable)
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "c", data),
+                                 _receipt(data, job_id="sources-3", at="2026-11-29T09:00:00Z"))
+        assert refused.value.reason == (f"the copy kept as {kept.sha256[:12]} cannot be read "
+                                        "(Permission denied); nothing was replaced")
+        assert refused.value.cause is None
+
+    def test_a_receipt_is_added_only_where_the_store_then_lists_the_file_usable(self, root):
+        """Review fix R12S-3 (2026-12-01): the same bytes got again beside a receipt that
+        cannot be read used to add a receipt and report the file kept and buildable while
+        the store went on listing it not usable. Now `publish` reads the digest's folder as
+        the store lists it and refuses with the store's own reason, naming that receipt, its
+        cause `KEPT_RECEIPT_UNUSABLE`; no receipt is added. Once that receipt is removed,
+        the same publish keeps the file, usable."""
+        data = (FIXTURE / "phenotype.hpoa").read_bytes()
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
+                                    _receipt(data))
+        [bad] = kept.path.parent.glob("receipt-*.json")
+        doc = json.loads(bad.read_text())
+        doc["declared_version"] = "bad\ud800text"
+        bad.write_text(json.dumps(doc))
+        [before] = source_store.list_store(root)
+        assert before.problem.startswith(f"the receipt {bad.name} cannot be read") and \
+            not before.buildable
+
+        again = _receipt(data, job_id="sources-2", at="2026-11-29T08:00:00Z")
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "b", data), again)
+        assert refused.value.cause == source_store.KEPT_RECEIPT_UNUSABLE
+        assert refused.value.level_reached == "buildable"
+        assert refused.value.reason == (
+            f"{before.problem}; so the copy kept as {kept.sha256[:12]} is not usable, and no "
+            "receipt was added")
+        assert [p.name for p in kept.path.parent.glob("receipt-*.json")] == [bad.name]
+
+        bad.unlink()
+        stored = source_store.publish(root, "phenotype_hpoa", _staged(root / "c", data), again)
+        assert stored.buildable and [r.job_id for r in stored.receipts] == ["sources-2"]
+
     def test_a_receipt_is_never_rewritten(self, root):
         data = b"MONDO:1\tx\t\tHP:0000001\n"
         source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data), _receipt(data))
