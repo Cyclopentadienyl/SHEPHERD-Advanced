@@ -560,7 +560,8 @@ LOOK_JS = r"""
   /* What a text draws, as client rects: its visible text nodes (`Range`), an icon in its line
      (an ``svg`` or an ``img``) and a box drawn inside it (a tag or a chip, with a background or
      a left border: Diagnosis' "○ Not loaded" tag starts at its border, its words 9 px in).
-     A status mark in a column of its own (`MARK_COLUMN`) is the column. */
+     A status mark in a column of its own (`MARK_COLUMN`) is read once, by `markColumn`: as the
+     column when it is the design's (at most 1em wide, drawing a shape), else by what it draws. */
   const drawsBox = (x) => {
     const cs = getComputedStyle(x);
     return !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
