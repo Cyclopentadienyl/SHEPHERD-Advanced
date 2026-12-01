@@ -517,7 +517,14 @@ def test_a_receipt_that_cannot_be_read_is_named_as_what_to_remove(store, monkeyp
     listing it not usable. Now the job's own progress (written by the real acquisition) says
     it was not kept, with the store's reason naming the receipt, the way forward is to
     remove that receipt, and the store is as it was; once it is removed, the same Get keeps
-    the file."""
+    the file.
+
+    **The lead is the state and its consequence, whole** (review fix R12S-R3, 2026-12-01):
+    the store's reason put the receipt's own why first, so the shared 140-character cut
+    landed inside it, left a parenthesis open, and filled the lead with a field code and the
+    receipt's 60-character file name, the consequence never reaching it. Now the reason
+    states the fact and its consequence first (`source_store.RECEIPT_IN_THE_WAY`), the lead
+    is those words alone, and the receipt's name and its own why are under Details › Why."""
     import json
 
     from src.kg.acquire import AcquireItem, acquire
@@ -546,10 +553,19 @@ def test_a_receipt_that_cannot_be_read_is_named_as_what_to_remove(store, monkeyp
                progress=read_progress(progress), ended="2026-11-29T08:00:05Z")
     _no_job(monkeypatch, job)
     data = sv.read_sources(operator=True)
-    lead = _text(sv.details_html(data, "mondo", {}, True)).split("Details ›")[0].strip()
-    assert f"Not kept. The receipt {bad.name} cannot be read" in lead
-    assert lead.endswith("Remove that receipt from the source files folder, then retry.")
+    text = _text(sv.details_html(data, "mondo", {}, True))
+    lead = text.split("Details ›")[0].strip()
+    said = (f"Not kept. The copy kept as {sha[:12]} is not usable while a receipt beside it "
+            "cannot be used.")
+    assert lead.endswith(f"{said} Remove that receipt from the source files folder, then "
+                         "retry."), lead
+    shown = lead.split("Not kept.", 1)[1]
+    assert "…" not in shown, "the lead was cut"
+    assert len(said.split()) <= 20, "the skill's message shape: a lead of 20 words or fewer"
+    assert bad.name not in shown and "declared_version" not in shown and "(" not in shown
     assert sv.NEXT_AFTER_FAILURE not in lead
+    why = text.split("Details ›", 1)[1]
+    assert f"The receipt {bad.name} cannot be read (declared_version is not text" in why
 
     bad.unlink()  # the operator removes the receipt that cannot be read
     [third] = acquire(root, [item], job_id="sources-20261129-090000-abcdef",

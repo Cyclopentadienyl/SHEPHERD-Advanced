@@ -836,8 +836,10 @@ untested.
   ("remove it … and retry", which Sources' own "Retry, change the source, …" then doubled, inviting a Retry refused
   again). `SourceRefused.cause` names what is in the way (`KEPT_COPY_DIFFERS`, `KEPT_RECEIPT_UNUSABLE`; None for a
   copy that could not be looked at), `ItemResult.cause` and the job's progress item (`"cause"`, written only when
-  there is one) carry it, and Sources chooses the way forward by it (`sources_view.REMOVE_BY_CAUSE`: "Remove that copy
+  there is one) carry it, and Sources chooses the way forward by it (`source_store.way_forward`: "Remove that copy
   from the source files folder, then retry.", or "…then send the file again from this computer." for a sent file).
+  *Corrected 2026-12-01 (R12S-R4, the recheck of this fix): this line named `sources_view.REMOVE_BY_CAUSE`; the table
+  moved beside the codes, to `source_store`, so the command line reads it too (below).*
 - **A receipt that cannot be read is named once, by its file name** (R12S-7). `read_receipt`'s reason no longer
   repeats the receipt's absolute path (its folder is the digest's, which the page shows); `_digest_entry` names the
   receipt. Sources draws a file's receipt facts under its row, across the table (`sources_view._details_row`), where
@@ -850,6 +852,31 @@ untested.
   `deployment_settings.parse` holds the whole settings file to it: a source URL or a path holding one was read as
   fine and made the Sources view's answer fail for every role; the file now reads as unreadable, with its existing
   words naming the place.
+
+*2026-12-01, the recheck of those fixes (R12S-R1 to R12S-R5):*
+
+- **The legacy YAML is held to the same rule** (R12S-R1). `load_ontology_settings` holds what it takes from
+  `configs/deployment.yaml` or an explicit `config_path` (`ontology.sources`, `ontology.allowed_hosts`,
+  `paths.ontology_roots`) to `src.config.plain_data` and refuses the file with its existing refusal
+  (`OntologySettingsError`, "… holds a value that is not plain data: ontology.sources.mondo[0] is not text: …"), the
+  place named and never the value; `source_settings_view` says it as every role's problem. A source URL holding a lone
+  surrogate (YAML's double-quoted `"\ud800"`) had passed the scheme check and made the Sources view's answer fail for
+  every role, as the settings file did before R12S-2. Only those three values: the file is shared (the launcher reads
+  its `defaults` and `platforms`), and a YAML date or a number as a key elsewhere reaches no answer from this reader.
+- **So is the workspace build record** (R12S-R2). `artifacts._build_record_problems`, the build record's one rule for
+  its writer and its reader, holds `workspace_build.json` to the rule first: a code revision holding a lone surrogate
+  read as *recorded* and made GET /workspaces fail to encode; it is now *not recorded*, the field named, and no build
+  writes one.
+- **A receipt in the way is said fact first** (R12S-R3). A `KEPT_RECEIPT_UNUSABLE` reason starts with the fact and its
+  consequence (`source_store.RECEIPT_IN_THE_WAY`: "the copy kept as <12 hex> is not usable while a receipt beside it
+  cannot be used"), then "no receipt was added", then each receipt's own why, which names it. Sources leads with
+  those first words alone (`sources_view.LEAD_BY_CAUSE`), whole, and shows the whole reason under Details › Why. Put
+  first, the receipt's own why (a 60-character file name and a field code) had filled the 140-character lead, which
+  was cut inside its parenthesis before the consequence.
+- **One table of ways forward** (R12S-R4). `source_store.REMOVE_BY_CAUSE` and `way_forward` sit beside the codes; Sources
+  and `scripts/acquire_sources.py` both read them, so the command an operator runs by hand ends such a refusal with
+  the way forward the page gives ("… Remove that copy from the source files folder, then retry."). Since R12S-4 it
+  had printed the store's fact alone.
 
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 

@@ -270,9 +270,13 @@ class TestABatch:
                 root, [adopt], job_id="sources-3", policy=POLICY):
             assert (again.kept, again.level, again.cause) == (
                 False, "buildable", source_store.KEPT_RECEIPT_UNUSABLE), again
-            assert again.reason.startswith(f"the receipt {bad.name} cannot be read "
-                                           "(declared_version is not text")
-            assert again.reason.endswith("is not usable, and no receipt was added")
+            # The fact and its consequence first, the receipt's own why after them (R12S-R3).
+            assert again.reason.startswith(
+                f"the copy kept as {first.sha256[:12]} is not usable while a receipt beside it "
+                "cannot be used; no receipt was added; ")
+            assert again.reason.endswith(f"the receipt {bad.name} cannot be read "
+                                         "(declared_version is not text: character 3 is a "
+                                         "lone surrogate)")
         [after] = source_store.list_store(root)
         assert after == before
 
@@ -359,6 +363,45 @@ class TestTheCommand:
                         f"mondo={FIXTURE / 'mondo.obo'}")
         assert done.returncode == 1
         assert "MONDO: kept" in done.stdout and "Disease annotations: not kept" in done.stdout
+
+    def test_a_refusal_by_its_cause_gives_the_pages_way_forward(self, root):
+        """Review fix R12S-R4 (2026-12-01): R12S-4 moved the way forward out of the store's
+        words and into the Sources page, chosen by the refusal's cause, and this command,
+        which an operator runs by hand (the deployment guides' "Getting the files"), went on
+        printing the store's fact alone: a kept copy that differs, or a receipt beside it
+        that cannot be used, and nothing to do about it. Now it chooses the same way forward
+        by `ItemResult.cause`, from the one table the page reads
+        (`source_store.REMOVE_BY_CAUSE`, `source_store.way_forward`)."""
+        source = FIXTURE / "hp.obo"
+        assert _command("--sources-dir", str(root), f"hpo={source}").returncode == 0
+        [kept] = (root / "hpo").glob("*/hp.obo")
+        right = kept.read_bytes()
+        kept.chmod(0o644)
+        kept.write_bytes(right.replace(b"name:", b"nAme:", 1))  # damaged, the same size
+
+        def said() -> str:
+            done = _command("--sources-dir", str(root), f"hpo={source}")
+            assert done.returncode == 1, done.stdout + done.stderr
+            [line] = [each for each in done.stdout.splitlines() if each.startswith("HPO: ")]
+            return line
+
+        line = said()
+        assert line.startswith("HPO: not kept (buildable). the copy kept as ")
+        assert line.endswith("; nothing was replaced. Remove that copy from the source files "
+                             "folder, then retry."), line
+        assert line.endswith(source_store.way_forward(source_store.KEPT_COPY_DIFFERS))
+
+        kept.write_bytes(right)
+        [receipt] = kept.parent.glob("receipt-*.json")
+        doc = json.loads(receipt.read_text())
+        doc["declared_version"] = "bad\ud800text"
+        receipt.chmod(0o644)
+        receipt.write_text(json.dumps(doc))
+        line = said()
+        assert f"the receipt {receipt.name} cannot be read" in line
+        assert line.endswith(". Remove that receipt from the source files folder, then "
+                             "retry."), line
+        assert line.endswith(source_store.way_forward(source_store.KEPT_RECEIPT_UNUSABLE))
 
     def test_a_sources_dir_that_is_not_a_folder_is_exit_2(self, tmp_path):
         done = _command("--sources-dir", str(tmp_path / "missing"), f"hpo={FIXTURE / 'hp.obo'}")

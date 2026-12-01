@@ -130,8 +130,8 @@ from src.api.services import server_lists, source_acquisition
 from src.api.services.training_manager import training_manager
 from src.config import server_settings
 from src.config.kg_sources import MAX_URLS_PER_ROLE, SOURCE_ROLES, check_source_url
-from src.kg.source_store import (CANONICAL_NAMES, KEPT_COPY_DIFFERS, KEPT_RECEIPT_UNUSABLE,
-                                 SIZE_LIMITS)
+from src.kg.source_store import (CANONICAL_NAMES, KEPT_RECEIPT_UNUSABLE, RECEIPT_IN_THE_WAY,
+                                 SIZE_LIMITS, way_forward)
 from src.webui.components import file_intake
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
@@ -207,13 +207,13 @@ NONE_YET_RUNNING = "None yet: the download is under way."
 #: The next steps after a file was not kept (§5.6.1 item 4: a sent file is sent again).
 NEXT_AFTER_FAILURE = "Retry, change the source, or add the file from the import folder."
 SEND_AGAIN = f"{source_acquisition.SEND_AGAIN} from this computer."
-#: What is in the way, by the store's cause (`source_store.SourceRefused.cause`), as the first
-#: half of the next step: the store's reason states the fact only, and the page says what to do
-#: about it (review fix R12S-4, 2026-12-01). A Retry or a new Get before it is refused again.
-REMOVE_BY_CAUSE = {
-    KEPT_COPY_DIFFERS: "Remove that copy from the source files folder",
-    KEPT_RECEIPT_UNUSABLE: "Remove that receipt from the source files folder",
-}
+#: The way forward by the store's cause (`source_store.SourceRefused.cause`) is the store's
+#: one table (`source_store.way_forward`, `REMOVE_BY_CAUSE`), which the ``acquire_sources``
+#: command reads too (review fixes R12S-4 and R12S-R4, 2026-12-01). **A failure's lead by
+#: cause**, where the store's reason holds more than a lead (review fix R12S-R3, 2026-12-01):
+#: the reason's own first words, the fact and its consequence, formatted with the kept copy's
+#: short digest; the whole reason, each receipt's name and its own why, is under Details › Why.
+LEAD_BY_CAUSE = {KEPT_RECEIPT_UNUSABLE: RECEIPT_IN_THE_WAY}
 #: §5.6.1 item 1: why the next address was not tried after a whole file failed its check.
 NOT_TRIED = ("Not tried: the first address answered with a whole file, and a file that fails "
              "its check is not followed by the next address.")
@@ -897,16 +897,25 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     file, which is not retried); how far the file got, the full reason, the addresses asked
     and, for a whole file that failed its check with a fallback left, why the next was not
     tried, behind its one "Details ›". **The way forward is chosen by the item's cause**
-    where the store named one (`REMOVE_BY_CAUSE`; review fix R12S-4, 2026-12-01): a copy or a
-    receipt in the way is removed first, and the generic ways, which would be refused again,
-    are not offered."""
+    where the store named one (`source_store.way_forward`, the table the ``acquire_sources``
+    command reads too; review fixes R12S-4 and R12S-R4, 2026-12-01): a copy or a receipt in
+    the way is removed first, and the generic ways, which would be refused again, are not
+    offered. **The lead is the state and its consequence, whole** (review fix R12S-R3,
+    2026-12-01): for a cause whose reason goes on with more than a lead holds
+    (`LEAD_BY_CAUSE`: a receipt in the way, then its 60-character name and its own why), the
+    lead is the reason's own first words, and the rest is under Details › Why."""
     job = data.get("job")
     item = _reached(job, role)
     if not item or not item.get("reason"):
         return ""
     choice = next((i for i in _items(job) if i["role"] == role), {})
     reason = str(item["reason"])
-    lead = r.short_reason(f"Not kept. {reason}", 140)
+    cause = item.get("cause")
+    short = LEAD_BY_CAUSE.get(cause) if isinstance(cause, str) else None
+    sha = item.get("sha256")
+    said = (own_sentences(short.format(copy=sha[:12])) if short and isinstance(sha, str) and sha
+            else reason)
+    lead = r.short_reason(f"Not kept. {said}", 140)
     level = str(item.get("level") or "none")
     size = r.size_words(item.get("size_bytes"))
     rows = [("Reached", r.e(LEVEL_WORDS.get(level, level) + (f": {size}" if size and level != "none" else ""))),
@@ -917,11 +926,9 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     if level != "none" and len(urls) > 1 and choice.get("choice") in ("configured", "url"):
         rows.append(("Then", r.e(NOT_TRIED)))
     sent = choice.get("choice") == "upload"
-    remove = REMOVE_BY_CAUSE.get(str(item.get("cause")))
-    if remove:
-        then = f"{remove}, then {SEND_AGAIN[0].lower() + SEND_AGAIN[1:] if sent else 'retry.'}"
-    else:
-        then = SEND_AGAIN if sent else NEXT_AFTER_FAILURE
+    then = (way_forward(cause, (SEND_AGAIN[0].lower() + SEND_AGAIN[1:]).rstrip(".") if sent
+                        else "retry")
+            or (SEND_AGAIN if sent else NEXT_AFTER_FAILURE))
     return r.job_state_html("failed", lead, then=then, rows=rows,
                             keep=f"{job.get('job_id')}:{role}")
 

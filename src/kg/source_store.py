@@ -79,6 +79,8 @@ __all__ = [
     "MB",
     "METHODS",
     "RECEIPT_FORMAT",
+    "RECEIPT_IN_THE_WAY",
+    "REMOVE_BY_CAUSE",
     "Receipt",
     "SIZE_LIMITS",
     "SourceRefused",
@@ -88,6 +90,7 @@ __all__ = [
     "publish",
     "read_receipt",
     "resolve",
+    "way_forward",
 ]
 
 #: Sizes are decimal, as the GUI shows them (INTERFACE_SPEC §4.2).
@@ -142,7 +145,9 @@ _RECEIPT_FIELDS = ("format", "role", "sha256", "size_bytes", "filename", "declar
 
 #: Why `publish` refused a checked file, as a code a page chooses the way
 #: forward by (`SourceRefused.cause`; review fixes R12S-3 and R12S-4,
-#: 2026-12-01). The store states the fact; what to do about it is the page's.
+#: 2026-12-01). The store's reason states the fact; the way forward is chosen
+#: by the cause (`way_forward`, *since review fix R12S-R4, 2026-12-01*: the one
+#: table the Sources page and the ``acquire_sources`` command both read).
 #: The copy already kept under the digest's name is not those bytes (it does not
 #: hash to its name, or is not a regular file): until it is removed, getting the
 #: file again is refused the same way.
@@ -152,6 +157,36 @@ KEPT_COPY_DIFFERS = "kept_copy_differs"
 #: the store lists that file not usable whatever receipt is added, so none is,
 #: until that receipt is removed.
 KEPT_RECEIPT_UNUSABLE = "kept_receipt_unusable"
+
+#: **The first words of a `KEPT_RECEIPT_UNUSABLE` refusal**: the fact and its
+#: consequence (``{copy}``: the kept copy's first 12 digest characters), short
+#: enough that a page's one-line lead holds them whole (review fix R12S-R3,
+#: 2026-12-01). The reason goes on with "no receipt was added" and each
+#: receipt's own why, which a page shows under its details: put first, that why
+#: (a 60-character file name and a field code) filled the lead, which was cut
+#: before the consequence.
+RECEIPT_IN_THE_WAY = "the copy kept as {copy} is not usable while a receipt beside it cannot be used"
+
+#: **What is in the way, by cause, and must be removed** before the file is got
+#: again, which is refused the same way until then: the first half of the way
+#: forward (`way_forward`). R12S-4 moved it out of the store's reason into the
+#: Sources page; *since review fix R12S-R4 (2026-12-01)* it is here, beside the
+#: codes, so the page and the ``acquire_sources`` command an operator runs by
+#: hand say the same thing (the command had been left with the fact alone).
+REMOVE_BY_CAUSE: Dict[str, str] = {
+    KEPT_COPY_DIFFERS: "Remove that copy from the source files folder",
+    KEPT_RECEIPT_UNUSABLE: "Remove that receipt from the source files folder",
+}
+
+
+def way_forward(cause: Optional[str], then: str = "retry") -> Optional[str]:
+    """**The way forward from a refusal whose `cause` names what is in the way**
+    (`REMOVE_BY_CAUSE`), as one sentence: remove it, then `then` (``retry``;
+    the Sources page says "send the file again from this computer" for a sent
+    file). None for a refusal with no such cause, whose ways forward are the
+    surface's own."""
+    remove = REMOVE_BY_CAUSE.get(cause) if isinstance(cause, str) else None
+    return f"{remove}, then {then}." if remove else None
 
 
 class SourceRefused(Exception):
@@ -515,7 +550,10 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
 
     **A refusal states the fact only** (review fix R12S-4, 2026-12-01): what
     is in the way and that nothing was replaced or added, never what to do;
-    `SourceRefused.cause` tells a page which of its ways forward applies.
+    `SourceRefused.cause` tells a page which of its ways forward applies
+    (`way_forward`). *Since review fix R12S-R3 (2026-12-01)* a receipt in the
+    way is said fact and consequence first (`RECEIPT_IN_THE_WAY`), then "no
+    receipt was added", then each receipt's own why, which names it.
 
     Raises:
         SourceRefused: the receipt is not for this role, the file kept under
@@ -546,15 +584,21 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
             raise SourceRefused(f"{kept_as} {problem}; nothing was replaced",
                                 level_reached="buildable", cause=cause) from None
     entry = _digest_entry(root, role, directory)
-    if entry.problem is not None:
+    if entry.problem is not None and entry.size_bytes is not None:
         # The file is there and is those bytes; what makes the entry not usable
-        # is beside it. Its receipts' problems name each receipt, first, so a
-        # page's lead names what is in the way (`StoredSource`: a problem with
-        # the file's size known is its receipts' alone).
+        # is beside it (`StoredSource`: a problem with the file's size known is
+        # its receipts' alone). The fact and its consequence first, in words a
+        # page's lead holds whole; each receipt's own why, naming it, after them
+        # (review fix R12S-R3, 2026-12-01: put first, it filled the lead).
+        raise SourceRefused(
+            f"{RECEIPT_IN_THE_WAY.format(copy=receipt.sha256[:12])}; no receipt was added; "
+            f"{entry.problem}", level_reached="buildable", cause=KEPT_RECEIPT_UNUSABLE)
+    if entry.problem is not None:
+        # Only a concurrent change to the folder reaches this: no cause, so a
+        # page offers its own ways forward.
         raise SourceRefused(
             f"{entry.problem}; so {kept_as} is not usable, and no receipt was added",
-            level_reached="buildable",
-            cause=KEPT_RECEIPT_UNUSABLE if entry.size_bytes is not None else None)
+            level_reached="buildable")
     receipt_path = directory / receipt.file_name()
     if receipt_path.exists():
         raise SourceRefused(f"{receipt_path} is already there; a receipt is never rewritten",

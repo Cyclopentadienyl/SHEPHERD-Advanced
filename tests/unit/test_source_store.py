@@ -196,7 +196,9 @@ class TestPublish:
         the store went on listing it not usable. Now `publish` reads the digest's folder as
         the store lists it and refuses with the store's own reason, naming that receipt, its
         cause `KEPT_RECEIPT_UNUSABLE`; no receipt is added. Once that receipt is removed,
-        the same publish keeps the file, usable."""
+        the same publish keeps the file, usable. **The fact and its consequence come first**
+        (review fix R12S-R3, 2026-12-01), in the words a page's lead holds whole
+        (`RECEIPT_IN_THE_WAY`); the receipt's own why follows them."""
         data = (FIXTURE / "phenotype.hpoa").read_bytes()
         kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
                                     _receipt(data))
@@ -214,8 +216,10 @@ class TestPublish:
         assert refused.value.cause == source_store.KEPT_RECEIPT_UNUSABLE
         assert refused.value.level_reached == "buildable"
         assert refused.value.reason == (
-            f"{before.problem}; so the copy kept as {kept.sha256[:12]} is not usable, and no "
-            "receipt was added")
+            f"the copy kept as {kept.sha256[:12]} is not usable while a receipt beside it cannot "
+            f"be used; no receipt was added; {before.problem}")
+        assert refused.value.reason.startswith(
+            source_store.RECEIPT_IN_THE_WAY.format(copy=kept.sha256[:12]) + "; ")
         assert [p.name for p in kept.path.parent.glob("receipt-*.json")] == [bad.name]
 
         bad.unlink()
