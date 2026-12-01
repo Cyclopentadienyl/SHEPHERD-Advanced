@@ -1352,7 +1352,10 @@ prepared. Import again. Nothing was written." (`evaluation_import.IMPORT_APPLIED
 reads from is not gated: an Apply of the workspaces folder while it writes leaves the old folder's files where they are,
 and the version is bound to the workspace's dataset fingerprint, not its folder. Preview writes nothing and takes no
 gate. Tests: `test_evaluation_import.py::test_an_apply_of_the_registry_waits_while_an_import_writes_into_it` and
-`::test_an_import_bound_before_an_apply_of_the_registry_is_bound_again`.
+`::test_an_import_bound_before_an_apply_of_the_registry_is_bound_again`. *2026-12-01 (the R12 recheck's N1):* the
+every-reading-replaced refusal, its words and its `READING_ATTEMPTS` readings were not pinned by these; they are by
+`::test_an_import_whose_every_reading_an_apply_replaced_is_refused_in_its_own_words`, which also finds nothing written
+and nothing left registered with the receiver, and an import after one unrelated Apply done.
 
 ### 2.10 Datasets page: three views and cross-page context
 

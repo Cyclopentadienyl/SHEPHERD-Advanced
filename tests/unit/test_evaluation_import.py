@@ -420,6 +420,61 @@ def test_an_import_bound_before_an_apply_of_the_registry_is_bound_again(site, mo
     assert _versions(site.registry) == [] and _versions(other) == []
 
 
+def test_an_import_whose_every_reading_an_apply_replaced_is_refused_in_its_own_words(
+        site, monkeypatch):
+    """JS-1's last case (pinned by the R12 recheck's N1, 2026-12-01): every reading of the saved
+    settings the Import is bound from is replaced by an Apply before it holds the registry's Apply
+    off, here one that changes none of its inputs (a source URL). It is bound again from a new
+    reading each time, `READING_ATTEMPTS` in all, and after the last it is refused in its own words
+    (`IMPORT_APPLIED_MEANWHILE`): nothing is written, and nothing is left registered with the
+    receiver, so the registry's next Apply waits for nothing. An unrelated Apply on one reading
+    only refuses nothing: the next reading imports."""
+    from src.api.services import uploads
+    from src.api.services.training_manager import READING_ATTEMPTS
+    from src.config.deployment_settings import KEY_SOURCE_URLS
+
+    request = operator_request(monkeypatch)
+    form = _supplied("vx")
+    preview, refusal = ev.preview_version(form, None, request)
+    assert refusal is None, refusal
+    answers = []
+    real = ev._dataset_fingerprint
+
+    def apply_a_source_url():
+        url = f"https://mirror-{len(answers)}.example/hp.obo"
+        answers.append(_apply_from_another_request({KEY_SOURCE_URLS: {"hpo": [url]}}))
+
+    def every_reading(data_dir):
+        apply_a_source_url()
+        return real(data_dir)
+
+    monkeypatch.setattr(ev, "_dataset_fingerprint", every_reading)
+    done, said, label = ev.import_version(preview, form, None, request)
+
+    assert len(answers) == READING_ATTEMPTS and all(a.apply.applied for a in answers), answers
+    assert not done and label is None
+    assert said == ev.IMPORT_APPLIED_MEANWHILE == (
+        "Refused: settings were applied while this import was being prepared. Import again. "
+        "Nothing was written."), said
+    assert _versions(site.registry) == []
+    assert uploads.open_upload_reason(site.registry) is None
+
+    answers.clear()
+
+    def first_reading(data_dir):
+        if not answers:
+            apply_a_source_url()
+        return real(data_dir)
+
+    monkeypatch.setattr(ev, "_dataset_fingerprint", first_reading)
+    done, said, label = ev.import_version(preview, form, None, request)
+
+    assert len(answers) == 1 and answers[0].apply.applied, answers
+    assert done and label == "vx", said
+    assert _versions(site.registry) == ["vx"]
+    assert uploads.open_upload_reason(site.registry) is None
+
+
 def _source(site, name, edit):
     source = json.loads((site.intake / "cases.json").read_text())
     edit(source["cases"])
