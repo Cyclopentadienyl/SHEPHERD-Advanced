@@ -194,9 +194,12 @@ INCOMING = ".incoming"
 #: replaced since** (`start_from_one_reading`): refused under the lock, before
 #: its slot, as every refusal is, and resolved again from a new reading, at
 #: most `READING_ATTEMPTS` times (the review of `88bbccd`, DS-R2, 2026-12-01).
+#: The next step comes before "Nothing was started.", as in the runner's other
+#: refusals, so a page says it once (`training_console.not_started`); no
+#: semicolon (the WebUI skill's message shape; 2026-12-01, JS-5).
 SETTINGS_APPLIED_MEANWHILE = ("Settings were applied while this job was being prepared, so "
-                              "what it had read is no longer in use. Nothing was started; "
-                              "start it again.")
+                              "what it read is no longer in use. Start it again. "
+                              "Nothing was started.")
 READING_ATTEMPTS = 3
 #: A job id: ``<type>-<YYYYmmdd>-<HHMMSS>-<6 hex>`` (`new_job_id`).
 _JOB_ID = re.compile(r"(?P<kind>[a-z][a-z0-9_]*)-\d{8}-\d{6}-[0-9a-f]{6}")
@@ -1469,9 +1472,9 @@ class TrainingManager:
             return (f"{held.kind.noun} {doing} (job {held.job_id}); {one} at a time, so "
                     f"{wanted.noun.lower()} cannot start until it has ended. "
                     "Nothing was started.")
-        reading = deployment_settings.held_reading()
-        if reading is not None and not reading.in_effect():
-            return SETTINGS_APPLIED_MEANWHILE
+        refusal = self._reading_refusal_locked()
+        if refusal is not None:
+            return refusal
         if wanted.resource != GPU:
             return None
         lock = lock_state()
@@ -1485,6 +1488,27 @@ class TrainingManager:
             return (f"The GPU is in use: the GPU lock {lock['path']} is held by "
                     f"{lock['held_by']}. One managed GPU job runs at a time. "
                     "Nothing was started.")
+        return None
+
+    def reading_refusal(self) -> Optional[str]:
+        """**`SETTINGS_APPLIED_MEANWHILE` when an Apply has replaced the reading
+        of the saved settings this thread holds** (`deployment_settings.
+        one_reading`), else None (none held, or still in effect): the check a
+        job's start makes in `_slot_refusal_locked`, under the lock every Apply
+        writes under (`run_with_slots`), for a step that writes and is no job:
+        the evaluation import's commit, which holds the results registry's
+        Apply off while it writes (`uploads.importing`) and asks this once it
+        does, so an Apply either came first and the step is resolved again, or
+        waits for it (the review of `88bbccd`, JS-1, 2026-12-01)."""
+        with self._lock:
+            return self._reading_refusal_locked()
+
+    @staticmethod
+    def _reading_refusal_locked() -> Optional[str]:
+        """`reading_refusal`'s answer. Called under the lock."""
+        reading = deployment_settings.held_reading()
+        if reading is not None and not reading.in_effect():
+            return SETTINGS_APPLIED_MEANWHILE
         return None
 
     def serving_refusal(self) -> Optional[str]:

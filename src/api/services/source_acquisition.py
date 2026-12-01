@@ -151,9 +151,10 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
         AcquisitionRefused: no source files folder, an empty batch, a role
             listed twice or unknown, a choice that is not one, a URL the rule
             refuses, an import-folder file not offered, a sent file that is
-            gone, was sent into another folder or is being taken by another
-            Get, a Check of a file that has nothing to adopt, or settings that
-            cannot be read.
+            gone, was sent into another folder, was replaced or removed on the
+            page after Get read its choices (`uploads.claim_upload`'s own
+            words), or is being taken by another Get, a Check of a file that
+            has nothing to adopt, or settings that cannot be read.
     """
     claimed: List[str] = []
     try:

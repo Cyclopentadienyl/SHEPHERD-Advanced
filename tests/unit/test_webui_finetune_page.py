@@ -449,7 +449,11 @@ def test_start_takes_its_workspace_and_base_from_one_reading(root, operator, sta
     folder for the workspace, then again for the base; an Apply of the folder between the
     two (from another thread, as a second request's) gave the children a workspace from one
     folder and a base from the other. Both now come from one reading of the saved settings
-    (`training_manager.start_from_one_reading`)."""
+    (`training_manager.start_from_one_reading`). *2026-12-01 (JS-4):* the runner's start is a
+    stand-in here (`started`), which holds no check of the reading, so this pins the page's
+    one reading only; with the real runner the reading the Apply replaced is refused and Start
+    resolved again from the folder then applied, as the Test page's test with a real runner
+    pins (`test_webui_test_page.py::test_start_takes_its_workspace_and_checkpoint_from_one_reading`)."""
     import threading
     from pathlib import Path
 

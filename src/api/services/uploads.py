@@ -7,8 +7,9 @@ case file in Datasets › Evaluation data) is sent by the page to ``POST
 /api/v1/uploads/{kind}`` (`src.api.routes.uploads`), and received here. **An
 upload only stages a file** and answers its id: it starts no job and checks
 nothing of its content. A role's file is checked by the next **Get**
-(`source_acquisition.start`, which takes it by id through `resolve_upload`), a
-case file by the import flow's Preview (`evaluation_import`).
+(`source_acquisition.start`, which claims it by id through `claim_upload`; it
+named `resolve_upload` here until 2026-12-01, JS-6), a case file by the import
+flow's Preview (`evaluation_import`).
 
 **Checks before the body is read, in this order** (`_admit`; D8 is the
 route's dependency, before this module is called):
@@ -47,7 +48,12 @@ again."), discarding it: that keeps an Apply that crossed the upload correct.
 An Apply of the folder an upload streams into waits while it is open
 (`open_upload_reason`, the ``"uploads"`` gate of `settings_store.APPLY_GATES`,
 answered by `src.api.services.data_locations`), so a long upload is not
-wasted; the binding covers the moment the two cross. A role's file is then
+wasted; the binding covers the moment the two cross. **An import writing a
+version into the results registry is registered here the same way**
+(`importing`; the review of `88bbccd`, JS-1, 2026-12-01): an Apply of the
+registry waits while it writes ("a version is being imported into the results
+registry"), so it is never answered applied while the version lands in the
+registry it replaced. A role's file is then
 taken into a job's staging by **Get** (`source_acquisition.start`: a second
 name in the job's own ``.incoming/<job_id>/``, then this one removed); a case
 file is removed after its Import, when the import form's source changes or
@@ -62,7 +68,11 @@ too. When the start ends the claim does: the job started, and this name goes
 (the job keeps its own); it did not, and the file stays held for the page,
 or goes if the page let it go meanwhile. Until then a discard landing between
 the Get's resolution and its link removed the file, and the job could not be
-given it. **A sent file never used is removed by
+given it. A discard that lands before the claim, after the Get read its
+choices, still removes the file (the page reads a Get's batch and the Get
+claims it in two steps); that Get is refused in its own words, that the page
+replaced or removed the file (`_LET_GO_WORDS`; the review of `88bbccd`, JS-3,
+2026-12-01), never that no file was sent. **A sent file never used is removed by
 `sweep_uploads` after a day**, run at each upload on the folder it receives
 into; it removes only this receiver's own ``.incoming/up-*`` entries, never a
 job's staging (a job's hard link to a sent file keeps its bytes) and never a
@@ -87,15 +97,17 @@ import stat
 import threading
 import time
 import uuid
+from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterator, Mapping, NamedTuple, Optional, Tuple
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect, Request
 
 from src.config import server_settings
 from src.config.deployment_settings import KEY_REGISTRY, KEY_SOURCES_DIR
-from src.config.kg_sources import SOURCE_ROLES
+from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 from src.kg import source_store
 from src.utils.file_modes import plain_name_problem
 from src.utils.fingerprint import DigestingFile
@@ -110,6 +122,7 @@ __all__ = [
     "UploadRefused",
     "claim_upload",
     "discard_upload",
+    "importing",
     "open_upload_reason",
     "receive_upload",
     "release_upload",
@@ -188,16 +201,33 @@ class _Admitted(NamedTuple):
 
 
 #: What this process keeps (module docstring), guarded by `_lock`: the uploads
-#: being received, by id, with the folder each was captured under, the files
-#: received whole and not used yet, by id, and those a starting Get has claimed
-#: (`claim_upload`), by id, each with whether the page let it go meanwhile.
+#: being received, by id, with the folder each was captured under, and the
+#: imports writing into the registry, each under a key of its own (`importing`);
+#: the files received whole and not used yet, by id; those a starting Get has
+#: claimed (`claim_upload`), by id, each with whether it is to go when the claim
+#: ends without its job (`_HELD`, `_LET_GO`, `_GONE`); and the ids of role files
+#: the page let go, the last `_LET_GO_KEPT` (`discard_upload`).
 _lock = threading.Lock()
 _open: Dict[str, Tuple[str, Path]] = {}
 _sent: Dict[str, StagedUpload] = {}
-_claimed: Dict[str, bool] = {}
+_claimed: Dict[str, str] = {}
+_let_go: OrderedDict[str, str] = OrderedDict()
+#: A claimed file's state: held for the page; let go by the page (a discard);
+#: to go for the receiver's own reason (its folder changed, or its file is gone).
+_HELD, _LET_GO, _GONE = "held", "let go", "gone"
+#: How many let-go ids the receiver remembers, for `_LET_GO_WORDS`.
+_LET_GO_KEPT = 256
+#: The kind an import writing into the registry is registered under (`importing`).
+_IMPORTING = "import"
 #: The refusal of an id no file waits under (used, removed, or sent before a restart).
 _NO_FILE = ("No sent file waits under that id: it was used, removed after a day, or sent "
             "before the service restarted. Send the file again.")
+#: **The refusal of a Get whose role file the page replaced or removed after the
+#: Get read its choices** (`claim_upload`; the review of `88bbccd`, JS-3,
+#: 2026-12-01): the role then holds the page's new choice, so the next step is
+#: Get again, not a new send.
+_LET_GO_WORDS = ("The file sent for {role} was replaced or removed on the page after Get "
+                 "read its choices. Press Get again. Nothing was started.")
 
 
 def _echo(value: Any) -> str:
@@ -487,7 +517,7 @@ def _usable(kind: str, staged: StagedUpload,
     otherwise."""
     folder = _folder(kind, environ)
     if not folder.available or Path(folder.value) != staged.root:
-        discard_upload(kind, staged.upload_id)
+        _discard(kind, staged.upload_id, _GONE)
         raise UploadRefused(f"{_cap(_folder_words(kind))} changed after this file was sent. "
                             "Send it again.", 409)
     try:
@@ -495,7 +525,7 @@ def _usable(kind: str, staged: StagedUpload,
     except OSError:
         regular = False
     if not regular:
-        discard_upload(kind, staged.upload_id)
+        _discard(kind, staged.upload_id, _GONE)
         raise UploadRefused(f"{staged.name} is no longer on the server. Send it again.", 410)
     return staged
 
@@ -509,15 +539,19 @@ def claim_upload(kind: str, upload_id: Any,
     ends (`release_upload`, which every claim is given, whatever happens).
 
     Raises:
-        UploadRefused: as `resolve_upload` does (nothing is claimed then), or
-            the file is claimed by another start already (409).
+        UploadRefused: as `resolve_upload` does (nothing is claimed then), the
+            page replaced or removed the role's file after the Get read its
+            choices (409, `_LET_GO_WORDS`), or the file is claimed by another
+            start already (409).
     """
     with _lock:
+        if isinstance(upload_id, str) and _let_go.get(upload_id) == kind:
+            raise UploadRefused(_LET_GO_WORDS.format(role=ROLE_NAMES.get(kind, kind)), 409)
         staged = _waiting_locked(kind, upload_id)
         if upload_id in _claimed:
             raise UploadRefused("That file is being taken by another Get. Wait for it to start "
                                 "or end.", 409)
-        _claimed[upload_id] = False
+        _claimed[upload_id] = _HELD
     try:
         return _usable(kind, staged, environ)
     except BaseException:
@@ -532,10 +566,12 @@ def release_upload(upload_id: Any, *, taken: bool) -> None:
     let it go while it was claimed, when it is removed now. An id not claimed:
     nothing."""
     with _lock:
-        let_go = _claimed.pop(upload_id, None) if isinstance(upload_id, str) else None
-        if let_go is None:
+        state = _claimed.pop(upload_id, None) if isinstance(upload_id, str) else None
+        if state is None:
             return
-        staged = _sent.pop(upload_id, None) if (taken or let_go) else None
+        staged = _sent.pop(upload_id, None) if (taken or state != _HELD) else None
+        if staged is not None and not taken and state == _LET_GO:
+            _remember_let_go_locked(staged)
     if staged is not None:
         _remove_entry(staged.root / INCOMING / staged.upload_id)
 
@@ -546,16 +582,37 @@ def discard_upload(kind: str, upload_id: Any) -> None:
     role's file is replaced by another or let go. A file of another kind, an
     id not known, or a file already gone: nothing. **A file a starting Get has
     claimed is left to it** (`claim_upload`): marked let go, and removed when
-    the claim ends without its job (`release_upload`)."""
+    the claim ends without its job (`release_upload`). A role's file removed
+    here is remembered as let go, so a Get that read it before is told so
+    (`_LET_GO_WORDS`)."""
+    _discard(kind, upload_id, _LET_GO)
+
+
+def _discard(kind: str, upload_id: Any, why: str) -> None:
+    """`discard_upload`'s work: `why` is `_LET_GO` (the page's) or `_GONE` (the
+    receiver's own: its folder changed, or its file is gone, `_usable`)."""
     with _lock:
         staged = _sent.get(upload_id) if isinstance(upload_id, str) else None
         if staged is None or staged.kind != kind:
             return
         if upload_id in _claimed:
-            _claimed[upload_id] = True
+            _claimed[upload_id] = why
             return
         del _sent[upload_id]
+        if why == _LET_GO:
+            _remember_let_go_locked(staged)
     _remove_entry(staged.root / INCOMING / staged.upload_id)
+
+
+def _remember_let_go_locked(staged: StagedUpload) -> None:
+    """A role's file the page let go, remembered by its id (the last
+    `_LET_GO_KEPT`); a case file is not (its words name a use already). Called
+    under `_lock`."""
+    if staged.kind not in SOURCE_ROLES:
+        return
+    _let_go[staged.upload_id] = staged.kind
+    while len(_let_go) > _LET_GO_KEPT:
+        _let_go.popitem(last=False)
 
 
 def sweep_uploads(root: Path, *, older_than_seconds: float = SWEEP_AFTER_SECONDS) -> int:
@@ -591,12 +648,42 @@ def sweep_uploads(root: Path, *, older_than_seconds: float = SWEEP_AFTER_SECONDS
 
 
 def open_upload_reason(root: Path) -> Optional[str]:
-    """**Why an Apply of `root` waits now**: a file is being sent into it (a
-    clause, in Apply's words), or None. The ``"uploads"`` gate's answer
-    (`data_locations`, `settings_store.APPLY_GATES`)."""
+    """**Why an Apply of `root` waits now**: a file is being sent into it, or
+    a version imported into it (`importing`; a clause, in Apply's words), or
+    None. The ``"uploads"`` gate's answer (`data_locations`,
+    `settings_store.APPLY_GATES`)."""
     root = Path(root)
     with _lock:
         kinds = [kind for kind, where in _open.values() if where == root]
     if not kinds:
         return None
+    if kinds[0] == _IMPORTING:
+        return f"a version is being imported into {_folder_words(CASES)}"
     return f"a file is being sent from a browser into {_folder_words(kinds[0])}"
+
+
+@contextmanager
+def importing(environ: Optional[Mapping[str, str]] = None) -> Iterator[None]:
+    """**An import writing a version into the results registry, registered
+    here as a send into it is** (module docstring; the review of `88bbccd`,
+    JS-1, 2026-12-01): while the block runs, an Apply of the registry (and,
+    as for a send, of the source files folder: the ``"uploads"`` gate names no
+    folder) waits, saying so (`open_upload_reason`). The registry is the one
+    a case file is received into, as read now: inside the import's one reading
+    of the saved settings, the one it writes into. The import then asks the
+    job runner, under the lock every Apply writes under, whether that reading
+    is still in effect (`TrainingManager.reading_refusal`), so an Apply either
+    came first, and the import is resolved again, or waits for it. No registry
+    set: nothing is registered (the import is refused for it anyway)."""
+    folder = _folder(CASES, environ)
+    if not folder.available:
+        yield
+        return
+    key = f"{_IMPORTING}-{uuid.uuid4().hex}"
+    with _lock:
+        _open[key] = (_IMPORTING, Path(folder.value))
+    try:
+        yield
+    finally:
+        with _lock:
+            _open.pop(key, None)

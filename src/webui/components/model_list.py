@@ -2253,10 +2253,27 @@ def _target_now(item: Mapping[str, Any], workspace: Any, *,
     (`list_checkpoints`), so what is shown is what the file holds now. Returns
     ``(item, workspace directory, checkpoint path)``.
 
+    **The workspace and the checkpoint come from one reading of the saved
+    settings** (`deployment_settings.one_reading`; the review of `88bbccd`,
+    JS-2, 2026-12-01): each reader read the workspaces folder again, and an
+    Apply of it between the two gave the reload a workspace from one folder and
+    a checkpoint from the other. The reload is no runner job: an Apply that
+    lands after this has it load what it resolved here, both from one folder,
+    as a model loaded before that Apply goes on serving.
+
     Raises:
         ServerListRefused: the workspace or the checkpoint is no longer listed,
             or its bytes cannot be read.
     """
+    from src.config import deployment_settings
+
+    with deployment_settings.one_reading(environ):
+        return _target_read(item, workspace, environ)
+
+
+def _target_read(item: Mapping[str, Any], workspace: Any,
+                 environ: Optional[Mapping[str, str]]) -> Tuple[Dict[str, Any], Path, Path]:
+    """`_target_now` from the one reading it holds."""
     from src.api.services.server_lists import (
         ServerListRefused,
         list_checkpoints,

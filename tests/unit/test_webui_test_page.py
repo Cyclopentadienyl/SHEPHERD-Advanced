@@ -1378,18 +1378,32 @@ def test_start_takes_its_workspace_and_checkpoint_from_one_reading(site, monkeyp
     Apply of the folder between the two (here from another thread, as a second
     request's) gave the run a workspace from one folder and its checkpoint from
     the other. Both now come from one reading of the saved settings
-    (`training_manager.start_from_one_reading`)."""
+    (`training_manager.start_from_one_reading`).
+
+    **With the real job runner** (JS-4, 2026-12-01: a stand-in start never ran
+    the runner's check, so this test passed with it removed): the reading the
+    Apply replaced is refused under the runner's lock before anything starts
+    (`SETTINGS_APPLIED_MEANWHILE`), Start is resolved again from the folder
+    then applied, and the one process started takes that folder's workspace
+    and checkpoint, as the Apply's "applied" said. Only the process is a
+    stand-in (`FakeProcess`)."""
+    import subprocess
+
+    import src.api.services.training_manager as tm
     from src.api.services import data_locations, server_lists
     from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+    from tests.fixtures.job_processes import FakeProcess
 
     path, child = _put_bundle(site)
     other = site.root / "ws-b"
     shutil.copytree(site.ws, other, symlinks=True)
     monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(data_locations, "training_manager", manager)
     assert data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(site.ws)}).apply.applied
     page, request = _page(monkeypatch)
     models = tp.read_models("demo", request)
-    answers = []
+    answers, starts, spawned = [], [], []
     real = server_lists.resolve_checkpoint
 
     def resolving(*args, **kwargs):
@@ -1400,18 +1414,41 @@ def test_start_takes_its_workspace_and_checkpoint_from_one_reading(site, monkeyp
             thread.join(60)
         return real(*args, **kwargs)
 
+    real_start = manager.start_test
+
+    def start_test(inputs):
+        answer = real_start(inputs)
+        starts.append((inputs, answer))
+        return answer
+
+    process = FakeProcess()
+
+    def popen(argv, *args, **kwargs):
+        spawned.append([str(a) for a in argv])
+        return process
+
     monkeypatch.setattr(server_lists, "resolve_checkpoint", resolving)
-    manager = FakeManager()
-    result = tp.start_test_run(page, models, "demo", LABEL, child, False, False, request,
-                               protocol="disease", manager=manager)
+    monkeypatch.setattr(manager, "start_test", start_test)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    try:
+        result = tp.start_test_run(page, models, "demo", LABEL, child, False, False, request,
+                                   protocol="disease", manager=manager)
+    finally:
+        process.finish(1)
+    assert manager._last["test"].done.wait(30)
 
     assert result["success"] is True, result
     (answer,) = answers
     assert answer.apply.applied, answer
-    (inputs,) = manager.started
-    assert inputs.workspace == site.demo.resolve()
-    assert inputs.checkpoint.resolve() == path.resolve()
-    assert inputs.checkpoint.resolve().is_relative_to(inputs.workspace)
+    (first, refused), (second, started) = starts
+    assert refused == {**refused, "success": False, "error": tm.SETTINGS_APPLIED_MEANWHILE}
+    assert first.workspace == site.demo.resolve()
+    assert first.checkpoint.resolve().is_relative_to(first.workspace)
+    assert started["success"] is True, started
+    assert second.workspace == (other / "demo").resolve()
+    assert second.checkpoint.resolve().is_relative_to(second.workspace)
+    (argv,) = spawned
+    assert str(second.checkpoint) in argv and str(path) not in argv
 
 
 def _start_inputs(site, monkeypatch):

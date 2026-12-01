@@ -692,6 +692,37 @@ class TestASentFileLetGoWhileAGetStarts:
         assert uploads.resolve_upload("hpo", sent.name).path == sent
         assert uploads.sweep_uploads(service["root"]) == 1 and not sent.exists()
 
+    def test_a_file_the_page_let_go_before_the_claim_is_refused_in_its_own_words(
+            self, service, runner, sent, tmp_path, monkeypatch):
+        """The review of `88bbccd` (JS-3, 2026-12-01): the page reads a Get's batch, and the
+        Get then claims the files it names (`sources_view._on_get`, then `_plan`); a role's
+        file the page replaced or removed between the two (another file sent for the role,
+        `file_intake.take_sent`) is gone by the claim, and that Get was refused in words
+        untrue for it ("No sent file waits under that id: it was used, removed after a day,
+        or sent before the service restarted. Send the file again."). It is refused in its
+        own words now, before anything starts, and its next step is Get again. A file the
+        receiver itself removed (its folder changed) keeps the receiver's words."""
+        from src.api.services import uploads
+        from tests.fixtures.uploads import send
+
+        uploads.discard_upload("hpo", sent.name)
+        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
+
+        assert answer["success"] is False and answer["job_id"] is None, answer
+        assert answer["error"] == ("The file sent for HPO was replaced or removed on the page "
+                                   "after Get read its choices. Press Get again. Nothing was "
+                                   "started."), answer
+        assert runner.running_jobs() == []
+
+        moved = send("hpo", "other hp.obo", (FIXTURE / "hp.obo").read_bytes())
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.setenv(server_settings.ENV_SOURCES_DIR, str(elsewhere))
+        first = source_acquisition.start([RequestItem("hpo", "upload", upload_id=moved.upload_id)])
+        again = source_acquisition.start([RequestItem("hpo", "upload", upload_id=moved.upload_id)])
+        assert "changed after this file was sent" in first["error"], first
+        assert again["error"].startswith("No sent file waits under that id"), again
+
 
 class TestRetryReadsTheRecord:
     """`retry`'s choices from a job's record (§2.7's `job_status` shape), for

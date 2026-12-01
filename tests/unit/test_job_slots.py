@@ -603,3 +603,31 @@ def test_a_start_from_one_reading_is_resolved_again_after_an_apply(probe, monkey
     _ended(probe, KIND)
     assert probe.job_status(started["job_id"])["inputs"] == {
         "urls": ["https://two.example/hp.obo"]}
+
+
+def test_a_start_whose_every_reading_is_replaced_says_so_and_starts_nothing(probe, monkeypatch):
+    """The review of `88bbccd` (JS-4, 2026-12-01): `start_from_one_reading` when an Apply
+    replaces every reading before its start reaches the runner: each of the
+    `READING_ATTEMPTS` readings is resolved, refused under the lock and resolved again from a
+    new one; after the last, the runner's refusal is the answer
+    (`SETTINGS_APPLIED_MEANWHILE`, in the words a page shows once), and nothing was started."""
+    from src.config import deployment_settings
+    from src.config.deployment_settings import KEY_SOURCE_URLS
+
+    _apply_a_source_url("https://one.example/hp.obo")
+    seen, spawned = [], []
+    monkeypatch.setattr("subprocess.Popen", lambda *a, **k: spawned.append(a) or 1 / 0)
+
+    def start():
+        seen.append(deployment_settings.read_saved().applied[KEY_SOURCE_URLS]["hpo"])
+        _apply_a_source_url(f"https://{len(seen) + 1}.example/hp.obo")
+        return start_probe(probe, "publish")
+
+    answer = tm.start_from_one_reading(start)
+
+    assert answer["success"] is False and answer["error"] == tm.SETTINGS_APPLIED_MEANWHILE
+    assert seen == [(f"https://{n}.example/hp.obo",) for n in ("one", 2, 3)]
+    assert len(seen) == tm.READING_ATTEMPTS
+    assert spawned == [] and all(job is None for job in probe._slots.values())
+    assert ";" not in tm.SETTINGS_APPLIED_MEANWHILE
+    assert tm.SETTINGS_APPLIED_MEANWHILE.endswith("Start it again. Nothing was started.")

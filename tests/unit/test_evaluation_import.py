@@ -324,6 +324,102 @@ def test_the_inputs_come_from_one_reading_of_the_settings(site, monkeypatch):
     assert Path(inputs["checkpoint"]).resolve().is_relative_to(inputs["data_dir"])
 
 
+def _versions(registry: Path):
+    versions = registry / "versions"
+    return sorted(p.name for p in versions.iterdir()) if versions.is_dir() else []
+
+
+def _apply_from_another_request(values):
+    """`data_locations.save_and_apply(values)` from another thread, as a second request's Apply
+    is made, waited for; its answer."""
+    import threading
+
+    from src.api.services import data_locations
+
+    answers = []
+    thread = threading.Thread(target=lambda: answers.append(data_locations.save_and_apply(values)))
+    thread.start()
+    thread.join(60)
+    (answer,) = answers
+    return answer
+
+
+def test_an_apply_of_the_registry_waits_while_an_import_writes_into_it(site, monkeypatch):
+    """The review of `88bbccd` (JS-1, 2026-12-01): an Apply of the results registry that landed
+    while an Import wrote was answered "applied", and the version landed in the registry that
+    Apply had replaced, missing from the one in effect. The Import is now registered with the
+    receiver while it prepares and commits (`uploads.importing`), so the registry's Apply waits
+    for it, in words, and applies once the Import has ended."""
+    from src.api.services import data_locations, uploads
+    from src.config import server_settings
+    from src.config.deployment_settings import KEY_REGISTRY
+    from src.evaluation import cohort_registry
+
+    other = site.root / "registry-b"
+    other.mkdir()
+    monkeypatch.delenv("SHEPHERD_REGISTRY")
+    assert data_locations.save_and_apply({KEY_REGISTRY: str(site.registry)}).apply.applied
+    request = operator_request(monkeypatch)
+    form = _supplied("vx")
+    preview, refusal = ev.preview_version(form, None, request)
+    assert refusal is None, refusal
+    answers = []
+    real = cohort_registry.commit_import
+
+    def committing(*args, **kwargs):
+        answers.append(_apply_from_another_request({KEY_REGISTRY: str(other)}))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cohort_registry, "commit_import", committing)
+    done, said, label = ev.import_version(preview, form, None, request)
+
+    assert done and label == "vx", said
+    (answer,) = answers
+    assert not answer.apply.applied and answer.apply.pending, answer
+    assert "a version is being imported into the results registry" in answer.apply.message
+    assert Path(server_settings.cohort_registry().value) == site.registry
+    assert _versions(site.registry) == ["vx"] and _versions(other) == []
+    assert uploads.open_upload_reason(site.registry) is None
+    assert data_locations.apply_saved(keys=[KEY_REGISTRY]).applied
+    assert Path(server_settings.cohort_registry().value) == other
+
+
+def test_an_import_bound_before_an_apply_of_the_registry_is_bound_again(site, monkeypatch):
+    """JS-1's other order: the Apply lands after the Import read its inputs and before it holds
+    the registry's Apply off. The Apply is answered "applied", so the Import must not write into
+    the registry it replaced: the runner finds the Import's reading replaced
+    (`TrainingManager.reading_refusal`), the Import is bound again from a new reading, and the
+    changed registry is refused as a changed preview's. Nothing is written anywhere."""
+    from src.api.services import data_locations
+    from src.config.deployment_settings import KEY_REGISTRY
+
+    other = site.root / "registry-b"
+    other.mkdir()
+    monkeypatch.delenv("SHEPHERD_REGISTRY")
+    assert data_locations.save_and_apply({KEY_REGISTRY: str(site.registry)}).apply.applied
+    request = operator_request(monkeypatch)
+    form = _supplied("vx")
+    preview, refusal = ev.preview_version(form, None, request)
+    assert refusal is None, refusal
+    answers = []
+    real = ev._dataset_fingerprint
+
+    def fingerprint(data_dir):
+        if not answers:
+            answers.append(_apply_from_another_request({KEY_REGISTRY: str(other)}))
+        return real(data_dir)
+
+    monkeypatch.setattr(ev, "_dataset_fingerprint", fingerprint)
+    done, said, label = ev.import_version(preview, form, None, request)
+
+    (answer,) = answers
+    assert answer.apply.applied, answer
+    assert not done and label is None
+    assert said == ("Refused: the results registry changed since the preview. Preview again. "
+                    "Nothing was written."), said
+    assert _versions(site.registry) == [] and _versions(other) == []
+
+
 def _source(site, name, edit):
     source = json.loads((site.intake / "cases.json").read_text())
     edit(source["cases"])

@@ -13,8 +13,9 @@ locked writes (`src/utils/settings_store.py`) and the job runner's slots:
   APPLY_GATES`): the runner's GPU slot and data slot, read under the
   runner's lock (`TrainingManager.run_with_slots`, as Restart Backend's
   `close_if_idle` checks them, so a start cannot slip in), a file a browser
-  is sending into the source files folder or the registry (the receiver's
-  answer, `uploads.open_upload_reason`), and the holders of
+  is sending into the source files folder or the registry, or a version being
+  imported into the registry (the receiver's answer, `uploads.open_upload_reason`;
+  the import since 2026-12-01, `uploads.importing`), and the holders of
   a GPU lock the old values name (a command started by hand, this service's
   CUDA inference; `settings_store.apply_saved`). A key that waits stays
   pending, with its own reason, and applies when Apply is pressed again or at
@@ -70,7 +71,8 @@ def _with_uploads(busy: Callable[[str], Optional[str]],
                   environ: Optional[Mapping[str, str]]) -> Callable[[str], Optional[str]]:
     """`busy` (the runner's answer, which refuses a resource it has not) with
     ``"uploads"`` answered by the receiver (`uploads.open_upload_reason`): a
-    file being sent into the source files folder or the registry in effect now.
+    file being sent into the source files folder or the registry in effect now,
+    or a version being imported into that registry (`uploads.importing`).
     Either one makes both wait: the gate names no folder, and a send ends in
     minutes (2026-11-29, recorded in INTERFACE_SPEC §2.3)."""
     from src.api.services import uploads

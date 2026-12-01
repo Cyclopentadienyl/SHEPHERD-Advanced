@@ -348,7 +348,8 @@ a slot yet) while the job then took the old value: the reviewer's build took MON
 and the rest from the new, recorded the old one and published under the old workspaces folder. **Now a start is
 resolved from one reading** (`deployment_settings.one_reading`: every `read_saved` of the file in the start's thread
 returns that reading, whichever reader asks) and **the runner compares that reading with the file under its lock**
-(`TrainingManager._slot_refusal_locked`, after the slot and before anything reads a setting there), the lock every
+(`TrainingManager._slot_refusal_locked`, after the closed and busy checks and before a slot is taken or anything else
+reads a setting there; this line said "after the slot" until the lane's review, JS-6, 2026-12-01), the lock every
 Apply writes under (`run_with_slots`). A reading an Apply replaced refuses the start before anything is taken or made
 (`training_manager.SETTINGS_APPLIED_MEANWHILE`), and the start is resolved again from a new reading
 (`training_manager.start_from_one_reading`, at most three readings; the words above only if every one was replaced).
@@ -360,6 +361,28 @@ import flow resolves its inputs from one reading too (`evaluation_import.resolve
 `tests/integration/test_job_start_one_reading.py` (a build and a Get, the Apply made between two of their reads, from
 another thread), `tests/unit/test_job_slots.py` (every start refuses a replaced reading before anything; one is
 resolved again), `tests/unit/test_webui_test_page.py::test_start_takes_its_workspace_and_checkpoint_from_one_reading`.
+
+*2026-12-01 (the lane's review, JS-1, JS-2, JS-4, JS-5; branch `wt/r12-jobstart`, not reviewed yet):* the audit had
+left two readers out. **The evaluation import's commit** now holds the registry's Apply off while it prepares and
+commits (`uploads.importing`, the `"uploads"` gate, §2.3's and §2.9's dated lines) and asks the runner, under the same
+lock, whether its reading is still in effect (`TrainingManager.reading_refusal`), so the registry's Apply is never
+answered "applied" while a version lands in the registry it replaced. **The Models and Diagnosis reload**
+(`model_list._target_now`, Load's confirmation and its reload) resolves its workspace and its checkpoint from one
+reading; it is no runner job and takes no gate: an Apply after that resolution has the reload load what it resolved,
+both from one folder, as a model loaded before that Apply goes on serving. `SETTINGS_APPLIED_MEANWHILE` reads "Settings
+were applied while this job was being prepared, so what it read is no longer in use. Start it again. Nothing was
+started." (no semicolon, the WebUI skill's message shape; the next step before "Nothing was started.", as the
+runner's other refusals put it, so a page says it once). Tests: Test's Start now runs the real runner
+(`test_webui_test_page.py::test_start_takes_its_workspace_and_checkpoint_from_one_reading`: the replaced reading is
+refused, then Start resolves the new folder and starts once), `test_job_slots.py::
+test_a_start_whose_every_reading_is_replaced_says_so_and_starts_nothing` (every reading replaced: the refusal after
+the last, nothing started),
+`test_webui_model_list.py::test_the_reload_takes_its_workspace_and_checkpoint_from_one_reading`,
+`test_evaluation_import.py::test_an_apply_of_the_registry_waits_while_an_import_writes_into_it` and
+`::test_an_import_bound_before_an_apply_of_the_registry_is_bound_again`, and Training's Start with the real runner
+(`test_training_page.py::test_start_after_an_apply_starts_on_the_folder_then_applied`). Continue/Branch still has no
+interleaving test of its own (it needs a real parent's preview); it goes through the same `start_from_one_reading` and
+the same runner check.
 
 ### 2.2 Source transfer (sources lane)
 
@@ -599,6 +622,26 @@ the id; not taken, the file stays held for the page, or is removed if the page l
 lands before the Get claims the file still removes it, and that Get is refused before anything starts ("No sent file
 waits under that id …"), naming no job. Nothing on the page changes. Tests:
 `tests/unit/test_acquire_sources.py::TestASentFileLetGoWhileAGetStarts`.
+
+*2026-12-01 (the lane's review, JS-3; branch `wt/r12-jobstart`, not reviewed yet):* **79 (b) is narrowed, not
+removed.** Gradio reads a Get's batch (the `drawn` state) when `_on_get` starts in the acts' group, not at
+`_after_the_choices` (Gradio 6.30's `Blocks.preprocess_data` reads a `gr.State` input from the session as the event is
+processed), so a role's file answered before `_on_get` starts is in its batch. The window left is in the process,
+between `_on_get` reading the batch and `_plan` claiming its files: a role's file the page replaces or removes there
+(`_on_sent`, `file_intake.take_sent`, in the selection group) is gone when the Get claims it. Closing it would need the
+batch read and the claim in one step, which Gradio does not give a handler, or a claim held from `_after_the_choices`
+across a client round trip, which a closed tab would leave held. That Get is now refused in true words, before
+anything starts: "The file sent for HPO was replaced or removed on the page after Get read its choices. Press Get
+again. Nothing was started." (the receiver remembers the ids of the role files the page let go, the last 256,
+`uploads._LET_GO_WORDS`); the words above, "No sent file waits under that id …", were untrue for it. A file the
+receiver removed itself (its folder changed, or its file is gone) keeps its own words. Test:
+`TestASentFileLetGoWhileAGetStarts::test_a_file_the_page_let_go_before_the_claim_is_refused_in_its_own_words`.
+
+*2026-12-01 (the lane's review, JS-1):* **an import writing into the results registry is registered with the
+receiver as a send into it is** (`uploads.importing(environ=None)`, a context manager: the registry as read in the
+import's reading, under a key of its own in the receiver's open set), so `open_upload_reason` answers the `"uploads"`
+gate for it ("a version is being imported into the results registry") and an Apply of the registry waits until the
+import has ended. As for a send, the gate names no folder, so an Apply of the source files folder waits too (79 (d)).
 
 ### 2.4 Server intake pick (sources lane)
 
@@ -1016,7 +1059,9 @@ not changed.
 resolved from a reading of the saved settings that an Apply has replaced since (`SETTINGS_APPLIED_MEANWHILE`), after
 the closed and busy checks and before the GPU lock is read, for the data slot and the GPU slot alike; a start with no
 reading held is not asked. `start_from_one_reading(start, environ=None)` is the services' and the pages' way to start
-from one reading.
+from one reading. *2026-12-01 (the lane's review, JS-1, JS-5):* `TrainingManager.reading_refusal()` asks the same
+check under the lock for a step that writes and is no job (the evaluation import's commit, §2.9), and
+`SETTINGS_APPLIED_MEANWHILE` has no semicolon (§2.1's second dated line).
 
 ### 2.8 Build service and publish (build lane)
 
@@ -1288,12 +1333,26 @@ command line's preview still prints the note (`scripts/import_cohort.py`). The p
 reading of the saved settings (`evaluation_import.resolved_inputs`, for Preview and for Import): the registry, the
 workspace, a KG edge set's checkpoint, an import-folder file and a sent file's registry were each read again, and an
 Apply of the workspaces folder between two of them gave a workspace from one folder and its checkpoint from the other
-(`tests/unit/test_evaluation_import.py::test_the_inputs_come_from_one_reading_of_the_settings`). **Not changed, and
-recorded:** an import is no runner job, and an Apply of the results registry does not wait for one (its gates are the
-GPU slot, the GPU locks and a file streaming in, §2.1); an Apply landing while an Import writes therefore lets that
-version land whole in the registry the Import resolved and bound (G2), which is no longer the one in effect. Nothing
-is mixed or lost there, and the version is complete where it was asked; making the registry's Apply wait for an
-Import would be a new gate (an Import registered as open, as a send is), the owner's call.
+(`tests/unit/test_evaluation_import.py::test_the_inputs_come_from_one_reading_of_the_settings`). An import is no
+runner job, and an Apply of the results registry did not wait for one: an Apply landing while an Import wrote was
+answered "applied", the Import "Imported …", and the version landed in the registry that Apply had replaced, which
+the registry in effect did not list. (Corrected the same day after the lane's review, JS-1: this line first called
+that "nothing mixed or lost" and left it as the owner's call. It was neither, and it is fixed below.)
+
+*2026-12-01 (the lane's review, JS-1; branch `wt/r12-jobstart`, not reviewed yet):* no new gate was needed: **Import is
+bound from one reading of the saved settings** (`import_version` through `training_manager.start_from_one_reading`),
+**registered with the receiver while it prepares and commits** (`uploads.importing`, which the existing `"uploads"` gate
+of the registry answers: "a version is being imported into the results registry"), and **asks the runner, once
+registered and under the lock every Apply writes under, whether its reading is still in effect**
+(`TrainingManager.reading_refusal`). So an Apply of the registry either came first, and Import is bound again from a new
+reading, which refuses the changed registry as a changed preview is refused ("Refused: the results registry changed
+since the preview. Preview again. Nothing was written."), or comes while Import writes, and waits, saying why, until it
+has ended. If every reading is replaced, Import says "Refused: settings were applied while this import was being
+prepared. Import again. Nothing was written." (`evaluation_import.IMPORT_APPLIED_MEANWHILE`). The workspace an Import
+reads from is not gated: an Apply of the workspaces folder while it writes leaves the old folder's files where they are,
+and the version is bound to the workspace's dataset fingerprint, not its folder. Preview writes nothing and takes no
+gate. Tests: `test_evaluation_import.py::test_an_apply_of_the_registry_waits_while_an_import_writes_into_it` and
+`::test_an_import_bound_before_an_apply_of_the_registry_is_bound_again`.
 
 ### 2.10 Datasets page: three views and cross-page context
 
@@ -1552,7 +1611,10 @@ public names and their production callers. `deployment_settings.one_reading`, `h
 `training_manager.start_from_one_reading`, `SETTINGS_APPLIED_MEANWHILE`, `READING_ATTEMPTS`:
 `workspace_builds.start_build`, `source_acquisition.start`, `test_page.start_test_run`, the Fine-tune page's Start, the
 Training page's Start and Continue/Branch; the runner's own refusal. `uploads.claim_upload`, `release_upload`:
-`source_acquisition.start` (through `_plan`).
+`source_acquisition.start` (through `_plan`). *2026-12-01 (the lane's review, JS-1, JS-2):* `uploads.importing` and
+`TrainingManager.reading_refusal`: `evaluation_import.import_version`; `evaluation_import.IMPORT_APPLIED_MEANWHILE`: its
+refusal; `deployment_settings.one_reading` also: `model_list._target_now` (the Models and Diagnosis reload);
+`training_manager.start_from_one_reading` also: `evaluation_import.import_version`.
 
 ---
 
