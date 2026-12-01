@@ -1569,6 +1569,17 @@ def _after(demo, fn, name):
     raise AssertionError(f"no {name} after {fn.name}")
 
 
+def _as_asked(fn):
+    """What the browser sends for `fn`'s inputs, one value per input, when the page asks
+    it with no control changed: a State's is the session's (sent as null), any other
+    input's its value as built. Datasets' opening and a row's pick read eight inputs since
+    2026-11-29 (the view among them); asked with the two values of their earlier inputs,
+    Gradio refused them before they ran ("_refresh didn't receive enough input values
+    (needed: 8, got: 2)"), and the two tests that drive Datasets failed there
+    (2026-12-01)."""
+    return [None if isinstance(block, gr.State) else block.value for block in fn.inputs]
+
+
 def test_every_write_of_the_run_bars_workspace_is_in_one_queued_group_of_one():
     """F7 and P2-NEW-1: the session's run-bar workspace (Training's ``ws`` and
     ``ctx.training_workspace``), every piece drawn from it (the select's
@@ -1692,8 +1703,8 @@ def test_a_late_tick_never_writes_back_the_workspace_it_started_from(root, monke
         # Datasets: the page read, the row chosen, "Use for training ›", and
         # the change of the session's workspace that its answer makes.
         browser.set_state(ctx.location, shell.DATASETS)
-        assert browser.wait(browser.join(datasets_open, [None, None]))
-        assert browser.wait(browser.join(select, [None, None], {"key": "other"}))
+        assert browser.wait(browser.join(datasets_open, _as_asked(datasets_open)))
+        assert browser.wait(browser.join(select, _as_asked(select), {"key": "other"}))
         assert browser.wait(browser.join(use, [None, None]))
         assert browser.state(ctx.training_workspace) == "other"
         assert browser.wait(browser.join(from_datasets, [None, None, None]))
@@ -1896,8 +1907,8 @@ def test_a_workspace_chosen_while_a_render_waits_is_applied_after_it(root, monke
         browser = ServedSession(base, demo)
         assert browser.wait(browser.join(opened, [None, None]))
         assert browser.wait(browser.join(choose, ["demo", None]))
-        assert browser.wait(browser.join(datasets_open, [None, None]))
-        assert browser.wait(browser.join(select, [None, None], {"key": "other"}))
+        assert browser.wait(browser.join(datasets_open, _as_asked(datasets_open)))
+        assert browser.wait(browser.join(select, _as_asked(select), {"key": "other"}))
         assert browser.state(ws)["name"] == "demo"
 
         job.status = dict(RUNNING)
