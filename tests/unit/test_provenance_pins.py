@@ -286,6 +286,14 @@ ALLOWED = {
             "parse of a small JSON record (a package's record, an import's record) whose "
             "caller bounds and reads the bytes, and binds a package by their digest "
             "(`package_format.read_manifest`)"),
+    ("src/kg/package_format.py", "read_manifest", "hashlib.sha256"):
+        (1, "the record's own bytes, its identity for the job: the digest of the one bounded "
+            "read that is parsed, which a preview and an import bind to; it records nothing "
+            "about a member, each of which is copied against its listed digest"),
+    ("src/kg/package_format.py", "copy_member", "hashlib.sha256"):
+        (1, "the chunk generator's digest compare: each piece of a member copied off a drive "
+            "is hashed as it passes, and a digest other than the listed one refuses before "
+            "the file is placed; the readers then parse the copy"),
     ("src/config/runtime_presets.py", "_read_runtime_settings", "json.load"):
         (1, _NOT_INPUT.format(what="a user's persisted runtime UI settings")),
     ("src/config/deployment_settings.py", "parse", "json.loads"):
