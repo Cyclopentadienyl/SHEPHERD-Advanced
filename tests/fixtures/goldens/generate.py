@@ -13,7 +13,11 @@ rewritten only to record a change that names it, and a strict one
 (`goldens.STRICT`: the P0-1 records and keys, base validation, the supplied
 importer's `cohort.json` bytes) never this round: every golden asked for is
 computed first, and when one strict golden's bytes would differ, the command
-says which and why it is strict, writes nothing and exits 1.
+says which and why it is strict, writes nothing and exits 1. P0-4 is computed
+as its test reads it (`values.p0_4_values_as_the_goldens_cpu_wrote`): the demo
+workspace's node features, which torch draws through a CPU kernel it picks per
+host, are read as the golden's CPU wrote them, so on another kernel (an
+aarch64 host's) nothing is refused for them.
 
 **The P0-1 corpus** (`build_corpus`, written once and never rewritten: a kept
 artefact is read as it is) is a registry with two schema-1 versions and the
@@ -239,9 +243,16 @@ def _p0_3(scratch: Path) -> dict[str, bytes]:
 
 
 def _p0_4(scratch: Path) -> dict[str, bytes]:
-    from tests.fixtures.goldens.values import p0_4_values
+    """P0-4 as its test reads it (`values.p0_4_values_as_the_goldens_cpu_wrote`):
+    the demo workspace's node features read as the CPU that took the committed
+    ``p0_4_registry.json`` wrote them, so another host's CPU kernel (an aarch64
+    host's) is no change of the code and refuses nothing (R12T-2); with no such
+    golden yet, as this host writes them."""
+    from tests.fixtures.goldens.values import p0_4_values_as_the_goldens_cpu_wrote
 
-    values, written = p0_4_values(scratch)
+    taken = GOLDENS / "p0_4_registry.json"
+    values, written = p0_4_values_as_the_goldens_cpu_wrote(
+        scratch, json.loads(taken.read_bytes()) if taken.exists() else None)
     return {"p0_4_registry.json": encode(values),
             **{f"p0_4_cohort_{name}.json": data for name, data in written.items()}}
 

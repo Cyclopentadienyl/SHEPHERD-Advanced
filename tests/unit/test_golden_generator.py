@@ -12,11 +12,17 @@ cannot replace a strict golden and make its test pass. Other goldens are
 written when they differ and left untouched when they do not.
 
 The writers are stand-ins and the golden directory a temporary one, so these
-tests run `main`'s own decision, not the goldens' computation.
+tests run `main`'s own decision, not the goldens' computation; the last runs
+the P0-4 writer itself, in a process of its own on another CPU kernel.
 
 Module: tests/unit/test_golden_generator.py
 """
 from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -86,3 +92,38 @@ def test_an_unchanged_strict_golden_lets_another_golden_be_written(goldens, caps
     assert (directory / OTHER_NAME).read_bytes() == b"other, changed\n"
     out = capsys.readouterr().out
     assert f"unchanged {STRICT_NAME}" in out and f"wrote {OTHER_NAME}" in out
+
+
+#: The P0-4 goldens (`generate._p0_4`), the two strict among them.
+P0_4_NAMES = ("p0_4_registry.json", "p0_4_cohort_graph.json", "p0_4_cohort_genes.json")
+
+#: `main` asked for P0-4 alone, over the golden directory named by its argument.
+_P0_4_DRIVER = ("import sys; from pathlib import Path; from tests.fixtures.goldens import generate; "
+                "generate.GOLDENS = Path(sys.argv[1]); sys.exit(generate.main(['p0_4']))")
+
+
+def test_p0_4_on_another_cpu_kernel_is_unchanged_as_its_test_reads_it(tmp_path):
+    """R12T-2 (the review of the fix of the Codex review of 88bbccd, DS-T1):
+    torch draws the demo workspace's node features through a CPU kernel it
+    picks per host, so the scalar kernel (an aarch64 host's, or this one's with
+    ``ATEN_CPU_CAPABILITY=default``) writes other ``node_features.pt`` bytes,
+    and other digests of every file holding its digest, than the x86 host that
+    took the goldens. The P0-4 test reads them as the golden's CPU wrote them;
+    the generator compared this host's bytes and refused, blaming a change of
+    the code, while the test passed on the same host. Both now read P0-4 by
+    one helper (`values.p0_4_values_as_the_goldens_cpu_wrote`): on that
+    kernel, over a copy of the committed goldens, the generator writes nothing
+    and finds each P0-4 golden unchanged."""
+    pytest.importorskip("torch")
+    goldens = tmp_path / "goldens"
+    goldens.mkdir()
+    for name in P0_4_NAMES:
+        shutil.copyfile(GOLDENS / name, goldens / name)
+    done = subprocess.run(
+        [sys.executable, "-c", _P0_4_DRIVER, str(goldens)], cwd=GOLDENS.parents[2],
+        env={**os.environ, "ATEN_CPU_CAPABILITY": "default"}, capture_output=True, text=True,
+        timeout=600, check=False)
+    assert done.returncode == 0, done.stderr[-1500:]
+    for name in P0_4_NAMES:
+        assert f"unchanged {name}" in done.stdout, done.stdout
+        assert (goldens / name).read_bytes() == (GOLDENS / name).read_bytes(), name
