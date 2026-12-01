@@ -57,6 +57,14 @@ one. On Linux that step is the kernel's ``renameat2(..., RENAME_NOREPLACE)``,
 which checks for the name and renames under the parent directory's lock, so
 of several publishers of one name exactly one succeeds.
 
+**A folder written for a drive** (2026-12-01, the package format,
+`docs/working/packages/SPEC.md` A.5 and B.2): ``fat_name_problem`` is
+``plain_name_problem`` plus what FAT and exFAT refuse or fold, so a name
+written to a USB stick comes back as itself; ``sync_tree`` puts a written
+folder's directories on disk bottom-up, and ``drop_cached`` drops a written
+file from the page cache so that a read-back reads the drive, not memory.
+Used by the package jobs.
+
 Module: src/utils/file_modes.py
 """
 from __future__ import annotations
@@ -430,6 +438,51 @@ def publish_directory(staged: str | os.PathLike[str], target: str | os.PathLike[
     _claim_then_rename(staged, target)
 
 
+def sync_tree(directory: str | os.PathLike[str]) -> None:
+    """fsync every directory of the written folder `directory`, deepest first
+    and `directory` last, so the names of what was written there are on disk
+    before the folder is published (a package's staging, B.2 of
+    `docs/working/packages/SPEC.md`). Files are not synced here: each was
+    synced when it was written (`publish_chunks`). Links are not followed.
+
+    A failure, to list a directory or to sync one, is logged and never raised,
+    as `publish_directory`'s own sync of the parent is: the files' digests are
+    read back afterwards, and that read, not this call, says whether the drive
+    kept them. Used by the package jobs."""
+    def unlisted(exc: OSError) -> None:
+        logger.warning("%s could not be listed to sync it: %s", exc.filename, exc)
+
+    for here, _dirs, _files in os.walk(directory, topdown=False, onerror=unlisted):
+        _sync_directory(Path(here))
+
+
+def drop_cached(path: str | os.PathLike[str]) -> None:
+    """Put the written file `path` on disk and drop it from the page cache, so
+    that the next read of it reads the drive and not memory (a package's
+    read-back, B.2 of `docs/working/packages/SPEC.md`): a failing or
+    counterfeit USB stick is caught by that read, not at the hospital.
+
+    The file is opened for reading without following a link, synced
+    (``os.fsync``: an error is the drive's and is raised), then
+    ``posix_fadvise(..., POSIX_FADV_DONTNEED)`` is asked, best effort: where
+    the platform has no such call, or the kernel refuses it, that is logged
+    and the read-back reads what it gets. Used by the package jobs."""
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        os.fsync(fd)
+        advise = getattr(os, "posix_fadvise", None)
+        if advise is None:
+            logger.warning("%s stays cached: this platform has no posix_fadvise", path)
+            return
+        try:
+            advise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        except OSError as exc:
+            logger.warning("%s stays cached: %s", path, exc)
+    finally:
+        os.close(fd)
+
+
 # ---------------------------------------------------------------------------
 # A file's name and size, in the words every surface says them
 # ---------------------------------------------------------------------------
@@ -451,6 +504,36 @@ def plain_name_problem(name: str) -> Optional[str]:
         return "it holds a path separator or a control character"
     if len(name.encode("utf-8")) > 255:
         return "it is longer than 255 bytes"
+    return None
+
+
+#: The characters FAT and exFAT refuse in a name, beyond a separator and a
+#: control character (`plain_name_problem`).
+_FAT_REFUSED = '"*:<>?|'
+#: The names Windows keeps for a device, whatever follows the first dot and in
+#: any case: a file named so on a drive cannot be opened there.
+_DOS_DEVICES = frozenset(("con", "prn", "aux", "nul", *(f"com{n}" for n in range(10)),
+                          *(f"lpt{n}" for n in range(10))))
+
+
+def fat_name_problem(name: str) -> Optional[str]:
+    """**Why `name` is not a name a FAT or exFAT drive keeps as itself**, or
+    None (2026-12-01, the package format, `docs/working/packages/SPEC.md`
+    A.5): `plain_name_problem`'s rule, and then any of ``" * : < > ? |``, a
+    trailing dot or space (which the drive drops), or a device name (``con``,
+    ``prn``, ``aux``, ``nul``, ``com0`` to ``com9``, ``lpt0`` to ``lpt9``)
+    before the first dot, in any case. The words say why without the name, as
+    `plain_name_problem`'s do. Every name a package holds passes it (the
+    package jobs, `src.kg.package_format`)."""
+    problem = plain_name_problem(name)
+    if problem is not None:
+        return problem
+    if any(ch in _FAT_REFUSED for ch in name):
+        return 'it holds a character a drive cannot hold (" * : < > ? |)'
+    if name.endswith((".", " ")):
+        return "it ends in a dot or a space"
+    if name.split(".", 1)[0].lower() in _DOS_DEVICES:
+        return "it is a name a drive keeps for a device"
     return None
 
 
@@ -479,5 +562,6 @@ def size_words(size: Any) -> Optional[str]:
     return f"{size} byte{'' if size == 1 else 's'}"
 
 
-__all__ = ["SIZE_UNITS", "create_staging_file", "place_new", "plain_name_problem",
-           "publish_bytes", "publish_chunks", "publish_directory", "size_words"]
+__all__ = ["SIZE_UNITS", "create_staging_file", "drop_cached", "fat_name_problem", "place_new",
+           "plain_name_problem", "publish_bytes", "publish_chunks", "publish_directory",
+           "size_words", "sync_tree"]

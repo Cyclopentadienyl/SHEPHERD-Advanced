@@ -280,6 +280,12 @@ ALLOWED = {
             "<role>/<sha256>/ must hash to its name before a publish adds a receipt to it, "
             "else nothing is replaced and no receipt is added; records nothing (the receipt's "
             "digest is the check's, of the bytes it parsed)"),
+    # The package format (docs/working/packages/SPEC.md F.5; lane P1, 2026-12-01).
+    ("src/config/plain_data.py", "strict_json", "json.loads"):
+        (1, "not a provenance input, a record read before any answer shows it: the strict "
+            "parse of a small JSON record (a package's record, an import's record) whose "
+            "caller bounds and reads the bytes, and binds a package by their digest "
+            "(`package_format.read_manifest`)"),
     ("src/config/runtime_presets.py", "_read_runtime_settings", "json.load"):
         (1, _NOT_INPUT.format(what="a user's persisted runtime UI settings")),
     ("src/config/deployment_settings.py", "parse", "json.loads"):

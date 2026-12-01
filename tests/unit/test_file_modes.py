@@ -539,3 +539,110 @@ def test_one_plain_name_rule_for_the_receiver_and_the_cli(name, why):
             cli._plain_name(name)
         assert str(caught.value).endswith(f"is not a plain file name: {why}"), str(caught.value)
 
+
+
+# ---------------------------------------------------------------------------
+# A folder written for a drive (the package format, 2026-12-01)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("name,why", [
+    ("hp.obo", None), ("model-03-0.4120.pt", None), ("20261128-101500_base_ab12cd", None),
+    ("console", None), ("lpt10", None), ("com.json", None), ("a.con", None),
+    ("", "it is empty"), ("..", "it starts with a dot"), ("._kg.json", "it starts with a dot"),
+    ("a\\b", "it holds a path separator or a control character"),
+    *[(f"kg{ch}.json", 'it holds a character a drive cannot hold (" * : < > ? |)')
+      for ch in '"*:<>?|'],
+    ("kg.json.", "it ends in a dot or a space"), ("kg.json ", "it ends in a dot or a space"),
+    *[(name, "it is a name a drive keeps for a device")
+      for name in ("con", "CON", "con.json", "Aux.Json", "prn", "nul.txt", "com0", "COM9.log",
+                   "lpt0", "LPT1", "lpt9.tar.gz")],
+])
+def test_a_name_a_drive_keeps_as_itself(name, why):
+    assert file_modes.fat_name_problem(name) == why
+
+
+def test_the_drive_rule_is_the_plain_rule_first():
+    """Every name the plain rule refuses, the drive rule refuses in its words."""
+    for name in ("", ".", "..", ".x", "a/b", "a\x00b", "é" * 128):
+        assert file_modes.fat_name_problem(name) == file_modes.plain_name_problem(name)
+
+
+def test_sync_tree_syncs_every_folder_deepest_first(tmp_path, monkeypatch):
+    for folder in ("workspace/derived/gene_fixture", "runs/gatv2/r/checkpoints", "sources"):
+        (tmp_path / "pkg" / folder).mkdir(parents=True)
+    (tmp_path / "pkg" / "workspace" / "kg.json").write_bytes(b"{}")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "pkg" / "link").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    synced = []
+    monkeypatch.setattr(file_modes, "_sync_directory", synced.append)
+
+    file_modes.sync_tree(tmp_path / "pkg")
+
+    folders = {tmp_path / "pkg", *(path for path in (tmp_path / "pkg").rglob("*")
+                                   if path.is_dir() and not path.is_symlink())}
+    assert set(synced) == folders and len(synced) == len(folders)
+    assert synced[-1] == tmp_path / "pkg"
+    for index, folder in enumerate(synced):
+        assert all(inner not in synced[index:] for inner in folder.iterdir()
+                   if inner.is_dir() and not inner.is_symlink()), folder
+
+
+def test_sync_tree_logs_a_failure_and_never_raises(tmp_path, monkeypatch, caplog):
+    (tmp_path / "pkg" / "workspace").mkdir(parents=True)
+
+    def failing(fd):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(file_modes.os, "fsync", failing)
+    with caplog.at_level("WARNING", logger=file_modes.logger.name):
+        file_modes.sync_tree(tmp_path / "pkg")
+        file_modes.sync_tree(tmp_path / "gone")
+    assert sum("could not be synced" in record.message for record in caplog.records) == 2
+    assert any("could not be listed" in record.message for record in caplog.records)
+
+
+def test_drop_cached_syncs_and_then_drops_the_page_cache(tmp_path, monkeypatch):
+    path = tmp_path / "kg.json"
+    path.write_bytes(b"the graph")
+    calls = []
+    real_fsync = os.fsync
+    monkeypatch.setattr(file_modes.os, "fsync",
+                        lambda fd: (calls.append(("fsync", os.readlink(f"/proc/self/fd/{fd}"))),
+                                    real_fsync(fd)))
+    monkeypatch.setattr(file_modes.os, "posix_fadvise",
+                        lambda fd, offset, length, advice: calls.append(
+                            ("fadvise", os.readlink(f"/proc/self/fd/{fd}"), offset, length,
+                             advice)))
+
+    file_modes.drop_cached(path)
+
+    assert calls == [("fsync", str(path)),
+                     ("fadvise", str(path), 0, 0, os.POSIX_FADV_DONTNEED)]
+
+
+def test_drop_cached_is_best_effort_for_the_cache_only(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "kg.json"
+    path.write_bytes(b"the graph")
+
+    def refused(*args):
+        raise OSError(errno.ESPIPE, "Illegal seek")
+
+    monkeypatch.setattr(file_modes.os, "posix_fadvise", refused)
+    with caplog.at_level("WARNING", logger=file_modes.logger.name):
+        file_modes.drop_cached(path)
+    assert any("stays cached" in record.message for record in caplog.records)
+
+    def failing(fd):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(file_modes.os, "fsync", failing)
+    with pytest.raises(OSError) as caught:
+        file_modes.drop_cached(path)
+    assert caught.value.errno == errno.EIO
+
+
+def test_drop_cached_never_follows_a_link(tmp_path):
+    (tmp_path / "real.json").write_bytes(b"{}")
+    (tmp_path / "link.json").symlink_to(tmp_path / "real.json")
+    with pytest.raises(OSError) as caught:
+        file_modes.drop_cached(tmp_path / "link.json")
+    assert caught.value.errno == errno.ELOOP

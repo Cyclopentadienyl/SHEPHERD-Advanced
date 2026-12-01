@@ -43,12 +43,20 @@ path, each with its home there.
 **Identity is `verify_training_record`'s** (contract M2.4): the one comparator
 between a checkpoint's `training_input_digests` and the digests a consumer holds
 for the same roles. It raises; it does not warn.
+
+**`open_regular` opens a file a reader does not trust** (2026-12-01, the package
+format, `docs/working/packages/SPEC.md` A.6): no link as its last part, never a
+FIFO or a device, and, with `within`, a file the open descriptor places inside a
+directory (`_refuse_outside`, as `read_once(within=)` judges it). Used by the
+package jobs, whose every member comes from a drive nobody here wrote.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import logging
 import os
+import stat
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -235,6 +243,80 @@ def read_once(path: Union[str, Path], *, within: Optional[Path] = None) -> FileR
         opened = stat_identity(os.fstat(handle.fileno()))
     sha256 = hashlib.sha256(data).hexdigest()
     return FileRead(path=path, data=data, sha256=sha256, opened=opened)
+
+
+class NotRegularFile(OSError):
+    """`open_regular` opened something that is not a regular file: a FIFO, a
+    socket, a device or a directory. ``path`` is the name opened; no
+    ``errno``, so a caller that words an error by its number does not take
+    this for a failing drive."""
+
+    def __init__(self, path: Union[str, Path]) -> None:
+        super().__init__(f"{path} is not a regular file")
+        self.path = Path(path)
+
+
+def open_regular(path: Union[str, Path], *, within: Optional[Path] = None,
+                 follow_links: bool = False) -> BinaryIO:
+    """**Open a file nobody here wrote, for reading**: a regular file and
+    nothing else, opened without blocking and, unless `follow_links`, never
+    through a link as its last part (2026-12-01, the package format,
+    `docs/working/packages/SPEC.md` A.6, taken from its "user" design).
+
+    1. ``os.open`` with ``O_RDONLY | O_NONBLOCK | O_CLOEXEC``, and
+       ``O_NOFOLLOW`` unless `follow_links`: a link as the last part fails
+       there (``ELOOP`` on Linux), and a FIFO opens at once instead of waiting
+       for a writer. A socket cannot be opened at all (``ENXIO``), which is
+       raised as `NotRegularFile` too.
+    2. ``fstat`` of that descriptor must show a regular file, or
+       `NotRegularFile`: a FIFO, a device or a directory is never read.
+    3. With `within` (already resolved), the file this open opened must lie
+       inside it, judged by the descriptor (`_refuse_outside`), or
+       `ReadOutside`. A link in a middle part that leads elsewhere is refused
+       here; one that stays inside is read, and its bytes must still equal the
+       digest the caller holds.
+    4. ``O_NONBLOCK`` is cleared, and the descriptor is returned as a binary
+       file object the caller closes.
+
+    So a FIFO swapped in after a check never blocks a job. ``follow_links``
+    is for a folder whose own links an operator made (the import folder),
+    bounded by `within`. A hard link is a regular file and is opened: every
+    caller compares what it reads with a digest it already holds.
+
+    Raises:
+        NotRegularFile: not a regular file (steps 1 and 2).
+        ReadOutside: opened outside `within` (step 3).
+        OSError: the open failed otherwise, ``ELOOP`` for a last link among
+            them.
+    """
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    flags = os.O_RDONLY | nonblock | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
+    if not follow_links:
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ENXIO:
+            raise NotRegularFile(path) from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise NotRegularFile(path)
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    try:
+        if within is not None:
+            _refuse_outside(handle, Path(path), within)
+        if nonblock:
+            import fcntl
+
+            fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~nonblock)
+    except BaseException:
+        handle.close()
+        raise
+    return handle
 
 
 def file_sha256(path: Union[str, Path]) -> Optional[str]:

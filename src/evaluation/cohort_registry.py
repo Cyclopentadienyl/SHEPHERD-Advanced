@@ -207,7 +207,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from src.config.plain_data import plain_data_problem
+from src.config.plain_data import plain_data_problem, refuse_duplicate_keys
 from src.config.server_settings import DirectoryRefused, check_registry_root
 from src.evaluation.caveats import version_words
 from src.evaluation.cohort import GENERATED_SPLITS, validate_split_name
@@ -781,17 +781,6 @@ def _require_label_free(root: Path, label: str) -> None:
 # ---------------------------------------------------------------------------
 # The source
 # ---------------------------------------------------------------------------
-def _refuse_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
-    """`json` keeps the last of two equal keys silently; a case stating its
-    disease twice is ambiguous, so it is refused instead."""
-    seen: Dict[str, Any] = {}
-    for key, value in pairs:
-        if key in seen:
-            raise ValueError(f"a JSON object states the key {key!r} twice")
-        seen[key] = value
-    return seen
-
-
 def _unsupported_namespace(disease: Any) -> Optional[str]:
     """The namespace of a disease id in `UNSUPPORTED_DISEASE_NAMESPACES`, else `None`."""
     if not isinstance(disease, str):
@@ -867,7 +856,7 @@ def parse_source(data: bytes, *, source: Any = "the source") -> List[SourceCase]
     """
     try:
         text = data.decode("utf-8")
-        parsed = json.loads(text, object_pairs_hook=_refuse_duplicate_keys)
+        parsed = json.loads(text, object_pairs_hook=refuse_duplicate_keys)
     except (ValueError, RecursionError) as exc:
         problem = f"not UTF-8 JSON ({type(exc).__name__}: {exc})"
         raise MalformedSource(str(source), [problem]) from None
