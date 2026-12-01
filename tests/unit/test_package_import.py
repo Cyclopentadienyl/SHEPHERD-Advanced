@@ -365,6 +365,43 @@ def test_a_missing_best_k_sibling_is_refused(world, pkg, b):
     _untouched(b)
 
 
+def test_an_earlier_best_file_may_name_one_pruned_since(world, pkg, b):
+    """`ModelCheckpoint` saves a new best file before it prunes, so a best
+    file's record can name one deleted the same epoch: only ``last.pt``'s
+    best-k list (written after the pruning) and early stopping's best
+    weights must be held (Deviations, lane P3, C.3 step 4.4)."""
+    from src.kg.package_format import MANIFEST_NAME, Member, encode_manifest, read_manifest
+
+    package = pkg()
+    run = world.runs["disease"]
+    last = package / _member(package, run, "last.pt")
+
+    def names_a_pruned_file(payload):
+        payload["callbacks"]["model_checkpoint"]["best_k"] = [
+            {"file": "model-00-0.0001.pt", "value": 0.0001, "epoch": 0, "sha256": "4" * 64}]
+
+    # A best file of a later epoch, which no other record names, naming one
+    # pruned since: it travels with the run as listed.
+    data = _bump(last, names_a_pruned_file)
+    path = _member(package, run, "model-07-0.9000.pt")
+    (package / path).write_bytes(data)
+    manifest = read_manifest(package)
+    entry = next(c for r in manifest.runs if r.name == run for c in r.checkpoints
+                 if c.file == "last.pt")
+    record = encode_manifest(replace(
+        manifest, sha256="",
+        members=tuple(sorted((*manifest.members, Member(path, len(data), sha(data))),
+                             key=lambda member: member.path)),
+        runs=tuple(replace(r, checkpoints=(*r.checkpoints, replace(
+            entry, file="model-07-0.9000.pt", sha256=sha(data)))) if r.name == run else r
+            for r in manifest.runs)))
+    (package / MANIFEST_NAME).write_bytes(record)
+    result = _import(package, b)
+    assert {state for _l, _n, state in result.runs} == {"added"}
+    root, _sources = b
+    assert (root / "fixture" / path).is_file()
+
+
 def test_no_checkpoint_is_unpickled_before_its_digest_and_only_weights_only(world, pkg, b,
                                                                            monkeypatch):
     import torch
