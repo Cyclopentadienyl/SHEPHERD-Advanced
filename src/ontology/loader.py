@@ -241,19 +241,6 @@ def download_first(
     )
 
 
-def _where_by_hand(ontology_name: str) -> str:
-    """Where `ontology_name`'s file can be had by hand, for a refusal's words:
-    the first address of the one list of sources
-    (`src.ontology.settings.DEFAULT_ONTOLOGY_SOURCES`, which a build's
-    download and Datasets › Sources read, as the build's own refusal names it,
-    `workspace_build._where_to_get`), or "" for a name it has none for. The
-    loader keeps no list of its own (BACKLOG 90, 2026-12-01)."""
-    from src.ontology.settings import DEFAULT_ONTOLOGY_SOURCES
-
-    urls = DEFAULT_ONTOLOGY_SOURCES.get(ontology_name, ())
-    return urls[0] if urls else ""
-
-
 class OntologyImportError(ValueError):
     """The file declares imports, which this project does not resolve.
 
@@ -557,9 +544,10 @@ class OntologyLoader:
 
         return ontology
 
-    # Where a file can be had by hand comes from the one list of sources
-    # (`_where_by_hand`). `ONTOLOGY_MANUAL_INSTRUCTIONS`, four web pages kept
-    # here as a third such list beside it, is gone (BACKLOG 90, 2026-12-01).
+    # Where a file can be had by hand comes from the one list of sources, by its
+    # one lookup (`src.ontology.settings.built_in_address`, which a build's
+    # refusal uses too). `ONTOLOGY_MANUAL_INSTRUCTIONS`, four web pages kept here
+    # as a third such list beside it, is gone (BACKLOG 90, 2026-12-01).
 
     #: A download sits under a name ending in this until it has passed the
     #: imports policy and the role check (`STAGED_SUFFIX`, `download_first`).
@@ -618,7 +606,9 @@ class OntologyLoader:
         settings = self.settings
         urls = settings.urls_for(ontology_name)
         searched = ", ".join(str(root) for root in roots) or "(no roots)"
-        manual_hint = _where_by_hand(ontology_name)
+        from src.ontology.settings import built_in_address
+
+        manual_hint = built_in_address(ontology_name)
 
         self.last_fetch_attempts = ()
         if not urls:

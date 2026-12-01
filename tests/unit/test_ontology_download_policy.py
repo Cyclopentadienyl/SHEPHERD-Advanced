@@ -821,6 +821,35 @@ class TestNoLocalAnswerIsNotAPolicyVerdict:
             assert DEFAULT_ONTOLOGY_SOURCES[name][0] in message, (name, message)
             assert "jax.org" not in message and "monarchinitiative.org" not in message
 
+    def test_both_refusals_take_where_by_hand_from_one_lookup(self, tmp_path, monkeypatch):
+        """Review R12S-5 (2026-12-01): BACKLOG 90 left two copies of "where a file can be
+        had by hand: the first address the one list holds for it", the loader's and the
+        build's. Both refusals now ask the one lookup beside the list
+        (`src.ontology.settings.built_in_address`), so a change to where the hint points
+        is made once."""
+        from types import SimpleNamespace
+
+        from src.kg import workspace_build
+        from src.ontology import settings as ontology_settings
+        from src.ontology.loader import OntologyFetchError, OntologyLoader
+
+        asked = []
+
+        def lookup(name):
+            asked.append(name)
+            return f"https://one.example/{name}.obo"
+
+        monkeypatch.setattr(ontology_settings, "built_in_address", lookup)
+        loader = OntologyLoader(cache_dir=tmp_path / "cache")
+        loader._ontology_settings = SimpleNamespace(urls_for=lambda _name: (),
+                                                    allowed_hosts=(), roots=())
+        with pytest.raises(OntologyFetchError) as caught:
+            loader._download_ontology("mondo", False)
+        assert "https://one.example/mondo.obo" in str(caught.value)
+        assert "from https://one.example/hpo.obo" in workspace_build._where_to_get("hpo")
+        assert asked == ["mondo", "hpo"]
+        assert ontology_settings.DEFAULT_ONTOLOGY_SOURCES["mondo"][0] not in str(caught.value)
+
 
 class TestTheTransferEdges:
 

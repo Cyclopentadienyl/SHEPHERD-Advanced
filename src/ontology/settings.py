@@ -87,6 +87,7 @@ __all__ = [
     "OntologySettings",
     "OntologySettingsError",
     "REPO_ROOT",
+    "built_in_address",
     "load_ontology_settings",
 ]
 
@@ -130,6 +131,20 @@ DEFAULT_ONTOLOGY_SOURCES: Dict[str, Tuple[str, ...]] = {
         "https://purl.obolibrary.org/obo/mp.owl",
     ),
 }
+
+
+def built_in_address(name: str) -> str:
+    """Where `name`'s file can be had by hand, for a refusal's words: the first
+    address `DEFAULT_ONTOLOGY_SOURCES` holds for it, or "" for a name it holds
+    none for. **The one lookup** for both refusals that name such a place: the
+    loader's own download (`OntologyLoader._download_ontology`: no source
+    configured, or every configured source failed) and a build's missing source
+    file (`src.kg.workspace_build._where_to_get`). BACKLOG 90 retired the
+    loader's own list of pages; each refusal then kept its own copy of this
+    lookup (review R12S-5, 2026-12-01), so it is stated once, beside the list."""
+    urls = DEFAULT_ONTOLOGY_SOURCES.get(name, ())
+    return urls[0] if urls else ""
+
 
 #: Where a role's URLs came from (`OntologySettings.url_layers`; the module
 #: docstring's layers).

@@ -166,6 +166,68 @@ class TestWorkspaces:
         assert not item.trainable and "mismatch" in item.not_trainable
         assert item.declared_releases == ()
 
+    @pytest.mark.parametrize("role", ["hpo", "mondo"])
+    def test_a_dataset_record_holding_text_that_is_not_text_is_never_verified(
+            self, demo_workspace, tmp_path, monkeypatch, role):
+        """Review fix R12S-1, the reviewer's probe: a files-origin record whose
+        source declares a version holding a lone surrogate (JSON's ``\\ud800``,
+        as a hand edit leaves it), its manifest rebound to it. It read as
+        *verified* and carried the surrogate into the listing's declared
+        releases, so the listing and the whole Datasets page answer could not
+        be encoded. Now the record is one this revision does not read
+        (*unverifiable*), named by its field and never its value, and both
+        answers encode as Gradio encodes every answer."""
+        import hashlib
+
+        from gradio.routes import ORJSONResponse
+
+        from src.config.kg_sources import SOURCE_ROLES
+        from src.webui.components import datasets_page as dsp
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        record = json.loads((ws / "kg.provenance.json").read_text(encoding="utf-8"))
+        names = {"hpo": "hp.obo", "mondo": "mondo.obo"}
+        record.update(origin="files", missing_roles=[], sources=[
+            {"role": each, "filename": names.get(each, f"{each}.txt"),
+             "digest": hashlib.sha256(each.encode()).hexdigest(),
+             "declared_version": "bad\ud800text" if each == role else None}
+            for each in SOURCE_ROLES])
+        data = json.dumps(record, indent=2, sort_keys=True).encode()  # ASCII escapes
+        (ws / "kg.provenance.json").write_bytes(data)
+        manifest = json.loads((ws / "split_manifest.json").read_text(encoding="utf-8"))
+        manifest["artifacts"]["provenance"] = hashlib.sha256(data).hexdigest()
+        (ws / "split_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert item.dataset_record["binding"] == "unverifiable"
+        assert "declared_version is not text" in item.dataset_record["problem"]
+        assert item.declared_releases == () and not item.trainable
+        ORJSONResponse(content=asdict(item))
+
+        monkeypatch.setenv(ss.ENV_WORKSPACES_ROOT, str(root))
+        page = dsp.read_datasets()
+        ORJSONResponse(content={"html": dsp.table_html(page, None, "demo")
+                                + dsp.details_html(page, "demo")})
+
+    def test_the_writer_never_writes_a_record_that_is_not_plain_data(self):
+        """R12S-1's other boundary: `validate_record` is the writer's rule too
+        ("one rule, two boundaries"), so a build cannot write the record the
+        reader refuses: a declared version that is not text, or a counter that
+        is not plain data, is refused before anything is written."""
+        from src.kg.provenance import ProvenanceError, build_provenance, source_entry
+
+        sources = [source_entry(role, f"{role}.txt", "a" * 64) for role in
+                   ("hpo", "mondo", "phenotype_hpoa", "genes_to_phenotype")]
+        sources[0] = source_entry("hpo", "hp.obo", "a" * 64, declared_version="bad\ud800")
+        with pytest.raises(ProvenanceError, match=r"sources\[0\]\.declared_version is not text"):
+            build_provenance("b" * 64, sources=sources)
+        sources[0] = source_entry("hpo", "hp.obo", "a" * 64, declared_version="2026-09 版本")
+        with pytest.raises(ProvenanceError, match=r"counters\.rows is not a finite number"):
+            build_provenance("b" * 64, sources=sources, counters={"rows": float("nan")})
+        assert build_provenance("b" * 64, sources=sources)["sources"][0]["declared_version"] == (
+            "2026-09 版本")
+
     def test_a_missing_graph_file_is_not_trainable(self, demo_workspace, tmp_path):
         root = tmp_path / "root"
         ws = _copy(demo_workspace, root / "partial")

@@ -1,0 +1,206 @@
+"""
+The one rule for a value read from a file that an answer carries
+================================================================
+Review fix RC-R1 wrote it in `src.utils.checkpoint_paths`, beside the
+checkpoint readers that first needed it; that module re-exports these names,
+and every reader above it reads by them. **It lives here, at the lowest layer
+that reads such a file** (review fix R12S-2, 2026-12-01): the saved settings
+file (`src.config.deployment_settings`) is read in `src.config`, which may
+import nothing above it (`.import-linter.ini`), and a source URL in it holding
+a lone surrogate was read as fine and made the Sources view's whole answer
+fail. One rule, one place: the code was moved unchanged.
+
+Module: src/config/plain_data.py
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, List, Mapping, Optional, Tuple, Union
+
+__all__ = ["NotPlainData", "plain_data", "plain_data_problem", "text_problem"]
+
+
+def text_problem(value: Any) -> Optional[str]:
+    """**The one check of a string read from a checkpoint before an answer
+    shows it**, the record reader's (`src.models.bundle.record`), the
+    listing's (`_read_one`) and the training status's: why `value` is not
+    text, as the words a reason goes on from, or None for a string every
+    character of which encodes as UTF-8. The safe loader reads any string a
+    pickle holds, a lone surrogate ("\\udc80") among them, which no answer
+    can encode: one file holding one in a field a list shows made that whole
+    list answer HTTP 500. The caller names the field; the value itself is
+    never echoed."""
+    if not isinstance(value, str):
+        return f"is a {type(value).__name__}, not text"
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        return f"is not text: character {exc.start} is a lone surrogate"
+    return None
+
+
+class NotPlainData(ValueError):
+    """Why a value is not plain data an answer can carry (`plain_data`):
+    `steps`, the path from the value's root to the part refused (a mapping's
+    keys and a list's indices), `where`, that path as words (`name`, then
+    ``.key`` and ``[index]``), and `why`, the words a reason goes on from.
+    Never the value itself."""
+
+    def __init__(self, name: str, steps: Tuple[Union[str, int], ...], why: str) -> None:
+        self.name, self.steps, self.why = name, tuple(steps), why
+        where = self.where
+        super().__init__(f"{where} {why}" if where else why)
+
+    @property
+    def where(self) -> str:
+        text = self.name
+        for step in self.steps:
+            text += f"[{step}]" if isinstance(step, int) else (f".{step}" if text else step)
+        return text
+
+
+def plain_data(value: Any, name: str = "", *, depth: Optional[int] = None,
+               values: Optional[int] = None, finite: bool = True) -> Any:
+    """**The one rule for a value read from a file that an answer must carry**
+    (review fix RC-R1): `value` (named `name`) as plain data that states its
+    kind beside its content, or a `NotPlainData` naming the path to the first
+    part that is not, and why, never the value.
+
+    Plain data is what every answer can carry and compare: null, a boolean, a
+    finite number, a string that is text (`text_problem`: a lone surrogate is
+    not, and no answer can encode one; valid Unicode of every script is), a
+    list (or tuple), and a mapping keyed by such strings. Anything else, a
+    number that is not finite among it (no JSON answer holds one), is refused.
+    Two values are the same exactly when their returned forms are: by kind as
+    well as content, so a boolean is never a number (Python's ``True == 1``),
+    and a value with no one answer to ``==`` (a tensor the safe loader also
+    accepts) is refused, never compared.
+
+    **The walk ends for every value it is given, at any depth** (the
+    reviewer's K8-4r2 recheck: a list holding itself made a recursive walk run
+    until `RecursionError`). It keeps its own path, never the interpreter's
+    stack, so a value nested deeper than the interpreter can recurse (JSON
+    parses one thousands of levels deep) is read to its end or refused, never
+    a `RecursionError`. A scalar is judged where it stands; a list or mapping
+    already on the path walked (a value holding itself) is refused, for every
+    value. **Bounds only where the safe loader reads**: `depth` (how many lists
+    and mappings may lie above a part) and `values` (how many values the walk
+    may read in all, one held many times over counting each time) refuse what
+    lies past them, naming where the walk stopped. A checkpoint's readers pass
+    the loader's (`checkpoint_paths.PLAIN_DEPTH`, `PLAIN_VALUES`: the safe loader reads any
+    depth and shares values freely, so a few objects in a file can be more
+    values than any walk can read): the model record's
+    (`src.models.bundle.record`) and the listing's training settings
+    (`run_plan.recorded_training_settings`). A value parsed from JSON (a
+    report, a ledger record, a manifest) is read with none, the default
+    (review fix RC-R1, the reviewer's case: a record holding 10,001 legitimate
+    build facts): it cannot hold itself or share a part, so the walk is as
+    long as the file; where what a reader shows of it must be bounded, its
+    format's own bound does it (a record's components by a report's
+    `MAX_REPORT_DEPTH`, `src.api.services.record_views`; a collected
+    component by the depth its report can hold, `run_environment`).
+    ``finite=False`` only where the reader itself gives each number that is
+    not finite a form every answer carries before any answer gets it (a
+    checkpoint's training settings, which may record one, are shown with it as
+    its text: `run_plan.recorded_training_settings`); every other part is
+    judged as above.
+
+    Every reader that shows what a file holds reads it by this rule: a model
+    record's compared and shown parts (`src.models.bundle.record`), a
+    component's facts when collected and when read
+    (`src.utils.run_environment.component_facts`, the record views), each
+    record view and measurement setting (`src.api.services.record_views`), a
+    checkpoint's training settings (`run_plan.recorded_training_settings`),
+    each row of the results service (`src.api.services.results`) and, since
+    review fix DS-R1 (2026-12-01), a stored source file's receipt
+    (`src.kg.source_store.read_receipt`) and a data job's record and progress
+    file (`training_manager._read_record`, `job_progress.read_progress`);
+    since the review of that fix (R12S-1, R12S-2, 2026-12-01), a workspace's
+    dataset record (`src.kg.provenance.validate_record`, which its writer
+    applies too) and the saved settings file
+    (`src.config.deployment_settings.parse`)."""
+    root, opened_now = object(), object()
+    walked = 0
+    # The lists and mappings open on the path walked, outermost first, each as
+    # [itself, the step it was reached by, its parts not yet read, the forms of
+    # those read], and their ids, which find a value holding itself.
+    opened: List[List[Any]] = []
+    on_path: set = set()
+
+    def where(step: Any) -> Tuple[Union[str, int], ...]:
+        steps = tuple(frame[1] for frame in opened[1:])
+        return steps if step is root else steps + (step,)
+
+    def read(part: Any, step: Any) -> Any:
+        """`part`'s form when it is a scalar; `opened_now` once a list or a
+        mapping is opened for its parts to be read; or its refusal."""
+        nonlocal walked
+        walked += 1
+        if values is not None and walked > values:
+            raise NotPlainData(name, (), f"holds more than {values} values")
+        if part is None:
+            return ("null",)
+        if isinstance(part, bool):
+            return ("boolean", part)
+        if isinstance(part, (int, float)):
+            if finite and isinstance(part, float) and not math.isfinite(part):
+                raise NotPlainData(name, where(step), "is not a finite number")
+            return ("number", part)
+        if isinstance(part, str):
+            why = text_problem(part)
+            if why is not None:
+                raise NotPlainData(name, where(step), why)
+            return ("string", part)
+        if not isinstance(part, (list, tuple, Mapping)):
+            raise NotPlainData(name, where(step), f"is a {type(part).__name__}, not plain data")
+        if id(part) in on_path:
+            raise NotPlainData(name, where(step),
+                               f"is a {type(part).__name__} that contains itself")
+        if depth is not None and len(opened) >= depth:
+            raise NotPlainData(name, where(step), f"nests deeper than {depth} levels")
+        if isinstance(part, Mapping):
+            for key in part:
+                if not isinstance(key, str):
+                    raise NotPlainData(name, where(step), f"has a key that is not a string "
+                                                          f"({type(key).__name__})")
+                why = text_problem(key)
+                if why is not None:
+                    raise NotPlainData(name, where(step), f"has a key that {why}")
+            opened.append([part, step, iter(part.items()), {}])
+        else:
+            opened.append([part, step, iter(enumerate(part)), []])
+        on_path.add(id(part))
+        return opened_now
+
+    def keep(forms: Any, step: Any, form: Any) -> None:
+        if isinstance(forms, dict):
+            forms[step] = form
+        else:
+            forms.append(form)
+
+    form = read(value, root)
+    while opened:
+        part, step, parts, forms = opened[-1]
+        for inner, child in parts:
+            read_form = read(child, inner)
+            if read_form is opened_now:
+                break  # its parts are read first, then this one's others
+            keep(forms, inner, read_form)
+        else:
+            opened.pop()
+            on_path.discard(id(part))
+            form = ("mapping", forms) if isinstance(forms, dict) else ("list", tuple(forms))
+            if opened:
+                keep(opened[-1][3], step, form)
+    return form
+
+
+def plain_data_problem(value: Any, name: str = "", **bounds: Any
+                       ) -> Optional[NotPlainData]:
+    """Why `value` is not plain data an answer can carry (`plain_data`, its
+    `bounds` and ``finite`` as there), or None: for a reader that only asks."""
+    try:
+        plain_data(value, name, **bounds)
+    except NotPlainData as exc:
+        return exc
+    return None

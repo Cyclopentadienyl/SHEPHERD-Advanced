@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.config.kg_sources import SOURCE_ROLES  # re-exported: see the note below
+from src.config.plain_data import plain_data_problem
 from src.utils.file_modes import create_staging_file
 
 #: The file, beside `kg.json`, that records what the graph was built from.
@@ -229,11 +230,25 @@ def validate_record(record: Any, where: str = "the provenance record") -> Dict[s
     Whether a `files` record identifies every input is not a shape rule: such a
     record is well formed and refused for what it says (`require_identified`).
 
+    **What it holds is plain data** (`src.config.plain_data.plain_data`, no
+    bounds: the one rule for a value read from a file that an answer carries;
+    review fix R12S-1, 2026-12-01), checked first, its reason naming the field
+    and never the value. JSON's escapes let a record hold a lone surrogate
+    (``"\\ud800"``) in a source's declared version; a manifest that bound it read
+    it as *verified*, and the workspace listing and the whole Datasets page
+    answer could not be encoded. So the reader reads such a record as one this
+    revision does not read (*unverifiable*), and the writer, which applies the
+    same rule, never writes one; a counter that is not plain data is refused
+    here too, before the encoder is asked.
+
     Raises:
         ProvenanceError: naming `where` and what was wrong.
     """
     if not isinstance(record, dict):
         raise ProvenanceError(f"{where} is not a JSON object, so it describes no build")
+    problem = plain_data_problem(record)
+    if problem is not None:
+        raise ProvenanceError(f"{where} holds a value that is not plain data: {problem}")
     version = record.get("schema_version")
     if (isinstance(version, bool) or not isinstance(version, int)
             or version != PROVENANCE_SCHEMA_VERSION):
