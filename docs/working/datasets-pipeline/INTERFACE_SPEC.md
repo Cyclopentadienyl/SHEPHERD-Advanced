@@ -878,6 +878,33 @@ untested.
   the way forward the page gives ("… Remove that copy from the source files folder, then retry."). Since R12S-4 it
   had printed the store's fact alone.
 
+*2026-12-01, the third recheck (R12S-R3-N1, R12S-R3-N2):*
+
+- **Every file the Datasets answer and GET /workspaces parse is held to the rule, first and alone** (R12S-R3-N2).
+  `artifacts.read_split_manifest` (the manifest's one reader: the listing, the Datasets details and binding,
+  training, serving and measurement) and `cohort_registry.resolve_version` (a version's one read) now refuse a
+  manifest that is not plain data with their existing refusals, naming the place and never the value: a lone
+  surrogate in `allocation.seed` or `artifacts.kg` had made the whole Datasets answer (and, for `artifacts.kg`,
+  GET /workspaces) fail, and one in a version's `dataset_record.origin` or a count's name was read as a good version
+  and carried into the page's data, which every later drawing reads. `generate_training_samples` holds the
+  manifest it writes to the same rule before anything is written. The receipt, job-record and progress readers
+  (`read_receipt`, `training_manager._read_record`, `job_progress.read_progress`) apply the rule before their own
+  shape checks, over the whole file. `tests/unit/test_answers_hold_plain_data.py` holds the class: it plants a lone
+  surrogate in every string value and every key of every file those answers parse (found by the parser, not by a
+  list), one at a time, and requires each listener output to encode (the page's state too, which Gradio keeps on
+  the server and every later drawing reads), the rule to name the planted place and the answer to read the file as
+  not usable. The walk also found a manifest that binds no `artifacts.kg` (or one that is not a
+  digest): the listing reached the dataset record's verifier without the graph check training runs first, and the
+  record's mismatch words failed on it, so GET /workspaces answered 500. `verify_dataset_record` now refuses it as
+  the graph check does ("records no digest for kg").
+- **A workspace folder whose name is not text** (R12S-R3-N2) is listed with backslash escapes (BACKLOG 66's rule,
+  `server_lists._name_not_text`), not trainable and never read, resolved or found by name; it had made the Datasets
+  answer and GET /workspaces fail for every viewer.
+- **The legacy YAML's walk is bounded** (R12S-R3-N1). `load_ontology_settings` walks what it takes within the bounds
+  of a loader that shares parts (`plain_data.PLAIN_DEPTH`, `PLAIN_VALUES`, moved beside the rule; the checkpoint
+  readers pass the same), so a few lines of nested YAML aliases are refused at the bound at once ("… ontology.sources
+  holds more than 10000 values") instead of being walked value by value at every Sources drawing.
+
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
 **One runner and one lifecycle** (spawn, process group, monitor, log tail, stop escalation, shutdown), with two

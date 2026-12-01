@@ -246,11 +246,13 @@ def read_progress(path: Path) -> Optional[Dict[str, Any]]:
         document = json.loads(Path(path).read_bytes().decode("utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
+    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
+    # reader of a file an answer carries applies it.
+    if plain_data_problem(document) is not None:
+        return None
     if not isinstance(document, dict) or document.get("format") != FORMAT:
         return None
     if not isinstance(document.get("items", {}), dict) or not isinstance(
             document.get("job_id"), (str, type(None))):
-        return None
-    if plain_data_problem(document) is not None:
         return None
     return document

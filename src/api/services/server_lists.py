@@ -465,6 +465,29 @@ def _not_read(problem: str) -> Dict[str, Any]:
     return {"binding": None, "origin": None, "sha256": None, "problem": problem}
 
 
+def _name_not_text(entry: Path) -> Optional[Tuple[str, str]]:
+    """**A workspace whose folder name is not text** (a byte that is not UTF-8,
+    which the file system lists as a lone surrogate no answer can encode: one
+    such folder, a Latin-1 name copied from another system, made the whole
+    Datasets answer and GET /workspaces fail for every viewer; review fix
+    R12S-R3-N2, 2026-12-01): its name as every answer shows it, with backslash
+    escapes (`checkpoint_paths.shown_path`, BACKLOG 66's rule for a listed
+    name), and why nothing in it is read, in words that do not repeat the name
+    its row shows; None for a name that is text. No request can name it, so it
+    is listed, never resolved."""
+    from src.utils.checkpoint_paths import shown_path, text_problem
+
+    if text_problem(entry.name) is None:
+        return None
+    return shown_path(entry.name), NAME_NOT_TEXT
+
+
+#: Why a workspace folder whose name is not text is not read (`_name_not_text`): the state
+#: and its consequence, what the shown name is, and the next step (the WebUI skill's §2).
+NAME_NOT_TEXT = ("its folder name is not valid text, so nothing in it is read. The name is shown "
+                 "with backslash escapes. Rename the folder to use it.")
+
+
 def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
     from src.kg.artifacts import (
         GRAPH_ARTIFACTS,
@@ -475,6 +498,12 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
         verify_dataset_record,
     )
 
+    odd = _name_not_text(entry)
+    if odd is not None:
+        shown, problem = odd
+        return WorkspaceItem(shown, None, False, problem, _not_read(problem),
+                             {"state": "not_recorded", "built_at": None,
+                              "code_revision": None, "reason": problem})
     name = entry.name
     try:
         resolved = entry.resolve()
@@ -579,12 +608,16 @@ def _find_workspace(name: Any, environ: Optional[Mapping[str, str]]) -> Tuple[st
 
 def _resolved_workspace(entry: Path, root: Path) -> Path:
     """A listed entry's resolved directory, or why it is not one of the
-    server's workspaces: it cannot be resolved (a link loop), or it resolves
-    outside the root. The one judgement of an entry, for one name
-    (`_find_workspace`) and for all (`resolve_workspaces`).
+    server's workspaces: its folder name is not text (`_name_not_text`), it
+    cannot be resolved (a link loop), or it resolves outside the root. The one
+    judgement of an entry, for one name (`_find_workspace`) and for all
+    (`resolve_workspaces`).
 
     Raises:
         ServerListRefused: the entry is not a workspace the server can use."""
+    odd = _name_not_text(entry)
+    if odd is not None:
+        raise ServerListRefused(f"the workspace {odd[0]} is not read: {odd[1]}")
     try:
         resolved = entry.resolve()
     except (OSError, RuntimeError) as exc:
@@ -620,7 +653,9 @@ def resolve_workspaces(*, environ: Optional[Mapping[str, str]] = None,
     as `resolve_workspace` refuses it; when the caller gives `refused`, each
     such name is put there with `resolve_workspace`'s reason (which names the
     root: a caller that shows it redacts it), so a caller that must account for
-    every entry (the results service) loses none.
+    every entry (the results service) loses none. A name that is not text is
+    put there as every answer shows it (`_name_not_text`, review fix R12S-R3-N2,
+    2026-12-01): the results answer carries each name it was given.
 
     Raises:
         ServerListRefused: no workspace root, or the root cannot be listed.
@@ -632,7 +667,8 @@ def resolve_workspaces(*, environ: Optional[Mapping[str, str]] = None,
             resolved[entry.name] = _resolved_workspace(entry, root)
         except ServerListRefused as exc:
             if refused is not None:
-                refused[entry.name] = str(exc)
+                odd = _name_not_text(entry)
+                refused[entry.name if odd is None else odd[0]] = str(exc)
     return resolved
 
 

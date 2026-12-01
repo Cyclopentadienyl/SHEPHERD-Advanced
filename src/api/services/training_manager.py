@@ -412,6 +412,10 @@ def _read_record(path: Path) -> Optional[Dict[str, Any]]:
         record = json.loads(Path(path).read_bytes().decode("utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
+    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
+    # reader of a file an answer carries applies it.
+    if plain_data_problem(record) is not None:
+        return None
     if not isinstance(record, dict) or record.get("format") != RECORD_FORMAT:
         return None
     job_id = record.get("job_id")
@@ -419,8 +423,6 @@ def _read_record(path: Path) -> Optional[Dict[str, Any]]:
         return None
     if not isinstance(record.get("inputs"), dict) or not isinstance(record.get("owned_paths"),
                                                                      list):
-        return None
-    if plain_data_problem(record) is not None:
         return None
     return record
 

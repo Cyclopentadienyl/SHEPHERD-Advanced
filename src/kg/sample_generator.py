@@ -25,6 +25,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from src.config.plain_data import plain_data_problem
 from src.kg.artifacts import (
     DATASET_RECORD_ROLE,
     GRAPH_ARTIFACTS,
@@ -331,6 +332,15 @@ def generate_training_samples(
     )
 
     if output_dir is not None:
+        # **Its reader's rule, before anything is written** (review fix
+        # R12S-R3-N2, 2026-12-01): `read_split_manifest` holds the manifest to
+        # the plain-data rule (`src.config.plain_data`), so this writer refuses
+        # what that reader would: a recipe's name holding a lone surrogate, which
+        # `json.dumps` writes as ``\ud800`` and no answer can encode.
+        problem = plain_data_problem(manifest)
+        if problem is not None:
+            raise ValueError(f"the split manifest would hold a value that is not plain data: "
+                             f"{problem}. Nothing was written.")
         # Serialised before `mkdir` for the same reason as the cohorts: a value
         # no encoder takes must not be discovered with a directory already made.
         manifest_text = json.dumps(manifest, indent=2, sort_keys=True)

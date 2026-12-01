@@ -140,7 +140,20 @@ def plain_data(value: Any, name: str = "", *, depth: Optional[int] = None,
     since the review of that fix (R12S-1, R12S-2, 2026-12-01), a workspace's
     dataset record (`src.kg.provenance.validate_record`, which its writer
     applies too) and the saved settings file
-    (`src.config.deployment_settings.parse`)."""
+    (`src.config.deployment_settings.parse`); since its recheck (R12S-R1,
+    R12S-R2), what the legacy YAML gives (`src.ontology.settings.
+    load_ontology_settings`, within `PLAIN_DEPTH` and `PLAIN_VALUES` since
+    R12S-R3-N1) and a workspace's build record (`src.kg.artifacts.
+    _build_record_problems`, its writer's rule too); and since the third recheck
+    (R12S-R3-N2, 2026-12-01), a workspace's split manifest
+    (`src.kg.artifacts.read_split_manifest`, which `generate_training_samples`
+    applies before writing) and a cohort version's manifest
+    (`src.evaluation.cohort_registry.resolve_version`). **Each reader applies
+    it first, over the whole file**, so a refusal names the place whatever the
+    reader shows; `tests/unit/test_answers_hold_plain_data.py` plants a lone
+    surrogate in every string and key of every file the Datasets answer and
+    GET /workspaces parse, so a new reader there is held to it the day it
+    parses its file."""
     root, opened_now = object(), object()
     walked = 0
     # The lists and mappings open on the path walked, outermost first, each as

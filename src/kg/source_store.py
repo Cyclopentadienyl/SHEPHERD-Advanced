@@ -317,15 +317,18 @@ def read_receipt(path: Path) -> Receipt:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise ValueError(f"it is not JSON ({type(exc).__name__})") from None
+    # The rule first and alone, over the whole file (review fix R12S-R3-N2,
+    # 2026-12-01): a lone surrogate in a field's name or in its format read as
+    # a missing field or another format, and one in a field no row shows passed.
+    try:
+        plain_data(data)
+    except NotPlainData as exc:
+        raise ValueError(str(exc)) from None
     if not isinstance(data, dict) or data.get("format") != RECEIPT_FORMAT:
         raise ValueError(f"it is not a {RECEIPT_FORMAT} receipt")
     missing = [name for name in _RECEIPT_FIELDS if name not in data]
     if missing:
         raise ValueError(f"it lacks {', '.join(missing)}")
-    try:
-        plain_data({name: data[name] for name in _RECEIPT_FIELDS})
-    except NotPlainData as exc:
-        raise ValueError(str(exc)) from None
 
     def text(name: str, *, optional: bool = False) -> Optional[str]:
         value = data[name]

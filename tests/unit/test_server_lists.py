@@ -191,6 +191,39 @@ class TestWorkspaces:
                                    code_revision={"revision": "bad\ud800text"},
                                    split_manifest_sha256="0" * 64)
 
+    @pytest.mark.parametrize("kg", [..., 7], ids=["absent", "a-number"])
+    def test_a_manifest_that_binds_no_graph_digest_is_not_trainable_and_the_list_answers(
+            self, demo_workspace, tmp_path, monkeypatch, client, kg):
+        """Found by the R12S-R3-N2 walk (2026-12-01): a split manifest with no
+        ``artifacts.kg``, or one that is not a digest, reached the dataset record's
+        verifier without the graph check training runs first, and the record's
+        mismatch words failed on it (``TypeError``), so the workspace listing raised:
+        GET /workspaces answered 500 and the Datasets answer failed for every viewer.
+        Now the verifier refuses it as the graph check does ("records no digest for
+        kg"): one workspace not trainable, the list and the page as before."""
+        from gradio.routes import ORJSONResponse
+
+        from src.webui.components import datasets_page as dsp
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        manifest = json.loads((ws / "split_manifest.json").read_text(encoding="utf-8"))
+        if kg is ...:
+            del manifest["artifacts"]["kg"]
+        else:
+            manifest["artifacts"]["kg"] = kg
+        (ws / "split_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert not item.trainable and "records no digest for kg" in item.not_trainable
+        ORJSONResponse(content=asdict(item))
+        monkeypatch.setenv(ss.ENV_WORKSPACES_ROOT, str(root))
+        answer = client.get("/api/v1/workspaces")
+        assert answer.status_code == 200, answer.text
+        page = dsp.read_datasets()
+        ORJSONResponse(content={"html": dsp.table_html(page, None, "demo")
+                                + dsp.details_html(page, "demo")})
+
     def test_a_replaced_dataset_record_is_a_mismatch(self, demo_workspace, tmp_path):
         root = tmp_path / "root"
         ws = _copy(demo_workspace, root / "tampered")
