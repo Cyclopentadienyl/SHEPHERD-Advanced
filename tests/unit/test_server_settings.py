@@ -515,8 +515,9 @@ def test_the_module_is_importable_without_the_service():
     """It sits below `src.utils` so the D8 check and the GPU lock can read it:
     of the project it imports only the saved settings file's module
     (UI-06), which imports only the source URL rule (`kg_sources`, the
-    Datasets round), which imports nothing of the project (the launcher reads
-    them before anything starts)."""
+    Datasets round) and, since review fix R12S-2 (2026-12-01), the plain-data
+    rule (`src.config.plain_data`), neither of which imports anything of the
+    project (the launcher reads them before anything starts)."""
     import ast
 
     from src.config import deployment_settings
@@ -528,13 +529,15 @@ def test_the_module_is_importable_without_the_service():
                   for alias in node.names}
         return {name for name in found if name and name.startswith("src")}
 
-    from src.config import kg_sources
+    from src.config import kg_sources, plain_data
 
     assert imports(ss) == {"src.config", "src.config.deployment_settings"}, imports(ss)
-    assert imports(deployment_settings) == {"src.config"}, imports(deployment_settings)
+    assert imports(deployment_settings) == {"src.config", "src.config.plain_data"}, imports(
+        deployment_settings)
     assert "from src.config import kg_sources" in Path(deployment_settings.__file__).read_text(
         encoding="utf-8")
     assert imports(kg_sources) == set(), imports(kg_sources)
+    assert imports(plain_data) == set(), imports(plain_data)
 
 
 # ---------------------------------------------------------------------------
@@ -890,8 +893,18 @@ class TestAnUnreadableFile:
         (b'{"format": "shepherd-deployment-settings/1", '
          b'"applied": {"training_evidence_dirs": "/a"}}', "must be a list of paths"),
         (b"\xff\xfe", "it is not UTF-8 text"),
+        # Review fix R12S-2 (2026-12-01): a path-valued setting holding a lone
+        # surrogate (JSON's escape, as a hand edit leaves it) was read as fine
+        # and reached every answer that shows the path; the place is named,
+        # never the value.
+        (b'{"format": "shepherd-deployment-settings/1", '
+         b'"applied": {"registry": "/data/reg\\ud800"}}',
+         "it holds a value that is not plain data: applied.registry is not text"),
+        (b'{"format": "shepherd-deployment-settings/1", '
+         b'"saved": {"training_evidence_dirs": ["/a", "/b\\udcff"]}}',
+         "saved.training_evidence_dirs[1] is not text"),
     ], ids=["not-json", "not-object", "no-format", "other-format", "applied-list",
-            "wrong-value", "evidence-string", "not-utf8"])
+            "wrong-value", "evidence-string", "not-utf8", "path-not-text", "evidence-not-text"])
     def test_every_setting_it_would_give_is_a_problem_naming_the_file(
             self, saved_file, content, says):
         path, environ = saved_file

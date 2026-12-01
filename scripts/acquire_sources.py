@@ -193,11 +193,20 @@ def _configured(items: list) -> Tuple[list, Tuple[str, ...]]:
 
 
 def _say(result) -> str:
+    """One item's outcome as a line. A refusal whose cause names what is in
+    the way ends with the way forward the Sources page gives, from the one
+    table (`source_store.way_forward`; review fix R12S-R4, 2026-12-01: the
+    store's reason states the fact only, and this line had been left with the
+    fact and no way forward)."""
+    from src.kg.source_store import way_forward
+
     name = _WORDS[result.role]
     if result.kept:
         return (f"{name}: kept {result.sha256[:12]} ({result.method}, "
                 f"{result.size_bytes:,} bytes)")
-    return f"{name}: not kept ({result.level}). {result.reason}"
+    said = f"{name}: not kept ({result.level}). {result.reason}"
+    forward = way_forward(result.cause)
+    return f"{said.rstrip('.')}. {forward}" if forward else said
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

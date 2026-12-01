@@ -40,6 +40,12 @@ Datasets › Sources shows it to every viewer (`data_locations.
 source_settings_view`), so a URL is named without its user name, password,
 query or fragment, a value that is not text by its type, and a file that is
 not valid YAML by the parser's problem and place, never its quoted lines.
+*Since review fix R12S-R1 (2026-12-01): what this reader takes from the YAML
+(``ontology.sources``, ``ontology.allowed_hosts``, ``paths.ontology_roots``) is
+held to the plain-data rule (`src.config.plain_data`), as the settings file is
+since R12S-2, and a value it refuses (a lone surrogate, YAML's ``"\\ud800"``,
+which made the Sources view's answer fail for every role) refuses the file,
+named by its place.*
 
 **Why there is a reader here at all.** `src/config/config_validator.py` is an
 intentionally empty reserved module — its own docstring says so, and nothing on
@@ -74,6 +80,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from src.config import deployment_settings, kg_sources
+from src.config.plain_data import PLAIN_DEPTH, PLAIN_VALUES, plain_data_problem
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +94,7 @@ __all__ = [
     "OntologySettings",
     "OntologySettingsError",
     "REPO_ROOT",
+    "built_in_address",
     "load_ontology_settings",
 ]
 
@@ -130,6 +138,20 @@ DEFAULT_ONTOLOGY_SOURCES: Dict[str, Tuple[str, ...]] = {
         "https://purl.obolibrary.org/obo/mp.owl",
     ),
 }
+
+
+def built_in_address(name: str) -> str:
+    """Where `name`'s file can be had by hand, for a refusal's words: the first
+    address `DEFAULT_ONTOLOGY_SOURCES` holds for it, or "" for a name it holds
+    none for. **The one lookup** for both refusals that name such a place: the
+    loader's own download (`OntologyLoader._download_ontology`: no source
+    configured, or every configured source failed) and a build's missing source
+    file (`src.kg.workspace_build._where_to_get`). BACKLOG 90 retired the
+    loader's own list of pages; each refusal then kept its own copy of this
+    lookup (review R12S-5, 2026-12-01), so it is stated once, beside the list."""
+    urls = DEFAULT_ONTOLOGY_SOURCES.get(name, ())
+    return urls[0] if urls else ""
+
 
 #: Where a role's URLs came from (`OntologySettings.url_layers`; the module
 #: docstring's layers).
@@ -220,6 +242,31 @@ def _string_list(value: Any, *, key: str) -> Tuple[str, ...]:
             raise OntologySettingsError(f"{key} contains {shown}, which is not a name")
         out.append(item.strip())
     return tuple(out)
+
+
+def _require_plain_data(path: Path, taken: Mapping[str, Any]) -> None:
+    """**What this reader takes from the YAML is plain data**, or the file is
+    refused (review fix R12S-R1, 2026-12-01): each value in `taken`, by its
+    key, held to `src.config.plain_data`, the one rule for a value read from a
+    file that an answer carries, as `deployment_settings.parse` holds the
+    settings file (R12S-2). PyYAML reads a double-quoted ``"\\ud800"`` as a lone
+    surrogate, which no answer can encode; a source URL holding one passed the
+    scheme check, and the Sources view's answer (`data_locations.
+    source_settings_view`) failed for every role. Refused like any malformed
+    key: named by its place, never its value. **Only what this reader takes**:
+    the file is shared (the launcher reads its ``defaults`` and ``platforms``),
+    and a YAML date or a number as a key elsewhere is nothing this reader
+    gives to any answer. **Walked within the bounds of a loader that shares
+    parts** (`PLAIN_DEPTH`, `PLAIN_VALUES`; review fix R12S-R3-N1, 2026-12-01):
+    YAML's anchors and aliases let a few lines hold more values than any walk
+    can read (seven levels of ten aliases each are ten million), and this
+    reader runs at every drawing of the Sources view, every job snapshot and
+    every CLI build. Such a file is refused at the bound, at once, never walked
+    value by value."""
+    for key, value in taken.items():
+        problem = plain_data_problem(value, key, depth=PLAIN_DEPTH, values=PLAIN_VALUES)
+        if problem is not None:
+            raise OntologySettingsError(f"{path} holds a value that is not plain data: {problem}")
 
 
 def _require_allowed_scheme(url: str, *, key: str) -> None:
@@ -350,16 +397,18 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
     paths_block = document.get("paths") or {}
     if not isinstance(paths_block, dict):
         raise OntologySettingsError(f"{path}: `paths` is not a mapping")
+    ontology_block = document.get("ontology") or {}
+    if not isinstance(ontology_block, dict):
+        raise OntologySettingsError(f"{path}: `ontology` is not a mapping")
+    _require_plain_data(path, {"paths.ontology_roots": paths_block.get("ontology_roots"),
+                               "ontology.sources": ontology_block.get("sources"),
+                               "ontology.allowed_hosts": ontology_block.get("allowed_hosts")})
 
     roots = tuple(
         _resolve(item, key="paths.ontology_roots")
         for item in _string_list(paths_block.get("ontology_roots"),
                                  key="paths.ontology_roots")
     )
-
-    ontology_block = document.get("ontology") or {}
-    if not isinstance(ontology_block, dict):
-        raise OntologySettingsError(f"{path}: `ontology` is not a mapping")
 
     yaml_sources: Dict[str, Tuple[str, ...]] = {}
     configured = ontology_block.get("sources")

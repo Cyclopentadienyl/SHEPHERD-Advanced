@@ -123,6 +123,109 @@ class TestPublish:
         assert (directory / "phenotype.hpoa").read_bytes() == b"something else entirely"
         assert [p.name for p in directory.iterdir()] == ["phenotype.hpoa"]
 
+    def test_a_kept_file_changed_without_a_change_of_size_is_never_reused(self, root):
+        """Review fix DS-R3: the file kept under a digest's name is reused only
+        when it hashes to that digest. One damaged in place, its size the
+        same, used to be taken for the same bytes: getting the right file
+        again added a receipt saying "buildable" to the damaged one."""
+        data = (FIXTURE / "phenotype.hpoa").read_bytes()
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
+                                    _receipt(data))
+        damaged = data.replace(b"HP:", b"HQ:", 1)
+        assert damaged != data and len(damaged) == len(data)
+        kept.path.chmod(0o644)
+        kept.path.write_bytes(damaged)
+        before = sorted(p.name for p in kept.path.parent.iterdir())
+
+        staged = _staged(root / "b", data)
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", staged,
+                                 _receipt(data, job_id="sources-2", at="2026-11-29T08:00:00Z"))
+        assert refused.value.level_reached == "buildable"
+        assert "does not match its digest" in refused.value.reason
+        assert "nothing was replaced" in refused.value.reason
+        assert kept.path.read_bytes() == damaged, "the kept file was overwritten"
+        assert sorted(p.name for p in kept.path.parent.iterdir()) == before, "a receipt was added"
+        assert staged.read_bytes() == data, "the staged file is left for the caller"
+
+    def test_a_link_kept_under_the_digest_is_not_followed(self, root, tmp_path):
+        data = b"MONDO:1\tx\t\tHP:0000001\n"
+        receipt = _receipt(data)
+        directory = root / "phenotype_hpoa" / receipt.sha256
+        directory.mkdir(parents=True)
+        elsewhere = tmp_path / "elsewhere.hpoa"
+        elsewhere.write_bytes(data)  # the right bytes, behind a link
+        (directory / "phenotype.hpoa").symlink_to(elsewhere)
+
+        with pytest.raises(SourceRefused, match="is not a regular file"):
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data), receipt)
+        assert [p.name for p in directory.iterdir()] == ["phenotype.hpoa"]
+
+    def test_a_refusal_states_the_fact_and_names_its_cause(self, root, tmp_path, monkeypatch):
+        """Review fix R12S-4 (2026-12-01): a refusal of a kept copy says what is in the
+        way and that nothing was replaced, never what to do ("…remove it … and retry" was
+        doubled by the page's own way forward); its cause tells a page which way forward
+        applies. A copy that could not be looked at has none (removing it may not mend it)."""
+        data = (FIXTURE / "phenotype.hpoa").read_bytes()
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
+                                    _receipt(data))
+        kept.path.chmod(0o644)
+        kept.path.write_bytes(data.replace(b"HP:", b"HQ:", 1))
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "b", data),
+                                 _receipt(data, job_id="sources-2", at="2026-11-29T08:00:00Z"))
+        assert refused.value.reason == (f"the copy kept as {kept.sha256[:12]} does not match its "
+                                        "digest; nothing was replaced")
+        assert refused.value.cause == source_store.KEPT_COPY_DIFFERS
+
+        def unreadable(path):
+            raise PermissionError(13, "Permission denied")
+
+        kept.path.write_bytes(data)
+        monkeypatch.setattr(source_store, "file_sha256", unreadable)
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "c", data),
+                                 _receipt(data, job_id="sources-3", at="2026-11-29T09:00:00Z"))
+        assert refused.value.reason == (f"the copy kept as {kept.sha256[:12]} cannot be read "
+                                        "(Permission denied); nothing was replaced")
+        assert refused.value.cause is None
+
+    def test_a_receipt_is_added_only_where_the_store_then_lists_the_file_usable(self, root):
+        """Review fix R12S-3 (2026-12-01): the same bytes got again beside a receipt that
+        cannot be read used to add a receipt and report the file kept and buildable while
+        the store went on listing it not usable. Now `publish` reads the digest's folder as
+        the store lists it and refuses with the store's own reason, naming that receipt, its
+        cause `KEPT_RECEIPT_UNUSABLE`; no receipt is added. Once that receipt is removed,
+        the same publish keeps the file, usable. **The fact and its consequence come first**
+        (review fix R12S-R3, 2026-12-01), in the words a page's lead holds whole
+        (`RECEIPT_IN_THE_WAY`); the receipt's own why follows them."""
+        data = (FIXTURE / "phenotype.hpoa").read_bytes()
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data),
+                                    _receipt(data))
+        [bad] = kept.path.parent.glob("receipt-*.json")
+        doc = json.loads(bad.read_text())
+        doc["declared_version"] = "bad\ud800text"
+        bad.write_text(json.dumps(doc))
+        [before] = source_store.list_store(root)
+        assert before.problem.startswith(f"the receipt {bad.name} cannot be read") and \
+            not before.buildable
+
+        again = _receipt(data, job_id="sources-2", at="2026-11-29T08:00:00Z")
+        with pytest.raises(SourceRefused) as refused:
+            source_store.publish(root, "phenotype_hpoa", _staged(root / "b", data), again)
+        assert refused.value.cause == source_store.KEPT_RECEIPT_UNUSABLE
+        assert refused.value.level_reached == "buildable"
+        assert refused.value.reason == (
+            f"the copy kept as {kept.sha256[:12]} is not usable while a receipt beside it cannot "
+            f"be used; no receipt was added; {before.problem}")
+        assert refused.value.reason.startswith(
+            source_store.RECEIPT_IN_THE_WAY.format(copy=kept.sha256[:12]) + "; ")
+        assert [p.name for p in kept.path.parent.glob("receipt-*.json")] == [bad.name]
+
+        bad.unlink()
+        stored = source_store.publish(root, "phenotype_hpoa", _staged(root / "c", data), again)
+        assert stored.buildable and [r.job_id for r in stored.receipts] == ["sources-2"]
+
     def test_a_receipt_is_never_rewritten(self, root):
         data = b"MONDO:1\tx\t\tHP:0000001\n"
         source_store.publish(root, "phenotype_hpoa", _staged(root / "a", data), _receipt(data))
@@ -237,6 +340,63 @@ class TestListAndResolve:
         [entry] = source_store.list_store(root)
         assert words in entry.problem and len(entry.receipts) == 1
 
+    @pytest.mark.parametrize("field,change", [
+        ("declared_version", lambda doc: doc.update(declared_version="ECHO\ud800ECHO")),
+        ("locator", lambda doc: doc.update(locator="https://ECHO.example/\udcff")),
+        ("resolved[0]", lambda doc: doc.update(resolved=["https://ECHO.example/\ud800"])),
+        ("counts", lambda doc: doc.update(counts={"ECHO\ud800": 3})),
+    ])
+    def test_a_receipt_holding_text_that_is_not_text_is_its_files_problem(self, root, field,
+                                                                         change):
+        """Review fix DS-R1: JSON's escapes let a receipt hold a lone surrogate,
+        which no answer can encode. Such a receipt is not read (the one
+        plain-data rule, `checkpoint_paths.plain_data`): its file is not
+        usable, its problem names the field and never the value, and the
+        other files are listed as before."""
+        kept = self._kept(root)
+        other = source_store.publish(root, "hpo", _staged(root / "o", b"format-version: 1.2\n"),
+                                     _receipt(b"format-version: 1.2\n", role="hpo"))
+        receipt = next(kept.path.parent.glob("receipt-*.json"))
+        doc = json.loads(receipt.read_text())
+        change(doc)
+        receipt.write_text(json.dumps(doc))  # ASCII escapes, as a hand edit leaves them
+
+        listed = {e.role: e for e in source_store.list_store(root)}
+        bad = listed["phenotype_hpoa"]
+        assert not bad.buildable and bad.receipts == ()
+        assert f"{field} " in bad.problem and "is not text" in bad.problem
+        assert "ECHO" not in bad.problem, "the value is never echoed"
+        bad.problem.encode("utf-8")
+        assert listed["hpo"].buildable and listed["hpo"].problem is None
+        with pytest.raises(SourceRefused, match="is not text"):
+            source_store.resolve(root, "phenotype_hpoa", kept.sha256)
+        assert source_store.resolve(root, "hpo", other.sha256) == other.path
+
+    def test_valid_text_of_every_script_stays_as_it_was_written(self, root):
+        kept = self._kept(root)
+        receipt = next(kept.path.parent.glob("receipt-*.json"))
+        doc = json.loads(receipt.read_text())
+        doc.update(declared_version="2026-11 版本 🧬", locator="https://例え.example/表現型.hpoa")
+        receipt.write_text(json.dumps(doc))
+
+        [entry] = source_store.list_store(root)
+        assert entry.buildable and entry.problem is None
+        assert entry.declared_version == "2026-11 版本 🧬"
+        assert entry.receipts[0].locator == "https://例え.example/表現型.hpoa"
+
+    def test_a_digest_directory_whose_name_is_not_text_is_listed_escaped(self, root):
+        """Review fix DS-R1: a name the file system lists with a byte that is
+        not UTF-8 reads as a lone surrogate; it is shown with backslash
+        escapes (BACKLOG 66's rule), never carried as it is."""
+        kept = self._kept(root)
+        os.mkdir(os.fsencode(str(root / "phenotype_hpoa")) + b"/bad\xffname")
+
+        listed = source_store.list_store(root)
+        [odd] = [e for e in listed if e.sha256 != kept.sha256]
+        assert odd.sha256 == "bad\\xffname" and odd.path is None
+        assert odd.problem == "bad\\xffname is not a content digest, so it is not a stored file"
+        assert [e.buildable for e in listed if e.sha256 == kept.sha256] == [True]
+
     def test_staging_and_foreign_entries_are_not_listed(self, root):
         self._kept(root)
         (root / ".incoming" / "sources-x").mkdir(parents=True)
@@ -293,3 +453,33 @@ class TestTheServerListers:
                                            environ=self._environ(root)) == kept.path
         with pytest.raises(server_lists.ServerListRefused, match="no hpo file"):
             server_lists.resolve_source("hpo", kept.sha256, environ=self._environ(root))
+
+    def test_the_list_is_an_answer_every_page_can_send_whatever_a_receipt_holds(self, root):
+        """Review fix DS-R1, through the answer itself: a receipt holding a
+        lone surrogate and a digest directory whose name is not text, beside
+        a usable file. The list is encoded as the WebUI encodes every answer
+        (Gradio's `ORJSONResponse`, which refuses a lone surrogate) and as a
+        JSON route does; the usable file is in it, usable."""
+        routes = pytest.importorskip("gradio.routes")
+        data = (FIXTURE / "phenotype.hpoa").read_bytes()
+        kept = source_store.publish(root, "phenotype_hpoa", _staged(root / "s", data),
+                                    _receipt(data))
+        hpo = b"format-version: 1.2\n"
+        bad = source_store.publish(root, "hpo", _staged(root / "h", hpo),
+                                   _receipt(hpo, role="hpo"))
+        receipt = next(bad.path.parent.glob("receipt-*.json"))
+        doc = json.loads(receipt.read_text())
+        doc["declared_version"] = "bad\ud800text"
+        receipt.write_text(json.dumps(doc))
+        (root / "mondo").mkdir()
+        os.mkdir(os.fsencode(str(root / "mondo")) + b"/x\xff")
+
+        listing = server_lists.list_sources(environ=self._environ(root))
+        answer = listing.as_dict("sources")
+        routes.ORJSONResponse({"data": [answer]})
+        json.dumps(answer, ensure_ascii=False).encode("utf-8")
+        items = {(i.role, i.sha256): i for i in listing.items}
+        assert items[("phenotype_hpoa", kept.sha256)].buildable
+        assert not items[("hpo", bad.sha256)].buildable
+        assert "declared_version is not text" in items[("hpo", bad.sha256)].problem
+        assert items[("mondo", "x\\xff")].problem

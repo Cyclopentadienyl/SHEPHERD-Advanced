@@ -770,17 +770,23 @@ class TestTheGraphCheckIsItsOwnQuestion:
 #: agreed with the writer on some of these and not others: a single unencodable
 #: value would have been caught either way, and the pair only diverges on inputs
 #: `sort_keys` rejects and the default accepts.
+#: *2026-12-01 (review fix R12S-1): the record's own rule now holds it to plain
+#: data (`validate_record`, the reader's and the writer's), so the two counters
+#: below are refused by that rule, naming the counter, before the encoder is
+#: asked ("unusable" where they read "cannot be serialised"); still before the
+#: first byte, which is what this matrix pins. The encoder question stays
+#: (`encode_provenance` at the gate and in the writer) for whatever passes it.*
 UNWRITABLE_PROVENANCE = {
     "counter-value-no-encoder-takes": (
         {"sources": "four", "counters": {"rows_parsed": object()}},
-        "cannot be serialised",
+        "unusable.*counters.rows_parsed is a object, not plain data",
     ),
     # `json.dumps(record)` encodes this; `json.dumps(record, sort_keys=True)`
     # raises `TypeError: '<' not supported between instances of 'str' and 'int'`.
     # This is the input that passed the gate and then failed the writer.
     "counter-keys-of-mixed-type": (
         {"sources": "four", "counters": {"by_identifier": {1: 2, "OMIM": 3}}},
-        "cannot be serialised",
+        "unusable.*counters.by_identifier has a key that is not a string",
     ),
     "source-entry-that-identifies-nothing": (
         {"sources": [{"role": "mondo"}], "counters": None},

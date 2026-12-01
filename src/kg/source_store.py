@@ -46,7 +46,10 @@ ontology root at this folder finds nothing in it.
 small receipts; `resolve` checks the directory, the file and a receipt and
 returns the path; a build compares the bytes it parses with the digest it was
 given (`expect_sha256`, the build lane). Only `publish` writes, after the file
-has been checked (`src.kg.acquire.verify_source`).
+has been checked (`src.kg.acquire.verify_source`), and it hashes a file the
+store already keeps under that digest before it adds a receipt to it (review
+fix DS-R3, 2026-12-01). **What a receipt carries is plain data**
+(`read_receipt`, review fix DS-R1, 2026-12-01).
 
 Module: src/kg/source_store.py
 """
@@ -55,22 +58,29 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from src.config.atomic_json import write_json_atomic
 from src.config.kg_sources import SOURCE_ROLES
+from src.utils.checkpoint_paths import NotPlainData, plain_data, shown_path, text_problem
 from src.utils.file_modes import place_new
+from src.utils.fingerprint import file_sha256
 
 __all__ = [
     "CANONICAL_NAMES",
     "GB",
     "INCOMING",
+    "KEPT_COPY_DIFFERS",
+    "KEPT_RECEIPT_UNUSABLE",
     "LEVELS",
     "MB",
     "METHODS",
     "RECEIPT_FORMAT",
+    "RECEIPT_IN_THE_WAY",
+    "REMOVE_BY_CAUSE",
     "Receipt",
     "SIZE_LIMITS",
     "SourceRefused",
@@ -80,6 +90,7 @@ __all__ = [
     "publish",
     "read_receipt",
     "resolve",
+    "way_forward",
 ]
 
 #: Sizes are decimal, as the GUI shows them (INTERFACE_SPEC §4.2).
@@ -132,15 +143,65 @@ _RECEIPT_FIELDS = ("format", "role", "sha256", "size_bytes", "filename", "declar
                    "job_id")
 
 
+#: Why `publish` refused a checked file, as a code a page chooses the way
+#: forward by (`SourceRefused.cause`; review fixes R12S-3 and R12S-4,
+#: 2026-12-01). The store's reason states the fact; the way forward is chosen
+#: by the cause (`way_forward`, *since review fix R12S-R4, 2026-12-01*: the one
+#: table the Sources page and the ``acquire_sources`` command both read).
+#: The copy already kept under the digest's name is not those bytes (it does not
+#: hash to its name, or is not a regular file): until it is removed, getting the
+#: file again is refused the same way.
+KEPT_COPY_DIFFERS = "kept_copy_differs"
+#: The copy kept under the digest is those bytes, and a receipt beside it cannot
+#: be used (it cannot be read, names another file or describes other bytes):
+#: the store lists that file not usable whatever receipt is added, so none is,
+#: until that receipt is removed.
+KEPT_RECEIPT_UNUSABLE = "kept_receipt_unusable"
+
+#: **The first words of a `KEPT_RECEIPT_UNUSABLE` refusal**: the fact and its
+#: consequence (``{copy}``: the kept copy's first 12 digest characters), short
+#: enough that a page's one-line lead holds them whole (review fix R12S-R3,
+#: 2026-12-01). The reason goes on with "no receipt was added" and each
+#: receipt's own why, which a page shows under its details: put first, that why
+#: (a 60-character file name and a field code) filled the lead, which was cut
+#: before the consequence.
+RECEIPT_IN_THE_WAY = "the copy kept as {copy} is not usable while a receipt beside it cannot be used"
+
+#: **What is in the way, by cause, and must be removed** before the file is got
+#: again, which is refused the same way until then: the first half of the way
+#: forward (`way_forward`). R12S-4 moved it out of the store's reason into the
+#: Sources page; *since review fix R12S-R4 (2026-12-01)* it is here, beside the
+#: codes, so the page and the ``acquire_sources`` command an operator runs by
+#: hand say the same thing (the command had been left with the fact alone).
+REMOVE_BY_CAUSE: Dict[str, str] = {
+    KEPT_COPY_DIFFERS: "Remove that copy from the source files folder",
+    KEPT_RECEIPT_UNUSABLE: "Remove that receipt from the source files folder",
+}
+
+
+def way_forward(cause: Optional[str], then: str = "retry") -> Optional[str]:
+    """**The way forward from a refusal whose `cause` names what is in the way**
+    (`REMOVE_BY_CAUSE`), as one sentence: remove it, then `then` (``retry``;
+    the Sources page says "send the file again from this computer" for a sent
+    file). None for a refusal with no such cause, whose ways forward are the
+    surface's own."""
+    remove = REMOVE_BY_CAUSE.get(cause) if isinstance(cause, str) else None
+    return f"{remove}, then {then}." if remove else None
+
+
 class SourceRefused(Exception):
     """A source file is not kept, or not usable: why, in words an operator can
-    act on, and how far it got (`level_reached`: one of `LEVELS`, or None when
-    nothing arrived whole)."""
+    act on, how far it got (`level_reached`: one of `LEVELS`, or None when
+    nothing arrived whole) and, where a page's way forward depends on it, what
+    is in the way (`cause`: `KEPT_COPY_DIFFERS`, `KEPT_RECEIPT_UNUSABLE`, or
+    None). The reason states the fact only; the way forward is the page's."""
 
-    def __init__(self, reason: str, *, level_reached: Optional[str] = None):
+    def __init__(self, reason: str, *, level_reached: Optional[str] = None,
+                 cause: Optional[str] = None):
         super().__init__(reason)
         self.reason = reason
         self.level_reached = level_reached
+        self.cause = cause
 
 
 def canonical_name(role: str, form: Optional[str] = None) -> str:
@@ -195,7 +256,10 @@ class StoredSource:
     holds none), the file's size, its receipts (oldest first) and why it is not
     usable (`problem`, None when it is). A file with no receipt is listed with
     no problem: it is complete and of unknown origin (a publish interrupted
-    before its receipt), and Check adopts it."""
+    before its receipt), and Check adopts it. **A problem of an entry whose
+    file was read (`size_bytes` known) is its receipts' alone**, each naming
+    its receipt (`_digest_entry`); any other problem leaves `size_bytes`
+    None."""
 
     role: str
     sha256: str
@@ -226,56 +290,77 @@ def read_receipt(path: Path) -> Receipt:
     its type, the role and the method. Never a provenance input: it says how a
     file was acquired, and a build reads the file itself.
 
+    **What it carries is plain data** (`checkpoint_paths.plain_data`, the one
+    rule for a value read from a file that an answer carries; review fix
+    DS-R1, 2026-12-01): every string a field holds, a list's items and a
+    mapping's keys among them, is text. JSON's escapes let a file hold a lone
+    surrogate (``"\\ud800"``), which no answer can encode: a receipt holding
+    one in its declared version was read as fine, and the Sources view's
+    whole answer failed with it, the other files' rows too. Such a receipt is
+    not read, its reason naming the field, never the value; the store lists
+    that as its file's problem (`_digest_entry`), and every other file as
+    before. Valid text of every script stays as it was written.
+
     Raises:
-        ValueError: the file is not a receipt this store wrote (naming it).
+        ValueError: why the file is not a receipt this store wrote, in words
+            that never name it: its one caller, `_digest_entry`, names the
+            receipt by its file name (the folder is the digest's, which the
+            page shows already; review fix R12S-7, 2026-12-01).
         OSError: it cannot be read.
     """
     path = Path(path)
     with path.open("rb") as handle:
         raw = handle.read(_RECEIPT_MAX_BYTES + 1)
     if len(raw) > _RECEIPT_MAX_BYTES:
-        raise ValueError(f"{path} is larger than a receipt")
+        raise ValueError("it is larger than a receipt")
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
-        raise ValueError(f"{path} is not JSON ({type(exc).__name__})") from None
+        raise ValueError(f"it is not JSON ({type(exc).__name__})") from None
+    # The rule first and alone, over the whole file (review fix R12S-R3-N2,
+    # 2026-12-01): a lone surrogate in a field's name or in its format read as
+    # a missing field or another format, and one in a field no row shows passed.
+    try:
+        plain_data(data)
+    except NotPlainData as exc:
+        raise ValueError(str(exc)) from None
     if not isinstance(data, dict) or data.get("format") != RECEIPT_FORMAT:
-        raise ValueError(f"{path} is not a {RECEIPT_FORMAT} receipt")
+        raise ValueError(f"it is not a {RECEIPT_FORMAT} receipt")
     missing = [name for name in _RECEIPT_FIELDS if name not in data]
     if missing:
-        raise ValueError(f"{path} lacks {', '.join(missing)}")
+        raise ValueError(f"it lacks {', '.join(missing)}")
 
     def text(name: str, *, optional: bool = False) -> Optional[str]:
         value = data[name]
         if value is None and optional:
             return None
         if not isinstance(value, str) or not value or len(value) > 4096:
-            raise ValueError(f"{path}: {name} is not text")
+            raise ValueError(f"{name} is not text")
         return value
 
     role = text("role")
     if role not in SOURCE_ROLES:
-        raise ValueError(f"{path}: {role!r} is not a source role")
+        raise ValueError(f"{role!r} is not a source role")
     method = text("method")
     if method not in METHODS:
-        raise ValueError(f"{path}: {method!r} is not an acquisition method")
+        raise ValueError(f"{method!r} is not an acquisition method")
     verification = text("verification")
     if verification not in LEVELS:
-        raise ValueError(f"{path}: {verification!r} is not a verification level")
+        raise ValueError(f"{verification!r} is not a verification level")
     sha256 = text("sha256")
     if not _DIGEST.fullmatch(sha256):
-        raise ValueError(f"{path}: sha256 is not a SHA-256")
+        raise ValueError("sha256 is not a SHA-256")
     size = data["size_bytes"]
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
-        raise ValueError(f"{path}: size_bytes is not a size")
+        raise ValueError("size_bytes is not a size")
     resolved = data["resolved"]
     if not isinstance(resolved, list) or not all(isinstance(r, str) for r in resolved):
-        raise ValueError(f"{path}: resolved is not a list of addresses")
+        raise ValueError("resolved is not a list of addresses")
     counts = data["counts"]
     if not isinstance(counts, dict) or not all(
             isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
             for k, v in counts.items()):
-        raise ValueError(f"{path}: counts is not a mapping of counts")
+        raise ValueError("counts is not a mapping of counts")
     return Receipt(role=role, sha256=sha256, size_bytes=size, filename=text("filename"),
                    declared_version=text("declared_version", optional=True),
                    verification=verification, method=method,
@@ -286,6 +371,14 @@ def read_receipt(path: Path) -> Receipt:
 def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     """One digest directory, read by stats and its receipts; never hashed."""
     sha256 = directory.name
+    if text_problem(sha256) is not None:
+        # A name the file system listed that is not text (a byte that is not
+        # UTF-8): never a digest, so nothing in it is read, and it is shown
+        # with backslash escapes (`checkpoint_paths.shown_path`, BACKLOG 66's
+        # rule), since no answer can carry the name itself (review fix DS-R1).
+        shown = shown_path(sha256)
+        return StoredSource(role, shown, None, None,
+                            problem=f"{shown} is not a content digest, so it is not a stored file")
     known = set(CANONICAL_NAMES[role].values())
     try:
         entries = sorted(directory.iterdir(), key=lambda p: p.name)
@@ -299,7 +392,11 @@ def _digest_entry(root: Path, role: str, directory: Path) -> StoredSource:
     for receipt_path in receipt_paths:
         try:
             receipt = read_receipt(receipt_path)
-        except (OSError, ValueError) as exc:
+        except OSError as exc:
+            problems.append(f"the receipt {receipt_path.name} cannot be read "
+                            f"({exc.strerror or type(exc).__name__})")
+            continue
+        except ValueError as exc:
             problems.append(f"the receipt {receipt_path.name} cannot be read ({exc})")
             continue
         if receipt.role != role or receipt.sha256 != sha256:
@@ -380,26 +477,93 @@ def resolve(root: Path, role: str, sha256: str) -> Path:
     return entry.path
 
 
+#: What a file kept under a digest's name is when its bytes are not that
+#: digest's (`_kept_problem`; review fix DS-R3).
+_KEPT_DIFFERS = "does not match its digest"
+
+
+def _kept_problem(target: Path, receipt: Receipt) -> Optional[Tuple[str, Optional[str]]]:
+    """Why the entry already at `target`, the name `receipt`'s digest gives
+    its file, is not the bytes `receipt` describes, as words a reason goes on
+    from with its cause (`KEPT_COPY_DIFFERS` when it is another file or not a
+    file; None when it could not be looked at, which removing it may not
+    mend), or None when it is those bytes: a regular file (never followed
+    through a link) of the receipt's size whose bytes hash to the receipt's
+    digest. The size is compared first, so a file of another size is never
+    read."""
+    try:
+        info = target.lstat()
+    except OSError as exc:
+        return f"cannot be checked ({exc.strerror or type(exc).__name__})", None
+    if not stat.S_ISREG(info.st_mode):
+        return "is not a regular file", KEPT_COPY_DIFFERS
+    if info.st_size != receipt.size_bytes:
+        return _KEPT_DIFFERS, KEPT_COPY_DIFFERS
+    try:
+        digest = file_sha256(target)
+    except OSError as exc:
+        return f"cannot be read ({exc.strerror or type(exc).__name__})", None
+    return (_KEPT_DIFFERS, KEPT_COPY_DIFFERS) if digest != receipt.sha256 else None
+
+
 def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSource:
     """Keep the checked file `staged` as `<root>/<role>/<sha256>/<name>` and
     add its receipt. **In this order:**
 
     1. Place the file without replacing anything (`file_modes.place_new`: a
-       hard link, or an exclusive claim then a rename). If the file is
-       already there (identical bytes acquired before), it must have the
-       receipt's size, and only a receipt is added.
-    2. Write the receipt (`write_json_atomic`, `RECEIPT_MODE`) under its own
+       hard link, or an exclusive claim then a rename). If a file is already
+       there, only a receipt is added, and only when it holds the receipt's
+       bytes (`_kept_problem`).
+    2. Read the digest's folder as the store lists it (`_digest_entry`): a
+       receipt is added only to an entry that one makes usable.
+    3. Write the receipt (`write_json_atomic`, `RECEIPT_MODE`) under its own
        name (`Receipt.file_name`): **the commit point** for "usable".
-    3. Remove the staged name.
+    4. Remove the staged name.
 
-    A crash between 1 and 2 leaves a complete, digest-named file with no
+    A crash between 1 and 3 leaves a complete, digest-named file with no
     receipt: listed as of unknown origin and adoptable by Check, never
     usable by a build until then. The caller has checked the file and taken
-    `receipt.sha256` from the bytes it wrote or read; nothing is hashed here.
+    `receipt.sha256` from the bytes it wrote or read.
+
+    **A file already kept under the digest is hashed before it is reused**
+    (review fix DS-R3, 2026-12-01): its size alone was compared, so a kept
+    file damaged without a change of size was taken for the same bytes, and
+    getting the right file again added a receipt saying "buildable" to the
+    damaged one and dropped the right one. Now the kept file must be a
+    regular file that hashes to the digest it is named for
+    (`fingerprint.file_sha256`, as the cohort registry checks a kept source,
+    `cohort_registry._keep_source`); anything else is refused, nothing is
+    replaced and no receipt is added. That one hash is the only one here, and
+    only when the name is taken (the same file got again, or Check adopting
+    a file of unknown origin); listing and resolving still hash nothing.
+    The check is the same no-clobber rule as `cohort_registry._keep_source`
+    (that one hashes with `fingerprint.read_once`, this one with
+    `fingerprint.file_sha256`), and its refusal names the case: the copy
+    "does not match its digest", "is not a regular file", or "cannot be
+    checked" or "cannot be read" (the system's words).
+
+    **What it returns is what the store lists** (review fix R12S-3,
+    2026-12-01): before step 3 the digest's folder is read as `list_store`
+    reads it, and an entry that is not usable whatever receipt is added (a
+    receipt beside the file cannot be read, names another file or describes
+    other bytes) is refused with the store's own reason, no receipt added. A
+    new receipt beside an unusable one had been reported as kept and
+    buildable while the store went on listing the file not usable, and the
+    page's "Get" did nothing it could see.
+
+    **A refusal states the fact only** (review fix R12S-4, 2026-12-01): what
+    is in the way and that nothing was replaced or added, never what to do;
+    `SourceRefused.cause` tells a page which of its ways forward applies
+    (`way_forward`). *Since review fix R12S-R3 (2026-12-01)* a receipt in the
+    way is said fact and consequence first (`RECEIPT_IN_THE_WAY`), then "no
+    receipt was added", then each receipt's own why, which names it.
 
     Raises:
-        SourceRefused: the receipt is not for this role, or a file of another
-            size is already kept under the same digest (nothing is replaced).
+        SourceRefused: the receipt is not for this role, the file kept under
+            the same digest is not those bytes (nothing is replaced; cause
+            `KEPT_COPY_DIFFERS`, or None when it could not be looked at), or a
+            receipt kept beside it cannot be used (no receipt is added; cause
+            `KEPT_RECEIPT_UNUSABLE`).
         OSError: the store cannot be written.
     """
     root, staged = Path(root), Path(staged)
@@ -412,15 +576,32 @@ def publish(root: Path, role: str, staged: Path, receipt: Receipt) -> StoredSour
     directory = root / role / receipt.sha256
     os.makedirs(directory, exist_ok=True)
     target = directory / receipt.filename
+    kept_as = f"the copy kept as {receipt.sha256[:12]}"
     try:
         place_new(staged, target)
     except FileExistsError:
-        size = target.stat().st_size
-        if size != receipt.size_bytes:
-            raise SourceRefused(
-                f"{target} is already kept with {size:,} bytes, and this file has "
-                f"{receipt.size_bytes:,} under the same digest; nothing was replaced",
-                level_reached="buildable") from None
+        kept = _kept_problem(target, receipt)
+        if kept is not None:
+            problem, cause = kept
+            # The fact only, short enough that a page's one-line lead holds it whole.
+            raise SourceRefused(f"{kept_as} {problem}; nothing was replaced",
+                                level_reached="buildable", cause=cause) from None
+    entry = _digest_entry(root, role, directory)
+    if entry.problem is not None and entry.size_bytes is not None:
+        # The file is there and is those bytes; what makes the entry not usable
+        # is beside it (`StoredSource`: a problem with the file's size known is
+        # its receipts' alone). The fact and its consequence first, in words a
+        # page's lead holds whole; each receipt's own why, naming it, after them
+        # (review fix R12S-R3, 2026-12-01: put first, it filled the lead).
+        raise SourceRefused(
+            f"{RECEIPT_IN_THE_WAY.format(copy=receipt.sha256[:12])}; no receipt was added; "
+            f"{entry.problem}", level_reached="buildable", cause=KEPT_RECEIPT_UNUSABLE)
+    if entry.problem is not None:
+        # Only a concurrent change to the folder reaches this: no cause, so a
+        # page offers its own ways forward.
+        raise SourceRefused(
+            f"{entry.problem}; so {kept_as} is not usable, and no receipt was added",
+            level_reached="buildable")
     receipt_path = directory / receipt.file_name()
     if receipt_path.exists():
         raise SourceRefused(f"{receipt_path} is already there; a receipt is never rewritten",

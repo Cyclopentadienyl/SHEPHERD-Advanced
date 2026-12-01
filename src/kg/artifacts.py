@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from src.config.plain_data import plain_data_problem
 from src.utils.fingerprint import ReadIdentity
 
 #: Manifest role → filename, for the artifacts a graph consumer reads.
@@ -111,7 +112,8 @@ def read_split_manifest(
     itself: an absent manifest, a schema other than the current one, and a
     missing or malformed export recipe. A file that is not UTF-8 JSON, or not a
     JSON object, is refused naming the file; it used to surface as a bare
-    decoding or attribute error.
+    decoding or attribute error. So is one holding a value that is not plain
+    data (`src.config.plain_data`; review fix R12S-R3-N2, 2026-12-01).
 
     **`expected_sha256` compares before it decodes** (the dataset fingerprint a
     caller showed): the digest of this one read against it, before the bytes
@@ -149,6 +151,20 @@ def read_split_manifest(
         manifest = json.loads(text)
     except (ValueError, RecursionError) as exc:
         raise ValueError(f"{manifest_path} is not UTF-8 JSON ({exc}). {_REBUILD}") from exc
+    # **What it holds is plain data** (`src.config.plain_data`, the one rule for
+    # a value read from a file that an answer carries; review fix R12S-R3-N2,
+    # 2026-12-01): every page and list that shows a workspace reads its manifest
+    # here, and JSON's escapes let a hand edit leave a lone surrogate
+    # (``"\ud800"``) that no answer can encode. One in ``allocation.seed`` made
+    # the whole Datasets answer fail, one in ``artifacts.kg`` GET /workspaces
+    # too. Checked first and alone, so the refusal names the place, never the
+    # value. The generator writes nothing this refuses (`generate_training_samples`
+    # holds its manifest to the same rule before writing).
+    problem = plain_data_problem(manifest)
+    if problem is not None:
+        raise ValueError(
+            f"{manifest_path} holds a value that is not plain data: {problem}. {_REBUILD}"
+        )
     if not isinstance(manifest, dict):
         raise ValueError(
             f"{manifest_path} is not a JSON object, so it records nothing this "
@@ -522,6 +538,13 @@ def verify_dataset_record(manifest: ManifestRead, kg_digest: str) -> DatasetReco
 
     manifest_path = manifest.identity.path
     artifacts = manifest_section(manifest.manifest, manifest_path, "artifacts")
+    # A manifest that binds no graph digest names no graph to compare the record
+    # with: refused as the graph check refuses it (review fix R12S-R3-N2,
+    # 2026-12-01). The workspace listing reaches here without that check, and a
+    # missing ``artifacts.kg`` (or one that is not a digest) made the record's
+    # mismatch words fail, and with them GET /workspaces and the Datasets answer.
+    if not isinstance(artifacts.get("kg"), str):
+        raise _no_digest(manifest_path, "kg", manifest_path.parent / GRAPH_ARTIFACTS["kg"])
     if artifacts.get("kg") != kg_digest:
         raise ValueError(
             f"the graph digest given ({str(kg_digest)[:12]}...) is not the one "
@@ -652,9 +675,20 @@ class WorkspaceBuild(NamedTuple):
 
 def _build_record_problems(record: Any) -> list:
     """What makes `record` not a build record this revision reads: the shape
-    rules, shared by the writer (before it writes) and the reader."""
+    rules, shared by the writer (before it writes) and the reader.
+
+    **What it holds is plain data** (`src.config.plain_data`, no bounds: the
+    one rule for a value read from a file that an answer carries; review fix
+    R12S-R2, 2026-12-01), checked first and alone, naming the field and never
+    the value. Its code_revision was only checked to be an object, so a value
+    in it holding a lone surrogate (JSON's ``\\ud800``, as a hand edit leaves
+    it) read as *recorded*, was carried into the workspace listing, and
+    GET /workspaces could not encode its answer."""
     if not isinstance(record, dict):
         return [f"it is not a JSON object ({type(record).__name__})"]
+    problem = plain_data_problem(record)
+    if problem is not None:
+        return [f"it holds a value that is not plain data: {problem}"]
     problems = []
     if record.get("schema_version") != WORKSPACE_BUILD_SCHEMA_VERSION or isinstance(
             record.get("schema_version"), bool):

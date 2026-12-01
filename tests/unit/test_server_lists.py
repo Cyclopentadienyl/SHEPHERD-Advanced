@@ -155,6 +155,75 @@ class TestWorkspaces:
         assert item.build["state"] == "not_recorded" and item.build["built_at"] is None
         assert "describes another split_manifest.json" in item.build["reason"]
 
+    def test_a_build_record_holding_text_that_is_not_text_is_not_recorded(
+            self, demo_workspace, tmp_path, monkeypatch, client):
+        """Review fix R12S-R2, the reviewer's probe: workspace_build.json's code
+        revision holding a lone surrogate (JSON's ``\\ud800``, as a hand edit leaves
+        it). Its code_revision was checked only to be an object, so the record read as
+        *recorded*, carried the surrogate into the listing item, and GET /workspaces
+        could not encode its answer (HTTP 500 for the whole list). Now the build record's
+        one rule (`_build_record_problems`, the reader's and the writer's) holds it to the
+        plain-data rule: *not recorded*, the field named and never its value, and the
+        listing and the route answer as Gradio and FastAPI encode them."""
+        from gradio.routes import ORJSONResponse
+
+        from src.kg.artifacts import encode_workspace_build
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        record = json.loads((ws / "workspace_build.json").read_text(encoding="utf-8"))
+        record["code_revision"]["revision"] = "bad\ud800text"
+        (ws / "workspace_build.json").write_text(json.dumps(record), encoding="utf-8")
+
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert item.build["state"] == "not_recorded" and item.build["code_revision"] is None
+        assert "code_revision.revision is not text" in item.build["reason"]
+        assert item.trainable  # the build record is descriptive only
+        ORJSONResponse(content=asdict(item))
+        monkeypatch.setenv(ss.ENV_WORKSPACES_ROOT, str(root))
+        answer = client.get("/api/v1/workspaces")
+        assert answer.status_code == 200, answer.text
+        assert answer.json()["workspaces"][0]["build"]["state"] == "not_recorded"
+
+        # The writer applies the same rule: such a record is never written.
+        with pytest.raises(ValueError, match=r"code_revision\.revision is not text"):
+            encode_workspace_build(built_at="2026-12-01T08:00:00Z",
+                                   code_revision={"revision": "bad\ud800text"},
+                                   split_manifest_sha256="0" * 64)
+
+    @pytest.mark.parametrize("kg", [..., 7], ids=["absent", "a-number"])
+    def test_a_manifest_that_binds_no_graph_digest_is_not_trainable_and_the_list_answers(
+            self, demo_workspace, tmp_path, monkeypatch, client, kg):
+        """Found by the R12S-R3-N2 walk (2026-12-01): a split manifest with no
+        ``artifacts.kg``, or one that is not a digest, reached the dataset record's
+        verifier without the graph check training runs first, and the record's
+        mismatch words failed on it (``TypeError``), so the workspace listing raised:
+        GET /workspaces answered 500 and the Datasets answer failed for every viewer.
+        Now the verifier refuses it as the graph check does ("records no digest for
+        kg"): one workspace not trainable, the list and the page as before."""
+        from gradio.routes import ORJSONResponse
+
+        from src.webui.components import datasets_page as dsp
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        manifest = json.loads((ws / "split_manifest.json").read_text(encoding="utf-8"))
+        if kg is ...:
+            del manifest["artifacts"]["kg"]
+        else:
+            manifest["artifacts"]["kg"] = kg
+        (ws / "split_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert not item.trainable and "records no digest for kg" in item.not_trainable
+        ORJSONResponse(content=asdict(item))
+        monkeypatch.setenv(ss.ENV_WORKSPACES_ROOT, str(root))
+        answer = client.get("/api/v1/workspaces")
+        assert answer.status_code == 200, answer.text
+        page = dsp.read_datasets()
+        ORJSONResponse(content={"html": dsp.table_html(page, None, "demo")
+                                + dsp.details_html(page, "demo")})
+
     def test_a_replaced_dataset_record_is_a_mismatch(self, demo_workspace, tmp_path):
         root = tmp_path / "root"
         ws = _copy(demo_workspace, root / "tampered")
@@ -165,6 +234,68 @@ class TestWorkspaces:
         assert item.dataset_record["binding"] == "mismatch"
         assert not item.trainable and "mismatch" in item.not_trainable
         assert item.declared_releases == ()
+
+    @pytest.mark.parametrize("role", ["hpo", "mondo"])
+    def test_a_dataset_record_holding_text_that_is_not_text_is_never_verified(
+            self, demo_workspace, tmp_path, monkeypatch, role):
+        """Review fix R12S-1, the reviewer's probe: a files-origin record whose
+        source declares a version holding a lone surrogate (JSON's ``\\ud800``,
+        as a hand edit leaves it), its manifest rebound to it. It read as
+        *verified* and carried the surrogate into the listing's declared
+        releases, so the listing and the whole Datasets page answer could not
+        be encoded. Now the record is one this revision does not read
+        (*unverifiable*), named by its field and never its value, and both
+        answers encode as Gradio encodes every answer."""
+        import hashlib
+
+        from gradio.routes import ORJSONResponse
+
+        from src.config.kg_sources import SOURCE_ROLES
+        from src.webui.components import datasets_page as dsp
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        record = json.loads((ws / "kg.provenance.json").read_text(encoding="utf-8"))
+        names = {"hpo": "hp.obo", "mondo": "mondo.obo"}
+        record.update(origin="files", missing_roles=[], sources=[
+            {"role": each, "filename": names.get(each, f"{each}.txt"),
+             "digest": hashlib.sha256(each.encode()).hexdigest(),
+             "declared_version": "bad\ud800text" if each == role else None}
+            for each in SOURCE_ROLES])
+        data = json.dumps(record, indent=2, sort_keys=True).encode()  # ASCII escapes
+        (ws / "kg.provenance.json").write_bytes(data)
+        manifest = json.loads((ws / "split_manifest.json").read_text(encoding="utf-8"))
+        manifest["artifacts"]["provenance"] = hashlib.sha256(data).hexdigest()
+        (ws / "split_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert item.dataset_record["binding"] == "unverifiable"
+        assert "declared_version is not text" in item.dataset_record["problem"]
+        assert item.declared_releases == () and not item.trainable
+        ORJSONResponse(content=asdict(item))
+
+        monkeypatch.setenv(ss.ENV_WORKSPACES_ROOT, str(root))
+        page = dsp.read_datasets()
+        ORJSONResponse(content={"html": dsp.table_html(page, None, "demo")
+                                + dsp.details_html(page, "demo")})
+
+    def test_the_writer_never_writes_a_record_that_is_not_plain_data(self):
+        """R12S-1's other boundary: `validate_record` is the writer's rule too
+        ("one rule, two boundaries"), so a build cannot write the record the
+        reader refuses: a declared version that is not text, or a counter that
+        is not plain data, is refused before anything is written."""
+        from src.kg.provenance import ProvenanceError, build_provenance, source_entry
+
+        sources = [source_entry(role, f"{role}.txt", "a" * 64) for role in
+                   ("hpo", "mondo", "phenotype_hpoa", "genes_to_phenotype")]
+        sources[0] = source_entry("hpo", "hp.obo", "a" * 64, declared_version="bad\ud800")
+        with pytest.raises(ProvenanceError, match=r"sources\[0\]\.declared_version is not text"):
+            build_provenance("b" * 64, sources=sources)
+        sources[0] = source_entry("hpo", "hp.obo", "a" * 64, declared_version="2026-09 版本")
+        with pytest.raises(ProvenanceError, match=r"counters\.rows is not a finite number"):
+            build_provenance("b" * 64, sources=sources, counters={"rows": float("nan")})
+        assert build_provenance("b" * 64, sources=sources)["sources"][0]["declared_version"] == (
+            "2026-09 版本")
 
     def test_a_missing_graph_file_is_not_trainable(self, demo_workspace, tmp_path):
         root = tmp_path / "root"

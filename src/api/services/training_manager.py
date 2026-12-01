@@ -395,10 +395,26 @@ def _record_path(directory: Path, job_id: str) -> Path:
 def _read_record(path: Path) -> Optional[Dict[str, Any]]:
     """The job record at `path`, or None when it is absent or is not one (not
     JSON, another format, a job id that is not well formed or not its file's
-    name): such a file says nothing about a job. Never a provenance input."""
+    name, or not plain data): such a file says nothing about a job. Never a
+    provenance input.
+
+    **What it holds is plain data** (`checkpoint_paths.plain_data`, the one
+    rule for a value read from a file that an answer carries; review fix
+    DS-R1, 2026-12-01): `job_status` and `last_job` carry its error message
+    and inputs to every page that shows the job, and JSON's escapes let a file
+    hold a lone surrogate (``"\\ud800"``), which no answer can encode. One in
+    a build's error message or its workspace name made Workspaces' build view
+    fail at every drawing after a restart. This service never writes one
+    (`write_json_atomic` refuses it), so such a record was not written by it."""
+    from src.utils.checkpoint_paths import plain_data_problem
+
     try:
         record = json.loads(Path(path).read_bytes().decode("utf-8"))
     except (OSError, ValueError, RecursionError):
+        return None
+    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
+    # reader of a file an answer carries applies it.
+    if plain_data_problem(record) is not None:
         return None
     if not isinstance(record, dict) or record.get("format") != RECORD_FORMAT:
         return None

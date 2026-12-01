@@ -376,11 +376,13 @@ def check_request(request: WorkspaceBuildRequest) -> Dict[str, str]:
 
 def _where_to_get(role: str) -> str:
     """Where a missing source file can be had: the one list of sources
-    (`DEFAULT_ONTOLOGY_SOURCES`), which Datasets › Sources gets from too."""
-    from src.ontology.settings import DEFAULT_ONTOLOGY_SOURCES
+    (`DEFAULT_ONTOLOGY_SOURCES`), which Datasets › Sources gets from too, by its
+    one lookup (`src.ontology.settings.built_in_address`, which the loader's
+    own refusal uses too)."""
+    from src.ontology.settings import built_in_address
 
-    urls = DEFAULT_ONTOLOGY_SOURCES.get(role, ())
-    where = f" from {urls[0]}" if urls else ""
+    url = built_in_address(role)
+    where = f" from {url}" if url else ""
     return (f"Get it in Datasets › Sources, or download it{where} and name it "
             "(see data/external/README.md).")
 

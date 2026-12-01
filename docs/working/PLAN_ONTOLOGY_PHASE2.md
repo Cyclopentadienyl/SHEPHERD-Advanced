@@ -145,7 +145,7 @@ finally used does not decide who should have been used.
 | No path, **exactly one** valid candidate across all roots | That file, with its root and digest logged |
 | No path, **more than one** candidate | **Refuse**, listing each candidate's path, `data-version` and digest, and asking for an explicit path |
 | No path, no candidate, a source configured | Download (§3.5) |
-| No path, no candidate, no source | Refuse, naming the roots searched and the manual instructions already in `ONTOLOGY_MANUAL_INSTRUCTIONS` |
+| No path, no candidate, no source | Refuse, naming the roots searched and the manual instructions already in `ONTOLOGY_MANUAL_INSTRUCTIONS` *(2026-12-01, on `claude/datasets-pipeline`: that list is retired, BACKLOG 90; the refusal names the first address of the one list, `DEFAULT_ONTOLOGY_SOURCES`)* |
 
 **No implicit precedence.** Not root order, not modification time, and above all
 not "the newest `data-version`" — a rule that picks silently is a rule nobody

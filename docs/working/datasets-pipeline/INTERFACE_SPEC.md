@@ -803,6 +803,108 @@ untested.
   policy refuses is unchanged; that the GUI cannot admit a host, and that Change source… Save does not warn of one, is
   BACKLOG 83.
 
+*2026-12-01, review fixes DS-R3 and DS-R1 (the external review of `88bbccd`):*
+
+- **`publish` step 1 compares content, not size** (DS-R3). A file already at the digest's name is reused only when it
+  is a regular file that hashes to that digest (`fingerprint.file_sha256`, one pin entry, `source_store._kept_problem`:
+  the same no-clobber rule as `cohort_registry._keep_source`, which hashes with `fingerprint.read_once`). Anything else
+  is refused at `buildable`, no receipt added and nothing replaced, its reason naming the case: the copy kept as
+  <12 hex> "does not match its digest" (another size, or another hash), "is not a regular file" (a link or anything
+  else), or "cannot be checked" or "cannot be read" (the system's words). Size alone let a kept file damaged in place,
+  its size the same, be vouched for by a new buildable receipt. The hash is taken only when the name is taken (the
+  same bytes got again, an upload of them, or Check); `list_store` and `resolve` still hash nothing. *Corrected
+  2026-12-01 (R12S-6, the review of this fix): this line said every case was refused with "does not match its digest"
+  and that the check used `_keep_source`'s function; and its quoted words ended in their own way forward, which
+  R12S-4 below removed.*
+- **A receipt is read as plain data** (DS-R1). `read_receipt` holds the receipt's fields to
+  `checkpoint_paths.plain_data` before its own field checks, so a string that is not text (a lone surrogate, which
+  JSON's escapes allow) makes that receipt unreadable, its file's problem naming the field and never the value; the
+  other files list and draw as before. Valid text of every script is kept as written. A digest directory, and an
+  import-folder file (`server_lists._intake_item`, §2.4), whose name is not UTF-8 is listed with backslash escapes
+  (`checkpoint_paths.shown_path`, BACKLOG 66's rule) and never offered; either one used to make the whole Sources view's
+  answer fail.
+
+*2026-12-01, the review of those fixes (R12S-1 to R12S-7):*
+
+- **`publish` adds a receipt only where the store then lists the file usable** (R12S-3). Once the file is placed or
+  found to be those bytes, the digest's folder is read as `list_store` reads it (`_digest_entry`); an entry a new
+  receipt does not make usable (a receipt beside the file that cannot be read, names another file or describes other
+  bytes) is refused at `buildable` with the store's own reason, naming that receipt, and no receipt is added. Getting
+  the file again, or Check, beside a receipt that cannot be read had been reported kept and buildable while the store
+  went on listing the file not usable. Once that receipt is removed, the same Get keeps the file.
+- **The store states the fact, the page the way forward** (R12S-4). A refusal's reason no longer ends in advice
+  ("remove it … and retry", which Sources' own "Retry, change the source, …" then doubled, inviting a Retry refused
+  again). `SourceRefused.cause` names what is in the way (`KEPT_COPY_DIFFERS`, `KEPT_RECEIPT_UNUSABLE`; None for a
+  copy that could not be looked at), `ItemResult.cause` and the job's progress item (`"cause"`, written only when
+  there is one) carry it, and Sources chooses the way forward by it (`source_store.way_forward`: "Remove that copy
+  from the source files folder, then retry.", or "…then send the file again from this computer." for a sent file).
+  *Corrected 2026-12-01 (R12S-R4, the recheck of this fix): this line named `sources_view.REMOVE_BY_CAUSE`; the table
+  moved beside the codes, to `source_store`, so the command line reads it too (below).*
+- **A receipt that cannot be read is named once, by its file name** (R12S-7). `read_receipt`'s reason no longer
+  repeats the receipt's absolute path (its folder is the digest's, which the page shows); `_digest_entry` names the
+  receipt. Sources draws a file's receipt facts under its row, across the table (`sources_view._details_row`), where
+  the narrow Acquired cell left them a few pixels wide at the display floor.
+- **The plain-data rule reaches the dataset record and the settings file** (R12S-1, R12S-2). The rule moved, unchanged,
+  to `src.config.plain_data` (the lowest layer that reads such a file; `checkpoint_paths` re-exports it).
+  `provenance.validate_record`, the record's one rule for its reader and its writer, holds the record to it first: a
+  record a manifest binds whose declared version holds a lone surrogate read as *verified* and made the workspace
+  listing and the whole Datasets answer fail; it is now *unverifiable*, and no build writes one.
+  `deployment_settings.parse` holds the whole settings file to it: a source URL or a path holding one was read as
+  fine and made the Sources view's answer fail for every role; the file now reads as unreadable, with its existing
+  words naming the place.
+
+*2026-12-01, the recheck of those fixes (R12S-R1 to R12S-R5):*
+
+- **The legacy YAML is held to the same rule** (R12S-R1). `load_ontology_settings` holds what it takes from
+  `configs/deployment.yaml` or an explicit `config_path` (`ontology.sources`, `ontology.allowed_hosts`,
+  `paths.ontology_roots`) to `src.config.plain_data` and refuses the file with its existing refusal
+  (`OntologySettingsError`, "… holds a value that is not plain data: ontology.sources.mondo[0] is not text: …"), the
+  place named and never the value; `source_settings_view` says it as every role's problem. A source URL holding a lone
+  surrogate (YAML's double-quoted `"\ud800"`) had passed the scheme check and made the Sources view's answer fail for
+  every role, as the settings file did before R12S-2. Only those three values: the file is shared (the launcher reads
+  its `defaults` and `platforms`), and a YAML date or a number as a key elsewhere reaches no answer from this reader.
+- **So is the workspace build record** (R12S-R2). `artifacts._build_record_problems`, the build record's one rule for
+  its writer and its reader, holds `workspace_build.json` to the rule first: a code revision holding a lone surrogate
+  read as *recorded* and made GET /workspaces fail to encode; it is now *not recorded*, the field named, and no build
+  writes one.
+- **A receipt in the way is said fact first** (R12S-R3). A `KEPT_RECEIPT_UNUSABLE` reason starts with the fact and its
+  consequence (`source_store.RECEIPT_IN_THE_WAY`: "the copy kept as <12 hex> is not usable while a receipt beside it
+  cannot be used"), then "no receipt was added", then each receipt's own why, which names it. Sources leads with
+  those first words alone (`sources_view.LEAD_BY_CAUSE`), whole, and shows the whole reason under Details › Why. Put
+  first, the receipt's own why (a 60-character file name and a field code) had filled the 140-character lead, which
+  was cut inside its parenthesis before the consequence.
+- **One table of ways forward** (R12S-R4). `source_store.REMOVE_BY_CAUSE` and `way_forward` sit beside the codes; Sources
+  and `scripts/acquire_sources.py` both read them, so the command an operator runs by hand ends such a refusal with
+  the way forward the page gives ("… Remove that copy from the source files folder, then retry."). Since R12S-4 it
+  had printed the store's fact alone.
+
+*2026-12-01, the third recheck (R12S-R3-N1, R12S-R3-N2):*
+
+- **Every file the Datasets answer and GET /workspaces parse is held to the rule, first and alone** (R12S-R3-N2).
+  `artifacts.read_split_manifest` (the manifest's one reader: the listing, the Datasets details and binding,
+  training, serving and measurement) and `cohort_registry.resolve_version` (a version's one read) now refuse a
+  manifest that is not plain data with their existing refusals, naming the place and never the value: a lone
+  surrogate in `allocation.seed` or `artifacts.kg` had made the whole Datasets answer (and, for `artifacts.kg`,
+  GET /workspaces) fail, and one in a version's `dataset_record.origin` or a count's name was read as a good version
+  and carried into the page's data, which every later drawing reads. `generate_training_samples` holds the
+  manifest it writes to the same rule before anything is written. The receipt, job-record and progress readers
+  (`read_receipt`, `training_manager._read_record`, `job_progress.read_progress`) apply the rule before their own
+  shape checks, over the whole file. `tests/unit/test_answers_hold_plain_data.py` holds the class: it plants a lone
+  surrogate in every string value and every key of every file those answers parse (found by the parser, not by a
+  list), one at a time, and requires each listener output to encode (the page's state too, which Gradio keeps on
+  the server and every later drawing reads), the rule to name the planted place and the answer to read the file as
+  not usable. The walk also found a manifest that binds no `artifacts.kg` (or one that is not a
+  digest): the listing reached the dataset record's verifier without the graph check training runs first, and the
+  record's mismatch words failed on it, so GET /workspaces answered 500. `verify_dataset_record` now refuses it as
+  the graph check does ("records no digest for kg").
+- **A workspace folder whose name is not text** (R12S-R3-N2) is listed with backslash escapes (BACKLOG 66's rule,
+  `server_lists._name_not_text`), not trainable and never read, resolved or found by name; it had made the Datasets
+  answer and GET /workspaces fail for every viewer.
+- **The legacy YAML's walk is bounded** (R12S-R3-N1). `load_ontology_settings` walks what it takes within the bounds
+  of a loader that shares parts (`plain_data.PLAIN_DEPTH`, `PLAIN_VALUES`, moved beside the rule; the checkpoint
+  readers pass the same), so a few lines of nested YAML aliases are refused at the bound at once ("… ontology.sources
+  holds more than 10000 values") instead of being walked value by value at every Sources drawing.
+
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
 **One runner and one lifecycle** (spawn, process group, monitor, log tail, stop escalation, shutdown), with two
@@ -974,6 +1076,12 @@ The module docstring's "Called by" names the data jobs' services (`source_acquis
 name), which only a build refused for its numbers writes (`JobProgress.refused`, §2.8's dated line); `read_progress`
 passes it on unchanged, and a file without it reads as before. JOBS-R3's residual (BACKLOG 82 (b)) was examined and
 not changed.
+
+*2026-12-01, review fix DS-R1 at the job's display boundary:* a data job's record and progress file are read as plain
+data (`checkpoint_paths.plain_data`): `training_manager._read_record` and `job_progress.read_progress` read one holding
+a string that is not text (a hand edit: `write_json_atomic` never writes a lone surrogate) as none, as they read a file
+of another format. `job_status` and `last_job` carried such a string whole, and Workspaces' build view (an error
+message, a workspace name) and the Sources view (an item's reason) failed at every drawing after a restart.
 
 ### 2.8 Build service and publish (build lane)
 

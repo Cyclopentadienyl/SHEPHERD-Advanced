@@ -145,8 +145,10 @@ class Verified:
 @dataclass(frozen=True)
 class ItemResult:
     """What one item came to: `kept` (published, `stored` its store entry), or
-    the level it reached (`level`, `NOT_RECEIVED` when nothing arrived whole)
-    and why it was not kept (`reason`)."""
+    the level it reached (`level`, `NOT_RECEIVED` when nothing arrived whole),
+    why it was not kept (`reason`, the fact only) and, where the store named
+    it, what is in the way (`cause`, `SourceRefused.cause`), for a page that
+    chooses its way forward by it (review fix R12S-4, 2026-12-01)."""
 
     role: str
     method: str
@@ -156,6 +158,7 @@ class ItemResult:
     sha256: Optional[str] = None
     size_bytes: Optional[int] = None
     stored: Optional[StoredSource] = None
+    cause: Optional[str] = None
 
 
 def _received(size: int, why: str) -> str:
@@ -437,8 +440,10 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
     except SourceRefused as exc:
         level = exc.level_reached or NOT_RECEIVED
         if progress is not None:
-            progress.item(role, level, reason=exc.reason, sha256=sha256, size_bytes=size)
-        return ItemResult(role, item.method, False, level, exc.reason, sha256, size)
+            progress.item(role, level, reason=exc.reason, sha256=sha256, size_bytes=size,
+                          cause=exc.cause)
+        return ItemResult(role, item.method, False, level, exc.reason, sha256, size,
+                          cause=exc.cause)
     except OSError as exc:
         # The staging or the store could not be written (a full disk, a
         # folder made read-only): this item is not kept, the next one runs.

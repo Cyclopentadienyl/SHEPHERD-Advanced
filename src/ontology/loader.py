@@ -544,13 +544,10 @@ class OntologyLoader:
 
         return ontology
 
-    # Manual download instructions per ontology
-    ONTOLOGY_MANUAL_INSTRUCTIONS = {
-        'hpo': 'https://hpo.jax.org/data/ontology  (download hp.obo)',
-        'mondo': 'https://mondo.monarchinitiative.org/pages/download/  (download mondo.obo)',
-        'go': 'https://geneontology.org/docs/download-ontology/  (download go.obo)',
-        'mp': 'https://www.informatics.jax.org/vocabulary/mp_ontology  (download mp.obo)',
-    }
+    # Where a file can be had by hand comes from the one list of sources, by its
+    # one lookup (`src.ontology.settings.built_in_address`, which a build's
+    # refusal uses too). `ONTOLOGY_MANUAL_INSTRUCTIONS`, four web pages kept here
+    # as a third such list beside it, is gone (BACKLOG 90, 2026-12-01).
 
     #: A download sits under a name ending in this until it has passed the
     #: imports policy and the role check (`STAGED_SUFFIX`, `download_first`).
@@ -609,7 +606,9 @@ class OntologyLoader:
         settings = self.settings
         urls = settings.urls_for(ontology_name)
         searched = ", ".join(str(root) for root in roots) or "(no roots)"
-        manual_hint = self.ONTOLOGY_MANUAL_INSTRUCTIONS.get(ontology_name, "")
+        from src.ontology.settings import built_in_address
+
+        manual_hint = built_in_address(ontology_name)
 
         self.last_fetch_attempts = ()
         if not urls:

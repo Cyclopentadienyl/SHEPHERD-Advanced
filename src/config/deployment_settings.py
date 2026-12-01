@@ -61,15 +61,17 @@ explicit environment value or the local start's default
 
 **Reading** (`read_saved`): an absent file is nothing saved. A file that
 cannot be read -- an I/O or permission error, text that is not JSON, JSON that
-is not an object of this shape, another format -- is a problem that names the
-file and why, for every setting that would come from it; it is never read as
-empty and no other file is read instead. Reads are cached by the file's
+is not an object of this shape, another format, or a value that is not plain
+data (`src.config.plain_data`: a string holding a lone surrogate, which JSON's
+escapes allow and no answer can encode; review fix R12S-2, 2026-12-01) -- is a
+problem that names the file and why, for every setting that would come from
+it; it is never read as empty and no other file is read instead. Reads are cached by the file's
 identity (device, inode, size, modification and change times), so a reader
 that asks at each use costs one ``stat``.
 
 Gradio-free and torch-free, standard library only (and `src.config.kg_sources`,
-which checks a source URL with it too): the launcher reads it before anything
-starts.
+which checks a source URL with it too, and `src.config.plain_data`): the
+launcher reads it before anything starts.
 
 Module: src/config/deployment_settings.py
 """
@@ -84,6 +86,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 from src.config import kg_sources
+from src.config.plain_data import plain_data_problem
 
 #: The variable naming the file explicitly.
 ENV_SETTINGS_FILE = "SHEPHERD_SETTINGS_FILE"
@@ -353,6 +356,16 @@ def parse(path: Path, data: bytes) -> SavedFile:
                            repairable=True)
     if document.get("format") != FORMAT:
         return _unreadable(path, f"its format is not {FORMAT}, the one this version reads",
+                           repairable=True)
+    # **Plain data, the whole document, once** (review fix R12S-2, 2026-12-01):
+    # every setting this file holds reaches an answer (a path, a source URL, a
+    # stamp), and a part it does not know is written back as read (`compose`).
+    # A string that is not text (a lone surrogate: JSON's escapes allow one, a
+    # hand edit leaves one) made the Sources view's whole answer fail, for every
+    # role; named by its place, never its value, as any other unreadable file.
+    problem = plain_data_problem(document)
+    if problem is not None:
+        return _unreadable(path, f"it holds a value that is not plain data: {problem}",
                            repairable=True)
     try:
         applied = _values(document, "applied")

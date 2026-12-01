@@ -193,6 +193,46 @@ def test_records_are_kept_for_the_newest_fifty_of_each_type(world):
     assert f"{_job_id(0)}.json" not in kept and f"{_job_id(54)}.json" in kept
 
 
+def test_a_record_or_progress_holding_text_that_is_not_text_never_reaches_an_answer(world):
+    """Review fix DS-R1 at the job's display boundary: a record and a progress
+    file are read from disk and carried whole by `job_status` and `last_job` to
+    the page that shows the job. JSON's escapes let either hold a lone
+    surrogate (a hand edit: this service writes neither with one), which no
+    answer can encode; one in a build's error message or an item's reason
+    made Workspaces' build view and the Sources view fail at every drawing.
+    Such a file is read as none (the one plain-data rule): the record is not
+    a job, the progress no progress. Valid text of every script is kept."""
+    routes = pytest.importorskip("gradio.routes")
+    records, _incoming, _root = world
+    dead = _dead_pid()
+    older, odd_record, odd_progress = _job_id(1), _job_id(2), _job_id(3)
+    _record(records, older, status="failed", owner_pid=dead, started="2026-11-29T07:00:01Z",
+            inputs={"name": "工作區 🧬"})
+    bad = _record(records, odd_record, status="failed", owner_pid=dead,
+                  started="2026-11-29T07:00:02Z")
+    doc = json.loads(bad.read_text())
+    doc["error_message"] = "Process exited with code 1\n\n--- Last output ---\nbad\ud800"
+    bad.write_text(json.dumps(doc))  # ASCII escapes, as a hand edit leaves them
+    _record(records, odd_progress, status="failed", owner_pid=dead,
+            started="2026-11-29T07:00:03Z")
+    progress = progress_file(records, odd_progress)
+    JobProgress(progress).item("mondo", "format_ok", reason="Received 1 kB; it is bad.")
+    doc = json.loads(progress.read_text())
+    doc["items"]["mondo"]["reason"] = "Received 1 kB; bad\ud800."
+    progress.write_text(json.dumps(doc))
+
+    manager = tm.TrainingManager()
+    manager.open_records(records)
+    assert manager.job_status(odd_record) is None, "a record that is not plain data is no job"
+    status = manager.job_status(odd_progress)
+    assert status is not None and status["progress"] is None
+    last = manager.last_job(KIND)
+    assert last["job_id"] == odd_progress
+    for answer in (last, status, manager.job_status(older)):
+        routes.ORJSONResponse({"data": [answer]})
+    assert manager.job_status(older)["inputs"] == {"name": "工作區 🧬"}
+
+
 # --------------------------------------------------------------------------- one job's record
 @pytest.fixture
 def runner(monkeypatch, tmp_path):

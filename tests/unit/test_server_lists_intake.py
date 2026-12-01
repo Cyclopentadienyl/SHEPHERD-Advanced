@@ -98,6 +98,28 @@ class TestIntakeListing:
             sl.list_intake_files(environ=_intake(intake))
         assert opens.opens(intake / "b-cases.json") == 0
 
+    @pytest.mark.parametrize("kind,raw", [("cases", b"odd\xff.json"), ("mondo", b"mondo\xff.obo")])
+    def test_a_name_that_is_not_text_is_listed_escaped_and_never_offered(self, intake, kind, raw):
+        """Review fix DS-R1: a name with a byte that is not UTF-8 is listed by
+        the file system as a lone surrogate, which no answer can encode; one
+        such file made the whole Sources view's answer (and Evaluation data's)
+        fail. It is listed with backslash escapes and why, never offered, and
+        no request can name it; every other file is listed as before."""
+        routes = pytest.importorskip("gradio.routes")
+        with open(os.fsencode(str(intake)) + b"/" + raw, "wb") as handle:
+            handle.write(b"{}")
+        listing = sl.list_intake_files(environ=_intake(intake), kind=kind)
+        routes.ORJSONResponse({"data": [listing.as_dict("files")]})
+        [odd] = [i for i in listing.items if "\\xff" in i.name]
+        assert odd.name == raw.decode("utf-8", "backslashreplace")
+        assert odd.problem.startswith(f"{odd.name} is not offered: its name is not valid text")
+        assert odd.size_bytes is None
+        if kind == "cases":
+            assert {i.name for i in listing.items if not i.problem} == {
+                "a-cases.JSON", "b-cases.json", "stays.json"}
+        with pytest.raises(sl.ServerListRefused, match="not valid text"):
+            sl.resolve_intake_file(os.fsdecode(raw), environ=_intake(intake), kind=kind)
+
 
 class TestResolveIntakeFile:
 

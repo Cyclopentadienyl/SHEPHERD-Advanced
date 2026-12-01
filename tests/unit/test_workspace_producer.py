@@ -756,7 +756,9 @@ class TestTheSeedIsProvenanceNotOnlyRandomness:
         So the failure is injected where it can still originate — the manifest
         builder — and the claim is no longer "no temp file". `json.dumps` of the
         manifest now runs *before* `mkdir`, so on a new workspace a manifest that
-        cannot be encoded must leave no directory at all.
+        cannot be encoded must leave no directory at all. Since review fix
+        R12S-R3-N2 (2026-12-01) the writer holds the manifest to its reader's
+        plain-data rule first, so the refusal is that rule's, naming the field.
         """
         import src.kg.sample_generator as generator
         from src.kg.disease_allocation import allocate_diseases
@@ -771,7 +773,7 @@ class TestTheSeedIsProvenanceNotOnlyRandomness:
             lambda **kw: {**real(**kw), "injected": object()},
         )
 
-        with pytest.raises(TypeError):
+        with pytest.raises(ValueError, match="not plain data: injected is a object"):
             generator.generate_training_samples(
                 kg=self._demo_kg(), allocation=allocation,
                 num_train=20, num_val=5, output_dir=workspace,
@@ -810,7 +812,7 @@ class TestTheSeedIsProvenanceNotOnlyRandomness:
             lambda **kw: {**real(**kw), "injected": object()},
         )
 
-        with pytest.raises(TypeError):
+        with pytest.raises(ValueError, match="not plain data: injected is a object"):
             generator.generate_training_samples(
                 kg=self._demo_kg(), allocation=allocation,
                 num_train=20, num_val=5, output_dir=workspace,
@@ -1386,6 +1388,11 @@ class TestARefusalToPersistTouchesNothing:
         "recipe with an unusable seed": dict(recipe={**_SOUND_RECIPE, "feature_seed": 2 ** 64}),
         "recipe naming no initialisation": dict(recipe={**_SOUND_RECIPE, "initialisation": "  "}),
         "recipe with a zero version": dict(recipe={**_SOUND_RECIPE, "initialisation_version": 0}),
+        # Review fix R12S-R3-N2 (2026-12-01): the recipe's shape rule takes any name, and
+        # `read_split_manifest` now refuses a manifest that is not plain data, so the writer
+        # holds its manifest to the same rule before anything is written.
+        "recipe naming its initialisation in text that is not text": dict(recipe={
+            **_SOUND_RECIPE, "initialisation": "standard\ud800normal"}),
         "no digests at all": dict(digests=None),
         "digests missing a role": dict(digests={
             r: "0" * 64 for r in ("kg", "node_features", "edge_indices")}),
@@ -1420,6 +1427,9 @@ class TestARefusalToPersistTouchesNothing:
         """What a refusal must name, so a case refused for another reason fails:
         since the record became a required role, an unbound record was refused
         first and the shape checks below it went unexercised."""
+        if "not text" in case:
+            return (r"would hold a value that is not plain data: graph_export\.initialisation "
+                    "is not text")
         if "recipe" in case:
             return "graph_export"
         if case in ("no digests at all", "digests missing a role", "the dataset record unbound"):

@@ -42,6 +42,7 @@ Module: tests/unit/test_webui_sources.py
 from __future__ import annotations
 
 import copy
+import dataclasses
 import functools
 import hashlib
 import re
@@ -264,6 +265,54 @@ def test_zero_setup_shows_only_the_folders_notice_and_get_beside_its_phrase(tmp_
     assert r.reason_key(unusable) == "sources_dir_unusable"
 
 
+def test_text_a_file_holds_that_no_answer_can_carry_never_takes_the_view_down(store):
+    """Review fix DS-R1, the reviewer's case and its neighbours: MONDO's receipt
+    holding a lone surrogate in its declared version (JSON's ``\\ud800``), and
+    an import-folder file whose name is not UTF-8. The view's answer is encoded
+    as Gradio encodes every answer (`ORJSONResponse`, which refused it, and the
+    whole view with the three other files went); now MONDO's file is not ready
+    and says so by the field, the other roles are drawn as before, the import
+    folder's odd name is listed escaped and never offered, and the build form's
+    choices (the same store's list) are an answer too. Valid text of every
+    script stays as it was written."""
+    import json
+    import os
+
+    from gradio.routes import ORJSONResponse
+
+    from src.webui.components import build_form as bf
+
+    root, intake, shas = store["root"], store["intake"], store["shas"]
+    receipt = next((root / "mondo" / shas["mondo"]).glob("receipt-*.json"))
+    doc = json.loads(receipt.read_text())
+    doc["declared_version"] = "bad\ud800text"
+    receipt.write_text(json.dumps(doc))
+    hpo = next((root / "hpo" / shas["hpo"]).glob("receipt-*.json"))
+    doc = json.loads(hpo.read_text())
+    doc["declared_version"] = "2026-09 版本 🧬"
+    hpo.write_text(json.dumps(doc))
+    with open(os.fsencode(str(intake)) + b"/mondo\xff.obo", "wb") as handle:
+        handle.write(b"format-version: 1.2\n")
+
+    data = sv.read_sources(operator=True)
+    for role in (None, *sv.SOURCE_ROLES):
+        ORJSONResponse({"data": sv.draw(data, role, {}, {}, OPERATOR, None)})
+    files = {(f["role"], f["sha256"]): f for f in data["files"]}
+    mondo = files[("mondo", shas["mondo"])]
+    assert not mondo["buildable"] and "declared_version is not text" in mondo["problem"]
+    assert files[("hpo", shas["hpo"])]["buildable"]
+    assert files[("phenotype_hpoa", shas["phenotype_hpoa"])]["buildable"]
+    assert "2026-09 版本 🧬" in _row(sv.roles_table_html(data, None, {}, {}, ticks_on=True), "hpo")
+    odd = [i for i in data["intake"]["mondo"]["items"] if i["problem"]]
+    assert [i["name"] for i in odd] == ["mondo\\xff.obo"]
+    assert [v for _label, v in sv.intake_choices(data, "mondo")] == ["mondo-2026-11-03.obo"]
+
+    form = bf.fresh_files({})
+    ORJSONResponse({"data": [form, bf.pick_choices(form, "mondo"), bf.pick_choices(form, "hpo")]})
+    assert [v for _label, v in bf.pick_choices(form, "mondo")] == []
+    assert [v for _label, v in bf.pick_choices(form, "hpo")] == [shas["hpo"]]
+
+
 # --------------------------------------------------------------------------- the job
 def test_a_running_download_fills_its_rows_with_real_bytes_and_one_job_line(store, monkeypatch):
     progress = {"stage": "receiving", "role": "mondo", "done": 23_400_000, "total": 53_400_000,
@@ -413,6 +462,174 @@ def test_a_failure_is_said_in_its_row_and_led_in_the_details_with_its_way_forwar
     assert sv.plan(data, {}, {}, OPERATOR)["act"] != "retry"
 
 
+def test_a_kept_copy_that_changed_is_said_whole_in_the_failures_lead(store, monkeypatch):
+    """Review fix DS-R3 as the page says it: the store's own refusal of a kept copy that
+    no longer matches its digest (a real publish, not a made-up reason), in MONDO's row and
+    the details' one-line lead, whole (a lead past its length is cut mid-word with "…").
+    **The store states the fact, the page the way forward** (review fix R12S-4, 2026-12-01):
+    the store's words once ended in their own advice ("…and retry") and the page appended
+    its generic one ("Retry, change the source, …"), doubling it and inviting a Retry that
+    is refused again until the copy is removed. Now the item's cause chooses the one way
+    forward; a copy that could not be looked at (no cause) keeps the generic ones, and a
+    sent file is sent again, not retried."""
+    root, sha = store["root"], store["shas"]["mondo"]
+    kept = next((root / "mondo" / sha).glob("mondo.obo"))
+    right = kept.read_bytes()
+    kept.chmod(0o644)
+    kept.write_bytes(right.replace(b"name:", b"nAme:", 1))
+    staged = root / ".stage-again"
+    staged.write_bytes(right)
+    [receipt] = next(e for e in source_store.list_store(root) if e.sha256 == sha).receipts
+    again = dataclasses.replace(receipt, job_id=OTHER_JOB, acquired_at="2026-11-29T08:00:00Z")
+    with pytest.raises(source_store.SourceRefused) as refused:
+        source_store.publish(root, "mondo", staged, again)
+    assert refused.value.cause == source_store.KEPT_COPY_DIFFERS
+    assert "retry" not in refused.value.reason.lower() and "remove" not in refused.value.reason
+
+    def lead_of(choice, cause, reason=refused.value.reason):
+        job = _job("failed", items=((("mondo", choice)),), progress={"items": {"mondo": {
+            "level": "buildable", "reason": reason, "size_bytes": len(right),
+            **({"cause": cause} if cause else {})}}}, ended="2026-11-29T08:00:05Z")
+        _no_job(monkeypatch, job)
+        data = sv.read_sources(operator=True)
+        assert r.status_mark("error", "Not kept") in _row(
+            sv.roles_table_html(data, "mondo", {}, {}, ticks_on=True), "mondo")
+        return _text(sv.details_html(data, "mondo", {}, True)).split("Details ›")[0].strip()
+
+    lead = lead_of("server_file", refused.value.cause)
+    assert (f"Not kept. The copy kept as {sha[:12]} does not match its digest. Nothing was "
+            "replaced. Remove that copy from the source files folder, then retry.") in lead
+    assert "…" not in lead.split("Not kept.", 1)[1], "the lead was cut"
+    assert sv.NEXT_AFTER_FAILURE not in lead and lead.lower().count("retry") == 1
+    sent = lead_of("upload", refused.value.cause)
+    assert sent.endswith("Remove that copy from the source files folder, then send the file "
+                         "again from this computer.")
+    unread = lead_of("server_file", None,
+                     f"the copy kept as {sha[:12]} cannot be read (Permission denied); "
+                     "nothing was replaced")
+    assert "Remove" not in unread and unread.endswith(sv.NEXT_AFTER_FAILURE)
+
+
+def test_a_receipt_that_cannot_be_read_is_named_as_what_to_remove(store, monkeypatch):
+    """Review fix R12S-3, the reviewer's state through the page: MONDO's only receipt holds
+    a lone surrogate, so its file is listed not usable and the view offers Get. Getting the
+    same file again said it was kept and buildable, added a receipt, and the store went on
+    listing it not usable. Now the job's own progress (written by the real acquisition) says
+    it was not kept, with the store's reason naming the receipt, the way forward is to
+    remove that receipt, and the store is as it was; once it is removed, the same Get keeps
+    the file.
+
+    **The lead is the state and its consequence, whole** (review fix R12S-R3, 2026-12-01):
+    the store's reason put the receipt's own why first, so the shared 140-character cut
+    landed inside it, left a parenthesis open, and filled the lead with a field code and the
+    receipt's 60-character file name, the consequence never reaching it. Now the reason
+    states the fact and its consequence first (`source_store.RECEIPT_IN_THE_WAY`), the lead
+    is those words alone, and the receipt's name and its own why are under Details › Why."""
+    import json
+
+    from src.kg.acquire import AcquireItem, acquire
+    from src.ontology.download import DestinationPolicy
+    from src.utils.job_progress import JobProgress, read_progress
+
+    root, sha = store["root"], store["shas"]["mondo"]
+    [bad] = (root / "mondo" / sha).glob("receipt-*.json")
+    doc = json.loads(bad.read_text())
+    doc["declared_version"] = "bad\ud800text"
+    bad.write_text(json.dumps(doc))
+    listed = {e.sha256: e for e in source_store.list_store(root)}
+    assert not listed[sha].buildable
+    path = store["intake"] / "right.obo"
+    path.write_bytes((FIXTURES / "mondo.obo").read_bytes())
+    progress = store["root"].parent / f"{OTHER_JOB}.progress.json"
+    item = AcquireItem("mondo", "server_file", path=path, locator="right.obo")
+    [again] = acquire(root, [item], job_id=OTHER_JOB, policy=DestinationPolicy(),
+                      progress=JobProgress(progress))
+    assert (again.kept, again.level, again.cause) == (
+        False, "buildable", source_store.KEPT_RECEIPT_UNUSABLE)
+    assert bad.name in again.reason and "no receipt was added" in again.reason
+    assert [p.name for p in (root / "mondo" / sha).glob("receipt-*.json")] == [bad.name]
+
+    job = _job("failed", items=(("mondo", "server_file"),), job_id=OTHER_JOB,
+               progress=read_progress(progress), ended="2026-11-29T08:00:05Z")
+    _no_job(monkeypatch, job)
+    data = sv.read_sources(operator=True)
+    text = _text(sv.details_html(data, "mondo", {}, True))
+    lead = text.split("Details ›")[0].strip()
+    said = (f"Not kept. The copy kept as {sha[:12]} is not usable while a receipt beside it "
+            "cannot be used.")
+    assert lead.endswith(f"{said} Remove that receipt from the source files folder, then "
+                         "retry."), lead
+    shown = lead.split("Not kept.", 1)[1]
+    assert "…" not in shown, "the lead was cut"
+    assert len(said.split()) <= 20, "the skill's message shape: a lead of 20 words or fewer"
+    assert bad.name not in shown and "declared_version" not in shown and "(" not in shown
+    assert sv.NEXT_AFTER_FAILURE not in lead
+    why = text.split("Details ›", 1)[1]
+    assert f"The receipt {bad.name} cannot be read (declared_version is not text" in why
+
+    bad.unlink()  # the operator removes the receipt that cannot be read
+    [third] = acquire(root, [item], job_id="sources-20261129-090000-abcdef",
+                      policy=DestinationPolicy())
+    assert third.kept and third.stored.buildable
+
+
+def test_a_source_url_in_the_settings_file_that_is_not_text_never_takes_the_view_down(
+        store, tmp_path, monkeypatch):
+    """Review fix R12S-2, the reviewer's probe through the Sources view's answer: the saved
+    settings file (`SHEPHERD_SETTINGS_FILE`) holding MONDO's source URL with a lone
+    surrogate (JSON's escape, as a hand edit leaves it). It was read as fine, its URL
+    checks passed, and the view's answer failed for every role. Now the file reads as one
+    that cannot be read, with its existing words naming the place and never the value;
+    every role's answer encodes as Gradio encodes every answer."""
+    import json
+
+    from gradio.routes import ORJSONResponse
+
+    url = "https://purl.obolibrary.org/obo/mondo\ud800.obo"
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"format": "shepherd-deployment-settings/1",
+                                    "applied": {"source_urls": {"mondo": [url]}},
+                                    "saved": {"source_urls": {"mondo": [url]}}}))
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(settings))
+    data = sv.read_sources(operator=True)
+    for role in (None, *sv.SOURCE_ROLES):
+        ORJSONResponse({"data": sv.draw(data, role, {}, {}, OPERATOR, None)})
+    problem = data["sources"]["mondo"]["problem"]
+    assert "cannot be read" in problem and "applied.source_urls.mondo[0] is not text" in problem
+    assert "\ud800" not in json.dumps(data["sources"], ensure_ascii=False)
+
+
+def test_a_source_url_in_the_legacy_yaml_that_is_not_text_never_takes_the_view_down(
+        store, tmp_path, monkeypatch):
+    """Review fix R12S-R1, the reviewer's probe through the Sources view's answer: the legacy
+    deployment YAML (`load_ontology_settings`, the layer "deployment.yaml") holding MONDO's
+    source URL with a lone surrogate, YAML's double-quoted escape as a hand edit leaves it.
+    R12S-2 held the settings file to the plain-data rule; this layer, the view's other
+    configured-URL reader, was read as fine, its scheme check passed, and the view's answer
+    failed for every role. Now its reader refuses the file with its own refusal, naming the
+    place and never the value, and every role's answer encodes as Gradio encodes every
+    answer."""
+    import json
+
+    from gradio.routes import ORJSONResponse
+
+    from src.ontology import settings as settings_module
+
+    legacy = tmp_path / "deployment.yaml"
+    legacy.write_text('ontology:\n  sources:\n    mondo:\n'
+                      '      - "https://purl.obolibrary.org/obo/mondo\\ud800.obo"\n',
+                      encoding="utf-8")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+    data = sv.read_sources(operator=True)
+    for role in (None, *sv.SOURCE_ROLES):
+        ORJSONResponse({"data": sv.draw(data, role, {}, {}, OPERATOR, None)})
+    for role in sv.SOURCE_ROLES:
+        problem = data["sources"][role]["problem"]
+        assert "holds a value that is not plain data" in problem, problem
+        assert "ontology.sources.mondo[0] is not text" in problem, problem
+    assert "\ud800" not in json.dumps(data["sources"], ensure_ascii=False)
+
+
 def test_retry_names_the_failed_job_until_the_reader_changes_the_batch(store, monkeypatch):
     job = _job("failed", progress={"items": {
         "mondo": {"level": "none", "reason": "Nothing was received."},
@@ -484,6 +701,128 @@ def test_the_details_show_the_source_its_fallback_and_each_files_receipt(store, 
     data["sources"]["mondo"]["problem"] = "The source URL for mondo is refused: x"
     assert r.marked_line("error", "The source URL for mondo is refused: x") in sv.details_html(
         data, "mondo", {}, True)
+
+
+def _not_text(receipt: Path) -> None:
+    """`receipt` holding a lone surrogate in its declared version, as a hand edit leaves it
+    (JSON's ``\\ud800``): the reviewer's DS-R1 state, which the store lists not usable."""
+    import json
+
+    doc = json.loads(receipt.read_text())
+    doc["declared_version"] = "bad\ud800text"
+    receipt.write_text(json.dumps(doc))
+
+
+def test_a_files_details_open_under_its_row_across_the_whole_table(store):
+    """Review fix R12S-7 (the owner's look): a file's receipt facts behind "Details ›" were a
+    summary list inside the narrow Acquired cell, where its key column left the values a few
+    pixels at the display floor (values cut, or a character a line: "98 / 8 / by / te / s").
+    Now each file with facts has a row of its own under its row, spanning every column, its
+    one "Details ›" on the row's edge; the Acquired cell says how the file was acquired."""
+    root, sha = store["root"], store["shas"]["mondo"]
+    [bad] = (root / "mondo" / sha).glob("receipt-*.json")
+    _not_text(bad)
+    data = sv.read_sources(operator=True)
+    for role in ("mondo", "hpo"):
+        html = sv.details_html(data, role, {}, True)
+        body = re.search(r'<table class="shep-tbl shep-ds-files"[^>]*>.*?<tbody>(.*?)</tbody>',
+                         html, re.S).group(1)
+        rows = re.findall(r"<tr[^>]*>.*?</tr>", body, re.S)
+        files = [row for row in rows if "shep-ds-morerow" not in row]
+        assert files and all("<details" not in row for row in files), role
+        for row, after in zip(rows, rows[1:] + [""]):
+            if 'class="shep-ds-joined"' in row:
+                assert after.startswith('<tr class="shep-ds-morerow"><td colspan="4">'
+                                        '<details class="shep-more shep-ds-rcpt"><summary>'
+                                        f"{r.DETAILS_WORD}</summary>"), (role, after[:120])
+        assert body.count("shep-ds-morerow") == body.count("shep-ds-joined") >= 1, role
+    why = _text(sv.details_html(data, "mondo", {}, True))
+    # The unreadable receipt is named once, by its file name: its folder is the digest's.
+    assert why.count("receipt-") == 1 and "<sources>" not in why and str(root) not in why
+
+
+def test_in_a_browser_a_files_details_never_squeeze_a_value(store, tmp_path, monkeypatch):
+    """R12S-7 measured where it was seen: at the owner's window and at the display floor
+    (1280 × 720), each file's "Details ›" opened, for MONDO (a receipt that cannot be read:
+    Size and a long Why) and HPO (From, Size, Rows, Job). Every value is at least as wide as
+    the widest key beside it (at the floor the values were a few pixels wide in the Acquired
+    cell), the list spans the table, and the page never scrolls sideways."""
+    import json
+
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    root, sha = store["root"], store["shas"]["mondo"]
+    [bad] = (root / "mondo" / sha).glob("receipt-*.json")
+    _not_text(bad)
+    script = _DETAILS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")])
+    assert set(seen) == {"1850x960", "1280x720"}, seen
+    for size, roles in seen.items():
+        for role, got in roles.items():
+            assert got["lists"] >= 1, (size, role, got)
+            assert got["value_min"] >= got["key_max"] > 0, (size, role, got)
+            assert got["list_w"] >= 0.9 * got["table_w"], (size, role, got)
+            assert got["sideways"] == 0, (size, role, got)
+
+
+#: Opens Sources, then for each size and role every file's "Details ›" in the details panel,
+#: and measures the opened summary lists (`test_in_a_browser_a_files_details_never_squeeze_a_value`).
+_DETAILS_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const base = process.argv[2];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 30000 });
+  };
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-view', { state: 'visible' });
+  await quiet();
+  await page.click("#shep-ds-view label:has(input[value='sources'])");
+  await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
+  await quiet();
+  const out = {};
+  for (const [w, h] of [[1850, 960], [1280, 720]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await quiet();
+    const at = out[`${w}x${h}`] = {};
+    for (const role of ['mondo', 'hpo']) {
+      await page.click(`#shep-ds-src-table tr[data-key="${role}"] td:nth-child(2)`);
+      await quiet();
+      await page.waitForSelector('#shep-ds-src-details .shep-ds-files');
+      await page.$$eval('#shep-ds-src-details details.shep-ds-rcpt', (all) => all.forEach((d) => { d.open = true; }));
+      await page.waitForTimeout(200);
+      at[role] = await page.evaluate(() => {
+        const lists = [...document.querySelectorAll('#shep-ds-src-details details.shep-ds-rcpt[open] .shep-kv')];
+        const width = (el) => el.getBoundingClientRect().width;
+        const keys = lists.flatMap((l) => [...l.querySelectorAll(':scope > dt')].map(width));
+        const values = lists.flatMap((l) => [...l.querySelectorAll(':scope > dd')].map(width));
+        const table = document.querySelector('#shep-ds-src-details table.shep-ds-files');
+        return { lists: lists.length, key_max: Math.max(0, ...keys), value_min: Math.min(...values),
+                 list_w: Math.min(...lists.map(width)), table_w: table ? table.clientWidth - 24 : 0,
+                 sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+    }
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
 
 
 def test_each_roles_size_limit_is_said_beside_its_file_control():

@@ -207,6 +207,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from src.config.plain_data import plain_data_problem
 from src.config.server_settings import DirectoryRefused, check_registry_root
 from src.evaluation.caveats import version_words
 from src.evaluation.cohort import GENERATED_SPLITS, validate_split_name
@@ -2707,7 +2708,8 @@ def resolve_version(registry: Any, label: str, *,
             it, or there is nothing to read.
         CohortVersionRefused: the label is invalid; there is no such version;
             the directory has no ``cohort.json`` (an interrupted import); the
-            manifest cannot be read or parsed, is not an object, is of a schema
+            manifest cannot be read or parsed, holds a value that is not plain
+            data (`src.config.plain_data`), is not an object, is of a schema
             not in `VERSION_SCHEMAS`, does not state its kind as its schema
             does, states one this revision does not read or one in a schema
             that kind is not written in (`KIND_SCHEMAS`), names another label
@@ -2753,6 +2755,22 @@ def resolve_version(registry: Any, label: str, *,
             f"{path} is not UTF-8 JSON ({type(exc).__name__}: {exc}), so it describes no "
             "version this revision can read."
         ) from None
+    # **What it holds is plain data** (`src.config.plain_data`, the one rule for
+    # a value read from a file that an answer carries; review fix R12S-R3-N2,
+    # 2026-12-01): Test, Diagnosis and Datasets show a version from this one
+    # read, and JSON's escapes let a hand edit leave a lone surrogate
+    # (``"\ud800"``) no answer can encode. One in ``dataset_record.origin`` or
+    # a count's name was read as a good version and carried into the Datasets
+    # page's data, which every later drawing reads (Gradio keeps that state on
+    # the server, so the opening itself still drew). Checked first and alone,
+    # so the refusal names the place, never the value; `encode_json` already
+    # refuses a number JSON cannot hold.
+    problem = plain_data_problem(manifest)
+    if problem is not None:
+        raise CohortVersionRefused(
+            f"{path} holds a value that is not plain data: {problem}, so it describes no "
+            "version this revision can read."
+        )
     if not isinstance(manifest, dict):
         raise CohortVersionRefused(f"{path} is not a JSON object.")
     schema = manifest.get("schema_version")

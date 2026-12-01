@@ -61,7 +61,9 @@ for display and for that one fact, and a job must not fail because its
 progress could not be shown.
 
 Standard library only, with `src.config.atomic_json` and the settings' UTC
-stamp (`src.config.deployment_settings.utc_stamp`).
+stamp (`src.config.deployment_settings.utc_stamp`); the reader also holds what
+it read to the plain-data rule (`src.utils.checkpoint_paths`, imported when it
+reads, so a child that only writes never loads it).
 
 Module: src/utils/job_progress.py
 """
@@ -190,13 +192,19 @@ class JobProgress:
             self._write()
 
     def item(self, role: str, level: str, *, reason: Optional[str] = None,
-             sha256: Optional[str] = None, size_bytes: Optional[int] = None) -> None:
+             sha256: Optional[str] = None, size_bytes: Optional[int] = None,
+             cause: Optional[str] = None) -> None:
         """How far one role's file got (its level), and why it stopped there
-        (`reason`), with its digest and size once known. Written at once,
-        after the parent check."""
+        (`reason`), with its digest and size once known, and, given one, what
+        is in the way as a code a page chooses its way forward by (`cause`,
+        `source_store.SourceRefused.cause`; review fix R12S-4, 2026-12-01: the
+        item holds the key only then, so an item without one reads as
+        before). Written at once, after the parent check."""
         self.check_parent()
         self._state["items"][role] = {"level": level, "reason": reason, "sha256": sha256,
                                       "size_bytes": size_bytes}
+        if cause is not None:
+            self._state["items"][role]["cause"] = cause
         self._write()
 
     def refused(self, fields: Mapping[str, str]) -> None:
@@ -221,12 +229,26 @@ class JobProgress:
 
 def read_progress(path: Path) -> Optional[Dict[str, Any]]:
     """The progress file at `path`, or None when it is absent or is not one
-    (unreadable, not JSON, another format, a job id that is not a string):
-    such a file says nothing about the job. Read for display and for the
-    `PUBLISHED` stage only; it is never a provenance input."""
+    (unreadable, not JSON, another format, a job id that is not a string, or
+    not plain data): such a file says nothing about the job. Read for display
+    and for the `PUBLISHED` stage only; it is never a provenance input.
+
+    **What it holds is plain data** (`checkpoint_paths.plain_data`, the one
+    rule for a value read from a file that an answer carries; review fix
+    DS-R1, 2026-12-01): the job's status carries it whole, and JSON's escapes
+    let a file hold a lone surrogate (``"\\ud800"``), which no answer can
+    encode. One in an item's reason made the Sources view's whole answer
+    fail. The child never writes one (`write_json_atomic` refuses it), so
+    such a file was not written by a job, and is read as none."""
+    from src.utils.checkpoint_paths import plain_data_problem
+
     try:
         document = json.loads(Path(path).read_bytes().decode("utf-8"))
     except (OSError, ValueError, RecursionError):
+        return None
+    # The rule first and alone (review fix R12S-R3-N2, 2026-12-01), as every
+    # reader of a file an answer carries applies it.
+    if plain_data_problem(document) is not None:
         return None
     if not isinstance(document, dict) or document.get("format") != FORMAT:
         return None
