@@ -207,9 +207,9 @@ page (one exception, recorded after this list):
   the pass still costs (BACKLOG 88). A page needs to do nothing for this;
 - **A listener that shows progress names the one component where it shows**
   (``show_progress_on=[component]``; BACKLOG 88, the R12 review's T88-R1,
-  2026-12-01): the component its answer is drawn in, a line or a region
-  (Diagnosis' Run: the results body; a list's read: its rows; an act's
-  outcome: its own line), never a container (Tabs, Tab, Column, Row, Group,
+  2026-12-01): the act's own line (next rule), or the region an act that
+  runs for seconds fills (Diagnosis' Run: the results body), never a
+  container (Tabs, Tab, Column, Row, Group,
   Accordion and the like draw no progress, and each of their descendants is
   read again at every pass) and never a State (drawn nowhere); one whose
   outputs are States only names none (``[]``). The progress targets in the
@@ -220,11 +220,22 @@ page (one exception, recorded after this list):
 - **Where it shows, it shows the running mark** (`progress_on`, the one
   helper every such listener is wired with; the WebUI skill's §6 and §9;
   BACKLOG 88, the R12 review's N3, 2026-12-01): while the act runs, the line
-  or region it names draws the skill's running mark, the spinner and
-  "Running", on its first line, the rest dimmed
+  it names draws the skill's running mark, the spinner and "Running", on its
+  first line, its own words kept in their place but not drawn, and no ground
+  of its own, so the mark never hides a region's edge cue
   (`style.RUNNING_MARK`; Gradio 6.30 itself draws nothing on a ``gr.HTML``
-  with ``"minimal"`` but the dim, which read as a disabled hint). An act that
-  runs for seconds by design (Diagnosis' Run, a model's Load, Settings'
+  with ``"minimal"`` but a dim, which read as a disabled hint). **The line is
+  the act's own, in view whenever the reader acts** (the skill's §13: the
+  reader sees the focus; the R12 recheck's R3-N2, 2026-12-01): beside the
+  control that starts the act (its reason's line, or a running line,
+  `running_line`, that says nothing but the mark), the line under it in the
+  same group, or a line of the area's head or foot, which never scroll (a
+  list's read: its count line). Never a region's content, a table or a list's
+  rows: under its region's edge it was out of view (Results' read at
+  1280 x 720), at the edge its mark was cut there (Export), and scrolled down
+  its top was out of view (a list's rows). A line a page hides while it says
+  nothing still shows the mark while its act runs (`style.SAYS_NOTHING`). An
+  act that runs for seconds by design (Diagnosis' Run, a model's Load, Settings'
   Apply) shows Gradio's own spinner and elapsed time over its region instead
   (``"full"``); a select a reload fills, Gradio's own timer on it. No act only
   dims: from the act to its answer the reader waited 0.1-1.1 s on the demo
@@ -336,7 +347,7 @@ from src.webui.components.chips import CHIPS_PLACEHOLDER, read_chips
 from src.webui.components.help import DESCRIBED_BY_JS, HelpRegistry, as_json_for_script
 from src.webui.components.renderers import KEEP_OPEN_JS, RENDERER_HELP
 from src.webui.style import (FADE_VAR, FIT, FIT_LEAST, FIT_WANT, FIT_WIDE, FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, FOLD, FOLD_FLOOR,
-                              FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, RUNNING_MARK, SEG_WHOLE,
+                              FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, RUNNING_LINE, RUNNING_MARK, SEG_WHOLE,
                               SHORT_ATTR,
                               SHORT_BELOW, STACK_FLOOR_WIDTH)
 
@@ -451,12 +462,15 @@ def progress_on(component: Any, *, elapsed: bool = False) -> dict[str, Any]:
     """**Where a listener shows that it runs, and how** (the page contract's two
     rules on progress; the WebUI skill's §6 and §9; BACKLOG 88, the R12 review's
     T88-R1 and N3, 2026-12-01): the listener's ``show_progress`` and
-    ``show_progress_on`` (``**progress_on(line)``), naming `component`, the one
-    its answer is drawn in. A ``gr.HTML`` there is given `style.RUNNING_MARK`,
-    so while the act runs it draws the running mark, the spinner and "Running",
-    on its first line (Gradio's ``"minimal"`` dims it and draws
-    nothing else there). With `elapsed`, an act that runs for seconds by design
-    shows Gradio's own spinner and elapsed time over its region instead
+    ``show_progress_on`` (``**progress_on(line)``), naming `component`, the
+    act's own line, in view whenever the reader acts (beside or right under the
+    control that starts it, or a line of its area's head or foot; never a
+    region's content: the R12 recheck's R3-N2). A ``gr.HTML`` there is given
+    `style.RUNNING_MARK`, so while the act runs it draws the running mark, the
+    spinner and "Running", on its first line, in the place of its own words
+    (Gradio's ``"minimal"`` draws nothing there but a dim). With `elapsed`, an
+    act that runs for seconds by design shows Gradio's own spinner and elapsed
+    time over its region instead
     (``"full"``: Diagnosis' Run, a model's Load, Settings' Apply). Any other
     component (a select a reload fills) shows Gradio's own timer on it."""
     if not elapsed and isinstance(component, gr.HTML):
@@ -465,6 +479,20 @@ def progress_on(component: Any, *, elapsed: bool = False) -> dict[str, Any]:
         if RUNNING_MARK not in classes:
             component.elem_classes = [*classes, RUNNING_MARK]
     return {"show_progress": "full" if elapsed else "minimal", "show_progress_on": [component]}
+
+
+def running_line(elem_id: str) -> Any:
+    """**A line beside the control that starts an act, saying only that it runs**
+    (the page contract's progress rules; 2026-12-01, the R12 recheck's R3-N2):
+    an empty ``gr.HTML`` of `style.RUNNING_LINE`, placed in the control's row of
+    fields (``shep-field-row``), for an act whose answer lands where the reader
+    may not see it (a table under the region's edge, a note under the act's
+    row). Named with `progress_on`, it is drawn only while its act runs, and it
+    takes no room in the row, so no control moves or is squeezed: placed just
+    before a control the row pushes to its end, its mark is drawn in the room
+    before the control, on its line; placed last in a row of labelled fields,
+    at the row's top right, in the labels' line."""
+    return plain_html("", elem_id=elem_id, elem_classes=["shep-field-aside", RUNNING_LINE])
 
 
 def picked(control: Any) -> Any:
@@ -2105,6 +2133,7 @@ __all__ = [
     "page_elem_id",
     "picked",
     "progress_on",
+    "running_line",
     "standalone_context",
     "tab_elem_id",
     "unread_choice",

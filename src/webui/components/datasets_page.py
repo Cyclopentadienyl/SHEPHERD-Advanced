@@ -128,8 +128,8 @@ from src.webui.components.workspaces import (
 )
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html
-from src.webui.style import (CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARROW_ATTR, SEG_WHOLE,
-                             SIDE)
+from src.webui.style import (CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARROW_ATTR, SAYS_NOTHING,
+                             SEG_WHOLE, SIDE)
 
 logger = logging.getLogger(__name__)
 
@@ -1048,8 +1048,10 @@ PAGE_CSS = f"""
   flex: 1 1 100% !important; flex-wrap: wrap !important; gap: var(--shep-space-2) var(--shep-space-4) !important;
 }}
 {_PAGE} .shep-ds-picks > .form > .block {{ flex: 1 1 15rem !important; min-width: min(15rem, 100%) !important; }}
-/* A note with nothing to say and a pair with no field shown take no gap of the form's column. */
-{_PAGE} .shep-ds-form > .block.shep-html:has(> .html-container > div:empty),
+/* A note with nothing to say and a pair with no field shown take no gap of the form's column; a
+   note an act runs on shows its running mark (`style.SAYS_NOTHING`; 2026-12-01, the R12
+   recheck's R3-N1: Kind's note was hidden while Kind ran). */
+{_PAGE} .shep-ds-form > .block.shep-html{SAYS_NOTHING},
 {_PAGE} .shep-ds-form > .row:not(:has(.block)) {{ display: none !important; }}
 {_PAGE} .shep-ds-row > .form > .block.shep-w-name {{ flex: 0 1 20rem !important; }}
 {_PAGE} .shep-ds-row > .form > .block.shep-w-num2 {{ flex: 0 1 11rem !important; }}

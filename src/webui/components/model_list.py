@@ -3776,12 +3776,15 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                              fold_state, session))
         return done if done is not None else (gr.update(),) * len(refresh_outputs)
 
-    # Where the page shows that the list is being read: its rows, the one
-    # component (the shell's page contract; BACKLOG 88).
+    # Where the page shows that the list is being read: its count line, the
+    # one component, in the list's head, in view however far its rows are
+    # scrolled (the shell's page contract; BACKLOG 88; the R12 recheck's
+    # R3-N2, 2026-12-01: on the rows, the mark was drawn at the top of a
+    # region the reader may have scrolled down).
     refresh_outputs = [listing, selected, workspace, show_older, said, drawn]
     refresh = {"fn": _refresh,
                "inputs": [workspace, show_older, view, listing, selected, search, fold, clock],
-               "outputs": refresh_outputs, **progress_on(rows)}
+               "outputs": refresh_outputs, **progress_on(count)}
     picked(workspace)(**refresh)
 
     def _select(data, current, older, current_view, query, fold_state, evt: gr.EventData,

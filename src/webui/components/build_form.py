@@ -89,6 +89,7 @@ from src.webui.components.chips import gated
 from src.webui.components.workspaces import path_roots, server_words, setting_notice
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.style import SAYS_NOTHING
 
 #: The Workspaces view's value in the Datasets page's switch (`datasets_page.VIEWS`).
 VIEW = "workspaces"
@@ -1039,8 +1040,8 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-nums > .form > .block {{
   flex: 0 0 auto !important; width: calc(var(--shep-w-num) + 3ch) !important; min-width: 0 !important;
 }}
-/* A note with nothing to say takes no gap. */
-{_PAGE} .shep-ds-buildform .block.shep-html:has(> .html-container > div:empty) {{ display: none !important; }}
+/* A note with nothing to say takes no gap (`style.SAYS_NOTHING`: one an act runs on shows its mark). */
+{_PAGE} .shep-ds-buildform .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
 {_PAGE} .shep-ds-buildform .shep-reason {{ margin: 0; }}
 {_PAGE} .shep-ds-buildform .shep-ds-gt {{ margin-top: var(--shep-space-3); }}
 {_PAGE} #shep-ds-ws-main .shep-link {{

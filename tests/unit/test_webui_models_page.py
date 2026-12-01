@@ -2317,11 +2317,13 @@ def test_the_page_is_read_when_shown_and_shapes_the_shared_list(world, monkeypat
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
     lst = by_id["shep-models-research-rows"]
     # The list's rows are drawn by its one draw, which the opening asks for
-    # (its draw token among the opening's outputs), with a progress cue there.
+    # (its draw token among the opening's outputs), with its running mark on the
+    # list's count line, in view however far the rows are scrolled (2026-12-01).
     (draw,) = [fn for fn in demo.fns.values() if lst in fn.outputs]
     assert draw.name == "_draw" and by_id["shep-mp-records"] in opened.outputs
     token = next(o for o in opened.outputs if (o._id, "change") in draw.targets)
-    assert isinstance(token, gr.State) and lst in opened.show_progress_on
+    assert isinstance(token, gr.State)
+    assert opened.show_progress_on == [by_id["shep-models-research-count"]]
     states = [o for o in opened.outputs if isinstance(o, gr.State)]
     assert len(states) >= 4                    # listing, selected, page data, view, stale
     inputs = [getattr(i, "elem_id", None) for i in opened.inputs]

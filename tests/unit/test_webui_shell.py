@@ -308,16 +308,20 @@ const { chromium } = require('playwright');
     return { pending: c.classList.contains('pending'), word: word.content, color: word.color,
              at: [word.position, word.left, word.top], ring: ring.content, spin: ring.animationName,
              ringColor: ring.borderTopColor, shown: getComputedStyle(el).display !== 'none',
+             ground: word.backgroundColor, words: getComputedStyle(c).visibility,
              height: Math.round(el.getBoundingClientRect().height), text: c.innerText.trim() };
   }, id);
   const out = { idle: {}, running: {}, answered: {} };
   // Each act in turn (Gradio runs one listener at a time here): before, while it runs, after.
-  for (const line of ['empty', 'text']) {
+  for (const line of ['empty', 'text', 'form']) {
     out.idle[line] = await look('t-' + line);
     await page.click('#t-go-' + line);
     await page.waitForFunction((i) => !!document.querySelector('#' + i + ' > .html-container.pending'), 't-' + line, { timeout: 20000 });
+    // Past Gradio's own 0.15 s transition on the line (its words fade, then are not drawn).
+    await page.waitForTimeout(500);
     out.running[line] = await look('t-' + line);
     await page.waitForFunction(() => !document.querySelector('.html-container.pending'), null, { timeout: 30000 });
+    await page.waitForTimeout(500);
     out.answered[line] = await look('t-' + line);
   }
   // The running state's colour (§6), as the page resolves it.
@@ -333,9 +337,14 @@ def test_while_an_act_runs_its_line_draws_the_running_mark(tmp_path):
     """BACKLOG 88 (the R12 recheck's N3, 2026-12-01), the drawing: in Gradio 6.30 as the
     dashboard mounts it, a line wired with `shell.progress_on` draws, while its act runs,
     the running mark on its first line (the word Running in the running state's
-    colour, the turning ring beside it) over what it held, dimmed; an empty note under a bar
-    (hidden while it says nothing) is drawn for it, one line high. Before and after the act
-    it draws nothing of it. At ``cd10f11`` the same lines only dimmed."""
+    colour, the turning ring beside it) in the place of its own words, which are not drawn,
+    and with no ground of its own (the R12 recheck's R3-N2: its panel-coloured plate hid the
+    Models detail's edge cue under Export's note). An empty note a page hides while it says
+    nothing is drawn for it, one line high: under a bar, and in the Datasets form (the
+    recheck's R3-N1: hidden there by the form's rule, Kind showed no mark;
+    `style.SAYS_NOTHING`). Before and after the act it draws nothing of it. At ``cd10f11``
+    the same lines only dimmed; at ``f14799e`` the form's note was hidden while it ran and
+    the mark drew the panel's ground over the words it covered."""
     import time
 
     from src.webui.app import mount_options
@@ -356,26 +365,210 @@ def test_while_an_act_runs_its_line_draws_the_running_mark(tmp_path):
             empty = shell.plain_html("", elem_id="t-empty", elem_classes=["shep-bar-note"])
         text = shell.plain_html("<p>Read 2026-12-01 10:00 UTC: 3 runs, 5 saved files.</p>",
                                 elem_id="t-text")
+        # The Datasets form as Import a version builds it: Kind's note, empty while the import
+        # folder is set, directly in the form's column.
+        with gr.Column(elem_id=shell.page_elem_id("datasets")):
+            with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-form"]):
+                form = shell.plain_html("", elem_id="t-form")
         save = gr.Button("Save", elem_id="t-go-empty")
         again = gr.Button("Read again", elem_id="t-go-text")
+        kind = gr.Button("Kind", elem_id="t-go-form")
         save.click(slow("<p>Saved.</p>"), outputs=[empty], **shell.progress_on(empty))
         again.click(slow("<p>Read again: 3 runs.</p>"), outputs=[text], **shell.progress_on(text))
+        kind.click(slow(""), outputs=[form], **shell.progress_on(form))
     with served(demo, **mount_options()) as base:
         seen = run_node(_RUNNING_MARK_JS, tmp_path, base[:-len("gradio_api")])
-    for line in ("empty", "text"):
+    for line in ("empty", "text", "form"):
         idle, running, answered = (seen[step][line] for step in ("idle", "running", "answered"))
         assert idle["word"] == "none" and idle["ring"] == "none" and not idle["pending"], idle
         assert running["pending"] and running["word"] == '"Running"', running
         assert running["ring"] == '""' and running["spin"] == "shep-spin", running
-        assert running["at"] == ["absolute", "0px", "0px"] and running["shown"], running
+        assert running["shown"] and running["height"] >= 19, (line, running)
         assert answered["word"] == "none" and not answered["pending"], answered
+    # No ground of its own: a region's edge cue under it stays drawn (R3-N2).
+    assert [line for line in ("empty", "text", "form")
+            if seen["running"][line]["ground"] != "rgba(0, 0, 0, 0)"] == [], seen["running"]
+    # Over a line's words, in their place: the words kept, not drawn, the mark on their first
+    # line; a line that says nothing is the mark's one line, in its flow.
+    assert seen["running"]["text"]["at"] == ["absolute", "0px", "0px"], seen["running"]["text"]
+    assert seen["running"]["text"]["words"] == "hidden", seen["running"]["text"]
+    assert seen["answered"]["text"]["words"] == "visible", seen["answered"]["text"]
+    assert seen["running"]["empty"]["at"][0] == seen["running"]["form"]["at"][0] == "static"
     # The word in the running state's colour (§6).
     assert seen["running"]["text"]["color"] == seen["status"] != "", seen
-    # The empty note, hidden while it says nothing, is drawn one line high while it runs.
-    assert not seen["idle"]["empty"]["shown"]
-    assert seen["running"]["empty"]["height"] >= 19, seen["running"]["empty"]
+    # The empty notes, hidden while they say nothing, are drawn while their act runs, and
+    # hidden again after an answer that says nothing.
+    assert not seen["idle"]["empty"]["shown"] and not seen["idle"]["form"]["shown"]
+    assert not seen["answered"]["form"]["shown"], seen["answered"]["form"]
     assert seen["answered"]["empty"]["text"] == "Saved." and seen["answered"]["text"]["text"] == (
         "Read again: 3 runs.")
+
+
+_RUNNING_LINE_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#t-go-reading-a');
+  await page.waitForTimeout(500);
+  for (const k of ['a', 'b']) {
+    // Each row's boxes, the line's, and its mark's (the ring and the word drawn in it: where the
+    // line takes no room, toward its control's free side), the choices' words cut or whole.
+    const look = (line, button, choice) => page.evaluate(([l, b, c]) => {
+      const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+      const el = document.getElementById(l), row = el.parentElement, word = getComputedStyle(el, '::after');
+      const shown = getComputedStyle(el).display !== 'none', r = el.getBoundingClientRect();
+      const wide = 12 + 6 + (parseFloat(word.width) || 0);
+      const last = !el.nextElementSibling;
+      const mark = !shown ? null : last ? box(el) : [Math.round(r.right - wide), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
+      const choices = [...document.querySelectorAll('#' + c + ' label')];
+      return { shown, word: word.content, ground: word.backgroundColor, mark, row: box(row), button: box(document.getElementById(b)),
+               choices: choices.map(box), labels: [...document.querySelectorAll('#' + c + ' [data-testid="block-info"]')].map(box),
+               cut: choices.filter((x) => [...x.querySelectorAll('span')].some((sp) => sp.scrollWidth > sp.clientWidth + 1)).length };
+    }, [line, button, choice]);
+    const seen = { idle: {}, running: {} };
+    for (const [line, button, choice] of [['t-reading', 't-go-reading', 't-scope'], ['t-exporting', 't-go-exporting', 't-format']]) {
+      seen.idle[line] = await look(line + '-' + k, button + '-' + k, choice + '-' + k);
+      await page.click('#' + button + '-' + k);
+      await page.waitForFunction((i) => !!document.querySelector('#' + i + ' > .html-container.pending'), line + '-' + k, { timeout: 20000 });
+      seen.running[line] = await look(line + '-' + k, button + '-' + k, choice + '-' + k);
+      await page.waitForFunction(() => !document.querySelector('.html-container.pending'), null, { timeout: 30000 });
+    }
+    out[k] = seen;
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_running_line_beside_its_control_takes_no_room_and_stays_in_its_row(tmp_path):
+    """BACKLOG 88 (the R12 recheck's R3-N2, 2026-12-01): an act whose answer lands where the
+    reader may not see it (Results' tables under the Models detail's edge, Export's note under
+    its row) shows its running mark on a line beside the control that starts it
+    (`shell.running_line`), in view whenever the control is. The line takes no room in its row
+    of fields, idle or running: before a control the row pushes to its end (↻ Read again) its
+    mark is drawn back into the room before the control, clear of the choices beside it, never
+    cutting their words ("This workspace" was cut to "This worksp…" at 1280 x 720 when the
+    line took its room); last in a row of labelled fields (Export) its mark is at the row's top
+    right, in the labels' line, clear of the labels and over no box (at 1366 x 768 the line
+    took its room and wrapped under the row, at the detail's edge). No control moves when the
+    act starts, the mark draws no ground, and idle the line is not drawn. At the Models detail's
+    width at the display floor, and at a width where Export ends its choices' line."""
+    import time
+
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+
+    def slow():
+        time.sleep(3)
+        return gr.update()
+
+    with gr.Blocks() as demo:
+        # Models' Results rows as the segment builds them, at the Models detail's width at the
+        # display floor (454 px: Export wraps under its choices) and at a width where Export ends
+        # their line with less room after it than the mark takes (560 px).
+        with gr.Column(elem_id=shell.page_elem_id("models")):
+            with gr.Row():
+                for k, wide in (("a", 454), ("b", 560)):
+                    with gr.Column(scale=0, min_width=wide):
+                        with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
+                            gr.Radio(["This family", "This workspace"], value="This family",
+                                     label="Scope", show_label=False, elem_id=f"t-scope-{k}",
+                                     elem_classes=["shep-seg"], container=False)
+                            reading = shell.running_line(f"t-reading-{k}")
+                            again = gr.Button("↻ Read again", size="sm", elem_id=f"t-go-reading-{k}")
+                        with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
+                            gr.Radio(["All shown", "Selected"], value="All shown", label="Export")
+                            gr.Radio(["CSV", "JSON"], value="CSV", label="Format",
+                                     elem_id=f"t-format-{k}")
+                            export = gr.Button("Export", size="sm", elem_id=f"t-go-exporting-{k}")
+                            exporting = shell.running_line(f"t-exporting-{k}")
+                    again.click(slow, outputs=[reading], **shell.progress_on(reading))
+                    export.click(slow, outputs=[exporting], **shell.progress_on(exporting))
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_RUNNING_LINE_JS, tmp_path, base[:-len("gradio_api")])
+    # Both of Export's places were met: under its choices, and ending their line.
+    wraps = {size: at["idle"]["t-exporting"]["button"][1] > max(c[1] for c in at["idle"]["t-exporting"]["choices"])
+             for size, at in seen.items()}
+    assert sorted(wraps.values()) == [False, True], (wraps, seen)
+    for size, at in seen.items():
+        for line in ("t-reading", "t-exporting"):
+            idle, running = at["idle"][line], at["running"][line]
+            assert not idle["shown"] and running["shown"], (size, line, idle, running)
+            assert running["word"] == '"Running"' and running["ground"] == "rgba(0, 0, 0, 0)"
+            # Nothing moves, nothing is cut, the mark inside its row's box.
+            assert running["button"] == idle["button"] and running["choices"] == idle["choices"], (
+                size, line, idle, running)
+            assert running["row"] == idle["row"] and running["cut"] == 0, (size, line, running)
+            left, top, right, bottom = running["mark"]
+            row = running["row"]
+            assert row[0] <= left and right <= row[2] and row[1] <= top and bottom <= row[3], (
+                size, line, running)
+        reading, exporting = at["running"]["t-reading"], at["running"]["t-exporting"]
+        # Before ↻: on its line, right of the last choice, left of the button.
+        assert max(c[2] for c in reading["choices"]) < reading["mark"][0], (size, reading)
+        assert reading["mark"][2] <= reading["button"][0], (size, reading)
+        assert reading["mark"][1] >= reading["button"][1] - 2 and reading["mark"][3] <= reading["button"][3] + 2
+        # Export's: in the labels' line, right of the labels and over no choice's box.
+        assert exporting["mark"][3] <= min(c[1] for c in exporting["choices"]), (size, exporting)
+        assert max(lab[2] for lab in exporting["labels"]) < exporting["mark"][0], (size, exporting)
+
+
+def test_a_listener_shows_its_running_mark_on_a_line_in_view_when_its_reader_acts(built):
+    """BACKLOG 88 (the R12 recheck's R3-N2, 2026-12-01): the line a listener names for its
+    running mark is in view whenever its reader acts (the page contract), never a region's
+    content: a table or a list's rows the reader may have under the region's edge or scrolled
+    away. At ``f14799e`` the model list's read named its rows (a region of its own, ``shep-area``:
+    scrolled down, its mark at their top was out of view), and Results' opening, read and
+    export named the tables and the export note, which lay under the Models detail's edge
+    (at 1280 x 720 the tables below the fold; Export's mark cut by the edge). Now the list's read
+    shows on its count line, in the list's head, and Results' acts each on a running line in
+    the row of the control that starts them (↻ Read again, Export)."""
+    from src.webui.style import RUNNING_MARK
+
+    demo, _ctx = built
+    config = demo.get_config_file()
+    deps = config["dependencies"]
+
+    def name(dep):
+        fn = demo.fns[dep["id"]]
+        return f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}"
+
+    marked = {}
+    for d in deps:
+        if d["backend_fn"] and d["show_progress"] != "hidden" and d["show_progress_on"]:
+            block = demo.blocks[d["show_progress_on"][0]]
+            if RUNNING_MARK in (getattr(block, "elem_classes", None) or []):
+                marked.setdefault(name(d), []).append(block)
+    assert len(marked) >= 10, sorted(marked)
+    # Never a region of its own.
+    assert sorted(n for n, blocks in marked.items()
+                  if any("shep-area" in (b.elem_classes or []) for b in blocks)) == []
+    # The list's read (the Models page's opening shows where the list does): its count line.
+    for n in ("model_list._refresh", "models_page._open"):
+        assert {b.elem_id for b in marked[n]} <= {"shep-models-research-count",
+                                                   "shep-models-clinical-count"}, (n, marked[n])
+    # Results' acts: a running line in the row of the control that starts each.
+    from src.webui.style import RUNNING_LINE
+
+    parent = {}
+    for node in _walk(config["layout"]):
+        for child in node.get("children", []):
+            parent[child["id"]] = node["id"]
+    by_elem = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
+    for n, control in (("results_segment._on_results_open", "shep-rs-again"),
+                       ("results_segment._on_results_read", "shep-rs-again"),
+                       ("results_segment._on_results_export", "shep-rs-export")):
+        (line,) = marked[n]
+        assert RUNNING_LINE in line.elem_classes, (n, line.elem_id)
+        assert parent[line._id] == parent[by_elem[control]._id], (n, line.elem_id, control)
 
 
 def _walk(node):
