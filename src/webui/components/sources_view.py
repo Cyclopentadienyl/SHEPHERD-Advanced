@@ -547,7 +547,7 @@ def unfetched_html(urls: Sequence[str]) -> str:
     (`ALLOWED_HOSTS_REF`); "" for none. `urls`: those the download's own destination rule
     refuses with no lookup (`data_locations.SourceSetting.unfetched`), a loopback, private or
     link-local address the server's configuration does not allow. Said on the role's row and
-    beside Save after a save (`save_outcome_html`)."""
+    in Save's note after a save (`save_outcome_html`)."""
     hosts: List[str] = []
     for url in urls:
         host = urlsplit(str(url)).hostname or str(url)
@@ -1597,18 +1597,21 @@ def _on_save_source(data: Mapping[str, Any], role: Any, text: Any, drafts: Mappi
 
 
 def save_outcome_html(stamp: str, found: Mapping[str, Any]) -> str:
-    """**Beside Save, after a save**: "Saved at …" and that the next Get takes the addresses,
-    checking a name's address when it fetches it (`NAMES_WHEN_FETCHED`: Save judges no name,
-    which needs a lookup); then, where the download's destination rule will refuse an
-    address it judges now, the warning the role's row says too (`unfetched_html`: BACKLOG
-    83). `found`: the role's addresses as the next Get takes them
-    (`data_locations.SourceSetting`, as a mapping)."""
+    """**What Save says after a save** (beside Save and Close, or under them): "Saved at …"
+    and that the next Get takes the addresses, checking a name's address when it fetches it
+    (`NAMES_WHEN_FETCHED`: Save judges no name, which needs a lookup); then, where the
+    download's destination rule will refuse an address it judges now, the warning the
+    role's row says too (`unfetched_html`: BACKLOG 83). `found`: the role's addresses as the
+    next Get takes them (`data_locations.SourceSetting`, as a mapping)."""
     tail = f", {NAMES_WHEN_FETCHED}" if found.get("by_name") else ""
     saved = r.marked_line("ok", f"Saved at {stamp}. The next Get takes them{tail}.")
     warning = unfetched_html(found.get("unfetched") or ())
-    # Said of a name or with its warning the note is more than a short line: drawn under Save
-    # and Close (`PAGE_CSS`).
-    return f'<div class="shep-ds-wide">{saved}{warning}</div>' if tail or warning else saved
+    # The page's foot note of more than one part, a line each (as beside Get, `foot_note_html`);
+    # where it stands is the shared layout's, never a class set here by a guess at its length:
+    # beside Save and Close while it is one line, else a line of its own under them (the
+    # note's ``shep-beside``, `create_sources_view`).
+    return "".join(f'<div class="shep-ds-ftline">{part}</div>' for part in (saved, warning)
+                   if part)
 
 
 #: The hidden component the page's tick hands a change of the Sources view over through
@@ -1739,11 +1742,14 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             urls = gr.Textbox(label=URLS_LABEL, lines=MAX_URLS_PER_ROLE, max_lines=MAX_URLS_PER_ROLE,
                               elem_id=URLS_ID, elem_classes=["shep-w-path"])
             urls_note = plain_html("", elem_id="shep-ds-src-urls-note")
-        with gr.Row(elem_classes=["shep-panel-ft"]):
+        # What Save was answered stands beside Save and Close only while it is one line, else
+        # on a line of its own under them, from the foot's edge (the shared ``shep-beside``
+        # row: the layout pass measures it; a warning of BACKLOG 83 is more than a line).
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-beside-row"]):
             save = gr.Button(SAVE, variant="secondary", elem_id=SAVE_ID, scale=0)
             close = gr.Button(CLOSE, variant="secondary", elem_id="shep-ds-src-close", scale=0)
             save_note = plain_html("", elem_id="shep-ds-src-save-note",
-                                   elem_classes=["shep-ds-ftnote"])
+                                   elem_classes=["shep-beside"])
 
     origin = adding.origin
     chooses = [adding.sends[role].choose for role in SOURCE_ROLES]
@@ -1925,10 +1931,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-wait {{ color: var(--shep-text-2); }}
 {_PAGE} .shep-ds-job {{ font-size: var(--shep-body-size); }}
 {_PAGE} .shep-ds-ftline + .shep-ds-ftline {{ margin-top: var(--shep-space-1); }}
-/* Save's note with a warning (BACKLOG 83, `save_outcome_html`) is more than a line: the full-width
-   note under the foot's buttons, from its left edge (the skill's §2: a message never shares a
-   row with buttons beyond one line). */
-{_PAGE} .shep-panel-ft > .shep-ds-ftnote:has(.shep-ds-wide) {{ flex-basis: 100% !important; }}
 {_PAGE} .shep-ds-sub2 {{
   display: block; margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2);
   line-height: var(--shep-lh-prose); max-width: var(--shep-measure); font-weight: 400;
