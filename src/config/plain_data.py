@@ -12,9 +12,10 @@ fail. One rule, one place: the code was moved unchanged.
 
 **The strict parse of a small JSON record** (`strict_json`, 2026-12-01, the
 package format, `docs/working/packages/SPEC.md` A.4): strict UTF-8, a key
-stated twice refused (`refuse_duplicate_keys`, moved here unchanged from
-`src.evaluation.cohort_registry`, which reads its case sources with it), no
-NaN or Infinity, nesting too deep for the parser refused rather than raised,
+stated twice refused as a `DuplicateKey` (with `refuse_duplicate_keys`' words,
+that function moved here unchanged from `src.evaluation.cohort_registry`,
+which reads its case sources with it), no NaN or Infinity, no whole number
+too long to read, nesting too deep for the parser refused rather than raised,
 and then this rule within the record format's own bounds. Used by the package
 jobs' record readers (`src.kg.package_format`), which sit below the registry
 and may not import it.
@@ -27,8 +28,8 @@ import json
 import math
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
-__all__ = ["PLAIN_DEPTH", "PLAIN_VALUES", "NotPlainData", "plain_data", "plain_data_problem",
-           "refuse_duplicate_keys", "strict_json", "text_problem"]
+__all__ = ["PLAIN_DEPTH", "PLAIN_VALUES", "DuplicateKey", "NotPlainData", "plain_data",
+           "plain_data_problem", "refuse_duplicate_keys", "strict_json", "text_problem"]
 
 #: **The bounds of a reader whose loader shares parts** (`plain_data`'s `depth`
 #: and `values`): how deep a value may nest, and how many values the walk may
@@ -268,6 +269,16 @@ def refuse_duplicate_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     return seen
 
 
+class DuplicateKey(ValueError):
+    """**A JSON object of a record states a key twice** (`strict_json`): the
+    file is plain data that says two things, so it is not a `NotPlainData`,
+    and a caller words it apart by this type. Its message is
+    `refuse_duplicate_keys`' words. A type of its own because the parser
+    raises a bare `ValueError` for other things too (a whole number past the
+    interpreter's limit on digits, 4,300 by default): 2026-12-01, review
+    PK-P1-R1."""
+
+
 def strict_json(data: bytes, name: str, *, depth: int = 8, values: int = 200_000) -> Any:
     """**The strict parse of a small JSON record** (2026-12-01; the package
     format, `docs/working/packages/SPEC.md` A.4 step 4): the value `data`
@@ -277,14 +288,18 @@ def strict_json(data: bytes, name: str, *, depth: int = 8, values: int = 200_000
     1. **Strict UTF-8**: a byte that does not decode is refused, never
        replaced. A byte-order mark decodes and then is refused by the parser.
     2. **`json.loads` with `refuse_duplicate_keys`**: a key stated twice
-       raises that function's `ValueError`, which is not a `NotPlainData`
-       (the file is plain data, but says two things), so a caller words it
-       apart.
+       raises a `DuplicateKey` with that function's words, which is not a
+       `NotPlainData` (the file is plain data, but says two things), so a
+       caller words it apart.
     3. **No NaN or Infinity**: the parser's constants are refused where they
        stand. A number too large for a float (``1e999``) parses as infinity
-       and is refused by step 5, naming its place.
+       and is refused by step 5, naming its place. A whole number too long
+       for the interpreter to read (past its limit on digits, 4,300 by
+       default) is refused where it stands ("holds a number too long to
+       read").
     4. **Nesting deeper than the parser reads** (its `RecursionError`) is a
-       refusal, never an error that escapes.
+       refusal, never an error that escapes; so is any other `ValueError` of
+       the parser ("is not JSON this reader reads").
     5. **Then `plain_data`**, within `depth` and `values`: the record format's
        own bounds (a record of a format that nests a few levels and holds a
        few thousand values, so a hostile one is refused naming where the walk
@@ -297,24 +312,41 @@ def strict_json(data: bytes, name: str, *, depth: int = 8, values: int = 200_000
     import's record.
 
     Raises:
-        NotPlainData: steps 1, 3, 4 and 5, naming the place where it is known.
-        ValueError: step 2, `refuse_duplicate_keys`' words.
+        DuplicateKey: step 2, `refuse_duplicate_keys`' words.
+        NotPlainData: every other refusal (steps 1, 3, 4 and 5), naming the
+            place where it is known. No other `ValueError` leaves the parse.
     """
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise NotPlainData(name, (), f"is not UTF-8: byte {exc.start} does not decode") from None
 
+    def pairs(items: List[Tuple[str, Any]]) -> Dict[str, Any]:
+        try:
+            return refuse_duplicate_keys(items)
+        except ValueError as exc:
+            raise DuplicateKey(str(exc)) from None
+
     def constant(token: str) -> Any:
         raise NotPlainData(name, (), f"holds {token}, not a finite number")
 
+    def integer(token: str) -> int:
+        try:
+            return int(token)
+        except ValueError:
+            raise NotPlainData(name, (), "holds a number too long to read") from None
+
     try:
-        value = json.loads(text, object_pairs_hook=refuse_duplicate_keys,
-                           parse_constant=constant)
+        value = json.loads(text, object_pairs_hook=pairs, parse_constant=constant,
+                           parse_int=integer)
+    except (DuplicateKey, NotPlainData):
+        raise
     except json.JSONDecodeError as exc:
         raise NotPlainData(name, (), f"is not JSON: {exc.msg} at line {exc.lineno}, "
                                      f"column {exc.colno}") from None
     except RecursionError:
         raise NotPlainData(name, (), f"nests deeper than {depth} levels") from None
+    except ValueError:
+        raise NotPlainData(name, (), "is not JSON this reader reads") from None
     plain_data(value, name, depth=depth, values=values)
     return value

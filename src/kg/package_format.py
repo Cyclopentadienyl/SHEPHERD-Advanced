@@ -77,7 +77,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from src.config.plain_data import NotPlainData, plain_data_problem, strict_json
+from src.config.plain_data import DuplicateKey, NotPlainData, plain_data_problem, strict_json
 from src.kg.artifacts import GRAPH_ARTIFACTS, MANIFEST_FILENAME, WORKSPACE_BUILD_FILENAME
 from src.kg.provenance import PROVENANCE_FILENAME, SOURCE_ROLES
 from src.kg.source_store import CANONICAL_NAMES, MB, SIZE_LIMITS
@@ -650,10 +650,10 @@ def parse_manifest(data: bytes) -> Manifest:
     identity is `read_manifest`'s."""
     try:
         record = strict_json(data, _RECORD_NAME, depth=_RECORD_DEPTH, values=_RECORD_VALUES)
+    except DuplicateKey as exc:
+        raise PackageRefused("unreadable", _KEY_TWICE) from exc
     except NotPlainData as exc:
         raise PackageRefused("unreadable", _NOT_PLAIN) from exc
-    except ValueError as exc:  # `refuse_duplicate_keys`
-        raise PackageRefused("unreadable", _KEY_TWICE) from exc
     manifest = _read_shape(record)
     kinds = _check_paths(manifest.members)
     _check_itself(manifest, kinds)

@@ -165,6 +165,50 @@ def _blocks_not(call, seconds: float = 2.0):
     return box["value"]
 
 
+#: Far over both bounds (the record's 1 MB, an import record's 64 kB), and sparse, so
+#: the file costs no disk: a read that is not bounded would take all of it.
+FAR_OVER = 64 * 1024 * 1024
+
+
+class _CountedReads:
+    """The handle `open_regular` returned, counting the bytes each read asks for and
+    gets. A read with no bound (no size, or a negative one) fails here before it
+    reads, so a file far over its bound is never read whole into the test either."""
+
+    def __init__(self, path, handle) -> None:
+        self.path, self.handle, self.asked, self.got = Path(path), handle, [], 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.handle.close()
+
+    def close(self) -> None:
+        self.handle.close()
+
+    def read(self, size=-1):
+        self.asked.append(size)
+        if size is None or size < 0:
+            raise AssertionError(f"{self.path.name} was read without a bound")
+        data = self.handle.read(size)
+        self.got += len(data)
+        return data
+
+
+def _count_reads(monkeypatch) -> list:
+    """Every handle the format's `open_regular` gives from now on, counted."""
+    handles = []
+    opener = pf.open_regular
+
+    def counted(path, *args, **kwargs):
+        handles.append(_CountedReads(path, opener(path, *args, **kwargs)))
+        return handles[-1]
+
+    monkeypatch.setattr(pf, "open_regular", counted)
+    return handles
+
+
 def _bound_socket(path: Path) -> socket.socket:
     """A Unix socket at `path`, bound by its name from its folder: a socket's address is
     at most 108 bytes, and a test's folder is often longer."""
@@ -286,6 +330,26 @@ def test_a_record_of_1_000_000_bytes_is_read_and_one_byte_more_is_never_parsed(
     assert opens.opens(record) == 1
 
 
+def test_a_record_far_over_1_mb_is_read_only_one_byte_past_the_bound(tmp_path, monkeypatch):
+    """A.4 step 2, "read it bounded": a record of 64 MiB on a drive nobody here wrote is
+    read to 1,000,001 bytes, never whole. 2026-12-01 (review PK-P1-R2): the test above
+    pins the length compare, and an unbounded ``handle.read()`` passed it, because its
+    record is only one byte over; this one fails on that mutation."""
+    _package(tmp_path / "pkg")
+    record = tmp_path / "pkg" / pf.MANIFEST_NAME
+    os.truncate(record, FAR_OVER)
+    reads = _count_reads(monkeypatch)
+
+    with pytest.raises(PackageRefused) as caught:
+        pf.read_manifest(tmp_path / "pkg")
+
+    assert (caught.value.state, caught.value.words) == ("unreadable", TOO_LARGE)
+    assert [handle.path.name for handle in reads] == [pf.MANIFEST_NAME]
+    assert reads[0].got == pf.MANIFEST_MAX_BYTES + 1
+    assert pf.scan_package(tmp_path / "pkg").state == "unreadable"
+    assert all(handle.got == pf.MANIFEST_MAX_BYTES + 1 for handle in reads)
+
+
 # =============================================================================
 # Parsed strictly: each refused by name, naming the place and never the value
 # =============================================================================
@@ -305,6 +369,22 @@ def test_nan_and_infinity_are_not_plain_data(manifest, constant):
     assert f'"size": {constant},'.encode() in data or f'"size": {constant}\n'.encode() in data
     refused = _refused(data)
     assert (refused.state, refused.words) == ("unreadable", NOT_PLAIN)
+
+
+@pytest.mark.parametrize("digits", [4_301, 5_001])
+def test_a_size_too_long_to_read_is_not_plain_data_never_a_key_twice(manifest, digits):
+    """2026-12-01 (review PK-P1-R1): a whole number past the interpreter's 4,300 digits
+    was refused as "its record states a key twice", because every `ValueError` of the
+    parse was worded as one. Only the parse's own duplicate-key type is."""
+    number = b"1" + b"0" * (digits - 1)
+    data = re.sub(rb'"size": [0-9]+', b'"size": ' + number, pf.encode_manifest(manifest),
+                  count=1)
+    assert b'"size": ' + number + b"\n" in data
+
+    refused = _refused(data)
+
+    assert (refused.state, refused.words) == ("unreadable", NOT_PLAIN)
+    assert str(refused.__cause__) == "the package record holds a number too long to read"
 
 
 @pytest.mark.parametrize("where", ["top", "nested"])
@@ -1043,7 +1123,7 @@ def test_an_unreadable_import_record_is_skipped(tmp_path, damage):
     elif damage == "a fifo":
         os.mkfifo(bad)
     elif damage == "too large":
-        bad.write_bytes(json.dumps(good).encode()[:-1] + b" " * 64_000 + b"}")
+        bad.write_bytes(json.dumps(good).encode() + b" " * 64_000)  # whole in 64,001
     elif damage == "another job's name":
         bad.write_bytes(json.dumps(dict(good, job_id="package_import-other")).encode())
     elif damage == "a lone surrogate":
@@ -1056,6 +1136,43 @@ def test_an_unreadable_import_record_is_skipped(tmp_path, damage):
     records = _blocks_not(lambda: pf.read_import_records(tmp_path))
 
     assert [record["job_id"] for record in records] == ["package_import-good"]
+
+
+def test_an_import_record_of_64_000_bytes_is_read_and_one_byte_more_is_skipped(tmp_path):
+    """C.6, "bounded to 64 kB": the padding follows the closing brace, so the bytes the
+    bounded read takes still parse, and the size alone skips the larger record.
+    2026-12-01 (review PK-P1-R2): padded inside the record, the 64,001 bytes read failed
+    as JSON whether or not the size was compared, and deleting the compare passed."""
+    record = _import_record("package_import-edge")
+    path = tmp_path / f"{pf.IMPORT_RECORD_PREFIX}package_import-edge.json"
+    data = pf.encode_import_record(record)
+    path.write_bytes(data + b" " * (pf._IMPORT_RECORD_MAX_BYTES - len(data)))
+    assert path.stat().st_size == 64_000
+    assert [read["job_id"] for read in pf.read_import_records(tmp_path)] == [
+        "package_import-edge"]
+
+    path.write_bytes(data + b" " * (pf._IMPORT_RECORD_MAX_BYTES + 1 - len(data)))
+    assert json.loads(path.read_bytes()[:pf._IMPORT_RECORD_MAX_BYTES + 1])["job_id"] == (
+        "package_import-edge")
+    assert pf.read_import_records(tmp_path) == []
+
+
+def test_an_import_record_far_over_64_kb_is_read_only_one_byte_past_the_bound(
+        tmp_path, monkeypatch):
+    """C.6: a record of 64 MiB (a damaged or hostile file in the workspace) is read to
+    64,001 bytes and skipped, never read whole. 2026-12-01 (review PK-P1-R2): an
+    unbounded ``handle.read()`` passed every other test; it fails here."""
+    _write_import_record(tmp_path, _import_record("package_import-good"))
+    bad = _write_import_record(tmp_path, _import_record("package_import-huge"))
+    os.truncate(bad, FAR_OVER)
+    reads = _count_reads(monkeypatch)
+
+    records = pf.read_import_records(tmp_path)
+
+    assert [record["job_id"] for record in records] == ["package_import-good"]
+    got = {handle.path.name: handle.got for handle in reads}
+    assert got[bad.name] == pf._IMPORT_RECORD_MAX_BYTES + 1
+    assert set(got) == {bad.name, f"{pf.IMPORT_RECORD_PREFIX}package_import-good.json"}
 
 
 def test_a_workspace_without_import_records_has_none(tmp_path):

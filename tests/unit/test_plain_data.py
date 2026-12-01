@@ -16,7 +16,7 @@ import json
 import pytest
 
 from src.config import plain_data
-from src.config.plain_data import NotPlainData, refuse_duplicate_keys, strict_json
+from src.config.plain_data import DuplicateKey, NotPlainData, refuse_duplicate_keys, strict_json
 
 NAME = "the package record"
 
@@ -58,11 +58,39 @@ def test_a_number_too_large_for_a_float_is_refused_naming_its_place():
 @pytest.mark.parametrize("data", [b'{"a": 1, "a": 2}', b'{"b": [{"a": 1, "a": 1}]}'])
 def test_a_key_stated_twice_is_refusal_of_its_own_kind(data):
     """Not `NotPlainData`: the file is plain data that says two things, and a caller words
-    it apart ("its record states a key twice")."""
-    with pytest.raises(ValueError) as caught:
+    it apart ("its record states a key twice") by its type, `DuplicateKey`, never by
+    `ValueError` alone, which the parser raises for other things too."""
+    with pytest.raises(DuplicateKey) as caught:
         strict_json(data, NAME)
     assert not isinstance(caught.value, NotPlainData)
     assert str(caught.value) == "a JSON object states the key 'a' twice"
+
+
+@pytest.mark.parametrize("digits", [4_301, 5_001])
+def test_a_whole_number_too_long_to_read_is_not_plain_data_and_not_a_key_twice(digits):
+    """2026-12-01 (review PK-P1-R1): past the interpreter's 4,300 digits the parser raises
+    a plain `ValueError` of its own, which was let through and worded by the package
+    record's reader as a key stated twice. It is refused here as what it is, never
+    echoed."""
+    refused = _refused(b'{"files": [{"size": 1' + b"0" * (digits - 1) + b"}]}")
+    assert not isinstance(refused, DuplicateKey)
+    assert str(refused) == f"{NAME} holds a number too long to read"
+    assert "0000" not in str(refused)
+
+
+def test_a_whole_number_of_4_300_digits_is_read():
+    assert strict_json(b"[1" + b"0" * 4_299 + b"]", NAME) == [10 ** 4_299]
+
+
+def test_any_other_error_of_the_parser_is_not_plain_data(monkeypatch):
+    """A caller words a refusal by its type, so no other `ValueError` leaves the parse."""
+    def parser_error(*args, **kwargs):
+        raise ValueError("a parser error with no type of its own")
+
+    monkeypatch.setattr(plain_data.json, "loads", parser_error)
+    refused = _refused(b"{}")
+    assert not isinstance(refused, DuplicateKey)
+    assert str(refused) == f"{NAME} is not JSON this reader reads"
 
 
 def test_a_lone_surrogate_is_refused_naming_its_field_never_echoed():
