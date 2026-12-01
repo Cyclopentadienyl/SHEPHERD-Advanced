@@ -71,7 +71,14 @@ from src.config.model_types import (
 # The one rule for a value read from a file that an answer carries (review fix RC-R1),
 # first written here and moved, unchanged, to the lowest layer that reads such a file
 # (`src.config.plain_data`, review fix R12S-2, 2026-12-01); re-exported under its names.
-from src.config.plain_data import NotPlainData, plain_data, plain_data_problem, text_problem
+from src.config.plain_data import (
+    PLAIN_DEPTH,
+    PLAIN_VALUES,
+    NotPlainData,
+    plain_data,
+    plain_data_problem,
+    text_problem,
+)
 from src.utils.fingerprint import ReadOutside, lies_within, stat_identity
 
 PathLike = Union[str, Path]
@@ -931,19 +938,10 @@ def refusal_line(exc: BaseException) -> str:
     return f"{CHECKPOINT_NOT_READ}; Ref: {exception_line(exc)}"
 
 
-#: How deep a value read from a checkpoint may nest, and how many values it may
-#: hold in all, for `plain_data` to walk it: the deepest part a model record
-#: compares, a graph view rule, is a mapping holding a list of names. Past
-#: either, the value is refused naming where the walk stopped, so the walk is
-#: bounded however the file was written (the safe loader reads any depth and
-#: shares values freely: one list held many times over at each level is a few
-#: objects in the file and more values than any walk can read). **The safe
-#: loader's bounds only**: the checkpoint readers pass them (the model record's,
-#: `src.models.bundle.record`; the listing's training settings,
-#: `run_plan.recorded_training_settings`); a value parsed from JSON is never
-#: held to them (review fix RC-R1).
-PLAIN_DEPTH = 16
-PLAIN_VALUES = 10_000
+# `PLAIN_DEPTH` and `PLAIN_VALUES`, the bounds of a reader whose loader shares
+# parts (the safe loader's, and YAML's aliases), are defined with the rule in
+# `src.config.plain_data` (review fix R12S-R3-N1, 2026-12-01) and re-exported
+# above under their names.
 
 #: How deep a measuring run's report may nest, counting each object and list as
 #: a level. The measurement writes 7 or 8; anything near this is a hand edit.

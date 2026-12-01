@@ -80,7 +80,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from src.config import deployment_settings, kg_sources
-from src.config.plain_data import plain_data_problem
+from src.config.plain_data import PLAIN_DEPTH, PLAIN_VALUES, plain_data_problem
 
 logger = logging.getLogger(__name__)
 
@@ -256,9 +256,15 @@ def _require_plain_data(path: Path, taken: Mapping[str, Any]) -> None:
     key: named by its place, never its value. **Only what this reader takes**:
     the file is shared (the launcher reads its ``defaults`` and ``platforms``),
     and a YAML date or a number as a key elsewhere is nothing this reader
-    gives to any answer."""
+    gives to any answer. **Walked within the bounds of a loader that shares
+    parts** (`PLAIN_DEPTH`, `PLAIN_VALUES`; review fix R12S-R3-N1, 2026-12-01):
+    YAML's anchors and aliases let a few lines hold more values than any walk
+    can read (seven levels of ten aliases each are ten million), and this
+    reader runs at every drawing of the Sources view, every job snapshot and
+    every CLI build. Such a file is refused at the bound, at once, never walked
+    value by value."""
     for key, value in taken.items():
-        problem = plain_data_problem(value, key)
+        problem = plain_data_problem(value, key, depth=PLAIN_DEPTH, values=PLAIN_VALUES)
         if problem is not None:
             raise OntologySettingsError(f"{path} holds a value that is not plain data: {problem}")
 

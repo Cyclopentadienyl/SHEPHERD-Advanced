@@ -17,7 +17,27 @@ from __future__ import annotations
 import math
 from typing import Any, List, Mapping, Optional, Tuple, Union
 
-__all__ = ["NotPlainData", "plain_data", "plain_data_problem", "text_problem"]
+__all__ = ["PLAIN_DEPTH", "PLAIN_VALUES", "NotPlainData", "plain_data", "plain_data_problem",
+           "text_problem"]
+
+#: **The bounds of a reader whose loader shares parts** (`plain_data`'s `depth`
+#: and `values`): how deep a value may nest, and how many values the walk may
+#: read in all, one held many times over counting each time. Past either, the
+#: value is refused naming where the walk stopped, so the walk is bounded however
+#: the file was written. A checkpoint's safe loader reads any depth and shares
+#: values freely, and so do YAML's anchors and aliases: one list held many times
+#: over at each level is a few objects in the file (a few lines of YAML) and more
+#: values than any walk can read. The deepest part a model record compares, a
+#: graph view rule, is a mapping holding a list of names; the YAML's taken
+#: values are a mapping of lists of addresses. Defined in
+#: `src.utils.checkpoint_paths` (review fix RC-R1) and moved here with the rule
+#: (review fix R12S-R3-N1, 2026-12-01), so the legacy YAML's reader
+#: (`src.ontology.settings`) passes the same bounds as the checkpoint readers
+#: (the model record's, `src.models.bundle.record`; the listing's training
+#: settings, `run_plan.recorded_training_settings`). A value parsed from JSON,
+#: which cannot share a part, is never held to them (review fix RC-R1).
+PLAIN_DEPTH = 16
+PLAIN_VALUES = 10_000
 
 
 def text_problem(value: Any) -> Optional[str]:
@@ -86,12 +106,14 @@ def plain_data(value: Any, name: str = "", *, depth: Optional[int] = None,
     value. **Bounds only where the safe loader reads**: `depth` (how many lists
     and mappings may lie above a part) and `values` (how many values the walk
     may read in all, one held many times over counting each time) refuse what
-    lies past them, naming where the walk stopped. A checkpoint's readers pass
-    the loader's (`checkpoint_paths.PLAIN_DEPTH`, `PLAIN_VALUES`: the safe loader reads any
-    depth and shares values freely, so a few objects in a file can be more
-    values than any walk can read): the model record's
-    (`src.models.bundle.record`) and the listing's training settings
-    (`run_plan.recorded_training_settings`). A value parsed from JSON (a
+    lies past them, naming where the walk stopped. A reader whose loader shares
+    parts passes them (`PLAIN_DEPTH`, `PLAIN_VALUES`: the safe loader and YAML's
+    aliases read any depth and share values freely, so a few objects in a file
+    can be more values than any walk can read): the model record's
+    (`src.models.bundle.record`), the listing's training settings
+    (`run_plan.recorded_training_settings`) and, since review fix R12S-R3-N1
+    (2026-12-01), the legacy YAML's (`src.ontology.settings`, whose unbounded
+    walk read a nine-line file of nested aliases for minutes). A value parsed from JSON (a
     report, a ledger record, a manifest) is read with none, the default
     (review fix RC-R1, the reviewer's case: a record holding 10,001 legitimate
     build facts): it cannot hold itself or share a part, so the walk is as

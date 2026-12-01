@@ -770,6 +770,42 @@ class TestAnApplyIsKeyByKey:
             assert row.layer is None and row.urls == () and says in row.problem, row
             row.problem.encode("utf-8")  # no lone surrogate is quoted
 
+    def test_a_few_lines_of_nested_aliases_are_refused_at_the_bound_at_once(
+            self, folders, service, tmp_path, monkeypatch):
+        """Review fix R12S-R3-N1 (2026-12-01): YAML, unlike JSON, shares parts through anchors
+        and aliases, and R12S-R1's walk held what this reader takes to the plain-data rule with
+        no bound. A file of ten addresses nested by aliases ten wide, seven levels deep (ten
+        million values in 21 lines) was walked value by value before any shape check: about ten
+        seconds and 860 MB at every drawing of the Sources view, every job snapshot and every
+        CLI build, and two more levels made it minutes and tens of GB. Now the walk has the
+        bounds of a loader that shares parts (`plain_data.PLAIN_DEPTH`, `PLAIN_VALUES`, the
+        checkpoint readers' own), so the file is refused at the bound, at once, with the
+        reader's own refusal, and the view draws."""
+        import time
+
+        from src.config.plain_data import PLAIN_VALUES
+        from src.ontology import settings as settings_module
+
+        lines = ["l0: &l0 [" + ", ".join(f'"https://mirror.example.org/{n}.obo"'
+                                         for n in range(10)) + "]"]
+        lines += [f"l{level}: &l{level} [" + ", ".join([f"*l{level - 1}"] * 10) + "]"
+                  for level in range(1, 8)]
+        legacy = tmp_path / "laughs.yaml"
+        legacy.write_text("\n".join(lines) + "\nontology:\n  sources:\n    mondo: *l7\n",
+                          encoding="utf-8")
+        assert legacy.stat().st_size < 1024  # a few lines hold 10**7 values
+
+        started = time.monotonic()
+        with pytest.raises(settings_module.OntologySettingsError) as caught:
+            settings_module.load_ontology_settings(legacy)
+        assert str(caught.value) == (f"{legacy} holds a value that is not plain data: "
+                                     f"ontology.sources holds more than {PLAIN_VALUES} values")
+        monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+        view = service.source_settings_view()
+        assert all(f"more than {PLAIN_VALUES} values" in row.problem for row in view.values())
+        # Both reads walk at most the bound: milliseconds, where the unbounded walk took ~10 s.
+        assert time.monotonic() - started < 2.0
+
     def test_a_part_of_the_yaml_this_reader_never_takes_is_not_held_to_its_rule(
             self, folders, service, tmp_path):
         """R12S-R1's scope: the YAML is shared (the launcher reads its ``defaults`` and
