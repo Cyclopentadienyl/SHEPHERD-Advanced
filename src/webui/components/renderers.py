@@ -74,8 +74,9 @@ from src.evaluation.caveats import (
 from src.utils.file_modes import SIZE_UNITS, size_words
 from src.utils.run_environment import native_identity_lines
 from src.utils.run_plan import recorded_frozen_parts
+from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 from src.webui.components.chips import CHIP_TITLES, D8_WHY_ID, GPU_TEXT_ID, LOCK, OPERATOR_ONLY
-from src.webui.components.help import copy_button, help_button
+from src.webui.components.help import copy_button, help_button, text_id
 
 #: Hex digits of a digest shown by default.
 SHORT_HEX = 12
@@ -1335,13 +1336,31 @@ class Reason(NamedTuple):
     reason is drawn once per screen, its `source`: ``"chip"``, a header
     chip's hidden text (`ref`, its document id: the chip's ⓘ, or the part of
     it that answers the phrase, `chips.D8_WHY_ID`; `title`, the bubble's
-    title), or ``"notice"``, the setting's notice (`ref`, its key: the
-    page's ``data-notice``)."""
+    title), ``"help"``, a registered help text (`ref`, its document id,
+    `help.text_id`: the one bubble reads it as it reads a chip's, for a cause
+    of the server that has no chip and no setting: `NO_GPU_HELP`), or
+    ``"notice"``, the setting's notice (`ref`, its key: the page's
+    ``data-notice``)."""
 
     phrase: str
     source: str
     ref: str
     title: str = ""
+
+
+#: **Why an act that computes is dimmed on a server with no usable GPU**
+#: (R-WHY's ``no_gpu``; BACKLOG 84, the owner's B of 2026-12-01): the help
+#: text the phrase opens, ``(key, title, text)``, registered by every page that
+#: may draw the phrase (Test's Start, the model list's Load). The consequence
+#: first, the development route only in the Ref line (`training_device`'s
+#: words, which a test start's refusal says too): the device is the service's,
+#: never a choice on a page.
+NO_GPU_HELP = (
+    "why-no-gpu", "No usable GPU",
+    f"{NO_USABLE_GPU}, so tests and model loads cannot run here.\n"
+    "Every server that trains, tests or diagnoses needs one, while the browser that opens this "
+    "page does not.\n"
+    f"Ref: {DEVELOPMENT_DEVICE_REF}")
 
 
 #: **Every cause's phrase and source, the one table** (R-WHY): two causes are
@@ -1362,6 +1381,7 @@ REASONS: Dict[str, Reason] = {
                                    SOURCES_DIR_NOTICE.key),
     "gpu_busy": Reason("GPU in use", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
     "gpu_problem": Reason("GPU lock not usable", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
+    "no_gpu": Reason("No usable GPU here", "help", text_id(NO_GPU_HELP[0]), NO_GPU_HELP[1]),
 }
 #: The phrases alone, by cause key.
 REASON_PHRASES: Dict[str, str] = {key: reason.phrase for key, reason in REASONS.items()}
@@ -1432,7 +1452,7 @@ def reason_phrase(cause: Any, *, control: Optional[str] = None) -> str:
     - a chip's reason: the one help bubble (`help.py`) opens anchored at the
       phrase and reads the chip's hidden text by its document id
       (``aria-describedby``), so it always shows the current reason, never
-      a copy;
+      a copy; a registered help text's (``"help"``: `NO_GPU_HELP`) alike;
     - a notice: the shell's head script brings the notice drawn on the screen
       into view (the nearest edge) and focuses its link (``data-why-notice``:
       the keys it may be drawn under); with none drawn, it opens the notice's
@@ -1454,7 +1474,7 @@ def reason_phrase(cause: Any, *, control: Optional[str] = None) -> str:
     attrs = [f'data-why="{e(key)}"']
     if control:
         attrs += [f'id="{e(why_id(control.split()[0]))}"', f'data-for="{e(control)}"']
-    if reason.source == "chip":
+    if reason.source in ("chip", "help"):
         attrs += [f'data-help="{e(_phrase_key(key, cause, control))}"',
                   f'data-help-title="{e(reason.title)}"', 'aria-expanded="false"',
                   f'aria-describedby="{e(reason.ref)}"']
@@ -4065,6 +4085,7 @@ __all__ = [
     "name_pieces_html",
     "notice_block",
     "notices_block",
+    "NO_GPU_HELP",
     "REASONS",
     "need_words",
     "REASON_PHRASES",

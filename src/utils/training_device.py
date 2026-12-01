@@ -35,6 +35,18 @@ Module: src/utils/training_device.py
 """
 from __future__ import annotations
 
+#: **A server with no usable GPU, in the words its refusals lead with**
+#: (BACKLOG 84, the owner's B of 2026-12-01: every server that computes, for
+#: training, measurement or diagnosis, has a GPU; a browser on a computer
+#: without one is fine; the CPU is for development only, chosen by
+#: SHEPHERD_DEVICE when the service starts, never in the GUI). Each act's
+#: words follow it with their consequence ("…, so tests cannot run here.").
+NO_USABLE_GPU = "This server has no usable GPU"
+#: **The development route, said only in a refusal's trailing Ref** (the WebUI
+#: skill's §5): never a step a page offers or tells an operator to take.
+DEVELOPMENT_DEVICE_REF = ("SHEPHERD_DEVICE=cpu when the service starts, for development only "
+                          "(deployment guide §4.8)")
+
 
 def wants_cuda(requested: str) -> bool:
     """Whether the device `requested` needs CUDA: ``auto`` (CUDA, never the
@@ -99,5 +111,5 @@ def resolve_training_device(requested: str) -> str:
     return "cuda" if requested == "auto" else requested
 
 
-__all__ = ["TrainingDeviceUnavailable", "cuda_visible", "resolve_training_device",
-           "unavailable_words", "wants_cuda"]
+__all__ = ["DEVELOPMENT_DEVICE_REF", "NO_USABLE_GPU", "TrainingDeviceUnavailable", "cuda_visible",
+           "resolve_training_device", "unavailable_words", "wants_cuda"]

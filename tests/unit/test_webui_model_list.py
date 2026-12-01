@@ -150,6 +150,9 @@ def root(demo_workspace, tmp_path, monkeypatch):
             os.utime(path, (stamp, stamp))
     monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
     monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
+    # A server whose device a load can take (BACKLOG 84: on one with no usable GPU, Load is
+    # dimmed before any click); this CPU host is that only as a development host.
+    monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")
     return {"root": root, "workspace": workspace, "fingerprint": fingerprint, "shas": shas,
             "parent": parent}
 
@@ -935,6 +938,62 @@ def test_load_needs_d8_on_its_own_request_and_resolves_nothing_when_refused(
                         lambda *a, **k: pytest.fail("a refused Load resolved a checkpoint"))
     plan, html = ml.request_load(listing, key, gradio_request(server=("192.0.2.10", 8264)))
     assert plan is None and "Refused: " in html
+
+
+@pytest.mark.parametrize("setting", [None, "auto"])
+def test_load_is_dimmed_before_any_click_on_a_server_with_no_usable_gpu(
+        root, serving, monkeypatch, setting):
+    """BACKLOG 84's audit (the owner's B of 2026-12-01): Models' and Diagnosis' Load (the
+    one shared list) names no device, so the deployment's applies, and on a server with no
+    usable GPU every reload is refused by its device step after the click. The list now
+    reads **the reload's own step** (`pipeline.load_device_refusal`: `resolve_serving_device`
+    of what `ServingLoad.settle` resolves) once per list read: Load is dimmed for a model it
+    could load, with "No usable GPU here" beside it (R-WHY's ``no_gpu``, the bubble the
+    Test page's Start opens too) and no view note. With ``cpu`` set (development) Load is
+    offered as before. Fails on f219a9e: Load offered."""
+    import gradio as gr
+
+    import src.utils.training_device as td
+    from src.api.routes import pipeline as pipeline_routes
+    from src.config.serving_device import requested_serving_device
+    from src.inference.pipeline import ServingDeviceUnavailable, resolve_serving_device
+    from src.webui.components import renderers as r
+    from src.webui.components.help import HelpRegistry, text_id
+    from src.webui.shell import standalone_context
+
+    monkeypatch.setattr(td, "cuda_visible", lambda: False)      # a server with no usable GPU
+    if setting is None:
+        monkeypatch.delenv("SHEPHERD_DEVICE", raising=False)
+    else:
+        monkeypatch.setenv("SHEPHERD_DEVICE", setting)
+    with pytest.raises(ServingDeviceUnavailable) as refused:
+        resolve_serving_device(requested_serving_device(None))
+    assert pipeline_routes.load_device_refusal() == str(refused.value)
+    asked, real = [], getattr(pipeline_routes, "load_device_refusal", None)
+    if real is not None:
+        monkeypatch.setattr(pipeline_routes, "load_device_refusal",
+                            lambda *a: asked.append(a) or real(*a))
+    listing = _listing(root, monkeypatch)
+    assert asked == [()], "the reload's own step, read once with the list"
+    disease = _key("model-12.pt")
+    assert ml.can_load(ml.find_item(listing, disease))
+    registry = HelpRegistry()
+    with gr.Blocks() as demo:
+        handle = standalone_context(demo, registry).create_model_list("research")
+    assert r.NO_GPU_HELP[0] in registry
+    for key in (disease, None):
+        drawn = _drawn(demo, handle, listing, selected=key)
+        reason = drawn[id(handle.reason)]
+        assert drawn[id(handle.load_button)]["interactive"] is False, key
+        assert 'data-why="no_gpu"' in reason and ">No usable GPU here</button>" in reason
+        assert f'aria-describedby="{text_id(r.NO_GPU_HELP[0])}"' in reason
+        assert drawn[id(handle.note)] == ""
+    # Development: the CPU set when the service starts, and Load as before.
+    monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")
+    listing = _listing(root, monkeypatch)
+    drawn = _drawn(demo, handle, listing, selected=disease)
+    assert drawn[id(handle.load_button)]["interactive"] is True
+    assert drawn[id(handle.reason)] == ""
 
 
 def _changed_rows(html):

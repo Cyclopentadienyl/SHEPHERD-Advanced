@@ -564,7 +564,7 @@ def recorded_tests_for(workspace_dir: Path, items: Sequence[Mapping[str, Any]], 
 def empty_listing(problem: Optional[str] = None) -> Dict[str, Any]:
     return {"workspace": None, "items": [], "workspaces": [], "recorded": {}, "ledgers": {},
             "contest": {}, "served_sha": None, "serving": None, "problem": problem,
-            "status_read": False, "runs_unread": 0}
+            "status_read": False, "runs_unread": 0, "no_gpu": False}
 
 
 #: The filters a family view is drawn for (`family_views`): the refused group
@@ -668,10 +668,16 @@ def list_models(workspace: Any, request: Any, *, family: bool = False,
     names = [w["name"] for w in rows]
     chosen = workspace if workspace in names else (serving if serving in names else
                                                    (names[0] if names else None))
+    # **The reload's own device step, read with the list** (BACKLOG 84): Load names no device,
+    # so the deployment's applies, and on a server with no usable GPU it is dimmed before
+    # any click (`load_button`, `load_reason_html`).
+    from src.api.routes.pipeline import load_device_refusal
+
     listing = {**empty_listing(listed["problem"]), "notice": listed.get("notice"),
                "workspaces": rows, "workspace": chosen,
                "served_sha": served_checkpoint_sha(status), "serving": serving,
-               "status_problem": status_problem, "status_read": True}
+               "status_problem": status_problem, "status_read": True,
+               "no_gpu": load_device_refusal() is not None}
     if chosen is None:
         return listing
     unread = 0
@@ -2005,11 +2011,13 @@ LOAD_LABEL = "Load this model"
 def load_button(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     """Load this model by the one gated-button rule (`chips.gated`): no lock
     while the listing was read for a request D8 allows (offered for a row
-    `can_load` admits); for a listing D8 refused, disabled with the lock and
-    its reason beside it (`load_reason_html`)."""
+    `can_load` admits, on a server whose device a load can take: the list's
+    ``no_gpu``, BACKLOG 84); for a listing D8 refused, disabled with the lock
+    and its reason beside it (`load_reason_html`)."""
     from src.webui.components.chips import gated
 
-    return gated(LOAD_LABEL, not listing.get("refused"), interactive=can_load(item))
+    return gated(LOAD_LABEL, not listing.get("refused"),
+                 interactive=can_load(item) and not listing.get("no_gpu"))
 
 
 #: Load's cause while no model is chosen (the sweep's L7, SW-LK6: Load stood
@@ -2023,7 +2031,9 @@ def load_reason_html(item: Optional[Mapping[str, Any]],
                      control: Optional[str] = None) -> str:
     """Beside the Load button, why it is off: for a listing D8 refused, its
     reason with the lock and its phrase (`chips.operator_only`, the skill's
-    §3); with no model chosen, the listing's notice's phrase when the list is
+    §3); on a server with no usable GPU (the listing's ``no_gpu``, the
+    reload's own device step: BACKLOG 84), that cause's phrase, whose bubble
+    says why (`renderers.NO_GPU_HELP`), whatever is chosen; with no model chosen, the listing's notice's phrase when the list is
     empty for want of a setting (`renderers.phrase_line`: the notice is the
     list's, said once), else that a model is to be chosen
     (`CHOOSE_A_MODEL`); for the selected row, when its record is never
@@ -2037,6 +2047,9 @@ def load_reason_html(item: Optional[Mapping[str, Any]],
 
         return (f'<div class="shep-reason shep-reason-grey">{LOCK} '
                 f'{refused_line(listing or {}, control=control)}</div>')
+    if (listing or {}).get("no_gpu"):
+        # No choice would enable it (BACKLOG 84): the cause's phrase, whose bubble says why.
+        return r.phrase_line("no_gpu", control=control)
     if item is None:
         notice = (listing or {}).get("notice")
         if notice and not (listing or {}).get("items"):
@@ -2148,7 +2161,8 @@ def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
     return ListDrawing(
         list_html(listing, key, preset, show_older=older, view=view, search=search, fold=fold),
         count_line(listing, preset, older, view, search=search, fold=fold),
-        facts_html(listing, key), load_button(listing, item), reason, note_html(view, item))
+        facts_html(listing, key), load_button(listing, item), reason,
+        note_html(view, None if listing.get("no_gpu") else item))
 
 
 #: The draw tokens' count (`draw_token`), the process's one.
@@ -3599,6 +3613,8 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     by the list's one selection (Models' details: their "Saved files")."""
     chosen = PRESETS[preset]
     elem_id = elem_id or f"shep-models-{preset}"
+    # What Load's "No usable GPU here" opens (R-WHY's ``no_gpu``, BACKLOG 84).
+    ctx.help.topic(*r.NO_GPU_HELP)
     listing = gr.State(empty_listing())
     selected = gr.State(None)
     plan = gr.State(None)

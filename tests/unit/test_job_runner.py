@@ -782,14 +782,16 @@ def test_a_test_run_on_a_device_this_host_cannot_give_is_refused_before_anything
     calls = popen(process)
     manager = TrainingManager()
     result = manager.start_test(inputs)
-    device = setting or "auto"
+    # BACKLOG 84 (the owner's B of 2026-12-01): the consequence first, no step the GUI cannot
+    # take (it said "stop the service … and start it with the CPU device"), the development
+    # route only in the trailing Ref.
     assert result == {
         "success": False, "status": "idle",
-        "error": (f"Test runs measure on this service's device, {device}, which needs CUDA, and "
-                  "CUDA is not available here. The Test page has no Device of its own: the "
-                  "device is the one the service was started with. On a development host, stop "
-                  "the service (Settings › Stop service) and start it with the CPU device. "
-                  "Nothing was started. Ref: SHEPHERD_DEVICE=cpu (deployment guide §4.8)")}
+        "error": ("This server has no usable GPU, so tests cannot run here. Nothing was "
+                  "started. Ref: SHEPHERD_DEVICE=cpu when the service starts, for development "
+                  "only (deployment guide §4.8)")}
+    assert tm.measurement_device_refusal(setting) == result["error"].replace(
+        " Nothing was started.", "")
     assert calls.calls == [] and made == [] and manager.active_job() is None
     assert probe(tmp_path / "root" / LOCK_FILE_NAME) is None, "no holder of the GPU lock"
     monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")                # what a development host sets
