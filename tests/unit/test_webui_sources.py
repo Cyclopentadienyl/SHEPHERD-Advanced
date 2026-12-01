@@ -1873,6 +1873,154 @@ def test_in_a_browser_a_send_goes_on_while_another_role_is_shown_and_cancel_keep
     assert taken == ["mondo"], taken
 
 
+#: **A send's figures against a transfer the test holds** (the Codex review of 88bbccd, DS-T2).
+#: The page's ``XMLHttpRequest`` is a stand-in that records each send and is given its upload
+#: progress, its answer or its abort by the test, so each figure is checked against bytes known
+#: here: none of the receiver's timing decides what is read. Gradio's own requests are ``fetch``
+#: (`browser.QUEUE_JS`), so only the control's sends go through it.
+_XHR_HELD_JS = r"""
+(() => {
+  const sends = window.__shepSends = [];
+  window.XMLHttpRequest = class {
+    constructor() { this.upload = {}; this.status = 0; this.responseText = ''; this.headers = {}; sends.push(this); }
+    open(method, url) { this.method = method; this.url = url; }
+    setRequestHeader(name, value) { this.headers[name] = value; }
+    send(body) { this.body = body; }
+    abort() { this.aborted = true; if (this.onabort) { this.onabort(); } }
+  };
+  const last = () => sends[sends.length - 1];
+  window.__shepSendProgress = (loaded) => last().upload.onprogress({ loaded, total: last().body.size, lengthComputable: true });
+  window.__shepSendAnswer = (status, body) => { const x = last(); x.status = status;
+    x.responseText = JSON.stringify(body); x.onload.call(x); };
+})();
+"""
+_PROGRESS_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__, XHR_HELD_JS = __XHR_HELD_JS__;
+(async () => {
+  const [base, uploadId] = [process.argv[2], process.argv[3]];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  await page.addInitScript(XHR_HELD_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 60000 });
+  };
+  const SEND = '#shep-ds-src-send-mondo';
+  // What the control says and draws at one moment: its words, the bar's value, its words for a
+  // screen reader and its fill, the figures beside it, Choose a file… and Cancel sending.
+  const look = () => page.evaluate((s) => {
+    const box = document.querySelector(s), bar = box.querySelector('[role="progressbar"]');
+    const choose = document.querySelector(s + '-choose');
+    return { said: box.innerText.replace(/\s+/g, ' ').trim(),
+             bar: bar && bar.isConnected ? { now: bar.getAttribute('aria-valuenow'), text: bar.getAttribute('aria-valuetext'),
+                                             fill: bar.querySelector('i').style.width,
+                                             figures: box.querySelector('.shep-intake-figures').textContent } : null,
+             cancel: !!box.querySelector('[data-act="cancel"]'), chooseOn: !!choose && !choose.disabled,
+             sends: window.__shepSends.length };
+  }, SEND);
+  const file = (name, size) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(size, 0x61) });
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-view', { state: 'visible' });
+  await quiet();
+  await page.click("#shep-ds-view label:has(input[value='sources'])");
+  await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
+  await quiet();
+  await page.click('#shep-ds-src-table tr[data-key="mondo"] td:nth-child(2)');
+  await page.waitForSelector('#shep-ds-src-table tr[data-key="mondo"][aria-current]');
+  await quiet();
+  await page.click("#shep-ds-src-from label:has(input[value='upload'])");
+  await page.waitForSelector(`${SEND}-choose`, { state: 'visible' });
+  await quiet();
+  const out = { steps: [] };
+  // A 30 MB file sent, its progress given byte counts known here: none yet; 115 kB (0.38 %,
+  // the reviewer's look: rounded to 0); 150 kB (0.5 %, the first 1); 9 MB; the whole file.
+  await page.setInputFiles(`${SEND} .shep-intake-input`, file('mondo-2026-11-03.obo', 30000000));
+  await page.waitForSelector(`${SEND} [role="progressbar"]`);
+  out.steps.push({ loaded: 0, ...(await look()) });
+  for (const loaded of [115000, 150000, 9000000, 30000000]) {
+    await page.evaluate((n) => window.__shepSendProgress(n), loaded);
+    out.steps.push({ loaded, ...(await look()) });
+  }
+  // The receiver's answer: the server's name and size for the file the role now holds.
+  await page.evaluate((id) => window.__shepSendAnswer(201, { upload_id: id }), uploadId);
+  await page.waitForSelector(`${SEND} .shep-intake-held`);
+  await quiet();
+  out.done = await look();
+  out.request = await page.evaluate(() => { const x = window.__shepSends[0];
+    return { method: x.method, url: x.url, type: x.headers['Content-Type'], size: x.body.size }; });
+  // A second file, part sent, then Cancel sending.
+  await page.setInputFiles(`${SEND} .shep-intake-input`, file('second.obo', 4000));
+  await page.waitForSelector(`${SEND} [data-act="cancel"]`);
+  await page.evaluate(() => window.__shepSendProgress(1000));
+  out.partly = await look();
+  await page.click(`${SEND} [data-act="cancel"]`);
+  await page.waitForFunction((s) => /cancelled/.test(document.querySelector(s).innerText), SEND);
+  await quiet();
+  out.cancelled = { ...(await look()), aborted: await page.evaluate(() => window.__shepSends[1].aborted === true) };
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_a_sends_figures_are_its_bytes_of_the_files_size_at_each_known_step(
+        store, tmp_path, monkeypatch):
+    """**S9's figures against a transfer held by the test** (the Codex review of 88bbccd, DS-T2:
+    the look below read the bar at whatever the receiver had taken, 115 kB of 30 MB on its host,
+    and asked for more than 0, which the page rightly rounds to). The page's sends go through a
+    stand-in the test gives each byte count (`_XHR_HELD_JS`), so every figure is checked against
+    a known state of a 30 MB file: none sent, 0 % and "0 bytes of 30 MB"; 115 kB, still 0 %
+    (0.38 % rounds down) and "115 kB of 30 MB"; 150 kB, 1 %; 9 MB, 30 %; the whole file, 100 %;
+    the bar's value, its words for a screen reader, its fill and the figures beside it saying
+    the same, Choose a file… dimmed and Cancel sending shown throughout. The receiver's answer
+    ends it: the bar gone, the server's name and size for the file MONDO holds, Choose a file…
+    usable. A second file part sent and cancelled: the stand-in aborted, "Sending second.obo was
+    cancelled. Nothing was kept.", the held file still said above it."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    staged = _sent("mondo", "mondo-2026-11-03.obo")
+    script = (_PROGRESS_JS.replace("__QUEUE_JS__", __import__("json").dumps(QUEUE_JS))
+              .replace("__XHR_HELD_JS__", __import__("json").dumps(_XHR_HELD_JS)))
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")], staged.upload_id, timeout=300)
+    want = {0: ("0", "0 bytes of 30 MB"), 115_000: ("0", "115 kB of 30 MB"),
+            150_000: ("1", "150 kB of 30 MB"), 9_000_000: ("30", "9 MB of 30 MB"),
+            30_000_000: ("100", "30 MB of 30 MB")}
+    assert [step["loaded"] for step in seen["steps"]] == list(want), seen["steps"]
+    for step in seen["steps"]:
+        now, figures = want[step["loaded"]]
+        bar = step["bar"]
+        assert bar == {"now": now, "text": figures, "fill": f"{now}%", "figures": figures}, step
+        assert "Sending mondo-2026-11-03.obo" in step["said"] and step["cancel"], step
+        assert not step["chooseOn"] and step["sends"] == 1, step
+    assert seen["request"] == {"method": "POST", "url": seen["request"]["url"],
+                               "type": "application/octet-stream", "size": 30_000_000}, seen
+    assert "/api/v1/uploads/" in seen["request"]["url"] and "name=mondo-2026-11-03.obo" in seen["request"]["url"]
+    held = f"mondo-2026-11-03.obo sent, {r.size_words(staged.size_bytes)}."
+    done = seen["done"]
+    assert done["bar"] is None and not done["cancel"] and done["chooseOn"], done
+    assert held in done["said"] and "Sending" not in done["said"], done
+    partly = seen["partly"]
+    assert partly["bar"] == {"now": "25", "text": "1 kB of 4 kB", "fill": "25%",
+                             "figures": "1 kB of 4 kB"}, partly
+    cancelled = seen["cancelled"]
+    assert cancelled["aborted"] and cancelled["bar"] is None and cancelled["chooseOn"], cancelled
+    assert 0 <= cancelled["said"].find(held) < cancelled["said"].find(
+        "Sending second.obo was cancelled. Nothing was kept."), cancelled
+
+
 #: One look at Add a file › This computer in the real app (the WebUI skill's §12; the service in
 #: a process of its own, `served_page.served_service`: its receiver, its D8, its Gradio): MONDO
 #: chosen, From set to This computer (`computer`), a file being sent with the page's uploads
@@ -1893,7 +2041,9 @@ _SEND_STATES = (
                  {"send": f"{_SEND} .shep-intake-input", "name": "mondo-2026-11-03.obo",
                   "bytes": 30_000_000},
                  {"wait": f'{_SEND} [data-act="cancel"]'},
-                 {"wait": f"{_SEND} .shep-intake-figures", "text": "[1-9].* of 30 MB"}]),
+                 # Measured once the bar says some of the file is sent: its value is rounded to a
+                 # whole percent, so 115 kB of 30 MB is rightly 0 (the review of 88bbccd, DS-T2).
+                 {"wait": f'{_SEND} [role="progressbar"]:not([aria-valuenow="0"])'}]),
     ("sent", [{"click": f'{_SEND} [data-act="cancel"]'}, {"throttle": None},
               {"wait": f"{_SEND} .shep-intake-state", "text": "cancelled"},
               {"send": f"{_SEND} .shep-intake-input", "name": "mondo-2026-11-03.obo",
@@ -1921,6 +2071,8 @@ _SEND_JS = r"""
            getOn: !get.disabled, getIn: r.bottom <= innerHeight && r.right <= innerWidth,
            line: text('#shep-ds-src-note'), sends, pick: shown(document.querySelector('#shep-ds-src-intake')),
            bar: bar ? bar.getAttribute('aria-valuenow') : null,
+           barSaid: bar ? [bar.getAttribute('aria-valuetext'), bar.querySelector('i').style.width,
+                           text('#shep-ds-src-send-mondo .shep-intake-figures')] : null,
            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
 }
 """
@@ -1990,7 +2142,12 @@ def test_in_a_browser_this_computer_sends_a_role_file_through_the_receiver(store
         assert "Sending mondo-2026-11-03.obo" in sending["control"], sending
         assert "Keep this page open until the file is sent." in sending["control"], sending
         assert "Cancel sending" in sending["control"] and " of 30 MB" in sending["control"], sending
+        # Read once the bar said some of the file was sent (the state's last wait): the figures,
+        # the bar's words for a screen reader and its fill say the same moment.
         assert sending["bar"] not in (None, "0") and not sending["chooseOn"], sending
+        said, fill, figures = sending["barSaid"]
+        assert said == figures and figures.endswith(" of 30 MB"), sending
+        assert fill == f'{sending["bar"]}%', sending
         assert sending["getOn"], "a send uses no data slot: Get does not wait for it"
         assert "mondo-2026-11-03.obo sent, 120 kB." in sent["control"], sent
         assert sv.SENT_NOT_CHECKED in sent["row"], sent

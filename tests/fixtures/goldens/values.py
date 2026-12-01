@@ -24,6 +24,11 @@ what a production function computes.
   initialisation a bundle's construction draws.
 - **The environment** of P0-3's floats is recorded beside them
   (`cpu_environment`): its scores are pinned exactly as this CPU produced them.
+- **P0-4's node features** are read as the golden's CPU wrote them
+  (`p0_4_values_as_the_goldens_cpu_wrote`, which the test and the generator
+  both use): checked by the feature rule drawn in this process, then this
+  host's features digest, and each digest of bytes holding it, read as the
+  golden's; torch draws them through a CPU kernel it picks per host.
 
 Module: tests/fixtures/goldens/values.py
 """
@@ -553,8 +558,62 @@ def p0_4_values(scratch: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     return out, written
 
 
+def p0_4_values_as_the_goldens_cpu_wrote(
+        scratch: Path, golden: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """`p0_4_values`, read as the CPU that took `golden` (``p0_4_registry.json``,
+    decoded) wrote them: what the P0-4 test compares and what the generator
+    writes (`generate._p0_4`), so the two never disagree on a host (the review
+    of the DS-T1 fix, R12T-2: the generator compared this host's bytes and
+    refused on the scalar kernel, blaming the code, while the test passed).
+
+    torch draws the demo workspace's node features through a CPU kernel it
+    picks on the host (`tests.fixtures.node_features`; the Codex review of
+    88bbccd, DS-T1), so the scalar kernel (an aarch64 host's) writes other
+    ``node_features.pt`` bytes for the same build than the x86 host that took
+    the golden. The features are first checked to be the feature rule's, drawn
+    in this process, so a change of the build's rule, seed, width, type counts
+    or type order fails here on any host. Then this host's features digest is
+    read as the golden's, and each digest of bytes that hold it (the split
+    manifest, each ``cohort.json``, each report block; inner first, as a block
+    holds its ``cohort.json``'s digest) as the digest of the same bytes holding
+    the golden's. Nothing else is touched: the importer's bytes are compared
+    exactly, once this host's feature digests are read as the golden's. On the
+    golden's CPU, and with no golden yet (`None`), the values are as computed."""
+    import json
+
+    from src.evaluation.cohort_registry import encode_json
+    from src.kg.artifacts import MANIFEST_FILENAME
+    from tests.fixtures.goldens import encode
+    from tests.fixtures.node_features import features_file_by_rule
+    from tests.fixtures.registered_cohort import DEMO_FEATURE_DIM
+
+    values, written = p0_4_values(scratch)
+    workspace = Path(scratch) / "workspace"
+    counts = json.loads((workspace / "num_nodes.json").read_text(encoding="utf-8"))
+    if (workspace / "node_features.pt").read_bytes() != features_file_by_rule(
+            counts, DEMO_FEATURE_DIM):
+        raise AssertionError("the demo workspace's node features are not the feature rule's "
+                             "(tests/fixtures/node_features.py): the build drew them otherwise")
+    if golden is None:
+        return values, written
+    swaps = {values["workspace"]["artifacts"]["node_features"]:
+             golden["workspace"]["artifacts"]["node_features"]}
+
+    def swapped(data: bytes) -> bytes:
+        for here, there in swaps.items():
+            data = data.replace(here.encode("ascii"), there.encode("ascii"))
+        return data
+
+    for data in ((workspace / MANIFEST_FILENAME).read_bytes(), *written.values(),
+                 *(encode_json(v["cohort_version_block"]) for v in values["versions"].values())):
+        swaps[sha256(data)] = sha256(swapped(data))
+    return (json.loads(swapped(encode(values))),
+            {name: swapped(data) for name, data in written.items()})
+
+
 __all__ = ["FIXED_CODE_REVISION", "GENE_LABEL", "P0_2_COUNTS", "P0_2_RECORDS",
            "P0_2_UNKNOWN_NAMES", "P0_2_UNWRITABLE_RECORDS", "TAKEN_ON", "WEIGHT_SEED",
            "cpu_environment", "fixed_code_revision", "fixed_weights", "gene_source_cases",
-           "p0_1_values", "p0_2_model", "p0_2_values", "p0_3_values", "p0_4_values", "state_digest",
+           "p0_1_values", "p0_2_model", "p0_2_values", "p0_3_values", "p0_4_values",
+           "p0_4_values_as_the_goldens_cpu_wrote", "state_digest",
            "toy_spec", "toy_view"]

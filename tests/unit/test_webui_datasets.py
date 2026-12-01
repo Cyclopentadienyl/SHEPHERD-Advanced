@@ -1450,35 +1450,49 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
     assert max(len(cell["kids"]) for cell in in_use) >= 2, in_use     # several facts, each held
 
 
-#: At first use, as drawn: the notice's and the title's left edges, how many
-#: notices the page draws, whether a command-line build is drawn (retired, the
-#: Datasets round: a token naming a script), and the gap between the Use for
-#: training relation's mark and its words.
+#: At first use, as drawn: how many notices the page draws; the notice against
+#: the title, in the design's terms (the review of 88bbccd: a pixel figure here
+#: read where a font draws the notice's mark): in the title's panel, drawn under
+#: it, and on its edge as the shared edge rule reads both (`sameEdge`: the
+#: notice by its mark's column, the title by its words); whether a command-line
+#: build is drawn (retired, the Datasets round: a token naming a script); and
+#: the gap between the Use for training relation's mark and its words, in ems
+#: of its line.
 _FIRST_USE_JS = r"""() => {
-  const q = (s) => document.querySelector(s);
+  const q = (s) => document.querySelector(s), look = window.__shepLook;
   const drawn = (e) => !!e && e.getClientRects().length > 0;
   const page = q('#shep-page-datasets'), head = q('#shep-ds-header h2'), nb = q('#shep-ds-table .shep-nb');
   const mark = q('#shep-ds-use-note .shep-nb-mark'), words = q('#shep-ds-use-note .shep-nb-text');
-  const left = (e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft);
-  // Where each is drawn: the glyphs, not their boxes (a grid column stretches the mark's box).
+  // Where the shape and the words are drawn: the glyphs, not their boxes (a grid column
+  // stretches the mark's box).
   const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e);
     return [...r.getClientRects()].filter((x) => x.width > 0); };
   const shape = mark ? ink(mark)[0] : null, text = words ? ink(words)[0] : null;
+  const em = words ? parseFloat(getComputedStyle(words).fontSize) : null;
   return { notices: [...page.querySelectorAll('[data-notice]')].filter(drawn).length,
-           edge: nb && head ? Math.round(left(nb) - left(head)) : null,
+           notice: nb && head ? { drawn: drawn(nb),
+                                  panel: !!nb.closest('.shep-panel') && nb.closest('.shep-panel') === head.closest('.shep-panel'),
+                                  under: nb.getBoundingClientRect().top >= head.getBoundingClientRect().bottom,
+                                  edge: look.sameEdge(nb, head) } : null,
            build: [...page.querySelectorAll('.shep-tok')].filter(drawn).some((t) => /\.py\b/.test(t.textContent)),
-           markGap: shape && text ? Math.round(text.left - shape.right) : null };
+           markGap: shape && text ? (text.left - shape.right) / em : null };
 }"""
 
 
 def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp_path):
     """B-07 and the owner's screenshot 03 as the dashboard draws them with no
     workspaces folder (the first-use walk's service): at every walked window
-    the list's place holds the folder's one notice, starting on the title's
-    edge (it started 16 px left of it), no command-line build is drawn (the
-    GUI builds: New workspace…), the page's layout rules find nothing, and the relation beside
-    Use for training keeps its mark beside its words (it grew to the
-    footer's width, its mark 56 px from them)."""
+    the list's place holds the folder's one notice, drawn in the title's panel,
+    under the title and on its edge as the shared edge rule reads both (it
+    started 16 px left of it), no command-line build is drawn (the GUI builds:
+    New workspace…), the page's layout rules find nothing, and the relation
+    beside Use for training keeps its mark beside its words, closer than an em
+    of its line (it grew to the footer's width, its mark 56 px from them).
+
+    Said in the design's terms, not pixel figures (the Codex review of 88bbccd:
+    the edge was read at the mark's glyph, and a host whose fallback font draws
+    ○ narrower read the notice +3 px off; the owner's pass conditions are
+    relative to what is drawn)."""
     from tests.fixtures.browser import layout_problems, node_with_playwright, walk_state
 
     if node_with_playwright() is None:
@@ -1489,9 +1503,10 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
     assert layout_problems(seen, pages=("datasets",)) == []
     for stop in seen:
         got = stop["extra"]
-        assert got["notices"] == 1 and got["edge"] is not None and abs(got["edge"]) <= 1, stop
+        assert got["notices"] == 1, stop
+        assert got["notice"] == {"drawn": True, "panel": True, "under": True, "edge": True}, stop
         assert got["build"] is False, stop
-        assert got["markGap"] is not None and got["markGap"] <= 12, stop
+        assert got["markGap"] is not None and 0 < got["markGap"] < 1, stop
 
 
 # --------------------------------------------------------------------------- the selection (G4)

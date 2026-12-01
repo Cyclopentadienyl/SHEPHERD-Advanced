@@ -19,7 +19,8 @@ guarantee, through the real build entry and real processes:
   holds the digest of the bytes parsed (at `f5f7f28` it recorded the
   replacement);
 - the same files still build the same graph (the digests recorded at
-  `f5f7f28`, pinned);
+  `f5f7f28`, pinned; the node features by the f5f7f28 rule, drawn in the
+  same process);
 - the probe's phase F into a re-used work directory: its `real_workspace` is
   refused by name, not rebuilt in place.
 
@@ -444,17 +445,20 @@ def test_an_annotation_file_replaced_after_its_parse_is_not_what_is_recorded(tmp
 #: for two input sets, graph-only and with the fixture's budget (computed on
 #: the baseline tree with this test's own inputs; the evidence keeps the run).
 #: The same-read parser (BACKLOG 19.13) keeps today's row rule exactly, so the
-#: build must give these bytes still.
+#: build must give these bytes still. These three files hold text and integer
+#: tensors: the same bytes on every host. ``node_features.pt`` is not pinned
+#: by a digest: its floats are drawn through the CPU kernel torch picks on the
+#: host (the Codex review of 88bbccd, DS-T1: an aarch64 host wrote other bytes
+#: for the same build, at `f5f7f28` as at 88bbccd), so it is compared with the
+#: f5f7f28 rule drawn in this process (`tests.fixtures.node_features`).
 PINNED_AT_F5F7F28 = {
     "sources fixture": {
         "kg.json": "e0527e983fc424264e0c05a8948697f901d4bc4284e498e02a7f4faf9aede6e1",
-        "node_features.pt": "828c168e9e0a5a6eb788bebf83232b1697b39a64b96d9cb691b505bddae97f98",
         "edge_indices.pt": "64de7d808b531e0b47a76786fd53aa78501a40735d27d320961058d3a8f49c6e",
         "num_nodes.json": "d6bae9db5b9ac1fdf862b7a90cd85a152f7034a6ac4ad6eece97eb46be23913c",
     },
     "pipeline fixture, CRLF and padded": {
         "kg.json": "3bfb59ac6382bb8e4fc4fb7a343dcd6292937fcfbef513ee5f2d4c34d1023552",
-        "node_features.pt": "30a4760d2177fefc4d95baa2e6b35ff17f71f9f71c686cb787072ddab0282eb8",
         "edge_indices.pt": "1b115e81bd391a0a0521b012659abf5bea1be94eab08bfd1286a2d57d9b2caa8",
         "num_nodes.json": "d0a6b19244e2ddf17fa0ab4d710adf45d4cd0eabc0fe18646a019284430636ba",
     },
@@ -502,12 +506,31 @@ def test_the_same_files_build_the_graph_recorded_at_f5f7f28(tmp_path, which):
     every row: the graph digests are the ones the build wrote at `f5f7f28`
     for the same files. (It passes there by design; it fails against a
     parser that drops the row rule's ``strip()``, which the evidence
-    records.)"""
+    records.)
+
+    The node features are the f5f7f28 rule's for this graph, byte for byte:
+    one generator seeded with 20260909 drawing each type's nodes at the
+    requested width in the pinned ``num_nodes.json``'s order, drawn in this
+    process, the build's (in this process too), so through the same CPU
+    kernel. That holds on any host and fails when the build changes its
+    feature rule, its seed, the width or the types' counts or order (the
+    review of 88bbccd, DS-T1: the digest pinned here before was this x86
+    host's vectorised kernel's, and an aarch64 host's build of the same
+    graph failed on it)."""
+    import json
+
+    from tests.fixtures.node_features import features_file_by_rule
+
     sources = _pin_inputs(tmp_path, which)
     target = tmp_path / "ws"
     _build(target, sources, generate_samples=False, num_train=None, num_val=None)
 
-    assert {name: _sha(target / name) for name in GRAPH_FILES} == PINNED_AT_F5F7F28[which]
+    assert {name: _sha(target / name) for name in GRAPH_FILES
+            if name != "node_features.pt"} == PINNED_AT_F5F7F28[which]
+    counts = json.loads((target / "num_nodes.json").read_text(encoding="utf-8"))
+    by_rule = features_file_by_rule(counts, BUDGET["feature_dim"])
+    assert (target / "node_features.pt").read_bytes() == by_rule, (
+        "node_features.pt is not what the f5f7f28 feature rule draws for this graph here")
 
 
 # ---------------------------------------------------------------------------

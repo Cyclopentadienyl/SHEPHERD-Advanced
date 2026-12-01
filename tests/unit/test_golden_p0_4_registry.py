@@ -17,8 +17,20 @@ candidate genes; `tests/fixtures/goldens/values.p0_4_values`):
   digests of the source and samples files (`p0_4_registry.json`).
 
 The demo workspace's own digests are compared first: when they differ, the
-importer was given other inputs (another torch build can write other tensor
-bytes), and the test says so rather than blaming the importer.
+importer was given other inputs, and the test says so rather than blaming the
+importer. Its node features are the one exception (the Codex review of
+88bbccd, DS-T1, `tests.fixtures.node_features`): torch draws them through the
+CPU kernel it picks on the host, so an aarch64 host writes other
+``node_features.pt`` bytes for the same workspace than the x86 host that took
+the golden. They are checked by the feature rule drawn in this process, and
+then this host's values and bytes are read as the golden's CPU wrote them:
+its features' digest for the golden's, and each digest of bytes that hold it
+(the split manifest, each ``cohort.json``, each report block) for the digest
+of the same bytes holding the golden's. Everything else is compared as it
+is: the importer's bytes are compared exactly, once this host's feature
+digests are read as the golden's. The generator writes P0-4 by the same
+reading (`values.p0_4_values_as_the_goldens_cpu_wrote`), so the two agree on
+every host (R12T-2).
 
 Module: tests/unit/test_golden_p0_4_registry.py
 """
@@ -29,7 +41,7 @@ import pytest
 pytest.importorskip("torch")
 
 from tests.fixtures.goldens import encode, golden, golden_bytes  # noqa: E402
-from tests.fixtures.goldens.values import p0_4_values  # noqa: E402
+from tests.fixtures.goldens.values import p0_4_values_as_the_goldens_cpu_wrote  # noqa: E402
 
 
 def test_p0_4_the_supplied_importer_writes_and_reads_schema_1_as_before(tmp_path):
@@ -37,8 +49,8 @@ def test_p0_4_the_supplied_importer_writes_and_reads_schema_1_as_before(tmp_path
     each version's `cohort.json` bytes, its schema-1 `resolve_version` result,
     its report block and the files' digests equal the golden, and the
     golden's bytes are reproduced."""
-    values, written = p0_4_values(tmp_path)
     expected = golden("p0_4_registry.json")
+    values, written = p0_4_values_as_the_goldens_cpu_wrote(tmp_path, expected)
     assert values["workspace"] == expected["workspace"], (
         "the demo workspace's bytes differ from the golden's in this environment, so the "
         "importer was given other inputs; the importer is not what differs")
