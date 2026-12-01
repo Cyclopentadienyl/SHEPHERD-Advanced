@@ -458,8 +458,10 @@ LOOK_JS = r"""
      - edge: in a panel's left part, a heading, paragraph, reason, notice, empty state, field
        label or field box whose left edge is 1 px to 2em off the panel heading's (lists, tables,
        term rows and the words after a status mark aside); a text by where its drawn words
-       start, and none whose placement at its end or centre (its ``text-align``, a flex row's
-       ``justify-content``, an auto margin) moved the words of its one line;
+       start (a status mark in a column of its own by that column, never by where the font
+       drawing its shape starts it), and none whose placement at its end or centre (its
+       ``text-align``, a flex row's ``justify-content``, an auto margin) moved the words of its
+       one line;
      - clipped: a control cut by an ancestor that hides its overflow and is no scroll region (a
        box of ``display: contents`` draws no box, so it clips nothing);
      - empty: a panel with no visible words or control under its header;
@@ -557,7 +559,8 @@ LOOK_JS = r"""
   };
   /* What a text draws, as client rects: its visible text nodes (`Range`), an icon in its line
      (an ``svg`` or an ``img``) and a box drawn inside it (a tag or a chip, with a background or
-     a left border: Diagnosis' "○ Not loaded" tag starts at its border, its words 9 px in). */
+     a left border: Diagnosis' "○ Not loaded" tag starts at its border, its words 9 px in).
+     A status mark in a column of its own (`MARK_COLUMN`) is the column. */
   const drawsBox = (x) => {
     const cs = getComputedStyle(x);
     return !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
@@ -574,17 +577,27 @@ LOOK_JS = r"""
     const w = x.offsetWidth * Math.hypot(m.a, m.b), h = x.offsetHeight * Math.hypot(m.c, m.d);
     return new DOMRect((r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h);
   };
+  /* **A status mark set in a column of its own** (`renderers._marked`: a notice's line, a marked
+     reason line; the shared notice style centres the shape in a 1em column so a wrapped line
+     starts under the words) is read by that column, where the line's layout puts it: where the
+     shape's own advance starts inside it depends on the font that draws the shape, and the
+     page's font has no ○, so a fallback draws it (on this x86 host Inter's, 13.7 px wide at
+     15 px, 0.6 px in; Liberation Sans', 9.1 px, 3 px in: the Codex review of 88bbccd read the
+     Datasets notice "+3 px off" its title on its host, the column on the title's edge). Where
+     the mark is no column (a flex item, inline) its box is its shape's. */
+  const MARK_COLUMN = '.shep-nb-mark';
   const marks = (e) => {
     const out = [];
     const take = (q) => { if (q.width > 0 && q.height > 0) { out.push(q); } };
-    // An svg is one icon: its box, never its parts.
+    // An svg is one icon: its box, never its parts; a mark column the same (`MARK_COLUMN`).
+    const inColumn = (x) => { const c = x.parentElement.closest(MARK_COLUMN); return !!c && c !== e && e.contains(c); };
     const walker = document.createTreeWalker(e, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-      (x) => (x.parentElement.closest('svg') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+      (x) => (x.parentElement.closest('svg') || inColumn(x) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
     const range = document.createRange();
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (getComputedStyle(n.nodeType === 3 ? n.parentElement : n).visibility !== 'visible') { continue; }
       if (n.nodeType === 1) {
-        if (n.matches('svg, img') || drawsBox(n)) { take(unturned(n)); }
+        if (n.matches(`svg, img, ${MARK_COLUMN}`) || drawsBox(n)) { take(unturned(n)); }
         continue;
       }
       if (!/\S/.test(n.data)) { continue; }
@@ -612,6 +625,10 @@ LOOK_JS = r"""
     const s = getComputedStyle(e);
     return r.left + (parseFloat(s.paddingLeft) || 0) + (parseFloat(s.borderLeftWidth) || 0);
   };
+  /* **Two texts on one edge**, as the edge rule reads them (`startOf`): within the rounding of a
+     pixel either side (`ON_EDGE`), so a test asks the rule's own question of one pair. */
+  const ON_EDGE = 1;
+  const sameEdge = (a, b) => Math.abs(Math.round(startOf(a) - startOf(b))) <= ON_EDGE;
   /* Where a text's content is placed along its line (``start``, ``centre`` or ``end``), as it
      says itself: its ``text-align``; the ``justify-content`` of a flex row (its main axis
      reversed by ``row-reverse``); or an auto margin that pushed it, its own or its first child
@@ -829,7 +846,7 @@ LOOK_JS = r"""
         .map((e) => [e, startOf(e)])
         .filter(([, x]) => x < pr.left + 0.4 * pr.width)
         .map(([e, x]) => [e, Math.round(x - edge)])
-        .filter(([, dx]) => Math.abs(dx) > 1 && Math.abs(dx) <= em);
+        .filter(([, dx]) => Math.abs(dx) > ON_EDGE && Math.abs(dx) <= em);
       for (const [e, dx] of off.slice(0, 6)) { out.edge.push(`${named(e)} ${dx > 0 ? '+' : ''}${dx} px off ${named(head)}`); }
     }
     // empty
@@ -1598,7 +1615,7 @@ LOOK_JS = r"""
   };
   window.__shepLook = { parse, ratio, behind, shown, typeScale, fields, labels, pseudo, topAt,
                         shownPage, regions, stageHint, choices, check, focusWalk, repeats, tops, textBox,
-                        words, layout, floorFacts };
+                        words, layout, floorFacts, startOf, sameEdge };
 })();
 """
 
