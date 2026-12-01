@@ -458,10 +458,10 @@ LOOK_JS = r"""
      - edge: in a panel's left part, a heading, paragraph, reason, notice, empty state, field
        label or field box whose left edge is 1 px to 2em off the panel heading's (lists, tables,
        term rows and the words after a status mark aside); a text by where its drawn words
-       start (a status mark in a column of its own by that column, never by where the font
-       drawing its shape starts it), and none whose placement at its end or centre (its
-       ``text-align``, a flex row's ``justify-content``, an auto margin) moved the words of its
-       one line;
+       start (a status mark in the design's column of its own, 1em wide and drawing a shape,
+       by that column, never by where the font drawing its shape starts it), and none whose
+       placement at its end or centre (its ``text-align``, a flex row's ``justify-content``, an
+       auto margin) moved the words of its one line;
      - clipped: a control cut by an ancestor that hides its overflow and is no scroll region (a
        box of ``display: contents`` draws no box, so it clips nothing);
      - empty: a panel with no visible words or control under its header;
@@ -583,13 +583,29 @@ LOOK_JS = r"""
      shape's own advance starts inside it depends on the font that draws the shape, and the
      page's font has no ○, so a fallback draws it (on this x86 host Inter's, 13.7 px wide at
      15 px, 0.6 px in; Liberation Sans', 9.1 px, 3 px in: the Codex review of 88bbccd read the
-     Datasets notice "+3 px off" its title on its host, the column on the title's edge). Where
-     the mark is no column (a flex item, inline) its box is its shape's. */
+     Datasets notice "+3 px off" its title on its host, the column on the title's edge). Only
+     the design's column is so read (`markColumn`): at most 1em of its line wide (the notice
+     style's ``--shep-nb-mark-w``), within a pixel (`ON_EDGE`), and drawing a shape. A column
+     that draws nothing (Running's mark has no shape: `_marked` writes only the space of no
+     width, and the line's grid still stretches the column to 1em, its words 21 px in) or one
+     set wider (its shape centred well off the edge) is read by what it draws, as any text (the
+     review of this reading, R12T-1). Where the mark is no column (a flex item, inline) its box
+     is its shape's either way. */
   const MARK_COLUMN = '.shep-nb-mark';
+  /* The rounding of a pixel either side: two texts within it are on one edge (`sameEdge`), and a
+     mark column within it of 1em is the design's (`markColumn`). */
+  const ON_EDGE = 1;
+  /* A mark column `c` (`MARK_COLUMN`) as the line draws it: its box when it is the design's
+     column and draws a shape, else what it draws (its shape, or nothing). */
+  const markColumn = (c) => {
+    const drawn = marks(c), box = unturned(c);
+    const em = parseFloat(getComputedStyle(c.parentElement).fontSize);
+    return drawn.length && box.width <= em + ON_EDGE ? [box] : drawn;
+  };
   const marks = (e) => {
     const out = [];
     const take = (q) => { if (q.width > 0 && q.height > 0) { out.push(q); } };
-    // An svg is one icon: its box, never its parts; a mark column the same (`MARK_COLUMN`).
+    // An svg is one icon: its box, never its parts; a mark column read once, as a whole (`markColumn`).
     const inColumn = (x) => { const c = x.parentElement.closest(MARK_COLUMN); return !!c && c !== e && e.contains(c); };
     const walker = document.createTreeWalker(e, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
       (x) => (x.parentElement.closest('svg') || inColumn(x) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
@@ -597,7 +613,8 @@ LOOK_JS = r"""
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (getComputedStyle(n.nodeType === 3 ? n.parentElement : n).visibility !== 'visible') { continue; }
       if (n.nodeType === 1) {
-        if (n.matches(`svg, img, ${MARK_COLUMN}`) || drawsBox(n)) { take(unturned(n)); }
+        if (n.matches(MARK_COLUMN)) { markColumn(n).forEach(take); }
+        if (n.matches('svg, img') || drawsBox(n)) { take(unturned(n)); }
         continue;
       }
       if (!/\S/.test(n.data)) { continue; }
@@ -627,7 +644,6 @@ LOOK_JS = r"""
   };
   /* **Two texts on one edge**, as the edge rule reads them (`startOf`): within the rounding of a
      pixel either side (`ON_EDGE`), so a test asks the rule's own question of one pair. */
-  const ON_EDGE = 1;
   const sameEdge = (a, b) => Math.abs(Math.round(startOf(a) - startOf(b))) <= ON_EDGE;
   /* Where a text's content is placed along its line (``start``, ``centre`` or ``end``), as it
      says itself: its ``text-align``; the ``justify-content`` of a flex row (its main axis

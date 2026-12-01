@@ -5506,7 +5506,11 @@ def test_the_layout_rules_read_a_bar_a_link_a_box_of_no_box_and_an_open_drawer(t
 #: by a spinner caught turned by 45 degrees, on the edge and 14 px in; and, in a second panel (the
 #: rule names six findings a panel), a notice's line (its status mark centred in a column of its
 #: own, as the shared notice style sets it) on the edge, its shape drawn narrower than its column
-#: (8 px: as a fallback font draws ○ 9 px wide in the 15 px column, on any host), and one 14 px in.
+#: (8 px: as a fallback font draws ○ 9 px wide in the 15 px column, on any host), and one 14 px in;
+#: and, in a third, two notices whose column is on the edge and no column of the design's: one that
+#: draws nothing (Running's mark has no shape: `renderers._marked` writes only the space of no
+#: width, and the line's grid still stretches the column to 1em, its words 21 px in) and one set
+#: 3em wide (``--shep-nb-mark-w``, its shape centred well off the edge).
 _EDGE_RULE_PAGE_JS = r"""
 const { chromium } = require('playwright');
 const LOOK_JS = __LOOK_JS__;
@@ -5522,8 +5526,9 @@ const LOOK_JS = __LOOK_JS__;
     .line { display: inline-block; flex: none; width: 880px; text-align: left; }
     .tag { display: inline-flex; padding: 0 8px; border: 1px solid #ccc; border-radius: 999px; background: #fff; }
     .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #99f; border-radius: 50%; transform: rotate(45deg); }
-    .shep-nb-line { display: grid; grid-template-columns: 1em minmax(0, 1fr); column-gap: 6px; align-items: baseline; margin: 0; }
+    .shep-nb-line { display: grid; grid-template-columns: var(--shep-nb-mark-w, 1em) minmax(0, 1fr); column-gap: 6px; align-items: baseline; margin: 0; }
     .shep-nb-mark { text-align: center; }
+    .shep-st-sp { font-size: 0; }
     .narrow-shape { font-size: 8px; }
   </style></head><body>
     <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
@@ -5546,6 +5551,10 @@ const LOOK_JS = __LOOK_JS__;
       <div class="shep-panel-hd"><h2 id="title2">Another panel</h2></div>
       <div class="shep-nb" id="edge-notice"><p class="shep-nb-line"><span class="shep-nb-mark narrow-shape" aria-hidden="true">&#9675;<span>&nbsp;</span></span><span class="shep-nb-text">A notice, its shape narrower than its column</span></p></div>
       <div class="shep-nb" id="edge-notice-in" style="margin-left: 14px"><p class="shep-nb-line"><span class="shep-nb-mark" aria-hidden="true">&#9675;<span>&nbsp;</span></span><span class="shep-nb-text">A notice 14 px in</span></p></div>
+    </div><div class="shep-panel" id="p3">
+      <div class="shep-panel-hd"><h2 id="title3">A third panel</h2></div>
+      <div class="shep-nb shep-nb-running" id="edge-notice-empty"><p class="shep-nb-line"><span class="shep-nb-mark shep-st-info" aria-hidden="true"><span class="shep-st-sp">&nbsp;</span></span><span class="shep-nb-text">A running job, its mark drawing nothing</span></p></div>
+      <div class="shep-nb" id="edge-notice-wide" style="--shep-nb-mark-w: 3em"><p class="shep-nb-line"><span class="shep-nb-mark" aria-hidden="true">&#9675;<span class="shep-st-sp">&nbsp;</span></span><span class="shep-nb-text">A notice whose mark column is 3em</span></p></div>
     </div></div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
   const layout = await page.evaluate(() => window.__shepLook.check().layout);
@@ -5578,7 +5587,14 @@ def test_the_edge_rule_reads_where_a_texts_words_start_and_passes_one_placed_at_
     A status mark in a column of its own (a notice's line) starts at its column: its shape is
     centred there, so where the shape's advance starts depends on the font drawing it (the Codex
     review of 88bbccd: a notice on its title's edge read "+3 px off" on a host whose fallback
-    font draws ○ 9 px wide), while a notice whose column is off the edge is still found."""
+    font draws ○ 9 px wide), while a notice whose column is off the edge is still found.
+
+    The review of that change (R12T-1): it read every mark column by its box, whatever the column
+    draws and however wide it is, so a column that draws nothing (Running's mark has no shape;
+    the grid still stretches it to 1em) passed with its words 21 px in, and so did a column wider
+    than the design's 1em with its shape drawn well off the edge. A column is read as the column
+    only when it is the design's (at most 1em of its line) and draws a shape; otherwise by what
+    it draws, as before: both are found."""
     from tests.fixtures.browser import LOOK_JS, node_with_playwright, run_node
 
     if node_with_playwright() is None:
@@ -5608,6 +5624,13 @@ def test_the_edge_rule_reads_where_a_texts_words_start_and_passes_one_placed_at_
     # draws ○ 9 px wide in the 15 px column); a notice whose column is 14 px in is found.
     assert not [e for e in found["edge"] if e.startswith("#edge-notice ")], found["edge"]
     assert [e for e in found["edge"] if e.startswith("#edge-notice-in +14 px off #title2")], found["edge"]
+    # The column is the design's only when it is at most 1em of its line and draws a shape (the
+    # review of the first fix, R12T-1): one that draws nothing is read by its words, after the 15 px
+    # column and its 6 px gap; one set 3em wide by its shape, centred well off the edge (how far in
+    # depends on the font drawing it).
+    assert [e for e in found["edge"] if e.startswith("#edge-notice-empty +21 px off #title3")], found["edge"]
+    assert [e for e in found["edge"]
+            if re.fullmatch(r"#edge-notice-wide \+\d+ px off #title3", e)], found["edge"]
 
 
 #: A static page for the rules the after screenshots asked for (the sweep's L7; `browser.LOOK_JS`'s
