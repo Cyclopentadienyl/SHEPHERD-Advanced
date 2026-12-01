@@ -3793,8 +3793,14 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   **Addresses**, "One address a line, tried in order. At most 4.", each checked as it is typed by
   the rule the save applies (`http` or `https`, a host, no user name, password, query or
   fragment), then **Save**, which saves them and applies them at once (a job takes the addresses
-  in effect when it starts; one running keeps its own), and **Close**. Each role keeps its draft
-  while another is chosen. Then **Files (n)**: each kept file's digest (12 hex, with Copy), the
+  in effect when it starts; one running keeps its own), and **Close**. *2026-12-01 (BACKLOG 83):*
+  Save also stores an address the server will not fetch, and says so in its note and on the role's
+  row: "Will not be fetched: 127.0.0.1 is not a public address, and the server's configuration
+  does not allow it.", the setting only in a trailing Ref (`ontology.allowed_hosts`, deployment
+  configuration, §4.5); no page control admits such a host. Save judges a written address by the
+  download's own destination rule and looks no name up, so its note says the next Get "checks a
+  name's address when it fetches it". The note stands beside Save and Close while it is one line,
+  else on a line of its own under them. Each role keeps its draft while another is chosen. Then **Files (n)**: each kept file's digest (12 hex, with Copy), the
   version it declares, how far it was checked and how it was acquired, its receipt behind
   "Details ›". A file with no receipt has **Check**, which makes checking it that role's part of
   the next Get. A file the latest job did not keep reads "✕ Not kept. …", why and the addresses
@@ -4450,10 +4456,12 @@ it. Three panels:
   workspace, version and checkpoint the server finds again in its lists, and **the full model
   fingerprint and version digest the page showed as the expected ones**: the run refuses before
   measuring when the file or the version it reads holds other bytes. Start says why it is off,
-  beside it: what holds the GPU first, by the phrase "GPU in use" as Training's and Fine-tune's
-  starts say it (it opens the GPU chip's reason: the holder, and where to stop this service's
-  inference when a model served on CUDA holds it; since 2026-11-24), since no choice enables it
-  while that lasts, then a choice missing or another graph, in the page's words led by what it
+  beside it: first a server with no usable GPU, by the phrase "No usable GPU here" (its bubble:
+  "This server has no usable GPU, so tests and model loads cannot run here.", the development
+  route only in its Ref line; *2026-12-01, BACKLOG 84*), then what holds the GPU, by the phrase
+  "GPU in use" as Training's and Fine-tune's starts say it (it opens the GPU chip's reason: the
+  holder, and where to stop this service's inference when a model served on CUDA holds it; since
+  2026-11-24), since no choice enables it while either lasts, then a choice missing or another graph, in the page's words led by what it
   needs; with the workspace's checkpoints listed and none chosen, "Choose the run, then the
   checkpoint to test.", the one place the page asks for that choice. A measurement's refusal
   names it by its words, its protocol name only in a trailing "Ref:" ("…which the
