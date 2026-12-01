@@ -693,6 +693,38 @@ class TestAnApplyIsKeyByKey:
         assert "sig=1" not in repr(legacy_row)
         assert view["phenotype_hpoa"].problem is None
 
+    @pytest.mark.parametrize("allowed", [(), ("127.0.0.1",)])
+    def test_the_source_view_says_what_the_next_get_will_not_fetch_with_no_lookup(
+            self, folders, service, tmp_path, monkeypatch, allowed):
+        """BACKLOG 83 (the owner's decision of 2026-12-01; A20-F1): a loopback source saved in
+        Datasets (A20's fixture route) was refused only by the Get ("4 of 4 files not kept").
+        Each role's addresses are now judged as the Get judges them, by the download's own
+        rule with the configured allowed hosts (`judge_source_urls`), with no lookup: an
+        address on the server's own network that the configuration does not allow is
+        ``unfetched``, a name is ``by_name`` (judged when it is fetched), and the hosts the
+        configuration allows are fetched. Fails on f219a9e: no such fields."""
+        import socket
+
+        from src.ontology import settings as settings_module
+
+        def refuse(*args, **kwargs):
+            raise AssertionError(f"a lookup was made: {args}")
+
+        monkeypatch.setattr(socket, "getaddrinfo", refuse)
+        legacy = tmp_path / "legacy.yaml"
+        legacy.write_text("ontology:\n  allowed_hosts:\n"
+                          + "".join(f"    - {host}\n" for host in allowed) if allowed else "{}\n")
+        monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+        fixture = "http://127.0.0.1:18931/mondo.obo"
+        assert service.save_source_urls("mondo", [fixture, f"{MIRROR}/mondo.owl"]).apply.applied
+        assert service.save_source_urls("hpo", ["http://10.1.2.3/hp.obo"]).apply.applied
+        view = service.source_settings_view()
+        assert view["mondo"].urls == (fixture, f"{MIRROR}/mondo.owl")
+        assert view["mondo"].by_name == (f"{MIRROR}/mondo.owl",)
+        assert view["mondo"].unfetched == (() if allowed else (fixture,))
+        assert view["hpo"].unfetched == ("http://10.1.2.3/hp.obo",) and view["hpo"].by_name == ()
+        assert view["phenotype_hpoa"].unfetched == () and view["phenotype_hpoa"].by_name
+
     @pytest.mark.parametrize("yaml_text, says", [
         ("ontology:\n  sources:\n    genes_to_phenotype:\n"
          "      - ftp://bob:pw123@mirror.example.org/g.txt\n",

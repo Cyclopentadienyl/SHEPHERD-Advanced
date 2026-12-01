@@ -1015,6 +1015,60 @@ def test_change_source_keeps_each_roles_draft_and_saves_one_role(store, monkeypa
     assert done == gr.update()
 
 
+@pytest.mark.parametrize("allowed", [False, True])
+def test_save_stores_an_address_the_server_will_not_fetch_and_warns_beside_it_and_on_its_row(
+        store, monkeypatch, tmp_path, allowed):
+    """BACKLOG 83 (the owner's decision of 2026-12-01; A20-F1): Change source… saved A20's
+    fixture route on 127.0.0.1 with no warning, and the next Get ended "4 of 4 files not
+    kept". No GUI control admits such a host (only the server's configuration does,
+    ``ontology.allowed_hosts``); Save still stores the address, and where the download's own
+    destination rule (judged with no lookup) will refuse it, the note beside Save and the
+    role's row say in one sentence that the server will not fetch it and why, the setting
+    only in the trailing Ref. A name is never looked up at Save: the note says the Get checks
+    it when it fetches it. An allowed host is fetched, so nothing warns. Fails on f219a9e:
+    "Saved at … The next Get takes them." alone, and no warning on the row."""
+    import html as html_lib
+    import socket
+
+    from src.ontology import settings as settings_module
+    from tests.fixtures.operator_access import operator_request
+
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a lookup was made: {args}")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    config = tmp_path / "deployment.yaml"
+    config.write_text("ontology:\n  allowed_hosts:\n    - 127.0.0.1\n" if allowed else "{}\n")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", config)
+    data = sv.read_sources(operator=True)
+    fixture = "http://127.0.0.1:18931/mondo.obo"
+    text = f"{fixture}\nhttps://mirror.example/mondo.owl"
+    drafts, said, done = sv._on_save_source(data, "mondo", text, {},
+                                            operator_request(monkeypatch))
+    assert done and drafts == {}
+    # Stored whatever the rule finds: the next Get takes it.
+    assert locations.source_settings_view()["mondo"].urls == (
+        fixture, "https://mirror.example/mondo.owl")
+    def words(html):
+        return [" ".join(html_lib.unescape(re.sub(r"<[^>]+>", "", line)).split())
+                for line in re.findall(r"<p[^>]*>(.*?)</p>", html)]
+
+    note = words(said)
+    assert note[0].startswith("● Saved at ") and note[0].split(" UTC. ", 1)[1] == (
+        "The next Get takes them, and checks a name's address when it fetches it.")
+    warning = ("▲ Will not be fetched: 127.0.0.1 is not a public address, and the server's "
+               "configuration does not allow it. Ref: ontology.allowed_hosts (deployment "
+               "configuration)")
+    row = words(sv.roles_table_html(sv.read_sources(operator=True), "mondo", {}, {},
+                                    ticks_on=True))
+    if allowed:
+        assert note[1:] == [] and not any("Will not be fetched" in line for line in row), row
+    else:
+        assert note[1:] == [warning], note
+        assert row == [warning], "said once, on MONDO's row"
+        assert 'shep-st-warn' in said and '<code class="shep-tok">' in said
+
+
 def test_the_save_rules_words_stand_beside_the_address_field():
     usable = sv.urls_check_html("https://purl.obolibrary.org/obo/mondo.obo")
     assert sv.URLS_FORMAT in usable and "shep-st-error" not in usable and "refused" not in usable

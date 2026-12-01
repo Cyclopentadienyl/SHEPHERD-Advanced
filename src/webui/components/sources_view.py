@@ -122,6 +122,7 @@ import time
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 import gradio as gr
 
@@ -223,6 +224,13 @@ LEVEL_WORDS = {"none": "Nothing arrived whole", "received": "Received, every byt
 #: Where a role's addresses come from (`OntologySettings.url_layers`).
 LAYER_WORDS = {"settings": "Set in Datasets.", "deployment.yaml": "From the deployment configuration.",
                "config_path": "From a configuration file.", "built-in": "Built-in."}
+#: **The setting that admits a host on the server's own network, named only in a trailing
+#: Ref** (BACKLOG 83, the owner's decision of 2026-12-01: no GUI control admits a private or
+#: loopback host; only the server's own configuration does).
+ALLOWED_HOSTS_REF = "ontology.allowed_hosts"
+#: The Save note's tail while the addresses saved name a host (BACKLOG 83): Save judges no name,
+#: since that needs a lookup; the next Get judges it by the address it resolves to.
+NAMES_WHEN_FETCHED = "and checks a name's address when it fetches it"
 #: The element ids of the view's controls (R-WHY's ``data-for``).
 GET_ID = "shep-ds-src-get"
 CANCEL_ID = "shep-ds-src-cancel"
@@ -533,6 +541,30 @@ def _job_word(data: Mapping[str, Any], role: str) -> str:
     return ""
 
 
+def unfetched_html(urls: Sequence[str]) -> str:
+    """**An address the next Get will not fetch, said in one sentence** (BACKLOG 83): its
+    host and why, the consequence first, the setting only in the trailing Ref
+    (`ALLOWED_HOSTS_REF`); "" for none. `urls`: those the download's own destination rule
+    refuses with no lookup (`data_locations.SourceSetting.unfetched`), a loopback, private or
+    link-local address the server's configuration does not allow. Said on the role's row and
+    beside Save after a save (`save_outcome_html`)."""
+    hosts: List[str] = []
+    for url in urls:
+        host = urlsplit(str(url)).hostname or str(url)
+        if host not in hosts:
+            hosts.append(host)
+    if not hosts:
+        return ""
+    one = len(hosts) == 1
+    named = hosts[0] if one else ", ".join(hosts[:-1]) + " and " + hosts[-1]
+    what = "is not a public address" if one else "are not public addresses"
+    words = (f"Will not be fetched: {named} {what}, and the server's configuration does not "
+             f"allow {'it' if one else 'them'}.")
+    ref = (f'<span class="shep-muted">Ref: {r.token_html(ALLOWED_HOSTS_REF)} '
+           "(deployment configuration)</span>")
+    return r.marked_line("warn", words, after=ref)
+
+
 def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -> str:
     """A row's **Ready to build** cell: the ready files' count ("● 1 file", "new, 07:46 UTC"
     for one the latest job kept today), the others muted ("+1 not checked", "+1 not usable"),
@@ -566,7 +598,9 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
     method = (choices.get(role) or {}).get("method")
     pick = (r.status_mark("neutral", "Picked, not checked yet") if method == "server_file" else
             r.status_mark("neutral", SENT_NOT_CHECKED) if method == "upload" else "")
-    lines = [part for part in (first, word, pick) if part]
+    # An address of the configured source the next Get will not fetch (BACKLOG 83).
+    unfetched = unfetched_html(((data.get("sources") or {}).get(role) or {}).get("unfetched") or ())
+    lines = [part for part in (first, word, pick, unfetched) if part]
     return "".join(f'<div class="shep-ds-cell">{part}</div>' if len(lines) > 1 else part
                    for part in lines)
 
@@ -1555,8 +1589,26 @@ def _on_save_source(data: Mapping[str, Any], role: Any, text: Any, drafts: Mappi
         return [drafts, r.marked_line("error", words), gr.update()]
     drafts.pop(role, None)
     stamp = datetime.now(timezone.utc).strftime("%H:%M UTC")
-    return [drafts, r.marked_line("ok", f"Saved at {stamp}. The next Get takes them."),
+    # What the next Get takes now, judged by its own destination rule with no lookup (BACKLOG
+    # 83): Save stores the addresses whatever it finds, and says what will not be fetched.
+    found = locations.source_settings_view().get(role)
+    return [drafts, save_outcome_html(stamp, found._asdict() if found else {}),
             {"at": time.monotonic_ns()}]
+
+
+def save_outcome_html(stamp: str, found: Mapping[str, Any]) -> str:
+    """**Beside Save, after a save**: "Saved at …" and that the next Get takes the addresses,
+    checking a name's address when it fetches it (`NAMES_WHEN_FETCHED`: Save judges no name,
+    which needs a lookup); then, where the download's destination rule will refuse an
+    address it judges now, the warning the role's row says too (`unfetched_html`: BACKLOG
+    83). `found`: the role's addresses as the next Get takes them
+    (`data_locations.SourceSetting`, as a mapping)."""
+    tail = f", {NAMES_WHEN_FETCHED}" if found.get("by_name") else ""
+    saved = r.marked_line("ok", f"Saved at {stamp}. The next Get takes them{tail}.")
+    warning = unfetched_html(found.get("unfetched") or ())
+    # Said of a name or with its warning the note is more than a short line: drawn under Save
+    # and Close (`PAGE_CSS`).
+    return f'<div class="shep-ds-wide">{saved}{warning}</div>' if tail or warning else saved
 
 
 #: The hidden component the page's tick hands a change of the Sources view over through
@@ -1873,6 +1925,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-wait {{ color: var(--shep-text-2); }}
 {_PAGE} .shep-ds-job {{ font-size: var(--shep-body-size); }}
 {_PAGE} .shep-ds-ftline + .shep-ds-ftline {{ margin-top: var(--shep-space-1); }}
+/* Save's note with a warning (BACKLOG 83, `save_outcome_html`) is more than a line: the full-width
+   note under the foot's buttons, from its left edge (the skill's §2: a message never shares a
+   row with buttons beyond one line). */
+{_PAGE} .shep-panel-ft > .shep-ds-ftnote:has(.shep-ds-wide) {{ flex-basis: 100% !important; }}
 {_PAGE} .shep-ds-sub2 {{
   display: block; margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2);
   line-height: var(--shep-lh-prose); max-width: var(--shep-measure); font-weight: 400;
@@ -1915,6 +1971,7 @@ PAGE_CSS = f"""
 
 __all__ = [
     "ADD",
+    "ALLOWED_HOSTS_REF",
     "CANCEL_DOWNLOAD",
     "CHANGE_SOURCE",
     "DETAILS_NONE",
@@ -1943,8 +2000,10 @@ __all__ = [
     "plan",
     "read_sources",
     "roles_table_html",
+    "save_outcome_html",
     "selected_role",
     "signature",
     "size_note",
+    "unfetched_html",
     "urls_check_html",
 ]
