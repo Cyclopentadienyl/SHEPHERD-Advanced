@@ -199,7 +199,7 @@ from src.webui.components.workspaces import (
     workspace_binding,
 )
 from src.webui.operator_access import operator_access
-from src.webui.shell import page_elem_id, picked, plain_html, unread_choice
+from src.webui.shell import page_elem_id, picked, plain_html, progress_on, unread_choice
 from src.webui.style import SIDE
 
 logger = logging.getLogger(__name__)
@@ -3005,12 +3005,16 @@ def create_test_page(ctx: Any) -> None:
                 *_run_outputs(page, models, binding, ws, label, key, protocol, job, _gpu(page)),
                 *_result_outputs(page, reports, models, run_id, job, binding, ws, label, key)]
 
+    # Each act shows its progress on the one component its answer is drawn in (the shell's
+    # page contract): a workspace picked, its facts under the select; ↻, the Run select it
+    # lists again; Start, Cancel, Register and a note, their own outcome lines.
     picked(workspace)(_on_workspace,
                       inputs=[page_state, workspace, version, model_state, measurement_state,
                               models_state, selected_report],
                       outputs=[models_state, binding_state_, reports_state, selected_report,
                                *cohort_outputs, *run_outputs, *result_outputs],
-                      show_progress="minimal", **one_at_a_time, **every_one) \
+                      **progress_on(workspace_info),
+                      **one_at_a_time, **every_one) \
         .then(**ctx.chip_refresh)
 
     def _on_version(page, binding, models, ws, label, key, protocol, current_report,
@@ -3103,7 +3107,7 @@ def create_test_page(ctx: Any) -> None:
                        inputs=[page_state, binding_state_, workspace, version, model_state,
                                measurement_state, models_state, reports_state, selected_report],
                        outputs=[models_state, *run_outputs, *result_outputs],
-                       show_progress="minimal",
+                       **progress_on(run_select),
                        **one_at_a_time) \
         .then(**ctx.chip_refresh)
 
@@ -3183,7 +3187,7 @@ def create_test_page(ctx: Any) -> None:
     # Start carries the Run select as the reader sees it (`_on_start`).
     start.click(_on_start, inputs=[page_state, models_state, workspace, version, run_select,
                                    model, measurement, record, deterministic],
-                outputs=[action_out], show_progress="minimal") \
+                outputs=[action_out], **progress_on(action_out)) \
         .then(_after_act, inputs=after_inputs, outputs=after_outputs, show_progress="hidden",
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
@@ -3197,7 +3201,7 @@ def create_test_page(ctx: Any) -> None:
         return _outcome_box("amber", str(result.get("error") or "Nothing was cancelled."), roots)
 
     cancel.click(_on_cancel, inputs=[page_state, cancel_job], outputs=[action_out],
-                 show_progress="minimal") \
+                 **progress_on(action_out)) \
         .then(_after_act, inputs=after_inputs, outputs=after_outputs, show_progress="hidden",
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
@@ -3291,7 +3295,7 @@ def create_test_page(ctx: Any) -> None:
 
     register.click(_on_register, inputs=[page_state, reports_state, models_state, workspace,
                                          selected_report],
-                   outputs=[register_out], show_progress="minimal") \
+                   outputs=[register_out], **progress_on(register_out)) \
         .then(_after_act, inputs=after_inputs, outputs=after_outputs, show_progress="hidden",
               **one_at_a_time) \
         .then(**ctx.chip_refresh)
@@ -3306,7 +3310,7 @@ def create_test_page(ctx: Any) -> None:
 
     note_btn.click(_on_note, inputs=[page_state, reports_state, selected_report, note_who,
                                      note_what],
-                   outputs=[note_out, note_what], show_progress="minimal") \
+                   outputs=[note_out, note_what], **progress_on(note_out)) \
         .then(_after_act, inputs=after_inputs, outputs=after_outputs, show_progress="hidden",
               **one_at_a_time) \
         .then(**ctx.chip_refresh)

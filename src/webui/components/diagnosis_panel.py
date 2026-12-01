@@ -3690,7 +3690,7 @@ def create_diagnosis_tab(ctx: Any) -> None:
     and after a model change; its help and the fields' go behind the shared
     ⓘ."""
     from src.webui.components.model_list import MODEL_LIST_JS, workspace_line_html
-    from src.webui.shell import picked, plain_html
+    from src.webui.shell import picked, plain_html, progress_on
 
     ctx.help.fields(FIELD_HELP)
     ctx.help.topics(TOPIC_HELP)
@@ -4188,12 +4188,19 @@ def create_diagnosis_tab(ctx: Any) -> None:
     # against the generation as it is now (`answered_inputs`): an edit made
     # while the run was in flight clears it from the session's state as any
     # edit does. Outside the queue, so it follows the answer at once.
+    # **While it runs, the results body alone shows it** (BACKLOG 88,
+    # 2026-12-01): Gradio's spinner and elapsed time over the region its answer
+    # fills (the skill's §6: running is a spinner, there only). The card and
+    # the rest stay as they are until the answer writes them. Before, its 28
+    # outputs, the card's too, were each dimmed under a timer of their own: for
+    # the whole run from 83090f9, and up to 88bbccd until the card's 5 s poll
+    # wrote over the ones it shares at its first tick.
     run_btn.click(_run_diagnosis,
                   inputs=[phenotype_input, patient_id_input, top_k_input, explanations_input,
                           card_state, handle.phase, identity_view, genes_input, cohort_input,
                           inputs_gen],
                   outputs=outputs(*dict.fromkeys(result_names + card_names + identity_names)),
-                  js=INPUTS_GEN_JS
+                  js=INPUTS_GEN_JS, **progress_on(*outputs("results_body"), elapsed=True)
                   ).then(_answered_inputs, inputs=[results_state, card_state, inputs_gen],
                          outputs=edited["outputs"], js=INPUTS_GEN_JS, queue=False,
                          show_progress="hidden")

@@ -150,7 +150,7 @@ from src.webui.components import renderers as r
 from src.webui.components.help import REF_PREFIX, help_button
 from src.webui.exports import download_update, file_slug, write_new
 from src.webui.operator_access import operator_access
-from src.webui.shell import picked, plain_html
+from src.webui.shell import picked, plain_html, progress_on, running_line
 
 #: The segment's value in the detail's segment control (`models_page`'s).
 RESULTS = mp.RESULTS
@@ -1812,6 +1812,10 @@ def create_results_segment() -> Dict[str, Any]:
             parts["scope"] = gr.Radio(choices=SCOPE_CHOICES, value=FAMILY, label="Scope",
                                       show_label=False, elem_id="shep-rs-scope",
                                       elem_classes=["shep-seg"], container=False)
+            # A read's running mark, beside ↻ (the segment's first row, under the
+            # control that opens it): in view when the reader acts, where the
+            # tables it fills may lie under the detail's edge.
+            parts["reading"] = running_line("shep-rs-reading")
             parts["again"] = gr.Button("↻ Read again", size="sm", elem_id="shep-rs-again")
         with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
             for name, label in FILTERS:
@@ -1835,6 +1839,9 @@ def create_results_segment() -> Dict[str, Any]:
             parts["format"] = gr.Radio(choices=EXPORT_FORMATS, value="csv", label="Format",
                                        elem_id="shep-rs-format")
             parts["export"] = gr.Button("Export", size="sm", elem_id="shep-rs-export")
+            # Export's running mark, beside it: its note, under the row, may lie
+            # under the detail's edge.
+            parts["exporting"] = running_line("shep-rs-exporting")
         # The export downloads by its link (`exports.offer`: an opaque id,
         # never the file's path), shown once a file is written.
         parts["file"] = gr.Button("⬇ Download", size="sm", visible=False,
@@ -1851,11 +1858,15 @@ def wire_results_segment(parts: Mapping[str, Any], *, seg: Any, listing: Any,
                parts["compare"]]
     shown_inputs = [seg, parts["state"], listing, selected, parts["scope"], *filters,
                     parts["chosen"], parts["differences"]]
-    seg.input(_on_results_open, inputs=shown_inputs, outputs=outputs, show_progress="minimal")
+    # Each act shows its progress on its own line, in view when the reader acts (the shell's
+    # page contract; the R12 recheck's R3-N2, 2026-12-01): the opening and a read beside ↻,
+    # an export beside Export. On the tables and the note it fell under the detail's edge.
+    seg.input(_on_results_open, inputs=shown_inputs, outputs=outputs,
+              **progress_on(parts["reading"]))
     parts["again"].click(_on_results_read,
                          inputs=[listing, selected, parts["scope"], *filters,
                                  parts["differences"]],
-                         outputs=outputs, show_progress="minimal")
+                         outputs=outputs, **progress_on(parts["reading"]))
     gr.on([parts["scope"].input, *(picked(f) for f in filters), selected.change, listing.change],
           _on_results_shown, inputs=shown_inputs, outputs=outputs, show_progress="hidden",
           trigger_mode="always_last")
@@ -1866,7 +1877,7 @@ def wire_results_segment(parts: Mapping[str, Any], *, seg: Any, listing: Any,
                           inputs=[parts["state"], listing, selected, parts["scope"],
                                   parts["chosen"], parts["which"], parts["format"]],
                           outputs=[parts["file"], parts["export_note"]],
-                          show_progress="minimal")
+                          **progress_on(parts["exporting"]))
 
 
 __all__ = [

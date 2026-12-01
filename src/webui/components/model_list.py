@@ -244,7 +244,7 @@ from src.webui.components.served_status import (
     serving_workspace,
 )
 from src.webui.operator_access import operator_access
-from src.webui.shell import picked, plain_html
+from src.webui.shell import picked, plain_html, progress_on
 from src.webui.style import CELL_ROOMY, CELL_WHOLE, COL_OPT, COL_TWIN, FIT, FIT_WIDE
 
 logger = logging.getLogger(__name__)
@@ -3793,13 +3793,15 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                              fold_state, session))
         return done if done is not None else (gr.update(),) * len(refresh_outputs)
 
-    # What the list draws, where the page shows that it is being read.
-    read_into = [workspace, count, rows, facts, load, reason, note]
+    # Where the page shows that the list is being read: its count line, the
+    # one component, in the list's head, in view however far its rows are
+    # scrolled (the shell's page contract; BACKLOG 88; the R12 recheck's
+    # R3-N2, 2026-12-01: on the rows, the mark was drawn at the top of a
+    # region the reader may have scrolled down).
     refresh_outputs = [listing, selected, workspace, show_older, said, drawn]
     refresh = {"fn": _refresh,
                "inputs": [workspace, show_older, view, listing, selected, search, fold, clock],
-               "outputs": refresh_outputs, "show_progress": "minimal",
-               "show_progress_on": read_into}
+               "outputs": refresh_outputs, **progress_on(count)}
     picked(workspace)(**refresh)
 
     def _select(data, current, older, current_view, query, fold_state, evt: gr.EventData,
@@ -3958,9 +3960,11 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                 gr.update(value=f"Keep {old}" if new_plan["from"].get("sha256") else "Cancel"),
                 "confirming", draw_token())
 
+    # Its progress where its answer is drawn, the confirmation (the shell's
+    # page contract: one component).
     load.click(_request, inputs=[listing, selected],
-                      outputs=[plan, confirm, confirm_html, said, reload_button, keep_button,
-                               phase, drawn]).then(**ctx.chip_refresh)
+               outputs=[plan, confirm, confirm_html, said, reload_button, keep_button,
+                        phase, drawn], **progress_on(confirm_html, elapsed=True)).then(**ctx.chip_refresh)
 
     page_inputs = list((on_loading or {}).get("inputs") or [])
     page_outputs = list((on_loading or {}).get("outputs") or [])

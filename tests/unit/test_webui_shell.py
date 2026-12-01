@@ -170,6 +170,407 @@ def test_the_shared_timers_are_outside_the_tabs(built):
     assert (ctx.timer_fast.value, ctx.timer_slow.value) == (shell.FAST_SECONDS, shell.SLOW_SECONDS)
 
 
+def test_a_listener_that_shows_no_progress_has_no_progress_targets(built):
+    """BACKLOG 88 (2026-12-01): Gradio 6.30's browser client writes, at an event's start
+    and at each of its answers, the loading status of every component any listener has had
+    as a progress target (its outputs unless it names others), and reads again the value
+    of every component under one that is a container. The page load's `_restore` outputs
+    the two navigation ``gr.Tabs``, which hold every page, and the timers' polls ran on
+    every page, so once every page had been shown each event cost the browser about half
+    a second and an act's answer waited behind the polls' (the shared walk's stall at
+    Training's Continue drawer). A listener that shows no progress
+    (``show_progress="hidden"``) names no progress target (``show_progress_on=[]``), so
+    its events add none to the pass, and no listener's events make the browser visit the
+    navigation; where a listener that shows progress shows it is the next test's."""
+    demo, ctx = built
+    deps = demo.get_config_file()["dependencies"]
+    hidden = [d for d in deps if d["show_progress"] == "hidden"]
+    assert len(hidden) > 100
+    assert [d["id"] for d in hidden if d["show_progress_on"] != []] == []
+    targets = {t for d in deps
+               for t in (d["outputs"] if d["show_progress_on"] is None else d["show_progress_on"])}
+    assert not targets & {ctx.nav._id, ctx.research_nav._id}
+    # The shell's own polls and its restore are among them: they name no target.
+    named = {demo.fns[d["id"]].name: d for d in hidden}
+    assert named["_restore"]["show_progress_on"] == [] and named["read_chips"]["show_progress_on"] == []
+    # Applied once more, it changes nothing.
+    assert shell.no_hidden_progress_targets(demo) == 0
+
+
+#: **The most progress targets Gradio's loading-status pass may visit** (BACKLOG 88, the
+#: R12 review's T88-R1, 2026-12-01): the components that listeners showing their progress name
+#: (`test_a_listener_that_shows_progress_names_the_one_component_where_it_shows`), 17 since
+#: that review. Room for a few more acts, not for a listener's outputs again (160 at
+#: ``83090f9``, 524 at ``88bbccd``, counted the same way).
+PROGRESS_TARGETS_MOST = 24
+
+
+def test_a_listener_that_shows_progress_names_the_one_component_where_it_shows(built):
+    """BACKLOG 88 (the R12 review of ``83090f9``, T88-R1, 2026-12-01): with the hidden
+    listeners naming no target, Gradio 6.30's loading-status pass still took 78-82 % of
+    the browser's main thread once every page had been shown. At every event's start and
+    at each of its answers, the client writes the loading status of every component in
+    its record, each found by a search of the whole layout, and reads again the value of
+    every component under one that is a container; a hidden listener's event, a timer's
+    tick included, adds no output but still pays for the record. The record holds the
+    progress targets of every listener that ran, and the listeners showing progress kept
+    their outputs as their targets: up to 38 each (38 and 30 for Test's workspace and ↻,
+    28 for Diagnosis' Run, 25 for Datasets' import form, 20 for Models' opening) and
+    containers among them (Test's note form, Models' results segment, Diagnosis' change
+    drawer and identity panel), 160 components in all. (It also holds the inputs of every
+    listener whose event has completed, which Gradio keeps whatever the listener names:
+    BACKLOG 88.)
+
+    A listener (with a server function) that shows its progress names where
+    (``show_progress_on``): the one component its answer is drawn in, never a container
+    (Tabs, Tab, Column, Row, Group, Accordion and the like draw no progress, and each of
+    their descendants is read again at every pass) or a State (drawn nowhere); one whose
+    outputs are States only names none (``[]``). Their total stays under
+    `PROGRESS_TARGETS_MOST`."""
+    from gradio.blocks import BlockContext
+    from gradio.components import Component
+
+    demo, _ctx = built
+    config = demo.get_config_file()
+    deps = config["dependencies"]
+    shown = [d for d in deps if d["backend_fn"] and d["show_progress"] != "hidden"]
+    assert len(shown) >= 20
+
+    def name(dep):
+        fn = demo.fns[dep["id"]]
+        return f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}"
+
+    assert [name(d) for d in shown if d["show_progress_on"] is None] == []
+    assert [(name(d), len(d["show_progress_on"])) for d in shown
+            if len(d["show_progress_on"]) > 1] == []
+    # None only where nothing it writes is drawn: every output a State (the R12 recheck's N2,
+    # 2026-12-01; a listener that shows progress and names none shows it nowhere).
+    assert [name(d) for d in shown if d["show_progress_on"] == []
+            and not all(isinstance(demo.blocks[o], gr.State) for o in d["outputs"])] == []
+    targets = {t for d in deps if d["backend_fn"]
+               for t in (d["outputs"] if d["show_progress_on"] is None else d["show_progress_on"])}
+    # A container: a layout block (Gradio 6.30's gr.HTML is a BlockContext too, but a
+    # component that draws its own progress), or any block holding others in the layout.
+    holds = {node["id"] for node in _walk(config["layout"]) if node.get("children")}
+
+    def drawn_on_nothing(block):
+        return (block._id in holds or isinstance(block, gr.State)
+                or (isinstance(block, BlockContext) and not isinstance(block, Component)))
+
+    assert sorted((type(demo.blocks[t]).__name__, getattr(demo.blocks[t], "elem_id", None))
+                  for t in targets if drawn_on_nothing(demo.blocks[t])) == []
+    assert 0 < len(targets) <= PROGRESS_TARGETS_MOST, len(targets)
+
+
+def test_a_listener_that_shows_progress_shows_the_running_mark_where_it_shows(built):
+    """BACKLOG 88 (the R12 recheck's N3, 2026-12-01): narrowed to one ``gr.HTML`` with
+    ``show_progress="minimal"``, most acts showed no running mark at all: Gradio 6.30 draws
+    neither a timer nor a spinner there, only the line dimmed, which reads as a disabled hint
+    (a Test workspace pick, a Kind, the list's read, Models' opening, Preview, Import, Results'
+    read, a Save beside its button). The skill's §6: running is the spinner and its word, where
+    the answer will appear. Every listener that shows progress on a ``gr.HTML`` with
+    ``"minimal"`` gives it `style.RUNNING_MARK` (`shell.progress_on`), whose rule draws them
+    while Gradio marks it pending (the next test draws it); one with ``"full"`` (an act that
+    runs for seconds and shows its elapsed time) never names a line that also draws it."""
+    from src.webui.style import RUNNING_MARK
+
+    demo, _ctx = built
+    deps = demo.get_config_file()["dependencies"]
+    shown = [(d, demo.blocks[d["show_progress_on"][0]]) for d in deps
+             if d["backend_fn"] and d["show_progress"] != "hidden" and d["show_progress_on"]]
+
+    def marked(block):
+        return RUNNING_MARK in (block.elem_classes or [])
+
+    def name(dep):
+        fn = demo.fns[dep["id"]]
+        return f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}"
+
+    assert {d["show_progress"] for d, _block in shown} == {"minimal", "full"}
+    assert [name(d) for d, block in shown if d["show_progress"] == "minimal"
+            and isinstance(block, gr.HTML) and not marked(block)] == []
+    assert [name(d) for d, block in shown if d["show_progress"] == "full" and marked(block)] == []
+    assert len([d for d, block in shown if marked(block)]) >= 15
+
+
+_RUNNING_MARK_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#t-go-text');
+  // What a line draws: its pending mark (Gradio's), the word and the ring (the shared rule's
+  // ::after and ::before), whether it is drawn at all, and its height.
+  const look = (id) => page.evaluate((i) => {
+    const el = document.getElementById(i), c = el.querySelector(':scope > .html-container');
+    const ring = getComputedStyle(el, '::before'), word = getComputedStyle(el, '::after');
+    return { pending: c.classList.contains('pending'), word: word.content, color: word.color,
+             at: [word.position, word.left, word.top], ring: ring.content, spin: ring.animationName,
+             ringColor: ring.borderTopColor, shown: getComputedStyle(el).display !== 'none',
+             ground: word.backgroundColor, words: getComputedStyle(c).visibility,
+             height: Math.round(el.getBoundingClientRect().height), text: c.innerText.trim() };
+  }, id);
+  const out = { idle: {}, running: {}, answered: {} };
+  // Each act in turn (Gradio runs one listener at a time here): before, while it runs, after.
+  for (const line of ['empty', 'text', 'form']) {
+    out.idle[line] = await look('t-' + line);
+    await page.click('#t-go-' + line);
+    await page.waitForFunction((i) => !!document.querySelector('#' + i + ' > .html-container.pending'), 't-' + line, { timeout: 20000 });
+    // Past Gradio's own 0.15 s transition on the line (its words fade, then are not drawn).
+    await page.waitForTimeout(500);
+    out.running[line] = await look('t-' + line);
+    await page.waitForFunction(() => !document.querySelector('.html-container.pending'), null, { timeout: 30000 });
+    await page.waitForTimeout(500);
+    out.answered[line] = await look('t-' + line);
+  }
+  // The running state's colour (§6), as the page resolves it.
+  out.status = await page.evaluate(() => { const p = document.createElement('span'); p.style.color = 'var(--shep-status-info)';
+    document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_while_an_act_runs_its_line_draws_the_running_mark(tmp_path):
+    """BACKLOG 88 (the R12 recheck's N3, 2026-12-01), the drawing: in Gradio 6.30 as the
+    dashboard mounts it, a line wired with `shell.progress_on` draws, while its act runs,
+    the running mark on its first line (the word Running in the running state's
+    colour, the turning ring beside it) in the place of its own words, which are not drawn,
+    and with no ground of its own (the R12 recheck's R3-N2: its panel-coloured plate hid the
+    Models detail's edge cue under Export's note). An empty note a page hides while it says
+    nothing is drawn for it, one line high: under a bar, and in the Datasets form (the
+    recheck's R3-N1: hidden there by the form's rule, Kind showed no mark;
+    `style.SAYS_NOTHING`). Before and after the act it draws nothing of it. At ``cd10f11``
+    the same lines only dimmed; at ``f14799e`` the form's note was hidden while it ran and
+    the mark drew the panel's ground over the words it covered."""
+    import time
+
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+
+    def slow(answer):
+        def run():
+            time.sleep(3)
+            return answer
+        return run
+
+    with gr.Blocks() as demo:
+        with gr.Row(elem_classes=["shep-bar"]):
+            empty = shell.plain_html("", elem_id="t-empty", elem_classes=["shep-bar-note"])
+        text = shell.plain_html("<p>Read 2026-12-01 10:00 UTC: 3 runs, 5 saved files.</p>",
+                                elem_id="t-text")
+        # The Datasets form as Import a version builds it: Kind's note, empty while the import
+        # folder is set, directly in the form's column.
+        with gr.Column(elem_id=shell.page_elem_id("datasets")):
+            with gr.Column(elem_classes=["shep-ds-scroll", "shep-ds-form"]):
+                form = shell.plain_html("", elem_id="t-form")
+        save = gr.Button("Save", elem_id="t-go-empty")
+        again = gr.Button("Read again", elem_id="t-go-text")
+        kind = gr.Button("Kind", elem_id="t-go-form")
+        save.click(slow("<p>Saved.</p>"), outputs=[empty], **shell.progress_on(empty))
+        again.click(slow("<p>Read again: 3 runs.</p>"), outputs=[text], **shell.progress_on(text))
+        kind.click(slow(""), outputs=[form], **shell.progress_on(form))
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_RUNNING_MARK_JS, tmp_path, base[:-len("gradio_api")])
+    for line in ("empty", "text", "form"):
+        idle, running, answered = (seen[step][line] for step in ("idle", "running", "answered"))
+        assert idle["word"] == "none" and idle["ring"] == "none" and not idle["pending"], idle
+        assert running["pending"] and running["word"] == '"Running"', running
+        assert running["ring"] == '""' and running["spin"] == "shep-spin", running
+        assert running["shown"] and running["height"] >= 19, (line, running)
+        assert answered["word"] == "none" and not answered["pending"], answered
+    # No ground of its own: a region's edge cue under it stays drawn (R3-N2).
+    assert [line for line in ("empty", "text", "form")
+            if seen["running"][line]["ground"] != "rgba(0, 0, 0, 0)"] == [], seen["running"]
+    # Over a line's words, in their place: the words kept, not drawn, the mark on their first
+    # line; a line that says nothing is the mark's one line, in its flow.
+    assert seen["running"]["text"]["at"] == ["absolute", "0px", "0px"], seen["running"]["text"]
+    assert seen["running"]["text"]["words"] == "hidden", seen["running"]["text"]
+    assert seen["answered"]["text"]["words"] == "visible", seen["answered"]["text"]
+    assert seen["running"]["empty"]["at"][0] == seen["running"]["form"]["at"][0] == "static"
+    # The word in the running state's colour (§6).
+    assert seen["running"]["text"]["color"] == seen["status"] != "", seen
+    # The empty notes, hidden while they say nothing, are drawn while their act runs, and
+    # hidden again after an answer that says nothing.
+    assert not seen["idle"]["empty"]["shown"] and not seen["idle"]["form"]["shown"]
+    assert not seen["answered"]["form"]["shown"], seen["answered"]["form"]
+    assert seen["answered"]["empty"]["text"] == "Saved." and seen["answered"]["text"]["text"] == (
+        "Read again: 3 runs.")
+
+
+_RUNNING_LINE_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#t-go-reading-a');
+  await page.waitForTimeout(500);
+  for (const k of ['a', 'b']) {
+    // Each row's boxes, the line's, and its mark's (the ring and the word drawn in it: where the
+    // line takes no room, toward its control's free side), the choices' words cut or whole.
+    const look = (line, button, choice) => page.evaluate(([l, b, c]) => {
+      const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+      const el = document.getElementById(l), row = el.parentElement, word = getComputedStyle(el, '::after');
+      const shown = getComputedStyle(el).display !== 'none', r = el.getBoundingClientRect();
+      const wide = 12 + 6 + (parseFloat(word.width) || 0);
+      const last = !el.nextElementSibling;
+      const mark = !shown ? null : last ? box(el) : [Math.round(r.right - wide), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
+      const choices = [...document.querySelectorAll('#' + c + ' label')];
+      return { shown, word: word.content, ground: word.backgroundColor, mark, row: box(row), button: box(document.getElementById(b)),
+               choices: choices.map(box), labels: [...document.querySelectorAll('#' + c + ' [data-testid="block-info"]')].map(box),
+               cut: choices.filter((x) => [...x.querySelectorAll('span')].some((sp) => sp.scrollWidth > sp.clientWidth + 1)).length };
+    }, [line, button, choice]);
+    const seen = { idle: {}, running: {} };
+    for (const [line, button, choice] of [['t-reading', 't-go-reading', 't-scope'], ['t-exporting', 't-go-exporting', 't-format']]) {
+      seen.idle[line] = await look(line + '-' + k, button + '-' + k, choice + '-' + k);
+      await page.click('#' + button + '-' + k);
+      await page.waitForFunction((i) => !!document.querySelector('#' + i + ' > .html-container.pending'), line + '-' + k, { timeout: 20000 });
+      seen.running[line] = await look(line + '-' + k, button + '-' + k, choice + '-' + k);
+      await page.waitForFunction(() => !document.querySelector('.html-container.pending'), null, { timeout: 30000 });
+    }
+    out[k] = seen;
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_running_line_beside_its_control_takes_no_room_and_stays_in_its_row(tmp_path):
+    """BACKLOG 88 (the R12 recheck's R3-N2, 2026-12-01): an act whose answer lands where the
+    reader may not see it (Results' tables under the Models detail's edge, Export's note under
+    its row) shows its running mark on a line beside the control that starts it
+    (`shell.running_line`), in view whenever the control is. The line takes no room in its row
+    of fields, idle or running: before a control the row pushes to its end (↻ Read again) its
+    mark is drawn back into the room before the control, clear of the choices beside it, never
+    cutting their words ("This workspace" was cut to "This worksp…" at 1280 x 720 when the
+    line took its room); last in a row of labelled fields (Export) its mark is at the row's top
+    right, in the labels' line, clear of the labels and over no box (at 1366 x 768 the line
+    took its room and wrapped under the row, at the detail's edge). No control moves when the
+    act starts, the mark draws no ground, and idle the line is not drawn. At the Models detail's
+    width at the display floor, and at a width where Export ends its choices' line."""
+    import time
+
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+
+    def slow():
+        time.sleep(3)
+        return gr.update()
+
+    with gr.Blocks() as demo:
+        # Models' Results rows as the segment builds them, at the Models detail's width at the
+        # display floor (454 px: Export wraps under its choices) and at a width where Export ends
+        # their line with less room after it than the mark takes (560 px).
+        with gr.Column(elem_id=shell.page_elem_id("models")):
+            with gr.Row():
+                for k, wide in (("a", 454), ("b", 560)):
+                    with gr.Column(scale=0, min_width=wide):
+                        with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
+                            gr.Radio(["This family", "This workspace"], value="This family",
+                                     label="Scope", show_label=False, elem_id=f"t-scope-{k}",
+                                     elem_classes=["shep-seg"], container=False)
+                            reading = shell.running_line(f"t-reading-{k}")
+                            again = gr.Button("↻ Read again", size="sm", elem_id=f"t-go-reading-{k}")
+                        with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
+                            gr.Radio(["All shown", "Selected"], value="All shown", label="Export")
+                            gr.Radio(["CSV", "JSON"], value="CSV", label="Format",
+                                     elem_id=f"t-format-{k}")
+                            export = gr.Button("Export", size="sm", elem_id=f"t-go-exporting-{k}")
+                            exporting = shell.running_line(f"t-exporting-{k}")
+                    again.click(slow, outputs=[reading], **shell.progress_on(reading))
+                    export.click(slow, outputs=[exporting], **shell.progress_on(exporting))
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_RUNNING_LINE_JS, tmp_path, base[:-len("gradio_api")])
+    # Both of Export's places were met: under its choices, and ending their line.
+    wraps = {size: at["idle"]["t-exporting"]["button"][1] > max(c[1] for c in at["idle"]["t-exporting"]["choices"])
+             for size, at in seen.items()}
+    assert sorted(wraps.values()) == [False, True], (wraps, seen)
+    for size, at in seen.items():
+        for line in ("t-reading", "t-exporting"):
+            idle, running = at["idle"][line], at["running"][line]
+            assert not idle["shown"] and running["shown"], (size, line, idle, running)
+            assert running["word"] == '"Running"' and running["ground"] == "rgba(0, 0, 0, 0)"
+            # Nothing moves, nothing is cut, the mark inside its row's box.
+            assert running["button"] == idle["button"] and running["choices"] == idle["choices"], (
+                size, line, idle, running)
+            assert running["row"] == idle["row"] and running["cut"] == 0, (size, line, running)
+            left, top, right, bottom = running["mark"]
+            row = running["row"]
+            assert row[0] <= left and right <= row[2] and row[1] <= top and bottom <= row[3], (
+                size, line, running)
+        reading, exporting = at["running"]["t-reading"], at["running"]["t-exporting"]
+        # Before ↻: on its line, right of the last choice, left of the button.
+        assert max(c[2] for c in reading["choices"]) < reading["mark"][0], (size, reading)
+        assert reading["mark"][2] <= reading["button"][0], (size, reading)
+        assert reading["mark"][1] >= reading["button"][1] - 2 and reading["mark"][3] <= reading["button"][3] + 2
+        # Export's: in the labels' line, right of the labels and over no choice's box.
+        assert exporting["mark"][3] <= min(c[1] for c in exporting["choices"]), (size, exporting)
+        assert max(lab[2] for lab in exporting["labels"]) < exporting["mark"][0], (size, exporting)
+
+
+def test_a_listener_shows_its_running_mark_on_a_line_in_view_when_its_reader_acts(built):
+    """BACKLOG 88 (the R12 recheck's R3-N2, 2026-12-01): the line a listener names for its
+    running mark is in view whenever its reader acts (the page contract), never a region's
+    content: a table or a list's rows the reader may have under the region's edge or scrolled
+    away. At ``f14799e`` the model list's read named its rows (a region of its own, ``shep-area``:
+    scrolled down, its mark at their top was out of view), and Results' opening, read and
+    export named the tables and the export note, which lay under the Models detail's edge
+    (at 1280 x 720 the tables below the fold; Export's mark cut by the edge). Now the list's read
+    shows on its count line, in the list's head, and Results' acts each on a running line in
+    the row of the control that starts them (↻ Read again, Export)."""
+    from src.webui.style import RUNNING_MARK
+
+    demo, _ctx = built
+    config = demo.get_config_file()
+    deps = config["dependencies"]
+
+    def name(dep):
+        fn = demo.fns[dep["id"]]
+        return f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}"
+
+    marked = {}
+    for d in deps:
+        if d["backend_fn"] and d["show_progress"] != "hidden" and d["show_progress_on"]:
+            block = demo.blocks[d["show_progress_on"][0]]
+            if RUNNING_MARK in (getattr(block, "elem_classes", None) or []):
+                marked.setdefault(name(d), []).append(block)
+    assert len(marked) >= 10, sorted(marked)
+    # Never a region of its own.
+    assert sorted(n for n, blocks in marked.items()
+                  if any("shep-area" in (b.elem_classes or []) for b in blocks)) == []
+    # The list's read (the Models page's opening shows where the list does): its count line.
+    for n in ("model_list._refresh", "models_page._open"):
+        assert {b.elem_id for b in marked[n]} <= {"shep-models-research-count",
+                                                   "shep-models-clinical-count"}, (n, marked[n])
+    # Results' acts: a running line in the row of the control that starts each.
+    from src.webui.style import RUNNING_LINE
+
+    parent = {}
+    for node in _walk(config["layout"]):
+        for child in node.get("children", []):
+            parent[child["id"]] = node["id"]
+    by_elem = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
+    for n, control in (("results_segment._on_results_open", "shep-rs-again"),
+                       ("results_segment._on_results_read", "shep-rs-again"),
+                       ("results_segment._on_results_export", "shep-rs-export")):
+        (line,) = marked[n]
+        assert RUNNING_LINE in line.elem_classes, (n, line.elem_id)
+        assert parent[line._id] == parent[by_elem[control]._id], (n, line.elem_id, control)
+
+
 def _walk(node):
     yield node
     for child in node.get("children", []):
@@ -3107,6 +3508,14 @@ def test_the_walks_reader_never_reads_gradios_status_tracker_as_a_blocks_words(t
         shell.build_shell(demo, {**{page: (lambda ctx: None)
                                     for page in (*shell.RESEARCH_PAGES, shell.SETTINGS)},
                                  shell.CLINICAL: dp.create_diagnosis_tab})
+        # Since BACKLOG 88 (2026-12-01) the shell's hidden listeners name no progress target
+        # (`shell.no_hidden_progress_targets`), so the app keeps no such hidden tracker in a
+        # block; Gradio still does for a hidden listener with targets, as every one had before.
+        # The poll gets Gradio's default targets (its outputs) back, so the reader still meets
+        # one (this test timed out waiting for it from `83090f9`).
+        (poll,) = [fn for fn in demo.fns.values() if fn.name == "_card_poll"]
+        assert poll.show_progress == "hidden" and poll.show_progress_on == []
+        poll.show_progress_on = None
     script = (_HELD_POLL_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
               .replace("__FACTS_JS__", _ACCEPTANCE_FACTS_JS)

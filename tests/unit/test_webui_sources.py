@@ -2381,7 +2381,9 @@ _SEND_STATES = (
                   "bytes": 30_000_000},
                  {"wait": f'{_SEND} [data-act="cancel"]'},
                  # Measured once the bar says some of the file is sent: its value is rounded to a
-                 # whole percent, so 115 kB of 30 MB is rightly 0 (the review of 88bbccd, DS-T2).
+                 # whole percent, so 115 kB of 30 MB is rightly 0 (the review of 88bbccd, DS-T2;
+                 # the R12 recheck's N1, 2026-12-01, read it at "16.4 kB of 30 MB" with the bar at
+                 # 0 %). A bar off 0 also means the figures beside it are past their start.
                  {"wait": f'{_SEND} [role="progressbar"]:not([aria-valuenow="0"])'}]),
     ("sent", [{"click": f'{_SEND} [data-act="cancel"]'}, {"throttle": None},
               {"wait": f"{_SEND} .shep-intake-state", "text": "cancelled"},

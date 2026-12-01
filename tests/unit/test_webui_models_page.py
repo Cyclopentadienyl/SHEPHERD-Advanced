@@ -2317,11 +2317,13 @@ def test_the_page_is_read_when_shown_and_shapes_the_shared_list(world, monkeypat
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
     lst = by_id["shep-models-research-rows"]
     # The list's rows are drawn by its one draw, which the opening asks for
-    # (its draw token among the opening's outputs), with a progress cue there.
+    # (its draw token among the opening's outputs), with its running mark on the
+    # list's count line, in view however far the rows are scrolled (2026-12-01).
     (draw,) = [fn for fn in demo.fns.values() if lst in fn.outputs]
     assert draw.name == "_draw" and by_id["shep-mp-records"] in opened.outputs
     token = next(o for o in opened.outputs if (o._id, "change") in draw.targets)
-    assert isinstance(token, gr.State) and lst in opened.show_progress_on
+    assert isinstance(token, gr.State)
+    assert opened.show_progress_on == [by_id["shep-models-research-count"]]
     states = [o for o in opened.outputs if isinstance(o, gr.State)]
     assert len(states) >= 4                    # listing, selected, page data, view, stale
     inputs = [getattr(i, "elem_id", None) for i in opened.inputs]
@@ -4815,11 +4817,21 @@ const ROWS = '#shep-models-research-rows';
       count: document.querySelector('#shep-models-research-count').innerText.trim(),
     };
   }, ROWS);
+  // **The test's own scroll is measured after the frame it is drawn in** (the R12 recheck's N1,
+  // 2026-12-01). scrollIntoView scrolls every box that holds the node, an `overflow: hidden` one
+  // too: with the rows' region at its top, its cut (the region's margin under its edge, the
+  // shell's R-CUE) overflows the row that holds the region by a few px, and a node the region
+  // cannot centre is brought those px nearer by scrolling that row. The page's scroll pass, at
+  // that frame's scroll event and before the frame is drawn, gives the cut back (the region no
+  // longer at its top) and the row's scroll goes with it: no reader sees the state between, but a
+  // node measured in it is off by the cut (the 'pick' step read 2-3 px of "moved" this way).
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const scrolledTo = async (sel, how) => { await page.$eval(sel, (n, h) => n.scrollIntoView(h), how); await frames(); };
   const out = {};
   // ---- A mouse, 1850 x 960: idle, then the pointer from a body onto its arrow.
   let { ctx, page, joins, idle } = await open({});
   out.idle = await state(page);
-  await page.$eval(node(RUN.base), (n) => n.scrollIntoView({ block: 'center' }));
+  await scrolledTo(node(RUN.base), { block: 'center' });
   const before = await look(page, RUN.base);
   const b = before.body, t = before.tog;
   const start = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
@@ -4894,7 +4906,7 @@ const ROWS = '#shep-models-research-rows';
   const press = async (run) => { await page.hover(node(run) + ' .shep-fam-body'); await page.click(node(run) + ' .shep-fam-tog'); await idle(); };
   // Unfolded past the region's width left to right: the graph keeps its orientation and the
   // arrow stays under the pointer (I5, I10); the region, never the page, pans to what it shows.
-  await page.$eval(node(RUN.disease), (n) => n.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await scrolledTo(node(RUN.disease), { block: 'center', inline: 'nearest' });
   await page.hover(node(RUN.disease) + ' .shep-fam-body');
   const dTog = (await look(page, RUN.disease)).tog, dAt = [dTog.x + dTog.w / 2, dTog.y + dTog.h / 2];
   const onTog = () => page.evaluate(([x, y, sel]) => { const e = document.elementFromPoint(x, y); return !!e && document.querySelector(sel + ' .shep-fam-tog').contains(e); }, [...dAt, node(RUN.disease)]);
@@ -4916,14 +4928,17 @@ const ROWS = '#shep-models-research-rows';
   // would scroll the node into view).
   const pickBody = async (run, place) => {
     let cut = null;
-    if (place === 'center') { await page.$eval(node(run), (n) => n.scrollIntoView({ block: 'center', inline: 'center' })); }
+    if (place === 'center') { await scrolledTo(node(run), { block: 'center', inline: 'center' }); }
     if (place === 'cut') {
-      cut = await page.$eval(ROWS, (el, sel) => {
+      await page.$eval(ROWS, (el, sel) => {
         const b = document.querySelector(sel + ' .shep-fam-body');
         b.scrollIntoView({ block: 'nearest', inline: 'center' });
         const v = el.getBoundingClientRect(), r0 = b.getBoundingClientRect();
         el.scrollTop += (r0.top + r0.height / 2) - v.bottom;
-        const r = b.getBoundingClientRect();
+      }, node(run));
+      await frames();
+      cut = await page.$eval(ROWS, (el, sel) => {
+        const v = el.getBoundingClientRect(), r = document.querySelector(sel + ' .shep-fam-body').getBoundingClientRect();
         return { below: r.bottom - v.bottom, above: v.bottom - r.top, edge: v.bottom };
       }, node(run));
     }
@@ -5025,7 +5040,7 @@ const ROWS = '#shep-models-research-rows';
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForFunction(() => document.querySelector('[data-fam-orient]').getAttribute('data-fam-orient') === 'v');
   await page.mouse.move(2, 2);
-  await page.$eval(node(RUN.base), (n) => n.scrollIntoView({ block: 'center' }));
+  await scrolledTo(node(RUN.base), { block: 'center' });
   const vBefore = await look(page, RUN.base);
   const nextBefore = await look(page, RUN.branch);
   await page.hover(node(RUN.base) + ' .shep-fam-body');
@@ -5065,7 +5080,7 @@ const ROWS = '#shep-models-research-rows';
     await ready();
   }));
   await page.$eval(ROWS, (e) => { e.scrollTop = e.scrollHeight; });
-  await page.waitForTimeout(0);
+  await frames();
   out.chain = { shown: await state(page) };
   const cBody = (await look(page, RUN.ext2)).body, cAt = [cBody.x + cBody.w / 2, cBody.y + cBody.h / 2];
   joins.length = 0;

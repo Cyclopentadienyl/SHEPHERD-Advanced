@@ -172,11 +172,76 @@ page (one exception, recorded after this list):
   **A listener costs one request per tick whatever it returns**, on every
   open page, whichever page is shown: returning ``gr.update()`` saves the
   work, not the request. So a poll goes on the slow timer unless it must be
-  fast (Training's run view is the one fast listener; Test reads its job and
-  Settings its restart lock on the slow timer, Test at once after Start,
-  Cancel and Register too). A page that needs a fast poll only while something
-  runs would need a timer of its own, outside ``gr.Tabs`` and made active only
-  then; no page has a timer of its own;
+  fast: two listeners are, Training's run view and, since the Datasets round,
+  the Datasets page's data-job poll (`sources_view.data_job_poll`; corrected
+  2026-12-01: this said Training's was the one fast listener); Test reads its
+  job and Settings its restart lock on the slow timer, Test at once after
+  Start, Cancel and Register too. A page that
+  needs a fast poll only while something runs would need a timer of its own,
+  outside ``gr.Tabs`` and made active only then; no page has a timer of its
+  own. **Every request also costs the browser a pass of Gradio's loading
+  status**, whose progress targets the next two rules bound;
+- **A listener that shows no progress has no progress targets**
+  (`no_hidden_progress_targets`, the shell's last step; BACKLOG 88,
+  2026-12-01). Gradio 6.30's browser client keeps a record of every
+  component a listener that ran has had as a progress target (by default its
+  outputs); at every event's start and at each of its answers, a timer's
+  tick included, it writes the loading status of every component in that
+  record, each found by a search of the whole layout, and reads again the
+  value of every component under one that is a container (the two
+  ``gr.Tabs`` the page load's `_restore` outputs hold every page). With
+  every listener's outputs in the record, one pass grew with every page
+  shown, to about half a second once all of them had been (the shared walk,
+  4-CPU test machine), and the timers' requests on every page kept the
+  browser's main thread busy: an act's answer waited behind them (Training's
+  Continue… drawer, shown after its four steps, took over 30 s). A listener
+  with ``show_progress="hidden"``, every one but a few, shows no progress
+  anywhere, so the shell gives it ``show_progress_on=[]`` (Gradio's own
+  parameter: no component shows its progress): its outputs never enter the
+  record, but each of its events still makes the pass over what is there
+  (corrected 2026-12-01: this said such an event writes no loading status).
+  Gradio also keeps there the inputs of every listener whose event has
+  completed (its last status carries a stream state, which makes the client
+  record the inputs too), and no parameter leaves them out: 127 components
+  once every page has been shown, 76 of them States, which is most of what
+  the pass still costs (BACKLOG 88). A page needs to do nothing for this;
+- **A listener that shows progress names the one component where it shows**
+  (``show_progress_on=[component]``; BACKLOG 88, the R12 review's T88-R1,
+  2026-12-01): the act's own line (next rule), or the region an act that
+  runs for seconds fills (Diagnosis' Run: the results body), never a
+  container (Tabs, Tab, Column, Row, Group,
+  Accordion and the like draw no progress, and each of their descendants is
+  read again at every pass) and never a State (drawn nowhere); one whose
+  outputs are States only names none (``[]``). The progress targets in the
+  record are then at most those few, 17 in all (`tests/unit/test_webui_shell.py`
+  bounds them). With their outputs instead (up to 38 a listener, 160 in all,
+  containers among them) every pass also re-read a container's descendants,
+  and a Run dimmed the Diagnosis card under timers of its own;
+- **Where it shows, it shows the running mark** (`progress_on`, the one
+  helper every such listener is wired with; the WebUI skill's §6 and §9;
+  BACKLOG 88, the R12 review's N3, 2026-12-01): while the act runs, the line
+  it names draws the skill's running mark, the spinner and "Running", on its
+  first line, its own words kept in their place but not drawn, and no ground
+  of its own, so the mark never hides a region's edge cue
+  (`style.RUNNING_MARK`; Gradio 6.30 itself draws nothing on a ``gr.HTML``
+  with ``"minimal"`` but a dim, which read as a disabled hint). **The line is
+  the act's own, in view whenever the reader acts** (the skill's §13: the
+  reader sees the focus; the R12 recheck's R3-N2, 2026-12-01): beside the
+  control that starts the act (its reason's line, or a running line,
+  `running_line`, that says nothing but the mark), the line under it in the
+  same group, or a line of the area's head or foot, which never scroll (a
+  list's read: its count line). Never a region's content, a table or a list's
+  rows: under its region's edge it was out of view (Results' read at
+  1280 x 720), at the edge its mark was cut there (Export), and scrolled down
+  its top was out of view (a list's rows). A line a page hides while it says
+  nothing still shows the mark while its act runs (`style.SAYS_NOTHING`). An
+  act that runs for seconds by design (Diagnosis' Run, a model's Load, Settings'
+  Apply) shows Gradio's own spinner and elapsed time over its region instead
+  (``"full"``); a select a reload fills, Gradio's own timer on it. No act only
+  dims: from the act to its answer the reader waited 0.1-1.1 s on the demo
+  service (the listener's own work at most 0.11 s; the rest the pass above);
+  only a list read, Start and Cancel ended under 300 ms each time there, the
+  first two grow with the data, and Cancel shares Start's line;
 - ``ctx.nav`` and ``ctx.research_nav``: the two ``gr.Tabs``; a cross-link returns
   ``ctx.go(page)`` for ``outputs=ctx.nav_outputs`` (both levels at once, and the
   research page shown, so only the target page refreshes; ``ctx.no_nav()``
@@ -282,7 +347,8 @@ from src.webui.components.chips import CHIPS_PLACEHOLDER, read_chips
 from src.webui.components.help import DESCRIBED_BY_JS, HelpRegistry, as_json_for_script
 from src.webui.components.renderers import KEEP_OPEN_JS, RENDERER_HELP
 from src.webui.style import (FADE_VAR, FIT, FIT_LEAST, FIT_WANT, FIT_WIDE, FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, FOLD, FOLD_FLOOR,
-                              FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, SEG_WHOLE, SHORT_ATTR,
+                              FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, RUNNING_LINE, RUNNING_MARK, SEG_WHOLE,
+                              SHORT_ATTR,
                               SHORT_BELOW, STACK_FLOOR_WIDTH)
 
 BRAND = "SHEPHERD-Advanced"
@@ -390,6 +456,43 @@ def plain_html(value: Any = "", *, js_on_load: Optional[str] = None, **kwargs: A
     classes = [classes] if isinstance(classes, str) else list(classes)
     return gr.HTML(value, apply_default_css=False, js_on_load=KEEP_OPEN_JS + (js_on_load or ""),
                    elem_classes=["shep-html", *classes], **kwargs)
+
+
+def progress_on(component: Any, *, elapsed: bool = False) -> dict[str, Any]:
+    """**Where a listener shows that it runs, and how** (the page contract's two
+    rules on progress; the WebUI skill's §6 and §9; BACKLOG 88, the R12 review's
+    T88-R1 and N3, 2026-12-01): the listener's ``show_progress`` and
+    ``show_progress_on`` (``**progress_on(line)``), naming `component`, the
+    act's own line, in view whenever the reader acts (beside or right under the
+    control that starts it, or a line of its area's head or foot; never a
+    region's content: the R12 recheck's R3-N2). A ``gr.HTML`` there is given
+    `style.RUNNING_MARK`, so while the act runs it draws the running mark, the
+    spinner and "Running", on its first line, in the place of its own words
+    (Gradio's ``"minimal"`` draws nothing there but a dim). With `elapsed`, an
+    act that runs for seconds by design shows Gradio's own spinner and elapsed
+    time over its region instead
+    (``"full"``: Diagnosis' Run, a model's Load, Settings' Apply). Any other
+    component (a select a reload fills) shows Gradio's own timer on it."""
+    if not elapsed and isinstance(component, gr.HTML):
+        classes = component.elem_classes or []
+        classes = [classes] if isinstance(classes, str) else list(classes)
+        if RUNNING_MARK not in classes:
+            component.elem_classes = [*classes, RUNNING_MARK]
+    return {"show_progress": "full" if elapsed else "minimal", "show_progress_on": [component]}
+
+
+def running_line(elem_id: str) -> Any:
+    """**A line beside the control that starts an act, saying only that it runs**
+    (the page contract's progress rules; 2026-12-01, the R12 recheck's R3-N2):
+    an empty ``gr.HTML`` of `style.RUNNING_LINE`, placed in the control's row of
+    fields (``shep-field-row``), for an act whose answer lands where the reader
+    may not see it (a table under the region's edge, a note under the act's
+    row). Named with `progress_on`, it is drawn only while its act runs, and it
+    takes no room in the row, so no control moves or is squeezed: placed just
+    before a control the row pushes to its end, its mark is drawn in the room
+    before the control, on its line; placed last in a row of labelled fields,
+    at the row's top right, in the labels' line."""
+    return plain_html("", elem_id=elem_id, elem_classes=["shep-field-aside", RUNNING_LINE])
 
 
 def picked(control: Any) -> Any:
@@ -781,7 +884,29 @@ def build_shell(blocks: Any, pages: Dict[str, Callable[[PageContext], None]],
     # read for the request that asked, with no queue (plain POST, no SSE).
     blocks.load(**ctx.chip_refresh)
     timer_slow.tick(**ctx.chip_refresh)
+    # Last: every listener of the shell and its pages exists.
+    no_hidden_progress_targets(blocks)
     return ctx
+
+
+def no_hidden_progress_targets(blocks: Any) -> int:
+    """**A listener that shows no progress has no progress targets** (the page
+    contract, module docstring; BACKLOG 88): every listener of `blocks` with
+    ``show_progress="hidden"`` and no ``show_progress_on`` of its own is given
+    ``show_progress_on=[]``, so Gradio's browser client keeps none of its outputs
+    among the components every event's status pass visits (none would show its
+    progress). Its events still run that pass over what is in the record: the
+    components the listeners that show progress name, one each (the next rule
+    of the page contract), and the inputs of every listener whose event has
+    completed, which Gradio keeps there (corrected 2026-12-01: this said its
+    events write no loading status).
+    Returns how many listeners it changed."""
+    changed = 0
+    for fn in blocks.fns.values():
+        if fn.show_progress == "hidden" and fn.show_progress_on is None:
+            fn.show_progress_on = []
+            changed += 1
+    return changed
 
 
 def help_texts(registry: HelpRegistry) -> Any:
@@ -2004,8 +2129,11 @@ __all__ = [
     "UNREAD_CHOICE",
     "build_shell",
     "help_texts",
+    "no_hidden_progress_targets",
     "page_elem_id",
     "picked",
+    "progress_on",
+    "running_line",
     "standalone_context",
     "tab_elem_id",
     "unread_choice",

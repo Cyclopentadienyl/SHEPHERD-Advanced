@@ -742,6 +742,31 @@ def test_change_model_asks_d8_then_reads_the_list_then_the_chips(monkeypatch):
     assert chips.fn is read_chips
 
 
+def test_while_a_diagnosis_runs_only_the_results_body_shows_it(monkeypatch):
+    """BACKLOG 88 (the R12 review of ``83090f9``, T88-R2, 2026-12-01): Run Diagnosis showed
+    Gradio's full progress on all of its 28 outputs, the card's among them: each dimmed
+    under a timer of its own. Up to ``88bbccd`` the card's 5 s poll (hidden, sharing 16 of
+    those outputs) wrote over their loading status at its first tick, which ended the
+    dimming there by accident; once the poll named no progress target (``83090f9``), the card
+    and the results stayed dimmed under the timers for the whole run. The run's progress is
+    shown where its answer is drawn, the results body alone (the skill's §6: running is a
+    spinner, there only): Gradio's spinner and elapsed time, the card and the rest of the
+    page as they were until the answer writes them."""
+    demo, _ctx = _build_tab(monkeypatch)
+    blocks = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
+    (run,) = _named(demo, "_run_diagnosis")
+    assert run.show_progress == "full"
+    assert run.show_progress_on == [blocks["shep-dx-results-body"]]
+    # The card, which the run writes too, shows none of it.
+    card = {blocks[i] for i in ("shep-dx-card-body", "shep-dx-card-time", "shep-dx-badge",
+                                "shep-dx-change-why", "shep-dx-run-cover", "shep-dx-run-why")}
+    assert card <= set(run.outputs) and not card & set(run.show_progress_on)
+    # The card's poll shows nothing and names nothing (the shell's last step), so the
+    # results body stays as the run's progress draws it until the answer.
+    (poll,) = _named(demo, "_card_poll")
+    assert poll.show_progress == "hidden" and poll.show_progress_on == []
+
+
 def test_run_diagnosis_is_off_while_a_model_change_is_open(monkeypatch):
     demo, _ctx = _build_tab(monkeypatch)
     (changed,) = _named(demo, "_phase_changed")

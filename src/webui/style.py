@@ -120,6 +120,22 @@ FIT_WIDE = "shep-fit-wide"
 #: holds them, else one label a line (the layout pass's narrow mark, `NARROW_ATTR`, measured as
 #: a choice group's), never a label ended in an ellipsis nor one left alone on a line.
 SEG_WHOLE = "shep-seg-whole"
+#: **The act's own line, while the act runs** (`shell.progress_on`; the WebUI skill's §6,
+#: running is the spinner and its word; BACKLOG 88, the R12 review's N3, 2026-12-01): a
+#: ``gr.HTML`` of this class draws the running mark, the spinner and "Running", on its first
+#: line while Gradio 6.30 marks it pending (its ``.html-container`` has ``pending``), its own
+#: words kept in their place but not drawn, and nothing at any other time. The mark draws no
+#: ground of its own (2026-12-01, the R12 recheck's R3-N2).
+RUNNING_MARK = "shep-runs"
+#: **A line that says only that its act runs** (`shell.running_line`; 2026-12-01, the R12
+#: recheck's R3-N2): drawn beside the control that starts the act, and only while it runs.
+RUNNING_LINE = "shep-runs-line"
+#: **A ``gr.HTML`` that says nothing and runs nothing** (2026-12-01, the R12 recheck's R3-N1),
+#: the selector a page's rule appends to hide such a line (``.x > .block.shep-html`` +
+#: `SAYS_NOTHING`): its content empty and Gradio not marking it pending. A line an act runs on
+#: shows its running mark even while it says nothing (Kind's note in Import a version, hidden
+#: by the Datasets form's rule while it ran, showed no mark).
+SAYS_NOTHING = ":has(> .html-container:not(.pending) > div:empty)"
 #: **A column a narrow table drops** (the shared ``[data-shep-narrow]`` rule below): a cell of a
 #: column whose facts the row's details also show carries it, so a `FIT_WIDE` table drops that
 #: column before its box scrolls sideways.
@@ -1073,7 +1089,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .shep-bar > .shep-grp-end[data-shep-alone] { margin-inline-start: 0 !important; }
 .shep-bar > .shep-grp-wrap { flex-wrap: wrap !important; }
 .shep-bar > .shep-bar-note { flex: 1 1 100% !important; min-width: 0 !important; }
-.shep-bar > .shep-bar-note:not(:has(> .html-container > :not(:empty), .prose > *)) { display: none !important; }
+.shep-bar > .shep-bar-note:not(:has(> .html-container > :not(:empty), > .html-container.pending, .prose > *)) { display: none !important; }
 .shep-grp :is(input[type=text], input[type=search], textarea):not([role=combobox]) { min-width: var(--shep-input-floor); }
 /* A group's text box grows from 18ch over its floor: a default, the least specific rule
    (``:where``), so a box that carries its width role (``shep-w-search``, ``shep-w-path``) takes
@@ -1422,9 +1438,43 @@ button.shep-row {
 .shep-ftbl tr.shep-changed td:last-child { font-weight: 600; }
 .shep-confirm-note { font-size: 14px; color: var(--shep-text-2); margin: 10px 0 4px; }
 /* A reload in progress (the confirmation's status, Diagnosis' card): a small turning ring. */
-.shep-spinner { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; border-radius: 50%; border: 2px solid var(--shep-accent-100); border-top-color: var(--shep-accent); animation: shep-spin 0.9s linear infinite; }
+.shep-spinner, .__RUNS__:has(> .html-container.pending)::before { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--shep-accent-100); border-top-color: var(--shep-accent); animation: shep-spin 0.9s linear infinite; }
+.shep-spinner { display: inline-block; vertical-align: -1px; }
 @keyframes shep-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .shep-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .shep-spinner, .__RUNS__:has(> .html-container.pending)::before { animation: none; } }
+/* **The running mark on the act's own line** (`RUNNING_MARK`, `shell.progress_on`; the skill's
+   §6: the ring above and the word Running, in the running state's colour): while Gradio marks
+   the line pending, the mark stands in its first line, and the line's own words, which the act
+   replaces, keep their place but are not drawn. The mark draws no ground of its own, so it never
+   hides a region's edge cue (§2; the R12 recheck's R3-N2, 2026-12-01: its panel-coloured plate
+   on Export's note, at the Models detail's edge, painted over the cue). A line that says
+   nothing yet is the mark's size, the mark in its flow: one line, beside a control centred on
+   the control's box (`RUNNING_LINE`). */
+.__RUNS__ { position: relative; }
+.__RUNS__:has(> .html-container.pending) { min-height: calc(var(--shep-body-size) * 1.3); }
+.__RUNS__:has(> .html-container.pending) > .html-container { visibility: hidden; }
+.__RUNS__:has(> .html-container.pending)::before { content: ""; position: absolute; left: 0; top: calc((var(--shep-body-size) * 1.3 - 12px) / 2); }
+.__RUNS__:has(> .html-container.pending)::after { content: "Running"; position: absolute; left: 0; top: 0; padding-left: 18px; color: var(--shep-status-info); font-size: var(--shep-body-size); font-weight: 400; line-height: 1.3; white-space: nowrap; }
+.__RUNS__:has(> .html-container.pending > div:empty) > .html-container { display: none; }
+.__RUNS__:has(> .html-container.pending > div:empty)::before { position: static; display: inline-block; vertical-align: -1px; margin-right: 6px; }
+.__RUNS__:has(> .html-container.pending > div:empty)::after { position: static; padding-left: 0; }
+/* A running line (`RUNNING_LINE`) says nothing but the mark, and takes no room in its row of
+   fields, idle or running, so no control moves or is squeezed when its act starts (in its room,
+   "This workspace" was cut to "This worksp…" at 1280 x 720, and Export's mark wrapped under its
+   row at 1366 x 768, at the detail's edge). Before a control the row pushes to its end (Models'
+   ↻ Read again), the mark is drawn back into the room the row leaves free before the control
+   (83 px at the display floor for the mark's 73); last in a row of labelled fields (Export), at
+   the row's top right, in its labels' line, where no label reaches. */
+.__RUNS_LINE__ { pointer-events: none; }
+.__RUNS_LINE__.block { flex-flow: row nowrap !important; align-items: center; }
+.__RUNS_LINE__:not(:has(> .html-container.pending)) { display: none !important; }
+.__RUNS_LINE__::before, .__RUNS_LINE__::after { flex: none; }
+.shep-field-row > .__RUNS_LINE__ { min-height: var(--shep-field-box-h) !important; }
+.shep-field-row > .__RUNS_LINE__:has(+ button) { flex: 0 0 0px !important; width: 0 !important; justify-content: flex-end; }
+.shep-field-row:has(> .__RUNS_LINE__:last-child) { position: relative; }
+.shep-field-row > .__RUNS_LINE__:last-child {
+  position: absolute !important; top: var(--shep-field-pad-b); right: 0; margin: 0 !important; min-height: 0 !important;
+}
 .shep-outcome { border-radius: 8px; padding: 10px 12px; font-size: 15px; }
 .shep-outcome-ok { background: var(--shep-green-50); border: 1px solid var(--shep-green-200); color: var(--shep-green-800); }
 .shep-outcome-amber { background: var(--shep-amber-50); border: 1px solid var(--shep-amber-300); color: var(--shep-amber-800); }
@@ -1594,11 +1644,12 @@ __STACK__ {
 """.replace("__BRAND__", str(BRAND_WIDTH)).replace("__SIDE__", SIDE).replace("__STACK__", STACK) \
     .replace("__FOLDED__", FOLDED_ATTR).replace("__FOLD_PART__", FOLD_PART) \
     .replace("__NARROW__", NARROW_ATTR).replace("__COL_OPT__", COL_OPT).replace("__COL_TWIN__", COL_TWIN).replace("__FIT_BOX__", FIT).replace("__SEG_WHOLE__", SEG_WHOLE) \
+    .replace("__RUNS_LINE__", RUNNING_LINE).replace("__RUNS__", RUNNING_MARK) \
     .replace("__CELL_WHOLE__", CELL_WHOLE).replace("__CELL_ROOMY__", CELL_ROOMY).replace("__ROOMY__", ROOMY_ATTR) \
     .replace("__FLOOR_W__", str(FLOOR_WIDTH)).replace("__FLOOR_H__", str(FLOOR_HEIGHT)) \
     .replace("__FLOOR_VAR__", FLOOR_VAR)
 
 
 __all__ = ["BRAND_WIDTH", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",
-           "FLOOR_HEIGHT", "FLOOR_VAR", "FLOOR_WIDTH", "FOLDED_ATTR", "LAYOUT_ATTR", "NARROW_ATTR", "SHELL_CSS", "SHORT",
+           "FLOOR_HEIGHT", "FLOOR_VAR", "FLOOR_WIDTH", "FOLDED_ATTR", "LAYOUT_ATTR", "NARROW_ATTR", "RUNNING_LINE", "RUNNING_MARK", "SAYS_NOTHING", "SHELL_CSS", "SHORT",
            "SHORT_ATTR", "SHORT_BELOW", "SIDE", "SIDE_SHORT", "STACK", "STACK_FLOOR_WIDTH", "ROOMY_ATTR"]

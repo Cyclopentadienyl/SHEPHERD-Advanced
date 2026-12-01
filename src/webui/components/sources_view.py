@@ -139,7 +139,7 @@ from src.webui.components.help import help_button
 from src.webui.components.workspaces import (own_sentences, path_roots, server_words,
                                              setting_notice)
 from src.webui.operator_access import operator_access
-from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.shell import page_elem_id, picked, plain_html, progress_on
 
 #: The view's value in the Datasets page's switch (`datasets_page.VIEWS`).
 VIEW = "sources"
@@ -1779,9 +1779,12 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     # then runs with the other acts, one at a time.
     # Get's own step writes only what it gave its job (`spent`) and its words; the batch is then
     # spent from the selection as it is by then, in the selection group (`_spend`).
+    # Get's and Cancel's own steps write States only: their progress is drawn on no component
+    # (``show_progress_on=[]``, the shell's page contract); the job line shows the job.
     get.click(_after_the_choices, show_progress="hidden", **host.selection) \
         .then(_on_get, inputs=[drawn, data_state], outputs=[spent, said],
-              show_progress="minimal", concurrency_id=ACT_CONCURRENCY, concurrency_limit=1) \
+              show_progress="minimal", show_progress_on=[], concurrency_id=ACT_CONCURRENCY,
+              concurrency_limit=1) \
         .then(_spend, inputs=[spent, override, choices],
               outputs=[override, choices, *send_views, spent], show_progress="hidden",
               **host.selection) \
@@ -1789,12 +1792,12 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     cancel.click(_cancelling, inputs=[drawn], outputs=[cancel], show_progress="hidden",
                  queue=False) \
         .then(_on_cancel, inputs=[drawn, data_state], outputs=[said], show_progress="minimal",
-              concurrency_id=ACT_CONCURRENCY, concurrency_limit=1) \
+              show_progress_on=[], concurrency_id=ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)
     urls.input(_on_urls_input, inputs=[data_state, role_state, urls],
                outputs=[urls_note, save_note], show_progress="hidden", trigger_mode="always_last")
     save.click(_on_save_source, inputs=[data_state, role_state, urls, drafts],
-               outputs=[drafts, save_note, saved], show_progress="minimal") \
+               outputs=[drafts, save_note, saved], **progress_on(save_note)) \
         .then(**ctx.chip_refresh)
 
     def _after_save(view, role, override_, choices_, access, said_, pick_, origin_, done):
