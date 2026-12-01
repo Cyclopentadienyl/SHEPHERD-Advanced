@@ -180,8 +180,8 @@ def test_a_listener_that_shows_no_progress_has_no_progress_targets(built):
     a second and an act's answer waited behind the polls' (the shared walk's stall at
     Training's Continue drawer). A listener that shows no progress
     (``show_progress="hidden"``) names no progress target (``show_progress_on=[]``), so
-    no listener's events make the browser visit the navigation; a listener that shows its
-    progress keeps its own targets."""
+    its events add none to the pass, and no listener's events make the browser visit the
+    navigation; where a listener that shows progress shows it is the next test's."""
     demo, ctx = built
     deps = demo.get_config_file()["dependencies"]
     hidden = [d for d in deps if d["show_progress"] == "hidden"]
@@ -193,10 +193,69 @@ def test_a_listener_that_shows_no_progress_has_no_progress_targets(built):
     # The shell's own polls and its restore are among them: they name no target.
     named = {demo.fns[d["id"]].name: d for d in hidden}
     assert named["_restore"]["show_progress_on"] == [] and named["read_chips"]["show_progress_on"] == []
-    shown = [d for d in deps if d["show_progress"] != "hidden" and d["outputs"]]
-    assert shown and all(d["show_progress_on"] is None or d["show_progress_on"] for d in shown)
     # Applied once more, it changes nothing.
     assert shell.no_hidden_progress_targets(demo) == 0
+
+
+#: **The most progress targets Gradio's loading-status pass may visit** (BACKLOG 88, the
+#: R12 review's T88-R1, 2026-12-01): the components that listeners showing their progress name
+#: (`test_a_listener_that_shows_progress_names_the_one_component_where_it_shows`), 17 since
+#: that review. Room for a few more acts, not for a listener's outputs again (160 at
+#: ``83090f9``, 524 at ``88bbccd``, counted the same way).
+PROGRESS_TARGETS_MOST = 24
+
+
+def test_a_listener_that_shows_progress_names_the_one_component_where_it_shows(built):
+    """BACKLOG 88 (the R12 review of ``83090f9``, T88-R1, 2026-12-01): with the hidden
+    listeners naming no target, Gradio 6.30's loading-status pass still took 78-82 % of
+    the browser's main thread once every page had been shown. At every event's start and
+    at each of its answers, the client writes the loading status of every component in
+    its record, each found by a search of the whole layout, and reads again the value of
+    every component under one that is a container; a hidden listener's event, a timer's
+    tick included, adds no output but still pays for the record. The record holds the
+    progress targets of every listener that ran, and the listeners showing progress kept
+    their outputs as their targets: up to 38 each (38 and 30 for Test's workspace and ↻,
+    28 for Diagnosis' Run, 25 for Datasets' import form, 20 for Models' opening) and
+    containers among them (Test's note form, Models' results segment, Diagnosis' change
+    drawer and identity panel), 160 components in all. (It also holds the inputs of every
+    listener whose event has completed, which Gradio keeps whatever the listener names:
+    BACKLOG 88.)
+
+    A listener (with a server function) that shows its progress names where
+    (``show_progress_on``): the one component its answer is drawn in, never a container
+    (Tabs, Tab, Column, Row, Group, Accordion and the like draw no progress, and each of
+    their descendants is read again at every pass) or a State (drawn nowhere); one whose
+    outputs are States only names none (``[]``). Their total stays under
+    `PROGRESS_TARGETS_MOST`."""
+    from gradio.blocks import BlockContext
+    from gradio.components import Component
+
+    demo, _ctx = built
+    config = demo.get_config_file()
+    deps = config["dependencies"]
+    shown = [d for d in deps if d["backend_fn"] and d["show_progress"] != "hidden"]
+    assert len(shown) >= 20
+
+    def name(dep):
+        fn = demo.fns[dep["id"]]
+        return f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}"
+
+    assert [name(d) for d in shown if d["show_progress_on"] is None] == []
+    assert [(name(d), len(d["show_progress_on"])) for d in shown
+            if len(d["show_progress_on"]) > 1] == []
+    targets = {t for d in deps if d["backend_fn"]
+               for t in (d["outputs"] if d["show_progress_on"] is None else d["show_progress_on"])}
+    # A container: a layout block (Gradio 6.30's gr.HTML is a BlockContext too, but a
+    # component that draws its own progress), or any block holding others in the layout.
+    holds = {node["id"] for node in _walk(config["layout"]) if node.get("children")}
+
+    def drawn_on_nothing(block):
+        return (block._id in holds or isinstance(block, gr.State)
+                or (isinstance(block, BlockContext) and not isinstance(block, Component)))
+
+    assert sorted((type(demo.blocks[t]).__name__, getattr(demo.blocks[t], "elem_id", None))
+                  for t in targets if drawn_on_nothing(demo.blocks[t])) == []
+    assert 0 < len(targets) <= PROGRESS_TARGETS_MOST, len(targets)
 
 
 def _walk(node):
@@ -3136,6 +3195,14 @@ def test_the_walks_reader_never_reads_gradios_status_tracker_as_a_blocks_words(t
         shell.build_shell(demo, {**{page: (lambda ctx: None)
                                     for page in (*shell.RESEARCH_PAGES, shell.SETTINGS)},
                                  shell.CLINICAL: dp.create_diagnosis_tab})
+        # Since BACKLOG 88 (2026-12-01) the shell's hidden listeners name no progress target
+        # (`shell.no_hidden_progress_targets`), so the app keeps no such hidden tracker in a
+        # block; Gradio still does for a hidden listener with targets, as every one had before.
+        # The poll gets Gradio's default targets (its outputs) back, so the reader still meets
+        # one (this test timed out waiting for it from `83090f9`).
+        (poll,) = [fn for fn in demo.fns.values() if fn.name == "_card_poll"]
+        assert poll.show_progress == "hidden" and poll.show_progress_on == []
+        poll.show_progress_on = None
     script = (_HELD_POLL_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
               .replace("__FACTS_JS__", _ACCEPTANCE_FACTS_JS)

@@ -967,13 +967,16 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
         listen = (picked(field) if isinstance(field, gr.Dropdown) else field.input)
         listen(_on_field, inputs=field_inputs, outputs=field_outputs, show_progress="hidden",
                trigger_mode="always_last", **host.selection)
+    # Build and its Cancel write States only: their progress is drawn on no component
+    # (``show_progress_on=[]``, the shell's page contract); the job line shows the job.
     build.click(_on_build, inputs=[drawn, *fields], outputs=[place, mine, touched, said],
-                show_progress="minimal", concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
+                show_progress="minimal", show_progress_on=[],
+                concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)
     cancel.click(_cancelling, inputs=[drawn], outputs=[cancel], show_progress="hidden",
                  queue=False) \
         .then(_on_cancel, inputs=[drawn], outputs=[said], show_progress="minimal",
-              concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
+              show_progress_on=[], concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)
     close.click(_on_close, inputs=[drawn, closed], outputs=[place, closed, said],
                 show_progress="hidden", **host.selection).then(**redraw)

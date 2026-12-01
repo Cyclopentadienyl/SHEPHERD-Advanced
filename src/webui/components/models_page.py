@@ -1911,8 +1911,10 @@ def create_models_page(ctx: Any) -> None:
         "fn": _open,
         "inputs": [*refresh_inputs, *control_inputs, parts["seg"], handle.phase, handle.clock],
         "outputs": open_outputs,
+        # Shown where the shared list shows its read, its rows (the shell's
+        # page contract: one component).
         "show_progress": "minimal",
-        "show_progress_on": [*handle.refresh["show_progress_on"], *page_outputs]})
+        "show_progress_on": handle.refresh["show_progress_on"]})
 
     def _load_started():
         return True

@@ -172,32 +172,51 @@ page (one exception, recorded after this list):
   **A listener costs one request per tick whatever it returns**, on every
   open page, whichever page is shown: returning ``gr.update()`` saves the
   work, not the request. So a poll goes on the slow timer unless it must be
-  fast (Training's run view is the one fast listener; Test reads its job and
-  Settings its restart lock on the slow timer, Test at once after Start,
-  Cancel and Register too; noted 2026-12-01: since the Datasets round, the
-  Datasets page's data jobs are a second fast listener, `datasets_page`). A page that
+  fast: two listeners are, Training's run view and, since the Datasets round,
+  the Datasets page's data-job poll (`sources_view.data_job_poll`; corrected
+  2026-12-01: this said Training's was the one fast listener); Test reads its
+  job and Settings its restart lock on the slow timer, Test at once after
+  Start, Cancel and Register too. A page that
   needs a fast poll only while something runs would need a timer of its own,
   outside ``gr.Tabs`` and made active only then; no page has a timer of its
   own. **Every request also costs the browser a pass of Gradio's loading
-  status**, kept small by the next rule;
+  status**, whose progress targets the next two rules bound;
 - **A listener that shows no progress has no progress targets**
   (`no_hidden_progress_targets`, the shell's last step; BACKLOG 88,
-  2026-12-01). Gradio 6.30's browser client, at an event's start and at each
-  of its answers, writes the loading status of every component any listener
-  has had as a progress target so far (by default its outputs), each found by
-  a search of the whole layout, and reads again the value of every component
-  under one that is a container (the two ``gr.Tabs`` the page load's
-  `_restore` outputs hold every page). With every listener's outputs
-  counted, one pass grew with every page shown, to about half a second once
-  all of them had been (the shared walk, 4-CPU test machine), and the timers'
-  requests on every page kept the browser's main thread busy: an act's
-  answer waited behind them (Training's Continue… drawer, shown after its
-  four steps, took over 30 s). A listener with ``show_progress="hidden"``,
-  every one but a few, shows no progress anywhere, so the shell gives it
-  ``show_progress_on=[]`` (Gradio's own parameter: no component shows its
-  progress) and its events write no loading status; one that shows its
-  progress (``"minimal"``, ``"full"``) keeps its targets. A page needs to
-  do nothing for this; a listener that is to show progress says so;
+  2026-12-01). Gradio 6.30's browser client keeps a record of every
+  component a listener that ran has had as a progress target (by default its
+  outputs); at every event's start and at each of its answers, a timer's
+  tick included, it writes the loading status of every component in that
+  record, each found by a search of the whole layout, and reads again the
+  value of every component under one that is a container (the two
+  ``gr.Tabs`` the page load's `_restore` outputs hold every page). With
+  every listener's outputs in the record, one pass grew with every page
+  shown, to about half a second once all of them had been (the shared walk,
+  4-CPU test machine), and the timers' requests on every page kept the
+  browser's main thread busy: an act's answer waited behind them (Training's
+  Continue… drawer, shown after its four steps, took over 30 s). A listener
+  with ``show_progress="hidden"``, every one but a few, shows no progress
+  anywhere, so the shell gives it ``show_progress_on=[]`` (Gradio's own
+  parameter: no component shows its progress): its outputs never enter the
+  record, but each of its events still makes the pass over what is there
+  (corrected 2026-12-01: this said such an event writes no loading status).
+  Gradio also keeps there the inputs of every listener whose event has
+  completed (its last status carries a stream state, which makes the client
+  record the inputs too), and no parameter leaves them out: 127 components
+  once every page has been shown, 76 of them States, which is most of what
+  the pass still costs (BACKLOG 88). A page needs to do nothing for this;
+- **A listener that shows progress names the one component where it shows**
+  (``show_progress_on=[component]``; BACKLOG 88, the R12 review's T88-R1,
+  2026-12-01): the component its answer is drawn in, a line or a region
+  (Diagnosis' Run: the results body; a list's read: its rows; an act's
+  outcome: its own line), never a container (Tabs, Tab, Column, Row, Group,
+  Accordion and the like draw no progress, and each of their descendants is
+  read again at every pass) and never a State (drawn nowhere); one whose
+  outputs are States only names none (``[]``). The progress targets in the
+  record are then at most those few, 17 in all (`tests/unit/test_webui_shell.py`
+  bounds them). With their outputs instead (up to 38 a listener, 160 in all,
+  containers among them) every pass also re-read a container's descendants,
+  and a Run dimmed the Diagnosis card under timers of its own;
 - ``ctx.nav`` and ``ctx.research_nav``: the two ``gr.Tabs``; a cross-link returns
   ``ctx.go(page)`` for ``outputs=ctx.nav_outputs`` (both levels at once, and the
   research page shown, so only the target page refreshes; ``ctx.no_nav()``
@@ -811,10 +830,14 @@ def no_hidden_progress_targets(blocks: Any) -> int:
     """**A listener that shows no progress has no progress targets** (the page
     contract, module docstring; BACKLOG 88): every listener of `blocks` with
     ``show_progress="hidden"`` and no ``show_progress_on`` of its own is given
-    ``show_progress_on=[]``, so Gradio's browser client writes no loading status
-    for its events (none would be shown) and keeps none of its outputs among
-    the components each later event's status pass visits. Listeners that show
-    their progress keep their targets. Returns how many listeners it changed."""
+    ``show_progress_on=[]``, so Gradio's browser client keeps none of its outputs
+    among the components every event's status pass visits (none would show its
+    progress). Its events still run that pass over what is in the record: the
+    components the listeners that show progress name, one each (the next rule
+    of the page contract), and the inputs of every listener whose event has
+    completed, which Gradio keeps there (corrected 2026-12-01: this said its
+    events write no loading status).
+    Returns how many listeners it changed."""
     changed = 0
     for fn in blocks.fns.values():
         if fn.show_progress == "hidden" and fn.show_progress_on is None:

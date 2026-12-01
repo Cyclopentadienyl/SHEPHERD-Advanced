@@ -3776,13 +3776,13 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                              fold_state, session))
         return done if done is not None else (gr.update(),) * len(refresh_outputs)
 
-    # What the list draws, where the page shows that it is being read.
-    read_into = [workspace, count, rows, facts, load, reason, note]
+    # Where the page shows that the list is being read: its rows, the one
+    # component (the shell's page contract; BACKLOG 88).
     refresh_outputs = [listing, selected, workspace, show_older, said, drawn]
     refresh = {"fn": _refresh,
                "inputs": [workspace, show_older, view, listing, selected, search, fold, clock],
                "outputs": refresh_outputs, "show_progress": "minimal",
-               "show_progress_on": read_into}
+               "show_progress_on": [rows]}
     picked(workspace)(**refresh)
 
     def _select(data, current, older, current_view, query, fold_state, evt: gr.EventData,
@@ -3941,9 +3941,11 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                 gr.update(value=f"Keep {old}" if new_plan["from"].get("sha256") else "Cancel"),
                 "confirming", draw_token())
 
+    # Its progress where its answer is drawn, the confirmation (the shell's
+    # page contract: one component).
     load.click(_request, inputs=[listing, selected],
-                      outputs=[plan, confirm, confirm_html, said, reload_button, keep_button,
-                               phase, drawn]).then(**ctx.chip_refresh)
+               outputs=[plan, confirm, confirm_html, said, reload_button, keep_button,
+                        phase, drawn], show_progress_on=[confirm_html]).then(**ctx.chip_refresh)
 
     page_inputs = list((on_loading or {}).get("inputs") or [])
     page_outputs = list((on_loading or {}).get("outputs") or [])

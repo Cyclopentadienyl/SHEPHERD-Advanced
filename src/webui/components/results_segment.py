@@ -1851,11 +1851,15 @@ def wire_results_segment(parts: Mapping[str, Any], *, seg: Any, listing: Any,
                parts["compare"]]
     shown_inputs = [seg, parts["state"], listing, selected, parts["scope"], *filters,
                     parts["chosen"], parts["differences"]]
-    seg.input(_on_results_open, inputs=shown_inputs, outputs=outputs, show_progress="minimal")
+    # Each act shows its progress on the one component its answer is drawn in (the shell's
+    # page contract): the tables for a read, the note for an export.
+    seg.input(_on_results_open, inputs=shown_inputs, outputs=outputs, show_progress="minimal",
+              show_progress_on=[parts["tables"]])
     parts["again"].click(_on_results_read,
                          inputs=[listing, selected, parts["scope"], *filters,
                                  parts["differences"]],
-                         outputs=outputs, show_progress="minimal")
+                         outputs=outputs, show_progress="minimal",
+                         show_progress_on=[parts["tables"]])
     gr.on([parts["scope"].input, *(picked(f) for f in filters), selected.change, listing.change],
           _on_results_shown, inputs=shown_inputs, outputs=outputs, show_progress="hidden",
           trigger_mode="always_last")
@@ -1866,7 +1870,7 @@ def wire_results_segment(parts: Mapping[str, Any], *, seg: Any, listing: Any,
                           inputs=[parts["state"], listing, selected, parts["scope"],
                                   parts["chosen"], parts["which"], parts["format"]],
                           outputs=[parts["file"], parts["export_note"]],
-                          show_progress="minimal")
+                          show_progress="minimal", show_progress_on=[parts["export_note"]])
 
 
 __all__ = [
