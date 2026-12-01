@@ -113,6 +113,10 @@ class RegisteredCohort(NamedTuple):
     version: Any
 
 
+#: The width of the demo workspace's node features (`write_demo_workspace`).
+DEMO_FEATURE_DIM = 8
+
+
 def write_demo_workspace(data_dir: Path, *, feature_seed: int = DEFAULT_FEATURE_SEED,
                          sample_seed: Optional[int] = None) -> Path:
     """The demo graph as a complete workspace. Another `feature_seed` gives the
@@ -127,7 +131,8 @@ def write_demo_workspace(data_dir: Path, *, feature_seed: int = DEFAULT_FEATURE_
     if sample_seed is not None:
         budget = budget._replace(seed=sample_seed)
     write_workspace(
-        build_demo_kg(), data_dir, feature_dim=8, feature_seed=feature_seed, samples=budget,
+        build_demo_kg(), data_dir, feature_dim=DEMO_FEATURE_DIM, feature_seed=feature_seed,
+        samples=budget,
     )
     return data_dir
 

@@ -1769,6 +1769,13 @@ on `claude/datasets-pipeline` itself.
   | Probe phase F into a fresh `--work` builds as before; into a re-used one, the existing `real_workspace` is refused by name before anything is read | A13 | in-place rebuild |
   | Every old workspace reader still passes | regression | n/a |
 
+  *2026-12-01 (the Codex review of 88bbccd, DS-T1):* the G8 row's test pins the digests recorded at `f5f7f28` for
+  `kg.json`, `edge_indices.pt` and `num_nodes.json` only. `node_features.pt` is compared byte for byte with the
+  f5f7f28 feature rule (one generator seeded with 20260909, each type's nodes at the requested width, in the pinned
+  `num_nodes.json`'s order) drawn in the test's own process (`tests/fixtures/node_features.py`): torch draws the
+  features through a CPU kernel it picks per host (vectorised on x86 with AVX2 or AVX-512, scalar on aarch64), so an
+  aarch64 host wrote other bytes for the same build, at `f5f7f28` as at 88bbccd, and failed the digest pinned here.
+
 - **Retires:**
   - the orchestration body in `scripts/build_knowledge_graph.py` (N03);
   - the `file_sha256` annotation hashing;

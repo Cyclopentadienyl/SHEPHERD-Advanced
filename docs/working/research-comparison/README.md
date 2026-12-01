@@ -165,6 +165,10 @@ The full suite runs at the checkpoints, not on every small commit.
   - P0-2: protocol judgments and their sentences;
   - P0-3: base validation's output and pairs;
   - P0-4: the registry's schema-1 reads and the supplied importer's `cohort.json` bytes;
+    *2026-12-01 (the Codex review of 88bbccd, DS-T1):* the demo workspace's `node_features.pt` is drawn through a
+    CPU kernel torch picks per host, so on an aarch64 host its digest, and every digest of bytes that hold it,
+    differs from the golden's; the test checks the features by the feature rule drawn in its own process
+    (`tests/fixtures/node_features.py`) and reads them as the golden's, and compares the importer's bytes exactly;
   - P0-5: a behavioural pin that a base's supervision and message passing stay on the train part and its
     validation pairs on the val part.
 - **One LP core in `src/models/bundle`, beside `corrupt_tails`:**
