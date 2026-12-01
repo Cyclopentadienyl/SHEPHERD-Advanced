@@ -174,9 +174,30 @@ page (one exception, recorded after this list):
   work, not the request. So a poll goes on the slow timer unless it must be
   fast (Training's run view is the one fast listener; Test reads its job and
   Settings its restart lock on the slow timer, Test at once after Start,
-  Cancel and Register too). A page that needs a fast poll only while something
-  runs would need a timer of its own, outside ``gr.Tabs`` and made active only
-  then; no page has a timer of its own;
+  Cancel and Register too; noted 2026-12-01: since the Datasets round, the
+  Datasets page's data jobs are a second fast listener, `datasets_page`). A page that
+  needs a fast poll only while something runs would need a timer of its own,
+  outside ``gr.Tabs`` and made active only then; no page has a timer of its
+  own. **Every request also costs the browser a pass of Gradio's loading
+  status**, kept small by the next rule;
+- **A listener that shows no progress has no progress targets**
+  (`no_hidden_progress_targets`, the shell's last step; BACKLOG 88,
+  2026-12-01). Gradio 6.30's browser client, at an event's start and at each
+  of its answers, writes the loading status of every component any listener
+  has had as a progress target so far (by default its outputs), each found by
+  a search of the whole layout, and reads again the value of every component
+  under one that is a container (the two ``gr.Tabs`` the page load's
+  `_restore` outputs hold every page). With every listener's outputs
+  counted, one pass grew with every page shown, to about half a second once
+  all of them had been (the shared walk, 4-CPU test machine), and the timers'
+  requests on every page kept the browser's main thread busy: an act's
+  answer waited behind them (Training's Continue… drawer, shown after its
+  four steps, took over 30 s). A listener with ``show_progress="hidden"``,
+  every one but a few, shows no progress anywhere, so the shell gives it
+  ``show_progress_on=[]`` (Gradio's own parameter: no component shows its
+  progress) and its events write no loading status; one that shows its
+  progress (``"minimal"``, ``"full"``) keeps its targets. A page needs to
+  do nothing for this; a listener that is to show progress says so;
 - ``ctx.nav`` and ``ctx.research_nav``: the two ``gr.Tabs``; a cross-link returns
   ``ctx.go(page)`` for ``outputs=ctx.nav_outputs`` (both levels at once, and the
   research page shown, so only the target page refreshes; ``ctx.no_nav()``
@@ -781,7 +802,25 @@ def build_shell(blocks: Any, pages: Dict[str, Callable[[PageContext], None]],
     # read for the request that asked, with no queue (plain POST, no SSE).
     blocks.load(**ctx.chip_refresh)
     timer_slow.tick(**ctx.chip_refresh)
+    # Last: every listener of the shell and its pages exists.
+    no_hidden_progress_targets(blocks)
     return ctx
+
+
+def no_hidden_progress_targets(blocks: Any) -> int:
+    """**A listener that shows no progress has no progress targets** (the page
+    contract, module docstring; BACKLOG 88): every listener of `blocks` with
+    ``show_progress="hidden"`` and no ``show_progress_on`` of its own is given
+    ``show_progress_on=[]``, so Gradio's browser client writes no loading status
+    for its events (none would be shown) and keeps none of its outputs among
+    the components each later event's status pass visits. Listeners that show
+    their progress keep their targets. Returns how many listeners it changed."""
+    changed = 0
+    for fn in blocks.fns.values():
+        if fn.show_progress == "hidden" and fn.show_progress_on is None:
+            fn.show_progress_on = []
+            changed += 1
+    return changed
 
 
 def help_texts(registry: HelpRegistry) -> Any:
@@ -2004,6 +2043,7 @@ __all__ = [
     "UNREAD_CHOICE",
     "build_shell",
     "help_texts",
+    "no_hidden_progress_targets",
     "page_elem_id",
     "picked",
     "standalone_context",

@@ -1999,6 +1999,10 @@ group), where it differs from the mockups B1-B5 and W1-W3 or decides what they l
   request dispatches no State's ``.change``, so G1's Sources view did not move while it stayed open (a
   download started elsewhere was drawn only once the reader acted). One listener, since each listener a
   tick is one more request on every page.
+  *2026-12-01 (BACKLOG 88):* a request also cost the browser a pass of Gradio's loading status over
+  every listener's outputs seen so far, the whole layout once the page load's restore had run; since
+  `shell.no_hidden_progress_targets` a listener that shows no progress, this tick's included, names no
+  progress target, and a tick costs its request.
 - **Sources (4)** in the details: Role, Version ⓘ, Digest, Acquired, joined by digest to the store's
   receipts; a file the store no longer keeps reads the record's declared release (an annotation file,
   whose release no record declares, "Unknown") and "Unknown" for how it was acquired. A synthetic build

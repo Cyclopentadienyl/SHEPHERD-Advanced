@@ -170,6 +170,35 @@ def test_the_shared_timers_are_outside_the_tabs(built):
     assert (ctx.timer_fast.value, ctx.timer_slow.value) == (shell.FAST_SECONDS, shell.SLOW_SECONDS)
 
 
+def test_a_listener_that_shows_no_progress_has_no_progress_targets(built):
+    """BACKLOG 88 (2026-12-01): Gradio 6.30's browser client writes, at an event's start
+    and at each of its answers, the loading status of every component any listener has had
+    as a progress target (its outputs unless it names others), and reads again the value
+    of every component under one that is a container. The page load's `_restore` outputs
+    the two navigation ``gr.Tabs``, which hold every page, and the timers' polls ran on
+    every page, so once every page had been shown each event cost the browser about half
+    a second and an act's answer waited behind the polls' (the shared walk's stall at
+    Training's Continue drawer). A listener that shows no progress
+    (``show_progress="hidden"``) names no progress target (``show_progress_on=[]``), so
+    no listener's events make the browser visit the navigation; a listener that shows its
+    progress keeps its own targets."""
+    demo, ctx = built
+    deps = demo.get_config_file()["dependencies"]
+    hidden = [d for d in deps if d["show_progress"] == "hidden"]
+    assert len(hidden) > 100
+    assert [d["id"] for d in hidden if d["show_progress_on"] != []] == []
+    targets = {t for d in deps
+               for t in (d["outputs"] if d["show_progress_on"] is None else d["show_progress_on"])}
+    assert not targets & {ctx.nav._id, ctx.research_nav._id}
+    # The shell's own polls and its restore are among them: they name no target.
+    named = {demo.fns[d["id"]].name: d for d in hidden}
+    assert named["_restore"]["show_progress_on"] == [] and named["read_chips"]["show_progress_on"] == []
+    shown = [d for d in deps if d["show_progress"] != "hidden" and d["outputs"]]
+    assert shown and all(d["show_progress_on"] is None or d["show_progress_on"] for d in shown)
+    # Applied once more, it changes nothing.
+    assert shell.no_hidden_progress_targets(demo) == 0
+
+
 def _walk(node):
     yield node
     for child in node.get("children", []):
