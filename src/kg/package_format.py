@@ -126,8 +126,9 @@ _NOT_TAKEN = "it lists a file this version does not take"
 _LINK = "it holds a link"
 _NOT_A_FILE = "it holds something that is not a file"
 #: A record of this format whose keys or values are not the format's: an unknown,
-#: missing or wrongly typed key, a digest that is not one, too many files. The spec
-#: gives no words for it (A.4 step 6); these are said the same way.
+#: missing or wrongly typed key, a digest that is not one, too many files. A.4 gives
+#: no words for it (steps 5 and 6); these are said the same way, and the spec records
+#: them under "Deviations (as built)".
 _SHAPE = "its record does not follow its format"
 #: A member whose bytes are not the ones listed (G.2), said by `copy_member`.
 _DIFFERS = "{name} is not the file the package lists"
