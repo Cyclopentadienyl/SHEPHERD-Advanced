@@ -615,3 +615,29 @@ def test_a_refusal_reason_is_one_of_the_listed_reasons():
                                                                                 ast.Constant):
             raised.add(node.value.value)
     assert raised and raised <= set(REFUSAL_REASONS), raised - set(REFUSAL_REASONS)
+
+
+def test_need_bytes_are_kept_free_with_the_floor_beyond_them(tmp_path, monkeypatch):
+    """`write_and_publish(need_bytes=)` (the package round, 2026-12-01; SPEC.md
+    D.3): a package import needs the bytes it writes there and
+    `MIN_FREE_BYTES` beyond them, refused before anything is written; a build
+    passes 0, and its rule and words are as before."""
+    from src.kg import workspace_build as wb
+
+    def free(amount):
+        usage = shutil._ntuple_diskusage(total=10 ** 13, used=10 ** 13 - amount, free=amount)
+        monkeypatch.setattr(wb.shutil, "disk_usage", lambda path: usage)
+
+    written = []
+    free(wb.MIN_FREE_BYTES + 100)
+    wb.write_and_publish(tmp_path / "enough", written.append, need_bytes=100)
+    assert len(written) == 1
+    with pytest.raises(wb.BuildRefused) as caught:
+        wb.write_and_publish(tmp_path / "short", written.append, need_bytes=101)
+    assert caught.value.reason == "no_space" and len(written) == 1
+    assert "GB is to be written there with 1 GB kept free beyond it" in str(caught.value)
+    assert sorted(os.listdir(tmp_path)) == ["enough"]
+    free(wb.MIN_FREE_BYTES - 1)
+    with pytest.raises(wb.BuildRefused) as build:
+        wb.write_and_publish(tmp_path / "build", written.append)
+    assert "a build starts only with at least 1 GB free" in str(build.value)

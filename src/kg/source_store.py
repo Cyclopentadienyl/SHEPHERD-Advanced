@@ -51,6 +51,14 @@ store already keeps under that digest before it adds a receipt to it (review
 fix DS-R3, 2026-12-01). **What a receipt carries is plain data**
 (`read_receipt`, review fix DS-R1, 2026-12-01).
 
+**A file from a package** (the package round, 2026-12-01;
+`docs/working/packages/SPEC.md` A.3, C.3) is acquired as any import-folder
+file is, method ``server_file``, its locator ``<package>/sources/<file>``
+(`package_locator`). `METHODS` and `RECEIPT_FORMAT` are unchanged, so an
+older build reads such a receipt; a ``/`` can never occur in an import-folder
+locator (one name), so the two are told apart by structure
+(`is_package_locator`).
+
 Module: src/kg/source_store.py
 """
 from __future__ import annotations
@@ -86,10 +94,13 @@ __all__ = [
     "SourceRefused",
     "StoredSource",
     "canonical_name",
+    "is_package_locator",
     "list_store",
+    "package_locator",
     "publish",
     "read_receipt",
     "resolve",
+    "resolve_entry",
     "way_forward",
 ]
 
@@ -202,6 +213,21 @@ class SourceRefused(Exception):
         self.reason = reason
         self.level_reached = level_reached
         self.cause = cause
+
+
+def package_locator(package: str, filename: str) -> str:
+    """**What a receipt says a package's source file came from**:
+    ``<package>/sources/<filename>``, the package's folder name and the file's
+    canonical name (`docs/working/packages/SPEC.md` decision 5). Never a
+    server path: the transfer folder is not in it."""
+    return f"{package}/sources/{filename}"
+
+
+def is_package_locator(locator: Any) -> bool:
+    """Whether a ``server_file`` receipt's `locator` names a package's file
+    (`package_locator`) rather than an import-folder file: only the former
+    holds a ``/``, since an import-folder locator is one name."""
+    return isinstance(locator, str) and "/" in locator
 
 
 def canonical_name(role: str, form: Optional[str] = None) -> str:
@@ -461,6 +487,18 @@ def resolve(root: Path, role: str, sha256: str) -> Path:
     Raises:
         SourceRefused: no such file, or it is not usable (why).
     """
+    return resolve_entry(root, role, sha256).path
+
+
+def resolve_entry(root: Path, role: str, sha256: str) -> StoredSource:
+    """`resolve`'s checks, and the entry they passed (its file, size and
+    receipts, as `list_store` reads it): for a caller that also says how the
+    file was acquired (a package's record, `src.evaluation.package_transfer`).
+    Nothing is hashed.
+
+    Raises:
+        SourceRefused: no such file, or it is not usable (why).
+    """
     if role not in SOURCE_ROLES:
         raise SourceRefused(f"{role!r} is not a source role ({', '.join(SOURCE_ROLES)})")
     if not isinstance(sha256, str) or not _DIGEST.fullmatch(sha256):
@@ -474,7 +512,7 @@ def resolve(root: Path, role: str, sha256: str) -> Path:
     if not entry.buildable:
         raise SourceRefused(f"the {role} file {sha256[:12]} has no receipt saying it was "
                             "checked as buildable; Check it first")
-    return entry.path
+    return entry
 
 
 #: What a file kept under a digest's name is when its bytes are not that

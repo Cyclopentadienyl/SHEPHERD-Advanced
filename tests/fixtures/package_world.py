@@ -1,0 +1,249 @@
+"""Servers for the package jobs' tests: what an export reads, and packages to import.
+
+`docs/working/packages/SPEC.md` §G.1 (the package round, 2026-12-01). **Server A**
+(`build_world`) is made by the production path only: the four synthetic source
+files (`tests/fixtures/sources/`) got into a source store by the real
+acquisition, a workspace built from them by `build_workspace` (so its dataset
+record names the four by digest), and a base with its children trained on it
+by `tests/fixtures/trained_children.py` (a gene child derives the gene
+fixture first). A test that changes A's files works on its own copy
+(`copy_world`).
+
+**A package** is written by the real export (`export_request`,
+`src.evaluation.package_transfer.export_package`). A hostile one is made from
+a good one: `restamp` replaces a member's bytes and makes the record agree
+with them again (its digests, sizes, checkpoint entries, sources and
+fingerprint, re-encoded by `encode_manifest`), so a reader, not the record,
+must refuse it; `drop` takes a member out of the files and the record;
+`write_record` writes a record's JSON as given, for one the record's own
+reader refuses.
+
+Module: tests/fixtures/package_world.py
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Tuple
+
+REPO = Path(__file__).resolve().parents[2]
+SOURCES = REPO / "tests" / "fixtures" / "sources"
+FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpoa",
+         "genes_to_phenotype": "genes_to_phenotype.txt"}
+LAYOUT = "gatv2"
+WORKSPACE = "fixture"
+
+
+def sha(data_or_path: Any) -> str:
+    data = Path(data_or_path).read_bytes() if isinstance(data_or_path, Path) else data_or_path
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class World:
+    """One server's folders: its workspaces root and the workspace in it, its
+    source store and the digests kept there by role, the workspace's
+    fingerprint and its runs by task (``base``, ``disease``, ``gene``)."""
+
+    home: Path
+    root: Path
+    workspace: Path
+    sources: Path
+    digests: Mapping[str, str]
+    fingerprint: str
+    runs: Mapping[str, str]
+
+
+def build_world(home: Path, tasks: Tuple[str, ...] = ("disease",), *,
+                fixture: bool = True) -> World:
+    """Server A in `home` (module docstring), CPU: a base and a child per
+    task in `tasks` (5 s for a disease child; a gene child takes about 25 s
+    more), and, with `fixture`, the gene fixture derived for the workspace
+    (as a gene child derives it first)."""
+    from src.evaluation.workspace_check import verify_workspace
+    from src.kg import source_store
+    from src.kg.acquire import AcquireItem, acquire
+    from src.kg.workspace import SampleBudget
+    from src.kg.workspace_build import SourceInput, WorkspaceBuildRequest, build_workspace
+    from tests.fixtures.trained_children import BASE_RUN, CHILD_RUNS, train_children
+
+    home = Path(home)
+    sources = home / "sources"
+    sources.mkdir(parents=True)
+    results = acquire(sources, [AcquireItem(role=role, method="server_file",
+                                            path=SOURCES / name)
+                                for role, name in FILES.items()],
+                      job_id="sources-20261201-000000-a0a0a0", policy=None)
+    assert all(result.kept for result in results), results
+    digests = {entry.role: entry.sha256 for entry in source_store.list_store(sources)}
+    workspace = home / "workspaces" / WORKSPACE
+    build_workspace(WorkspaceBuildRequest(
+        target=workspace,
+        sources={role: SourceInput(source_store.resolve(sources, role, digest), digest)
+                 for role, digest in digests.items()},
+        feature_dim=64,
+        samples=SampleBudget(num_train=200, num_val=50, val_disease_fraction=0.2, seed=42)),
+        verify=verify_workspace)
+    train_children(workspace, tasks=tasks)
+    if fixture and "gene" not in tasks:
+        import sys
+
+        from scripts.setup_demo import DEMO_FIXTURE_DISTRACTORS
+
+        sys.path.insert(0, str(REPO / "scripts"))
+        from derive_task_fixture import derive
+
+        derive(workspace, distractors=DEMO_FIXTURE_DISTRACTORS)
+    runs = {"base": BASE_RUN, **{task: CHILD_RUNS[task] for task in tasks}}
+    return World(home, workspace.parent, workspace, sources, digests,
+                 sha(workspace / "split_manifest.json"), runs)
+
+
+def copy_world(world: World, home: Path) -> World:
+    """A copy of `world` in `home`, its links as links."""
+    home = Path(home)
+    shutil.copytree(world.home, home, symlinks=True, dirs_exist_ok=True)
+    return replace(world, home=home, root=home / world.root.relative_to(world.home),
+                   workspace=home / world.workspace.relative_to(world.home),
+                   sources=home / world.sources.relative_to(world.home))
+
+
+def run_dir(world: World, task: str) -> Path:
+    return world.workspace / "runs" / LAYOUT / world.runs[task]
+
+
+def export_request(world: World, transfer: Path, *, name: str = "fixture-20261201",
+                   task: Optional[str] = "disease", sources: bool = True,
+                   job_id: str = "package_export-20261201-000000-e0e0e0", **changes: Any):
+    """The export of `world`'s workspace (``task`` None) or of its `task`
+    child with the base, into `transfer`, with its source files or not."""
+    from src.evaluation.package_transfer import ExportRequest
+
+    runs: Tuple[Tuple[str, str], ...] = ()
+    model = None
+    if task is not None:
+        runs = ((LAYOUT, world.runs["base"]), (LAYOUT, world.runs[task]))
+        last = run_dir(world, task) / "checkpoints" / "last.pt"
+        model = (LAYOUT, world.runs[task], "last.pt", sha(last))
+    request = ExportRequest(
+        transfer_dir=Path(transfer), device=os.stat(transfer).st_dev, name=name,
+        contents="model" if task is not None else "workspace",
+        workspace_dir=world.workspace, workspace_name=WORKSPACE,
+        fingerprint=world.fingerprint, runs=runs, model=model,
+        sources_dir=world.sources if sources else None,
+        sources=dict(world.digests) if sources else {}, job_id=job_id)
+    return replace(request, **changes)
+
+
+def export(world: World, transfer: Path, **kwargs: Any) -> Path:
+    """`export_request`'s package, written by the real export; its folder."""
+    from src.evaluation.package_transfer import export_package
+
+    return export_package(export_request(world, transfer, **kwargs), progress=None).path
+
+
+def record_sha(package: Path) -> str:
+    from src.kg.package_format import MANIFEST_NAME
+
+    return sha(Path(package) / MANIFEST_NAME)
+
+
+def restamp(package: Path, path: str, data: bytes) -> str:
+    """Replace the member `path` of `package` with `data` and make the record
+    agree with it (module docstring); returns the record's new digest."""
+    from src.kg.package_format import (
+        MANIFEST_NAME,
+        CheckpointEntry,
+        Member,
+        encode_manifest,
+        read_manifest,
+    )
+
+    package = Path(package)
+    manifest = read_manifest(package)
+    old = next(member for member in manifest.members if member.path == path)
+    target = package / path
+    target.unlink()
+    target.write_bytes(data)
+    new = sha(data)
+
+    def entry(layout: str, run: str, checkpoint: CheckpointEntry) -> CheckpointEntry:
+        here = f"runs/{layout}/{run}/checkpoints/{checkpoint.file}"
+        return replace(checkpoint, sha256=new) if here == path else checkpoint
+
+    model = manifest.model
+    if model is not None and f"runs/{model[0]}/{model[1]}/checkpoints/{model[2]}" == path:
+        model = (*model[:3], new)
+    changed = replace(
+        manifest, sha256="",
+        members=tuple(Member(path, len(data), new) if member == old else member
+                      for member in manifest.members),
+        runs=tuple(replace(run, checkpoints=tuple(entry(run.layout, run.name, checkpoint)
+                                                  for checkpoint in run.checkpoints))
+                   for run in manifest.runs),
+        sources=tuple(replace(source, sha256=new) if f"sources/{source.filename}" == path
+                      else source for source in manifest.sources),
+        fingerprint=new if path == "workspace/split_manifest.json" else manifest.fingerprint,
+        model=model)
+    record = encode_manifest(changed)
+    (package / MANIFEST_NAME).write_bytes(record)
+    return sha(record)
+
+
+def drop(package: Path, path: str) -> str:
+    """Take the member `path` out of `package` and of its record (a
+    checkpoint's entry too); returns the record's new digest."""
+    from src.kg.package_format import MANIFEST_NAME, encode_manifest, read_manifest
+
+    package = Path(package)
+    manifest = read_manifest(package)
+    (package / path).unlink()
+    changed = replace(
+        manifest, sha256="",
+        members=tuple(member for member in manifest.members if member.path != path),
+        runs=tuple(replace(run, checkpoints=tuple(
+            checkpoint for checkpoint in run.checkpoints
+            if f"runs/{run.layout}/{run.name}/checkpoints/{checkpoint.file}" != path))
+            for run in manifest.runs))
+    record = encode_manifest(changed)
+    (package / MANIFEST_NAME).write_bytes(record)
+    return sha(record)
+
+
+def record_of(package: Path) -> Dict[str, Any]:
+    from src.kg.package_format import MANIFEST_NAME
+
+    return json.loads((Path(package) / MANIFEST_NAME).read_text())
+
+
+def write_record(package: Path, record: Any = None, *, raw: Optional[bytes] = None) -> str:
+    """The record of `package` replaced by `record` (as JSON) or `raw`
+    bytes, as given; returns the record's digest."""
+    from src.kg.package_format import MANIFEST_NAME
+
+    data = raw if raw is not None else (json.dumps(record, sort_keys=True, indent=2)
+                                        + "\n").encode("utf-8")
+    (Path(package) / MANIFEST_NAME).write_bytes(data)
+    return sha(data)
+
+
+def tree(directory: Path) -> Dict[str, str]:
+    """Every file under `directory` by its relative path, with its digest;
+    a link by where it points."""
+    directory = Path(directory)
+    out = {}
+    for here, dirs, files in os.walk(directory):
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(here, d))]:
+            path = Path(here) / name
+            key = path.relative_to(directory).as_posix()
+            out[key] = (f"-> {os.readlink(path)}" if path.is_symlink() else sha(path))
+    return out
+
+
+__all__ = ["FILES", "LAYOUT", "SOURCES", "WORKSPACE", "World", "build_world", "copy_world",
+           "drop", "export", "export_request", "record_of", "record_sha", "restamp",
+           "run_dir", "sha", "tree", "write_record"]

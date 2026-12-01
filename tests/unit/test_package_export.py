@@ -1,0 +1,647 @@
+"""A package export: what goes in, what is refused, and how it is committed (CPU).
+
+`docs/working/packages/SPEC.md` §B and §G.1 (the package round, 2026-12-01).
+Server A is the production path's own (`tests/fixtures/package_world.py`): the
+synthetic sources got into a store by the real acquisition, a workspace built
+from them by `build_workspace`, a base and a disease child trained on it, and
+the gene fixture derived. Every export here is the real
+`package_transfer.export_package`, or the real `scripts/export_package.py` run
+as a child; what a test injects (a failing drive, a file replaced between its
+read and its copy) is put at the one call it stands for.
+
+Module: tests/unit/test_package_export.py
+"""
+from __future__ import annotations
+
+import errno
+import json
+import os
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("torch")
+pytest.importorskip("pronto")
+
+from tests.fixtures.package_world import (  # noqa: E402
+    LAYOUT,
+    build_world,
+    copy_world,
+    export_request,
+    run_dir,
+    sha,
+    tree,
+)
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "scripts" / "export_package.py"
+
+#: What a model package of the disease child with its sources holds, besides
+#: the runs' log names (which carry the time they were written).
+WORKSPACE_FILES = {
+    "workspace/edge_indices.pt", "workspace/kg.json", "workspace/kg.provenance.json",
+    "workspace/node_features.pt", "workspace/num_nodes.json", "workspace/split_manifest.json",
+    "workspace/train_samples.json", "workspace/val_samples.json",
+    "workspace/workspace_build.json", "workspace/derived/gene_fixture/task_fixture.json",
+    "workspace/derived/gene_fixture/train_samples.json",
+    "workspace/derived/gene_fixture/val_samples.json",
+}
+SOURCE_FILES = {"sources/hp.obo", "sources/mondo.obo", "sources/phenotype.hpoa",
+                "sources/genes_to_phenotype.txt"}
+#: Files a run holds that never travel (§A.7), planted where they would be.
+PLANTED = ("runtime.json", "graph_view.json", "final_metrics.json", "config.yaml",
+           "graph_split.pt", "checkpoints/evaluations.json", "checkpoints/evaluations.json.lock",
+           "reports/report.json", "notes.txt")
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    return build_world(tmp_path_factory.mktemp("server-a"))
+
+
+@pytest.fixture
+def mine(world, tmp_path):
+    """A copy of server A for one test, and an empty drive."""
+    copy = copy_world(world, tmp_path / "a")
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    return copy, drive
+
+
+def _export(request, progress=None):
+    from src.evaluation.package_transfer import export_package
+
+    return export_package(request, progress=progress)
+
+
+def _refused(request, reason, *words, progress=None):
+    from src.evaluation.package_transfer import TransferRefused
+
+    with pytest.raises(TransferRefused) as caught:
+        _export(request, progress)
+    assert caught.value.reason == reason, caught.value.words
+    for part in words:
+        assert part in caught.value.words
+    drive = Path(request.transfer_dir)
+    assert not any(drive.iterdir()), f"left on the drive: {sorted(os.listdir(drive))}"
+    return caught.value
+
+
+def _members(package: Path):
+    return set(tree(package)) - {"shepherd-package.json"}
+
+
+# ---------------------------------------------------------------------------
+# What goes in
+# ---------------------------------------------------------------------------
+def test_a_model_package_holds_its_allow_list_and_never_opens_anything_else(mine):
+    from src.kg.package_format import read_manifest
+    from tests.fixtures.opens import count_opens
+
+    world, drive = mine
+    planted = []
+    for task in ("base", "disease"):
+        for name in PLANTED:
+            path = run_dir(world, task) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text("{}")
+            planted.append(path)
+    legacy = world.workspace / "checkpoints" / "best.pt"
+    legacy.parent.mkdir()
+    legacy.write_bytes(b"legacy")
+    (world.workspace / "notes.txt").write_text("not a workspace file")
+    (world.workspace / ".hidden").write_text("dot entry")
+    planted += [legacy, world.workspace / "notes.txt", world.workspace / ".hidden"]
+    with count_opens() as opens:
+        result = _export(export_request(world, drive))
+    package = result.path
+    runs = {f"runs/{LAYOUT}/{world.runs[task]}" for task in ("base", "disease")}
+    held = _members(package)
+    assert WORKSPACE_FILES | SOURCE_FILES <= held
+    others = held - WORKSPACE_FILES - SOURCE_FILES
+    assert {path.rsplit("/", 2)[0] for path in others} == runs
+    assert {path.split("/")[-2] for path in others} == {"checkpoints", "logs"}
+    assert not any(path.endswith(("evaluations.json", ".lock")) for path in others)
+    for path in planted:
+        assert opens.opens(path) == 0, path
+    # Every member is the bytes of its source, and its record lists them.
+    manifest = read_manifest(package)
+    assert {member.path for member in manifest.members} == held
+    for member in manifest.members:
+        source = (world.sources / {"genes_to_phenotype.txt": "genes_to_phenotype",
+                                   "hp.obo": "hpo", "mondo.obo": "mondo",
+                                   "phenotype.hpoa": "phenotype_hpoa"}[member.path[8:]]
+                  / member.sha256 / member.path[8:]
+                  if member.path.startswith("sources/") else
+                  world.workspace / member.path[len("workspace/"):]
+                  if member.path.startswith("workspace/") else world.workspace / member.path)
+        assert sha(source) == member.sha256 == sha(package / member.path), member.path
+    assert manifest.fingerprint == world.fingerprint and manifest.contents == "model"
+    assert [run.role for run in manifest.runs] == ["ancestor", "model"]
+    assert not (drive / ".incoming").exists()
+    assert result.size_bytes == sum(m.size for m in manifest.members) + \
+        (package / "shepherd-package.json").stat().st_size
+
+
+def test_d7_every_file_opened_lies_in_the_allow_lists_sources(mine):
+    """What the export opens on this server is the workspace's bound files,
+    its build record and fixture, the runs' checkpoints and two kinds of log,
+    and the store's kept files and receipts: nothing else in the workspace,
+    no evaluation file."""
+    from tests.fixtures.opens import count_opens
+
+    world, drive = mine
+    with count_opens() as opens:
+        package = _export(export_request(world, drive)).path
+    ws = world.workspace.resolve()
+    store = world.sources.resolve()
+    allowed = {ws / name[len("workspace/"):] for name in WORKSPACE_FILES}
+    for task in ("base", "disease"):
+        for path in (run_dir(world, task) / "checkpoints").glob("*.pt"):
+            allowed.add(path.resolve())
+        for path in (run_dir(world, task) / "logs").iterdir():
+            allowed.add(path.resolve())
+    seen = [Path(key) for key in opens.counts]
+    inside = [path for path in seen if path.is_relative_to(ws)]
+    assert inside and set(inside) <= allowed, sorted(set(inside) - allowed)
+    assert {path for path in seen if path.is_relative_to(store)}, "the store was read"
+    assert package.is_dir()
+
+
+def test_a_workspace_package_holds_the_workspace_alone(mine):
+    from src.kg.package_format import read_manifest
+
+    world, drive = mine
+    package = _export(export_request(world, drive, task=None, sources=False)).path
+    assert _members(package) == WORKSPACE_FILES
+    manifest = read_manifest(package)
+    assert manifest.contents == "workspace" and manifest.runs == () and manifest.model is None
+    assert manifest.gene_fixture is True and manifest.built_at is not None
+
+
+# ---------------------------------------------------------------------------
+# Refused, nothing left on the drive
+# ---------------------------------------------------------------------------
+def test_a_workspace_that_fails_its_own_checks_is_refused(mine):
+    world, drive = mine
+    kg = world.workspace / "kg.json"
+    data = bytearray(kg.read_bytes())
+    data[-3] ^= 1
+    kg.write_bytes(bytes(data))
+    _refused(export_request(world, drive), "not_exportable",
+             "this workspace does not pass its own checks")
+
+
+def test_a_file_whose_record_is_not_a_model_is_refused(mine):
+    from tests.fixtures.registered_cohort import write_checkpoint_without_model_spec
+
+    world, drive = mine
+    target = run_dir(world, "disease") / "checkpoints" / "model-07-0.9000.pt"
+    write_checkpoint_without_model_spec(target, data_dir=world.workspace)
+    error = _refused(export_request(world, drive), "not_exportable",
+                     "model-07-0.9000.pt, whose record this version cannot read")
+    assert error.stage == "checking"
+
+
+def _rewritten(path: Path, change) -> None:
+    """The checkpoint at `path`, its payload changed by `change` (a test's
+    own torch.save: what a training of another workspace would have written)."""
+    import torch
+
+    payload = torch.load(path, map_location="cpu", weights_only=True)
+    change(payload)
+    torch.save(payload, path)
+
+
+@pytest.mark.parametrize("role", ["split_manifest", "kg", "task_fixture"])
+def test_a_checkpoint_recording_another_input_is_refused_by_name(mine, role):
+    world, drive = mine
+    target = run_dir(world, "disease") / "checkpoints" / "model-07-0.9000.pt"
+    source = run_dir(world, "disease") / "checkpoints" / "last.pt"
+
+    def change(payload):
+        payload["training_input_digests"][role] = "0" * 64
+
+    target.write_bytes(source.read_bytes())
+    _rewritten(target, change)
+    error = _refused(export_request(world, drive), "not_exportable", "model-07-0.9000.pt",
+                     role)
+    # The record's own reader refuses a role it names two ways (``kg``); the
+    # comparison with this workspace refuses the others.
+    assert ("does not match this workspace" in error.words
+            or "whose record this version cannot read" in error.words)
+
+
+def test_a_run_named_with_a_character_a_drive_refuses_is_refused_by_name(mine):
+    world, drive = mine
+    request = export_request(world, drive)
+    os.rename(run_dir(world, "disease"), world.workspace / "runs" / LAYOUT / "a:b")
+    request = replace(request, runs=(request.runs[0], (LAYOUT, "a:b")),
+                      model=(LAYOUT, "a:b", "last.pt", request.model[3]))
+    _refused(request, "not_exportable", "the run a:b has a name a drive cannot hold")
+
+
+def test_a_kept_source_damaged_in_place_is_refused(mine):
+    """DS-R3: the store's file changed without a change of size."""
+    world, drive = mine
+    kept = world.sources / "mondo" / world.digests["mondo"] / "mondo.obo"
+    data = bytearray(kept.read_bytes())
+    data[-2] ^= 1
+    os.chmod(kept, 0o644)
+    kept.write_bytes(bytes(data))
+    _refused(export_request(world, drive), "kept_source",
+             "the kept MONDO file does not match its digest.")
+
+
+def test_a_source_the_workspace_was_not_built_from_is_refused(mine):
+    world, drive = mine
+    request = export_request(world, drive)
+    request = replace(request, sources={**request.sources, "hpo": "1" * 64})
+    _refused(request, "not_exportable", "the HPO file named is not the one this workspace")
+
+
+def test_a_checkpoint_replaced_between_its_read_and_its_copy_is_refused(mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    real = pt.copy_member
+    last = run_dir(world, "disease") / "checkpoints" / "last.pt"
+
+    def replaced_first(source, target, **kwargs):
+        if Path(source) == last:
+            last.write_bytes(last.read_bytes() + b"\0")  # what an epoch's save does to it
+        return real(source, target, **kwargs)
+
+    monkeypatch.setattr(pt, "copy_member", replaced_first)
+    _refused(export_request(world, drive), "changed",
+             f"the run {world.runs['disease']} changed while it was copied.")
+
+
+def test_a_log_changed_during_its_copy_is_refused(mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    real = pt.copy_member
+
+    def appended_after(source, target, **kwargs):
+        digest = real(source, target, **kwargs)
+        if Path(source).name == "progress.json":
+            os.utime(source, ns=(1, 1))  # a write of the same size, seen by its stat
+        return digest
+
+    monkeypatch.setattr(pt, "copy_member", appended_after)
+    _refused(export_request(world, drive), "changed", "changed while it was copied.")
+
+
+@pytest.mark.parametrize("name", ["con", "Demo", "a:b", "demo."])
+def test_a_package_name_a_drive_cannot_keep_is_refused(mine, name):
+    world, drive = mine
+    _refused(export_request(world, drive, name=name), "usage", "the package name is refused")
+
+
+# ---------------------------------------------------------------------------
+# The drive
+# ---------------------------------------------------------------------------
+def test_a_drive_that_does_not_keep_a_file_is_caught_by_the_read_back(mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    real = pt.file_sha256
+
+    def bad_stick(path):
+        found = real(path)
+        return "0" * 64 if Path(path).name == "kg.json" else found
+
+    monkeypatch.setattr(pt, "file_sha256", bad_stick)
+    error = _refused(export_request(world, drive), "read_back",
+                     "the drive did not keep kg.json as written.")
+    assert error.stage == "verifying"
+
+
+@pytest.mark.parametrize("code, reason, words", [
+    (errno.ENOSPC, "no_space", "the drive is full: "),
+    (errno.EFBIG, "too_large", "is larger than this drive holds in one file."),
+    (errno.EROFS, "not_writable", "the service cannot write to the transfer folder."),
+    (errno.EIO, "drive_gone", "the drive was removed or replaced while it was written."),
+])
+def test_a_drive_failing_during_the_copy_is_said_in_words(mine, monkeypatch, code, reason,
+                                                         words):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    real = pt.copy_member
+    calls = []
+
+    def failing(source, target, **kwargs):
+        calls.append(source)
+        if len(calls) == 3:
+            raise OSError(code, os.strerror(code))
+        return real(source, target, **kwargs)
+
+    monkeypatch.setattr(pt, "copy_member", failing)
+    error = _refused(export_request(world, drive), reason, words)
+    if code == errno.ENOSPC:
+        assert " of " in error.words and "were written." in error.words
+
+
+def test_a_drive_replaced_before_or_while_it_is_written_stops_the_export(mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    request = export_request(world, drive)
+    _refused(replace(request, device=request.device + 1), "drive_gone",
+             "the drive was removed or replaced.")
+    real, seen = pt._same_device, []
+
+    def swapped(folder, device):
+        seen.append(folder)
+        return len(seen) < 6 and real(folder, device)
+
+    monkeypatch.setattr(pt, "_same_device", swapped)
+    _refused(request, "drive_gone", "while it was written.")
+
+
+def test_a_drive_without_room_for_the_package_and_its_margin_is_refused_first(mine,
+                                                                              monkeypatch):
+    import shutil
+
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    full = shutil._ntuple_diskusage(total=10 ** 12, used=10 ** 12 - 512 * 10 ** 6,
+                                    free=512 * 10 ** 6)
+    monkeypatch.setattr(pt.shutil, "disk_usage", lambda path: full)
+    monkeypatch.setattr(pt, "DRIVE_MARGIN", 600 * 10 ** 6)
+    monkeypatch.setattr(pt, "MIN_FREE_BYTES", 600 * 10 ** 6)
+    _refused(export_request(world, drive), "no_space", "the drive has 512 MB free, and the "
+             "package needs ")
+
+
+# ---------------------------------------------------------------------------
+# The commit
+# ---------------------------------------------------------------------------
+def test_the_record_is_written_last_and_nothing_is_under_the_name_before_the_rename(
+        mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+    import src.kg.package_format as pf
+    import src.utils.file_modes as fm
+
+    world, drive = mine
+    written = []
+    real_chunks = fm.publish_chunks
+
+    def chunks(target, pieces, **kwargs):
+        written.append(Path(target).name)
+        return real_chunks(target, pieces, **kwargs)
+
+    monkeypatch.setattr(fm, "publish_chunks", chunks)
+    monkeypatch.setattr(pf, "publish_chunks", chunks)
+    final = drive / "fixture-20261201"
+    real_rename = pt.publish_directory
+
+    def rename(staged, target):
+        assert not os.path.lexists(target)
+        assert (Path(staged) / "shepherd-package.json").is_file()
+        return real_rename(staged, target)
+
+    monkeypatch.setattr(pt, "publish_directory", rename)
+    _export(export_request(world, drive))
+    assert written[-1] == "shepherd-package.json" and written.count("shepherd-package.json") == 1
+    assert final.is_dir()
+
+
+def test_every_file_and_folder_is_synced_and_dropped_from_the_cache_before_its_read_back(
+        mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    events = []
+    real_fsync, real_advise, real_sha = os.fsync, os.posix_fadvise, pt.file_sha256
+
+    def fsync(fd):
+        events.append(("fsync", os.fstat(fd).st_ino, os.readlink(f"/proc/self/fd/{fd}")))
+        return real_fsync(fd)
+
+    def advise(fd, offset, length, advice):
+        events.append(("advise", os.fstat(fd).st_ino, advice))
+        return real_advise(fd, offset, length, advice)
+
+    def read_back(path):
+        events.append(("read", os.stat(path).st_ino))
+        return real_sha(path)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "posix_fadvise", advise)
+    monkeypatch.setattr(pt, "file_sha256", read_back)
+    package = _export(export_request(world, drive)).path
+    synced_files = {event[1] for event in events if event[0] == "fsync"}
+    synced_paths = {event[2] for event in events if event[0] == "fsync"}
+    members = sorted(_members(package))
+    for name in [*members, "shepherd-package.json"]:
+        assert (package / name).stat().st_ino in synced_files, name
+    staging = str(drive.resolve() / ".incoming" / "package_export-20261201-000000-e0e0e0")
+    folders = {f"{staging}/{m}".rsplit("/", 1)[0] for m in members} | {staging}
+    assert folders <= synced_paths, sorted(folders - synced_paths)
+    assert str(drive.resolve()) in synced_paths  # the rename's parent
+    for name in members:
+        inode = (package / name).stat().st_ino
+        advised = next(i for i, e in enumerate(events)
+                       if e[0] == "advise" and e[1] == inode and e[2] == os.POSIX_FADV_DONTNEED)
+        read = next(i for i, e in enumerate(events) if e[0] == "read" and e[1] == inode)
+        assert advised < read, name
+
+
+def test_a_name_that_appears_at_the_rename_is_never_replaced(mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    real = pt.publish_directory
+    squatter = drive / "fixture-20261201"
+
+    def appeared(staged, target):
+        squatter.mkdir()
+        (squatter / "theirs.txt").write_text("not ours")
+        return real(staged, target)
+
+    monkeypatch.setattr(pt, "publish_directory", appeared)
+    from src.evaluation.package_transfer import TransferRefused
+
+    with pytest.raises(TransferRefused) as caught:
+        _export(export_request(world, drive))
+    assert caught.value.reason == "name_taken"
+    assert caught.value.words == ("a package named fixture-20261201 appeared in the folder. "
+                                  "Nothing was replaced.")
+    assert sorted(os.listdir(drive)) == ["fixture-20261201"]
+    assert tree(squatter) == {"theirs.txt": sha(b"not ours")}
+
+
+def test_an_existing_package_of_the_name_is_refused_before_anything_is_read(mine):
+    world, drive = mine
+    (drive / "fixture-20261201").mkdir()
+    from src.evaluation.package_transfer import TransferRefused, export_package
+
+    with pytest.raises(TransferRefused) as caught:
+        export_package(export_request(world, drive), progress=None)
+    assert caught.value.reason == "name_taken" and caught.value.stage == "checking"
+
+
+def test_a_run_trained_on_the_fixture_is_refused_when_the_fixture_does_not_go(mine):
+    """The fixture travels only when its reader passes (A.7); a run that
+    records it is then refused by name, never sent without it."""
+    world, drive = mine
+    record = world.workspace / "derived" / "gene_fixture" / "task_fixture.json"
+    target = run_dir(world, "disease") / "checkpoints" / "model-07-0.9000.pt"
+    target.write_bytes((run_dir(world, "disease") / "checkpoints" / "last.pt").read_bytes())
+
+    def change(payload):
+        payload["training_input_digests"]["task_fixture"] = sha(record)
+
+    _rewritten(target, change)
+    record.write_text("{}")
+    _refused(export_request(world, drive), "not_exportable", "model-07-0.9000.pt",
+             "task_fixture")
+
+
+# ---------------------------------------------------------------------------
+# The command, as the runner starts it
+# ---------------------------------------------------------------------------
+#: The export command, held where a test asks: the same script, run as
+#: itself (`runpy`), with one call wrapped to write READY and wait for GO.
+DRIVER = textwrap.dedent('''
+    import os, runpy, signal, sys, time
+    from pathlib import Path
+    sys.path.insert(0, {repo!r})
+    import src.evaluation.package_transfer as pt
+    ready, go, where = (Path(os.environ["PKG_READY"]), Path(os.environ["PKG_GO"]),
+                        os.environ["PKG_HOLD"])
+    def hold():
+        ready.write_text("held")
+        while not go.exists():
+            time.sleep(0.05)
+    if where == "copy":
+        real = pt.copy_member
+        def held(*args, **kwargs):
+            if not ready.exists():
+                hold()
+            return real(*args, **kwargs)
+        pt.copy_member = held
+    elif where == "rename":
+        real = pt.publish_directory
+        def held(staged, target):
+            os.kill(os.getpid(), signal.SIGINT)  # a cancel landing at the commit
+            time.sleep(0.2)
+            return real(staged, target)
+        pt.publish_directory = held
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+def _argv(request, progress: Path):
+    args = ["--transfer-dir", str(request.transfer_dir), "--device", str(request.device),
+            "--name", request.name, "--contents", request.contents,
+            "--workspace-dir", str(request.workspace_dir),
+            "--workspace-name", request.workspace_name, "--fingerprint", request.fingerprint,
+            "--job-id", request.job_id, "--progress-file", str(progress)]
+    for layout, run in request.runs:
+        args += ["--run", f"{layout}/{run}"]
+    if request.model is not None:
+        args += ["--model", "/".join(request.model[:3]) + f"={request.model[3]}"]
+    if request.sources:
+        args += ["--sources-dir", str(request.sources_dir)]
+        for role, digest in request.sources.items():
+            args += ["--source", f"{role}={digest}"]
+    return args
+
+
+def _env(**extra):
+    env = {**os.environ, **extra}
+    env.pop("SHEPHERD_JOB_OWNER_PID", None)
+    return env
+
+
+def test_the_command_publishes_and_says_so(mine, tmp_path):
+    from src.utils.job_progress import PUBLISHED, read_progress
+
+    world, drive = mine
+    request = export_request(world, drive)
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    done = subprocess.run([sys.executable, str(SCRIPT), *_argv(request, progress)],
+                          capture_output=True, text=True, timeout=300, env=_env())
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "Exported fixture-20261201 on this server's own disk" in done.stdout
+    assert read_progress(progress)["stage"] == PUBLISHED
+    assert sorted(os.listdir(drive)) == ["fixture-20261201"]
+
+
+def test_the_command_refuses_in_words_and_with_usage_errors(mine, tmp_path):
+    world, drive = mine
+    request = export_request(world, drive)
+    progress = tmp_path / "p.json"
+    refused = subprocess.run([sys.executable, str(SCRIPT),
+                              *_argv(replace(request, device=request.device + 1), progress)],
+                             capture_output=True, text=True, timeout=300, env=_env())
+    assert refused.returncode == 1
+    assert refused.stderr.strip().splitlines()[-1] == \
+        "Not exported: the drive was removed or replaced."
+    usage = subprocess.run([sys.executable, str(SCRIPT),
+                            *_argv(replace(request, name="Demo"), progress)],
+                           capture_output=True, text=True, timeout=300, env=_env())
+    assert usage.returncode == 2 and "cannot name a package" in usage.stderr
+    assert not any(drive.iterdir())
+
+
+def _held(tmp_path, request, where):
+    driver = tmp_path / "driver.py"
+    driver.write_text(DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    ready, go = tmp_path / "ready", tmp_path / "go"
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    child = subprocess.Popen([sys.executable, str(driver), *_argv(request, progress)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             env=_env(PKG_READY=str(ready), PKG_GO=str(go), PKG_HOLD=where))
+    return child, ready, go, progress
+
+
+def test_a_sigint_during_the_copy_is_exit_130_and_leaves_no_staging(mine, tmp_path):
+    world, drive = mine
+    child, ready, go, _progress = _held(tmp_path, export_request(world, drive), "copy")
+    deadline = time.monotonic() + 120
+    while not ready.exists():
+        assert child.poll() is None, child.communicate()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert (drive / ".incoming").is_dir()
+    child.send_signal(signal.SIGINT)
+    out, err = child.communicate(timeout=120)
+    assert child.returncode == 130, err[-2000:]
+    assert "Cancelled: no package was written" in err
+    assert not any(drive.iterdir())
+
+
+def test_a_sigint_at_the_rename_is_held_and_the_export_completes(mine, tmp_path):
+    from src.utils.job_progress import PUBLISHED, read_progress
+
+    world, drive = mine
+    child, _ready, _go, progress = _held(tmp_path, export_request(world, drive), "rename")
+    out, err = child.communicate(timeout=300)
+    assert child.returncode == 0, err[-2000:]
+    assert read_progress(progress)["stage"] == PUBLISHED
+    assert sorted(os.listdir(drive)) == ["fixture-20261201"]
+
+
+def test_the_record_reads_back_as_the_package_record_of_its_export(mine):
+    world, drive = mine
+    package = _export(export_request(world, drive)).path
+    record = json.loads((package / "shepherd-package.json").read_text())
+    assert record["format"] == "shepherd-package/1"
+    assert record["exporter"]["job_id"] == "package_export-20261201-000000-e0e0e0"
+    assert set(record["exporter"]) == {"revision", "dirty", "job_id"}
+    assert all(not str(value).startswith("/") for value in record["workspace"].values())
+    assert record["model"]["run"] == world.runs["disease"]

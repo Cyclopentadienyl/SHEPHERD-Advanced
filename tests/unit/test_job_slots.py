@@ -10,9 +10,13 @@ A stop or a cancel bound to a job id never reaches a job started since
 the shutdown stops both slots' jobs in parallel, leaving no process of
 either group (A10). The projections existing clients read keep their shapes.
 
-The two data `JOB_TYPES` rows are added by the lanes that add their scripts
+The data `JOB_TYPES` rows are added by the lanes that add their scripts
 (§5.8), so these tests register a data type of their own, ``probe``, whose
-script is a real child keeping the child contract (`CHILD`).
+script is a real child keeping the child contract (`CHILD`). The package
+round's two rows (``package_export``, ``package_import``; 2026-12-01,
+`docs/working/packages/SPEC.md` F.3) are data rows like the others; what a
+package export reads from the runner (`writing_run_dirs`, `remove_leftovers`)
+is tested here too.
 
 Module: tests/unit/test_job_slots.py
 """
@@ -631,3 +635,92 @@ def test_a_start_whose_every_reading_is_replaced_says_so_and_starts_nothing(prob
     assert spawned == [] and all(job is None for job in probe._slots.values())
     assert ";" not in tm.SETTINGS_APPLIED_MEANWHILE
     assert tm.SETTINGS_APPLIED_MEANWHILE.endswith("Start it again. Nothing was started.")
+
+
+# --------------------------------------------------------------------------- packages (F.3)
+def test_the_package_jobs_are_data_jobs_named_by_their_nouns(probe, monkeypatch):
+    """Both package rows hold the data slot, name their own scripts, and a
+    running one is named by its noun in the Restart and Stop refusals."""
+    from dataclasses import replace
+
+    import src.api.services.backend_control as bc
+
+    for kind, noun, script in (("package_export", "A package export", "export_package.py"),
+                               ("package_import", "A package import", "import_package.py")):
+        row = tm.JOB_TYPES[kind]
+        assert (row.name, row.noun, row.resource, row.stopped_status) == (
+            kind, noun, tm.DATA, "cancelled")
+        assert row.script == f"scripts/{script}" and (REPO / row.script).is_file()
+        assert tm._job_id_kind(probe.new_job_id(kind)) == kind
+    monkeypatch.setattr(bc, "training_manager", probe)
+    probe_script = tm.JOB_TYPES[KIND].script
+    for kind, noun in (("package_export", "A package export"),
+                       ("package_import", "A package import")):
+        monkeypatch.setitem(tm.JOB_TYPES, kind, replace(tm.JOB_TYPES[kind], script=probe_script))
+        job_id = probe.new_job_id(kind)
+        started = probe.start_data_job(kind, job_id=job_id, args=["sleep"], inputs={},
+                                       owned_paths=[])
+        assert started["success"], started
+        deadline = time.monotonic() + 30
+        while "READY" not in probe.get_log(kind)["lines"]:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert bc.restart_backend(_scheduler=lambda *a: None) == {
+            "success": False, "error": f"{noun} is running — restart is locked."}
+        assert probe.cancel_job(job_id)["status"] == "cancelled"
+
+
+def test_writing_run_dirs_names_the_run_a_training_writes_now(monkeypatch, tmp_path):
+    """B.3: the resolved run directory of the GPU slot's training while it
+    runs, and nothing once it has ended or when a test run holds the slot."""
+    training = FakeProcess(pid=4343)
+    fake_gpu_jobs(monkeypatch, training)
+    manager = tm.TrainingManager()
+    assert manager.writing_run_dirs() == ()
+    started = manager.start_training(base_start(tmp_path / "ws"))
+    assert started["success"], started
+    run_dir = Path(started["run_dir"])
+    assert manager.writing_run_dirs() == (run_dir.resolve(),)
+    training.finish(0)
+    _ended(manager, "training")
+    assert manager.writing_run_dirs() == ()
+
+
+def test_remove_leftovers_removes_only_ended_jobs_owned_paths_the_rule_admits(tmp_path):
+    """B.1 step 3, C.5: an export's staging left on a drive pulled while it
+    ran is removed once the drive is back, by the one removal rule against
+    the job's own record; a job still open, here or elsewhere, keeps its
+    paths, and a path the rule does not admit is left."""
+    import os
+
+    manager = tm.TrainingManager()
+    assert manager.remove_leftovers("package_export") == 0  # no records kept
+    records = tmp_path / "records"
+    manager.open_records(records)
+    drive = tmp_path / "drive" / ".incoming"
+
+    def record(status, *, owned=None, pid=None):
+        job_id = manager.new_job_id("package_export")
+        path = drive / job_id
+        path.mkdir(parents=True)
+        (path / "kg.json").write_text("half")
+        tm._write_record(tm._record_path(records, job_id), {
+            "format": tm.RECORD_FORMAT, "job_id": job_id, "kind": "package_export",
+            "resource": tm.DATA, "owner_pid": pid or os.getpid(),
+            "owner_identity": tm._process_identity(pid or os.getpid()), "pid": None,
+            "started": "2026-12-01T00:00:00Z", "inputs": {}, "status": status,
+            "owned_paths": [str(owned or path)]})
+        time.sleep(1.1)  # job ids carry the second they were made
+        return path
+
+    ended = record("failed")
+    running = record("running")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    refused = record("cancelled", owned=outside)
+    assert manager.remove_leftovers("package_export") == 1
+    assert not ended.exists()
+    assert running.exists() and outside.exists() and refused.exists()
+    assert manager.remove_leftovers("package_export") == 0
+    with pytest.raises(ValueError, match="not a data job type"):
+        manager.remove_leftovers("training")

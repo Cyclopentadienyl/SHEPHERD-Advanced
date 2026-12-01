@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""
+Import a package from the transfer folder into this server
+=========================================================
+`docs/working/packages/SPEC.md` §C (the package round, 2026-12-01). The one
+import (`src.evaluation.package_transfer.import_package`) as a command: the
+job runner starts it as the data job ``package_import`` (Datasets ›
+Workspaces' Import package…), and an operator can run it by hand. It reads no
+settings: the service resolved every path once::
+
+    python scripts/import_package.py --package-dir /media/shepherd/STICK/demo-20261201 \\
+        --manifest-sha256 <sha256 of its shepherd-package.json, as previewed> \\
+        --device 2049 --workspaces-root /srv/shepherd/workspaces \\
+        (--name demo | --into demo) [--sources-dir /srv/shepherd/sources]
+
+``--name`` makes a new workspace of that name; ``--into`` adds to the
+workspace of that name, which holds the same dataset. Without
+``--sources-dir`` the package's source files are not added (the workspace and
+its models are). ``--device`` binds the drive the preview read; without it
+(by hand) the drive is not bound.
+
+**As a data job** the runner appends ``--job-id`` and ``--progress-file``;
+the command builds its `JobProgress` before anything else. What it owns:
+``<root>/.build-<job_id>`` (a new workspace), ``<root>/<into>/.incoming/<job_id>``
+(a reused one) and ``<sources>/.incoming/<job_id>`` (the acquisition's),
+each removed on every way out but its publish. Run by hand, without
+``--job-id``, it takes an id of the runner's own form.
+
+**What it prints.** What was added and what was here already, a line per
+source file not kept, or a refusal's words on stderr after "Not imported: "
+(§C.3), the last line.
+
+Exit status: 0 the workspace and every run added or here already, even with a
+source file not kept; 1 the package, its workspace or a run refused (what was
+added before, source files, stays and is said); 2 an argument this command
+cannot act on, nothing done; 130 cancelled (SIGINT) or stopped because the
+service that started it is gone (`JobOrphaned`): what was committed before
+stays, nothing more is.
+
+Module: scripts/import_package.py
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import re
+import sys
+from pathlib import Path
+from typing import Optional, Sequence
+
+project_root = Path(__file__).resolve().parent.parent
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
+#: Exit statuses (module docstring).
+EXIT_IMPORTED, EXIT_REFUSED, EXIT_USAGE, EXIT_CANCELLED = 0, 1, 2, 130
+
+_JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_WORDS = {"mondo": "MONDO", "hpo": "HPO", "phenotype_hpoa": "Disease annotations",
+          "genes_to_phenotype": "Gene annotations"}
+
+
+class UsageError(ValueError):
+    """An argument this command cannot act on; nothing was done."""
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Import a package from the transfer folder into this server.")
+    parser.add_argument("--package-dir", required=True, type=Path,
+                        help="the package's folder in the transfer folder (absolute)")
+    parser.add_argument("--manifest-sha256", required=True,
+                        help="the SHA-256 of its record as the preview read it")
+    parser.add_argument("--device", default=None, type=int,
+                        help="the transfer folder's device number as the service read it")
+    parser.add_argument("--workspaces-root", required=True, type=Path,
+                        help="the workspaces folder (absolute)")
+    into = parser.add_mutually_exclusive_group(required=True)
+    into.add_argument("--name", default=None, help="a new workspace's name")
+    into.add_argument("--into", default=None,
+                      help="the workspace here that holds the same dataset")
+    parser.add_argument("--sources-dir", default=None, type=Path,
+                        help="the source files folder (absolute); without it no source "
+                             "file is added")
+    parser.add_argument("--job-id", default=None,
+                        help="names this job's staging (the runner gives it)")
+    parser.add_argument("--progress-file", default=None, type=Path,
+                        help="where this job reports its progress (the runner gives it)")
+    return parser
+
+
+def _request(args: argparse.Namespace):
+    """The import the command line names.
+
+    Raises:
+        UsageError: an argument this command cannot act on.
+    """
+    from src.evaluation.package_transfer import ImportRequest
+
+    for flag, folder in (("--package-dir", args.package_dir),
+                         ("--workspaces-root", args.workspaces_root)):
+        if not folder.is_absolute():
+            raise UsageError(f"{flag} {folder} is not an absolute path")
+    if not args.workspaces_root.is_dir():
+        raise UsageError(f"--workspaces-root {args.workspaces_root} is not a folder")
+    if args.sources_dir is not None and not args.sources_dir.is_absolute():
+        raise UsageError(f"--sources-dir {args.sources_dir} is not an absolute path")
+    if not _DIGEST.fullmatch(args.manifest_sha256):
+        raise UsageError("--manifest-sha256 is not a SHA-256 (64 lowercase hex digits)")
+    if args.job_id is None:
+        from src.api.services.training_manager import training_manager
+
+        job_id = training_manager.new_job_id("package_import")
+    else:
+        job_id = args.job_id
+    if not _JOB_ID.fullmatch(job_id):
+        raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
+    return ImportRequest(package_dir=args.package_dir, manifest_sha256=args.manifest_sha256,
+                         device=args.device, workspaces_root=args.workspaces_root,
+                         name=args.name, into=args.into, sources_dir=args.sources_dir,
+                         job_id=job_id)
+
+
+def _said(result) -> list:
+    """The import's outcome as lines: the workspace, its runs, the sources."""
+    added = [run for run in result.runs if run[2] == "added"]
+    here = [run for run in result.runs if run[2] == "already_here"]
+    not_added = [run for run in result.runs if run[2] not in ("added", "already_here")]
+    kept = [source for source in result.sources if source[1] == "added"]
+    lines = [f"Imported into {'a new workspace, ' if result.created else ''}{result.workspace}: "
+             f"{len(added)} model run(s) added, {len(here)} here already; "
+             f"{len(kept)} source file(s) added; gene fixture {result.fixture}."]
+    lines += [f"Run {name}: not added." for _layout, name, _state in not_added]
+    lines += [f"{_WORDS.get(role, role)}: not kept. {why}" for role, state, why in result.sources
+              if state == "not_kept"]
+    return lines
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = _parser().parse_args(argv)
+    from src.utils.job_progress import JobOrphaned, JobProgress
+
+    try:
+        # First, before the staging and the long work: a cancel the runner
+        # held while this command started is taken here.
+        progress = JobProgress(args.progress_file)
+        logging.basicConfig(level=logging.INFO, stream=sys.stderr,
+                            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+        try:
+            request = _request(args)
+        except UsageError as exc:
+            print(f"import_package: {exc}. Nothing was done.", file=sys.stderr, flush=True)
+            return EXIT_USAGE
+        from src.evaluation.package_transfer import TransferRefused, import_package
+
+        print(f"Importing {request.package_dir.name} (job {request.job_id}).", flush=True)
+        try:
+            result = import_package(request, progress=progress)
+        except TransferRefused as exc:
+            print(f"Not imported: {exc.words}", file=sys.stderr, flush=True)
+            return EXIT_REFUSED
+        except OSError as exc:
+            print(f"Not imported: {exc.strerror or exc}.", file=sys.stderr, flush=True)
+            return EXIT_REFUSED
+    except KeyboardInterrupt:
+        print("Cancelled: nothing more was added, and this job's unfinished files were removed.",
+              file=sys.stderr, flush=True)
+        return EXIT_CANCELLED
+    except JobOrphaned as exc:
+        print(f"Stopped: {exc}; nothing more was added, and this job's unfinished files were "
+              "removed.", file=sys.stderr, flush=True)
+        return EXIT_CANCELLED
+    for line in _said(result):
+        print(line, flush=True)
+    refused = any(state not in ("added", "already_here") for _l, _n, state in result.runs)
+    return EXIT_REFUSED if refused else EXIT_IMPORTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

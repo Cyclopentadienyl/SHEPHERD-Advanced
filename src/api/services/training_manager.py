@@ -120,6 +120,13 @@ Called by:
       Datasets' sources_view.py and build_form.py (`last_job`, `cancel_job`,
       `running_jobs`, `busy_reason`)
     - scripts/probe_deployment.py (its own runner, without records)
+    - the package jobs' service (`docs/working/packages/SPEC.md` B, C; the
+      package round, 2026-12-01: lane P4's src/api/services/packages.py)
+      starts ``package_export`` and ``package_import`` through `new_job_id`
+      and `start_data_job`, refuses a run that a training writes now
+      (`writing_run_dirs`), and before an export sweeps the staging that
+      earlier exports left on a drive pulled while they ran
+      (`remove_leftovers`)
 
 Version: 2.0.0
 """
@@ -307,6 +314,13 @@ JOB_TYPES: Dict[str, JobType] = {
     # workspace, through `src.api.services.workspace_builds.start_build`.
     "build": JobType("build", "A workspace build", "No workspace build is running",
                      "scripts/build_knowledge_graph.py", "cancelled", resource=DATA),
+    # A package written to the transfer folder (Datasets › Workspaces' Export…, Models'
+    # Export with its workspace…), through `src.api.services.packages.start_export`.
+    "package_export": JobType("package_export", "A package export", "No package export is running",
+                              "scripts/export_package.py", "cancelled", resource=DATA),
+    # A package read from the transfer folder (Datasets › Workspaces' Import package…).
+    "package_import": JobType("package_import", "A package import", "No package import is running",
+                              "scripts/import_package.py", "cancelled", resource=DATA),
 }
 
 #: What measure_scorer's exit statuses say, as its module docstring defines
@@ -1688,6 +1702,25 @@ class TrainingManager:
                 "pid": job.process.pid if job.process else None,
                 "start_time": job.started.isoformat()}
 
+    def writing_run_dirs(self) -> Tuple[Path, ...]:
+        """**The run directories a training of this service writes now**: the
+        resolved `run_dir` of the job holding the GPU slot while it is a
+        training (a base run, a continuation, or a Fine-tune child, each of
+        which is a training job with its own run directory) that is running
+        or stopping; empty otherwise. A package export refuses a run among
+        them (`docs/working/packages/SPEC.md` B.3): its ``last.pt`` and best-k
+        files are replaced every epoch. A training started by hand is not
+        known here; the export binds each copy to the digest its one read
+        took, so such a run is refused as changed while it was copied."""
+        with self._lock:
+            job = self._slots[GPU]
+            if (job is None or job.kind.name != "training" or job.status not in BUSY_STATUSES
+                    or job.run_dir is None):
+                return ()
+            run_dir = job.run_dir
+        resolved = _resolved(run_dir)
+        return (resolved,) if resolved is not None else ()
+
     def gpu_state(self) -> Dict[str, Any]:
         """The GPU slot as both GPU job types' statuses show it: the job
         holding it, if any, and the deployment's GPU lock at this instant. A
@@ -2619,6 +2652,42 @@ class TrainingManager:
             if isinstance(kind, str):
                 self._prune_records(directory, kind)
         return interrupted
+
+    def remove_leftovers(self, kind: str) -> int:
+        """**Remove the staging that ended jobs of `kind` left behind and that
+        is there again**, and say how many paths were removed: a package
+        export's ``<transfer>/.incoming/<job_id>`` stays on a drive pulled
+        while the export ran (the runner's removal at its end found nothing),
+        and is there again once the drive is plugged back in
+        (`docs/working/packages/SPEC.md` B.1 step 3, C.5). Only records this
+        service keeps (`open_records`) are read, only ended ones (never a job
+        that is starting, running or stopping, here or in another service),
+        and each owned path is removed by the one removal rule against the
+        root its own record names (`_remove_owned`, `_owned_path_problem`):
+        a path the rule does not admit is left, and said. Without records,
+        nothing is known and 0 is returned.
+
+        Raises:
+            ValueError: `kind` is not a data job type.
+        """
+        kind_row = JOB_TYPES.get(kind)
+        if kind_row is None or kind_row.resource != DATA:
+            raise ValueError(f"{kind!r} is not a data job type of this runner.")
+        with self._lock:
+            records = self._records
+        if records is None:
+            return 0
+        removed = 0
+        for record in self._records_of(records, kind):
+            if record.get("status") in OPEN_STATUSES:
+                continue
+            there = [path for path in record.get("owned_paths") or []
+                     if isinstance(path, str) and os.path.lexists(path)]
+            if not there:
+                continue
+            _remove_owned(there, record["job_id"], record.get("inputs") or {})
+            removed += sum(1 for path in there if not os.path.lexists(path))
+        return removed
 
     # =========================================================================
     # Stop, by job type

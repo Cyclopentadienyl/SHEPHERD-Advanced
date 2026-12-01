@@ -12,7 +12,13 @@ import folder, or a stored file with no receipt (Check), and for each one:
    `src.ontology.download.download_ontology`, with the role's size limit and
    the whole-transfer deadline), a local file copied and hashed as it is
    written (`src.utils.fingerprint.DigestingFile`; the user's file is never
-   moved or linked), a sent file where the service put it;
+   moved or linked), a sent file where the service put it. A local file is
+   opened by `fingerprint.open_regular`, so a FIFO or a socket put where a
+   file was named is refused at once instead of holding the data slot, and a
+   file a package lists is opened inside its package and never through a
+   link (*since the package round, 2026-12-01*); a file whose bytes are not
+   the digest its item expects (`AcquireItem.expect_sha256`: a package's
+   source file, by its record) is refused at ``received``;
 2. **verifies** it (`verify_source`): its format, then the build's own reader
    (`OntologyLoader.load(path, expect=role)`, `HPOAnnotationParser.scan`), so
    "buildable" means what a build would do with it;
@@ -46,6 +52,7 @@ Module: src/kg/acquire.py
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
@@ -68,7 +75,7 @@ from src.kg.source_store import (
     canonical_name,
 )
 from src.utils.file_modes import create_staging_file, size_words
-from src.utils.fingerprint import DigestingFile
+from src.utils.fingerprint import DigestingFile, NotRegularFile, ReadOutside, open_regular
 from src.utils.interrupts import interrupt_deferred
 
 __all__ = [
@@ -76,6 +83,7 @@ __all__ = [
     "FREE_SPACE_MARGIN",
     "ItemResult",
     "NOT_RECEIVED",
+    "ROLE_WORDS",
     "TRANSFER_DEADLINE_SECONDS",
     "Verified",
     "acquire",
@@ -89,8 +97,8 @@ TRANSFER_DEADLINE_SECONDS = 30 * 60
 FREE_SPACE_MARGIN = 512 * MB
 #: The level a progress report gives a file of which nothing arrived whole.
 NOT_RECEIVED = "none"
-#: How words name each role.
-_ROLE_WORDS = {"hpo": "HPO", "mondo": "MONDO", "phenotype_hpoa": "disease annotation",
+#: How words name each role (a package job's refusals say them too).
+ROLE_WORDS = {"hpo": "HPO", "mondo": "MONDO", "phenotype_hpoa": "disease annotation",
                "genes_to_phenotype": "gene annotation"}
 #: A download error's reason, in words without a host (`FetchAttempt.reason`).
 _TRANSFER_WORDS = {
@@ -116,13 +124,26 @@ class AcquireItem:
     ``server_file``: a file in the import folder, copied; ``adopted``: a stored
     file with no receipt, re-verified against its digest). `locator` is what
     its receipt says it came from when that is not the URL (a sent file's
-    original name, an import-folder name)."""
+    original name, an import-folder name, a package's
+    ``<package>/sources/<file>``, `source_store.package_locator`).
+
+    *Since the package round (2026-12-01; `docs/working/packages/SPEC.md`
+    C.3):* `expect_sha256` is the digest the received bytes must have, or the
+    item is refused at ``received`` (a package's source file, whose record
+    lists it), as an adoption is refused for bytes that are not its
+    directory's digest; `within` bounds the open of a local file to a folder
+    (resolved), and `follow_links` False refuses a link as its last part
+    (`fingerprint.open_regular`). The import folder's own links an operator
+    made are followed, as before (`follow_links` True, no `within`)."""
 
     role: str
     method: str
     urls: Tuple[str, ...] = ()
     path: Optional[Path] = None
     locator: Optional[str] = None
+    expect_sha256: Optional[str] = None
+    within: Optional[Path] = None
+    follow_links: bool = True
 
 
 @dataclass(frozen=True)
@@ -217,7 +238,7 @@ def verify_source(role: str, path: Path) -> Verified:
     limit = SIZE_LIMITS[role]
     if size > limit:
         raise SourceRefused(f"The file is {size_words(size)}, more than the "
-                            f"{size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
+                            f"{size_words(limit)} a {ROLE_WORDS[role]} file may be.")
 
     if role in ANNOTATION_ROLES:
         parser = HPOAnnotationParser()
@@ -247,7 +268,7 @@ def verify_source(role: str, path: Path) -> Verified:
         ontology = OntologyLoader(cache_dir=path.parent).load(path, expect=role)
     except OntologyRoleError as exc:
         first = str(exc).replace(str(path), "the file").split(". ", 1)[0].rstrip(".")
-        raise SourceRefused(_received(size, f"it is not the {_ROLE_WORDS[role]} ontology: {first}"),
+        raise SourceRefused(_received(size, f"it is not the {ROLE_WORDS[role]} ontology: {first}"),
                             level_reached="format_ok") from None
     except OntologyImportError:
         raise SourceRefused(_received(size, "it declares imports, and a source file must be "
@@ -329,20 +350,32 @@ def _download(item: AcquireItem, staging: Path, policy: Any,
 
 def _copy_in(item: AcquireItem, staging: Path, progress: Optional[Any]) -> _Obtained:
     """A local file copied into the staging, read once and hashed as it is
-    written. The user's file is never moved or linked."""
+    written. The user's file is never moved or linked.
+
+    **Opened by `fingerprint.open_regular`** (the package round,
+    2026-12-01): without blocking, so a FIFO put where a file was named is
+    refused at once and never holds the data slot; a regular file only;
+    inside `item.within` when given; and, unless `item.follow_links`, never
+    through a link as its last part."""
     role, source = item.role, Path(item.path)
     limit = SIZE_LIMITS[role]
     try:
-        reader = source.open("rb")
+        reader = open_regular(source, within=item.within, follow_links=item.follow_links)
+    except NotRegularFile:
+        raise SourceRefused("Not received: this is not a regular file.") from None
+    except ReadOutside:
+        raise SourceRefused("Not received: the file lies outside the folder it was named "
+                            "in.") from None
     except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise SourceRefused("Not received: the name is a link, and a link is not followed "
+                                "here.") from None
         raise SourceRefused(f"Not received: the file cannot be opened ({exc.strerror or exc}).") from None
     with reader:
         info = os.fstat(reader.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            raise SourceRefused("Not received: this is not a regular file.")
         if info.st_size > limit:
             raise SourceRefused(f"Not received: the file is {size_words(info.st_size)}, more than "
-                                f"the {size_words(limit)} a {_ROLE_WORDS[role]} file may be.")
+                                f"the {size_words(limit)} a {ROLE_WORDS[role]} file may be.")
         _require_space(staging, info.st_size)
         handle, name = create_staging_file(staging / canonical_name(role, _form_of(role, source)),
                                            prefix=f".{role}.", suffix=".copy")
@@ -412,6 +445,13 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
             # are not that digest are another file, and nothing is invented.
             raise SourceRefused(_received(size, "its bytes are not the digest its directory is "
                                           "named for, so it is not adopted"),
+                                level_reached="received")
+        if item.expect_sha256 is not None and sha256 != item.expect_sha256:
+            # The same rule for a file named by its digest elsewhere (a
+            # package's source file, by its record): other bytes are another
+            # file, refused before any reader parses them.
+            raise SourceRefused(_received(size, "its bytes are not the digest it was named by, "
+                                          "so it is not kept"),
                                 level_reached="received")
         reached = "received"
         if progress is not None:

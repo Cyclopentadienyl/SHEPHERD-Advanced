@@ -294,6 +294,11 @@ ALLOWED = {
         (1, "the chunk generator's digest compare: each piece of a member copied off a drive "
             "is hashed as it passes, and a digest other than the listed one refuses before "
             "the file is placed; the readers then parse the copy"),
+    ("src/evaluation/package_transfer.py", "_read_back", "file_sha256"):
+        (1, "a member written to a drive, compared with its copy: each file of an export's "
+            "staging is synced, dropped from the page cache and hashed again from the drive, "
+            "and a digest other than the one written refuses the package; it records nothing, "
+            "and every reader's digest was taken from its own read before the copy"),
     ("src/config/runtime_presets.py", "_read_runtime_settings", "json.load"):
         (1, _NOT_INPUT.format(what="a user's persisted runtime UI settings")),
     ("src/config/deployment_settings.py", "parse", "json.loads"):

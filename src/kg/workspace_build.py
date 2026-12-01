@@ -396,7 +396,12 @@ def _phase_one_refusal(problems: Mapping[str, str], request: WorkspaceBuildReque
                         fields=_value_fields(request.feature_dim, request.samples))
 
 
-def _require_free_space(directory: Path) -> None:
+def _require_free_space(directory: Path, need_bytes: int = 0) -> None:
+    """Refuse (`BuildRefused`, ``no_space``) unless the disk holding
+    `directory` has `need_bytes` free and `MIN_FREE_BYTES` beyond them. A
+    build has no measured size and passes 0, so its rule and words are as
+    before; a package import passes the bytes it copies there
+    (`docs/working/packages/SPEC.md` D.3, the package round, 2026-12-01)."""
     probe = Path(directory)
     while not probe.exists() and probe != probe.parent:
         probe = probe.parent
@@ -404,11 +409,17 @@ def _require_free_space(directory: Path) -> None:
         free = shutil.disk_usage(probe).free
     except OSError:
         return
-    if free < MIN_FREE_BYTES:
+    if free >= need_bytes + MIN_FREE_BYTES:
+        return
+    if need_bytes <= 0:
         raise BuildRefused(
             f"{probe} has {free / 1e9:.2f} GB free, and a build starts only with at least "
             f"{MIN_FREE_BYTES / 1e9:.0f} GB free. Free some space and build again. Nothing was "
             "read or written.", reason="no_space")
+    raise BuildRefused(
+        f"{probe} has {free / 1e9:.2f} GB free, and {need_bytes / 1e9:.2f} GB is to be written "
+        f"there with {MIN_FREE_BYTES / 1e9:.0f} GB kept free beyond it. Free some space and try "
+        "again. Nothing was read or written.", reason="no_space")
 
 
 # ---------------------------------------------------------------------------
@@ -598,7 +609,11 @@ def _hold_cancel(progress: Optional["JobProgress"]) -> Optional[Callable[[], Non
     """Hold SIGINT from the last check before a CLI build's publish on, and
     return what lets it go again if the publish does not happen; None where
     nothing is held (no progress: a build called as a function, by the probe
-    or a test; a thread other than the main one).
+    or a test; a thread other than the main one). *Since the package round
+    (2026-12-01)* the package jobs hold their own commits with it too
+    (`src.evaluation.package_transfer`: an export's rename, an import's
+    publishes into a workspace it reuses), so one rule holds every data job's
+    commit point.
 
     **Publishing is the commit point** (INTERFACE_SPEC §2.7) for every CLI
     build, by hand as for a job's child (`scripts/build_knowledge_graph.py`
@@ -699,13 +714,16 @@ def build_workspace(request: WorkspaceBuildRequest, *, verify: Callable[[Path], 
 
 def write_and_publish(target: Path, write: Callable[[Path], T], *,
                       staging_name: Optional[str] = None,
-                      progress: Optional["JobProgress"] = None) -> T:
+                      progress: Optional["JobProgress"] = None,
+                      need_bytes: int = 0) -> T:
     """**Write a workspace into a staging directory beside `target`, then
     publish it whole** (steps 2 and 8-9 of `build_workspace`): the one staged
     publish every producer of a workspace goes through, `build_workspace` and
     the demo (`scripts/setup_demo.py`) alike.
 
-    `target` must not exist; the free space is checked; the staging directory
+    `target` must not exist; the free space is checked (`need_bytes`, what
+    `write` will put there, and `MIN_FREE_BYTES` beyond them: a build knows no
+    size and passes 0, a package import its files' bytes); the staging directory
     (`staging_name`, else ``.build-<pid>-<8 hex>``) is made beside it with
     ``mkdir(exist_ok=False)`` and handed to `write`, which writes and checks
     the workspace there and returns what it wrote. Then, for a CLI build (one
@@ -730,7 +748,7 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
             "is published whole under a name nothing holds, or not at all. Choose another "
             "name, or move it away if it is not wanted. Nothing was written.",
             reason="name_taken", problems={"name": f"{target} is already there."})
-    _require_free_space(target.parent)
+    _require_free_space(target.parent, need_bytes)
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.parent / (staging_name
                                or f"{STAGING_PREFIX}{os.getpid()}-{secrets.token_hex(4)}")

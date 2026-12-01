@@ -34,6 +34,7 @@ import errno
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -319,6 +320,73 @@ class TestABatch:
                            for r, n in FILES.items()], job_id="sources-1", policy=POLICY)
         assert [e.role for e in source_store.list_store(root)] == ["mondo"]
         assert not (root / ".incoming" / "sources-1").exists()
+
+    # --- A file named by its digest elsewhere (the package round, 2026-12-01) -------------
+    def test_bytes_other_than_the_digest_expected_are_refused_at_received(self, root):
+        """`AcquireItem.expect_sha256` (a package's source file, by its
+        record): other bytes are another file, refused at ``received``
+        before any reader parses them; nothing is kept and the staging goes."""
+        from src.kg import acquire as acquire_module
+
+        parsed = []
+        real = acquire_module.verify_source
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(acquire_module, "verify_source",
+                          lambda role, path: parsed.append(role) or real(role, path))
+            [refused] = acquire(root, [AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo",
+                                                   expect_sha256="0" * 64)],
+                                job_id="sources-1", policy=POLICY)
+        assert (refused.kept, refused.level) == (False, "received")
+        assert "its bytes are not the digest it was named by, so it is not kept" in refused.reason
+        assert parsed == [] and source_store.list_store(root) == []
+        assert not (root / ".incoming" / "sources-1").exists()
+        [kept] = acquire(root, [AcquireItem("hpo", "server_file", path=FIXTURE / "hp.obo",
+                                            expect_sha256=_sha(FIXTURE / "hp.obo"))],
+                         job_id="sources-2", policy=POLICY)
+        assert kept.kept, kept.reason
+
+    def test_a_fifo_where_a_file_was_named_is_refused_at_once(self, root, tmp_path):
+        """The import folder's copy opens without blocking
+        (`fingerprint.open_regular`): a FIFO no longer holds the data slot
+        waiting for a writer that never comes."""
+        import threading
+
+        intake = tmp_path / "intake"
+        intake.mkdir()
+        os.mkfifo(intake / "hp.obo")
+        results = []
+        worker = threading.Thread(target=lambda: results.extend(acquire(
+            root, [AcquireItem("hpo", "server_file", path=intake / "hp.obo")],
+            job_id="sources-1", policy=POLICY)), daemon=True)
+        worker.start()
+        worker.join(20)
+        assert not worker.is_alive(), "the copy blocked on a FIFO"
+        [result] = results
+        assert (result.kept, result.level) == (False, "none")
+        assert result.reason == "Not received: this is not a regular file."
+
+    def test_a_package_file_is_never_read_through_a_link_or_from_outside(self, root, tmp_path):
+        package = tmp_path / "package" / "sources"
+        package.mkdir(parents=True)
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "hp.obo").write_bytes((FIXTURE / "hp.obo").read_bytes())
+        (package / "hp.obo").symlink_to(elsewhere / "hp.obo")
+        within = (tmp_path / "package").resolve()
+        [linked] = acquire(root, [AcquireItem("hpo", "server_file", path=package / "hp.obo",
+                                              within=within, follow_links=False)],
+                           job_id="sources-1", policy=POLICY)
+        assert linked.reason == ("Not received: the name is a link, and a link is not followed "
+                                 "here.")
+        [outside] = acquire(root, [AcquireItem("hpo", "server_file", path=package / "hp.obo",
+                                               within=within)],
+                            job_id="sources-2", policy=POLICY)
+        assert outside.reason == "Not received: the file lies outside the folder it was named in."
+        # The import folder's own links (no `within`, links followed) are read, as before.
+        [followed] = acquire(root, [AcquireItem("hpo", "server_file", path=package / "hp.obo")],
+                             job_id="sources-3", policy=POLICY)
+        assert followed.kept, followed.reason
+        assert source_store.list_store(root)[0].receipts[0].locator == "hp.obo"
 
     def test_a_role_twice_or_an_unknown_role_is_refused_before_anything(self, root):
         with pytest.raises(ValueError, match="twice"):
