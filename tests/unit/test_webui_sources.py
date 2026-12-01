@@ -1893,7 +1893,10 @@ _SEND_STATES = (
                  {"send": f"{_SEND} .shep-intake-input", "name": "mondo-2026-11-03.obo",
                   "bytes": 30_000_000},
                  {"wait": f'{_SEND} [data-act="cancel"]'},
-                 {"wait": f"{_SEND} .shep-intake-figures", "text": "[1-9].* of 30 MB"}]),
+                 {"wait": f"{_SEND} .shep-intake-figures", "text": "[1-9].* of 30 MB"},
+                 # The bar off its start, however fast the page drew the first figures (the R12
+                 # recheck's N1, 2026-12-01: read at "16.4 kB of 30 MB" the bar said 0 %).
+                 {"wait": f'{_SEND} [role="progressbar"]:not([aria-valuenow="0"])'}]),
     ("sent", [{"click": f'{_SEND} [data-act="cancel"]'}, {"throttle": None},
               {"wait": f"{_SEND} .shep-intake-state", "text": "cancelled"},
               {"send": f"{_SEND} .shep-intake-input", "name": "mondo-2026-11-03.obo",

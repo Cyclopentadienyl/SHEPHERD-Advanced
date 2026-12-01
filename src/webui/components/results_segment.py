@@ -150,7 +150,7 @@ from src.webui.components import renderers as r
 from src.webui.components.help import REF_PREFIX, help_button
 from src.webui.exports import download_update, file_slug, write_new
 from src.webui.operator_access import operator_access
-from src.webui.shell import picked, plain_html
+from src.webui.shell import picked, plain_html, progress_on
 
 #: The segment's value in the detail's segment control (`models_page`'s).
 RESULTS = mp.RESULTS
@@ -1853,13 +1853,12 @@ def wire_results_segment(parts: Mapping[str, Any], *, seg: Any, listing: Any,
                     parts["chosen"], parts["differences"]]
     # Each act shows its progress on the one component its answer is drawn in (the shell's
     # page contract): the tables for a read, the note for an export.
-    seg.input(_on_results_open, inputs=shown_inputs, outputs=outputs, show_progress="minimal",
-              show_progress_on=[parts["tables"]])
+    seg.input(_on_results_open, inputs=shown_inputs, outputs=outputs,
+              **progress_on(parts["tables"]))
     parts["again"].click(_on_results_read,
                          inputs=[listing, selected, parts["scope"], *filters,
                                  parts["differences"]],
-                         outputs=outputs, show_progress="minimal",
-                         show_progress_on=[parts["tables"]])
+                         outputs=outputs, **progress_on(parts["tables"]))
     gr.on([parts["scope"].input, *(picked(f) for f in filters), selected.change, listing.change],
           _on_results_shown, inputs=shown_inputs, outputs=outputs, show_progress="hidden",
           trigger_mode="always_last")
@@ -1870,7 +1869,7 @@ def wire_results_segment(parts: Mapping[str, Any], *, seg: Any, listing: Any,
                           inputs=[parts["state"], listing, selected, parts["scope"],
                                   parts["chosen"], parts["which"], parts["format"]],
                           outputs=[parts["file"], parts["export_note"]],
-                          show_progress="minimal", show_progress_on=[parts["export_note"]])
+                          **progress_on(parts["export_note"]))
 
 
 __all__ = [

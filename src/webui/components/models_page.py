@@ -154,7 +154,7 @@ from src.webui.components.chips import LOCK
 from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, served_checkpoint_sha
 from src.webui.operator_access import operator_access
-from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.shell import page_elem_id, picked, plain_html, progress_on
 from src.webui.style import FIT_LEAST, SIDE, STACK
 
 logger = logging.getLogger(__name__)
@@ -1913,8 +1913,7 @@ def create_models_page(ctx: Any) -> None:
         "outputs": open_outputs,
         # Shown where the shared list shows its read, its rows (the shell's
         # page contract: one component).
-        "show_progress": "minimal",
-        "show_progress_on": handle.refresh["show_progress_on"]})
+        **progress_on(*handle.refresh["show_progress_on"])})
 
     def _load_started():
         return True

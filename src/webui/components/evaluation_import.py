@@ -88,7 +88,7 @@ from src.webui.components.chips import gated
 from src.webui.components.help import help_button
 from src.webui.components.workspaces import path_roots, redact_server, setting_notice
 from src.webui.operator_access import operator_access
-from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.shell import page_elem_id, picked, plain_html, progress_on
 
 e = r.e
 
@@ -1416,7 +1416,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
     # shown after it); a kind, the line under the case file that says where it is read from;
     # Preview and Import, the note beside Import, which says what may be imported.
     open_btn.click(_on_import_open, inputs=[page.data, page.workspace, sent_state],
-                   outputs=open_outputs, show_progress="minimal", show_progress_on=[open_why]) \
+                   outputs=open_outputs, **progress_on(open_why)) \
         .then(**panels).then(**ctx.chip_refresh)
     close_btn.click(_on_close, inputs=[sent_state],
                     outputs=[form_open, preview_state, preview_out, import_btn,
@@ -1424,7 +1424,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
         .then(**panels)
     kind.input(_on_kind, inputs=[page.data, page.workspace, kind, origin, intake_state, role_pick,
                                  label, filled],
-               outputs=field_outputs, show_progress="minimal", show_progress_on=[source_note]) \
+               outputs=field_outputs, **progress_on(source_note)) \
         .then(**ctx.chip_refresh)
     origin.input(_on_origin, inputs=[kind, origin, intake_state],
                  outputs=[source, source_note, send.row], show_progress="hidden")
@@ -1449,7 +1449,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                 show_progress="hidden")
     preview_btn.click(_on_preview, inputs=[models_state, *form_fields],
                       outputs=[preview_state, preview_out, import_btn, import_note],
-                      show_progress="minimal", show_progress_on=[import_note],
+                      **progress_on(import_note),
                       concurrency_id=IMPORT_CONCURRENCY,
                       concurrency_limit=1) \
         .then(_on_form_change, inputs=[preview_state, *form_fields],
@@ -1473,7 +1473,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
 
     import_btn.click(_on_import, inputs=[preview_state, models_state, *form_fields],
                      outputs=[preview_state, import_note, imported, form_open, sent_state],
-                     show_progress="minimal", show_progress_on=[import_note],
+                     **progress_on(import_note),
                      concurrency_id=IMPORT_CONCURRENCY,
                      concurrency_limit=1) \
         .then(_after_import, inputs=[page.data, page.workspace, page.access, page.return_to,

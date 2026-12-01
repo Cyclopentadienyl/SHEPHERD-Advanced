@@ -2004,8 +2004,11 @@ group), where it differs from the mockups B1-B5 and W1-W3 or decides what they l
   components a listener showing progress has named, and, before `shell.no_hidden_progress_targets`,
   every listener's outputs seen so far (the whole layout once the page load's restore had run). This
   tick, which shows no progress, adds no output to the record but still makes the pass; since the R12
-  review's T88-R1 the listeners that show progress name one component each (17 in all), and what is
-  left is mostly the inputs, which Gradio keeps (127 components once every page has been shown).
+  review's T88-R1 each listener that shows progress names at most one component, and one whose outputs
+  are States only (Build, Get and their Cancels) names none: 17 components in all (corrected
+  2026-12-01, the R12 recheck's N4: this said they name one component each, 17 in all; 24 name one,
+  several of them the same one, and four name none). What is left is mostly the inputs, which Gradio
+  keeps (127 components once every page has been shown).
   *(Corrected 2026-12-01: this said a tick costs its request alone.)*
 - **Sources (4)** in the details: Role, Version ⓘ, Digest, Acquired, joined by digest to the store's
   receipts; a file the store no longer keeps reads the record's declared release (an annotation file,

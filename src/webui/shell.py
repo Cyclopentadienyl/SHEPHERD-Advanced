@@ -217,6 +217,20 @@ page (one exception, recorded after this list):
   bounds them). With their outputs instead (up to 38 a listener, 160 in all,
   containers among them) every pass also re-read a container's descendants,
   and a Run dimmed the Diagnosis card under timers of its own;
+- **Where it shows, it shows the running mark** (`progress_on`, the one
+  helper every such listener is wired with; the WebUI skill's §6 and §9;
+  BACKLOG 88, the R12 review's N3, 2026-12-01): while the act runs, the line
+  or region it names draws the skill's running mark, the spinner and
+  "Running", on its first line, the rest dimmed
+  (`style.RUNNING_MARK`; Gradio 6.30 itself draws nothing on a ``gr.HTML``
+  with ``"minimal"`` but the dim, which read as a disabled hint). An act that
+  runs for seconds by design (Diagnosis' Run, a model's Load, Settings'
+  Apply) shows Gradio's own spinner and elapsed time over its region instead
+  (``"full"``); a select a reload fills, Gradio's own timer on it. No act only
+  dims: from the act to its answer the reader waited 0.1-1.1 s on the demo
+  service (the listener's own work at most 0.11 s; the rest the pass above);
+  only a list read, Start and Cancel ended under 300 ms each time there, the
+  first two grow with the data, and Cancel shares Start's line;
 - ``ctx.nav`` and ``ctx.research_nav``: the two ``gr.Tabs``; a cross-link returns
   ``ctx.go(page)`` for ``outputs=ctx.nav_outputs`` (both levels at once, and the
   research page shown, so only the target page refreshes; ``ctx.no_nav()``
@@ -322,7 +336,8 @@ from src.webui.components.chips import CHIPS_PLACEHOLDER, read_chips
 from src.webui.components.help import DESCRIBED_BY_JS, HelpRegistry, as_json_for_script
 from src.webui.components.renderers import KEEP_OPEN_JS, RENDERER_HELP
 from src.webui.style import (FADE_VAR, FIT, FIT_LEAST, FIT_WANT, FIT_WIDE, FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, FOLD, FOLD_FLOOR,
-                              FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, SEG_WHOLE, SHORT_ATTR,
+                              FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, RUNNING_MARK, SEG_WHOLE,
+                              SHORT_ATTR,
                               SHORT_BELOW, STACK_FLOOR_WIDTH)
 
 BRAND = "SHEPHERD-Advanced"
@@ -430,6 +445,26 @@ def plain_html(value: Any = "", *, js_on_load: Optional[str] = None, **kwargs: A
     classes = [classes] if isinstance(classes, str) else list(classes)
     return gr.HTML(value, apply_default_css=False, js_on_load=KEEP_OPEN_JS + (js_on_load or ""),
                    elem_classes=["shep-html", *classes], **kwargs)
+
+
+def progress_on(component: Any, *, elapsed: bool = False) -> dict[str, Any]:
+    """**Where a listener shows that it runs, and how** (the page contract's two
+    rules on progress; the WebUI skill's §6 and §9; BACKLOG 88, the R12 review's
+    T88-R1 and N3, 2026-12-01): the listener's ``show_progress`` and
+    ``show_progress_on`` (``**progress_on(line)``), naming `component`, the one
+    its answer is drawn in. A ``gr.HTML`` there is given `style.RUNNING_MARK`,
+    so while the act runs it draws the running mark, the spinner and "Running",
+    on its first line (Gradio's ``"minimal"`` dims it and draws
+    nothing else there). With `elapsed`, an act that runs for seconds by design
+    shows Gradio's own spinner and elapsed time over its region instead
+    (``"full"``: Diagnosis' Run, a model's Load, Settings' Apply). Any other
+    component (a select a reload fills) shows Gradio's own timer on it."""
+    if not elapsed and isinstance(component, gr.HTML):
+        classes = component.elem_classes or []
+        classes = [classes] if isinstance(classes, str) else list(classes)
+        if RUNNING_MARK not in classes:
+            component.elem_classes = [*classes, RUNNING_MARK]
+    return {"show_progress": "full" if elapsed else "minimal", "show_progress_on": [component]}
 
 
 def picked(control: Any) -> Any:
@@ -2069,6 +2104,7 @@ __all__ = [
     "no_hidden_progress_targets",
     "page_elem_id",
     "picked",
+    "progress_on",
     "standalone_context",
     "tab_elem_id",
     "unread_choice",

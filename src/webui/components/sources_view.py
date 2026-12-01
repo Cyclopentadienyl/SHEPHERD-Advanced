@@ -138,7 +138,7 @@ from src.webui.components.help import help_button
 from src.webui.components.workspaces import (own_sentences, path_roots, server_words,
                                              setting_notice)
 from src.webui.operator_access import operator_access
-from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.shell import page_elem_id, picked, plain_html, progress_on
 
 #: The view's value in the Datasets page's switch (`datasets_page.VIEWS`).
 VIEW = "sources"
@@ -1756,8 +1756,7 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
     urls.input(_on_urls_input, inputs=[data_state, role_state, urls],
                outputs=[urls_note, save_note], show_progress="hidden", trigger_mode="always_last")
     save.click(_on_save_source, inputs=[data_state, role_state, urls, drafts],
-               outputs=[drafts, save_note, saved], show_progress="minimal",
-               show_progress_on=[save_note]) \
+               outputs=[drafts, save_note, saved], **progress_on(save_note)) \
         .then(**ctx.chip_refresh)
 
     def _after_save(view, role, override_, choices_, access, said_, pick_, origin_, done):

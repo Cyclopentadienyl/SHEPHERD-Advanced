@@ -243,6 +243,10 @@ def test_a_listener_that_shows_progress_names_the_one_component_where_it_shows(b
     assert [name(d) for d in shown if d["show_progress_on"] is None] == []
     assert [(name(d), len(d["show_progress_on"])) for d in shown
             if len(d["show_progress_on"]) > 1] == []
+    # None only where nothing it writes is drawn: every output a State (the R12 recheck's N2,
+    # 2026-12-01; a listener that shows progress and names none shows it nowhere).
+    assert [name(d) for d in shown if d["show_progress_on"] == []
+            and not all(isinstance(demo.blocks[o], gr.State) for o in d["outputs"])] == []
     targets = {t for d in deps if d["backend_fn"]
                for t in (d["outputs"] if d["show_progress_on"] is None else d["show_progress_on"])}
     # A container: a layout block (Gradio 6.30's gr.HTML is a BlockContext too, but a
@@ -256,6 +260,122 @@ def test_a_listener_that_shows_progress_names_the_one_component_where_it_shows(b
     assert sorted((type(demo.blocks[t]).__name__, getattr(demo.blocks[t], "elem_id", None))
                   for t in targets if drawn_on_nothing(demo.blocks[t])) == []
     assert 0 < len(targets) <= PROGRESS_TARGETS_MOST, len(targets)
+
+
+def test_a_listener_that_shows_progress_shows_the_running_mark_where_it_shows(built):
+    """BACKLOG 88 (the R12 recheck's N3, 2026-12-01): narrowed to one ``gr.HTML`` with
+    ``show_progress="minimal"``, most acts showed no running mark at all: Gradio 6.30 draws
+    neither a timer nor a spinner there, only the line dimmed, which reads as a disabled hint
+    (a Test workspace pick, a Kind, the list's read, Models' opening, Preview, Import, Results'
+    read, a Save beside its button). The skill's §6: running is the spinner and its word, where
+    the answer will appear. Every listener that shows progress on a ``gr.HTML`` with
+    ``"minimal"`` gives it `style.RUNNING_MARK` (`shell.progress_on`), whose rule draws them
+    while Gradio marks it pending (the next test draws it); one with ``"full"`` (an act that
+    runs for seconds and shows its elapsed time) never names a line that also draws it."""
+    from src.webui.style import RUNNING_MARK
+
+    demo, _ctx = built
+    deps = demo.get_config_file()["dependencies"]
+    shown = [(d, demo.blocks[d["show_progress_on"][0]]) for d in deps
+             if d["backend_fn"] and d["show_progress"] != "hidden" and d["show_progress_on"]]
+
+    def marked(block):
+        return RUNNING_MARK in (block.elem_classes or [])
+
+    def name(dep):
+        fn = demo.fns[dep["id"]]
+        return f"{fn.fn.__module__.rsplit('.', 1)[-1]}.{fn.name}"
+
+    assert {d["show_progress"] for d, _block in shown} == {"minimal", "full"}
+    assert [name(d) for d, block in shown if d["show_progress"] == "minimal"
+            and isinstance(block, gr.HTML) and not marked(block)] == []
+    assert [name(d) for d, block in shown if d["show_progress"] == "full" and marked(block)] == []
+    assert len([d for d, block in shown if marked(block)]) >= 15
+
+
+_RUNNING_MARK_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#t-go-text');
+  // What a line draws: its pending mark (Gradio's), the word and the ring (the shared rule's
+  // ::after and ::before), whether it is drawn at all, and its height.
+  const look = (id) => page.evaluate((i) => {
+    const el = document.getElementById(i), c = el.querySelector(':scope > .html-container');
+    const ring = getComputedStyle(el, '::before'), word = getComputedStyle(el, '::after');
+    return { pending: c.classList.contains('pending'), word: word.content, color: word.color,
+             at: [word.position, word.left, word.top], ring: ring.content, spin: ring.animationName,
+             ringColor: ring.borderTopColor, shown: getComputedStyle(el).display !== 'none',
+             height: Math.round(el.getBoundingClientRect().height), text: c.innerText.trim() };
+  }, id);
+  const out = { idle: {}, running: {}, answered: {} };
+  // Each act in turn (Gradio runs one listener at a time here): before, while it runs, after.
+  for (const line of ['empty', 'text']) {
+    out.idle[line] = await look('t-' + line);
+    await page.click('#t-go-' + line);
+    await page.waitForFunction((i) => !!document.querySelector('#' + i + ' > .html-container.pending'), 't-' + line, { timeout: 20000 });
+    out.running[line] = await look('t-' + line);
+    await page.waitForFunction(() => !document.querySelector('.html-container.pending'), null, { timeout: 30000 });
+    out.answered[line] = await look('t-' + line);
+  }
+  // The running state's colour (§6), as the page resolves it.
+  out.status = await page.evaluate(() => { const p = document.createElement('span'); p.style.color = 'var(--shep-status-info)';
+    document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_while_an_act_runs_its_line_draws_the_running_mark(tmp_path):
+    """BACKLOG 88 (the R12 recheck's N3, 2026-12-01), the drawing: in Gradio 6.30 as the
+    dashboard mounts it, a line wired with `shell.progress_on` draws, while its act runs,
+    the running mark on its first line (the word Running in the running state's
+    colour, the turning ring beside it) over what it held, dimmed; an empty note under a bar
+    (hidden while it says nothing) is drawn for it, one line high. Before and after the act
+    it draws nothing of it. At ``cd10f11`` the same lines only dimmed."""
+    import time
+
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+
+    def slow(answer):
+        def run():
+            time.sleep(3)
+            return answer
+        return run
+
+    with gr.Blocks() as demo:
+        with gr.Row(elem_classes=["shep-bar"]):
+            empty = shell.plain_html("", elem_id="t-empty", elem_classes=["shep-bar-note"])
+        text = shell.plain_html("<p>Read 2026-12-01 10:00 UTC: 3 runs, 5 saved files.</p>",
+                                elem_id="t-text")
+        save = gr.Button("Save", elem_id="t-go-empty")
+        again = gr.Button("Read again", elem_id="t-go-text")
+        save.click(slow("<p>Saved.</p>"), outputs=[empty], **shell.progress_on(empty))
+        again.click(slow("<p>Read again: 3 runs.</p>"), outputs=[text], **shell.progress_on(text))
+    with served(demo, **mount_options()) as base:
+        seen = run_node(_RUNNING_MARK_JS, tmp_path, base[:-len("gradio_api")])
+    for line in ("empty", "text"):
+        idle, running, answered = (seen[step][line] for step in ("idle", "running", "answered"))
+        assert idle["word"] == "none" and idle["ring"] == "none" and not idle["pending"], idle
+        assert running["pending"] and running["word"] == '"Running"', running
+        assert running["ring"] == '""' and running["spin"] == "shep-spin", running
+        assert running["at"] == ["absolute", "0px", "0px"] and running["shown"], running
+        assert answered["word"] == "none" and not answered["pending"], answered
+    # The word in the running state's colour (§6).
+    assert seen["running"]["text"]["color"] == seen["status"] != "", seen
+    # The empty note, hidden while it says nothing, is drawn one line high while it runs.
+    assert not seen["idle"]["empty"]["shown"]
+    assert seen["running"]["empty"]["height"] >= 19, seen["running"]["empty"]
+    assert seen["answered"]["empty"]["text"] == "Saved." and seen["answered"]["text"]["text"] == (
+        "Read again: 3 runs.")
 
 
 def _walk(node):

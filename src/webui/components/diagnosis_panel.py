@@ -3690,7 +3690,7 @@ def create_diagnosis_tab(ctx: Any) -> None:
     and after a model change; its help and the fields' go behind the shared
     ⓘ."""
     from src.webui.components.model_list import MODEL_LIST_JS, workspace_line_html
-    from src.webui.shell import picked, plain_html
+    from src.webui.shell import picked, plain_html, progress_on
 
     ctx.help.fields(FIELD_HELP)
     ctx.help.topics(TOPIC_HELP)
@@ -4200,7 +4200,7 @@ def create_diagnosis_tab(ctx: Any) -> None:
                           card_state, handle.phase, identity_view, genes_input, cohort_input,
                           inputs_gen],
                   outputs=outputs(*dict.fromkeys(result_names + card_names + identity_names)),
-                  js=INPUTS_GEN_JS, show_progress="full", show_progress_on=outputs("results_body")
+                  js=INPUTS_GEN_JS, **progress_on(*outputs("results_body"), elapsed=True)
                   ).then(_answered_inputs, inputs=[results_state, card_state, inputs_gen],
                          outputs=edited["outputs"], js=INPUTS_GEN_JS, queue=False,
                          show_progress="hidden")

@@ -90,7 +90,7 @@ from src.webui.components import renderers as r
 from src.webui.components.chips import gated, operator_only
 from src.webui.operator_access import operator_access
 from src.webui.shell import SETTINGS as SETTINGS_PAGE
-from src.webui.shell import plain_html, tab_elem_id
+from src.webui.shell import plain_html, progress_on, tab_elem_id
 from src.webui.style import SIDE, STACK
 
 #: Each allocator preset in plain words, its name beside them (the WebUI
@@ -738,7 +738,7 @@ def _wire_runtime_panel(ctx: Any, facts, allocator, torch_compile, apply_btn, re
     # Its progress on the panel's facts, which it reads again (the shell's page contract:
     # one component).
     apply_btn.click(fn=_on_apply, inputs=[allocator, torch_compile],
-                    outputs=[status, facts], show_progress_on=[facts]).then(
+                    outputs=[status, facts], **progress_on(facts, elapsed=True)).then(
         **ctx.chip_refresh).then(
         fn=_after_apply, inputs=[question], outputs=[*lock_outputs, *asked], queue=False,
         show_progress="hidden")

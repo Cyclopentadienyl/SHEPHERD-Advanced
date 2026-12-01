@@ -244,7 +244,7 @@ from src.webui.components.served_status import (
     serving_workspace,
 )
 from src.webui.operator_access import operator_access
-from src.webui.shell import picked, plain_html
+from src.webui.shell import picked, plain_html, progress_on
 from src.webui.style import CELL_ROOMY, CELL_WHOLE, COL_OPT, COL_TWIN, FIT, FIT_WIDE
 
 logger = logging.getLogger(__name__)
@@ -3781,8 +3781,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     refresh_outputs = [listing, selected, workspace, show_older, said, drawn]
     refresh = {"fn": _refresh,
                "inputs": [workspace, show_older, view, listing, selected, search, fold, clock],
-               "outputs": refresh_outputs, "show_progress": "minimal",
-               "show_progress_on": [rows]}
+               "outputs": refresh_outputs, **progress_on(rows)}
     picked(workspace)(**refresh)
 
     def _select(data, current, older, current_view, query, fold_state, evt: gr.EventData,
@@ -3945,7 +3944,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     # page contract: one component).
     load.click(_request, inputs=[listing, selected],
                outputs=[plan, confirm, confirm_html, said, reload_button, keep_button,
-                        phase, drawn], show_progress_on=[confirm_html]).then(**ctx.chip_refresh)
+                        phase, drawn], **progress_on(confirm_html, elapsed=True)).then(**ctx.chip_refresh)
 
     page_inputs = list((on_loading or {}).get("inputs") or [])
     page_outputs = list((on_loading or {}).get("outputs") or [])
