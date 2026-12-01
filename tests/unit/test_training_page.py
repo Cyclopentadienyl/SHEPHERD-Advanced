@@ -2499,6 +2499,70 @@ def test_each_notice_is_drawn_by_its_kind_a_refusal_with_its_mark_a_state_plain(
     assert "tc.confirm_stop" in inspect.getsource(fp._on_finetune_stop)
 
 
+def test_start_after_an_apply_starts_on_the_folder_then_applied(root, operator, monkeypatch):
+    """The review of `88bbccd` (JS-4, 2026-12-01): Training's Start, with the real job
+    runner. An Apply of the workspaces folder after Start resolved its workspace and before
+    the runner's start (from another thread, as a second request's) is answered "applied";
+    the runner refuses the reading it replaced under its lock (`SETTINGS_APPLIED_MEANWHILE`),
+    Start is resolved again from the folder then applied
+    (`training_manager.start_from_one_reading`), and the one process started trains there.
+    Only the process is a stand-in (`FakeProcess`)."""
+    from unittest.mock import patch
+
+    import src.api.services.training_manager as tm
+    from src.api.services import data_locations, server_lists
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+    from tests.fixtures.job_processes import FakeProcess
+
+    other = root.parent / "root-b"
+    shutil.copytree(root, other, symlinks=True)
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tc, "training_manager", manager)
+    monkeypatch.setattr(data_locations, "training_manager", manager)
+    assert data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(root)}).apply.applied
+    ws = tc.workspace_state("demo")
+    answers, starts = [], []
+    real = server_lists.resolve_workspace
+
+    def resolving(*args, **kwargs):
+        found = real(*args, **kwargs)
+        if not answers:
+            thread = threading.Thread(target=lambda: answers.append(
+                data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(other)})))
+            thread.start()
+            thread.join(60)
+        return found
+
+    real_start = manager.start_training
+
+    def start_training(config, **kwargs):
+        answer = real_start(config, **kwargs)
+        starts.append((config["data_dir"], answer))
+        return answer
+
+    process = FakeProcess(pid=9)
+    monkeypatch.setattr(server_lists, "resolve_workspace", resolving)
+    monkeypatch.setattr(manager, "start_training", start_training)
+    with patch("subprocess.Popen", return_value=process) as popen:
+        try:
+            notice = tc._on_start(operator, "demo", ws, *_FORM)
+        finally:
+            process.finish(1)
+    assert manager._last["training"].done.wait(30)
+
+    assert notice == "", notice
+    (answer,) = answers
+    assert answer.apply.applied, answer
+    (first, refused), (second, started) = starts
+    assert refused["success"] is False and refused["error"] == tm.SETTINGS_APPLIED_MEANWHILE
+    assert Path(first) == (root / "demo").resolve()
+    assert started["success"] is True, started
+    assert Path(second) == (other / "demo").resolve()
+    assert Path(started["run_dir"]).is_relative_to(Path(second))
+    assert popen.call_count == 1
+
+
 def operator_access_allowed():
     class Allowed:
         allowed, condition, refusal = True, None, None

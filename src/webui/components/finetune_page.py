@@ -139,7 +139,11 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import gradio as gr
 
-from src.api.services.training_manager import FinetuneInputs, training_manager
+from src.api.services.training_manager import (
+    FinetuneInputs,
+    start_from_one_reading,
+    training_manager,
+)
 from src.config.recipe import (FINETUNE, FINETUNE_SOURCES, FINETUNE_TASKS, FROZEN_PARTS,
                                reference_settings)
 from src.config.training_fields import by_name, not_read_by_rules
@@ -1334,6 +1338,30 @@ def _start(ws, parents, key, tasks, device, run_name, values: Mapping[str, Any],
     settings, problems = sent_settings(chosen, values, touched)
     if problems:
         return "Not started: " + " ".join(problems), True
+    # The workspace and the base from one reading of the saved settings, as the
+    # runner's start then checks it (the review of `88bbccd`, DS-R2's audit,
+    # 2026-12-01): each was read again, and an Apply between the two gave the
+    # children a workspace from one workspaces folder and a base from another.
+    result = start_from_one_reading(
+        lambda: _start_now(row, item, chosen, device, run_name, settings, fingerprint))
+    if isinstance(result, tuple):
+        return result
+    if result.get("success"):
+        return "", False
+    error = result.get("error")
+    # A setting the runner names first by its record name, by the field's
+    # label instead, as the Training page's Branch says the runner's
+    # refusal of its settings (`labelled_problem`).
+    return tc.not_started(tc.labelled_problem(error) if result.get("invalid_settings")
+                          else error), False
+
+
+def _start_now(row: Mapping[str, Any], item: Mapping[str, Any], chosen: Tuple[str, ...],
+               device: Any, run_name: Any, settings: Mapping[str, Any],
+               fingerprint: Optional[str]) -> Any:
+    """`_start`'s resolution and the runner's Fine-tune start, from the one reading
+    it holds: the runner's answer, or `_start`'s own refusal (a sentence and False)
+    when the server no longer lists the workspace or the base."""
     from src.api.services.server_lists import (
         ServerListRefused,
         resolve_checkpoint,
@@ -1348,19 +1376,11 @@ def _start(ws, parents, key, tasks, device, run_name, values: Mapping[str, Any],
         why = str(redact(exc, workspaces_root()[0]))
         return (f"Not started: {why}{'' if why.endswith('.') else '.'} List the bases again "
                 "(Refresh).", False)
-    result = training_manager.start_finetune(
+    return training_manager.start_finetune(
         FinetuneInputs(data_dir=str(directory), finetune_from=str(path), tasks=chosen,
                        expected_parent_sha256=item.get("sha256"), device=device or "auto",
                        run_name=(run_name or "").strip(), settings=settings),
         expected_dataset_fingerprint=fingerprint)
-    if result.get("success"):
-        return "", False
-    error = result.get("error")
-    # A setting the runner names first by its record name, by the field's
-    # label instead, as the Training page's Branch says the runner's
-    # refusal of its settings (`labelled_problem`).
-    return tc.not_started(tc.labelled_problem(error) if result.get("invalid_settings")
-                          else error), False
 
 
 # =============================================================================

@@ -1320,6 +1320,51 @@ def test_the_reload_gets_what_the_server_resolves_and_the_fingerprint_shown(
     assert "Reloaded." in step.confirm_html and step.plan is None
 
 
+def test_the_reload_takes_its_workspace_and_checkpoint_from_one_reading(
+        root, serving, monkeypatch):
+    """The review of `88bbccd` (JS-2, 2026-12-01): the reload's target (`_target_now`) read
+    the workspaces folder for the workspace, then again for the checkpoint; an Apply of the
+    folder between the two (from another thread, as a second request's) gave the reload a
+    workspace from one folder and a checkpoint from the other. Both now come from one reading
+    of the saved settings (`deployment_settings.one_reading`)."""
+    import threading
+
+    from src.api.routes.pipeline import PipelineReloadResponse, PipelineStatusResponse
+    from src.api.services import data_locations, server_lists
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+
+    other = root["root"].parent / "root-b"
+    shutil.copytree(root["root"], other, symlinks=True)
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    assert data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(root["root"])}).apply.applied
+    plan = _plan(root, monkeypatch)
+    answers, sent = [], []
+    real = server_lists.resolve_checkpoint
+
+    def resolving(*args, **kwargs):
+        if not answers:
+            thread = threading.Thread(target=lambda: answers.append(
+                data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(other)})))
+            thread.start()
+            thread.join(60)
+        return real(*args, **kwargs)
+
+    def reload(request):
+        sent.append(request)
+        return PipelineReloadResponse(success=True, message="ok", status=PipelineStatusResponse(
+            **_status(root, served="model-12.pt")))
+
+    monkeypatch.setattr(server_lists, "resolve_checkpoint", resolving)
+    step = ml.finish_load(plan, operator_request(monkeypatch), reload=reload)
+
+    (answer,) = answers
+    assert answer.apply.applied, answer
+    (request,) = sent
+    assert Path(request.data_dir) == root["workspace"].resolve()
+    assert Path(request.checkpoint_path).resolve().is_relative_to(Path(request.data_dir)), request
+    assert "Reloaded." in step.confirm_html
+
+
 @pytest.fixture(scope="module")
 def trained(tmp_path_factory):
     """A complete workspace with a base and a disease child trained on it for

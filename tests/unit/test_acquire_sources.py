@@ -730,6 +730,120 @@ class TestASentFile:
         assert list(sent.parent.iterdir()) == []
 
 
+def _let_go_before_the_link(monkeypatch, sent):
+    """The page lets go of the role's sent file (another file sent for the
+    role took its place: `file_intake.take_sent` discards the one it held)
+    after the Get resolved the file and before it links it into the job's
+    staging: the window BACKLOG 79 (b) records, made to happen every time."""
+    from src.api.services import uploads
+
+    real = source_acquisition._give_to_job
+    let_go = []
+
+    def give(source, destination):
+        uploads.discard_upload("hpo", sent.name)
+        let_go.append(sent.name)
+        return real(source, destination)
+
+    monkeypatch.setattr(source_acquisition, "_give_to_job", give)
+    return let_go
+
+
+class TestASentFileLetGoWhileAGetStarts:
+    """BACKLOG 79 (b) (the review of `88bbccd`, 2026-12-01): a second file sent
+    for a role already in a Get's batch, taken while that Get starts its job,
+    discarded the held file before the job linked it, and the job's start
+    failed ("could not be put in the job's staging"). The Get now claims the
+    file from the receiver under the receiver's lock (`uploads.claim_upload`),
+    so the discard leaves it to the job; the claim ends with the start
+    (`uploads.release_upload`)."""
+
+    def test_the_job_still_takes_the_file_it_was_given(self, service, runner, sent, monkeypatch):
+        from src.api.services import uploads
+
+        let_go = _let_go_before_the_link(monkeypatch, sent)
+        started = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
+
+        assert let_go == [sent.name]
+        assert started["success"], started
+        assert _ended(runner, started["job_id"])["status"] == "completed"
+        [entry] = source_store.list_store(service["root"])
+        assert entry.buildable and entry.sha256 == _sha(FIXTURE / "hp.obo")
+        assert [(r.method, r.locator) for r in entry.receipts] == [("upload", "my hp.obo")]
+        assert list(sent.parent.iterdir()) == [], "the receiver's name stayed behind"
+        with pytest.raises(uploads.UploadRefused):
+            uploads.resolve_upload("hpo", sent.name)
+
+    def test_a_start_that_fails_removes_a_file_the_page_let_go(self, service, runner, sent,
+                                                               monkeypatch):
+        """The job's process cannot be started: the file the page let go of
+        meanwhile is removed with the claim, never left behind for a day."""
+        from src.api.services import training_manager as runner_module
+        from src.api.services import uploads
+
+        def cannot_start(*args, **kwargs):
+            raise OSError(errno.EMFILE, "Too many open files")
+
+        monkeypatch.setattr(runner_module.subprocess, "Popen", cannot_start)
+        _let_go_before_the_link(monkeypatch, sent)
+        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
+
+        assert not answer["success"] and "could not be started" in answer["error"], answer
+        assert list(sent.parent.iterdir()) == []
+        with pytest.raises(uploads.UploadRefused):
+            uploads.resolve_upload("hpo", sent.name)
+
+    def test_a_claimed_file_is_neither_swept_nor_claimed_twice(self, service, sent):
+        """While a Get holds the file (a day old, say), the sweep leaves it and a
+        second Get is refused in words; released unused, the page holds it again."""
+        import os
+
+        from src.api.services import uploads
+
+        claimed = uploads.claim_upload("hpo", sent.name)
+        try:
+            old = time.time() - 2 * uploads.SWEEP_AFTER_SECONDS
+            os.utime(sent, (old, old))
+            assert uploads.sweep_uploads(service["root"]) == 0 and sent.exists()
+            with pytest.raises(uploads.UploadRefused, match="another Get"):
+                uploads.claim_upload("hpo", sent.name)
+        finally:
+            uploads.release_upload(claimed.upload_id, taken=False)
+        assert uploads.resolve_upload("hpo", sent.name).path == sent
+        assert uploads.sweep_uploads(service["root"]) == 1 and not sent.exists()
+
+    def test_a_file_the_page_let_go_before_the_claim_is_refused_in_its_own_words(
+            self, service, runner, sent, tmp_path, monkeypatch):
+        """The review of `88bbccd` (JS-3, 2026-12-01): the page reads a Get's batch, and the
+        Get then claims the files it names (`sources_view._on_get`, then `_plan`); a role's
+        file the page replaced or removed between the two (another file sent for the role,
+        `file_intake.take_sent`) is gone by the claim, and that Get was refused in words
+        untrue for it ("No sent file waits under that id: it was used, removed after a day,
+        or sent before the service restarted. Send the file again."). It is refused in its
+        own words now, before anything starts, and its next step is Get again. A file the
+        receiver itself removed (its folder changed) keeps the receiver's words."""
+        from src.api.services import uploads
+        from tests.fixtures.uploads import send
+
+        uploads.discard_upload("hpo", sent.name)
+        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
+
+        assert answer["success"] is False and answer["job_id"] is None, answer
+        assert answer["error"] == ("The file sent for HPO was replaced or removed on the page "
+                                   "after Get read its choices. Press Get again. Nothing was "
+                                   "started."), answer
+        assert runner.running_jobs() == []
+
+        moved = send("hpo", "other hp.obo", (FIXTURE / "hp.obo").read_bytes())
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.setenv(server_settings.ENV_SOURCES_DIR, str(elsewhere))
+        first = source_acquisition.start([RequestItem("hpo", "upload", upload_id=moved.upload_id)])
+        again = source_acquisition.start([RequestItem("hpo", "upload", upload_id=moved.upload_id)])
+        assert "changed after this file was sent" in first["error"], first
+        assert again["error"].startswith("No sent file waits under that id"), again
+
+
 class TestRetryReadsTheRecord:
     """`retry`'s choices from a job's record (§2.7's `job_status` shape), for
     what needs no start: a sent file is never retried, and a job with nothing

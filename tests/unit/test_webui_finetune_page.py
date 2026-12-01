@@ -443,6 +443,52 @@ def test_start_sends_the_listed_digest_the_fingerprint_shown_and_what_was_touche
     assert started[-1][0].settings == {"num_epochs": 100, "seed": 33, "batch_size": 64}
 
 
+def test_start_takes_its_workspace_and_base_from_one_reading(root, operator, started,
+                                                             monkeypatch):
+    """DS-R2's audit (the review of `88bbccd`, 2026-12-01): Start read the workspaces
+    folder for the workspace, then again for the base; an Apply of the folder between the
+    two (from another thread, as a second request's) gave the children a workspace from one
+    folder and a base from the other. Both now come from one reading of the saved settings
+    (`training_manager.start_from_one_reading`). *2026-12-01 (JS-4):* the runner's start is a
+    stand-in here (`started`), which holds no check of the reading, so this pins the page's
+    one reading only; with the real runner the reading the Apply replaced is refused and Start
+    resolved again from the folder then applied, as the Test page's test with a real runner
+    pins (`test_webui_test_page.py::test_start_takes_its_workspace_and_checkpoint_from_one_reading`)."""
+    import threading
+    from pathlib import Path
+
+    from src.api.services import data_locations, server_lists
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+
+    other = root.parent / "root-b"
+    shutil.copytree(root, other, symlinks=True)
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    assert data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(root)}).apply.applied
+    ws = tc.workspace_state("demo")
+    parents = fp._on_finetune_bases(operator, ws, None)[0]
+    answers = []
+    real = server_lists.resolve_checkpoint
+
+    def resolving(*args, **kwargs):
+        if not answers:
+            thread = threading.Thread(target=lambda: answers.append(
+                data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(other)})))
+            thread.start()
+            thread.join(60)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(server_lists, "resolve_checkpoint", resolving)
+    said, _stop, _beside = _start_with(operator, ws, parents, f"gatv2/{BASE_RUN}/last.pt",
+                                       ["disease"], [])
+
+    assert said == "", said
+    (answer,) = answers
+    assert answer.apply.applied, answer
+    inputs, _kwargs = started[-1]
+    assert inputs.data_dir == str((root / "demo").resolve())
+    assert Path(inputs.finetune_from).resolve().is_relative_to(inputs.data_dir)
+
+
 def test_a_frozen_graph_backbone_reaches_the_start_and_the_note_says_what_trains(
         root, operator, started):
     """Ops-wiring round, decision F1: the freeze is a field of the page's

@@ -172,6 +172,12 @@ BINDING_FIELDS = tuple(BINDING_WORDS)
 #: The fields a reader changes in the form, of `BINDING_FIELDS`: the registry and the
 #: dataset fingerprint are the server's, checked again only by Import.
 FORM_FIELDS = ("kind", "workspace", "source", "checkpoint", "role", "policy", "label")
+#: **Import refused because settings were applied while it was bound**, every reading
+#: it was bound from replaced by an Apply before it could hold the registry's Apply off
+#: (`import_version`; the review of `88bbccd`, JS-1, 2026-12-01). A changed registry is
+#: refused as a changed preview is, by the binding, on the next reading.
+IMPORT_APPLIED_MEANWHILE = ("Refused: settings were applied while this import was being "
+                            "prepared. Import again. Nothing was written.")
 
 #: Help a rendered ⓘ names.
 TOPIC_HELP = {
@@ -563,8 +569,21 @@ def resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]], *,
     fingerprint, the case file found in the import folder's listing, the checkpoint found
     in the workspace's checkpoint listing, a sent case file found by the receiver under its
     upload id (`uploads.resolve_upload`: in the registry resolved now, else refused and
-    discarded); never a client path. Raises the lists' refusals (`ServerListRefused`, a
-    `ValueError`), the receiver's (as a `ValueError`) and the reader's."""
+    discarded); never a client path. **All of them from one reading of the saved settings**
+    (`deployment_settings.one_reading`; the review of `88bbccd`, DS-R2's audit,
+    2026-12-01): each of these readers reads the file again, and an Apply landing between
+    two of them gave a workspace from one workspaces folder and its checkpoint from
+    another. Raises the lists' refusals (`ServerListRefused`, a `ValueError`), the
+    receiver's (as a `ValueError`) and the reader's."""
+    from src.config import deployment_settings
+
+    with deployment_settings.one_reading(environ):
+        return _resolved_inputs(form, models, environ)
+
+
+def _resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]],
+                     environ: Optional[Mapping[str, str]]) -> Dict[str, Any]:
+    """`resolved_inputs` from the one reading it holds."""
     from src.api.services.server_lists import (
         resolve_checkpoint,
         resolve_intake_file,
@@ -819,14 +838,38 @@ def import_version(preview: Optional[Mapping[str, Any]], form: ImportForm,
     (the registry included, G2), writing nothing; then the registry prepares again and
     commits only under the preview id shown (`commit_import` recomputes it, so changed
     content is refused). A case file sent from this computer is then removed by its
-    receiver. Returns (done, words, the label imported)."""
-    from src.evaluation.cohort_registry import commit_import, nothing_to_commit
+    receiver. Returns (done, words, the label imported).
+
+    **The registry it writes into is the one in effect while it writes** (the review of
+    `88bbccd`, JS-1, 2026-12-01). It is bound from one reading of the saved settings
+    (`training_manager.start_from_one_reading`, as a job's start is), and registered with
+    the receiver while it prepares and commits (`uploads.importing`), so an Apply of the
+    registry waits for it, saying so; once registered, it asks the job runner, under the
+    lock every Apply writes under, whether that reading is still in effect
+    (`TrainingManager.reading_refusal`). An Apply that came first has it bound again from a
+    new reading, which refuses a changed registry as a changed preview is refused. Before,
+    an Apply landing while it wrote was answered "applied", and the version landed in the
+    registry that Apply had replaced."""
+    from src.api.services.training_manager import start_from_one_reading
 
     access = operator_access(request)
     if not access.allowed:
         return False, access.refusal, None
     if not preview:
         return False, "Preview first: Import writes only what a preview showed. Nothing was written.", None
+    return start_from_one_reading(lambda: _import_now(preview, form, models, environ), environ)
+
+
+def _import_now(preview: Mapping[str, Any], form: ImportForm,
+                models: Optional[Mapping[str, Any]], environ: Optional[Mapping[str, str]]
+                ) -> Tuple[bool, str, Optional[str]]:
+    """`import_version` from the one reading it holds: bound, then prepared and committed
+    while the registry's Apply waits for it (`uploads.importing`), once the runner has
+    found the reading still in effect."""
+    from src.api.services import uploads
+    from src.api.services.training_manager import training_manager
+    from src.evaluation.cohort_registry import commit_import, nothing_to_commit
+
     try:
         inputs = resolved_inputs(form, models, environ=environ)
     except (OSError, ValueError) as exc:
@@ -835,29 +878,31 @@ def import_version(preview: Optional[Mapping[str, Any]], form: ImportForm,
     if changed:
         return False, (f"Refused: {changes_words(changed)} changed since the preview. Preview "
                        "again. Nothing was written."), None
-    try:
-        plan = _prepare(form, inputs)
-    except (OSError, ValueError) as exc:
-        return False, import_refusal(exc), None
-    why = nothing_to_commit(plan)
-    if why:
-        return False, "Refused: " + said(why, "Nothing was written."), None
-    try:
-        version = commit_import(plan, inputs["registry"], preview.get("preview_id"))
-    except OSError as exc:
-        return False, (f"Failed while writing: {exc}. The version was not imported (cohort.json "
-                       "is written last). A version directory left without it is an interrupted "
-                       "import, refused by every reader. Remove it before reusing the label."), None
-    except ValueError as exc:
-        # As the registry says it: a refusal after the source copy was kept says so, so
-        # "Nothing was written." is not added here.
-        return False, f"Refused: {exc}", None
+    with uploads.importing(environ):
+        if training_manager.reading_refusal():
+            return False, IMPORT_APPLIED_MEANWHILE, None
+        try:
+            plan = _prepare(form, inputs)
+        except (OSError, ValueError) as exc:
+            return False, import_refusal(exc), None
+        why = nothing_to_commit(plan)
+        if why:
+            return False, "Refused: " + said(why, "Nothing was written."), None
+        try:
+            version = commit_import(plan, inputs["registry"], preview.get("preview_id"))
+        except OSError as exc:
+            return False, (f"Failed while writing: {exc}. The version was not imported "
+                           "(cohort.json is written last). A version directory left without it "
+                           "is an interrupted import, refused by every reader. Remove it before "
+                           "reusing the label."), None
+        except ValueError as exc:
+            # As the registry says it: a refusal after the source copy was kept says so, so
+            # "Nothing was written." is not added here.
+            return False, f"Refused: {exc}", None
     sent = form.for_kind()
     if sent.kind == SUPPLIED and sent.origin == UPLOAD:
         # The registry keeps its own copy of the source (`_keep_source`); the sent file
         # has done its work.
-        from src.api.services import uploads
-
         uploads.discard_upload(CASES, sent.source)
     return True, (f"Imported {version.manifest.get('label')}: "
                   f"{_size_words({'kind': version.kind, 'counts': version.manifest.get('counts')})}, "
@@ -1510,6 +1555,7 @@ __all__ = [
     "EvaluationHost",
     "EvaluationView",
     "FIELD_INFO",
+    "IMPORT_APPLIED_MEANWHILE",
     "IMPORT_CONCURRENCY",
     "ImportForm",
     "OPEN_IN_TEST",

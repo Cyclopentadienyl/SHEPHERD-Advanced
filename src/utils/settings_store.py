@@ -99,7 +99,9 @@ APPLY_NOW = "press Apply, or it applies at the next start"
 #: folders a browser sends files into, the source files folder and the registry,
 #: also wait while a file streams into them (``"uploads"``, asked of the caller's
 #: `busy` too: `data_locations` answers it from the receiver,
-#: `src.api.services.uploads.open_upload_reason`; added 2026-11-29 with the receiver).
+#: `src.api.services.uploads.open_upload_reason`; added 2026-11-29 with the receiver),
+#: and while a version is imported into the registry (`uploads.importing`, which the
+#: same answer covers; 2026-12-01, the review of `88bbccd`'s job-start lane, JS-1).
 APPLY_GATES: Mapping[str, Tuple[str, ...]] = {
     KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
     KEY_REGISTRY: ("gpu", "gpu_locks", "uploads"),

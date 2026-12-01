@@ -2339,14 +2339,13 @@ def start_test_run(page: Mapping[str, Any], models: Mapping[str, Any], workspace
     version's kind and counts, so the runner judges again before it starts and
     the run refuses before measuring when the checkpoint or the version it
     reads is not the one chosen, or its model is not one the protocol takes;
-    the runner's one start for test runs."""
-    from src.api.services.server_lists import (
-        ServerListRefused,
-        resolve_checkpoint,
-        resolve_workspace,
-    )
-    from src.api.services.training_manager import TestRunInputs, evidence_choice
-    from src.config import server_settings
+    the runner's one start for test runs. **The registry, the evidence
+    folders, the workspace and the checkpoint come from one reading of the
+    saved settings** (`training_manager.start_from_one_reading`; the review of
+    `88bbccd`, DS-R2's audit, 2026-12-01): each was read again, and an Apply
+    between two of them gave the run a workspace from one workspaces folder
+    and its checkpoint from another."""
+    from src.api.services.training_manager import start_from_one_reading
 
     access = operator_access(request)
     if not access.allowed:
@@ -2366,6 +2365,25 @@ def start_test_run(page: Mapping[str, Any], models: Mapping[str, Any], workspace
     if refusal:
         return {"success": False, "error": said(refusal[:1].upper() + refusal[1:],
                                                 "Nothing was started.")}
+    return start_from_one_reading(
+        lambda: _start_test_now(manager, workspace, label, version, item, protocol, record,
+                                deterministic, environ), environ)
+
+
+def _start_test_now(manager: Any, workspace: Any, label: Any, version: Mapping[str, Any],
+                    item: Mapping[str, Any], protocol: Any, record: Any, deterministic: Any,
+                    environ: Optional[Mapping[str, str]]) -> Dict[str, Any]:
+    """`start_test_run`'s start from the one reading it holds: the registry, the
+    evidence folders, the workspace and the checkpoint resolved, then the runner's
+    start."""
+    from src.api.services.server_lists import (
+        ServerListRefused,
+        resolve_checkpoint,
+        resolve_workspace,
+    )
+    from src.api.services.training_manager import TestRunInputs, evidence_choice
+    from src.config import server_settings
+
     registry = server_settings.cohort_registry(environ)
     # The runner's one evidence choice by the version's kind, of the setting
     # read now: a supplied version's directories (a refused setting refuses
