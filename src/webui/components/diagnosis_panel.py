@@ -3683,9 +3683,11 @@ def _event_key(evt: Any) -> Optional[str]:
 #: Under the drawer's list, a row of its own under Load (R-27; a message never shares a row
 #: with a button): what Load does next, in plain words; the confirmation then shows what
 #: changes. The shared list's view note (`task_view`), so it is drawn only while it explains
-#: a Load that is offered (BACKLOG 84: never under a Load the server refuses).
-CHANGE_NOTE = ("Choose a model, then Load: you see what changes and confirm it before every "
-               "session is served it. Results already produced keep their own identity.")
+#: a Load that is offered (BACKLOG 84: never under a Load the server refuses). It is drawn
+#: once a model is chosen, so it no longer asks the reader to choose one (the recheck's
+#: PKUX-RC1, 2026-12-01): before a choice, Load's own reason says that.
+CHANGE_NOTE = ("Load shows what changes and asks you to confirm before every session is served "
+               "it. Results already produced keep their own identity.")
 
 
 def create_diagnosis_tab(ctx: Any) -> None:
