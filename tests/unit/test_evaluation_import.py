@@ -288,6 +288,42 @@ def test_only_a_listed_case_file_and_a_listed_checkpoint_are_read(site, monkeypa
     assert preview is None and "Choose a checkpoint of this workspace." in refusal
 
 
+def test_the_inputs_come_from_one_reading_of_the_settings(site, monkeypatch):
+    """DS-R2's audit (the review of `88bbccd`, 2026-12-01): the flow read the workspaces
+    folder for the workspace, then again for a KG edge set's checkpoint; an Apply of the
+    folder between the two (from another thread, as a second request's) gave a workspace from
+    one folder and its checkpoint from the other. Both now come from one reading."""
+    import threading
+
+    from src.api.services import data_locations, server_lists
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+
+    other = site.root / "ws-b"
+    shutil.copytree(site.ws, other, symlinks=True)
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    assert data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(site.ws)}).apply.applied
+    models = _models()
+    answers = []
+    real = server_lists.resolve_checkpoint
+
+    def resolving(*args, **kwargs):
+        if not answers:
+            thread = threading.Thread(target=lambda: answers.append(
+                data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(other)})))
+            thread.start()
+            thread.join(60)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(server_lists, "resolve_checkpoint", resolving)
+    form = ev.ImportForm(ev.KG_EDGES, "demo", checkpoint=site.base_key, role="test", label="k")
+    inputs = ev.resolved_inputs(form, models)
+
+    (answer,) = answers
+    assert answer.apply.applied, answer
+    assert inputs["data_dir"] == site.demo.resolve()
+    assert Path(inputs["checkpoint"]).resolve().is_relative_to(inputs["data_dir"])
+
+
 def _source(site, name, edit):
     source = json.loads((site.intake / "cases.json").read_text())
     edit(source["cases"])

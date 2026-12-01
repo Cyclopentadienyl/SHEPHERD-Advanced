@@ -13,6 +13,12 @@ batch), the deployment's allowed hosts, an import-folder file's path and a
 sent file's place are resolved when the job is started and passed in its
 command line; the child never reads settings. So saving another URL while a
 job runs changes nothing about that job, and the next job takes the new one.
+**They come from one reading of the saved settings**
+(`training_manager.start_from_one_reading`; the review of `88bbccd`, DS-R2,
+2026-12-01): an Apply that lands while they are resolved makes the runner
+refuse the start under its lock, and the batch is resolved again from what is
+then applied, so the folder the job keeps its files in is never one an Apply
+answered as replaced, and its URLs never come from another generation.
 **Every URL is checked where it enters** (`src.config.kg_sources.
 check_source_url`), the configured ones included, so a legacy YAML URL that
 carries a user name, a password, a query or a fragment is refused for a job,
@@ -25,12 +31,14 @@ A choice is one of `CHOICES`:
 - ``url``: one address for this batch only ("Another URL…");
 - ``server_file``: a file in the import folder, by name
   (`server_lists.resolve_intake_file(kind=role)`), copied by the job;
-- ``upload``: a file sent from the browser, by its upload id
-  (`src.api.services.uploads.resolve_upload`); it is put into the job's own
-  staging, ``<sources_dir>/.incoming/<job_id>/``, before the job starts, and
-  leaves its own name only once the job has started (`start`); it then leaves
-  with the job, kept or not, and a start that fails leaves it where it was
-  sent;
+- ``upload``: a file sent from the browser, by its upload id, **claimed**
+  from the receiver (`src.api.services.uploads.claim_upload`: a discard while
+  the job starts, the page replacing it, leaves it to the job; BACKLOG 79 (b),
+  2026-12-01); it is put into the job's own staging,
+  ``<sources_dir>/.incoming/<job_id>/``, before the job starts, and leaves its
+  own name only once the job has started (`start`, `uploads.release_upload`);
+  it then leaves with the job, kept or not, and a start that fails leaves it
+  where it was sent (or removes it, if the page let it go meanwhile);
 - ``adopted``: **Check**, a stored file with no receipt, by its digest: the
   job re-verifies it and adds a receipt of unknown origin.
 
@@ -51,8 +59,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from src.api.services import server_lists
-from src.api.services.training_manager import training_manager
+from src.api.services import server_lists, uploads
+from src.api.services.training_manager import start_from_one_reading, training_manager
 from src.config import server_settings
 from src.config.kg_sources import SOURCE_ROLES, check_source_url
 
@@ -92,12 +100,14 @@ class RequestItem:
 
 class _Plan(NamedTuple):
     """A batch resolved once: the child's arguments, the record's inputs (plain
-    data), the job's staging, and the sent files to put into it."""
+    data), the job's staging, and the sent files to put into it (each its
+    upload id, claimed from the receiver, its file, and its place in the
+    staging)."""
 
     args: List[str]
     inputs: Dict[str, Any]
     staging: Path
-    sent: List[Tuple[Path, Path]]
+    sent: List[Tuple[str, Path, Path]]
 
 
 def _sources_root(environ: Optional[Mapping[str, str]]) -> Path:
@@ -133,15 +143,35 @@ def _unreceipted(root: Path, role: str, sha256: Any) -> Path:
 def _plan(items: Sequence[RequestItem], *, job_id: str,
           environ: Optional[Mapping[str, str]] = None) -> _Plan:
     """Resolve a batch once (the module docstring's snapshot), without starting
-    or moving anything.
+    or moving anything; each sent file claimed from the receiver
+    (`uploads.claim_upload`), for the start to release (`start`). A refused
+    batch releases what it claimed.
 
     Raises:
         AcquisitionRefused: no source files folder, an empty batch, a role
             listed twice or unknown, a choice that is not one, a URL the rule
             refuses, an import-folder file not offered, a sent file that is
-            gone or was sent into another folder, a Check of a file that has
-            nothing to adopt, or settings that cannot be read.
+            gone, was sent into another folder or is being taken by another
+            Get, a Check of a file that has nothing to adopt, or settings that
+            cannot be read.
     """
+    claimed: List[str] = []
+    try:
+        return _planned(items, job_id=job_id, environ=environ, claimed=claimed)
+    except BaseException:
+        _release(claimed, taken=False)
+        raise
+
+
+def _release(claimed: Sequence[str], *, taken: bool) -> None:
+    """Every sent file `claimed` released to the receiver (`uploads.release_upload`)."""
+    for upload_id in claimed:
+        uploads.release_upload(upload_id, taken=taken)
+
+
+def _planned(items: Sequence[RequestItem], *, job_id: str,
+             environ: Optional[Mapping[str, str]], claimed: List[str]) -> _Plan:
+    """`_plan`'s work; each sent file it claims is added to `claimed`."""
     if not items:
         raise AcquisitionRefused("No file is chosen; nothing was started.")
     roles = [item.role for item in items]
@@ -173,7 +203,7 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
         args += ["--allowed-host", host]
     sources: List[str] = []
     recorded: List[Dict[str, Any]] = []
-    sent: List[Tuple[Path, Path]] = []
+    sent: List[Tuple[str, Path, Path]] = []
     for item in sorted(items, key=lambda i: SOURCE_ROLES.index(i.role)):
         role = item.role
         if item.method == "configured":
@@ -198,15 +228,15 @@ def _plan(items: Sequence[RequestItem], *, job_id: str,
         elif item.method == "upload":
             # The sent file's receiver (the browser intake lane, INTERFACE_SPEC
             # §2.3): it refuses a file sent into a folder that is no longer the
-            # source files folder.
-            from src.api.services import uploads
-
+            # source files folder, and holds the file for this start (a claim)
+            # until `start` releases it.
             try:
-                staged = uploads.resolve_upload(role, item.upload_id, environ)
+                staged = uploads.claim_upload(role, item.upload_id, environ)
             except uploads.UploadRefused as exc:
                 raise AcquisitionRefused(exc.words) from None
+            claimed.append(staged.upload_id)
             destination = staging / f"{role}.sent"
-            sent.append((Path(staged.path), destination))
+            sent.append((staged.upload_id, Path(staged.path), destination))
             sources.append(f"{role}={destination}")
             args += ["--name", f"{role}={staged.name}"]
             recorded.append({"role": role, "choice": "upload", "upload_id": staged.upload_id,
@@ -225,50 +255,62 @@ def _refused(error: str) -> Dict[str, Any]:
 
 def start(items: Sequence[RequestItem]) -> Dict[str, Any]:
     """**Get**: start one data job for the batch `items`. Resolves the
-    snapshot once (`_plan`), puts each sent file into the job's own staging
-    (`_give_to_job`), and starts the job (`TrainingManager.start_data_job`),
-    which owns that staging from then on. Returns the runner's ``{"success",
-    "job_id", "status", "error"}``.
+    snapshot once (`_plan`), from one reading of the settings, again from a
+    new one when an Apply lands meanwhile (`start_from_one_reading`), puts
+    each sent file into the job's own staging (`_give_to_job`), and starts the
+    job (`TrainingManager.start_data_job`), which owns that staging from then
+    on. Returns the runner's ``{"success", "job_id", "status", "error"}``.
 
     **A sent file leaves its own name only once the job has started**
     (review SRC-R6, 2026-11-29). Until then it is in the staging under a
     second name, so a start that is refused, or whose process cannot be
     started (the runner then removes the job's staging with what is in it),
     starts nothing and leaves every sent file where it was sent, for the next
-    Get. It used to be moved into the staging first, and was removed with it."""
+    Get. It used to be moved into the staging first, and was removed with it.
+    **The start holds each sent file it took** (`uploads.claim_upload`, until
+    `uploads.release_upload` here; BACKLOG 79 (b), 2026-12-01), so a discard
+    while it starts (the page replacing the role's file with one sent
+    meanwhile) leaves the file to the job."""
+    return start_from_one_reading(lambda: _start(items))
+
+
+def _start(items: Sequence[RequestItem]) -> Dict[str, Any]:
+    """`start` from the one reading it holds."""
     job_id = training_manager.new_job_id(JOB_KIND)
     try:
         plan = _plan(items, job_id=job_id)
     except AcquisitionRefused as exc:
         return _refused(str(exc))
-    plan.staging.mkdir(parents=True, exist_ok=False)
+    started = False
     try:
-        for source, destination in plan.sent:
-            try:
-                _give_to_job(source, destination)
-            except OSError as exc:
-                shutil.rmtree(plan.staging, ignore_errors=True)
-                return _refused(
-                    f"The file sent for {destination.stem} could not be put in the job's "
-                    f"staging ({exc.strerror or type(exc).__name__}); nothing was started, and "
-                    "the file stays where it was sent.")
-        result = training_manager.start_data_job(
-            JOB_KIND, job_id=job_id, args=plan.args, inputs=plan.inputs,
-            owned_paths=[plan.staging])
-    except BaseException:
-        shutil.rmtree(plan.staging, ignore_errors=True)
-        raise
-    if not result.get("success"):
-        # A job that did not start owns nothing (the runner may have removed
-        # its staging already); each sent file still has its own name.
-        shutil.rmtree(plan.staging, ignore_errors=True)
-        return result
-    for source, _ in plan.sent:
+        plan.staging.mkdir(parents=True, exist_ok=False)
         try:
-            source.unlink(missing_ok=True)
-        except OSError:
-            pass  # the job has its file; the receiver's sweep removes this name
-    return result
+            for _, source, destination in plan.sent:
+                try:
+                    _give_to_job(source, destination)
+                except OSError as exc:
+                    shutil.rmtree(plan.staging, ignore_errors=True)
+                    return _refused(
+                        f"The file sent for {destination.stem} could not be put in the job's "
+                        f"staging ({exc.strerror or type(exc).__name__}); nothing was started, "
+                        "and the file stays where it was sent.")
+            result = training_manager.start_data_job(
+                JOB_KIND, job_id=job_id, args=plan.args, inputs=plan.inputs,
+                owned_paths=[plan.staging])
+        except BaseException:
+            shutil.rmtree(plan.staging, ignore_errors=True)
+            raise
+        if not result.get("success"):
+            # A job that did not start owns nothing (the runner may have removed
+            # its staging already); each sent file still has its own name.
+            shutil.rmtree(plan.staging, ignore_errors=True)
+            return result
+        started = True
+        return result
+    finally:
+        # Started, the job has its own name of each sent file, and the
+        # receiver removes this one; not, each stays held for the page.
+        _release([upload_id for upload_id, _, _ in plan.sent], taken=started)
 
 
 def _give_to_job(sent: Path, destination: Path) -> None:

@@ -466,8 +466,11 @@ def test_a_sent_file_taken_into_a_job_keeps_its_bytes_when_the_sweep_runs(folder
                                                                           monkeypatch):
     """L-sources' hand-over (§2.6) with this receiver's sweep: Get puts the sent file into
     the job's staging under a second name (a hard link) and removes its first name once
-    the job has started. A sweep in between, of a file a day old, removes only the first
-    name: the job's staging is not this receiver's, and the job keeps the file."""
+    the job has started. A sweep in between, of a file a day old, never reaches the job's
+    staging, which is not this receiver's, and the job keeps the file. *Since 2026-12-01
+    (BACKLOG 79 (b)) the sweep leaves the first name too, while the starting Get holds it
+    (`uploads.claim_upload`); the Get's release removes it once the job has started. It
+    used to remove that name here (``swept`` began with 1).*"""
     pytest.importorskip("pronto")
     from src.api.services import source_acquisition
     from src.api.services.source_acquisition import RequestItem
@@ -490,7 +493,8 @@ def test_a_sent_file_taken_into_a_job_keeps_its_bytes_when_the_sweep_runs(folder
     monkeypatch.setattr(runner, "start_data_job", start_after_a_sweep)
     started = source_acquisition.start([RequestItem("hpo", "upload", upload_id=staged.upload_id)])
     assert started["success"], started
-    assert swept == [1, ["hpo.sent"]]
+    assert swept == [0, ["hpo.sent"]]
+    assert not staged.path.exists(), "the first name stayed once the job had started"
     assert _ended(runner, started["job_id"])["status"] == "completed"
     [entry] = source_store.list_store(root)
     assert entry.sha256 == _sha(data) and entry.buildable

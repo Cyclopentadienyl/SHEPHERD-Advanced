@@ -51,7 +51,18 @@ wasted; the binding covers the moment the two cross. A role's file is then
 taken into a job's staging by **Get** (`source_acquisition.start`: a second
 name in the job's own ``.incoming/<job_id>/``, then this one removed); a case
 file is removed after its Import, when the import form's source changes or
-the form closes (`discard_upload`). **A sent file never used is removed by
+the form closes (`discard_upload`).
+
+**A Get claims the file it takes** (`claim_upload`, then `release_upload`; the
+review of `88bbccd`, BACKLOG 79 (b), 2026-12-01): under this receiver's lock,
+the same lock a discard takes, so a discard that comes while the Get starts
+its job (the page replacing the file its role held with another one sent
+meanwhile, or letting it go) leaves it to the job, and the sweep leaves it
+too. When the start ends the claim does: the job started, and this name goes
+(the job keeps its own); it did not, and the file stays held for the page,
+or goes if the page let it go meanwhile. Until then a discard landing between
+the Get's resolution and its link removed the file, and the job could not be
+given it. **A sent file never used is removed by
 `sweep_uploads` after a day**, run at each upload on the folder it receives
 into; it removes only this receiver's own ``.incoming/up-*`` entries, never a
 job's staging (a job's hard link to a sent file keeps its bytes) and never a
@@ -97,9 +108,11 @@ __all__ = [
     "UPLOAD_KINDS",
     "UPLOAD_LIMITS",
     "UploadRefused",
+    "claim_upload",
     "discard_upload",
     "open_upload_reason",
     "receive_upload",
+    "release_upload",
     "resolve_upload",
     "sweep_uploads",
 ]
@@ -175,11 +188,16 @@ class _Admitted(NamedTuple):
 
 
 #: What this process keeps (module docstring), guarded by `_lock`: the uploads
-#: being received, by id, with the folder each was captured under, and the
-#: files received whole and not used yet, by id.
+#: being received, by id, with the folder each was captured under, the files
+#: received whole and not used yet, by id, and those a starting Get has claimed
+#: (`claim_upload`), by id, each with whether the page let it go meanwhile.
 _lock = threading.Lock()
 _open: Dict[str, Tuple[str, Path]] = {}
 _sent: Dict[str, StagedUpload] = {}
+_claimed: Dict[str, bool] = {}
+#: The refusal of an id no file waits under (used, removed, or sent before a restart).
+_NO_FILE = ("No sent file waits under that id: it was used, removed after a day, or sent "
+            "before the service restarted. Send the file again.")
 
 
 def _echo(value: Any) -> str:
@@ -443,21 +461,33 @@ def resolve_upload(kind: str, upload_id: Any,
             (used, removed, or sent before a restart), the file is still being
             received, its folder changed since, or its file is gone.
     """
+    with _lock:
+        staged = _waiting_locked(kind, upload_id)
+    return _usable(kind, staged, environ)
+
+
+def _waiting_locked(kind: str, upload_id: Any) -> StagedUpload:
+    """The file received under `upload_id` as one of `kind`, not being sent
+    any more (`resolve_upload`'s first checks). Called under `_lock`."""
     if not isinstance(upload_id, str) or not _ID.fullmatch(upload_id):
         raise UploadRefused(f"{_echo(upload_id)} is not the id of a sent file. Send the file "
                             "again.", 400)
-    with _lock:
-        receiving = upload_id in _open
-        staged = _sent.get(upload_id)
-    if receiving:
+    if upload_id in _open:
         raise UploadRefused("That file is still being sent. Wait until it is sent.", 409)
+    staged = _sent.get(upload_id)
     if staged is None or staged.kind != kind:
-        raise UploadRefused("No sent file waits under that id: it was used, removed after a "
-                            "day, or sent before the service restarted. Send the file again.",
-                            404)
+        raise UploadRefused(_NO_FILE, 404)
+    return staged
+
+
+def _usable(kind: str, staged: StagedUpload,
+            environ: Optional[Mapping[str, str]] = None) -> StagedUpload:
+    """`staged`, still in the folder its kind is received into now and still a
+    regular file (`resolve_upload`'s last checks); discarded and refused
+    otherwise."""
     folder = _folder(kind, environ)
     if not folder.available or Path(folder.value) != staged.root:
-        discard_upload(kind, upload_id)
+        discard_upload(kind, staged.upload_id)
         raise UploadRefused(f"{_cap(_folder_words(kind))} changed after this file was sent. "
                             "Send it again.", 409)
     try:
@@ -465,18 +495,64 @@ def resolve_upload(kind: str, upload_id: Any,
     except OSError:
         regular = False
     if not regular:
-        discard_upload(kind, upload_id)
+        discard_upload(kind, staged.upload_id)
         raise UploadRefused(f"{staged.name} is no longer on the server. Send it again.", 410)
     return staged
 
 
+def claim_upload(kind: str, upload_id: Any,
+                 environ: Optional[Mapping[str, str]] = None) -> StagedUpload:
+    """**A sent file taken by a starting Get** (module docstring): the file
+    `resolve_upload` would give, claimed under this receiver's lock, so a
+    discard from now on (`discard_upload`: the page replaced the file or let
+    it go) leaves it where it is, and so does the sweep, until the Get's start
+    ends (`release_upload`, which every claim is given, whatever happens).
+
+    Raises:
+        UploadRefused: as `resolve_upload` does (nothing is claimed then), or
+            the file is claimed by another start already (409).
+    """
+    with _lock:
+        staged = _waiting_locked(kind, upload_id)
+        if upload_id in _claimed:
+            raise UploadRefused("That file is being taken by another Get. Wait for it to start "
+                                "or end.", 409)
+        _claimed[upload_id] = False
+    try:
+        return _usable(kind, staged, environ)
+    except BaseException:
+        release_upload(upload_id, taken=False)
+        raise
+
+
+def release_upload(upload_id: Any, *, taken: bool) -> None:
+    """**The end of a Get's claim** (`claim_upload`): `taken`, its job
+    started and holds its own name of the file, so this one is removed and the
+    id forgotten; not taken, the file stays held for the page, unless the page
+    let it go while it was claimed, when it is removed now. An id not claimed:
+    nothing."""
+    with _lock:
+        let_go = _claimed.pop(upload_id, None) if isinstance(upload_id, str) else None
+        if let_go is None:
+            return
+        staged = _sent.pop(upload_id, None) if (taken or let_go) else None
+    if staged is not None:
+        _remove_entry(staged.root / INCOMING / staged.upload_id)
+
+
 def discard_upload(kind: str, upload_id: Any) -> None:
     """**A sent file no longer wanted**, removed with its id: after its case
-    file's Import, when the import form's source changes or it closes. A file
-    of another kind, an id not known, or a file already gone: nothing."""
+    file's Import, when the import form's source changes or it closes, when a
+    role's file is replaced by another or let go. A file of another kind, an
+    id not known, or a file already gone: nothing. **A file a starting Get has
+    claimed is left to it** (`claim_upload`): marked let go, and removed when
+    the claim ends without its job (`release_upload`)."""
     with _lock:
         staged = _sent.get(upload_id) if isinstance(upload_id, str) else None
         if staged is None or staged.kind != kind:
+            return
+        if upload_id in _claimed:
+            _claimed[upload_id] = True
             return
         del _sent[upload_id]
     _remove_entry(staged.root / INCOMING / staged.upload_id)
@@ -486,9 +562,9 @@ def sweep_uploads(root: Path, *, older_than_seconds: float = SWEEP_AFTER_SECONDS
     """**Remove the sent files of `root` left unused** for `older_than_seconds`
     (by the time each was last written): this receiver's own entries of
     ``<root>/.incoming`` only (``up-<id>``, ``up-<id>.part``, a case file's
-    ``up-<id>/``), never one being received, never a job's staging or anything
-    else there. Returns how many were removed; one that cannot be removed is
-    left, and logged."""
+    ``up-<id>/``), never one being received or claimed by a starting Get
+    (`claim_upload`), never a job's staging or anything else there. Returns
+    how many were removed; one that cannot be removed is left, and logged."""
     incoming = Path(root) / INCOMING
     try:
         entries = list(incoming.iterdir())
@@ -496,7 +572,7 @@ def sweep_uploads(root: Path, *, older_than_seconds: float = SWEEP_AFTER_SECONDS
         return 0
     cutoff = time.time() - older_than_seconds
     with _lock:
-        receiving = set(_open)
+        receiving = set(_open) | set(_claimed)
     removed = 0
     for entry in entries:
         match = _ENTRY.fullmatch(entry.name)

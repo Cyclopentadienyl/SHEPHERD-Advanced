@@ -28,7 +28,14 @@ job's record (`BuildForm.from_inputs`), so the user can build again.
 each file's path are resolved when the job is started and passed in its
 command line, with each file's digest (``--expect-sha256``), so the child
 reads no settings and parses only the bytes that were chosen: a file rewritten
-in place after it was chosen is refused. The job's record keeps the form as
+in place after it was chosen is refused. **They come from one reading of the
+saved settings** (`training_manager.start_from_one_reading`; the review of
+`88bbccd`, DS-R2, 2026-12-01): an Apply that lands while they are resolved
+makes the runner refuse the start under its lock, and the build is resolved
+again from the folders then applied, never from two (it read the folders, and
+then each file's folder again, so it could take one file from the old source
+files folder and the rest from the new, and publish under the old workspaces
+folder an Apply had answered as replaced). The job's record keeps the form as
 plain data and the workspaces root it was started against
 (`INPUTS_WORKSPACES_ROOT`), which the runner's removal of the job's staging,
 ``<root>/.build-<job_id>``, reads.
@@ -42,7 +49,11 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from src.api.services import server_lists
-from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
+from src.api.services.training_manager import (
+    INPUTS_WORKSPACES_ROOT,
+    start_from_one_reading,
+    training_manager,
+)
 from src.config import server_settings
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 
@@ -183,7 +194,15 @@ def start_build(form: BuildForm, *, names: Optional[Mapping[str, str]] = None
     answers with ``problems`` (field -> words) beside the error, each number
     named as `names` names it (`check_build_form`). The job's child names a
     number by its field, and reports which fields its refusal is about in its
-    progress (``refused``), for the page to name by its labels."""
+    progress (``refused``), for the page to name by its labels. Every folder
+    and file comes from one reading of the settings, and an Apply made while
+    they are resolved has the build resolved again
+    (`training_manager.start_from_one_reading`)."""
+    return start_from_one_reading(lambda: _start_build(form, names))
+
+
+def _start_build(form: BuildForm, names: Optional[Mapping[str, str]]) -> Dict[str, Any]:
+    """`start_build` from the one reading it holds."""
     problems, root, sources_root, request = _resolved(form, None, names)
     if problems:
         return _refused(" ".join(problems.values()) + " Nothing was started.", problems)

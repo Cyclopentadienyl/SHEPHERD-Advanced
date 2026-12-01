@@ -67,6 +67,16 @@ empty and no other file is read instead. Reads are cached by the file's
 identity (device, inode, size, modification and change times), so a reader
 that asks at each use costs one ``stat``.
 
+**One reading for one job's start** (`one_reading`; INTERFACE_SPEC §2.1's
+snapshot rule; the review of `88bbccd`, DS-R2, 2026-12-01): a job's start reads
+its folders, URLs and paths through several readers, each of which reads this
+file again. While a start holds one reading, every `read_saved` of that file in
+its thread is that reading, so all of them come from one generation of the
+file; the job runner's start then compares it with the file under the lock
+every Apply writes under (`HeldReading.in_effect`,
+`src.api.services.training_manager.start_from_one_reading`). Nothing else
+changes: a reader outside a start reads the file as it is.
+
 Gradio-free and torch-free, standard library only (and `src.config.kg_sources`,
 which checks a source URL with it too): the launcher reads it before anything
 starts.
@@ -79,9 +89,11 @@ import json
 import os
 import sys
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterator, Mapping, NamedTuple, Optional, Tuple
 
 from src.config import kg_sources
 
@@ -134,6 +146,7 @@ __all__ = [
     "ENV_SETTINGS_FILE",
     "FILE_NAME",
     "FORMAT",
+    "HeldReading",
     "KEYS",
     "KEY_INTAKE_DIR",
     "KEY_REGISTRY",
@@ -152,8 +165,10 @@ __all__ = [
     "SavedFile",
     "UNREADABLE_SUFFIX",
     "compose",
+    "held_reading",
     "lock_path",
     "normalise_value",
+    "one_reading",
     "parse",
     "read_file",
     "read_saved",
@@ -386,7 +401,9 @@ _cache: Dict[str, Tuple[Tuple[int, ...], SavedFile]] = {}
 
 
 def read_saved(environ: Optional[Mapping[str, str]] = None) -> SavedFile:
-    """The saved settings file for `environ` (`settings_location`), as read now.
+    """The saved settings file for `environ` (`settings_location`), as read now;
+    while a job's start holds one reading of that file (`one_reading`), that
+    reading.
 
     No place for one: an empty `SavedFile` (`path` None), with the location's
     problem when `SHEPHERD_SETTINGS_FILE` is refused. Cached by the file's
@@ -395,7 +412,15 @@ def read_saved(environ: Optional[Mapping[str, str]] = None) -> SavedFile:
     location = settings_location(environ)
     if location.path is None:
         return SavedFile(None, problem=location.problem)
-    path = location.path
+    held = _held.get()
+    if held is not None and held.saved.path == location.path:
+        return held.saved
+    return _read_path(location.path)
+
+
+def _read_path(path: Path) -> SavedFile:
+    """The file at `path` as read now, cached by its identity (`read_saved`),
+    whatever reading a start holds."""
     try:
         info = os.stat(path)
     except FileNotFoundError:
@@ -412,6 +437,68 @@ def read_saved(environ: Optional[Mapping[str, str]] = None) -> SavedFile:
     with _cache_lock:
         _cache[key] = (identity, result)
     return result
+
+
+class HeldReading:
+    """**One reading of the saved file, held for one job's start**
+    (`one_reading`): `saved`, the file as read when the start began, which
+    every `read_saved` of it in the start's thread returns; `superseded`, set
+    once the file was found applying something else (`in_effect`), so the
+    start is resolved again from a new reading."""
+
+    __slots__ = ("saved", "superseded")
+
+    def __init__(self, saved: SavedFile) -> None:
+        self.saved = saved
+        self.superseded = False
+
+    def in_effect(self) -> bool:
+        """Whether the file, read now (never this reading), still applies what
+        this reading applies, or has the same problem. The job runner asks it
+        under its lock, which every Apply writes under, so the answer holds
+        until the job has its slot (`src.api.services.training_manager.
+        start_from_one_reading`). False marks the reading `superseded`."""
+        if self.saved.path is None:
+            return True
+        now = _read_path(self.saved.path)
+        same = (now.problem == self.saved.problem
+                and dict(now.applied) == dict(self.saved.applied))
+        if not same:
+            self.superseded = True
+        return same
+
+
+#: The reading a job's start holds in this thread, if any (`one_reading`).
+_held: "ContextVar[Optional[HeldReading]]" = ContextVar("shepherd_settings_reading",
+                                                         default=None)
+
+
+@contextmanager
+def one_reading(environ: Optional[Mapping[str, str]] = None) -> Iterator[HeldReading]:
+    """**Every read of the saved file in this block is one reading** (the
+    module docstring's "One reading for one job's start"): the file for
+    `environ`, read once, is what every `read_saved` of that file in this
+    thread (its context) returns until the block ends, whichever reader asks:
+    the data locations (`server_settings`), the source URLs
+    (`src.ontology.settings`), the GPU lock's place. A block inside another
+    for the same file keeps the outer reading. Writes are never affected:
+    `settings_store` reads the file itself, under its lock."""
+    location = settings_location(environ)
+    outer = _held.get()
+    if outer is not None and outer.saved.path == location.path:
+        yield outer
+        return
+    held = HeldReading(read_saved(environ))
+    token = _held.set(held)
+    try:
+        yield held
+    finally:
+        _held.reset(token)
+
+
+def held_reading() -> Optional[HeldReading]:
+    """The reading a job's start holds in this thread (`one_reading`), or None."""
+    return _held.get()
 
 
 def _stored(key: str, value: Any) -> Any:

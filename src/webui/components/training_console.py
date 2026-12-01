@@ -217,7 +217,7 @@ from typing import (Any, Callable, Collection, Dict, List, Mapping, Optional, Se
 
 import gradio as gr
 
-from src.api.services.training_manager import training_manager
+from src.api.services.training_manager import start_from_one_reading, training_manager
 from src.config.recipe import FINETUNE_TASKS, branch_settings, reference_settings
 from src.config.server_settings import WORKSPACES_ROOT_NOTICE
 from src.config.runtime_presets import load_runtime_settings
@@ -3352,7 +3352,10 @@ def _on_start(request: gr.Request, dataset, ws, run_name, device, touched, *valu
     unread = _shell().unread_choice(("Dataset", dataset, (ws or {}).get("name")))
     if unread:
         return notice_html(f"Not started: {unread}", mark="error")
-    return notice_html(_start(ws, run_name, device, values, touched), mark="error")
+    # The workspace from one reading of the saved settings, as the runner's
+    # start then checks it (the review of `88bbccd`, DS-R2's audit, 2026-12-01).
+    return notice_html(start_from_one_reading(
+        lambda: _start(ws, run_name, device, values, touched)), mark="error")
 
 
 def _start(ws, run_name, device, values, touched) -> str:
@@ -4492,9 +4495,13 @@ def _on_resume(request: gr.Request, dataset, run, operation, ws, run_name, devic
     if unread:
         return (notice_html(f"Not started: {unread}", mark="error"), gr.update(), gr.update(),
                 gr.update(), gr.update(), *(gr.update(),) * (1 + len(BRANCH_FIELDS)))
-    said, text, extend, rate, mode, branch = _resume(
+    # The parent and the workspace from one reading of the saved settings, as the
+    # runner's start then checks it: each was read again, and an Apply between the
+    # two gave the run a parent from one workspaces folder and a workspace from
+    # another (the review of `88bbccd`, DS-R2's audit, 2026-12-01).
+    said, text, extend, rate, mode, branch = start_from_one_reading(lambda: _resume(
         operation, ws, device, source, listed, manual, extend_epochs, extend_lr, parents, mode,
-        touched, values, run_name=run_name)
+        touched, values, run_name=run_name))
     return notice_html(said, mark="error"), text, extend, rate, mode, *branch
 
 

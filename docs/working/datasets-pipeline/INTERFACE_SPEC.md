@@ -338,6 +338,29 @@ row's own reason. No existing key loses a gate. Startup and the Apply button sti
 argv or a plan file. A child never reads settings. The CLI resolves once at its own start. `OntologyLoader` takes
 `settings=` (build lane) so that one build reads its settings once.
 
+*2026-12-01 (the review of `88bbccd`, DS-R2; branch `wt/r12-jobstart`, not reviewed yet):* "resolved once" did not
+hold at `88bbccd`. A start resolved through several readers, each of which read the saved file again: a build read
+both folders, then each chosen file's folder again (`server_lists.resolve_source`); a Get read its folder, then its
+URLs, an import-folder file and a sent file's folder; Test's Start read the registry, the evidence folders and the
+workspaces folder twice; Fine-tune's and Continue's the workspaces folder twice; the import flow (§2.9) as many. And
+the reads came before the runner's lock, so an Apply landing between two of them was answered "applied" (nothing held
+a slot yet) while the job then took the old value: the reviewer's build took MONDO from the old source files folder
+and the rest from the new, recorded the old one and published under the old workspaces folder. **Now a start is
+resolved from one reading** (`deployment_settings.one_reading`: every `read_saved` of the file in the start's thread
+returns that reading, whichever reader asks) and **the runner compares that reading with the file under its lock**
+(`TrainingManager._slot_refusal_locked`, after the slot and before anything reads a setting there), the lock every
+Apply writes under (`run_with_slots`). A reading an Apply replaced refuses the start before anything is taken or made
+(`training_manager.SETTINGS_APPLIED_MEANWHILE`), and the start is resolved again from a new reading
+(`training_manager.start_from_one_reading`, at most three readings; the words above only if every one was replaced).
+So a job never mixes two generations, records what it runs, and never takes a value an Apply answered as replaced;
+an Apply once it holds its slot waits as its key's gates say. The starts that do so: `workspace_builds.start_build`,
+`source_acquisition.start` (and so Retry), Test's Start, Fine-tune's Start, Training's Start and Continue/Branch; the
+import flow resolves its inputs from one reading too (`evaluation_import.resolved_inputs`; it is no runner job, see
+§2.9's dated line). An API route given its paths holds no reading and is not asked. Tests:
+`tests/integration/test_job_start_one_reading.py` (a build and a Get, the Apply made between two of their reads, from
+another thread), `tests/unit/test_job_slots.py` (every start refuses a replaced reading before anything; one is
+resolved again), `tests/unit/test_webui_test_page.py::test_start_takes_its_workspace_and_checkpoint_from_one_reading`.
+
 ### 2.2 Source transfer (sources lane)
 
 The one transfer stays `src/ontology/download.py::download_ontology`. **It is not renamed**: no caller gains from a
@@ -564,6 +587,19 @@ function) and `kg.acquire` says its limits in: a refusal says "250 MB" as the pa
 receiver's refusals keep their exact bytes, as above. BACKLOG 79 (e) (no timer removes a sent file; the two
 docstrings' "after a day") stands at `5802103`.
 
+*2026-12-01 (the review of `88bbccd`, BACKLOG 79 (b); branch `wt/r12-jobstart`, not reviewed yet):* **a Get claims
+the sent file it takes.** A second file sent for a role already in a Get's batch, taken while that Get started its
+job, discarded the held file (`file_intake.take_sent`, `discard_upload`) between the Get's resolution and its link
+into the job's staging, and the start failed ("could not be put in the job's staging"). The receiver now has
+`claim_upload(kind, upload_id, environ=None)`, `resolve_upload`'s checks with the file claimed under the receiver's
+lock, the lock `discard_upload` takes, and `release_upload(upload_id, *, taken)`, which every claim is given when the
+start ends. While claimed, a discard marks the file let go and leaves it to the job, the sweep leaves it, and a second
+claim is refused in words. Released `taken`, the job holds its own name and the receiver removes this one and forgets
+the id; not taken, the file stays held for the page, or is removed if the page let it go meanwhile. A discard that
+lands before the Get claims the file still removes it, and that Get is refused before anything starts ("No sent file
+waits under that id …"), naming no job. Nothing on the page changes. Tests:
+`tests/unit/test_acquire_sources.py::TestASentFileLetGoWhileAGetStarts`.
+
 ### 2.4 Server intake pick (sources lane)
 
 ```python
@@ -785,7 +821,8 @@ section):*
 (`tests/fixtures/uploads.py`), and `tests/unit/test_uploads_route.py::test_a_sent_file_taken_into_a_job_keeps_its_bytes_when_the_sweep_runs`
 checks `resolve_upload` and a sweep between the link and the start: the sweep removes only the `.incoming/up-<id>`
 name, and the job keeps the file and publishes it with an `upload` receipt. The TLS deadline paths and Windows stay
-untested.
+untested. *2026-12-01 (BACKLOG 79 (b), §2.3's dated line):* the Get claims the sent file (`uploads.claim_upload`), so
+that sweep now leaves the `.incoming/up-<id>` name too, and the Get's release removes it once the job has started.
 
 *2026-11-30, at integration (the T08 fixes, `25d54f0`, `eae9f29`, `13df589`):*
 
@@ -974,6 +1011,12 @@ The module docstring's "Called by" names the data jobs' services (`source_acquis
 name), which only a build refused for its numbers writes (`JobProgress.refused`, §2.8's dated line); `read_progress`
 passes it on unchanged, and a file without it reads as before. JOBS-R3's residual (BACKLOG 82 (b)) was examined and
 not changed.
+
+*2026-12-01 (the review of `88bbccd`, DS-R2; §2.1's dated line):* `_slot_refusal_locked(kind)` also refuses a start
+resolved from a reading of the saved settings that an Apply has replaced since (`SETTINGS_APPLIED_MEANWHILE`), after
+the closed and busy checks and before the GPU lock is read, for the data slot and the GPU slot alike; a start with no
+reading held is not asked. `start_from_one_reading(start, environ=None)` is the services' and the pages' way to start
+from one reading.
 
 ### 2.8 Build service and publish (build lane)
 
@@ -1241,6 +1284,17 @@ fixture, beside `task_fixture_note`. The page's preview keeps the state, not the
 (`server_lists.READINESS_WORDS`: "none kept: no functional fixture"), never the note's server path and command; the
 command line's preview still prints the note (`scripts/import_cohort.py`). The preview's count says "1 disease".
 
+*2026-12-01 (the review of `88bbccd`, DS-R2's audit; §2.1's dated line):* the flow's inputs are resolved from one
+reading of the saved settings (`evaluation_import.resolved_inputs`, for Preview and for Import): the registry, the
+workspace, a KG edge set's checkpoint, an import-folder file and a sent file's registry were each read again, and an
+Apply of the workspaces folder between two of them gave a workspace from one folder and its checkpoint from the other
+(`tests/unit/test_evaluation_import.py::test_the_inputs_come_from_one_reading_of_the_settings`). **Not changed, and
+recorded:** an import is no runner job, and an Apply of the results registry does not wait for one (its gates are the
+GPU slot, the GPU locks and a file streaming in, §2.1); an Apply landing while an Import writes therefore lets that
+version land whole in the registry the Import resolved and bound (G2), which is no longer the one in effect. Nothing
+is mixed or lost there, and the version is complete where it was asked; making the registry's Apply wait for an
+Import would be a new gate (an Import registered as open, as a send is), the owner's call.
+
 ### 2.10 Datasets page: three views and cross-page context
 
 - **View switch** (level 3 segmented, `gr.Radio(elem_classes=["shep-seg"])`, `elem_id="shep-ds-view"`):
@@ -1491,6 +1545,14 @@ Removed by the T08 fixes: `TrainingManager._active` (§2.7's dated line); `Works
 `strip_credentials` in `pyg_native_check`, of `ANNOTATION_ROLES` in `hpo_annotations`, and of `ANNOTATION_ROLES`,
 `SIZE_UNITS` and `size_words` in `renderers` (each now imports the one); and two unused module loggers
 (`scripts/acquire_sources.py`, `evaluation_import`).
+
+*2026-12-01 (the review of `88bbccd`, DS-R2 and BACKLOG 79 (b); branch `wt/r12-jobstart`, not reviewed yet):* new
+public names and their production callers. `deployment_settings.one_reading`, `held_reading`, `HeldReading`:
+`training_manager.start_from_one_reading` and `TrainingManager._slot_refusal_locked`; `evaluation_import.resolved_inputs`.
+`training_manager.start_from_one_reading`, `SETTINGS_APPLIED_MEANWHILE`, `READING_ATTEMPTS`:
+`workspace_builds.start_build`, `source_acquisition.start`, `test_page.start_test_run`, the Fine-tune page's Start, the
+Training page's Start and Continue/Branch; the runner's own refusal. `uploads.claim_upload`, `release_upload`:
+`source_acquisition.start` (through `_plan`).
 
 ---
 

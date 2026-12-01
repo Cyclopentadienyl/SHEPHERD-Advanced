@@ -150,6 +150,7 @@ from typing import (
 
 import yaml
 
+from src.config import deployment_settings
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
@@ -189,6 +190,14 @@ RECORD_FILE_MODE = 0o600
 INPUTS_WORKSPACES_ROOT = "workspaces_root"
 #: The staging directory a data job may own paths in, whatever its root.
 INCOMING = ".incoming"
+#: **A start resolved from a reading of the saved settings that an Apply has
+#: replaced since** (`start_from_one_reading`): refused under the lock, before
+#: its slot, as every refusal is, and resolved again from a new reading, at
+#: most `READING_ATTEMPTS` times (the review of `88bbccd`, DS-R2, 2026-12-01).
+SETTINGS_APPLIED_MEANWHILE = ("Settings were applied while this job was being prepared, so "
+                              "what it had read is no longer in use. Nothing was started; "
+                              "start it again.")
+READING_ATTEMPTS = 3
 #: A job id: ``<type>-<YYYYmmdd>-<HHMMSS>-<6 hex>`` (`new_job_id`).
 _JOB_ID = re.compile(r"(?P<kind>[a-z][a-z0-9_]*)-\d{8}-\d{6}-[0-9a-f]{6}")
 #: What a data job's status says when its service stopped while it ran.
@@ -1432,6 +1441,15 @@ class TrainingManager:
         that stop is ending can never be replaced under it. A data job and a
         GPU job never refuse each other.
 
+        **A start resolved from one reading of the saved settings is refused
+        when an Apply has replaced that reading since**
+        (`start_from_one_reading`; `SETTINGS_APPLIED_MEANWHILE`): read here,
+        under the lock every Apply writes under (`run_with_slots`), before
+        anything else reads a setting, so the job either takes exactly what is
+        applied or is resolved again; and once it holds its slot, an Apply of
+        what it uses waits (`settings_store.APPLY_GATES`). A start with no
+        reading held (an API route's, given its paths) is not asked.
+
         **Only a GPU start reads the deployment's GPU lock**: a job started
         elsewhere (a CLI over SSH) is refused here, naming its holder, and a
         lock setting that cannot be used refuses every GPU start rather than
@@ -1451,6 +1469,9 @@ class TrainingManager:
             return (f"{held.kind.noun} {doing} (job {held.job_id}); {one} at a time, so "
                     f"{wanted.noun.lower()} cannot start until it has ended. "
                     "Nothing was started.")
+        reading = deployment_settings.held_reading()
+        if reading is not None and not reading.in_effect():
+            return SETTINGS_APPLIED_MEANWHILE
         if wanted.resource != GPU:
             return None
         lock = lock_state()
@@ -2230,7 +2251,10 @@ class TrainingManager:
         The caller (the job's service) has resolved every setting once, into
         `args` (a child never reads settings) and `inputs`, the plain data the
         job's record and status keep: a build's inputs hold the workspaces
-        root it was started against (`INPUTS_WORKSPACES_ROOT`).
+        root it was started against (`INPUTS_WORKSPACES_ROOT`). It resolved
+        them from one reading of the saved settings
+        (`start_from_one_reading`), which is checked here under the lock
+        (`_slot_refusal_locked`).
         `owned_paths` are the job's staging, each by the removal rule
         (`_owned_path_problem`: its name carries the job id, in an
         `INCOMING` directory or directly in that recorded root).
@@ -3935,12 +3959,44 @@ class TrainingManager:
 # Module-level singleton instance
 training_manager = TrainingManager()
 
+
+def start_from_one_reading(start: Callable[[], T],
+                           environ: Optional[Mapping[str, str]] = None) -> T:
+    """**A job's start, resolved from one reading of the saved settings**
+    (INTERFACE_SPEC §2.1's snapshot rule; the review of `88bbccd`, DS-R2,
+    2026-12-01). `start` is the caller's whole start: it resolves every
+    folder, URL and path the job takes, through whichever readers it needs,
+    and calls this runner's start. It runs while one reading is held
+    (`deployment_settings.one_reading`), so every reader it calls reads that
+    reading, and the runner's start compares the reading with the file under
+    its lock (`_slot_refusal_locked`), the lock every Apply writes under
+    (`run_with_slots`). So an Apply either came first, and the start is
+    refused (`SETTINGS_APPLIED_MEANWHILE`) and run again from a new reading,
+    or comes once the job holds its slot, and waits for it as its key's gates
+    say: a job never mixes two generations of the settings, records what it
+    runs, and never takes a value an Apply answered as replaced. At most
+    `READING_ATTEMPTS` readings; returns what the last `start` returned (its
+    refusal, if every reading was replaced before its start). `environ` names
+    the settings file as the readers `start` calls are given it (the
+    process's when None)."""
+    result = None
+    for _ in range(READING_ATTEMPTS):
+        with deployment_settings.one_reading(environ) as held:
+            result = start()
+        if not held.superseded:
+            break
+    return result
+
+
 __all__ = [
     "DATA",
     "GPU",
     "JOB_TYPES",
     "JobType",
+    "READING_ATTEMPTS",
+    "SETTINGS_APPLIED_MEANWHILE",
     "TrainingManager",
     "job_records_directory",
+    "start_from_one_reading",
     "training_manager",
 ]

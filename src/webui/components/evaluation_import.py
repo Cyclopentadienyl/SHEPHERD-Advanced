@@ -563,8 +563,21 @@ def resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]], *,
     fingerprint, the case file found in the import folder's listing, the checkpoint found
     in the workspace's checkpoint listing, a sent case file found by the receiver under its
     upload id (`uploads.resolve_upload`: in the registry resolved now, else refused and
-    discarded); never a client path. Raises the lists' refusals (`ServerListRefused`, a
-    `ValueError`), the receiver's (as a `ValueError`) and the reader's."""
+    discarded); never a client path. **All of them from one reading of the saved settings**
+    (`deployment_settings.one_reading`; the review of `88bbccd`, DS-R2's audit,
+    2026-12-01): each of these readers reads the file again, and an Apply landing between
+    two of them gave a workspace from one workspaces folder and its checkpoint from
+    another. Raises the lists' refusals (`ServerListRefused`, a `ValueError`), the
+    receiver's (as a `ValueError`) and the reader's."""
+    from src.config import deployment_settings
+
+    with deployment_settings.one_reading(environ):
+        return _resolved_inputs(form, models, environ)
+
+
+def _resolved_inputs(form: ImportForm, models: Optional[Mapping[str, Any]],
+                     environ: Optional[Mapping[str, str]]) -> Dict[str, Any]:
+    """`resolved_inputs` from the one reading it holds."""
     from src.api.services.server_lists import (
         resolve_checkpoint,
         resolve_intake_file,

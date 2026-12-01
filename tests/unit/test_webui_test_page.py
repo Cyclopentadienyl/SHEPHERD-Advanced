@@ -1372,6 +1372,48 @@ def test_start_passes_the_digests_shown_and_the_servers_paths(site, monkeypatch)
     assert inputs.record is True and inputs.deterministic is True
 
 
+def test_start_takes_its_workspace_and_checkpoint_from_one_reading(site, monkeypatch):
+    """DS-R2's audit (the review of `88bbccd`, 2026-12-01): Start read the
+    workspaces folder for the workspace, then again for the checkpoint; an
+    Apply of the folder between the two (here from another thread, as a second
+    request's) gave the run a workspace from one folder and its checkpoint from
+    the other. Both now come from one reading of the saved settings
+    (`training_manager.start_from_one_reading`)."""
+    from src.api.services import data_locations, server_lists
+    from src.config.deployment_settings import KEY_WORKSPACES_ROOT
+
+    path, child = _put_bundle(site)
+    other = site.root / "ws-b"
+    shutil.copytree(site.ws, other, symlinks=True)
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT")
+    assert data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(site.ws)}).apply.applied
+    page, request = _page(monkeypatch)
+    models = tp.read_models("demo", request)
+    answers = []
+    real = server_lists.resolve_checkpoint
+
+    def resolving(*args, **kwargs):
+        if not answers:
+            thread = threading.Thread(target=lambda: answers.append(
+                data_locations.save_and_apply({KEY_WORKSPACES_ROOT: str(other)})))
+            thread.start()
+            thread.join(60)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(server_lists, "resolve_checkpoint", resolving)
+    manager = FakeManager()
+    result = tp.start_test_run(page, models, "demo", LABEL, child, False, False, request,
+                               protocol="disease", manager=manager)
+
+    assert result["success"] is True, result
+    (answer,) = answers
+    assert answer.apply.applied, answer
+    (inputs,) = manager.started
+    assert inputs.workspace == site.demo.resolve()
+    assert inputs.checkpoint.resolve() == path.resolve()
+    assert inputs.checkpoint.resolve().is_relative_to(inputs.workspace)
+
+
 def _start_inputs(site, monkeypatch):
     """A listed disease child, the page and the session's models and binding,
     as Start reads them."""
