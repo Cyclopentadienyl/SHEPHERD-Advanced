@@ -3005,9 +3005,10 @@ def create_test_page(ctx: Any) -> None:
                 *_run_outputs(page, models, binding, ws, label, key, protocol, job, _gpu(page)),
                 *_result_outputs(page, reports, models, run_id, job, binding, ws, label, key)]
 
-    # Each act shows its progress on the one component its answer is drawn in (the shell's
-    # page contract): a workspace picked, its facts under the select; ↻, the Run select it
-    # lists again; Start, Cancel, Register and a note, their own outcome lines.
+    # Each act shows its progress on its own line, in view whenever the reader acts (the
+    # shell's page contract; the R12 recheck's R4-N1, 2026-12-01): a workspace picked, its
+    # facts under the select; ↻, the Run select it lists again; Start, Cancel, Register and
+    # a note, their own outcome lines.
     picked(workspace)(_on_workspace,
                       inputs=[page_state, workspace, version, model_state, measurement_state,
                               models_state, selected_report],

@@ -38,6 +38,14 @@ escapes (BACKLOG 66's rule for a listed name), not trainable, never read and
 never resolved. A new reader of a new file on these answers is in the walk the
 day it parses the file.
 
+**Its run time** (the R12 recheck's R12S-R4-N1, 2026-12-01): every case copies
+the world back and opens the page and GET /workspaces again, so on a 4-CPU
+container the test takes about 40 s on its own with coverage off (``--no-cov``)
+and about 100-120 s under the repository's default options, whose ``--cov=src``
+the full suite runs with (measured alone: 117 s, and 99 s for the call at a load
+of 4). It is kept whole on purpose: its worth is that it plants in every value
+and key of every file the answers parse, which no sample of them would keep.
+
 Module: tests/unit/test_answers_hold_plain_data.py
 """
 from __future__ import annotations

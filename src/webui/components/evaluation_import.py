@@ -1456,10 +1456,11 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
     # the view as asked then (`_panels`).
     panels = {"fn": _panels, "inputs": [page.view, form_open], "outputs": [side, form],
               "show_progress": "hidden", **page.selection}
-    # Each act shows its progress on the one component its answer is drawn in (the shell's
-    # page contract): opening, beside its button, where a refusal is said (the form is
-    # shown after it); a kind, the line under the case file that says where it is read from;
-    # Preview and Import, the note beside Import, which says what may be imported.
+    # Each act shows its progress on its own line, in view whenever the reader acts (the
+    # shell's page contract; the R12 recheck's R4-N1, 2026-12-01): opening, beside its button,
+    # where a refusal is said (the form is shown after it); a kind, the line under the case
+    # file that says where it is read from; Preview and Import, the note beside Import, which
+    # says what may be imported.
     open_btn.click(_on_import_open, inputs=[page.data, page.workspace, sent_state],
                    outputs=open_outputs, **progress_on(open_why)) \
         .then(**panels).then(**ctx.chip_refresh)

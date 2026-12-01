@@ -774,10 +774,11 @@ class TestAnApplyIsKeyByKey:
             self, folders, service, tmp_path, monkeypatch):
         """Review fix R12S-R3-N1 (2026-12-01): YAML, unlike JSON, shares parts through anchors
         and aliases, and R12S-R1's walk held what this reader takes to the plain-data rule with
-        no bound. A file of ten addresses nested by aliases ten wide, seven levels deep (ten
-        million values in 21 lines) was walked value by value before any shape check: about ten
-        seconds and 860 MB at every drawing of the Sources view, every job snapshot and every
-        CLI build, and two more levels made it minutes and tens of GB. Now the walk has the
+        no bound. The reviewer's file of ten addresses nested by aliases ten wide (ten million
+        values) was walked value by value before any shape check: about ten seconds and 860 MB
+        at every drawing of the Sources view, every job snapshot and every CLI build, and each
+        more level ten times that. The file below nests them seven levels deep: 11 lines and
+        818 bytes that hold a hundred million addresses (R12S-R4-N2). Now the walk has the
         bounds of a loader that shares parts (`plain_data.PLAIN_DEPTH`, `PLAIN_VALUES`, the
         checkpoint readers' own), so the file is refused at the bound, at once, with the
         reader's own refusal, and the view draws."""
@@ -793,7 +794,7 @@ class TestAnApplyIsKeyByKey:
         legacy = tmp_path / "laughs.yaml"
         legacy.write_text("\n".join(lines) + "\nontology:\n  sources:\n    mondo: *l7\n",
                           encoding="utf-8")
-        assert legacy.stat().st_size < 1024  # a few lines hold 10**7 values
+        assert legacy.stat().st_size < 1024  # 11 lines hold 10**8 addresses
 
         started = time.monotonic()
         with pytest.raises(settings_module.OntologySettingsError) as caught:

@@ -222,11 +222,12 @@ def test_a_listener_that_shows_progress_names_the_one_component_where_it_shows(b
     BACKLOG 88.)
 
     A listener (with a server function) that shows its progress names where
-    (``show_progress_on``): the one component its answer is drawn in, never a container
-    (Tabs, Tab, Column, Row, Group, Accordion and the like draw no progress, and each of
-    their descendants is read again at every pass) or a State (drawn nowhere); one whose
-    outputs are States only names none (``[]``). Their total stays under
-    `PROGRESS_TARGETS_MOST`."""
+    (``show_progress_on``): one component, the act's own line, in view whenever the reader
+    acts, or the region an act that runs for seconds fills (the shell's page contract; the
+    R12 recheck's R3-N2 and R4-N1, 2026-12-01), never a container (Tabs, Tab, Column, Row,
+    Group, Accordion and the like draw no progress, and each of their descendants is read
+    again at every pass) or a State (drawn nowhere); one whose outputs are States only
+    names none (``[]``). Their total stays under `PROGRESS_TARGETS_MOST`."""
     from gradio.blocks import BlockContext
     from gradio.components import Component
 
