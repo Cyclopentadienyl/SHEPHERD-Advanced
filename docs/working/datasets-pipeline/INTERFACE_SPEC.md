@@ -1593,6 +1593,7 @@ Each new public name has a production caller at the integrated head, and none is
 | `file_intake` | the Sources view; `evaluation_import` |
 | *Added 2026-11-29 (L-intake-eval, phase B), not named above:* `uploads.CASES`, `StagedUpload`, `UPLOAD_KINDS`; `file_intake.FileIntake`, `create_file_intake`, `view_html`, `sent_id`, `CSS` | `evaluation_import` (`CASES`, `create_file_intake`, `view_html`, `sent_id`), `source_acquisition.start` (`StagedUpload`'s fields), `file_intake.view_html` (`UPLOAD_KINDS`), `datasets_page.PAGE_CSS` (`CSS`); the Sources view (L-gui) takes `create_file_intake` for Add a file |
 | `ctx.datasets_view`; `ctx.test_model["version"]`, `["manifest_sha256"]` | `test_page` (Import a version…, its opening); `datasets_page` (Back to Test ›, Open in Test ›) |
+| *Added 2026-12-01 (BACKLOG 83):* `download.judge_destination`; `data_locations.judge_source_urls`, `SourceSetting.unfetched`, `by_name`; `sources_view.unfetched_html`, `save_outcome_html`, `ALLOWED_HOSTS_REF` | `data_locations.source_settings_view` (`judge_source_urls`, which asks `judge_destination`); the Sources view (a role's row, Save's note) |
 
 2026-11-29, L-build (review fix BUILD-R8): the build lane's public names as built. Besides its row above:
 `workspace_build.check_request` (`build_workspace`; `workspace_builds.check_build_form`/`start_build`),
@@ -2616,6 +2617,10 @@ L-integration's, §5.7) must name `SHEPHERD_SOURCES_DIR` in a Ref line, since
    no YAML step. A source URL with a user name, password, query or fragment is refused where it enters (§2.1,
    `check_source_url`), so nothing stores, passes or logs credentials. If the hospital needs an authenticated or
    internal source, that is the owner's decision, for a later round.
+   *2026-12-01, decided by the owner (BACKLOG 83):* no GUI control admits a private or loopback host; only
+   `ontology.allowed_hosts` does, as above. Change source…'s Save stores any address and warns, beside Save and on the
+   role's row, of one the destination policy will refuse, judged by the download's own rule with no lookup
+   (`download.judge_destination`, `data_locations.judge_source_urls`); a name is judged when it is fetched.
 3. **The supplied case file limit** (64 MB) is sized for this round's synthetic cohorts. Institutional files are a
    later data-validation round.
 
