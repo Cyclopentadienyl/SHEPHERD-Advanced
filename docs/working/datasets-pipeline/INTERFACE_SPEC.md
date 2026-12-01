@@ -803,6 +803,23 @@ untested.
   policy refuses is unchanged; that the GUI cannot admit a host, and that Change source… Save does not warn of one, is
   BACKLOG 83.
 
+*2026-12-01, review fixes DS-R3 and DS-R1 (the external review of `88bbccd`):*
+
+- **`publish` step 1 compares content, not size** (DS-R3). A file already at the digest's name is reused only when it
+  is a regular file that hashes to that digest (`fingerprint.file_sha256`, as `cohort_registry._keep_source` checks a
+  kept source; one pin entry, `source_store._kept_problem`). Anything else is refused at `buildable` with "The copy
+  kept as <12 hex> does not match its digest. Nothing was replaced. Remove it from the source files folder and
+  retry." (whole within Sources' lead): no receipt is added and nothing is replaced. Size alone let a kept file
+  damaged in place, its size the same, be vouched for by a new buildable receipt. The hash is taken only when the
+  name is taken (the same bytes got again, an upload of them, or Check); `list_store` and `resolve` still hash nothing.
+- **A receipt is read as plain data** (DS-R1). `read_receipt` holds the receipt's fields to
+  `checkpoint_paths.plain_data` before its own field checks, so a string that is not text (a lone surrogate, which
+  JSON's escapes allow) makes that receipt unreadable, its file's problem naming the field and never the value; the
+  other files list and draw as before. Valid text of every script is kept as written. A digest directory, and an
+  import-folder file (`server_lists._intake_item`, §2.4), whose name is not UTF-8 is listed with backslash escapes
+  (`checkpoint_paths.shown_path`, BACKLOG 66's rule) and never offered; either one used to make the whole Sources view's
+  answer fail.
+
 ### 2.7 Job runner: resource classes, records and projections (jobs lane)
 
 **One runner and one lifecycle** (spawn, process group, monitor, log tail, stop escalation, shutdown), with two
@@ -974,6 +991,12 @@ The module docstring's "Called by" names the data jobs' services (`source_acquis
 name), which only a build refused for its numbers writes (`JobProgress.refused`, §2.8's dated line); `read_progress`
 passes it on unchanged, and a file without it reads as before. JOBS-R3's residual (BACKLOG 82 (b)) was examined and
 not changed.
+
+*2026-12-01, review fix DS-R1 at the job's display boundary:* a data job's record and progress file are read as plain
+data (`checkpoint_paths.plain_data`): `training_manager._read_record` and `job_progress.read_progress` read one holding
+a string that is not text (a hand edit: `write_json_atomic` never writes a lone surrogate) as none, as they read a file
+of another format. `job_status` and `last_job` carried such a string whole, and Workspaces' build view (an error
+message, a workspace name) and the Sources view (an item's reason) failed at every drawing after a restart.
 
 ### 2.8 Build service and publish (build lane)
 

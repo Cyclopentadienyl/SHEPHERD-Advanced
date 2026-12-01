@@ -220,6 +220,52 @@ class TestABatch:
         assert (receipt.method, receipt.locator) == ("upload", "my hp.obo")
         assert not staging.exists()
 
+    def test_getting_a_file_again_never_vouches_for_a_kept_copy_that_changed(self, root):
+        """Review fix DS-R3, the reviewer's case: MONDO kept, then changed in
+        place without a change of size ("name:" to "nAme:"). Getting the right
+        file again used to say it was kept, add a receipt saying "buildable"
+        to the changed copy and drop the right one. Now that item is not kept,
+        at the level it reached, with why; no receipt is added and the kept
+        file is left as it is. Once the changed copy is moved out, the same
+        Get keeps the right bytes."""
+        item = AcquireItem("mondo", "server_file", path=FIXTURE / "mondo.obo")
+        [first] = acquire(root, [item], job_id="sources-1", policy=POLICY)
+        kept, right = first.stored.path, (FIXTURE / "mondo.obo").read_bytes()
+        changed = right.replace(b"name:", b"nAme:", 1)
+        assert changed != right and len(changed) == len(right)
+        kept.chmod(0o644)
+        kept.write_bytes(changed)
+
+        [again] = acquire(root, [item], job_id="sources-2", policy=POLICY)
+        assert (again.kept, again.level) == (False, "buildable")
+        assert "does not match its digest" in again.reason
+        assert "nothing was replaced" in again.reason
+        [entry] = source_store.list_store(root)
+        assert [r.job_id for r in entry.receipts] == ["sources-1"]
+        assert kept.read_bytes() == changed, "the kept file was replaced"
+        assert not (root / ".incoming" / "sources-2").exists()
+
+        kept.unlink()  # the operator moves the changed copy out
+        [third] = acquire(root, [item], job_id="sources-3", policy=POLICY)
+        assert third.kept and kept.read_bytes() == right
+
+    def test_check_adopts_a_file_of_unknown_origin_where_it_is(self, root):
+        """Check (``adopted``) publishes onto the file already there: the one
+        way in whose name is always taken, so it always takes the hash of the
+        kept file (DS-R3). The file is adopted in place, untouched."""
+        data = (FIXTURE / "hp.obo").read_bytes()
+        path = root / "hpo" / _sha(FIXTURE / "hp.obo") / "hp.obo"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+        inode = path.stat().st_ino
+
+        [result] = acquire(root, [AcquireItem("hpo", "adopted", path=path)], job_id="sources-1",
+                           policy=POLICY)
+        assert result.kept, result.reason
+        [entry] = source_store.list_store(root)
+        assert entry.buildable and [r.method for r in entry.receipts] == ["adopted"]
+        assert path.stat().st_ino == inode and path.read_bytes() == data
+
     def test_the_staging_is_removed_on_a_cancel_and_nothing_more_is_kept(self, root, monkeypatch):
         from src.kg import acquire as acquire_module
 
@@ -538,7 +584,7 @@ class TestThroughTheRunner:
         status = _ended(runner, first["job_id"])
         assert status["status"] == "failed"
         item = status["progress"]["items"]["hpo"]
-        assert item["level"] == "buildable" and "already kept" in item["reason"], item
+        assert item["level"] == "buildable" and "does not match its digest" in item["reason"], item
 
         (clash / "hp.obo").unlink()
         clash.rmdir()

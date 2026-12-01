@@ -394,8 +394,9 @@ class IntakeFileItem:
     names, and what the version manifest records as the source's name), its
     size and its modification time (UTC, ISO 8601; descriptive only, nothing
     compares it). One that is not offered says why (`problem`: a link that
-    leaves the directory, an entry that is not a file or cannot be checked),
-    with its size and time `None`."""
+    leaves the directory, an entry that is not a file or cannot be checked, a
+    name that is not text, then shown with backslash escapes), with its size
+    and time `None`."""
 
     name: str
     size_bytes: Optional[int]
@@ -1445,12 +1446,25 @@ def _intake_entries(directory: Path, kind: str = "cases") -> List[Path]:
 
 
 def _intake_item(directory: Path, entry: Path) -> IntakeFileItem:
-    """One entry, checked: it must resolve inside the intake directory (a link
-    that leaves it is not offered) and be a regular file there. Its size and
-    modification time come from that check's `stat`; nothing is read."""
+    """One entry, checked: its name must be text, and it must resolve inside
+    the intake directory (a link that leaves it is not offered) and be a
+    regular file there. Its size and modification time come from that check's
+    `stat`; nothing is read. **A name that is not text** (a byte that is not
+    UTF-8, which the file system lists as a lone surrogate no answer can
+    encode: one such file made the whole Sources view's answer fail, review
+    fix DS-R1, 2026-12-01) is not offered, shown with backslash escapes
+    (`checkpoint_paths.shown_path`, BACKLOG 66's rule), and no request can
+    name it."""
     from datetime import UTC, datetime
 
+    from src.utils.checkpoint_paths import shown_path, text_problem
+
     name = entry.name
+    if text_problem(name) is not None:
+        shown = shown_path(name)
+        return IntakeFileItem(shown, None, None,
+                              f"{shown} is not offered: its name is not valid text, shown here "
+                              "with backslash escapes; rename it to offer it")
     try:
         resolved = entry.resolve()
     except (OSError, RuntimeError) as exc:  # a link loop: RuntimeError before 3.13

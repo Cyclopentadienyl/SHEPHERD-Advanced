@@ -270,6 +270,13 @@ ALLOWED = {
                                    "it was acquired, and the level its check reached), joined "
                                    "to a workspace's provenance by digest; a build reads and "
                                    "hashes the file itself")),
+    # Review fix DS-R3 (2026-12-01): the source store's no-clobber check of a
+    # kept file, as the cohort registry's `_keep_source` checks a kept source.
+    ("src/kg/source_store.py", "_kept_problem", "file_sha256"):
+        (1, "the no-clobber check of a kept source file: a file already kept under "
+            "<role>/<sha256>/ must hash to its name before a publish adds a receipt to it, "
+            "else nothing is replaced and no receipt is added; records nothing (the receipt's "
+            "digest is the check's, of the bytes it parsed)"),
     ("src/config/runtime_presets.py", "_read_runtime_settings", "json.load"):
         (1, _NOT_INPUT.format(what="a user's persisted runtime UI settings")),
     ("src/config/deployment_settings.py", "parse", "json.loads"):

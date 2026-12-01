@@ -42,6 +42,7 @@ Module: tests/unit/test_webui_sources.py
 from __future__ import annotations
 
 import copy
+import dataclasses
 import functools
 import hashlib
 import re
@@ -264,6 +265,54 @@ def test_zero_setup_shows_only_the_folders_notice_and_get_beside_its_phrase(tmp_
     assert r.reason_key(unusable) == "sources_dir_unusable"
 
 
+def test_text_a_file_holds_that_no_answer_can_carry_never_takes_the_view_down(store):
+    """Review fix DS-R1, the reviewer's case and its neighbours: MONDO's receipt
+    holding a lone surrogate in its declared version (JSON's ``\\ud800``), and
+    an import-folder file whose name is not UTF-8. The view's answer is encoded
+    as Gradio encodes every answer (`ORJSONResponse`, which refused it, and the
+    whole view with the three other files went); now MONDO's file is not ready
+    and says so by the field, the other roles are drawn as before, the import
+    folder's odd name is listed escaped and never offered, and the build form's
+    choices (the same store's list) are an answer too. Valid text of every
+    script stays as it was written."""
+    import json
+    import os
+
+    from gradio.routes import ORJSONResponse
+
+    from src.webui.components import build_form as bf
+
+    root, intake, shas = store["root"], store["intake"], store["shas"]
+    receipt = next((root / "mondo" / shas["mondo"]).glob("receipt-*.json"))
+    doc = json.loads(receipt.read_text())
+    doc["declared_version"] = "bad\ud800text"
+    receipt.write_text(json.dumps(doc))
+    hpo = next((root / "hpo" / shas["hpo"]).glob("receipt-*.json"))
+    doc = json.loads(hpo.read_text())
+    doc["declared_version"] = "2026-09 版本 🧬"
+    hpo.write_text(json.dumps(doc))
+    with open(os.fsencode(str(intake)) + b"/mondo\xff.obo", "wb") as handle:
+        handle.write(b"format-version: 1.2\n")
+
+    data = sv.read_sources(operator=True)
+    for role in (None, *sv.SOURCE_ROLES):
+        ORJSONResponse({"data": sv.draw(data, role, {}, {}, OPERATOR, None)})
+    files = {(f["role"], f["sha256"]): f for f in data["files"]}
+    mondo = files[("mondo", shas["mondo"])]
+    assert not mondo["buildable"] and "declared_version is not text" in mondo["problem"]
+    assert files[("hpo", shas["hpo"])]["buildable"]
+    assert files[("phenotype_hpoa", shas["phenotype_hpoa"])]["buildable"]
+    assert "2026-09 版本 🧬" in _row(sv.roles_table_html(data, None, {}, {}, ticks_on=True), "hpo")
+    odd = [i for i in data["intake"]["mondo"]["items"] if i["problem"]]
+    assert [i["name"] for i in odd] == ["mondo\\xff.obo"]
+    assert [v for _label, v in sv.intake_choices(data, "mondo")] == ["mondo-2026-11-03.obo"]
+
+    form = bf.fresh_files({})
+    ORJSONResponse({"data": [form, bf.pick_choices(form, "mondo"), bf.pick_choices(form, "hpo")]})
+    assert [v for _label, v in bf.pick_choices(form, "mondo")] == []
+    assert [v for _label, v in bf.pick_choices(form, "hpo")] == [shas["hpo"]]
+
+
 # --------------------------------------------------------------------------- the job
 def test_a_running_download_fills_its_rows_with_real_bytes_and_one_job_line(store, monkeypatch):
     progress = {"stage": "receiving", "role": "mondo", "done": 23_400_000, "total": 53_400_000,
@@ -411,6 +460,34 @@ def test_a_failure_is_said_in_its_row_and_led_in_the_details_with_its_way_forwar
     data = sv.read_sources(operator=True)
     assert sv.SEND_AGAIN in sv.details_html(data, "mondo", {}, True)
     assert sv.plan(data, {}, {}, OPERATOR)["act"] != "retry"
+
+
+def test_a_kept_copy_that_changed_is_said_whole_in_the_failures_lead(store, monkeypatch):
+    """Review fix DS-R3 as the page says it: the store's own refusal of a kept copy that
+    no longer matches its digest (a real publish, not a made-up reason), in MONDO's row and
+    the details' one-line lead, whole (a lead past its length is cut mid-word with "…")."""
+    root, sha = store["root"], store["shas"]["mondo"]
+    kept = next((root / "mondo" / sha).glob("mondo.obo"))
+    right = kept.read_bytes()
+    kept.chmod(0o644)
+    kept.write_bytes(right.replace(b"name:", b"nAme:", 1))
+    staged = root / ".stage-again"
+    staged.write_bytes(right)
+    [receipt] = next(e for e in source_store.list_store(root) if e.sha256 == sha).receipts
+    again = dataclasses.replace(receipt, job_id=OTHER_JOB, acquired_at="2026-11-29T08:00:00Z")
+    with pytest.raises(source_store.SourceRefused) as refused:
+        source_store.publish(root, "mondo", staged, again)
+    job = _job("failed", items=(("mondo", "server_file"),), progress={"items": {
+        "mondo": {"level": "buildable", "reason": refused.value.reason, "size_bytes": len(right)}}},
+        ended="2026-11-29T08:00:05Z")
+    _no_job(monkeypatch, job)
+    data = sv.read_sources(operator=True)
+    assert r.status_mark("error", "Not kept") in _row(
+        sv.roles_table_html(data, "mondo", {}, {}, ticks_on=True), "mondo")
+    lead = _text(sv.details_html(data, "mondo", {}, True)).split("Details ›")[0]
+    assert (f"Not kept. The copy kept as {sha[:12]} does not match its digest. Nothing was "
+            "replaced. Remove it from the source files folder and retry.") in lead
+    assert "…" not in lead.split("Not kept.", 1)[1], "the lead was cut"
 
 
 def test_retry_names_the_failed_job_until_the_reader_changes_the_batch(store, monkeypatch):

@@ -1044,8 +1044,11 @@ def plain_data(value: Any, name: str = "", *, depth: Optional[int] = None,
     component's facts when collected and when read
     (`src.utils.run_environment.component_facts`, the record views), each
     record view and measurement setting (`src.api.services.record_views`), a
-    checkpoint's training settings (`run_plan.recorded_training_settings`) and
-    each row of the results service (`src.api.services.results`)."""
+    checkpoint's training settings (`run_plan.recorded_training_settings`),
+    each row of the results service (`src.api.services.results`) and, since
+    review fix DS-R1 (2026-12-01), a stored source file's receipt
+    (`src.kg.source_store.read_receipt`) and a data job's record and progress
+    file (`training_manager._read_record`, `job_progress.read_progress`)."""
     root, opened_now = object(), object()
     walked = 0
     # The lists and mappings open on the path walked, outermost first, each as

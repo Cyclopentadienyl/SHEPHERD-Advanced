@@ -61,7 +61,9 @@ for display and for that one fact, and a job must not fail because its
 progress could not be shown.
 
 Standard library only, with `src.config.atomic_json` and the settings' UTC
-stamp (`src.config.deployment_settings.utc_stamp`).
+stamp (`src.config.deployment_settings.utc_stamp`); the reader also holds what
+it read to the plain-data rule (`src.utils.checkpoint_paths`, imported when it
+reads, so a child that only writes never loads it).
 
 Module: src/utils/job_progress.py
 """
@@ -221,9 +223,19 @@ class JobProgress:
 
 def read_progress(path: Path) -> Optional[Dict[str, Any]]:
     """The progress file at `path`, or None when it is absent or is not one
-    (unreadable, not JSON, another format, a job id that is not a string):
-    such a file says nothing about the job. Read for display and for the
-    `PUBLISHED` stage only; it is never a provenance input."""
+    (unreadable, not JSON, another format, a job id that is not a string, or
+    not plain data): such a file says nothing about the job. Read for display
+    and for the `PUBLISHED` stage only; it is never a provenance input.
+
+    **What it holds is plain data** (`checkpoint_paths.plain_data`, the one
+    rule for a value read from a file that an answer carries; review fix
+    DS-R1, 2026-12-01): the job's status carries it whole, and JSON's escapes
+    let a file hold a lone surrogate (``"\\ud800"``), which no answer can
+    encode. One in an item's reason made the Sources view's whole answer
+    fail. The child never writes one (`write_json_atomic` refuses it), so
+    such a file was not written by a job, and is read as none."""
+    from src.utils.checkpoint_paths import plain_data_problem
+
     try:
         document = json.loads(Path(path).read_bytes().decode("utf-8"))
     except (OSError, ValueError, RecursionError):
@@ -232,5 +244,7 @@ def read_progress(path: Path) -> Optional[Dict[str, Any]]:
         return None
     if not isinstance(document.get("items", {}), dict) or not isinstance(
             document.get("job_id"), (str, type(None))):
+        return None
+    if plain_data_problem(document) is not None:
         return None
     return document
