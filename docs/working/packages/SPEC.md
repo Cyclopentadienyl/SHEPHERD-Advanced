@@ -26,6 +26,56 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `NotPlainData`, among them a whole number past the interpreter's limit on digits (4,300 by default), which the
   parser raised as a bare `ValueError` and the record's reader had worded as a key stated twice. The words stay
   A.4's: "its record states a key twice" and "its record is not plain data".
+- **2026-12-01, lane P3 (C.3 steps 2 to 4, decision 9): the source files are added once the workspace and the runs
+  have been checked.** The import copies and checks the workspace (step 3) and every run (step 4) in their staging
+  first, and only then acquires the source files (step 2), before anything of the workspace is published. The
+  publishes keep decision 9's order (the source files, then the workspace and its runs), and a refused source file
+  still lets the import go on. As written, a package refused at its workspace or a run left its valid source files
+  added, against pass condition 2 ("nothing is published"). The progress stages run `reading`, `workspace`,
+  `models`, the acquisition's `receiving` and `checking` by role, then `publishing`: E.3's stage list (P5) follows
+  that order. The acquisition's empty `<sources>/.incoming` is removed after it.
+- **2026-12-01, lane P3 (B.2 step 4, C.3 step 5): a commit holds SIGINT with the build's own hold.** The export's
+  rename, and the fixture, runs and record a reused workspace receives, are held by `workspace_build._hold_cancel`
+  (SIGINT held from the last parent check on, and kept held once the first publish happened), not by
+  `interrupt_deferred`, which raises a held SIGINT again when its block ends: a cancel landing at the rename would
+  have ended a published export as cancelled (exit 130), and a page would say "No package was written".
+- **2026-12-01, lane P3 (C.3 step 4.4): which named files a run must hold.** Early stopping's best weights
+  (`best_weights_source`, which Continue reads) must be among the package's checkpoints with the digest named. A
+  best-k file must be there only when the run's `last.pt` names it: `ModelCheckpoint` saves a new best file before
+  it prunes, so an earlier best file's record can name one pruned in the same epoch, and requiring every best-k name
+  would refuse every run whose best file was replaced by a better one (callbacks.py, `on_epoch_end`). A named file
+  that is there must have the digest named. A
+  name that leads into a run the package does not carry (where the parent chain stopped) is not judged.
+  The export applies the same rule (`package_transfer._run_problem`).
+- **2026-12-01, lane P3 (B.2 step 1, A.7): two bindings the spec did not state.** (a) Each `--source` must be the
+  digest the workspace's own dataset record (`kg.provenance.json`, read by `verify_workspace`) names for its role,
+  or the export is refused ("the HPO file named is not the one this workspace was built from"). (b)
+  `workspace_build.json` has no reader that returns a digest (`read_workspace_build` is descriptive), so it is bound
+  like a log: its stat identity before and after the copy, and the digest written is the one listed.
+- **2026-12-01, lane P3 (B.5, C.3): the refusals' words.** `TransferRefused.words` are said after "Not exported: "
+  or "Not imported: ", so they start lowercase (C.3's sentences too: "the package changed since it was read.
+  Choose it again."). The scripts print them so, as the last line of stderr, which a page's lead takes the first
+  sentence of. Words the spec gives none for are added in the same manner (for example "a workspace named demo is
+  here already. Nothing was replaced.", checked before the package is read). A checkpoint of a reused workspace is
+  compared with "the workspace demo here", not "the package's workspace" (C.3 step 4.3), since that is what it is
+  compared with.
+- **2026-12-01, lane P3 (C.3 step 3, reuse): the staged fixture and the free-space check.** A missing fixture is
+  staged at `<ws>/.incoming/<job_id>/fixture/derived/gene_fixture/`, so `read_gene_fixture` reads that staging as it
+  reads a workspace. The free space (the runs' and the fixture's bytes, and `MIN_FREE_BYTES`) is checked before
+  anything is copied, not at step 5.2, when the copies already sit in staging on the same disk.
+- **2026-12-01, lane P3 (F.1, F.2): names placed or added.** `DRIVE_MARGIN` is defined in
+  `src.evaluation.package_transfer`, where the export's child needs it; `src.api.services.packages` (P4) imports it
+  from there. `source_store.resolve_entry` (the entry `resolve` checks, with its receipts) gives the record's
+  `declared_version`, `acquired_method` and `acquired_at`; `acquire._ROLE_WORDS` is public as `ROLE_WORDS` for the
+  package refusals' role words. `source_store.is_package_locator` has no production caller until P5's
+  `acquired_words` (A22).
+- **2026-12-01, lane P3 (G.1): tests placed where their guard is.** The live-run refusal (B.3) is the service's
+  (P4); this lane tests `writing_run_dirs` itself (`test_job_slots.py`). Finding the ancestor chain (B.1 step 1) is
+  P4's too; the child checks that each run it is given agrees with itself and that a carried parent run holds the
+  file its child names. The `need_bytes` test is in `test_workspace_publish.py`, beside the other
+  `write_and_publish` tests. The hostile packages of G.2 run through `scripts/import_package.py` as a child with a
+  progress file, under a driver that records each reader call (`test_package_import.py`); export names refused by
+  A.5 exit 2 from `scripts/export_package.py` (`check_export` is P4's).
 
 ---
 

@@ -276,7 +276,11 @@ def test_a_checkpoint_replaced_between_its_read_and_its_copy_is_refused(mine, mo
 
     def replaced_first(source, target, **kwargs):
         if Path(source) == last:
-            last.write_bytes(last.read_bytes() + b"\0")  # what an epoch's save does to it
+            # What an epoch's save does to it, at the same size: only the
+            # digest its one read took tells the two apart.
+            data = bytearray(last.read_bytes())
+            data[len(data) // 2] ^= 1
+            last.write_bytes(bytes(data))
         return real(source, target, **kwargs)
 
     monkeypatch.setattr(pt, "copy_member", replaced_first)
@@ -449,6 +453,9 @@ def test_every_file_and_folder_is_synced_and_dropped_from_the_cache_before_its_r
     staging = str(drive.resolve() / ".incoming" / "package_export-20261201-000000-e0e0e0")
     folders = {f"{staging}/{m}".rsplit("/", 1)[0] for m in members} | {staging}
     assert folders <= synced_paths, sorted(folders - synced_paths)
+    first_read = next(i for i, e in enumerate(events) if e[0] == "read")
+    early = {e[2] for e in events[:first_read] if e[0] == "fsync"}
+    assert folders <= early, f"synced only after the read-back began: {sorted(folders - early)}"
     assert str(drive.resolve()) in synced_paths  # the rename's parent
     for name in members:
         inode = (package / name).stat().st_ino

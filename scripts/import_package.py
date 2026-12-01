@@ -31,8 +31,10 @@ source file not kept, or a refusal's words on stderr after "Not imported: "
 (§C.3), the last line.
 
 Exit status: 0 the workspace and every run added or here already, even with a
-source file not kept; 1 the package, its workspace or a run refused (what was
-added before, source files, stays and is said); 2 an argument this command
+source file not kept; 1 the package, its workspace or a run refused (the
+workspace and the runs are checked before any source file is added, so
+nothing of such a package is added), or a run of its name that appeared at
+the publish, said by name, with what was added; 2 an argument this command
 cannot act on, nothing done; 130 cancelled (SIGINT) or stopped because the
 service that started it is gone (`JobOrphaned`): what was committed before
 stays, nothing more is.

@@ -15,8 +15,9 @@ Purpose:
       model by the evaluation protocol asked (`--mode <protocol>`), once
       `src.evaluation.protocols` has judged that the listed model's
       capabilities and the listed version admit it; and the Datasets round's
-      **data jobs** (a source download batch, a workspace build:
-      `start_data_job`), each with the script its own `JOB_TYPES` row names
+      **data jobs** (a source download batch, a workspace build, a package
+      export or import: `start_data_job`), each with the script its own
+      `JOB_TYPES` row names
     - Holds **two slots, one per resource** (`JobType.resource`): the **GPU
       slot** (training and test runs) and the **data slot** (data jobs). A job
       that is running or stopping keeps its slot, whatever its type, and only
@@ -299,9 +300,10 @@ class JobType:
     resource: str = GPU
 
 
-#: The job types, by name. The data rows ("sources", "build") are added by
-#: the lanes that add their scripts, so no row names a script that does not
-#: exist (INTERFACE_SPEC §2.7, §5.8).
+#: The job types, by name. The data rows ("sources", "build", and the package
+#: round's "package_export" and "package_import") are added by the lanes that
+#: add their scripts, so no row names a script that does not exist
+#: (INTERFACE_SPEC §2.7, §5.8; docs/working/packages/SPEC.md F.3).
 JOB_TYPES: Dict[str, JobType] = {
     "training": JobType("training", "Training", "No training is running",
                         "scripts/train_model.py", "stopped"),

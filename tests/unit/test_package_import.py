@@ -234,8 +234,9 @@ def test_a_source_file_its_reader_refuses_is_not_kept_and_the_import_goes_on(pkg
 def test_a_drive_replaced_since_the_preview_is_refused(pkg, b):
     package = pkg()
     request = _request(package, b)
-    _refused(package, b, "drive_gone", "the drive was removed or replaced.",
-             device=request.device + 1)
+    error = _refused(package, b, "drive_gone", "the drive was removed or replaced.",
+                     device=request.device + 1)
+    assert error.stage == "reading"
     _untouched(b)
 
 
