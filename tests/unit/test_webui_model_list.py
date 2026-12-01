@@ -996,6 +996,48 @@ def test_load_is_dimmed_before_any_click_on_a_server_with_no_usable_gpu(
     assert drawn[id(handle.reason)] == ""
 
 
+def test_the_drawers_note_is_the_lists_view_note_never_under_a_refused_load(
+        root, serving, monkeypatch):
+    """PKUX-R2 (the review of wt/pk-ux, 2026-12-01): Diagnosis › Change model…'s note ("Choose
+    a model, then Load: …", `diagnosis_panel.CHANGE_NOTE`) was a block of the drawer's own
+    foot, drawn whatever the list said, so on a server with no usable GPU it still explained
+    a Load dimmed beside "No usable GPU here". It is the drawer's view note now (the list's
+    first view, `diagnosis_panel.task_view`), drawn by the list's one rule as Models' note is
+    (`note_html` in `list_drawing`): only for a selected row Load can serve, and none while
+    the server cannot load. Fails on 5a66600: the list takes no first view, and the drawer's
+    view names no note."""
+    import gradio as gr
+
+    import src.utils.training_device as td
+    from src.webui.components import diagnosis_panel as dp
+    from src.webui.components import renderers as r
+    from src.webui.components.help import HelpRegistry
+    from src.webui.shell import standalone_context
+
+    with gr.Blocks() as demo:
+        handle = standalone_context(demo, HelpRegistry()).create_model_list(
+            "clinical", view=dp.task_view("all"))
+    view = handle.view.value
+    assert view == {"task": "all", "note": dp.CHANGE_NOTE}
+    note = f'<span class="shep-note">{r.e(dp.CHANGE_NOTE)}</span>'
+    disease = _key("model-12.pt")
+    # A server that can load (the fixture's CPU, set when the service starts): the note
+    # explains the Load offered for the chosen row, and nothing before a choice (R-78).
+    listing = _listing(root, monkeypatch)
+    drawn = _drawn(demo, handle, listing, selected=disease, view=view)
+    assert drawn[id(handle.load_button)]["interactive"] is True
+    assert drawn[id(handle.note)] == note
+    assert _drawn(demo, handle, listing, view=view)[id(handle.note)] == ""
+    # No usable GPU: Load dimmed beside its phrase, and no note explains it.
+    monkeypatch.setattr(td, "cuda_visible", lambda: False)
+    monkeypatch.delenv("SHEPHERD_DEVICE", raising=False)
+    listing = _listing(root, monkeypatch)
+    drawn = _drawn(demo, handle, listing, selected=disease, view=view)
+    assert drawn[id(handle.load_button)]["interactive"] is False
+    assert 'data-why="no_gpu"' in drawn[id(handle.reason)]
+    assert drawn[id(handle.note)] == ""
+
+
 def _changed_rows(html):
     rows = [row for row in html.split("<tr") if 'class="shep-changed"' in row]
     return [row.split('<th scope="row">')[1].split("<")[0] for row in rows]

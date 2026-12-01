@@ -1743,8 +1743,12 @@ def _produced_at(result: Optional[Mapping[str, Any]]) -> Optional[str]:
 
 def task_view(task: Any) -> Dict[str, str]:
     """The shared list's view for the drawer's Task control (the K6d1 contract:
-    ``{"task": <filter>}``); a value the control does not offer is "all"."""
-    return {"task": task if task in {value for _label, value in TASK_VIEWS} else "all"}
+    ``{"task": <filter>}``); a value the control does not offer is "all". It
+    carries the drawer's note (`CHANGE_NOTE`), which the list draws under Load
+    by its one rule, as Models' (`model_list.note_html`: only for a selected
+    row Load can serve, none while Load is refused)."""
+    return {"task": task if task in {value for _label, value in TASK_VIEWS} else "all",
+            "note": CHANGE_NOTE}
 
 
 def results_header_html(result: Optional[Mapping[str, Any]]) -> str:
@@ -3678,7 +3682,8 @@ def _event_key(evt: Any) -> Optional[str]:
 
 #: Under the drawer's list, a row of its own under Load (R-27; a message never shares a row
 #: with a button): what Load does next, in plain words; the confirmation then shows what
-#: changes.
+#: changes. The shared list's view note (`task_view`), so it is drawn only while it explains
+#: a Load that is offered (BACKLOG 84: never under a Load the server refuses).
 CHANGE_NOTE = ("Choose a model, then Load: you see what changes and confirm it before every "
                "session is served it. Results already produced keep their own identity.")
 
@@ -3885,16 +3890,15 @@ def create_diagnosis_tab(ctx: Any) -> None:
                 def _foot() -> Any:
                     links["cancel"] = gr.Button("Cancel", size="sm", scale=0, min_width=0,
                                                 elem_id="shep-dx-change-cancel")
-                    # The next step in plain words (R-27), never "from → to".
-                    plain_html(f'<span class="shep-note">{_e(CHANGE_NOTE)}</span>',
-                               elem_id="shep-dx-change-note")
+                    # The next step in plain words (R-27), never "from → to", is the
+                    # list's own note, from the view (`task_view`).
                     return links["cancel"]
 
                 def _reload_began(plan, state, token):
                     return (*card_loading_outputs(plan, state), token)
 
                 handle = ctx.create_model_list(
-                    "clinical", head=_head, foot=_foot,
+                    "clinical", head=_head, foot=_foot, view=task_view("all"),
                     on_loading={"fn": _reload_began,
                                 "inputs": [card_state, ctx.served_model_changed],
                                 "outputs": [run_btn, run_cover, run_reason, token_at_reload]},
@@ -4598,18 +4602,22 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-change .shep-model-body {{ gap: {DRAWER_GAP}px !important; align-items: flex-start !important; flex-wrap: nowrap !important; }}
 {_TAB} #shep-dx-change .shep-model-body > .shep-model-rows {{ flex: 3 1 0 !important; min-width: 0 !important; }}
 {_TAB} #shep-dx-change .shep-model-body > .shep-model-facts {{ --shep-panel-min: {DRAWER_FACTS_MIN}px; flex: 2 1 0 !important; min-width: 0 !important; }}
-{_TAB} #shep-dx-change .shep-model-foot {{ align-items: center !important; flex-wrap: wrap !important; gap: 8px 12px !important;
+/* **The foot's three lines, a grid** (PKUX-R2, 2026-12-01): Load and Cancel keep their words'
+   width, side by side on the first; Load's reason (`model_list.load_reason_html`: every disabled
+   Load says why) is a line of its own under them, then what Load does (the list's view note,
+   `task_view`, two sentences), each from the foot's edge and at the measure, as Models says it (a
+   message never shares a row with a button: the note stood beside Load; beside Load the reason
+   took two lines, and wrapped between them it parted Cancel from Load at 390 x 844). The note is
+   drawn only while it explains a Load offered, so the foot is often two lines: in a wrapping row
+   the walk read Cancel as centred in it; a grid's first line is Load's and Cancel's alone. */
+{_TAB} #shep-dx-change .shep-model-foot {{ display: grid !important; grid-template-columns: max-content max-content minmax(0, 1fr);
+  grid-template-rows: auto auto auto; align-items: center !important; gap: 8px 12px !important;
   border-top: 1px solid var(--shep-border); padding-top: 10px !important; }}
-/* Load and Cancel keep their words' width, side by side; what Load does,
-   two sentences, is a row of its own under them, from the foot's edge and at the measure, as
-   Models says it (a message never shares a row with a button: it stood beside Load). */
-{_TAB} #shep-dx-change .shep-model-foot > :not(#shep-dx-change-note) {{ flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }}
-{_TAB} #shep-dx-change .shep-model-foot > #shep-dx-change-note {{ flex: 1 1 100% !important; min-width: 0 !important; order: 1; }}
-/* Load's reason (`model_list.load_reason_html`: every disabled Load says why) is a line of its
-   own under Load and Cancel, before the note: beside Load it took two lines (a reason beside its
-   button is one line or none), and wrapped between them it parted Cancel from Load (390 x 844). */
-{_TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-reason {{ flex: 1 1 100% !important; min-width: 0 !important; order: 1; }}
-{_TAB} #shep-dx-change-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}
+{_TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-load {{ grid-area: 1 / 1; }}
+{_TAB} #shep-dx-change .shep-model-foot > #shep-dx-change-cancel {{ grid-area: 1 / 2; }}
+{_TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-reason {{ grid-area: 2 / 1 / 3 / -1; min-width: 0 !important; width: auto !important; }}
+{_TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-note {{ grid-area: 3 / 1 / 4 / -1; min-width: 0 !important; width: auto !important; }}
+{_TAB} #shep-models-clinical-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}
 {_TAB} #shep-dx-change .shep-model-confirm-box > .row > button {{ flex: 0 0 auto !important; white-space: nowrap; }}
 {_TAB} #shep-dx-change .shep-model-list:has(.shep-model-confirm-box) > .shep-model-foot {{ display: none !important; }}
 {_TAB} #shep-dx-change .shep-confirm .shep-ftbl th, {_TAB} #shep-dx-change .shep-confirm .shep-ftbl td {{ padding-top: 5px; padding-bottom: 5px; }}

@@ -3580,7 +3580,8 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       foot: Optional[Callable[[], Any]] = None,
                       on_loading: Optional[Mapping[str, Any]] = None,
                       close_while_loading: Optional[Mapping[str, Any]] = None,
-                      picks: Optional[Callable[[], Sequence[Any]]] = None) -> ModelList:
+                      picks: Optional[Callable[[], Sequence[Any]]] = None,
+                      view: Optional[Mapping[str, Any]] = None) -> ModelList:
     """Build the shared list in the current layout context and wire its events.
 
     `ctx` is the page context (`src.webui.shell.PageContext`): its chips are
@@ -3610,7 +3611,12 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     called once `head` and `foot` have placed the page's components and
     returns the page's regions whose ``pick`` acts (`PICK_ACT`, sent by
     `renderers.TRIGGER_JS`) select a listed checkpoint as a row's click does,
-    by the list's one selection (Models' details: their "Saved files")."""
+    by the list's one selection (Models' details: their "Saved files").
+    `view` is the page's view the list is drawn with until the page shapes
+    another (``ModelList.view``'s first value; None: every row the preset
+    shows, and no note): Diagnosis' drawer gives its note so, which the list
+    then draws by its one rule (`note_html`: only for a selected row Load can
+    serve, and none while the server cannot load, `list_drawing`)."""
     chosen = PRESETS[preset]
     elem_id = elem_id or f"shep-models-{preset}"
     # What Load's "No usable GPU here" opens (R-WHY's ``no_gpu``, BACKLOG 84).
@@ -3618,7 +3624,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     listing = gr.State(empty_listing())
     selected = gr.State(None)
     plan = gr.State(None)
-    view = gr.State(None)
+    view = gr.State(dict(view) if view is not None else None)
     phase = gr.State("idle")
     show_older = gr.State(False)
     #: What the operator folded and unfolded, ``{node: bool}`` (`tree_view`):
