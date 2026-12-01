@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
+from src.config.plain_data import plain_data_problem
 from src.utils.fingerprint import ReadIdentity
 
 #: Manifest role → filename, for the artifacts a graph consumer reads.
@@ -652,9 +653,20 @@ class WorkspaceBuild(NamedTuple):
 
 def _build_record_problems(record: Any) -> list:
     """What makes `record` not a build record this revision reads: the shape
-    rules, shared by the writer (before it writes) and the reader."""
+    rules, shared by the writer (before it writes) and the reader.
+
+    **What it holds is plain data** (`src.config.plain_data`, no bounds: the
+    one rule for a value read from a file that an answer carries; review fix
+    R12S-R2, 2026-12-01), checked first and alone, naming the field and never
+    the value. Its code_revision was only checked to be an object, so a value
+    in it holding a lone surrogate (JSON's ``\\ud800``, as a hand edit leaves
+    it) read as *recorded*, was carried into the workspace listing, and
+    GET /workspaces could not encode its answer."""
     if not isinstance(record, dict):
         return [f"it is not a JSON object ({type(record).__name__})"]
+    problem = plain_data_problem(record)
+    if problem is not None:
+        return [f"it holds a value that is not plain data: {problem}"]
     problems = []
     if record.get("schema_version") != WORKSPACE_BUILD_SCHEMA_VERSION or isinstance(
             record.get("schema_version"), bool):

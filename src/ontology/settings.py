@@ -40,6 +40,12 @@ Datasets › Sources shows it to every viewer (`data_locations.
 source_settings_view`), so a URL is named without its user name, password,
 query or fragment, a value that is not text by its type, and a file that is
 not valid YAML by the parser's problem and place, never its quoted lines.
+*Since review fix R12S-R1 (2026-12-01): what this reader takes from the YAML
+(``ontology.sources``, ``ontology.allowed_hosts``, ``paths.ontology_roots``) is
+held to the plain-data rule (`src.config.plain_data`), as the settings file is
+since R12S-2, and a value it refuses (a lone surrogate, YAML's ``"\\ud800"``,
+which made the Sources view's answer fail for every role) refuses the file,
+named by its place.*
 
 **Why there is a reader here at all.** `src/config/config_validator.py` is an
 intentionally empty reserved module — its own docstring says so, and nothing on
@@ -74,6 +80,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from src.config import deployment_settings, kg_sources
+from src.config.plain_data import plain_data_problem
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +244,25 @@ def _string_list(value: Any, *, key: str) -> Tuple[str, ...]:
     return tuple(out)
 
 
+def _require_plain_data(path: Path, taken: Mapping[str, Any]) -> None:
+    """**What this reader takes from the YAML is plain data**, or the file is
+    refused (review fix R12S-R1, 2026-12-01): each value in `taken`, by its
+    key, held to `src.config.plain_data`, the one rule for a value read from a
+    file that an answer carries, as `deployment_settings.parse` holds the
+    settings file (R12S-2). PyYAML reads a double-quoted ``"\\ud800"`` as a lone
+    surrogate, which no answer can encode; a source URL holding one passed the
+    scheme check, and the Sources view's answer (`data_locations.
+    source_settings_view`) failed for every role. Refused like any malformed
+    key: named by its place, never its value. **Only what this reader takes**:
+    the file is shared (the launcher reads its ``defaults`` and ``platforms``),
+    and a YAML date or a number as a key elsewhere is nothing this reader
+    gives to any answer."""
+    for key, value in taken.items():
+        problem = plain_data_problem(value, key)
+        if problem is not None:
+            raise OntologySettingsError(f"{path} holds a value that is not plain data: {problem}")
+
+
 def _require_allowed_scheme(url: str, *, key: str) -> None:
     """The scheme rule, asked of the one definition
     (`kg_sources.check_url_scheme`) so there is one answer in one set of
@@ -365,16 +391,18 @@ def load_ontology_settings(config_path: Any = None) -> OntologySettings:
     paths_block = document.get("paths") or {}
     if not isinstance(paths_block, dict):
         raise OntologySettingsError(f"{path}: `paths` is not a mapping")
+    ontology_block = document.get("ontology") or {}
+    if not isinstance(ontology_block, dict):
+        raise OntologySettingsError(f"{path}: `ontology` is not a mapping")
+    _require_plain_data(path, {"paths.ontology_roots": paths_block.get("ontology_roots"),
+                               "ontology.sources": ontology_block.get("sources"),
+                               "ontology.allowed_hosts": ontology_block.get("allowed_hosts")})
 
     roots = tuple(
         _resolve(item, key="paths.ontology_roots")
         for item in _string_list(paths_block.get("ontology_roots"),
                                  key="paths.ontology_roots")
     )
-
-    ontology_block = document.get("ontology") or {}
-    if not isinstance(ontology_block, dict):
-        raise OntologySettingsError(f"{path}: `ontology` is not a mapping")
 
     yaml_sources: Dict[str, Tuple[str, ...]] = {}
     configured = ontology_block.get("sources")

@@ -155,6 +155,42 @@ class TestWorkspaces:
         assert item.build["state"] == "not_recorded" and item.build["built_at"] is None
         assert "describes another split_manifest.json" in item.build["reason"]
 
+    def test_a_build_record_holding_text_that_is_not_text_is_not_recorded(
+            self, demo_workspace, tmp_path, monkeypatch, client):
+        """Review fix R12S-R2, the reviewer's probe: workspace_build.json's code
+        revision holding a lone surrogate (JSON's ``\\ud800``, as a hand edit leaves
+        it). Its code_revision was checked only to be an object, so the record read as
+        *recorded*, carried the surrogate into the listing item, and GET /workspaces
+        could not encode its answer (HTTP 500 for the whole list). Now the build record's
+        one rule (`_build_record_problems`, the reader's and the writer's) holds it to the
+        plain-data rule: *not recorded*, the field named and never its value, and the
+        listing and the route answer as Gradio and FastAPI encode them."""
+        from gradio.routes import ORJSONResponse
+
+        from src.kg.artifacts import encode_workspace_build
+
+        root = tmp_path / "root"
+        ws = _copy(demo_workspace, root / "demo")
+        record = json.loads((ws / "workspace_build.json").read_text(encoding="utf-8"))
+        record["code_revision"]["revision"] = "bad\ud800text"
+        (ws / "workspace_build.json").write_text(json.dumps(record), encoding="utf-8")
+
+        (item,) = sl.list_workspaces(environ=_roots(root)).items
+        assert item.build["state"] == "not_recorded" and item.build["code_revision"] is None
+        assert "code_revision.revision is not text" in item.build["reason"]
+        assert item.trainable  # the build record is descriptive only
+        ORJSONResponse(content=asdict(item))
+        monkeypatch.setenv(ss.ENV_WORKSPACES_ROOT, str(root))
+        answer = client.get("/api/v1/workspaces")
+        assert answer.status_code == 200, answer.text
+        assert answer.json()["workspaces"][0]["build"]["state"] == "not_recorded"
+
+        # The writer applies the same rule: such a record is never written.
+        with pytest.raises(ValueError, match=r"code_revision\.revision is not text"):
+            encode_workspace_build(built_at="2026-12-01T08:00:00Z",
+                                   code_revision={"revision": "bad\ud800text"},
+                                   split_manifest_sha256="0" * 64)
+
     def test_a_replaced_dataset_record_is_a_mismatch(self, demo_workspace, tmp_path):
         root = tmp_path / "root"
         ws = _copy(demo_workspace, root / "tampered")

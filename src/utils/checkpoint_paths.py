@@ -54,7 +54,6 @@ from typing import (
     Collection,
     Dict,
     List,
-    Mapping,
     NamedTuple,
     Optional,
     Tuple,

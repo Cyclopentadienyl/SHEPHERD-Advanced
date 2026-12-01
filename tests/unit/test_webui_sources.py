@@ -583,6 +583,37 @@ def test_a_source_url_in_the_settings_file_that_is_not_text_never_takes_the_view
     assert "\ud800" not in json.dumps(data["sources"], ensure_ascii=False)
 
 
+def test_a_source_url_in_the_legacy_yaml_that_is_not_text_never_takes_the_view_down(
+        store, tmp_path, monkeypatch):
+    """Review fix R12S-R1, the reviewer's probe through the Sources view's answer: the legacy
+    deployment YAML (`load_ontology_settings`, the layer "deployment.yaml") holding MONDO's
+    source URL with a lone surrogate, YAML's double-quoted escape as a hand edit leaves it.
+    R12S-2 held the settings file to the plain-data rule; this layer, the view's other
+    configured-URL reader, was read as fine, its scheme check passed, and the view's answer
+    failed for every role. Now its reader refuses the file with its own refusal, naming the
+    place and never the value, and every role's answer encodes as Gradio encodes every
+    answer."""
+    import json
+
+    from gradio.routes import ORJSONResponse
+
+    from src.ontology import settings as settings_module
+
+    legacy = tmp_path / "deployment.yaml"
+    legacy.write_text('ontology:\n  sources:\n    mondo:\n'
+                      '      - "https://purl.obolibrary.org/obo/mondo\\ud800.obo"\n',
+                      encoding="utf-8")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", legacy)
+    data = sv.read_sources(operator=True)
+    for role in (None, *sv.SOURCE_ROLES):
+        ORJSONResponse({"data": sv.draw(data, role, {}, {}, OPERATOR, None)})
+    for role in sv.SOURCE_ROLES:
+        problem = data["sources"][role]["problem"]
+        assert "holds a value that is not plain data" in problem, problem
+        assert "ontology.sources.mondo[0] is not text" in problem, problem
+    assert "\ud800" not in json.dumps(data["sources"], ensure_ascii=False)
+
+
 def test_retry_names_the_failed_job_until_the_reader_changes_the_batch(store, monkeypatch):
     job = _job("failed", progress={"items": {
         "mondo": {"level": "none", "reason": "Nothing was received."},
