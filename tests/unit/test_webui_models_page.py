@@ -3771,8 +3771,11 @@ def test_the_load_reason_has_room_beside_or_under_its_button_at_every_window(
     # R-WHY (the owner's D6; S1C-7): the phrase beside 🔒 Load names it (``data-for``) and the
     # dimmed Load is described by the phrase (``aria-describedby``, set by the shell's head
     # script). Fails before: the phrase had no data-for and the Load no description.
+    # The package round's P5-M: Export with its workspace… stands beside Load under the same
+    # D8 refusal, so the one phrase names both dimmed buttons, Load first.
     for size, at in seen.items():
-        assert at["dimmed"] and at["phraseFor"] == "shep-models-research-load", (size, at)
+        assert at["dimmed"] and at["phraseFor"].split() == [
+            "shep-models-research-load", "shep-mp-export"], (size, at)
         assert at["phraseId"] and at["phraseId"] in at["describedBy"], (size, at)
 
 
@@ -3919,7 +3922,10 @@ def test_the_load_note_is_a_row_under_load_and_results_actions_follow_their_fiel
     wide as its words, on the boxes' bottom line) and Export's two choices as
     wide as their options, so the button follows them."""
     css = mp.PAGE_CSS
-    assert 'grid-template-areas: "detail" "load" "reason" "note";' in css
+    # The package round's P5-M: Export with its workspace… stands beside Load (two buttons,
+    # no message between them); each one's reason is still a row of its own under them.
+    assert ('grid-template-areas: "detail detail" "load export" "reason reason" '
+            '"xreason xreason" "note note";') in css
     assert "@media" not in css and "@container" not in css
     assert ".shep-rs-row > .form:has(> fieldset.block) { flex: 0 1 auto !important;" in css
     from src.webui.components import results_segment as rs

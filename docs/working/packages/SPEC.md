@@ -978,6 +978,84 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   (the poll's 6 outputs; the box's help titled by its label; the help walk's checkbox set, which leaves out the box
   drawn only in the import form), all passing after; `test_webui_shell.py`: 165 passed. `lint-imports`: 5 kept, 0
   broken. Screenshots: 49, every state at 1850 x 960 and 1280 x 720, the import preview also at 960 x 1080.
+- **2026-12-02, lane P5-M (F.1, F.2, E.7): the export's module, host and aside as built.** F.1's
+  `create_model_export` is `src/webui/components/model_export.py`, with `ModelExportHost(handle, button, note,
+  parts)` and `ModelExportView(panel, seen, handoff, redraw)`: the host carries the aside's components, which
+  `model_export.build_aside` makes as the shared list's ``aside`` builder; it has no ``access``, since Models reads
+  D8 per request (`operator_access`) in every handler, as its other handlers do. `model_list.create_model_list`
+  gains `aside` and `also_described`; the aside column is the list's own `<elem_id>-aside`
+  (`#shep-models-research-aside`, E.7's `#shep-mp-export-panel` being a page id in a shared module), and
+  `ModelList.aside` and `aside_extra` stand last in the class (its construction is positional).
+  `also_described` reaches only Load's D8 line (`load_reason_html(also=)`, `list_drawing(also=)`): "No usable GPU
+  here" is Load's cause alone, and "Choose a model in the list first." stays Load's line, under both buttons.
+  The two Models boxes' ⓘ beside their labels are the shared texts attached by element id
+  (`ctx.help.field(ANCESTORS_ID, *package_panel.TOPIC_HELP[...])`): no text of the page's own.
+- **2026-12-02, lane P5-M (E.6, E.7, A08): the aside's place and its job.** `model_export.settle`: none for a
+  request D8 refuses; a running export on an opening (the page shown or a workspace chosen: the list's change)
+  and while shown; one that ended, while shown until Close, and on an opening only when this tab started it; the
+  form while open, closed when another model is chosen. **Close stays while an export runs** (navigation only: the
+  job goes on, and "Show it ›" beside the dimmed button brings it back), where E.6 lists Cancel export alone.
+  Done's size is the package as the transfer folder lists it (`list_packages`), its own-disk sentence from
+  `packages.folder_facts` of the job's folder. The foot's own causes (`foot_state`) are read without a plan: the
+  item's record and dataset, a run the runner writes (`writing_run_dirs`, by workspace, layout and run name), the
+  transfer folder's notice and the data slot; the form's are the service's one check (`check_export`) on the one
+  plan (`plan_for`, read again only for another model or results the plan did not read).
+- **2026-12-02, lane P5-M (I.4, I.6.4, I.12 items 32 and 33): the grey lineage as drawn.** `family_views` passes
+  each row's ``lineage``; `models_page.family_view` adds ``recorded`` bounds with it; `model_list.grey_node_html`
+  draws a generation, nested by `root_html`, farthest outermost, each in the graph's ``data-shape``. Two drawing
+  choices the walk asked for: a node's architecture and start time are one unit (the chain-break rule parted
+  "GATv2" from "2026-11-30 14:20" in a deep node), and the Parent row's run words are "disease ·" then its
+  architecture and time as one unit after the shared separator (`models_page._run_unit_html`, not
+  `renderers.run_words_html`, whose unit is the time alone), its "Details ›" on a line of its own under the state
+  and each Earlier run's 12 hex on a line under it, as the mockups' G2 draws them: the rule counts the words after
+  " · " up to the next separator as one fact. The review Q5-R4 regression is closed: the graph, the Parent row
+  and the Family row say the recorded parent ("○ Not on this server") where Q5 said nothing.
+- **2026-12-02, lane P5-M (I.5): where a result was measured, on each surface.** Models › Results' State cell and
+  each record's block (`models_page.measured_of_view`: the route's ``where_measured`` for the read-only view, else
+  `record_states.record_measured` of the record's run) by `renderers.measured_html`; Compare's **Measured** field
+  is that builder's row words, drawn as built (`results_segment._DRAWN`); the Test page's **Measured** row after
+  Version (none when here) from the run listing's ``measured`` (`read_reports`); `model_list.recorded_tests`
+  counts ``imported`` and ``where_unknown`` (the Diagnosis card reads them through `recorded_tests_for`); Usage
+  history draws an ``imported`` entry. A row or record whose place was not read reads "cannot be verified", never
+  here, so `test_webui_model_list.py`'s `test_contested_and_unchecked_are_counted_apart_from_the_report_store`
+  (its stand-in scan lists no run) gains ", where N were measured cannot be verified" in its three pins (outside
+  the lane's new tests, nothing else in it changed).
+- **2026-12-02, lane P5-M: what the checks changed, and the checks as run.** A results row says where it was
+  measured in two fields (``measured``, the word, and ``imported``, apart: `results._result`), so the State cell and
+  Compare build the one builder's shape from both (`results_segment.measured_of_row`): the cell had read
+  ``measured`` as that shape, and every row said "cannot be verified" (`renderers.measured_html`'s docstring now
+  names both fields, a docstring change to a P5-0 piece). The two Models boxes' ⓘ are field help titled by the
+  boxes' labels ("Include the runs it was trained from", "Include its test results and test data") with the shared
+  topics' texts, since a field's help is titled as its field is labelled (`test_webui_help.py`); that file's
+  checkbox order walk leaves the two boxes out, drawn only in the export aside (as it leaves out Branch's Mixed
+  precision), and the lane's walk checks each box before its ⓘ there. Every export handler asks D8 first, the
+  navigation ones (Close, Show it ›, Cancel's own dimming, another model chosen) and the slow tick too, which reads
+  nothing for a request D8 refuses; the handlers are named `_export_*` (`test_webui_models_page.py` finds a page's
+  handler by its name, and Models has an `_open` of its own). An ended export's form is refilled once, also when
+  this tab watched it run (`draw`'s ``drawn["ended"]``). A tree node's architecture and time stay one unit, the date
+  and time their own unbroken word inside it. `test_webui_models_page.py`'s two pins follow the foot's two buttons
+  (its grid areas; the one D8 phrase's `data-for` naming Load, then Export, which the shell reads id by id).
+  `package_panel.transfer_row` draws the folder's names and free space as a line of their own (a `div`), so a ▲ or
+  ✕ line under them is another fact (the walk's chain-break rule; lane P5-M's commit 891ef54).
+  `tests/unit/test_webui_models_export.py`: 37 tests, one for each rule (escaping included; the service's own rows
+  for the measured marks), one of them a browser walk of the nine states (`tests/fixtures/models_states.py`) and a
+  read-only viewer's Models at 1850 × 960 and 1280 × 720 (and 960 × 1080 for the aside and the grey tree), the
+  shared walk's layout, UI and repeat rules on each, the grey generations no tab stop, each export box before its
+  ⓘ. 51 broken variants, each applied in a copy of the worktree, its tests run: 50 caught, 1 equivalent (the grey
+  node's task words unescaped: `package_panel.task_words` returns fixed words only). Related test files once
+  (`test_webui_models_export.py`, `test_webui_models_page.py`, `test_webui_model_list.py`, `test_webui_test_page.py`,
+  `test_models_results_segment.py`, `test_diagnosis_card.py`, `test_diagnosis_panel.py`, `test_webui_package_panel.py`,
+  `test_webui_help.py`, `test_webui_renderers.py`, `test_record_states_measured.py`,
+  `test_loaded_model_evaluations_api.py`, `test_server_lists.py`): 1200 passed and 3 failed (the walk's Results
+  state, which found no measured mark, and the two help tests above), each fixed as above and its file run again
+  (`test_webui_models_export.py`, `test_webui_help.py`, `test_webui_models_page.py`: 207 passed;
+  `test_models_results_segment.py`, `test_webui_renderers.py`: 123 passed); `test_webui_shell.py`'s all-pages walks
+  (`-k "every_page_at_every_size or one_layout_decision or fingerprint_is_said_once"`, the Models foot's two
+  buttons among them): 5 passed. `lint-imports`: 5 kept, 0 broken. Findings older than the lane, which the walk
+  meets only because this world keeps results, are filtered by name in the walk test and left open: Recorded
+  results' mode note is a help text drawn on the page, the selected model's 12 hex is said again inside the run ids
+  a record and the Results table name, and the Results table's wrap, its result names breaking after " · " and its
+  row heights.
 
 ---
 

@@ -101,10 +101,13 @@ computed again here, so this view and an API client cannot disagree). Its
 reasons name no server path.
 
 **Per browser session:** the page's data, its controls and the selection are
-`gr.State` or component values; nothing here is module state. Nothing ticks: the
-page is read when it is opened (`ctx.on_page_open`), when the workspace changes
-and after every Load. Its opening reads the list and its own data first, then
-commits the list's state, then writes what it read and what the commit kept
+`gr.State` or component values; nothing here is module state. The list ticks
+for nothing: it is read when the page is opened (`ctx.on_page_open`), when the
+workspace changes and after every Load; only the export's aside polls, on the
+shell's slow timer while a package export holds the data slot
+(`model_export`, `docs/working/packages/SPEC.md` E.7). Its opening reads the
+list and its own data first, then commits the list's state, then writes what it
+read and what the commit kept
 (the review of bd5e678, SL-R3c), so a pick or a workspace chosen while it read
 is never set back. A Load marks the page's data stale ("Reload with …"
 clicked) and the page reads it again once the Load has finished, even when the
@@ -119,6 +122,12 @@ read, whichever of them asked (UI-05), and never writes a control back unless
 it cannot apply as it reads. From a change of Order or Task until the rows are
 drawn for it, "Applying …" is said beside the switch (`PENDING_JS`); a failed
 answer says what was not applied.
+
+**Packages** (`docs/working/packages/SPEC.md` E.7, I.4 to I.6): **Export with
+its workspace…** beside Load opens the export aside in the foot's place
+(`model_export`); a parent a package import recorded is drawn grey in By family
+and said in the Parent and Family rows (`recorded_parent_html`, `family_html`);
+each record's block says where it was measured (`measured_of_view`).
 
 **Stacked** (the shell's one layout decision, ``data-shep-layout``), choosing a
 row scrolls to its detail, which has a "Back to the list" button (`SCROLL_JS`).
@@ -137,7 +146,7 @@ from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Seq
 
 import gradio as gr
 
-from src.api.services.record_states import CohortVersions, key_text
+from src.api.services.record_states import CohortVersions, key_text, record_measured
 
 # Each mode's label and note, R10's and the relations' words: rendered, never reworded.
 from src.evaluation.caveats import (
@@ -155,7 +164,7 @@ from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, served_checkpoint_sha
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html, progress_on
-from src.webui.style import FIT_LEAST, SIDE, STACK
+from src.webui.style import FIT_LEAST, SAYS_NOTHING, SIDE, STACK
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +199,8 @@ FAMILY_NOT_READ = "the family view was not read with this list"
 #: A branch that changed no setting of its parent (`parent_changes` `{}`;
 #: ops-wiring round, decisions B1, B4): a new run from its parent's weights.
 SAME_SETTINGS = "Same settings as its parent"
+#: A grey generation's dataset when it is the selected workspace's (I.6.4).
+SAME_DATASET_HERE = "Same as this workspace's"
 #: Beside the shown file among its run's saved files (`saved_files_html`).
 SHOWN_FILE = "selected"
 #: A model whose family is its own run (the family's root).
@@ -803,6 +814,20 @@ def registration_html(view: Mapping[str, Any]) -> str:
             + "".join(f'<div class="shep-sub">{line}</div>' for line in sub))
 
 
+def measured_of_view(view: Mapping[str, Any], state: Optional[Mapping[str, Any]]
+                     ) -> Dict[str, Any]:
+    """Where one record's result was measured (SPEC I.5): the loaded-model route's
+    answer when the view is the route's (``where_measured``, the read-only view),
+    else the record's run in its group's ``measured``
+    (`record_states.record_measured`, the one read of one record: a run the group
+    does not hold cannot be verified, a record naming no run was measured here)."""
+    if "where_measured" in view:
+        found = view.get("where_measured")
+        return dict(found) if isinstance(found, Mapping) else {}
+    run_id = view.get("run_id")
+    return record_measured(state, run_id if isinstance(run_id, str) else None)
+
+
 def record_block_html(view: Mapping[str, Any], state: Optional[Mapping[str, Any]], *,
                       dataset: Optional[str] = None) -> str:
     """**One ledger record on Models**, the operator's and the read-only
@@ -813,7 +838,12 @@ def record_block_html(view: Mapping[str, Any], state: Optional[Mapping[str, Any]
     (`renderers.record_html`, R-82): its tiles, its rows (its metrics,
     environment, dataset where `dataset` says it, and registration each a row
     of their own, never a chain of " · ") and its metrics as recorded one
-    click away."""
+    click away. Where it was measured is one plain line under its heading
+    (`docs/working/packages/SPEC.md` I.5, by the one builder,
+    `renderers.measured_html`: "Measured on another server · package …", "○
+    Where measured: cannot be verified", nothing when here): the route's
+    ``where_measured`` for the read-only view, else the record's run in its
+    group's ``measured`` (`record_states.record_measured`)."""
     deterministic = view.get("deterministic") if type(view.get("deterministic")) is bool else None
     metrics = view.get("metrics") if isinstance(view.get("metrics"), Mapping) else {}
     group = contest_html(state, mode=r.record_mode(view), deterministic=deterministic)
@@ -832,6 +862,7 @@ def record_block_html(view: Mapping[str, Any], state: Optional[Mapping[str, Any]
     named = r.keep_as(f'{_get(view, "registration", "sequence")} {view.get("source")}')
     return (f'<section class="shep-mp-rec"{named} aria-label="Recorded result on {label}">'
             f'{record_heading_html(view, state)}{group}{notes}'
+            + r.measured_html(measured_of_view(view, state), package=True)
             + r.record_html(view, metrics, registration=registration_html(view),
                             dataset=dataset)
             + "</section>")
@@ -964,8 +995,9 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
     `fit` False: no layout); then its fingerprint by the one digest value
     with an icon Copy of the whole value (`renderers.fingerprint_value`), and
     where it is, from the family view's row: listed here, in another listed
-    workspace, or not available and why. The operation is the row above it
-    (`identity_html`)."""
+    workspace, or not available and why; a parent a package import recorded
+    (``recorded``), the grey generation instead (`recorded_parent_html`). The
+    operation is the row above it (`identity_html`)."""
     sha = item.get("parent_sha256")
     if not r.is_digest(sha):
         return "none: a new run"
@@ -977,6 +1009,9 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
         named = (f'<div>run {r.e(r.run_words(None, item.get("parent_run"), fit=False))}'
                  '</div>')
     state = (row or {}).get("parent_state")
+    lineage = [g for g in (row or {}).get("lineage") or () if isinstance(g, Mapping)]
+    if state == "recorded" and lineage:
+        return recorded_parent_html(item, lineage)
     if state == "listed":
         where = r.SEP + "listed here"
     elif state == "elsewhere":
@@ -989,6 +1024,85 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
     if where.startswith(r.SEP):
         return f'{named}<div>{fingerprint}{where}</div>'
     return f'{named}<div>{fingerprint}</div>{where}'
+
+
+def _recorded_files(generation: Mapping[str, Any]) -> str:
+    """A grey generation's files: how many it saved, then each it recorded, its
+    12 hex with Copy and its file name, a line each."""
+    files = generation.get("files")
+    count = (r.e(f"{files} saved file{'' if files == 1 else 's'}")
+             if isinstance(files, int) and not isinstance(files, bool)
+             else r.status_mark("neutral", r.UNKNOWN))
+    lines = "".join(
+        f'<div>{r.fingerprint_value(c.get("sha256"), what="recorded file digest")} '
+        f'{r.ident_html(c.get("file"))}</div>'
+        for c in generation.get("checkpoints") or () if isinstance(c, Mapping))
+    return count + lines
+
+
+def _run_unit_html(layout: Any, run: Any) -> str:
+    """A run's words in a line of other words, its architecture and start time one unit
+    after the one separator the shell hides at a line's end (`renderers.SEP`): "disease ·
+    GATv2 2026-11-29 09:10" breaks before "GATv2", never inside that fact."""
+    head, sep, rest = r.run_words(layout, run, fit=False).partition(" · ")
+    return r.e(head) + (r.SEP + f'<span class="shep-nowrap">{r.e(rest)}</span>' if sep else "")
+
+
+def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str, Any]]) -> str:
+    """**A parent not on this server, as a package import recorded it** (the
+    Parent row's ``recorded`` state, `docs/working/packages/SPEC.md` I.4, I.6.4;
+    I.12 items 32 and 33): "○ Not on this server: disease · GATv2 2026-11-29
+    09:10" (its run words, the date and time one unit), the ⓘ ``models-not-here``,
+    and its record one "Details ›" away: **Task** (`package_panel.task_words`),
+    **Dataset** ("Same as this workspace's", or its fingerprint where it is
+    another), **Files** (how many it saved, each recorded file's 12 hex with
+    Copy), **Checked here** ("● When it was imported" for a run this server read
+    at import, `CHECKED_CARRIED`; "○ Not checked: as the package recorded it"
+    otherwise), **Earlier** (each generation above it, its run words and its
+    first recorded file's 12 hex, only when there are any) and **Recorded by**
+    (the package by its name's own pieces, and when it was imported). Never a
+    run here: no pick, no load. Every value read from the record is escaped."""
+    from src.webui.components import package_panel as pp
+
+    nearest = lineage[0]
+    said = r.e(pp.NOT_HERE + ": ") + _run_unit_html(nearest.get("layout"), nearest.get("run"))
+    dataset = nearest.get("dataset_fingerprint")
+    if not r.is_digest(dataset):
+        dataset_value = r.status_mark("neutral", r.NOT_RECORDED)
+    elif dataset == item.get("dataset_fingerprint") and not r.dataset_exception(item):
+        dataset_value = r.e(SAME_DATASET_HERE)
+    else:
+        dataset_value = r.fingerprint_value(dataset, what="dataset fingerprint")
+    checked = (r.status_mark("ok", pp.CHECKED_CARRIED) if nearest.get("carried") is True
+               else r.status_mark("neutral", pp.CHECKED_RECORDED))
+    rows = [("Task", r.e(pp.task_words(nearest.get("stage"), nearest.get("task")))),
+            ("Dataset", dataset_value),
+            ("Files", _recorded_files(nearest)),
+            ("Checked here", checked)]
+    earlier = []
+    for generation in lineage[1:]:
+        first = next((c for c in generation.get("checkpoints") or ()
+                      if isinstance(c, Mapping)), {})
+        earlier.append(f'<div>{_run_unit_html(generation.get("layout"), generation.get("run"))}'
+                       '</div>'
+                       + (f'<div>{r.fingerprint_value(first.get("sha256"), what="recorded file digest")}'
+                          '</div>' if r.is_digest(first.get("sha256")) else ""))
+    if earlier:
+        rows.append(("Earlier", "".join(earlier)))
+    package = nearest.get("package")
+    when = _utc_text(nearest.get("imported_at"))
+    rows.append(("Recorded by",
+                 (f"package {r.name_pieces_html(package)}" if isinstance(package, str) and package
+                  else r.e("a package"))
+                 + (f', imported <span class="shep-nowrap">{r.e(when[:-4])}</span> UTC'
+                    if when.endswith(" UTC") else "")))
+    # Its record one "Details ›" away, on a line of its own under the state (the mockups' G2):
+    # the state's line ends with its ⓘ, so the run's words stay one fact.
+    more = (f'<details class="shep-more"{r.keep_as("recorded:" + str(item.get("sha256")))}>'
+            f'<summary>{r.e(r.DETAILS_WORD)}</summary>{r.summary_list(rows)}</details>')
+    return (r.marked_line("neutral", said, words_html=True,
+                          after=help_button("models-not-here", pp.NOT_HERE))
+            + f"<div>{more}</div>")
 
 
 def changes_html(changes: Any) -> str:
@@ -1024,9 +1138,11 @@ def family_view(listing: Mapping[str, Any], task: str) -> Optional[Dict[str, Any
     two runs from two files of one parent run are two edges from two files;
     ``bounds``, per run whose topmost file's parent is not listed here, where
     that parent is as the family view says it (``state`` "elsewhere" with its
-    ``workspace``, or "unavailable" with its ``problem``, the reader's words,
-    redacted) with the digest and run its record names: a boundary, never a
-    parent guessed. A run's place is its first file's (the family view lists
+    ``workspace``, "unavailable" with its ``problem``, the reader's words,
+    redacted, or "recorded" with its grey ``lineage``, the generations a
+    package import recorded, nearest first: `docs/working/packages/SPEC.md`
+    I.4) with the digest and run its record names: a boundary or grey
+    generations, never a parent guessed. A run's place is its first file's (the family view lists
     each parent before its children, and every file of a run records one
     parent: a continuation writes a new run). ``keys`` are the rows (context
     rows included), ``context`` the rows kept only because a shown row
@@ -1072,13 +1188,16 @@ def family_view(listing: Mapping[str, Any], task: str) -> Optional[Dict[str, Any
             group["runs"][run] = {"run": run}
             if level:
                 edges.append({"from": parent, "to": run})
-            elif row.get("parent_state") in ("elsewhere", "unavailable"):
+            elif row.get("parent_state") in ("elsewhere", "unavailable", "recorded"):
                 item = items[key]
                 bounds[run] = {"state": row.get("parent_state"),
                                "workspace": row.get("parent_workspace"),
                                "problem": row.get("parent_problem"),
                                "sha256": item.get("parent_sha256"),
-                               "run": item.get("parent_run")}
+                               "run": item.get("parent_run"),
+                               # A parent a package import recorded: its grey chain,
+                               # nearest first (SPEC I.4), drawn by the graph.
+                               "lineage": list(row.get("lineage") or ())}
     ordered = [{"node": ml.group_node(name), "title": "" if kind == "family" else name,
                 "family": kind == "family", "keys": group["keys"],
                 "runs": list(group["runs"].values())}
@@ -1338,6 +1457,26 @@ def saved_files_html(item: Mapping[str, Any], files: Sequence[Tuple[str, str]], 
     return f'<ul class="shep-mp-files"{gen}>{"".join(rows)}</ul>'
 
 
+def family_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]]) -> str:
+    """**The Family row**: its own run where it is the family's root, its parent's
+    run where the Parent row names that run, else the run by name; a root a
+    package import recorded and this server does not hold is marked so, "○ Not on
+    this server: run base · 2026-11-28 10:15" (`docs/working/packages/SPEC.md`
+    I.12 item 32), the run's date and time one unit."""
+    from src.webui.components import package_panel as pp
+
+    family = item.get("family_id")
+    recorded = (row or {}).get("parent_state") == "recorded" and any(
+        isinstance(g, Mapping) and g.get("run") == family for g in (row or {}).get("lineage") or ())
+    if recorded:
+        said = r.e(pp.NOT_HERE + ": run ") + _run_unit_html(None, family)
+        return r.status_mark("neutral", said, words_html=True)
+    return r.e(OWN_FAMILY if family == item.get("run")
+               else PARENT_FAMILY if family == item.get("parent_run")
+               and r.is_digest(item.get("parent_sha256"))
+               else f'run {r.run_words(None, family, fit=False)}')
+
+
 def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
                   workspaces: Sequence[Mapping[str, Any]] = (),
                   parent_words: Optional[Tuple[str, str]] = None,
@@ -1393,17 +1532,13 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
                         f'{r.e(REFERENCE_ANCHOR)}</div>')
         else:
             relation = r.status_mark("neutral", r.UNKNOWN)
-        family = item.get("family_id")
         # The tree's own words for its run (`renderers.operation_words`: a
         # fine-tune full, frozen or partly frozen), one spelling on the screen.
         rows += [("Operation", r.e(r.operation_words(item))),
                  ("Parent", parent_html(item, row, parent_words)),
                  *([("Settings changed", changes_html(item.get("parent_changes")))]
                    if operation == "branch" else []),
-                 ("Family", r.e(OWN_FAMILY if family == item.get("run")
-                                else PARENT_FAMILY if family == item.get("parent_run")
-                                and r.is_digest(item.get("parent_sha256"))
-                                else f'run {r.run_words(None, family, fit=False)}')),
+                 ("Family", family_html(item, row)),
                  ("Encoder", r.e(r.architecture_label(item.get("encoder")))),
                  ("Relation to the paper", relation)]
     rows.append(("Validation", r.e(r.validation_value(r.validation_figure(item),
@@ -1653,6 +1788,13 @@ def usage_entry_html(entry: Mapping[str, Any]) -> str:
         what = "Registered"
         result = f"#{entry.get('sequence')} · {entry.get('outcome')}"
         detail = f"report of run {entry.get('run_id')}"
+    elif kind == "imported":
+        # A report a package import published here (SPEC I.5): the event, kept
+        # beside the mark the scan reads; the usage history decides nothing.
+        what = "Imported"
+        result = (f"from package {entry.get('package')}" if entry.get("package")
+                  else "from a package")
+        detail = f"run {entry.get('run_id')}"
     elif kind == "model_load":
         # Kept as written: no Load writes one since By test score retired
         # (K8-6d). Its metric is said as recorded, never given a mode it does
@@ -1753,7 +1895,9 @@ def readonly_parts(data: Mapping[str, Any]) -> Dict[str, Any]:
 def create_models_page(ctx: Any) -> None:
     """Build Research › Evaluate › Models (the page contract: `src/webui/shell.py`)."""
     # The Results segment's module reads this one's words and renderers, so it
-    # is imported here, never at the top (no import cycle).
+    # is imported here, never at the top (no import cycle); so is the export's.
+    from src.webui.components import model_export as me
+    from src.webui.components import package_panel as pp
     from src.webui.components import results_segment as rs
 
     ctx.help.topics(PAGE_HELP)
@@ -1811,12 +1955,22 @@ def create_models_page(ctx: Any) -> None:
                                               js_on_load=r.TRIGGER_JS)
                 parts["usage"] = plain_html("", elem_id="shep-mp-usage", visible=False)
                 parts["results"] = rs.create_results_segment()
+        # Export with its workspace… beside Load, its own line under Load's (SPEC E.7's
+        # foot grid, `PAGE_CSS`): the causes it shares with Load are Load's line's.
+        parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False, elem_id=me.EXPORT_ID,
+                                    scale=0)
+        parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS)
         return column
+
+    def aside() -> Dict[str, Any]:
+        parts["aside"] = me.build_aside()
+        return parts["aside"]
 
     with gr.Row(elem_classes=["shep-page", "shep-models"], equal_height=False):
         # The details' "Saved files" pick through the list's one selection.
         handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot,
-                                       picks=lambda: [parts["detail_top"]])
+                                       picks=lambda: [parts["detail_top"]], aside=aside,
+                                       also_described=(me.EXPORT_ID,))
 
     control_inputs = [parts["order"], parts["task"]]
     page_outputs = [data_state, handle.view, parts["task"], parts["order"], parts["options"],
@@ -2028,6 +2182,11 @@ def create_models_page(ctx: Any) -> None:
     # Models › Results (research comparison Stage 8b): its own gated handlers.
     rs.wire_results_segment(parts["results"], seg=parts["seg"], listing=handle.listing,
                             selected=handle.selected)
+    # Export with its workspace… and its aside (SPEC E.7): its own gated handlers and
+    # its poll on the shell's slow timer.
+    me.create_model_export(ctx, me.ModelExportHost(handle=handle, button=parts["export"],
+                                                   note=parts["export_note"],
+                                                   parts=parts["aside"]))
 
 
 _PAGE = "#" + page_elem_id("models")
@@ -2116,9 +2275,9 @@ PAGE_CSS = f"""
    lines beside it at 1550, 1366 and 1280; V-RB2-4: never a squeezed column). */
 {_PAGE} {_LIST} > .shep-model-foot {{
   grid-area: foot; min-height: 0; display: grid !important; margin: 0 !important;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto auto auto;
-  grid-template-areas: "detail" "load" "reason" "note";
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: "detail detail" "load export" "reason reason" "xreason xreason" "note note";
   align-items: center; gap: 0 !important; padding: 0 0 12px !important;
   background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px;
 }}
@@ -2130,12 +2289,53 @@ PAGE_CSS = f"""
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason {{ grid-area: reason; padding: 0 16px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason:has(.shep-reason) {{ padding-top: 8px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ grid-area: note; padding: 0 16px; }}
+/* Export with its workspace… beside Load (SPEC E.7), as wide as its words; its own line a row of
+   its own under Load's reason (a cause Load shares is said once, by Load's line). */
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export {{ grid-area: export; justify-self: start; margin: 12px 0 0 12px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{ grid-area: xreason; padding: 0 16px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-reason) {{ padding-top: 8px; }}
+{_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 4px; }}
 {_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}
 {_PAGE} {_LIST} > .shep-model-foot::after {{
   content: ""; grid-row: 2; grid-column: 1 / -1; border-top: 1px solid var(--shep-border);
   align-self: start; pointer-events: none;
 }}
+/* **The export aside** (SPEC E.7, `model_export`): in the foot's place while it is shown, the foot
+   hidden, as the confirmation's box is drawn over it; a header, one scroll region and a footer. Its
+   boxes stand on the form's edge, each box's info and lines close under it (8 px in a group, 16 px
+   between groups). Gradio keeps a hidden column in the page with its own class. */
+{_PAGE} {_LIST}:has(> .shep-model-aside:not(.hide):not(.hidden)) > .shep-model-foot {{ display: none !important; }}
+{_PAGE} {_LIST} > .shep-model-aside {{
+  grid-area: foot; min-height: 0; display: flex !important; flex-direction: column; flex-wrap: nowrap !important;
+  margin: 0 !important; gap: 0 !important; padding: 0 !important; overflow: hidden;
+  background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px;
+}}
+{_PAGE} {_LIST} > .shep-model-aside.hide, {_PAGE} {_LIST} > .shep-model-aside.hidden {{ display: none !important; }}
+{_PAGE} .shep-model-aside > .block {{ flex: none; }}
+{_PAGE} .shep-mp-aside-bd {{
+  flex: 1 1 auto !important; min-height: 0; overflow: auto !important; flex-wrap: nowrap !important;
+  padding: var(--shep-space-3) var(--shep-inset) var(--shep-space-4) !important; gap: var(--shep-space-2) !important;
+}}
+{_PAGE} .shep-mp-aside-bd > * {{ flex: none !important; }}
+{_PAGE} .shep-mp-aside-bd > .block {{ margin-inline: 0 !important; }}
+{_PAGE} .shep-mp-aside-bd .block.padded {{ padding-inline: 0 !important; padding-block: 0 !important; }}
+{_PAGE} .shep-mp-aside-bd > .form {{ background: none !important; border: 0 !important; box-shadow: none !important;
+  gap: var(--shep-space-2) !important; margin: 0 !important; }}
+{_PAGE} .shep-mp-aside-bd .block {{ margin-inline: 0 !important; border: 0 !important; box-shadow: none !important; }}
+{_PAGE} .shep-mp-aside-bd > .block.shep-w-name {{ max-width: 20rem; }}
+{_PAGE} .shep-mp-aside-bd .shep-reason {{ margin: 0; }}
+{_PAGE} .shep-mp-aside-bd > .block.shep-pk-box:not(:first-child),
+{_PAGE} .shep-mp-aside-bd > .block.shep-pk-kvb:not(:first-child),
+{_PAGE} .shep-mp-aside-bd > .shep-pk-box ~ .block.shep-w-name {{ margin-top: var(--shep-space-2) !important; }}
+{_PAGE} .shep-mp-aside-bd > .shep-pk-box + .shep-ds-words {{ margin-top: calc(-1 * var(--shep-space-1)) !important; }}
+{_PAGE} .shep-mp-aside-bd .shep-nb + .shep-reason {{ margin-top: var(--shep-space-2) !important; }}
+{_PAGE} .shep-mp-aside-bd .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
+{_PAGE} .shep-mp-aside-bd .shep-ds-words {{ min-width: 0 !important; }}
+{_PAGE} .shep-pk-box input[type="checkbox"] {{ order: -1; width: 18px; height: 18px; margin: 0; accent-color: var(--shep-accent); }}
+{_PAGE} .shep-pk-box input[type="checkbox"]:disabled {{ accent-color: var(--shep-grey-500); }}
+{_PAGE} .shep-mp-aside-ft {{ flex: none !important; padding: 12px 16px !important; border-top: 1px solid var(--shep-border); gap: 12px !important; }}
+{_PAGE} .shep-mp-aside-ft .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
 {_PAGE} {_LIST} > .shep-model-confirm-box {{
   grid-area: foot; z-index: 3; min-height: 0; overflow: auto; margin: 0 !important;
   background: var(--shep-panel); border: 1px solid var(--shep-accent-100); border-radius: 10px;

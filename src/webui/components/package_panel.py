@@ -994,7 +994,8 @@ def transfer_row(plan: Any) -> Tuple[str, str]:
         else:
             value = r.marked_line("error", server_words(cause or r.UNKNOWN, path_roots()))
         return ("Transfer folder", _wrap(value))
-    value = folder_words(facts)
+    # Its names and free space a line of their own, so a ▲ or ✕ line under them is another fact.
+    value = f"<div>{folder_words(facts)}</div>"
     if not facts.writable:
         value += r.marked_line("error", "The service cannot write to it.")
     elif facts.own_disk:

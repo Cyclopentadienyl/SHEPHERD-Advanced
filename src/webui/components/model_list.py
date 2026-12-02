@@ -511,8 +511,11 @@ def recorded_tests(ledgers: Mapping[str, Mapping[str, Any]],
     them in a group whose runs differ and how many whose comparison is
     incomplete, counted apart (M5-3 review EVAL-3: one uncheckable record hid a
     known difference), and how many records cannot be read as results, counted
-    apart from the results and never as one (K8-6e.1). Counts that describe;
-    nothing is hidden or refused by them."""
+    apart from the results and never as one (K8-6e.1); how many were measured
+    on another server and how many where that cannot be verified
+    (`record_states.record_measured`, SPEC I.5), each apart, never as "here".
+    Counts that describe; nothing is hidden or refused by them."""
+    from src.api.services.record_states import record_measured
     from src.evaluation.sidecar import record_key
 
     out: Dict[str, r.RecordedTests] = {}
@@ -521,7 +524,7 @@ def recorded_tests(ledgers: Mapping[str, Mapping[str, Any]],
             out[key] = r.RecordedTests(entry.get("state") or "not_read",
                                        problem=entry.get("problem"))
             continue
-        contested = unchecked = 0
+        contested = unchecked = imported = where_unknown = 0
         for record in entry.get("records") or []:
             try:
                 found = contest.get(key_text(record_key(dict(record))))
@@ -532,9 +535,17 @@ def recorded_tests(ledgers: Mapping[str, Mapping[str, Any]],
                 contested += 1
             elif state != "uncontested":
                 unchecked += 1
+            run_id = record.get("run_id") if isinstance(record, Mapping) else None
+            where = record_measured(found, run_id if isinstance(run_id, str) else None).get(
+                "where")
+            if where == "another_server":
+                imported += 1
+            elif where != "here":
+                where_unknown += 1
         out[key] = r.RecordedTests("records", len(entry.get("records") or []), contested,
                                    unchecked=unchecked,
-                                   unreadable=len(entry.get("unreadable") or []))
+                                   unreadable=len(entry.get("unreadable") or []),
+                                   imported=imported, where_unknown=where_unknown)
     return out
 
 
@@ -579,8 +590,12 @@ def family_views(workspace: str, checkpoints: Any, root: Any, *,
     (`checkpoints`, given as ``listing=``: nothing is listed again), as plain
     data: per row its key, group, family, depth, parent key and where the exact
     parent file is (``parent_state``, ``parent_workspace``, ``parent_problem``,
-    redacted: a file's problem may name a server path) and whether it is a
-    context row. A filter that kept nothing has no rows."""
+    redacted: a file's problem may name a server path), whether it is a
+    context row, and, for a parent a package import recorded (``recorded``),
+    its grey chain nearest first (``lineage``: the import record's generations
+    as `server_lists.FamilyRow.lineage` holds them, plain data; never an item,
+    `docs/working/packages/SPEC.md` I.4). A filter that kept nothing has no
+    rows."""
     from src.api.services.server_lists import list_family
     from src.webui.components.workspaces import redact
 
@@ -595,6 +610,7 @@ def family_views(workspace: str, checkpoints: Any, root: Any, *,
             "parent_workspace": row.parent_workspace,
             "parent_problem": redact(row.parent_problem, root) if row.parent_problem else None,
             "context": row.context,
+            "lineage": [dict(generation) for generation in row.lineage],
         } for row in listed.items]
     return views
 
@@ -1679,6 +1695,27 @@ def _bound_lines(bound: Mapping[str, Any]) -> List[str]:
             named]
 
 
+def grey_node_html(generation: Mapping[str, Any]) -> str:
+    """**A generation not on this server** (`docs/working/packages/SPEC.md` I.4,
+    I.6.4; I.12 items 12 and 33): a run the model was trained from that a
+    package import recorded, drawn from its record only, never a run here. It
+    leads with its state ("○ Not on this server", `package_panel.NOT_HERE`),
+    then its run words (`renderers.run_words_html`: its date and time one unit)
+    and its task words (`package_panel.task_words`). A box with a look no usable
+    node has (``shep-fam-gone``: dotted, grey, no hover, pointer or focus): no
+    button, no ``data-run``, no tab stop, so no list, select or job can take
+    it. Every value read from the record is escaped."""
+    from src.webui.components import package_panel as pp
+
+    return ('<div class="shep-fam-node shep-fam-gone">'
+            f'<span class="shep-fam-ln">{r.status_mark("neutral", pp.NOT_HERE)}</span>'
+            '<span class="shep-fam-ln shep-fam-gone-name">'
+            f'{r.run_words_html(generation.get("layout"), generation.get("run"))}</span>'
+            f'<span class="shep-fam-ln">'
+            f'{r.e(pp.task_words(generation.get("stage"), generation.get("task")))}</span>'
+            '</div>')
+
+
 def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Preset,
                 view: Any, tree: TreeView, fold: Optional[Mapping[str, Any]]) -> str:
     """**The family graph** (Models' By family; G1-G9, I1-I10): the same tree
@@ -1715,7 +1752,11 @@ def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pre
     or, during a search, a run found (`graph_shape`).
 
     A run whose parent is not listed here hangs from a **boundary**, a box
-    that is no choice: where its parent is, in the family view's words (G5).
+    that is no choice: where its parent is, in the family view's words (G5);
+    a parent a package import recorded (``recorded``) is drawn instead as its
+    grey generations, nested, the farthest outermost and the lit run innermost
+    (`grey_node_html`, SPEC I.4), each part of what the graph's size is drawn
+    from (``data-shape``, I.12 item 19).
     The files the graph cannot place (no readable model record) follow under
     `NOT_IN_A_FAMILY`, as the tree draws them (`_tree_html`). The selection
     in a folded branch is said on the folded node (`HOLDS_SELECTION`, under
@@ -1763,7 +1804,10 @@ def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pre
                  if len(run.files) < run.total else _counted(run.total, "saved file"))
         lines = [
             f'<span class="shep-fam-name"><span class="shep-w600">{r.e(what)}</span>'
-            + (f'<span class="shep-muted"> · {r.whole_words(rest)}</span>' if rest else "")
+            # The architecture and start time one fact, whole on its line (the walk's
+            # chain-break rule: "GATv2" / "2026-11-30 14:20" parted a deep node's name).
+            + (f'<span class="shep-muted">{r.SEP}'
+               f'<span class="shep-nowrap">{r.whole_words(rest)}</span></span>' if rest else "")
             + "</span>",
             f'<span class="shep-fam-ln">{r.whole_words(r.record_kind_text(summary))} · '
             f'{r.whole_words(r.operation_words(summary))}</span>',
@@ -1811,6 +1855,17 @@ def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pre
         bound = bounds.get(key) if isinstance(bounds.get(key), Mapping) else None
         if bound is None:
             return node_html(key)
+        lineage = [g for g in bound.get("lineage") or () if isinstance(g, Mapping)]
+        if bound.get("state") == "recorded" and lineage:
+            # Nearest first in the record: each wraps the one under it, so the
+            # farthest is outermost and the lit run innermost (I.4).
+            inner = node_html(key)
+            for generation in lineage:
+                grey = grey_node_html(generation)
+                drawn.append("\x1f".join(("grey", key, grey)))
+                inner = (f'<li class="shep-fam-li shep-fam-gli">{grey}'
+                         f'<ul class="shep-fam-kids">{inner}</ul></li>')
+            return inner
         lines = _bound_lines(bound)
         drawn.append("\x1f".join(("bound", key, *lines)))
         return ('<li class="shep-fam-li shep-fam-bli"><div class="shep-fam-node shep-fam-bound">'
@@ -2028,7 +2083,7 @@ CHOOSE_A_MODEL = r.need_words("choose a model in the list first")
 
 def load_reason_html(item: Optional[Mapping[str, Any]],
                      listing: Optional[Mapping[str, Any]] = None, *,
-                     control: Optional[str] = None) -> str:
+                     control: Optional[str] = None, also: Sequence[str] = ()) -> str:
     """Beside the Load button, why it is off: for a listing D8 refused, its
     reason with the lock and its phrase (`chips.operator_only`, the skill's
     §3); on a server with no usable GPU (the listing's ``no_gpu``, the
@@ -2041,12 +2096,16 @@ def load_reason_html(item: Optional[Mapping[str, Any]],
     `renderers.unreadable_words`); nothing otherwise. Every dimmed Load says
     why, in the shared form. `control`: the element id of the Load it
     explains, the instance's own (`create_model_list`): a phrase names it
-    (R-WHY's ``data-for``), so the dimmed Load is described by its phrase."""
+    (R-WHY's ``data-for``), so the dimmed Load is described by its phrase;
+    `also`, a page's controls D8 dims with it (Models' Export with its
+    workspace…, `docs/working/packages/SPEC.md` E.7), which the D8 phrase
+    names too: one line for the cause they share."""
     if (listing or {}).get("refused"):
         from src.webui.components.chips import LOCK
 
+        named = " ".join((control, *also)) if control else None
         return (f'<div class="shep-reason shep-reason-grey">{LOCK} '
-                f'{refused_line(listing or {}, control=control)}</div>')
+                f'{refused_line(listing or {}, control=named)}</div>')
     if (listing or {}).get("no_gpu"):
         # No choice would enable it (BACKLOG 84): the cause's phrase, whose bubble says why.
         return r.phrase_line("no_gpu", control=control)
@@ -2137,7 +2196,7 @@ class ListDrawing(NamedTuple):
 def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
                  show_older: Any = False, view: Any = None, search: Any = "",
                  fold: Any = None, said: Any = None,
-                 load_id: Optional[str] = None) -> ListDrawing:
+                 load_id: Optional[str] = None, also: Sequence[str] = ()) -> ListDrawing:
     """**Everything the list shows, from one state** (G07; the review of
     00258f4, SL-R1): the rows, the count, and what describes the selection
     (the facts, Load, its reason, the note), all from the same listing,
@@ -2150,14 +2209,16 @@ def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
     the selection drawn is the one it was said for, else the selection's own
     (`load_reason_html`); a search, a fold or "Show older runs" keeps them
     (the review of 5171661). `load_id`: the element id of this instance's
-    Load, which its reason's phrase names (R-WHY)."""
+    Load, which its reason's phrase names (R-WHY); `also`, the page's
+    controls that share Load's D8 cause, which that phrase names too."""
     view = view_for_listing(view, listing, listing)
     fold = fold if isinstance(fold, Mapping) else {}
     item = find_item(listing, key)
     key = key if item is not None else None
     older, search = bool(show_older), search or ""
     reason = (str(said.get("html") or "") if isinstance(said, Mapping)
-              and said.get("key") == key else load_reason_html(item, listing, control=load_id))
+              and said.get("key") == key else load_reason_html(item, listing, control=load_id,
+                                                                  also=also))
     return ListDrawing(
         list_html(listing, key, preset, show_older=older, view=view, search=search, fold=fold),
         count_line(listing, preset, older, view, search=search, fold=fold),
@@ -3518,7 +3579,9 @@ class ModelList:
     - the rendered parts: ``count``, ``rows``, ``facts``, ``reason``, ``note``,
       ``load_button``, ``confirm``, ``confirm_html``, ``reload_button``,
       ``keep_button``; ``head_extra`` and ``foot_extra``, what the page's
-      ``head`` and ``foot`` builders returned;
+      ``head`` and ``foot`` builders returned; ``aside``, the column a page's
+      ``aside`` builder fills (hidden until the page shows it, in the foot's
+      place), and ``aside_extra``, what that builder returned;
     - ``reload_done``: the event that ends a Reload (its answer: reloaded or
       not, the phase back to idle or confirming), for a page to chain
       ``.then(…)`` on, as Diagnosis puts Run Diagnosis back and, after an
@@ -3560,6 +3623,8 @@ class ModelList:
     clock: Any = None
     read_list: Optional[Callable[..., ListRead]] = None
     commit_list: Optional[Callable[[ListRead], Optional[Tuple[Any, ...]]]] = None
+    aside: Any = None
+    aside_extra: Any = None
 
 
 def loading_buttons(plan: Any) -> Tuple[Any, Any, Any]:
@@ -3581,7 +3646,9 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       on_loading: Optional[Mapping[str, Any]] = None,
                       close_while_loading: Optional[Mapping[str, Any]] = None,
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
-                      view: Optional[Mapping[str, Any]] = None) -> ModelList:
+                      view: Optional[Mapping[str, Any]] = None,
+                      aside: Optional[Callable[[], Any]] = None,
+                      also_described: Sequence[str] = ()) -> ModelList:
     """Build the shared list in the current layout context and wire its events.
 
     `ctx` is the page context (`src.webui.shell.PageContext`): its chips are
@@ -3616,7 +3683,13 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     another (``ModelList.view``'s first value; None: every row the preset
     shows, and no note): Diagnosis' drawer gives its note so, which the list
     then draws by its one rule (`note_html`: only for a selected row Load can
-    serve, and none while the server cannot load, `list_drawing`)."""
+    serve, and none while the server cannot load, `list_drawing`). `aside`,
+    when given, is called inside a hidden column after the confirmation
+    (``<elem_id>-aside``, ``shep-model-aside``), which a page shows in the
+    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7);
+    `also_described`, the element ids of the page's controls that share Load's
+    causes (no model chosen, D8): Load's reason names them too (its phrase's
+    ``data-for``), so one line says why both are dimmed."""
     chosen = PRESETS[preset]
     elem_id = elem_id or f"shep-models-{preset}"
     # What Load's "No usable GPU here" opens (R-WHY's ``no_gpu``, BACKLOG 84).
@@ -3713,6 +3786,11 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                 reload_button = gr.Button("Reload", variant="primary", scale=0,
                                           elem_id=f"{elem_id}-reload")
                 keep_button = gr.Button("Keep", scale=0, elem_id=f"{elem_id}-keep")
+        aside_panel = aside_extra = None
+        if aside is not None:
+            with gr.Column(visible=False, elem_id=f"{elem_id}-aside",
+                           elem_classes=["shep-model-aside"]) as aside_panel:
+                aside_extra = aside()
 
     # **The list is drawn in one place, from the session's state** (G07; the
     # review of 00258f4, SL-R1). Every event that changes what the list shows
@@ -3956,7 +4034,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
         try:
             drawing = list_drawing(data, key, chosen, show_older=older, view=current_view,
                                    search=query, fold=session.folds(fold_state), said=said_now,
-                                   load_id=load.elem_id)
+                                   load_id=load.elem_id, also=tuple(also_described))
         except Exception:  # noqa: BLE001 - the next change draws the list again
             logger.exception("The model list could not be drawn")
             return (gr.update(),) * 6
@@ -4074,7 +4152,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                      show_older, count, rows, facts, reason, note, load, confirm,
                      confirm_html, reload_button, keep_button, refresh, head_extra, foot_extra,
                      reload_done, after_close_js, search, clear, fold, drawn, searched, clock,
-                     _read, _commit)
+                     _read, _commit, aside_panel, aside_extra)
 
 
 __all__ = [
@@ -4113,6 +4191,7 @@ __all__ = [
     "fold_open",
     "generation_marker",
     "graph_shape",
+    "grey_node_html",
     "find_item",
     "finish_load",
     "item_key",
