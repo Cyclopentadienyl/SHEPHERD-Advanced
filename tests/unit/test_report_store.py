@@ -47,14 +47,18 @@ import pytest
 
 from src.evaluation.report_store import (
     CONTEST_STATES,
+    IMPORTED_FILE,
     USAGE_KINDS,
     add_investigation_note,
     entry_mode,
+    read_imported,
     read_investigation_notes,
     read_usage_history,
+    record_import,
     record_registration,
     record_test_run,
     scan_report_store,
+    write_imported,
 )
 from src.evaluation.sidecar import build_record, record_key
 from tests.fixtures.report_store import (
@@ -384,8 +388,9 @@ def test_a_note_is_refused_without_its_parts_or_a_report_under_its_key(tmp_path,
 # ---------------------------------------------------------------------------
 def test_the_usage_history_appends_each_kind_in_order(tmp_path):
     """A test run and a registration, then a ``model_load`` line kept from
-    before By test score retired (K8-6d; nothing writes one now): all three
-    kinds are read back in order."""
+    before By test score retired (K8-6d; nothing writes one now), then a
+    report a package import added (``imported``, SPEC I.5): all four kinds
+    are read back in order."""
     first = _stored(tmp_path)
     version = version_of(first)
 
@@ -399,12 +404,19 @@ def test_the_usage_history_appends_each_kind_in_order(tmp_path):
     load = kept_model_load(version, checkpoint_sha256="c" * 64, metric="untruncated_mrr",
                            scoring_semantics_digest="s" * 64, loaded=False,
                            why="the reload was refused", at=run["at"])
+    imported = record_import(version, run_id=first.parent.name, report_sha256="e" * 64,
+                             checkpoint_sha256="c" * 64, package="demo-disease-20261202",
+                             manifest_sha256="9" * 64, revision=None, at=WHEN)
 
     entries, problems = read_usage_history(version)
-    assert entries == [run, registered, load] and problems == []
+    assert entries == [run, registered, load, imported] and problems == []
     assert [e["kind"] for e in entries] == list(USAGE_KINDS)
+    assert imported == {"kind": "imported", "at": "2026-10-20T09:00:00Z",
+                        "run_id": first.parent.name, "report_sha256": "e" * 64,
+                        "checkpoint_sha256": "c" * 64, "package": "demo-disease-20261202",
+                        "manifest_sha256": "9" * 64, "revision": None}
     lines = (first.parents[1] / "usage.jsonl").read_text().splitlines()
-    assert len(lines) == 3 and all(json.loads(line) for line in lines)
+    assert len(lines) == 4 and all(json.loads(line) for line in lines)
 
 
 def test_a_test_run_names_its_mode_and_an_entry_without_the_key_has_none(tmp_path):
@@ -874,6 +886,120 @@ def test_a_time_without_a_zone_is_refused(tmp_path):
         record_registration(version_of(first), run_id="r", report_sha256="e" * 64,
                             checkpoint_sha256="c" * 64, outcome="registered", sequence=1,
                             at=datetime(2026, 10, 20))
+
+
+# ---------------------------------------------------------------------------
+# Measured on another server: the mark beside a report (SPEC I.5)
+# ---------------------------------------------------------------------------
+PACKAGE = "demo-disease-20261202"
+
+
+def _mark(report: Path, **overrides):
+    """A package import's mark of the run holding `report`, for its bytes."""
+    fields = dict(package=PACKAGE, manifest_sha256="9" * 64, report_sha256=_sha(report),
+                  checkpoint_sha256="c" * 64, revision="ab" * 20, at=WHEN)
+    fields.update(overrides)
+    return write_imported(report.parent, **fields)
+
+
+def test_a_run_whose_mark_names_its_report_reads_as_measured_on_another_server(tmp_path):
+    """The scan reads the mark beside each report it reads, and keeps its
+    package, time and revision by run id; a run without one was measured here
+    and is in neither of the scan's two sets."""
+    first = _stored(tmp_path)
+    second = _stored(tmp_path)
+    mark = _mark(first)
+
+    assert mark == {"format": "shepherd-imported-result/1", "package": PACKAGE,
+                    "manifest_sha256": "9" * 64, "imported_at": "2026-10-20T09:00:00Z",
+                    "report_sha256": _sha(first), "checkpoint_sha256": "c" * 64,
+                    "revision": "ab" * 20}
+    assert read_imported(first.parent, _sha(first)) == (mark, None)
+    assert read_imported(second.parent, _sha(second)) == (None, None)
+    scan = scan_report_store(version_of(first))
+    assert scan.imported == {first.parent.name: {
+        "package": PACKAGE, "imported_at": "2026-10-20T09:00:00Z", "revision": "ab" * 20}}
+    assert scan.imported_unread == frozenset()
+
+
+def _damaged(path: Path, how: str) -> None:
+    if how == "not json":
+        path.write_bytes(b"{")
+    elif how == "a key more":
+        path.write_bytes(json.dumps({**json.loads(path.read_bytes()), "more": 1}).encode())
+    elif how == "a key less":
+        record = json.loads(path.read_bytes())
+        del record["revision"]
+        path.write_bytes(json.dumps(record).encode())
+    elif how == "another format":
+        path.write_bytes(json.dumps({**json.loads(path.read_bytes()),
+                                     "format": "shepherd-imported-result/2"}).encode())
+    elif how == "a link":
+        target = path.with_name("elsewhere.json")
+        path.rename(target)
+        path.symlink_to(target)
+    elif how == "a folder":
+        path.unlink()
+        path.mkdir()
+    elif how == "too large":
+        path.write_bytes(path.read_bytes() + b" " * 64_000)
+    elif how == "a key twice":
+        path.write_bytes(path.read_bytes()[:-1] + b',"package":"x"}')
+
+
+@pytest.mark.parametrize("how", ["not json", "a key more", "a key less", "another format",
+                                 "a link", "a folder", "too large", "a key twice",
+                                 "other report bytes"])
+def test_a_mark_that_cannot_be_read_or_names_other_bytes_cannot_be_verified(tmp_path, how):
+    """Never "here" (skill §6): a mark the scan cannot read by its exact keys, or
+    one naming other report bytes, puts its run in ``imported_unread``, and its
+    problem names the file, never a value from it."""
+    first = _stored(tmp_path)
+    if how == "other report bytes":
+        _mark(first, report_sha256="f" * 64)
+    else:
+        _mark(first)
+        _damaged(first.parent / IMPORTED_FILE, how)
+
+    mark, problem = read_imported(first.parent, _sha(first))
+    assert mark is None and problem.startswith(f"its {IMPORTED_FILE} ")
+    assert PACKAGE not in problem and "f" * 64 not in problem
+    scan = scan_report_store(version_of(first))
+    assert scan.imported == {} and scan.imported_unread == {first.parent.name}
+
+
+def test_a_mark_is_written_once_and_holds_only_what_a_mark_may(tmp_path):
+    first = _stored(tmp_path)
+    _mark(first)
+    before = (first.parent / IMPORTED_FILE).read_bytes()
+    with pytest.raises(FileExistsError):
+        _mark(first, package="another")
+    assert (first.parent / IMPORTED_FILE).read_bytes() == before
+
+    second = _stored(tmp_path)
+    for bad in ({"package": ""}, {"package": "x" * 201}, {"report_sha256": "E" * 64},
+                {"revision": "not hex"}, {"manifest_sha256": None}):
+        with pytest.raises(ValueError, match="Nothing was written"):
+            _mark(second, **bad)
+    assert not (second.parent / IMPORTED_FILE).exists()
+    assert _mark(second, revision=None)["revision"] is None
+
+
+def test_the_mark_never_depends_on_the_usage_history(tmp_path):
+    """The usage history keeps the event and decides nothing: one that is not
+    UTF-8 loses every entry, never a mark, and the scan never opens it."""
+    from tests.fixtures.opens import count_opens
+
+    first = _stored(tmp_path)
+    _mark(first)
+    usage = first.parents[1] / "usage.jsonl"
+    usage.write_bytes(b"\xff\xfe not utf-8\n")
+
+    with count_opens() as opens:
+        scan = scan_report_store(version_of(first))
+    assert first.parent.name in scan.imported
+    assert opens.opens(usage) == 0
+    assert read_usage_history(version_of(first))[0] == []
 
 
 # ---------------------------------------------------------------------------

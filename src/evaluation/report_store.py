@@ -10,6 +10,8 @@ is its ``reports/`` directory
         <run id>/ranks.json, <run id>/report.json   one measurement each (a KG
                                                     edge set's run: scores.bin,
                                                     then report.json)
+        <run id>/imported.json                      a run imported from a package:
+                                                    where it was measured (SPEC I.5)
         usage.jsonl                                 the version's usage history
         notes.jsonl                                 investigation notes
         usage.jsonl.lock, notes.jsonl.lock          their locks (K8-6r.1)
@@ -47,6 +49,17 @@ that cannot be read, a link, or a run directory a link takes out of the store
 is listed by its run with its own reason only; it never marks another run or
 another group.
 
+**Measured on another server** (`docs/working/packages/SPEC.md` I.5, the
+owner's decision 2 of 2026-12-02): a run a package import added holds
+``imported.json`` beside its report (`write_imported`, written in staging
+before the run is published), naming the package, the time and the report
+bytes it came with. The scan reads it beside each report it reads
+(`read_imported`): ``StoreScan.imported`` for a mark of the bytes it read,
+``StoreScan.imported_unread`` for one that cannot be read or names other
+bytes. A run without one was measured here. The usage history keeps the
+event (``imported``, `record_import`) and decides nothing: the mark never
+depends on it.
+
 **Investigation notes** (who, when, what) are kept here with the group's
 reports, never in the ledger: a note records what was found; it decides
 nothing. "Who" is what the operator types; under deployment mode M1 nothing
@@ -75,9 +88,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Tuple
 
 from src.utils.file_lock import exclusive_lock
 
@@ -100,11 +114,28 @@ STORE_LOCK_FILES = tuple(name + STORE_LOCK_SUFFIX for name in STORE_FILES)
 #: it raises `FileLockBusy`, nothing written; read at each call.
 APPEND_LOCK_GRACE_SECONDS = 10.0
 
-#: What the usage history records (D4): every measurement of the version and every
-#: registration of one of its reports; ``model_load``, a model loaded from a list
-#: once ordered by its score, stays a kind its kept entries are read as (no longer
-#: written, K8-6d).
-USAGE_KINDS: Tuple[str, ...] = ("test_run", "registered", "model_load")
+#: What the usage history records (D4): every measurement of the version, every
+#: registration of one of its reports and every report a package import added
+#: (``imported``, `record_import`; SPEC I.5); ``model_load``, a model loaded from a
+#: list once ordered by its score, stays a kind its kept entries are read as (no
+#: longer written, K8-6d).
+USAGE_KINDS: Tuple[str, ...] = ("test_run", "registered", "model_load", "imported")
+
+#: The mark of a run a package import added, beside its ``report.json``
+#: (`write_imported`, `read_imported`; SPEC I.5). Never in a package: it says
+#: where this server got the run, which another server's import says again.
+IMPORTED_FILE = "imported.json"
+_IMPORTED_FORMAT = "shepherd-imported-result/1"
+#: A mark is read bounded: it holds a few short values.
+_IMPORTED_MAX_BYTES = 64 * 1000
+_IMPORTED_KEYS = ("checkpoint_sha256", "format", "imported_at", "manifest_sha256", "package",
+                  "report_sha256", "revision")
+#: What `StoreScan.imported` keeps of a mark, by run id.
+_IMPORTED_SHOWN = ("package", "imported_at", "revision")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_REVISION = re.compile(r"[0-9a-f]{1,64}")
+_UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_TEXT_MAX_CHARS = 200
 
 #: A condition group's description in the store (`StoreScan.status`), kept as
 #: machine values with a new meaning since K8-6r.2 (policy rev 16): its runs
@@ -325,6 +356,16 @@ class StoreScan(NamedTuple):
     ``report.json`` the scan read to the digest of those bytes, so a lookup by
     run id is bound to the bytes the caller read there (`run_key`,
     `run_status`).
+
+    **Where a run was measured** (SPEC I.5), from the mark a package import
+    wrote beside its report (`IMPORTED_FILE`, `read_imported`): ``imported``
+    maps each run id whose mark names the report bytes the scan read
+    (``digests``) to ``{"package", "imported_at", "revision"}``, measured on
+    another server; ``imported_unread`` holds each run whose mark cannot be
+    read or names other report bytes, whose place cannot be verified. A run in
+    neither was measured here. The one reader of it is
+    `src.api.services.record_states.measured_where` (lane Q4), which every
+    surface that shows a result takes it from.
     """
 
     version: "CohortVersionRead"
@@ -333,6 +374,8 @@ class StoreScan(NamedTuple):
     unplaced: Tuple[Tuple[Optional[str], str], ...]
     runs: Dict[Tuple[Any, ...], Tuple[str, ...]]
     digests: Dict[str, str]
+    imported: Dict[str, Dict[str, Any]]
+    imported_unread: FrozenSet[str]
 
     def status(self, key: Tuple[Any, ...]) -> KeyStatus:
         """The group's description: ``contested`` when any two of its distinct
@@ -454,6 +497,11 @@ def scan_report_store(version: "CohortVersionRead") -> StoreScan:
     (``unplaced``); a report that parses but that `build_record` refuses is a
     note on the group its manifest names (`report_key`), when it names one, and
     otherwise listed by its run likewise.
+
+    **Beside each report it reads, the run's mark** (`read_imported`, SPEC
+    I.5): one naming the bytes read is ``imported``, one that cannot be read
+    or names other bytes ``imported_unread``, whatever `build_record` makes
+    of the report. The usage history is never read for it.
     """
     from src.evaluation.cohort_registry import (
         REPORT_FILE,
@@ -468,6 +516,8 @@ def scan_report_store(version: "CohortVersionRead") -> StoreScan:
     unbuilt: Dict[Tuple[Any, ...], List[Tuple[str, str]]] = {}
     unplaced: List[Tuple[Optional[str], str]] = []
     digests: Dict[str, str] = {}
+    imported: Dict[str, Dict[str, Any]] = {}
+    imported_unread: set = set()
 
     names: List[str] = []
     reports: Optional[Path] = None
@@ -501,6 +551,11 @@ def scan_report_store(version: "CohortVersionRead") -> StoreScan:
             unplaced.append((name, f"{path} could not be read: {type(exc).__name__}: {exc}"))
             continue
         digests[name] = digest
+        mark, unread = read_imported(run_dir, digest)
+        if mark is not None:
+            imported[name] = {key: mark[key] for key in _IMPORTED_SHOWN}
+        elif unread is not None:
+            imported_unread.add(name)
         try:
             record = build_record(report, digest)
         except (ValueError, RecursionError) as exc:
@@ -519,7 +574,105 @@ def scan_report_store(version: "CohortVersionRead") -> StoreScan:
         grouped.setdefault(record_key(record), {})[name] = (name, record)
     return StoreScan(version, grouped, {key: tuple(p) for key, p in unbuilt.items()},
                      tuple(unplaced), {key: tuple(sorted(runs)) for key, runs in grouped.items()},
-                     digests)
+                     digests, imported, frozenset(imported_unread))
+
+
+# ---------------------------------------------------------------------------
+# The mark of a run imported from a package (SPEC I.5)
+# ---------------------------------------------------------------------------
+def _mark_problem(mark: Any) -> Optional[str]:
+    """Why `mark` is not a mark this version reads, naming the field and
+    never its value, or None: exactly `_IMPORTED_KEYS`, the format, a
+    package name of at most 200 characters, a UTC time, three digests and a
+    revision (hex) or null."""
+    if not isinstance(mark, dict) or sorted(mark) != list(_IMPORTED_KEYS):
+        return "it does not hold exactly the keys of a mark"
+    if mark["format"] != _IMPORTED_FORMAT:
+        return "its format is not one this version reads"
+    package = mark["package"]
+    if not (isinstance(package, str) and package.strip() and len(package) <= _TEXT_MAX_CHARS):
+        return "its package is not a name"
+    if not (isinstance(mark["imported_at"], str) and _UTC_TIME.fullmatch(mark["imported_at"])):
+        return "its imported_at is not a time in UTC"
+    for key in ("checkpoint_sha256", "manifest_sha256", "report_sha256"):
+        if not (isinstance(mark[key], str) and _DIGEST.fullmatch(mark[key])):
+            return f"its {key} is not a SHA-256"
+    revision = mark["revision"]
+    if not (revision is None or (isinstance(revision, str) and _REVISION.fullmatch(revision))):
+        return "its revision is not a revision"
+    return None
+
+
+def write_imported(run_dir: Path, *, package: str, manifest_sha256: str, report_sha256: str,
+                   checkpoint_sha256: str, revision: Optional[str],
+                   at: Optional[datetime] = None) -> Dict[str, Any]:
+    """**Mark the run in `run_dir` as measured on another server** (SPEC I.5):
+    ``imported.json`` beside its report, naming the package it came in (its
+    name and the digest of its record), when it was imported, the report and
+    checkpoint digests, and the exporting server's code revision (None when
+    it recorded none). Written **without replacing anything**
+    (`publish_bytes(replace=False)`), by the package import before the run is
+    published, so a published imported run arrives with its mark in the one
+    rename (`src.evaluation.package_results.commit`). Returns the mark.
+
+    Raises:
+        ValueError: a value a mark cannot hold; nothing was written.
+        FileExistsError: the run holds a mark already; it is kept as it is.
+        OSError: the write failed; nothing is left.
+    """
+    from src.utils.file_modes import publish_bytes
+
+    mark = {"format": _IMPORTED_FORMAT, "package": package, "manifest_sha256": manifest_sha256,
+            "imported_at": _utc(at), "report_sha256": report_sha256,
+            "checkpoint_sha256": checkpoint_sha256, "revision": revision}
+    problem = _mark_problem(mark)
+    if problem is not None:
+        raise ValueError(f"a mark of an imported run cannot be written: {problem}. Nothing "
+                         "was written.")
+    data = json.dumps(mark, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode("ascii")
+    publish_bytes(Path(run_dir) / IMPORTED_FILE, data, replace=False)
+    return mark
+
+
+def read_imported(run_dir: Path, report_sha256: str
+                  ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """**The mark of the run in `run_dir`, for the report bytes `report_sha256`**
+    (SPEC I.5): ``(mark, None)`` when ``imported.json`` reads and names those
+    bytes; ``(None, None)`` when the run holds none (measured here); ``(None,
+    problem)`` when it cannot be read, is not a mark this version reads, or
+    names other report bytes (where the run was measured cannot be verified).
+
+    Opened with `open_regular` inside the run directory (no link, no FIFO),
+    read bounded to 64 kB and parsed with `strict_json`, by its exact keys:
+    plain data, so any surface may show it. It is never hashed: the mark binds
+    the report by the digest the caller read. The problem names the file and
+    the field, never a value from it."""
+    from src.config.plain_data import strict_json
+    from src.utils.fingerprint import ReadOutside, open_regular
+
+    run_dir = Path(run_dir).resolve()
+    path = run_dir / IMPORTED_FILE
+    if not os.path.lexists(path):
+        return None, None
+    try:
+        with open_regular(path, within=run_dir) as handle:
+            data = handle.read(_IMPORTED_MAX_BYTES + 1)
+    except (OSError, ReadOutside) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else type(exc).__name__
+        return None, f"its {IMPORTED_FILE} cannot be read ({reason})"
+    if len(data) > _IMPORTED_MAX_BYTES:
+        return None, f"its {IMPORTED_FILE} is larger than a mark is"
+    try:
+        mark = strict_json(data, IMPORTED_FILE, depth=2, values=len(_IMPORTED_KEYS) + 1)
+    except ValueError as exc:
+        return None, f"its {IMPORTED_FILE} is not a mark this version reads ({exc})"
+    problem = _mark_problem(mark)
+    if problem is not None:
+        return None, f"its {IMPORTED_FILE} is not a mark this version reads: {problem}"
+    if mark["report_sha256"] != report_sha256:
+        return None, f"its {IMPORTED_FILE} names other report bytes than the run holds"
+    return mark, None
 
 
 # ---------------------------------------------------------------------------
@@ -717,6 +870,30 @@ def record_registration(
     return entry
 
 
+def record_import(
+    version: "CohortVersionRead",
+    *,
+    run_id: str,
+    report_sha256: str,
+    checkpoint_sha256: str,
+    package: str,
+    manifest_sha256: str,
+    revision: Optional[str],
+    at: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Append one report a package import added to the version (``imported``)
+    to its usage history (SPEC I.5): the run, the report and checkpoint
+    digests, and the package, its record's digest and the exporting server's
+    revision, as the run's mark (`write_imported`) says them. Written by the
+    import (`src.evaluation.package_results.commit`) as `record_registration`
+    is by a registration: the event, which decides nothing. Returns the entry."""
+    entry = _usage("imported", at, run_id=run_id, report_sha256=report_sha256,
+                   checkpoint_sha256=checkpoint_sha256, package=package,
+                   manifest_sha256=manifest_sha256, revision=revision)
+    _append_entry(version, USAGE_FILE, entry)
+    return entry
+
+
 def read_usage_history(
     version: "CohortVersionRead",
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -794,6 +971,7 @@ def read_investigation_notes(
 
 __all__ = [
     "CONTEST_STATES",
+    "IMPORTED_FILE",
     "KeyStatus",
     "NOTES_FILE",
     "APPEND_LOCK_GRACE_SECONDS",
@@ -808,11 +986,14 @@ __all__ = [
     "USAGE_KINDS",
     "add_investigation_note",
     "locate_store_report",
+    "read_imported",
     "read_investigation_notes",
     "read_report",
     "read_usage_history",
+    "record_import",
     "record_registration",
     "record_test_run",
     "scan_report_store",
     "store_report_parts",
+    "write_imported",
 ]
