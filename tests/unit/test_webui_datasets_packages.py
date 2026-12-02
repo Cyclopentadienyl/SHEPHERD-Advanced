@@ -281,7 +281,8 @@ def test_a_chosen_package_keeps_its_row_and_its_preview_follows_its_decisions(wo
     rest = _text(out["rest"])
     order = ["Dataset", "● New", "Models", "Trained from",
              "○ " + pp.not_in_it_words(2), "▲ Continuing this model will be refused here",
-             "Source files 4 to add", "To copy 1.5 GB · 230 GB free here", "Exported (UTC)",
+             "Source files 4 to add: 12 MB in the source files folder",
+             "To copy 1.5 GB · 230 GB free here", "Exported (UTC)",
              "2026-12-02 07:44", "Revision cfb5de0a1b2c", pp.IMPORT_NOTE_CHOSEN]
     places = [rest.find(words) for words in order]
     assert -1 not in places and places == sorted(places), (places, rest)
@@ -305,7 +306,7 @@ def test_the_same_dataset_says_its_relation_and_never_its_fingerprint(world, mon
     rest = _text(out["rest"])
     assert "Dataset" not in rest.split("Models")[0] and ps.FP_LAB_A[:12] not in out["rest"]
     assert "○ Already here" in rest and "● New" in rest
-    assert "Source files 3 to add, 1 already kept here" in rest
+    assert "Source files 3 to add, 1 already kept here: 9 MB in the source files folder" in rest
     assert "212 MB, the rest already here" in rest
     assert out["drawn"]["into"] == "demo"
 

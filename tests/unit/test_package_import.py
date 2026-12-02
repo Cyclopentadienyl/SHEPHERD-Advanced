@@ -191,16 +191,6 @@ class _Said:
         pass
 
 
-@pytest.fixture
-def sigint_kept():
-    """The process's SIGINT handler put back after a test whose import
-    committed with a progress: a commit's hold stays for the rest of a
-    child's life (`workspace_build.hold_cancel`), here the test process's."""
-    previous = signal.getsignal(signal.SIGINT)
-    yield
-    signal.signal(signal.SIGINT, previous)
-
-
 def _refused(package, b, reason, *words, **changes):
     from src.evaluation.package_transfer import TransferRefused
 
@@ -460,7 +450,7 @@ def test_a_differing_fixture_here_refuses_the_gene_run_by_name(world, pkg, b):
 
 @pytest.mark.parametrize("here", ["differs", "unreadable"])
 def test_a_fixture_here_that_is_not_the_packages_is_not_written_nor_said_as_here(
-        world, pkg, b, sigint_kept, here):
+        world, pkg, b, here):
     """P3-R3 (C.2): the package's fixture is compared with the one here by
     its three digests. One that differs, or cannot be read here, is neither
     written nor said to be here: with no gene or patients-like-me run, the
@@ -1090,7 +1080,7 @@ ORPHANED_AT = ["the last check", "the fixture", "the first run", "the last run",
 
 @pytest.mark.parametrize("at", range(len(ORPHANED_AT)), ids=ORPHANED_AT)
 def test_a_reuse_commit_orphaned_part_way_finishes_and_ends_published(
-        world, pkg, b, tmp_path, monkeypatch, sigint_kept, at):
+        world, pkg, b, tmp_path, monkeypatch, at):
     """P3-R1 (C.5, §2.7): a reused workspace's commit is one unit. Orphaned
     at its last parent check, it adds nothing; orphaned after any of its
     publishes, the fixture, every run and the import record are published
@@ -1577,7 +1567,7 @@ def test_without_a_registry_the_results_are_not_added_and_the_rest_is_imported(
 
 
 def test_with_a_registry_each_result_is_checked_added_marked_and_registered(
-        world, made, drive, b, reg, sigint_kept):
+        world, made, drive, b, reg):
     from src.evaluation.report_store import IMPORTED_FILE
     from src.evaluation.sidecar import read_ledger
 
@@ -1732,7 +1722,7 @@ def test_a_package_without_test_results_says_nothing_of_them(made, drive, b, reg
 
 
 def test_a_result_this_import_adds_outside_the_deployment_s_registry_is_kept_not_registered(
-        made, drive, b, reg, monkeypatch, sigint_kept):
+        made, drive, b, reg, monkeypatch):
     from src.config.server_settings import ENV_REGISTRY
 
     monkeypatch.delenv(ENV_REGISTRY)
@@ -1745,7 +1735,7 @@ def test_a_result_this_import_adds_outside_the_deployment_s_registry_is_kept_not
 
 
 def test_results_alone_added_to_a_workspace_here_are_committed_under_the_held_cancel(
-        world, made, drive, b, reg, monkeypatch, sigint_kept):
+        world, made, drive, b, reg, monkeypatch):
     """Every run of the package already here, its test results new: the
     results are checked against the checkpoints found here, committed with
     SIGINT held as any first publish is (I.3.6 step 1), and registered beside
@@ -1961,7 +1951,7 @@ def test_a_results_commit_failing_after_published_leaves_them_not_added_and_exit
 
 
 def test_results_of_a_model_not_added_at_the_publish_are_not_added(
-        made, drive, b, reg, monkeypatch, sigint_kept):
+        made, drive, b, reg, monkeypatch):
     """Into a workspace here, a run of the package's name appears at the
     publish, so its model is not added: the test results it measured are not
     added either (I.3.3 check 5 holds at the commit, not only at the stage),

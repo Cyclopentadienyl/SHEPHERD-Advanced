@@ -1194,6 +1194,35 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   under the lanes' slot): 399 passed, 1 failed, `test_webui_datasets.py`'s browser search test, which fails alone at
   7371733 too (the build form's select, not changed here). `lint-imports`: 5 kept, 0 broken. `ruff` on the changed
   files: one new finding, UP006 for `closing`'s `Dict`, written as the module writes every type.
+- **2026-12-02, the integration's fixes (E.7; its full suite's FS-1): Export's line in Models' foot is a row of the shared
+  kind.** Export with its workspace… and its line are one `shep-beside` row in the foot grid's `export` area
+  (`model_export.ROW_ID`; the grid is `"detail detail" "load export" "reason reason" "note note"`): the line stands beside
+  Export while that row holds it on one line, else on a line of its own under Export, from Export's edge, as Datasets'
+  footers draw theirs; Load keeps the row's first line. A longer line of Export's goes by the same rule, so it is drawn
+  under Export, above Load's reason (amends lane P5-fix's "a longer line under Load's reason, from Export's edge"). The
+  P5-fix grid's cell beside the buttons (`xbeside`) could not move the phrase under them: with no transfer folder set,
+  "Needs a transfer folder" ran 56 to 76 px past the page's right edge at 1550, 1366 and 1280 wide
+  (`test_webui_shell.py`'s configured walk failed at 1280 x 720 since `7371733`).
+- **2026-12-02, the integration's fixes (E.2; its two-server run's F5): the source files' bytes are said where they go.**
+  The import preview's Source files row says the bytes it adds and where: "4 to add: 6.3 kB in the source files folder"
+  (`ImportPreview.sources_bytes`, the sources to add, never those kept here), as the results box says its bytes in the
+  registry; To copy stays the workspaces' disk and its free space. A dataset package of 77.1 kB with 4 sources read
+  "To copy 70.8 kB" and no size for the 6.3 kB of sources.
+- **2026-12-02, the integration's fixes: the checks as run.** The regression tests: `test_webui_models_export.py`'s package
+  walk gains the state `no_transfer` (`models_states`, Export dimmed by its phrase), where at 1280 x 720 the phrase is
+  under Export from its edge and nothing scrolls sideways, beside it at 1850 x 960 (with HEAD's foot: "sideways-scroll …
+  76 px … (first: \"Needs a transfer folder\")"); the foot's style-sheet and structure test; `test_packages_service.py`
+  and `test_webui_datasets_packages.py` for the sources' bytes (4 fail with the bytes not counted or not said). Test
+  only: every unit test now puts the process's SIGINT handler back (`tests/unit/conftest.py`; FS-2: an import with a
+  progress in process left `hold_cancel`'s handler, and `test_probe_m5_acceptance` failed after it in the suite's order;
+  the module's own `sigint_kept` fixture retired); the datasets search test reads the select's options once they are
+  drawn for the text typed (FS-3: Gradio 6.30's Dropdown filters one frame after the last key; with frames slowed to
+  400 ms while typing, the old read failed 3 of 3 and the new one passed 3 of 3). Each broken variant caught. From the
+  real launcher (an archive of the working tree, CPU): Models with no transfer folder, 0 px sideways at 1850 x 960 and
+  1280 x 720; Import package… with a workspace package of 4 sources: "Source files 4 to add: 6.3 kB in the source files
+  folder", "To copy 70.9 kB · 9.5 GB free here". The affected test files once: the five WebUI files (`test_webui_shell.py`,
+  whose configured walk failed, among them) 447 passed; `test_package_import.py`, `test_probe_m5_acceptance.py` after it
+  and `test_packages_service.py` 261 passed; `lint-imports` 5 kept, 0 broken.
 
 ---
 

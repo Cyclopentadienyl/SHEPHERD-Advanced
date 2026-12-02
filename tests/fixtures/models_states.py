@@ -17,7 +17,9 @@ of the last fine-tune measured here and one of lab-a's copy marked as imported
 (`report_store.write_imported`: "Measured on another server", I.5); an empty
 transfer folder (on this server's own disk).
 
-**A state** (`STATES`, `use_state`) chooses the workspaces folder and what the
+**A state** (`STATES`, `use_state`) chooses the workspaces folder, whether the
+transfer folder is set (``no_transfer``: idle with none set, so Export with its
+workspace… is dimmed by its phrase "Needs a transfer folder"), and what the
 runner answers for the latest package export (none, running, done, failed):
 stand-ins of `TrainingManager.last_job`, `running_jobs` and `busy_reason`, as the
 Datasets states do; every state here is one a job's record produces.
@@ -39,7 +41,7 @@ FT2 = "20261130-142000_disease-tuned_ef56ab"
 PACKAGE = "demo-disease-20261202"
 EXPORT_JOB = "package_export-20261202-074000-ab12cd"
 #: The states walked: each the workspaces folder shown and the latest export.
-STATES = ("idle", "running", "done", "failed", "grey")
+STATES = ("idle", "no_transfer", "running", "done", "failed", "grey")
 
 
 def _put(ws: Path, run: str, name: str, payload: Dict[str, Any], stamp: float) -> str:
@@ -201,7 +203,10 @@ def use_state(state: str, world: Mapping[str, Any], after: Any = None) -> Iterat
         mp.setenv("SHEPHERD_WORKSPACES_ROOT",
                   str(world["grey_root"] if state == "grey" else world["root"]))
         mp.setenv("SHEPHERD_REGISTRY", str(world["registry"]))
-        mp.setenv("SHEPHERD_TRANSFER_DIR", str(world["transfer"]))
+        if state == "no_transfer":
+            mp.delenv("SHEPHERD_TRANSFER_DIR", raising=False)
+        else:
+            mp.setenv("SHEPHERD_TRANSFER_DIR", str(world["transfer"]))
         real = training_manager.last_job
         mp.setattr(training_manager, "last_job",
                    lambda kind: jobs.get(kind) if kind == "package_export" else real(kind))
@@ -238,6 +243,8 @@ PARENT = [{"click": "#shep-mp-detail-top details[data-keep^='recorded:'] > summa
 #: Each view walked: ``(tag, state, after, steps)`` (`use_state`).
 VIEWS: Tuple[Tuple[str, str, Any, List[Dict[str, Any]]], ...] = (
     ("M1_foot", "idle", None, [*BY_FAMILY, *FIND_FT2]),
+    ("M0_no_transfer", "no_transfer", None, [*BY_FAMILY, *FIND_FT2,
+                                             {"wait": "#shep-mp-export-note .shep-why-line"}]),
     ("M2_aside", "idle", None, [*BY_FAMILY, *FIND_FT2, *OPEN]),
     ("M3_choices", "idle", None, [*BY_FAMILY, *FIND_FT2, *OPEN, *CHOICES]),
     ("X5_running", "running", None, [{"wait": "#shep-mp-export-cancel"}]),

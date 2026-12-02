@@ -1998,11 +1998,14 @@ def create_models_page(ctx: Any) -> None:
                                               js_on_load=r.TRIGGER_JS)
                 parts["usage"] = plain_html("", elem_id="shep-mp-usage", visible=False)
                 parts["results"] = rs.create_results_segment()
-        # Export with its workspace… beside Load, its own line under Load's (SPEC E.7's
-        # foot grid, `PAGE_CSS`): the causes it shares with Load are Load's line's.
-        parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False, elem_id=me.EXPORT_ID,
-                                    scale=0)
-        parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS)
+        # Export with its workspace… beside Load, its own line beside it while their row holds
+        # it, else under it (SPEC E.7's foot grid, `PAGE_CSS`: the shared ``shep-beside`` row);
+        # the causes it shares with Load are Load's line's.
+        with gr.Row(elem_id=me.ROW_ID, elem_classes=["shep-beside-row"]):
+            parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False, elem_id=me.EXPORT_ID,
+                                        scale=0)
+            parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS,
+                                              elem_classes=["shep-beside"])
         return column
 
     def aside() -> Dict[str, Any]:
@@ -2356,10 +2359,9 @@ PAGE_CSS = f"""
    lines beside it at 1550, 1366 and 1280; V-RB2-4: never a squeezed column). */
 {_PAGE} {_LIST} > .shep-model-foot {{
   grid-area: foot; min-height: 0; display: grid !important; margin: 0 !important;
-  grid-template-columns: max-content max-content minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
-  grid-template-areas: "detail detail detail" "load export xbeside" "reason reason reason"
-                       ". xreason xreason" "note note note";
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "detail detail" "load export" "reason reason" "note note";
   align-items: center; gap: 0 !important; padding: 0 0 12px !important;
   background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px;
 }}
@@ -2367,22 +2369,23 @@ PAGE_CSS = f"""
    from the bottom border: the foot pads its end, its lines only their tops (the sweep's L7 LOOK3:
    the reason line sat 3-6 px from the border, the note alone padded under itself). */
 {_PAGE} {_LIST} > .shep-model-foot > #shep-mp-detail {{ grid-area: detail; align-self: stretch; min-height: 0; gap: 0 !important; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-load {{ grid-area: load; justify-self: start; margin: 12px 0 0 16px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-load {{ grid-area: load; justify-self: start; align-self: start; margin: 12px 0 0 16px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason {{ grid-area: reason; padding: 0 16px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason:has(.shep-reason) {{ padding-top: 8px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ grid-area: note; padding: 0 16px; }}
 /* Export with its workspace… beside Load (SPEC E.7), as wide as its words; its own line names it
    alone (a cause Load shares is said once, by Load's line), so it is drawn by Export, never from
-   Load's edge (review UX-9): its reason's short phrase beside it, on the buttons' row, as
-   Datasets' footers draw theirs; a longer line under Load's reason, from Export's edge. */
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export {{ grid-area: export; justify-self: start; margin: 12px 0 0 12px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{
-  grid-area: xreason; padding: 0 16px 0 12px;
+   Load's edge (review UX-9): Export and its line are one row of the shared kind
+   (`shep-beside-row`, as Datasets' footers draw theirs), the line beside Export while that row
+   holds it on one line, else on a line of its own under Export, from Export's edge. Load stays
+   on the row's first line (`align-self: start`). *A grid cell beside the buttons (P5-fix,
+   ``xbeside``) could not move the phrase under them: with no transfer folder set, "Needs a
+   transfer folder" ran 56 to 76 px past the page's right edge at 1550, 1366 and 1280 wide
+   (the integration's FS-1, 2026-12-02).* */
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-row {{
+  grid-area: export; align-self: start; min-width: 0; margin: 12px 0 0 12px !important; padding: 0 16px 0 0 !important;
 }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-reason) {{ padding-top: 8px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-why-line) {{
-  grid-area: xbeside; align-self: center; padding: 12px 16px 0 12px;
-}}
+{_PAGE} #shep-mp-export-note .shep-reason {{ margin: 0; }}
 {_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 4px; }}
 {_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}

@@ -941,21 +941,26 @@ def test_cancel_sends_the_job_the_aside_drew(demo, monkeypatch):
     assert sent == ["package_export-1"]
 
 
-def test_the_page_style_sheet_draws_the_foot_grid_and_hides_the_foot_under_the_aside():
+def test_the_page_style_sheet_draws_the_foot_grid_and_hides_the_foot_under_the_aside(demo):
     """E.7 and review UX-9: Export's own line names Export alone, so it is drawn by Export,
-    never from Load's edge: its phrase beside it in the buttons' row (``xbeside``), a longer
-    line under Load's reason from Export's column (``. xreason xreason``)."""
+    never from Load's edge. The integration's FS-1 (2026-12-02): Export and its line are one
+    row of the shared ``shep-beside`` kind in the foot's ``export`` area, the line beside Export
+    while the row holds it, else under it (a grid cell beside the buttons, ``xbeside``, could
+    not move it there and ran past the page's edge); Load keeps the row's first line."""
     css = mp.PAGE_CSS
-    assert ('grid-template-areas: "detail detail detail" "load export xbeside" '
-            '"reason reason reason"\n                       ". xreason xreason" "note note note";'
+    assert ('grid-template-areas: "detail detail" "load export" "reason reason" "note note";'
             ) in css
-    assert "grid-template-columns: max-content max-content minmax(0, 1fr);" in css
+    assert "grid-template-columns: max-content minmax(0, 1fr);" in css
+    assert "grid-area: xbeside" not in css and "grid-area: xreason" not in css
     assert (":has(> .shep-model-aside:not(.hide):not(.hidden)) > .shep-model-foot "
             "{ display: none !important; }") in css
-    assert "#shep-mp-export { grid-area: export;" in css
-    assert "#shep-mp-export-note {\n  grid-area: xreason;" in css
-    assert ("#shep-mp-export-note:has(.shep-why-line) {\n  grid-area: xbeside; "
-            "align-self: center;") in css
+    assert f"> .shep-model-foot > #{me.ROW_ID} {{\n  grid-area: export; align-self: start;" in css
+    assert "#shep-models-research-load { grid-area: load; justify-self: start; align-self: start;" in css
+    row = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == me.ROW_ID)
+    assert "shep-beside-row" in row.elem_classes
+    assert [c.elem_id for c in row.children] == [me.EXPORT_ID, me.NOTE_ID]
+    note = row.children[1]
+    assert "shep-beside" in note.elem_classes
 
 
 def test_loads_d8_line_names_export_too():
@@ -974,7 +979,9 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     """Each state of `tests.fixtures.models_states.VIEWS` at 1850 x 960 and 1280 x 720 (and
     960 x 1080 for the aside and the grey tree), operator, and a read-only viewer's Models:
     the shared walk's layout and UI rules find nothing, each fingerprint is drawn once, and
-    the grey generations are no tab stop. Screenshots under ``SHEP_SHOTS`` when set."""
+    the grey generations are no tab stop; with no transfer folder set, Export's phrase is
+    beside it or under it, never past the page's edge (the integration's FS-1, 2026-12-02).
+    Screenshots under ``SHEP_SHOTS`` when set."""
     pytest.importorskip("torch")
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import (
@@ -1008,6 +1015,12 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
                # Review UX-1: each box opens a group; UX-6: the measured mark wholly inside its
                # table's wrap, the wrap at its start (never scrolled sideways to show it).
                " gaps: (" + ps.BOX_GAPS_JS + ")('#shep-mp-export-body'),"
+               # FS-1: Export's box and its phrase's line, where the phrase is drawn.
+               " xline: (() => { const b = document.getElementById('shep-mp-export'),"
+               " l = document.querySelector('#shep-mp-export-note .shep-why-line');"
+               " if (!b || !l || !l.getClientRects().length) return null;"
+               " const q = b.getBoundingClientRect(), w = l.getBoundingClientRect();"
+               " return [q.left, q.top, q.right, q.bottom, w.left, w.top, w.right, w.bottom]; })(),"
                " measured: [...document.querySelectorAll('.shep-rs-tbl .shep-measured')]"
                ".filter((m) => m.getClientRects().length).map((m) => {"
                " const w = m.closest('.shep-rs-wrap').getBoundingClientRect(),"
@@ -1067,6 +1080,16 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     gaps = [g for s in seen if s.get("tag", "").startswith(("M2", "M3"))
             for g in (s["extra"].get("gaps") or [])]
     assert gaps and all(g is None or 15.5 <= g <= 24.5 for g in gaps), gaps
+    # The integration's FS-1 (2026-12-02): with no transfer folder set, Export's phrase stands
+    # beside it where the buttons' row holds it on one line (1850 x 960), else on a line of its
+    # own under Export, from Export's edge (1280 x 720), never past the page's right edge (the
+    # layout rules' sideways-scroll, above: 68 px at 1280 x 720 with the phrase in a grid cell).
+    xline = {s["size"]: s["extra"]["xline"] for s in seen if s.get("tag") == "M0_no_transfer"}
+    assert set(xline) == {"1850x960", "1280x720"}, xline
+    left, top, right, bottom, at, line_top, _, line_bottom = xline["1850x960"]
+    assert at >= right and line_top < bottom and line_bottom > top, xline
+    left, top, right, bottom, at, line_top, _, _ = xline["1280x720"]
+    assert line_top >= bottom - 0.5 and abs(at - left) <= 0.5, xline
     measured = {s["tag"]: s["extra"]["measured"] for s in seen
                 if s.get("tag", "").startswith("T") and s["size"] == "1850x960"}
     assert set(measured) == {"T1_results", "T2_results_newest"}, measured

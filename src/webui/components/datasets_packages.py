@@ -464,9 +464,11 @@ def _run_warn(template: str, run: Sequence[str]) -> str:
 
 
 def sources_words(preview: Any) -> str:
-    """**Source files** (E.2): "4 to add", "3 to add, 1 already kept here", "All 4 already kept
-    here", "○ Not added: no source files folder is set." (or "…cannot be used."), "None in
-    this package"."""
+    """**Source files** (E.2): "4 to add: 6.3 kB in the source files folder", "3 to add, 1
+    already kept here: …", "All 4 already kept here", "○ Not added: no source files folder is
+    set." (or "…cannot be used."), "None in this package". The bytes to add are said here,
+    where they go, as the test results' are in the registry: To copy counts the workspaces'
+    disk alone (*2026-12-02, the integration's F5*)."""
     states = [state for _role, state in preview.sources]
     if not states:
         return "None in this package"
@@ -475,7 +477,10 @@ def sources_words(preview: Any) -> str:
     add, kept = states.count("to_add"), states.count("already_kept")
     if not add:
         return r.e(f"All {kept} already kept here")
-    return r.e(f"{add} to add" + (f", {kept} already kept here" if kept else ""))
+    words = f"{add} to add" + (f", {kept} already kept here" if kept else "")
+    if preview.sources_bytes:
+        words += f": {size_words(preview.sources_bytes)} in the source files folder"
+    return r.e(words)
 
 
 def copy_words(preview: Any) -> str:

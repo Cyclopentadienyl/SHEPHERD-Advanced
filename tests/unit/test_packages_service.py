@@ -668,6 +668,10 @@ def test_a_package_new_to_this_server_goes_into_a_new_workspace_under_its_name(
                                     ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype"))
     assert preview.need_bytes == sum(m.size for m in manifest.members
                                      if not m.path.startswith("sources/"))
+    # The integration's F5 (2026-12-02): the sources' bytes, which go to the source files
+    # folder, are counted apart (the preview said none, so To copy read as the whole cost).
+    assert preview.sources_bytes == sum(m.size for m in manifest.members
+                                        if m.path.startswith("sources/")) > 0
     assert preview.nothing_to_add is False and preview.free_bytes > 0
     form = packages.ImportForm(package.name, manifest.sha256, WORKSPACE, None)
     assert packages.check_import(form, preview) == {}
@@ -792,6 +796,7 @@ def test_each_source_is_to_add_already_kept_or_not_added_with_why(world, made, d
     says why in the job's own words (the import still runs)."""
     from src.api.services import packages
     from src.evaluation.package_transfer import NO_SOURCES_FOLDER, SOURCES_FOLDER_UNUSABLE
+    from src.kg.package_format import read_manifest
 
     root, sources = b
     shutil.rmtree(sources)
@@ -805,10 +810,15 @@ def test_each_source_is_to_add_already_kept_or_not_added_with_why(world, made, d
                                      "phenotype_hpoa": "to_add",
                                      "genes_to_phenotype": "to_add"}
     assert preview.sources_cause is None
+    # F5: the bytes of the three to add, never the kept one's.
+    carried = {source.role: source.filename for source in read_manifest(package).sources}
+    sizes = {m.path: m.size for m in read_manifest(package).members}
+    assert preview.sources_bytes == sum(sizes[f"sources/{carried[role]}"] for role in
+                                        ("mondo", "phenotype_hpoa", "genes_to_phenotype"))
     _serve(monkeypatch, root=root, transfer=drive)
     unset = packages.preview_import(package.name)
     assert {state for _role, state in unset.sources} == {"not_added"}
-    assert unset.sources_cause == NO_SOURCES_FOLDER
+    assert unset.sources_cause == NO_SOURCES_FOLDER and unset.sources_bytes == 0
     _serve(monkeypatch, root=root, sources=tmp_path / "gone", transfer=drive)
     gone = packages.preview_import(package.name)
     assert {state for _role, state in gone.sources} == {"not_added"}

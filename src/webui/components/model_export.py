@@ -82,6 +82,8 @@ from src.webui.shell import plain_html
 #: The element ids (SPEC E.7), the page's style sheet and the tests name them.
 EXPORT_ID = "shep-mp-export"
 NOTE_ID = "shep-mp-export-note"
+#: Export and its line, one row of the shared ``shep-beside`` kind in Models' foot.
+ROW_ID = "shep-mp-export-row"
 GO_ID = "shep-mp-export-go"
 CLOSE_ID = "shep-mp-export-close"
 CANCEL_ID = "shep-mp-export-cancel"
@@ -712,7 +714,7 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
 __all__ = [
     "ANCESTORS_ID", "CANCEL_ID", "CLOSED", "CLOSE_ID", "EXPORT_ID", "FORM", "GO_ID",
     "HANDOFF_ID", "JOB", "ModelExportHost", "ModelExportView", "NAME_ID", "NOTE_ID", "PARTS",
-    "RESULTS_ID", "SHOW_IT", "SOURCES_ID", "build_aside", "create_model_export", "draw",
+    "RESULTS_ID", "ROW_ID", "SHOW_IT", "SOURCES_ID", "build_aside", "create_model_export", "draw",
     "foot_state", "form_of", "form_parts", "head_html", "job_model", "plan_for",
     "recorded_values", "settle",
 ]

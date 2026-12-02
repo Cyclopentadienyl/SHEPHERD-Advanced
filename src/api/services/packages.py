@@ -96,6 +96,7 @@ from src.kg.package_format import (
     LINEAGE_FILES_MAX,
     LINEAGE_MAX,
     MAX_MEMBERS,
+    TOPS,
     Generation,
     Manifest,
     package_name_problem,
@@ -110,6 +111,8 @@ __all__ = [
     "start_export", "start_import",
 ]
 
+#: A package's folder of source files (A.2).
+SOURCES_TOP = TOPS[2]
 #: The runner's job types (their `JOB_TYPES` rows).
 EXPORT_KIND = "package_export"
 IMPORT_KIND = "package_import"
@@ -1245,7 +1248,11 @@ class ImportPreview:
     ``already_here``, ``differs`` or ``none``; `sources` each as ``(role,
     state)``, ``to_add``, ``already_kept`` or ``not_added`` (why:
     `sources_cause`); `need_bytes` the workspace and run bytes to copy,
-    `free_bytes` the free space where the workspaces are (None: unknown); and
+    `free_bytes` the free space where the workspaces are (None: unknown);
+    `sources_bytes` the bytes of the source files to add, which go to the
+    source files folder, not where the workspaces are (*2026-12-02, the
+    integration's F5: the preview said no size for them, so its "To copy"
+    read as the package's whole cost less 6.3 kB of sources*); and
     `nothing_to_add`, test results aside (`adds_nothing` takes the form's
     box).
 
@@ -1282,6 +1289,7 @@ class ImportPreview:
     nothing_to_add: bool
     lineage_grey: int = 0
     best_weights_in: Optional[Tuple[str, str]] = None
+    sources_bytes: int = 0
     results: Tuple[Tuple[str, str, str], ...] = ()
     results_versions: Tuple[Tuple[str, str], ...] = ()
     results_cause: Optional[str] = None
@@ -1537,7 +1545,7 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
                 need += _members_bytes(manifest, f"{RUNS_DIRNAME}/{run.layout}/{run.name}/")
 
     sources: List[Tuple[str, str]] = []
-    sources_cause = None
+    sources_cause, sources_bytes = None, 0
     sources_setting = server_settings.sources_directory(environ)
     sources_dir = Path(sources_setting.value) if sources_setting.available else None
     for source in sorted(manifest.sources, key=lambda entry: SOURCE_ROLES.index(entry.role)):
@@ -1550,6 +1558,8 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
             source_store.resolve(sources_dir, source.role, source.sha256)
         except source_store.SourceRefused:
             sources.append((source.role, "to_add"))
+            sources_bytes += sum(member.size for member in manifest.members
+                                 if member.path == f"{SOURCES_TOP}/{source.filename}")
         else:
             sources.append((source.role, "already_kept"))
     free = None
@@ -1565,7 +1575,8 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
         item=item, same_as=same_as, into=into, suggested=suggested,
         suggested_taken=suggested_taken, runs=tuple(runs), fixture=fixture,
         sources=tuple(sources), sources_cause=sources_cause, need_bytes=need, free_bytes=free,
-        nothing_to_add=nothing, lineage_grey=_lineage_grey(manifest, environ),
+        nothing_to_add=nothing, sources_bytes=sources_bytes,
+        lineage_grey=_lineage_grey(manifest, environ),
         best_weights_in=_best_weights_here(manifest, path, into, environ), **results,
         _package_dir=path, _root=root, _into_dir=into_dir,
         _sources_dir=sources_dir, _device=device, _manifest=manifest,

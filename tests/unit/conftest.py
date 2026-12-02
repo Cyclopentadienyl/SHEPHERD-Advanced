@@ -3,6 +3,7 @@ Shared fixtures for the unit tests.
 
 Module: tests/unit/conftest.py
 """
+import signal
 import sys
 import threading
 
@@ -59,3 +60,22 @@ def _app_state_flags_are_per_test():
         state._lifecycle = threading.Lock()
     for name, value in before.items():
         setattr(state, name, value)
+
+
+@pytest.fixture(autouse=True)
+def _sigint_handler_is_per_test():
+    """**The process's SIGINT handler is put back after every test.** A data
+    job's commit holds SIGINT from its last check on (`workspace_build.hold_cancel`:
+    a build's publish, a package export's rename, an import's publishes), and after
+    a publish it keeps the hold for the rest of the process, which is a job's child
+    there. A build, export or import run in process with a progress therefore left
+    its handler on the test process: every later test saw it, and the probe's check
+    that a runner job's signals reach the test process as they reach a child
+    (`test_probe_m5_acceptance`) failed in the full suite's order only (the
+    integration's FS-2, 2026-12-02: `test_package_import`'s import with no test
+    results was the first to leave it). Put back here for every test, not by each
+    test that remembers to ask (the module's own fixture did that for some)."""
+    before = signal.getsignal(signal.SIGINT)
+    yield
+    if before is not None and signal.getsignal(signal.SIGINT) is not before:
+        signal.signal(signal.SIGINT, before)
