@@ -208,7 +208,7 @@ def served(world, page, monkeypatch):
                 dsp.WORKSPACES, data, None, None, None, access, None, Row())))
         for role in (None, *sv.SOURCE_ROLES):
             steps.append((f"Sources {role}", lambda role=role: page["sources"].fn(
-                sv.VIEW, role, {}, {}, access, None, None, None)))
+                sv.VIEW, role, {}, {}, access, None, None)))
         values = list(bf.values_of([None] * len(bf.FIELDS)).values())
         steps.append(("build", lambda: page["build"].fn(dsp.WORKSPACES, data, bf.JOB, None, None,
                                                          [], access, None, {}, *values)))

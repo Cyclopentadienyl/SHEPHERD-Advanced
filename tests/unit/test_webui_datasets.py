@@ -2758,8 +2758,8 @@ def test_a_views_act_asked_after_another_view_was_chosen_shows_none_of_its_panel
         _data = {"act": "change"}
 
     assert all(u == gr.update() for u in sv._on_details_act(
-        dsp.WORKSPACES, sources, "mondo", {}, {}, allowed, {}, None, Change(), request))
-    opened = sv._on_details_act(sv.VIEW, sources, "mondo", {}, {}, allowed, {}, None, Change(),
+        dsp.WORKSPACES, sources, "mondo", {}, {}, allowed, {}, Change(), request))
+    opened = sv._on_details_act(sv.VIEW, sources, "mondo", {}, {}, allowed, {}, Change(),
                                 request)
     assert opened[2] is True and opened[4]["visible"] is True
 
@@ -2873,7 +2873,7 @@ def _hold_once(real, flags: Path):
 #: Each race: what is held, the view shown after it, and the panels that view must not show.
 _RACES = {
     "open": ("evaluation_import.read_intake", "sources", ("shep-ds-ev-form", "shep-ds-ev-side")),
-    "close": ("evaluation_import._discard", "sources", ("shep-ds-ev-side", "shep-ds-ev-form")),
+    "close": ("evaluation_import.import_state", "sources", ("shep-ds-ev-side", "shep-ds-ev-form")),
     "srcclose": ("sources_view._unsaved", "workspaces", ("shep-ds-src-side", "shep-ds-src-form")),
     "change": ("datasets_page.view_updates", "workspaces", ("shep-ds-src-form", "shep-ds-src-side")),
     "row": ("datasets_page.view_updates", "sources", ("shep-ds-ws-side", "shep-ds-ws-main")),
@@ -2990,11 +2990,13 @@ def test_a_built_workspaces_releases_are_said_once_in_its_details(built):
     assert "Sources" not in _text(dsp.optional_html(row, grouped=True))
 
 
-#: The design review's geometry (the fix stage's D1 and D4-D9), read at each stop: the boxes of
-#: Choose a file…, the line beside it, the limit and a send under it, Cancel sending's look
-#: against Choose a file…'s; Add a file's title, From, the import folder's pick and Add; the
-#: build form's and Change source…'s first field and its note; the workspaces table's marked
-#: row against a plain one.
+#: The design review's geometry (the fix stage's D4-D8), read at each stop: Add a file's title,
+#: the import folder's pick (whether its label is drawn, and its name), Add and the note under
+#: them; the build form's group titles over the first label each heads; the build form's and
+#: Change source…'s first field and its note; the workspaces table's marked row against a
+#: plain one.
+#: (Choose a file…, its line, a send under it and Cancel sending's look, D1 and D9, left with
+#: the browser upload on 2026-12-02.)
 _DESIGN_JS = r"""() => {
   const q = (s) => document.querySelector(s);
   const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none';
@@ -3004,21 +3006,25 @@ _DESIGN_JS = r"""() => {
     const rs = [...g.getClientRects()].filter((x) => x.width > 1 && x.height > 1);
     return rs.length ? { l: Math.min(...rs.map((x) => x.left)), t: Math.min(...rs.map((x) => x.top)),
                          r: Math.max(...rs.map((x) => x.right)), b: Math.max(...rs.map((x) => x.bottom)) } : null; };
-  const look = (e) => { if (!shown(e)) { return null; } const s = getComputedStyle(e);
-    return { h: Math.round(e.getBoundingClientRect().height * 2) / 2, fs: s.fontSize, fw: s.fontWeight,
-             bg: s.backgroundColor, radius: s.borderTopLeftRadius }; };
   const mark = (td) => { if (!shown(td)) { return null; } const s = getComputedStyle(td); return [s.backgroundColor, s.boxShadow]; };
-  const send = '#shep-ds-src-send-mondo';
+  // Drawn to the eye: a box wider and taller than a pixel (a screen reader's text, Gradio's
+  // ``sr-only``, is a 1 px box whose words still give rectangles).
+  const drawn = (e) => { if (!shown(e)) { return false; } const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const pickInput = q('#shep-ds-src-intake input');
   const tables = [...document.querySelectorAll('#shep-ds-src-details .shep-tbl-wrap')].filter(shown);
   return {
-    choose: box(q(send + '-choose')), chooseLook: look(q(send + '-choose')),
-    why: words(q(send + '-why .shep-why-line')), limit: words(q(send + ' .shep-intake-limit')),
-    sending: box(q(send + ' .shep-intake-sending:not(:empty)')),
-    cancel: look(q(send + ' [data-act="cancel"]')),
-    title: words(q('#shep-ds-src-add-title h3')), from: box(q('#shep-ds-src-from .wrap:not(.default)')),
+    title: words(q('#shep-ds-src-add-title h3')),
     above: tables.length ? box(tables[tables.length - 1]) : null,
-    pickLabel: words(q('#shep-ds-src-intake .container > span')),
+    pickLabel: drawn(q('#shep-ds-src-intake .container > span')),
+    pickName: pickInput ? pickInput.getAttribute('aria-label') : null,
     select: box(q('#shep-ds-src-intake .wrap:has(> .wrap-inner)')), add: box(q('#shep-ds-src-add')),
+    addNote: words(q('#shep-ds-src-add-note')),
+    addNoteText: shown(q('#shep-ds-src-add-note')) ? q('#shep-ds-src-add-note').innerText : null,
+    heads: ['#shep-ds-build-sources-title', '#shep-ds-build-samples-title'].map((s) => {
+      const b = q(s); if (!shown(b)) { return null; }
+      let nx = b.nextElementSibling; while (nx && !shown(nx)) { nx = nx.nextElementSibling; }
+      const t = words(b.querySelector('h3')), l = words(nx && nx.querySelector('.container > span'));
+      return t && l ? l.t - t.b : null; }),
     name: box(q('#shep-ds-build-name .input-container')), nameNote: words(q('#shep-ds-build-name-note .shep-ds-sub2')),
     urls: box(q('#shep-ds-src-urls textarea')), urlsNote: words(q('#shep-ds-src-urls-note .shep-ds-sub2')),
     build: shown(q('#shep-ds-build-panel')),
@@ -3033,23 +3039,31 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     D4 to D9; the WebUI skill's §2, §3 and §12), at the owner's window and the display floor,
     with no layout finding or shared UI problem at any stop:
 
-    - D1: a file being sent draws its block (Sending, the bar, Keep this page open, Cancel
-      sending) under Choose a file…, on its edge, as the limit; nothing but a reason stands
-      beside the dimmed button (at 2447217 a four-line column beside it, 146 px in);
-    - D9: Cancel sending has Choose a file…'s height, size and weight (it was a third style);
-    - D8: a read-only viewer's "Operator controls only" stands beside 🔒 Choose a file…;
     - D5: Add's bottom is the import folder select's bottom (11 px lower);
-    - D6: From is as far from the pick's label as from Choose a file… (34 px against 19), and
-      Add a file's title is closer to its content than to the files table above it;
+    - D6: a group title sits the skill's 4 px to the in-group 8 px over the field it heads
+      (the skill's §2: 4 px below a heading, 8 px or less inside a group): Add a file's over
+      the pick itself, at most half as far as the files table above it, and the build form's
+      Source files and Samples over their fields' labels (the lane's review PD-4, 2026-12-02:
+      10.5 px each, and this check, loosened when From was retired, let it pass; its recheck
+      NEW-2, the same day: with no floor but 0, a title squeezed onto its label passed too, as
+      the rule's selector without ``.block.`` drew it, 2.5 px);
+    - PD-4 (the recheck, 2026-12-02): Add a file is one title. The pick draws no label of its
+      own under it, where "File in the import folder" stood as a second bold title, and keeps
+      that as its name for a screen reader;
+    - D8: a read-only viewer's "Operator controls only" for the dimmed 🔒 Add is the note
+      under the pick bar, on its edge;
     - D7: a field's note sits the form's gap under its field (23 px, as far as the next title);
-    - D4: while the build occupies the details' place, no row is marked (the mockups B1, B3)."""
+    - D4: while the build occupies the details' place, no row is marked (the mockups B1, B3).
+
+    (D1 and D9, a send's block under Choose a file… and Cancel sending's look, and D6's From
+    as far from the pick as from Choose a file…, left with the browser upload on 2026-12-02:
+    Add a file is its title over the pick bar alone.)"""
     import os
 
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import (READ_ONLY_HEADERS, layout_problems, node_with_playwright,
                                         ui_problems, walk_ui)
-    from tests.fixtures.datasets_states import (SOURCES, THIS_COMPUTER, WORKSPACES, _role,
-                                                _sending, build_world, use_state)
+    from tests.fixtures.datasets_states import SOURCES, WORKSPACES, _role, build_world, use_state
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
@@ -3070,23 +3084,17 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
         with use_state("partial", world):
             (tmp_path / "op").mkdir()
             seen += walk_ui(page, tmp_path / "op", stops((
-                ("intake", [*SOURCES, *_role("mondo")]), ("computer", THIS_COMPUTER),
+                ("intake", [*SOURCES, *_role("mondo")]),
                 ("source-form", [{"click": "#shep-ds-src-change"}, {"wait": "#shep-ds-src-form"}]),
                 ("build-form", [*WORKSPACES, {"click": "#shep-ds-new"},
                                 {"wait": "#shep-ds-build-panel"}]))),
                 shots=shots / "operator", extra_js=_DESIGN_JS)
             (tmp_path / "ro").mkdir()
             seen += walk_ui(page, tmp_path / "ro", stops((
-                ("ro-computer", [*SOURCES, *_role("mondo"), *THIS_COMPUTER]),)),
+                ("ro-intake", [*SOURCES, *_role("mondo"), {"reveal": "#shep-ds-src-addbox"}]),)),
                 shots=shots / "read_only", extra_js=_DESIGN_JS, headers=READ_ONLY_HEADERS)
-        with use_state("sending", world):
-            (tmp_path / "send").mkdir()
-            seen += walk_ui(page, tmp_path / "send", stops((
-                ("sending", [*_sending("hold", 2_000_000),
-                             {"wait": '#shep-ds-src-send-mondo [data-act="cancel"]'}]),)),
-                shots=shots / "operator", extra_js=_DESIGN_JS)
     by = {(s["tag"], s["size"]): s["extra"] for s in seen}
-    assert len(by) == 6 * len(sizes), sorted(by)
+    assert len(by) == 4 * len(sizes), sorted(by)
     found = []
 
     def check(name, ok, *facts):
@@ -3095,35 +3103,22 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
 
     for w, h in sizes:
         size = f"{w}x{h}"
-        g = by[("sending", size)]
-        choose, sending, limit = g["choose"], g["sending"] or {}, g["limit"]
-        check(f"D1 {size} the send under Choose a file…, on its edge",
-              sending and abs(sending["l"] - choose["l"]) <= 1 and sending["t"] >= choose["b"],
-              choose, sending)
-        check(f"D1 {size} the limit under Choose a file…, on its edge",
-              abs(limit["l"] - choose["l"]) <= 1 and limit["t"] >= choose["b"], choose, limit)
-        check(f"D9 {size} Cancel sending drawn as Choose a file…",
-              g["cancel"]["h"] == g["chooseLook"]["h"]
-              and (g["cancel"]["fs"], g["cancel"]["fw"]) == (g["chooseLook"]["fs"],
-                                                            g["chooseLook"]["fw"]),
-              g["cancel"], g["chooseLook"])
-        g = by[("ro-computer", size)]
-        choose, why = g["choose"], g["why"]
-        check(f"D8 {size} Operator controls only beside 🔒 Choose a file…",
-              why and why["l"] >= choose["r"] - 1
-              and choose["t"] <= (why["t"] + why["b"]) / 2 <= choose["b"], choose, why)
         g = by[("intake", size)]
         check(f"D5 {size} Add's bottom on the select's",
               abs(g["add"]["b"] - g["select"]["b"]) <= 1, g["add"], g["select"])
-        pick_gap = g["pickLabel"]["t"] - g["from"]["b"]
-        check(f"D6 {size} Add a file's title nearer its content than the table above",
-              (g["from"]["t"] - g["title"]["b"]) <= (g["title"]["t"] - g["above"]["b"]) / 2,
-              g["above"], g["title"], g["from"])
-        g = by[("computer", size)]
-        choose_gap = g["choose"]["t"] - g["from"]["b"]
-        check(f"D6 {size} From as far from the pick as from Choose a file…, within a group",
-              abs(pick_gap - choose_gap) <= 4 and max(pick_gap, choose_gap) <= 12,
-              pick_gap, choose_gap)
+        title_gap = g["select"]["t"] - g["title"]["b"]
+        check(f"D6 {size} Add a file's title within a group's gap of its content, at most half "
+              "as far as the table above",
+              4 <= title_gap <= 8 and title_gap <= (g["title"]["t"] - g["above"]["b"]) / 2,
+              g["above"], g["title"], g["select"])
+        check(f"PD-4 {size} Add a file one title: the pick draws no label, its name kept",
+              g["pickLabel"] is False and g["pickName"] == "File in the import folder",
+              g["pickLabel"], g["pickName"])
+        g = by[("ro-intake", size)]
+        check(f"D8 {size} Operator controls only under the pick bar, on its edge",
+              g["addNote"] and "Operator controls only" in (g["addNoteText"] or "")
+              and abs(g["addNote"]["l"] - g["select"]["l"]) <= 1
+              and g["addNote"]["t"] >= g["select"]["b"], g["select"], g["addNote"])
         g = by[("source-form", size)]
         check(f"D7 {size} the addresses' note under its field",
               0 <= g["urlsNote"]["t"] - g["urls"]["b"] <= 10, g["urls"], g["urlsNote"])
@@ -3131,6 +3126,9 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
         check(f"D7 {size} the name's note under its field",
               g["build"] and 0 <= g["nameNote"]["t"] - g["name"]["b"] <= 10,
               g["name"], g["nameNote"])
+        check(f"D6 {size} the build form's group titles within a group's gap of their fields",
+              len(g["heads"]) == 2 and all(gap is not None and 4 <= gap <= 8 for gap in g["heads"]),
+              g["heads"])
         check(f"D4 {size} no row marked beside the build",
               g["marked"] and g["plain"] and all(m == g["plain"] for m in g["marked"]),
               g["marked"], g["plain"])

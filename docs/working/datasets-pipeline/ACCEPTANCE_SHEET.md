@@ -17,6 +17,14 @@ another name after the restart (R6); and the names the T08 fixes changed: Worksp
 row (H04), the receipt's **Rows** count (H02: the header line no longer counted since `eae9f29`), a refused address's
 words (H02) and the build's refusal words (H04).
 
+**2026-12-02.** Revised for the browser upload's retirement (the owner's rule of 2026-12-01: the client sees only the
+web interface, and every dataset and model exists only on the server): H03 adds its files from the import folder
+only (it was "a file from this computer and the import folder"), H07's case file comes from the import folder only
+(no **Case file from**), and part B step 7 puts nothing on the owner's desktop. The names are read again from
+`src/webui/**` on `wt/pk-retire`: **Add a file** is the import folder's pick, **File in the import folder**, and
+**Add**; there is no **From**, **Choose a file…** or **Cancel sending** any more. (2026-12-02, later: the pick draws no
+label of its own; **Add a file** is its only visible title, and "File in the import folder" is its screen-reader name.)
+
 **What it does not close.** The ops-wiring round's H01 (the look and feel, Firefox 1550 × 830 included) and H02 (the
 GB10 flow) stay pending ([`../ops-wiring-and-ui-ux/README.md`](../ops-wiring-and-ui-ux/README.md)): the steps below are
 new data-flow steps, not their sign-off. Firefox was not available in the round's container (the browser checks ran
@@ -91,11 +99,13 @@ Run once, on the day, in this order. Record each answer in `environment.md` (sec
    - for H03: one source file already obtained in H02 (or the synthetic one, `tests/fixtures/sources/phenotype.hpoa`)
      copied into the acceptance's import folder under another name **that keeps its role's suffix** (for example
      `phenotype-copy.hpoa`: the import folder offers a role only files with its suffixes, `.obo`/`.owl` for MONDO
-     and HPO, `.hpoa` for disease annotations, `.txt`/`.tsv` for gene annotations), and the same bytes on the
-     owner's desktop; a wrong file in the import folder (for example the synthetic `genes_to_phenotype.txt` saved as
-     `disease-annotations.hpoa`, or a saved HTML page named `mondo.obo`);
-   - for H07: a synthetic supplied case file for the workspace H04 builds, in the import folder (its cases written
-     from that workspace's own ids, as the probe's M4 source is), and its copy on the owner's desktop;
+     and HPO, `.hpoa` for disease annotations, `.txt`/`.tsv` for gene annotations), and a wrong file in the import
+     folder (for example the synthetic `genes_to_phenotype.txt` saved as `disease-annotations.hpoa`, or a saved HTML
+     page named `mondo.obo`). Nothing goes on the owner's desktop: the server takes no file from a browser
+     (2026-12-02; until then the same bytes went there too, for This computer);
+   - for H07: a synthetic supplied case file for the workspace H04 builds, in the import folder only (its cases
+     written from that workspace's own ids, as the probe's M4 source is; 2026-12-02: no copy on the owner's
+     desktop);
    - for H09: two synthetic HPO queries (HP ids that are nodes of the H04 graph).
 8. **The network.** Ask the four official addresses (Sources' configured defaults) for their headers from the slot.
    If they are refused, H02 records **blocked** with the actual error and the rest continues from the import folder;
@@ -153,22 +163,22 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
   either); the time taken.
 - **Record.** `H02-sources-running.png`, `H02-sources-ready.png`, the digests and declared versions in `identity.md`.
 
-### H03. A file from this computer and the import folder, a wrong file, a cancel
+### H03. A file from the import folder, a wrong file, a cancel
 
-- **Do.** **Datasets › Sources**, the role of the copied file (part B step 7). In **Add a file**, **From: Import
-  folder**: choose the copy under **File in the import folder**, **Add**, then **Get**. Then **From: This computer**,
-  **Choose a file…**, the same bytes from the desktop, then **Get**. Then the wrong file the same way (import folder).
+- **Do.** **Datasets › Sources**, the role of the copied file (part B step 7). In **Add a file**, choose the copy
+  in the pick under its title, **Add**, then **Get** (2026-12-02: the pick shows no label of its own). Then the wrong file the same way. (2026-12-02: no file
+  comes from this computer any more; this step sent the same bytes from the desktop until then.)
   Last, start a **Get** of MONDO and press **Cancel download** while it runs (Codex may cancel a large download for
   the owner by the same button's job id; the owner need not race the progress bar).
 - **Look for.** The same bytes become the same stored file: **Files** still counts one file for the role, with one
-  more receipt ("From the import folder", "From this computer"), no second copy. While a file is sent: "Sending
-  <name>", its bar, "Keep this page open until the file is sent." and **Cancel sending**. The wrong file is "✕ Not
+  more receipt ("From the import folder"), no second copy. **Add a file** is the import folder's pick and **Add**
+  alone: no **From**, no **Choose a file…**. The wrong file is "✕ Not
   kept." with a reason that names what it is (for example a gene annotation file offered as disease annotations, or
   an HTML page) and the next step ("Retry, change the source, or add the file from the import folder."); the file
   kept before for that role stays ready. The cancelled job says "Cancelled at hh:mm UTC. Nothing was kept." and no
   new file is ready to build.
-- **Codex.** No new digest directory for the same bytes; one more receipt each (`server_file`, `upload`); nothing
-  left under `<sources>/.incoming/`; the wrong file absent from the store; the cancelled job's record and its exit.
+- **Codex.** No new digest directory for the same bytes; one more receipt (`server_file`); nothing left under
+  `<sources>/.incoming/` but a running job's own staging; the wrong file absent from the store; the cancelled job's record and its exit.
 - **Record.** `H03-same-file.png`, `H03-wrong-file.png`, `H03-cancelled.png`.
 
 ### H04. Build a new workspace
@@ -231,8 +241,8 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
 ### H07. Evaluation data: the three kinds
 
 - **Do.** **Datasets › Evaluation data**, the new workspace in **Workspace**. **Import version…**: **Kind** Supplied
-  cohort version, **Case file from** Import folder (or This computer), the prepared case file, a **Role**, **Lost
-  terms**, a new **Version label**, **Preview**, then **Import**. Again with **Kind** Generated split, **Role** val.
+  cohort version, the prepared case file under **Case file** (the import folder's; 2026-12-02: no **Case file
+  from** and no This computer), a **Role**, **Lost terms**, a new **Version label**, **Preview**, then **Import**. Again with **Kind** Generated split, **Role** val.
   Again with **Kind** KG edge set: **Run** and **Checkpoint** the base from H05, **Role** test. Select each version
   and press **Open in Test ›** once.
 - **Look for.** **Data versions** lists each with its kind, role, size and import date; **Selected version** gives its

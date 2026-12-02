@@ -3,8 +3,9 @@ The source store: the raw files a build reads, kept once by content
 ====================================================================
 The Datasets round (T02; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
 §2.6). Datasets › Sources gets each of the four source files a build reads
-(`src.config.kg_sources.SOURCE_ROLES`) by a download, a file sent from the
-browser or a file in the import folder (`src.kg.acquire`), and keeps it here,
+(`src.config.kg_sources.SOURCE_ROLES`) by a download or a file in the import
+folder (`src.kg.acquire`; a file sent from the browser too, until the owner's
+rule of 2026-12-01 retired that way in on 2026-12-02), and keeps it here,
 under the source files folder (`src.config.server_settings.sources_directory`):
 
 ::
@@ -25,8 +26,8 @@ path.
 
 **A receipt is how a file was acquired**, never what it is: the method
 (``download``, ``upload``, ``server_file``, ``adopted``), where from (the
-requested URL without credentials, the sent file's name, the import-folder
-name; none for an adoption), the redirect hops without their signed queries,
+requested URL without credentials, the import-folder name, a sent file's name
+on an older ``upload`` receipt; none for an adoption), the redirect hops without their signed queries,
 the verification level reached and the counts the check found. It joins a
 workspace's provenance by the digest: a workspace records its sources'
 digests (`src.kg.provenance`) and never refers to this store, so a workspace
@@ -111,7 +112,7 @@ GB = 10 ** 9
 #: The most a source file of each role may be: at least three times today's
 #: largest product per role (the OWL fallback included: 77 MB for HPO, 255 MB
 #: for MONDO). It bounds disk and parse memory, and holds alike for a
-#: download, a sent file and an import-folder copy.
+#: download and an import-folder copy.
 SIZE_LIMITS: Dict[str, int] = {
     "hpo": 250 * MB,
     "mondo": 1 * GB,
@@ -125,7 +126,10 @@ SIZE_LIMITS: Dict[str, int] = {
 #: file is published.
 LEVELS: Tuple[str, ...] = ("received", "format_ok", "buildable")
 
-#: How a file was acquired, as its receipt says.
+#: How a file was acquired, as its receipt says. **``upload`` stays readable**: a
+#: file sent from the browser before the owner's rule of 2026-12-01 retired that
+#: way in (2026-12-02) keeps its receipt, which reads as before; nothing writes
+#: one now (`src.kg.acquire` takes no such item).
 METHODS: Tuple[str, ...] = ("download", "upload", "server_file", "adopted")
 
 #: The receipt's format, compared exactly.
@@ -193,8 +197,8 @@ REMOVE_BY_CAUSE: Dict[str, str] = {
 def way_forward(cause: Optional[str], then: str = "retry") -> Optional[str]:
     """**The way forward from a refusal whose `cause` names what is in the way**
     (`REMOVE_BY_CAUSE`), as one sentence: remove it, then `then` (``retry``;
-    the Sources page says "send the file again from this computer" for a sent
-    file). None for a refusal with no such cause, whose ways forward are the
+    the Sources page says "add the file from the import folder" for an older
+    record's file sent from a browser, which is not retried). None for a refusal with no such cause, whose ways forward are the
     surface's own."""
     remove = REMOVE_BY_CAUSE.get(cause) if isinstance(cause, str) else None
     return f"{remove}, then {then}." if remove else None

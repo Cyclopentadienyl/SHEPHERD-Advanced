@@ -65,7 +65,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -917,9 +917,18 @@ async def lifespan(app: FastAPI):
     # running reads interrupted, and the paths it owned are removed; nothing
     # is relaunched.
     _open_job_records()
+    # **The folders the retired browser receiver staged into, read first** (the
+    # source files folder and the registry in effect now): the apply below can
+    # move either, and what the receiver left stays where it was sent.
+    receiver_folders = _retired_upload_folders()
     # **A saved change of the data locations applies at the start** (UI-06),
     # before anything reads them, when nothing holds the old GPU lock.
     _apply_saved_settings()
+    # **Then what the retired browser receiver left**, in those folders and the
+    # ones in effect now (the owner's rule of 2026-12-01): its own staging older
+    # than a day, as its own sweep removed it, and nothing else
+    # (`retired_uploads.sweep`).
+    _sweep_retired_uploads(receiver_folders)
     try:
         # Attempt eager initialization if a pipeline is configured. A graph
         # alone or a checkpoint alone counts: `build_pipeline` refuses either,
@@ -1266,6 +1275,37 @@ def _apply_saved_settings() -> None:
         logger.warning(outcome.message)
 
 
+def _retired_upload_folders() -> List[Path]:
+    """At startup, before the saved data locations are applied: the source
+    files folder and the results registry in effect then, where the retired
+    browser receiver staged what it was sent (`retired_uploads.folders`), so a
+    pending change the start applies hides neither from the sweep. Never stops
+    the start: a read that fails is logged and gives none."""
+    from src.api.services import retired_uploads
+
+    try:
+        return retired_uploads.folders()
+    except Exception as exc:  # noqa: BLE001 - a start never fails on this
+        logger.warning("The folders the retired browser receiver used could not be read: %s", exc)
+        return []
+
+
+def _sweep_retired_uploads(before: Iterable[Path] = ()) -> None:
+    """At startup, after the saved data locations are applied: the retired
+    browser receiver's own staging (``.incoming/up-*`` in the source files
+    folder and the results registry in effect, and in `before`, the two in
+    effect before that apply: `_retired_upload_folders`) older than a day
+    removed (`retired_uploads.sweep`), nothing else. Never stops the start:
+    whatever fails is logged and left. *2026-12-02, the lane's review SRV-1: it
+    swept the folders in effect after the apply only.*"""
+    from src.api.services import retired_uploads
+
+    try:
+        retired_uploads.sweep(also=before)
+    except Exception as exc:  # noqa: BLE001 - a start never fails on this
+        logger.warning("The retired browser receiver's files could not be swept: %s", exc)
+
+
 def _remove_instance_info() -> None:
     """At the lifespan's end: the launcher's info file of this instance
     removed when it still names this server (`launch_instance.remove_own_info`;
@@ -1467,7 +1507,6 @@ async def readiness_check() -> Dict[str, Any]:
 # Import and Register Routes
 # =============================================================================
 from src.api.routes import diagnose, search, disease, training, system, pipeline, evaluations, lists
-from src.api.routes import uploads
 
 app.include_router(diagnose.router, prefix="/api/v1", tags=["Diagnosis"])
 app.include_router(pipeline.router, prefix="/api/v1", tags=["Pipeline"])
@@ -1481,7 +1520,6 @@ app.include_router(system.router, prefix="/api/v1", tags=["System"])
 # The server's lists (M5-1): workspaces and cohort versions, open; a workspace's
 # checkpoints, behind D8's dependency (SPEC_4 C3; routes/lists.py).
 app.include_router(lists.router, prefix="/api/v1", tags=["Lists"])
-app.include_router(uploads.router, prefix="/api/v1", tags=["Uploads"])
 
 
 # =============================================================================

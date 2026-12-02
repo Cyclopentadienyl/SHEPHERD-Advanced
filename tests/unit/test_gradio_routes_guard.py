@@ -59,11 +59,25 @@ def test_process_recording_is_refused(path):
     "/ui/gradio_api/upload_progress",
 ])
 def test_the_upload_routes_are_refused(path):
-    """The dashboard sends a file only to the service's own receiver (``POST
-    /api/v1/uploads/{kind}``, the Datasets round), and another site's page can
-    post to Gradio's upload route with no preflight (M5-1)."""
+    """The server takes no file from a browser (the owner's rule of 2026-12-01; its
+    own receiver, ``POST /api/v1/uploads/{kind}``, was retired on 2026-12-02), and
+    another site's page can post to Gradio's upload route with no preflight (M5-1)."""
     for method in ("POST", "GET", "OPTIONS"):
         assert GUARD.refusal(_scope(path, method=method)) == "upload"
+
+
+def test_the_upload_refusal_names_no_way_in_that_is_gone():
+    """The words a refused upload gets say what is true now (2026-12-02): this server takes
+    no file from a browser, and a dataset comes from the import folder or the server's own
+    downloads. At 22c32ac they sent the reader to ``POST /api/v1/uploads/{kind}``, the
+    receiver retired with the browser upload. Each clause is a sentence of its own, with no
+    semicolon (the skill's message shape and the owner's rule of 2026-11-23; the lane's
+    review PD-5, 2026-12-02: the rewritten words still joined two with one)."""
+    words = REFUSALS["upload"]
+    assert words.startswith("Refused: ") and words.endswith("Nothing was written."), words
+    assert ";" not in words, words
+    assert "takes no file from a browser" in words and "import folder" in words, words
+    assert "/api/v1/uploads" not in words and "{kind}" not in words, words
 
 
 @pytest.mark.parametrize("path", [

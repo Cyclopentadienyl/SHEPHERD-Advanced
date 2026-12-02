@@ -3772,10 +3772,10 @@ M5_CHECKPOINT = "last.pt"
 #: allowing, a route with a body refuses it in validation (422) before its
 #: handler; the training stop answers 409 with no training running, and the
 #: lists only list. A route any other way gated (`_gated_api_routes`) is asked
-#: too, where D8 refuses only. (2026-11-29, the Datasets round's L-intake-eval:
-#: the browser receiver, ``POST /api/v1/uploads/{kind}``, refuses the probe's
-#: kind, ``probe-demo``, with 400 before it reads the body, so nothing is
-#: written; `src.api.services.uploads`.)
+#: too, where D8 refuses only. (2026-11-29, the Datasets round's L-intake-eval,
+#: added the browser receiver, ``POST /api/v1/uploads/{kind}``, here; the owner's
+#: rule of 2026-12-01 retired it on 2026-12-02, and the server has no route that
+#: takes a file from a browser.)
 OPERATOR_ROUTES: Tuple[Tuple[str, str, int], ...] = (
     ("POST", "/api/v1/pipeline/reload", 422),
     ("POST", "/api/v1/pipeline/stop", 422),
@@ -3786,7 +3786,6 @@ OPERATOR_ROUTES: Tuple[Tuple[str, str, int], ...] = (
     ("GET", "/api/v1/training/checkpoints", 200),
     ("GET", "/api/v1/workspaces/{name}/checkpoints", 200),
     ("GET", "/api/v1/workspaces/{name}/family", 200),
-    ("POST", "/api/v1/uploads/{kind}", 400),
 )
 #: The gated dashboard events called directly through Gradio's HTTP API, as a
 #: script or `gradio_client` would, each found by the handler it is registered
@@ -9591,9 +9590,10 @@ def phase_data_flow(report: Report, work: Path) -> None:
     read from it or written into it (T08 review R4, 2026-11-30).
 
     Functional only: no network but loopback, no official release, no
-    device. The official sources are phase G's and the round's A21; the
-    browser upload, the third way a file arrives, is the service's
-    (`POST /api/v1/uploads/{kind}`, W2-W5 ask it only as a gated route)."""
+    device. The official sources are phase G's and the round's A21. (A file
+    sent from a browser, a third way in until the owner's rule of 2026-12-01
+    retired it on 2026-12-02, is no way in: the server takes no file from a
+    browser.)"""
     from src.config.kg_sources import SOURCE_ROLES
     from src.kg import source_store
     from src.utils.job_progress import PUBLISHED

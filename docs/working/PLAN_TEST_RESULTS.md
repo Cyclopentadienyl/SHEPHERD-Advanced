@@ -1231,7 +1231,9 @@ two about the data (questions 3 and 4).
   refusal names. *(2026-11-29, on `claude/datasets-pipeline`, not merged into `main`: the import
   moved to Datasets › Evaluation data, and the browser upload this bullet foresaw is built there, a
   controlled staging area with its cleanup that feeds the same importer; "M5's boundaries", its M5
-  follow-up.)*
+  follow-up.)* *(2026-12-02: that browser upload is retired by the owner's rule of 2026-12-01 (the
+  client sees only the web interface, and every dataset and model exists only on the server): a case
+  file comes from the intake directory, the Import folder, only, as this bullet first had it.)*
 - **They are stored outside the repository tree**, at a path set by server configuration and
   never by a request (SPEC_4: a client-supplied path is not trusted). *As implemented in M4:*
   phase 1 is CLI only, so the registry is the operator's `--registry DIR` on the machine: an
@@ -1952,6 +1954,14 @@ only and no case id reaches the browser, a refused source is shown by case index
 records the user's file name as its source's. Gradio's own upload route stays refused. The page
 also gets the graph's source files and builds a workspace (BACKLOG 29), each an operator control.
 The rest of M5's boundaries is unchanged. Contract: `datasets-pipeline/INTERFACE_SPEC.md` §2.3, §2.9.
+*2026-12-02: the browser upload is retired, by the owner's rule of 2026-12-01 (the client sees only the
+web interface; every dataset and model exists only on the server, and the client only has the server
+download and manage datasets, build training sets and serve models). The receiver, its route and
+Evaluation data's This computer are gone, and a case file comes from the Import folder only, D7's own
+rule again; D7's other rules stand. What the receiver left in the registry's `.incoming/` is removed at
+the service's start once a day old (BACKLOG 79 (e), `src/api/services/retired_uploads.py`). An import
+still holds off the registry's Apply while it writes (`src/api/services/registry_imports.py`), and no
+other folder's. Gradio's own upload route stays refused, in words that name no route.*
 
 - **Deployment:** mode M1 (§4.9 question 3; D8 above). *Its setting (M5-1, 2026-10-20):*
   `SHEPHERD_DEPLOYMENT_MODE`, read at each use. D8's check applies it (D8, "As implemented"):

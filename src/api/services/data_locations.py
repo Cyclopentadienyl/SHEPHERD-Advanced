@@ -12,10 +12,10 @@ locked writes (`src/utils/settings_store.py`) and the job runner's slots:
   only while nothing could be using its old value** (`settings_store.
   APPLY_GATES`): the runner's GPU slot and data slot, read under the
   runner's lock (`TrainingManager.run_with_slots`, as Restart Backend's
-  `close_if_idle` checks them, so a start cannot slip in), a file a browser
-  is sending into the source files folder or the registry, or a version being
-  imported into the registry (the receiver's answer, `uploads.open_upload_reason`;
-  the import since 2026-12-01, `uploads.importing`), and the holders of
+  `close_if_idle` checks them, so a start cannot slip in), for the registry a
+  version being imported into it (`registry_imports.import_reason`, since
+  2026-12-01; the registry's only since 2026-12-02, when the browser receiver
+  that answered it for both folders was retired), and the holders of
   a GPU lock the old values name (a command started by hand, this service's
   CUDA inference; `settings_store.apply_saved`). A key that waits stays
   pending, with its own reason, and applies when Apply is pressed again or at
@@ -76,31 +76,29 @@ class SaveAndApply(NamedTuple):
     apply: Optional[ApplyOutcome]
 
 
-#: The gate a file streaming into a folder sets (`settings_store.APPLY_GATES`),
-#: answered here from the receiver; every other resource is the runner's.
-_UPLOADS = "uploads"
+#: The gate an import writing into the results registry sets
+#: (`settings_store.APPLY_GATES`, the registry's only), answered here
+#: (`registry_imports`); every other resource is the runner's.
+_IMPORTS = "imports"
 
 
-def _with_uploads(busy: Callable[[str], Optional[str]],
+def _with_imports(busy: Callable[[str], Optional[str]],
                   environ: Optional[Mapping[str, str]]) -> Callable[[str], Optional[str]]:
     """`busy` (the runner's answer, which refuses a resource it has not) with
-    ``"uploads"`` answered by the receiver (`uploads.open_upload_reason`): a
-    file being sent into the source files folder or the registry in effect now,
-    or a version being imported into that registry (`uploads.importing`).
-    Either one makes both wait: the gate names no folder, and a send ends in
-    minutes (2026-11-29, recorded in INTERFACE_SPEC §2.3)."""
-    from src.api.services import uploads
+    ``"imports"`` answered by `registry_imports.import_reason`: a version being
+    imported into the registry in effect now (`registry_imports.importing`).
+    It holds off the registry's Apply only, the one key whose gates name it
+    (2026-12-02: it was the browser receiver's ``"uploads"``, which answered
+    for the source files folder and the registry alike, until the owner's rule
+    of 2026-12-01 retired that receiver)."""
+    from src.api.services import registry_imports
     from src.config import server_settings
 
     def answer(resource: str) -> Optional[str]:
-        if resource != _UPLOADS:
+        if resource != _IMPORTS:
             return busy(resource)
-        for folder in (server_settings.sources_directory(environ),
-                       server_settings.cohort_registry(environ)):
-            reason = uploads.open_upload_reason(folder.value) if folder.available else None
-            if reason:
-                return reason
-        return None
+        registry = server_settings.cohort_registry(environ)
+        return registry_imports.import_reason(registry.value) if registry.available else None
 
     return answer
 
@@ -115,16 +113,16 @@ def apply_saved(environ: Optional[Mapping[str, str]] = None, *,
     # save made meanwhile is never applied past this check.
     return training_manager.run_with_slots(
         lambda busy: settings_store.apply_saved(environ, keys=keys,
-                                                busy=_with_uploads(busy, environ)))
+                                                busy=_with_imports(busy, environ)))
 
 
 def view(environ: Optional[Mapping[str, str]] = None) -> deployment_view.DeploymentView:
     """The data locations as this service reads them, with why each pending
     change waits from the check `apply_saved` makes: this runner's slots
-    (`busy_reason`, its words, by resource) and a file being sent into a folder
-    (`_with_uploads`), then the GPU locks (module docstring)."""
+    (`busy_reason`, its words, by resource) and an import writing into the
+    registry (`_with_imports`), then the GPU locks (module docstring)."""
     return deployment_view.deployment_view(
-        environ, busy=_with_uploads(training_manager.busy_reason, environ))
+        environ, busy=_with_imports(training_manager.busy_reason, environ))
 
 
 def save_and_apply(values: Mapping[str, Any],

@@ -23,12 +23,11 @@ files):
 * ``POST <mount>/gradio_api/upload`` and ``GET <mount>/gradio_api/upload_progress``
   (M5-1): the upload route writes every file of a multipart body into
   ``GRADIO_TEMP_DIR``, up to 1000 files a request, and nothing deletes them.
-  The dashboard's files go the other way, as exports, except one it sends
-  from "This computer" (the Datasets round, 2026-11-29), which goes to the
-  service's one receiver, ``POST /api/v1/uploads/{kind}``
-  (`src.api.routes.uploads`): an operator route that checks D8, the kind, the
-  name, the length and the folder before it reads a byte, and stages the file
-  under an id it removes. CORS does not stop another site's page from sending
+  The dashboard's files go the other way only, as exports: the server takes no
+  file from a browser (the owner's rule of 2026-12-01; its own browser
+  receiver, ``POST /api/v1/uploads/{kind}``, added 2026-11-29, was retired on
+  2026-12-02), and datasets come from its import folder or its own downloads.
+  CORS does not stop another site's page from sending
   Gradio's route a POST, which needs no preflight, and ``max_file_size``
   (`src/webui/app.py`) bounds each file only, never the count or the
   requests, so the route itself is refused.
@@ -69,8 +68,8 @@ _PROTOCOL_OR_UNC = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+\-.]*://|//|\\\\|\\/|/\\)
 REFUSALS = {
     "file-url": "Refused: this server does not fetch external URLs through file=.",
     "process_recording": "Refused: screen-recording processing is disabled on this server.",
-    "upload": ("Refused: files are sent to this server through POST /api/v1/uploads/{kind} "
-               "only; nothing was written."),
+    "upload": ("Refused: this server takes no file from a browser. Its datasets come from its "
+               "import folder or its own downloads. Nothing was written."),
 }
 
 #: The routes refused whole, after the API prefix, by the refusal each gets.

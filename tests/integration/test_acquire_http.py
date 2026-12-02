@@ -25,9 +25,10 @@ host is contacted. What these pin:
   leaves no staging, publishes nothing and tries no further URL (A05, A08);
 - **no credential or signed query anywhere** the child writes: its output
   (the runner's log tail), the receipt, the refusal words (A06);
-- **one batch** of files sent from the browser (already in the job's staging,
-  where the service puts them) and a download (A04), and **Check** adopting
-  an unreceipted stored file without inventing its history (A07);
+- **one batch** of import-folder files and a download (A04; files sent from
+  the browser until the browser upload was retired on 2026-12-02), and
+  **Check** adopting an unreceipted stored file without inventing its history
+  (A07);
 - **through the job runner**, as Datasets › Sources runs it
   (`source_acquisition.start` and `retry` over `TrainingManager`, records
   kept): a Cancel during a slow body and one while the child starts both end
@@ -471,28 +472,29 @@ class TestNoCredentialOrSignedQuery:
 # ---------------------------------------------------------------------------
 class TestOneBatchAndCheck:
 
-    def test_files_sent_from_the_browser_and_a_download_in_one_batch(self, http, root):
-        """A04: three roles sent (in the job's staging, where the service
-        puts them before the job starts) and one downloaded."""
-        staging = root / ".incoming" / JOB
-        staging.mkdir(parents=True)
-        items, names = [], []
+    def test_import_folder_files_and_a_download_in_one_batch(self, http, root, tmp_path):
+        """A04: three roles copied from the import folder and one downloaded, in one batch,
+        each with its own receipt. (Until 2026-12-02 the three were files sent from the
+        browser, in the job's staging; the browser upload is retired.)"""
+        intake = tmp_path / "intake"
+        intake.mkdir()
+        items = []
         for role in ("mondo", "phenotype_hpoa", "genes_to_phenotype"):
-            path = staging / f"{role}.sent"
+            path = intake / f"my {FILES[role]}"
             path.write_bytes((FIXTURE / FILES[role]).read_bytes())
             items.append(f"{role}={path}")
-            names += ["--name", f"{role}=my {FILES[role]}"]
         url = _chain(http, "hp.obo", (FIXTURE / "hp.obo").read_bytes())
-        done = _child(root, *items, f"hpo={url}", extra=names)
+        done = _child(root, *items, f"hpo={url}")
 
         assert done.returncode == 0, done.stdout + done.stderr
         methods = {e.role: (e.receipts[0].method, e.receipts[0].locator)
                    for e in source_store.list_store(root)}
-        assert methods == {"mondo": ("upload", "my mondo.obo"),
-                           "phenotype_hpoa": ("upload", "my phenotype.hpoa"),
-                           "genes_to_phenotype": ("upload", "my genes_to_phenotype.txt"),
+        assert methods == {"mondo": ("server_file", "my mondo.obo"),
+                           "phenotype_hpoa": ("server_file", "my phenotype.hpoa"),
+                           "genes_to_phenotype": ("server_file", "my genes_to_phenotype.txt"),
                            "hpo": ("download", url)}
-        assert not staging.exists(), "the sent files left with the job"
+        assert not (root / ".incoming" / JOB).exists(), "the job's staging left with the job"
+        assert all(p.exists() for p in intake.iterdir()), "an import-folder file is copied"
 
     def test_check_adopts_an_unreceipted_file_without_inventing_history(self, root):
         data = (FIXTURE / "hp.obo").read_bytes()

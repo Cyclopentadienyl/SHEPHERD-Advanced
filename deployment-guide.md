@@ -1790,7 +1790,7 @@ allocator 計數（`max_memory_allocated`）在服務的行程裡，沒有任何
 4. Diagnosis 頁面的「Model in use」卡片以狀態顯示目前載入之 checkpoint 已登錄的測試（自 M5-2
    起；紀錄本身列在 Research › Evaluate › Models）。
 
-這些指令由操作者在機器上執行。自 M5-2 起，儀表板的 Research › Evaluate › Test 頁面也能從瀏覽器執行同樣的匯入、量測與登錄，每一項都是由 D8 檢查的操作者控制項（§4.13、§4.14）；沒有任何 API 請求會匯入、量測或登錄任何東西。*（2026-11-29，Datasets 這一輪，在 `claude/datasets-pipeline` 上，未合併進 `main`：匯入移到 Datasets › Evaluation data，涵蓋下文的每一種版本，supplied cohort 的案例檔來自匯入資料夾或從這台電腦送出；Test 保留量測與登錄，它的 **Import a version…** 會打開那個檢視；見 §4.14「Datasets：Workspaces、Sources 與 Evaluation data」。）*
+這些指令由操作者在機器上執行。自 M5-2 起，儀表板的 Research › Evaluate › Test 頁面也能從瀏覽器執行同樣的匯入、量測與登錄，每一項都是由 D8 檢查的操作者控制項（§4.13、§4.14）；沒有任何 API 請求會匯入、量測或登錄任何東西。*（2026-11-29，Datasets 這一輪，在 `claude/datasets-pipeline` 上，未合併進 `main`：匯入移到 Datasets › Evaluation data，涵蓋下文的每一種版本，supplied cohort 的案例檔來自匯入資料夾或從這台電腦送出；Test 保留量測與登錄，它的 **Import a version…** 會打開那個檢視；見 §4.14「Datasets：Workspaces、Sources 與 Evaluation data」。2026-12-02：案例檔只來自匯入資料夾，瀏覽器上傳已退役。）*
 
 ### registry
 
@@ -2631,6 +2631,10 @@ route。服務會在 Gradio 看到請求之前拒絕它們（`src/api/middleware
   `POST /api/v1/uploads/{kind}`（一個操作者路由，在讀取任何位元組之前檢查種類、名稱、長度與資料夾；§4.14），
   從不經過這個路由。這個路由仍被拒絕，它的拒絕訊息現在指名該接收端："Refused: files are sent to this
   server through POST /api/v1/uploads/{kind} only; nothing was written."）*
+  *（2026-12-02：依擁有者 2026-12-01 的規則（客戶端能看到的只是 WebUI 介面，所有資料與模型都只存在於伺服器上，
+  客戶僅可以操控伺服器下載、管理資料集並建立訓練集、推理模型），瀏覽器上傳連同其接收端一起退役。儀表板再次沒有上傳控制項；這個路由仍被拒絕，拒絕訊息不再指名任何路由：
+  "Refused: this server takes no file from a browser. Its datasets come from its import folder or its own
+  downloads. Nothing was written."）*
 
 拒絕的回應是 `403`，附一行原因與 `connection: close`。請求本體不會被讀取，請求日誌會像其他
 回應一樣記下這次拒絕。儀表板自己的下載不經過 Gradio 的 `file=` route（自 6a2d52e 的外部審查
@@ -3026,6 +3030,9 @@ yet …」）並提供 **Apply**，下次啟動時也會套用。所以工作看
 folder 等待資料工作。Source files folder 與 registry 在有檔案正從瀏覽器送入其中任一個時也會等待（「a file is
 being sent from a browser into …」）：這個閘門不指名資料夾，所以送入其中一個會讓兩者都等待，而一次送出在幾分鐘內
 結束。在 Datasets › Sources 儲存的來源 URL 不等待任何東西：工作在啟動時取用當時生效的位址。）*
+*（2026-12-02：瀏覽器上傳退役後，results registry 在有匯入正把版本寫入其中時等待（「a version is being imported
+into the results registry」，即 Datasets › Evaluation data 的 Import 所持有的閘門），其他位置都不等待匯入：Source
+files folder 只等待資料工作。）*
 *（2026-12-01，套件這一輪：Transfer folder 等待資料工作，因為匯出套件會寫入其中、匯入會從中讀取。）*
 
 **啟動時的設定優先**：由環境變數設定的列顯示「Set when the service started」；它的路徑框與 Save 只
@@ -3199,8 +3206,8 @@ systemd unit 中是被註解掉的那行 `Environment=`）仍然決定一切：�
 
 | 位置 | 控制項 |
 |---|---|
-| API | `POST /api/v1/pipeline/reload`、`POST /api/v1/pipeline/stop`、`POST /api/v1/training/start`、`POST /api/v1/training/finetune`、`POST /api/v1/training/branch`、`POST /api/v1/training/stop`、`GET /api/v1/training/checkpoints`、`GET /api/v1/workspaces/{name}/checkpoints`、`GET /api/v1/workspaces/{name}/family`；*自 2026-11-29 起在 `claude/datasets-pipeline` 上，*`POST /api/v1/uploads/{kind}`（§4.14「Datasets：Workspaces、Sources 與 Evaluation data」） |
-| 儀表板 | Diagnosis：Change model…（其 checkpoint 清單與它的 Load；自 M5-2 起）與 Stop inference（它的詢問與確認；自 ops-wiring 這一輪起）。⚙ Settings：Restart Backend、Apply Settings 與 Stop service（它的詢問與確認；自 2026-11-16 起）；Data locations 的 Check、Save、Create suggested folder、Apply 與 Replace the unreadable file（自 2026-11-16 起；§4.12）。Research › Training：Start、Stop（它的確認會讀取該 run 最後的 checkpoint）、Continue…（它列出 parent）、parent 清單的 Refresh、Check checkpoint，以及 Continue Training 或 Start branch。*自 2026-11-29 起在 `claude/datasets-pipeline` 上，*Datasets：Sources 的勾選、Get、Retry、Cancel download、Check、Add、從這台電腦送出的檔案、Change source… 與 Save；Workspaces 的 New workspace…、欄位的檢查、Build workspace 與 Cancel build；Evaluation data 的 Import version…、它的欄位與其 checkpoint 清單、送出的案例檔、Preview、Import 與 Close（§4.14） |
+| API | `POST /api/v1/pipeline/reload`、`POST /api/v1/pipeline/stop`、`POST /api/v1/training/start`、`POST /api/v1/training/finetune`、`POST /api/v1/training/branch`、`POST /api/v1/training/stop`、`GET /api/v1/training/checkpoints`、`GET /api/v1/workspaces/{name}/checkpoints`、`GET /api/v1/workspaces/{name}/family`。*（2026-12-02：自 2026-11-29 起在 `claude/datasets-pipeline` 上於此檢查的 `POST /api/v1/uploads/{kind}`，已隨瀏覽器上傳退役，回應 404；§4.14「Datasets：Workspaces、Sources 與 Evaluation data」。）* |
+| 儀表板 | Diagnosis：Change model…（其 checkpoint 清單與它的 Load；自 M5-2 起）與 Stop inference（它的詢問與確認；自 ops-wiring 這一輪起）。⚙ Settings：Restart Backend、Apply Settings 與 Stop service（它的詢問與確認；自 2026-11-16 起）；Data locations 的 Check、Save、Create suggested folder、Apply 與 Replace the unreadable file（自 2026-11-16 起；§4.12）。Research › Training：Start、Stop（它的確認會讀取該 run 最後的 checkpoint）、Continue…（它列出 parent）、parent 清單的 Refresh、Check checkpoint，以及 Continue Training 或 Start branch。*自 2026-11-29 起在 `claude/datasets-pipeline` 上，*Datasets：Sources 的勾選、Get、Retry、Cancel download、Check、Add、Change source… 與 Save；Workspaces 的 New workspace…、欄位的檢查、Build workspace 與 Cancel build；Evaluation data 的 Import version…、它的欄位與其 checkpoint 清單、Preview、Import 與 Close（§4.14）。*（2026-12-02：Sources 中從這台電腦送出的檔案，以及 Evaluation data 中送出的案例檔，已隨瀏覽器上傳退役：儀表板沒有任何控制項會送出檔案。）* |
 
 三份 checkpoint 清單（含家族檢視）與 Check checkpoint 會開啟 checkpoint 檔案，SPEC_4 將此歸類為 checkpoint 檢視
 （C3），因此它們與控制項一樣受檢查。為了顯示而開啟 checkpoint 的讀取也一樣：Diagnosis 卡片的
@@ -3331,7 +3338,8 @@ CORS 只決定頁面能讀取什麼。不需要預檢的跨來源請求仍會抵
 （§4.10 的 route guard）：儀表板沒有上傳控制項（匯入來源來自匯入資料夾，§4.12），否則其他網站
 的頁面每個請求最多能把 1000 個檔案寫進 Gradio 的暫存目錄。*（2026-11-29，在 `claude/datasets-pipeline` 上：
 儀表板的「This computer」改把檔案送到 `POST /api/v1/uploads/{kind}`，這是 D8 在讀取請求本體之前就檢查的操作者
-路由，對 D8 不允許的請求回 403 並關閉其連線；Gradio 的路由仍被拒絕。）*Gradio 每個檔案 1 MB 的上限保留作為
+路由，對 D8 不允許的請求回 403 並關閉其連線；Gradio 的路由仍被拒絕。2026-12-02：該接收端隨瀏覽器上傳退役；
+儀表板不再把任何檔案送給伺服器，Gradio 的路由仍被拒絕。）*Gradio 每個檔案 1 MB 的上限保留作為
 第二道防線；它限制的是每個檔案，而不是檔案的數量。
 
 ## 4.14 在儀表板中找到方向（自 M5-2 起，2026-10-20）
@@ -3678,7 +3686,7 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
 1. **Settings › Data locations**（§4.12）：設定 **Source files folder**（它的 Create suggested folder 會在服務帳號
    的 home 中建立 `SHEPHERD-data/sources`）、Workspaces folder 與 Results registry；只有要從伺服器取檔時才需要
    Import folder。
-2. **Datasets › Sources**：勾選角色，按 **Get N files**；或從匯入資料夾或這台電腦加入檔案，再按 Get。
+2. **Datasets › Sources**：勾選角色，按 **Get N files**；或從匯入資料夾加入檔案，再按 Get。
 3. **Datasets › Workspaces**：**New workspace…**，為每個角色選一個就緒的檔案並填寫樣本，按 **Build workspace**；
    發布後按 **Use for training ›**。
 4. Research › Prepare › Training 與 Fine-tune，一如以往。
@@ -3694,13 +3702,16 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
 - **Get N files**（「Get 1 file」、「Get 4 files」）是這個檢視唯一的主要動作：把勾選的角色當成一批，作為 runner 的
   來源資料工作取得，每個檔案的取得方式與 `acquire_sources.py` 相同（§4.5：完整接收、以建置自己的讀取器檢查，只有
   建置能讀的檔案才連同收據保存）。旁邊一行說明來源（「From each configured source, one after another.」、「1
-  downloaded, 1 sent from this computer.」）。這一批執行時，它填入的每一行顯示已收到的位元組（「23.4 of 53.4
+  downloaded, 1 copied from the import folder.」）。這一批執行時，它填入的每一行顯示已收到的位元組（「23.4 of 53.4
   MB」，只有伺服器宣告了大小時才有進度條；否則為「12.1 MB received」；從不顯示百分比或剩餘時間），尚未輪到的
   角色顯示「Waiting」，Get 旁的工作行顯示「◌ Downloading 1 of 2: MONDO」，並附 **Cancel download**。結束時顯示
   「● Downloaded 2 files at 07:44 UTC.」、「✕ Download ended: 1 of 2 files not kept.」、「○ Cancelled at 07:45
   UTC. Nothing was kept.」（或保存了幾個），或「○ Interrupted when the service stopped. …」（§4.11）。
 - 一批失敗後、只要沒有任何改變，**Retry MONDO** 或 **Retry N files** 會取代 Get 的位置：依失敗工作的紀錄，為未
-  保存的檔案啟動一個新工作。從這台電腦送出的檔案不會重試：它的細節說「Send the file again from this computer.」
+  保存的檔案啟動一個新工作。較舊的工作從瀏覽器取得的檔案（2026-12-02 之前）不會重試，也從不默默略過：它的細節說
+  「The browser upload no longer exists. Add the file from the import folder.」。Retry 只計算其他檔案；當工作未保存的
+  檔案全是這種檔案時，不會出現 Retry，由 Get 留在它的位置。*（2026-12-02 更正，本 lane 的審查 PD-3：這裡原本說只重試
+  那個工作的 Retry 會以同樣的話被拒絕，但頁面從不提供這個 Retry；以其他方式要求的 Retry，服務會以同樣的話拒絕。）*
 - **選取一個角色**會顯示它的細節：它是什麼；設定的位址（依序）與來源（「Set in Datasets.」、「From the deployment
   configuration.」、「Built-in.」：§4.5 的各層）；以及 **Change source…**，它在細節的位置打開「Change source」
   表單：**Addresses**，「One address a line, tried in order. At most 4.」，每一行在輸入時就以儲存所用的規則檢查
@@ -3714,19 +3725,19 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   **Files (n)**：每個已保存檔案的 digest（12 個十六進位數字，附 Copy）、它宣告的版本、檢查到哪一層與取得方式，收據
   在「Details ›」之後。沒有收據的檔案有 **Check**，它讓檢查這個檔案成為該角色在下一次 Get 中的部分。最近一次工作
   未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。
-- **Add a file**，From **Import folder**（從匯入資料夾中該角色的檔案挑選：本體為 `.obo` 或 `.owl`，註解檔為
-  `.hpoa`、`.txt` 或 `.tsv`，再按 **Add**；「Up to 1 GB. Copied, never moved, and checked as MONDO before it is
-  kept.」）或 **This computer**（**Choose a file…**；「Up to 1 GB. Checked as MONDO before it is kept.」）。在選擇
-  檔案之前，大小上限就寫在控制項下方（MONDO 為 1 GB，其他角色為 250 MB；MB = 10^6 位元組）。兩者都會讓該檔案成為
-  該角色在下一次 Get 中的部分，而不啟動任何東西：該行顯示「Picked, not checked yet」或「Sent, not checked yet」，
-  由 Get 與其他檔案一起檢查。送出時顯示「Sending <name>」、附數字的進度條（「31.2 of 53.4 MB」）、「Keep this page
-  open until the file is sent.」與 **Cancel sending**，之後是「● mondo.obo sent, 53.4 MB.」，名稱與大小為伺服器
-  收到的。重新載入或關閉分頁會結束送出，伺服器不保留任何部分。送出的檔案一直是該角色的選擇，直到有東西取代它（之後
-  送出的檔案、挑選、Check 或「Use the configured source」），被取代的會被移除；Get 會把它交給自己的工作。沒有人使用的
-  檔案不會依時間自動移除：它留在 source files folder 的 `.incoming/` 中，直到它滿一天之後又有檔案送入同一個資料夾，
-  由那次送出的清理移除；之後沒有送出就一直留著（重新啟動後服務不再知道它的 id，只有那次清理能移除它）。送出不需要
-  資料槽位，所以建置執行時也能進行。*已知限制：*送出期間切換檢視、打開 Change source…
-  或切到別頁會讓它的那一行消失：檔案到達時仍會被接收，但送出那一行不會再畫出（BACKLOG 79）。
+- **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
+  `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
+  import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
+  MONDO before it is kept.」，第一句與 Evaluation data 的案例檔說法相同（MONDO 為 1 GB，其他角色為 250 MB；MB =
+  10^6 位元組）。*（2026-12-02，退役的複查：挑選欄位的標籤「File in the import folder」原本在標題下成為第二個粗體
+  標題；現在只是螢幕閱讀器讀到的名稱，挑選欄位下方那一行說明匯入資料夾在哪裡。）*它讓該檔案成為該角色在下一次 Get 中的部分，
+  而不啟動任何東西：該行顯示「Picked, not checked yet」，由 Get 與其他檔案一起檢查。匯入資料夾是伺服器上的資料夾
+  （§4.12）：檔案以伺服器自己的方式放入，從不來自瀏覽器。*（2026-12-02：**From** · This computer、**Choose a
+  file…**、送出那一行與 **Cancel sending** 隨瀏覽器上傳退役，依擁有者 2026-12-01 的規則：客戶端能看到的只是
+  WebUI 介面，所有資料與模型都只存在於伺服器上，客戶僅可以操控伺服器下載、管理資料集並建立訓練集、推理模型。
+  較舊的上傳保存的檔案，
+  其收據仍顯示「From this computer」。接收端留在 source files folder 的 `.incoming/` 中的東西，滿一天後於服務啟動時
+  移除。）*
 - **沒有 source files folder 時**，清單的位置顯示該資料夾的通知，連到 Settings › Data locations，Get 變暗，旁邊寫
   「Needs a source files folder」。
 
@@ -3765,8 +3776,8 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
 它的主要動作 **Open in Test ›** 會打開 Test，並選好該 workspace 與版本。
 
 - **Import version…** 在細節的位置打開「Import a version · into the results registry」表單：即
-  `scripts/import_cohort.py`（§4.9）的匯入，涵蓋三種版本。**Kind**；supplied cohort 有 **Case file from** · Import
-  folder（**Case file** 選單：匯入資料夾的 `*.json` 檔）或 This computer（**Choose a file…**，「Up to 64 MB.」）；
+  `scripts/import_cohort.py`（§4.9）的匯入，涵蓋三種版本。**Kind**；supplied cohort 有 **Case file**
+  選單（匯入資料夾的 `*.json` 檔；2026-12-02 之前還有 This computer，已隨瀏覽器上傳退役）；
   KG 邊集合以 **Run** → **Checkpoint** 選 checkpoint（操作者的清單；workspace 中沒有 checkpoint 時它變暗，
   「Train a base on Research › Training first」，Preview 也隨之變暗）；**Role**（supplied cohort 宣告的用途，可輸入
   或選擇；KG 邊集合是它在切分中的部分；generated split 是 workspace 的切分，絕不是 `test`）；**Lost terms**（keep
@@ -3776,10 +3787,9 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
   以案例索引列出，最多 10 個問題；命令列預覽會列出案例 id）。**Import** 重新讀取每一項輸入，並以畫面上的 preview
   id 提交；若種類、results registry、workspace、案例檔、checkpoint、role、規則或 label 自預覽後有變，或內容有變，
   就拒絕且不寫入任何東西。預覽後改過的表單會在預覽上方以 ▲ 說明，Import 變暗，旁邊寫「Preview again first.」。
-  整個伺服器一次只執行一個 Preview 或 Import。Import 之後清單會重新讀取，並選好新版本。從這台電腦送出的案例檔會在
-  它的 Import 之後、另一個檔案送出取代它時、或表單再次打開或關閉時移除。留下的（重新載入、關閉分頁、重新啟動）
-  不會依時間自動移除：它留在 results registry 的 `.incoming/` 中，直到它滿一天之後又有檔案送入 registry，由那次
-  送出的清理移除；之後沒有送出就一直留著，是留在 registry 中的病患層級資料（BACKLOG 79 (e)）。
+  整個伺服器一次只執行一個 Preview 或 Import。Import 之後清單會重新讀取，並選好新版本。*（2026-12-02：案例檔
+  不再來自瀏覽器。已退役的接收端留在 results registry 的 `.incoming/` 中的案例檔，滿一天後於服務啟動時移除，
+  BACKLOG 79 (e)。）*
 - Import version… 會變暗，旁邊寫「Needs a results registry」或「Needs a workspaces folder」。KG 邊集合的匯入與命令
   列一樣在請求內執行：在示範 workspace 上量測為預覽 0.54 秒、匯入 0.05 秒，尚未在由官方來源建置的圖上量測（BACKLOG 81）。
 - **從 Test 來**：Research › Evaluate › Test 的 **Import a version…** 會在 Test 的 workspace 上打開這個檢視；之後
@@ -3788,18 +3798,15 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
 **唯讀的瀏覽器**看得到每個清單、細節與工作；上述每個控制項都以鎖頭變暗，旁邊有「Operator controls only」，它會
 打開 D8 的原因。匯入資料夾不會列出（它屬於病患層級），不繪出 Check，匯入表單也不會打開。
 
-**送出檔案：`POST /api/v1/uploads/{kind}`。** 瀏覽器把檔案送給這個伺服器的唯一方式，只有「This computer」使用；
-Gradio 自己的上傳路由仍被拒絕（§4.10）。這是操作者路由（D8，§4.13），適用於四個角色與 `cases`，以 `?name=<檔名>`
-與檔案的原始位元組作為本體，必須有 `Content-Length`。在讀取任何位元組之前，它檢查種類、名稱（單一的純檔名：沒有
-`/`、`\`、控制字元或開頭的點，最多 255 個 UTF-8 位元組）、該種類的資料夾已設定且可用（角色是 source files folder，
-案例檔是 results registry）、長度不超過該種類的上限（MONDO 1 GB，其他角色 250 MB，案例檔 64 MB），以及可用空間
-至少為長度加 512 MB。它把位元組一邊雜湊一邊串流寫入該資料夾 `.incoming/` 下自己的檔案（案例檔自己的名稱只是其
-路徑的最後一段），並回應 201 `{"upload_id", "kind", "name", "size_bytes", "sha256"}`。送出的檔案只是等待：它不
-啟動任何工作，在 Get 或 Preview 取用之前，沒有任何東西檢查它的內容。拒絕時使用服務的錯誤格式
-`{"error", "status_code", "path"}`，並附 `connection: close`：400（種類、名稱、空檔案、提早結束的傳輸）、403（D8）、
-408（60 秒沒有位元組）、409（資料夾未設定或不可用）、411（沒有長度）、413（超過上限，或位元組多於長度所說）、507
-（空間不足，或讀不到可用空間）或 500（因其他原因無法寫入檔案；不保留任何東西）；只移除那一個檔案。有檔案正送入
-source files folder 或 results registry 其中任一個時，對兩者的 Apply 都會等待（§4.12）。
+**沒有任何檔案來自瀏覽器**（2026-12-02；擁有者 2026-12-01 的規則：客戶端能看到的只是 WebUI 介面，所有資料與
+模型都只存在於伺服器上，客戶僅可以操控伺服器下載、管理資料集並建立訓練集、推理模型）。服務沒有任何接收檔案的
+路由：瀏覽器接收端 `POST /api/v1/uploads/{kind}`（2026-11-29 至 2026-12-02）已退役，回應 404；Gradio
+自己的上傳路由仍被拒絕（§4.10）。資料集的檔案來自匯入資料夾（伺服器上的資料夾，§4.12）或伺服器自己的下載；模型在
+伺服器上訓練、匯入與服務。較舊的上傳寫下的收據（method `upload`）照舊讀取，顯示「From this computer」，其檔案仍可
+使用。服務啟動時，接收端留下的東西（它自己在生效中的 source files folder 與 results registry 的 `.incoming/up-*`
+項目，以及啟動套用其中任一項的待套用變更之前生效的那兩個資料夾中的同樣項目，滿一天以上者）會被移除，其他都不動：工作的暫存、任何其他名稱與連結的目標都保留。`scripts/acquire_sources.py`
+拒絕 source files folder 自己 `.incoming/` 中的路徑（「… is not a source: place it in the import folder」），
+它的 `--name` 也已移除。有匯入正把版本寫入 results registry 時，對它的 Apply 會等待（§4.12）。
 
 ### Research › Prepare › Training
 
@@ -4293,7 +4300,7 @@ split）上量測模型、保留報告並登錄它。共有三個面板：
 *2026-11-29，Datasets 這一輪，在 `claude/datasets-pipeline` 上，未合併進 `main`：本段描述的抽屜在該分支上已退役
 （N01）。Test 的 **Import a version…** 會在 Test 的 workspace 上打開 Datasets › Evaluation data，同樣的預覽與匯入
 在那裡對每一種版本執行，supplied cohort 的案例檔來自匯入資料夾或這台電腦（§4.14「Datasets：Workspaces、Sources
-與 Evaluation data」）。本段保留作為 `main` 的紀錄。*
+與 Evaluation data」）。本段保留作為 `main` 的紀錄。2026-12-02：案例檔只來自匯入資料夾，瀏覽器上傳已退役。*
 **Import a new version…** 會在 Run 與 Result 上方打開一個抽屜：intake 目錄中的檔案
 （匯入資料夾，§4.12：其中的 `*.json` 檔案，依名稱、大小與修改時間列出；連結到目錄
 之外的檔案會列出但不提供選擇；不會從瀏覽器上傳任何東西）、版本標籤、role（版本宣告的用途，例如

@@ -2414,8 +2414,8 @@ def test_a_poll_that_sees_the_job_change_chooses_again_when_the_shown_report_is_
 def test_the_import_is_datasets_and_this_page_has_no_upload():
     """The import moved to Datasets › Evaluation data (N01): this page holds no
     import form, so no Preview or Commit, and no upload control (Gradio's
-    upload route stays refused in front of the mount; the browser's own
-    receiver is the Datasets round's, never Gradio's). "Import a version…" is a
+    upload route stays refused in front of the mount, and the server takes no
+    file from a browser since 2026-12-02). "Import a version…" is a
     cross-link: it asks Datasets for Evaluation data on this page's workspace,
     returning here, and opens Datasets."""
     demo, ctx, _registry = _page_component()

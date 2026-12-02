@@ -7857,7 +7857,7 @@ _DS_FACTS_JS = r"""() => {
     });
   return { main, primary, d8: /Operator controls only/.test(document.querySelector('#shep-page-datasets, body').innerText),
            list: words('#shep-ds-table, #shep-ds-src-table, #shep-ds-ev-table, #shep-ds-ev-line'),
-           details: words('#shep-ds-details, #shep-ds-src-details, #shep-ds-ev-details, #shep-ds-build-hd, #shep-ds-build-lead, #shep-ds-build-body .shep-ds-stages, #shep-ds-src-form, #shep-ds-ev-preview-out, #shep-ds-src-addbox .shep-intake'),
+           details: words('#shep-ds-details, #shep-ds-src-details, #shep-ds-ev-details, #shep-ds-build-hd, #shep-ds-build-lead, #shep-ds-build-body .shep-ds-stages, #shep-ds-src-form, #shep-ds-ev-preview-out'),
            foot: words('#shep-ds-new-note, #shep-ds-use-note, #shep-ds-src-note, #shep-ds-build-note, #shep-ds-ev-open-why, #shep-ds-ev-import-note') };
 }"""
 
@@ -7889,18 +7889,16 @@ _DS_SAYS = {
     "cancelled-sources": ("foot", "Cancelled at"),
     "interrupted-workspaces": ("details", "Interrupted"),
     "interrupted-sources": ("foot", "Interrupted"),
-    "sending-sources": ("details", "Keep this page open until the file is sent."),
-    "sent-sources": ("list", "Sent, not checked yet"),
 }
 
 
 _DS_OPERATOR_ONLY = ("downloading-workspaces", "building-sources")
 #: **A09 in the walk**: while a download holds the data slot, Workspaces' own primary (Use for
 #: training ›, which waits on nothing) stays pressable for an operator; only what waits on the
-#: slot dims, with its need line (`_DS_SAYS`). A file being sent holds no data slot: Get stays
-#: pressable (stage G4).
-_DS_USABLE = {"downloading-workspaces": "shep-ds-use", "receiving-workspaces": "shep-ds-use",
-              "sending-sources": "shep-ds-src-get", "sent-sources": "shep-ds-src-get"}
+#: slot dims, with its need line (`_DS_SAYS`). (A file being sent from this computer held no
+#: data slot either, its Get pressable, stage G4, until the browser upload was retired on
+#: 2026-12-02.)
+_DS_USABLE = {"downloading-workspaces": "shep-ds-use", "receiving-workspaces": "shep-ds-use"}
 
 
 @pytest.fixture(scope="module")
@@ -7946,9 +7944,9 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     each view's primary drawn inside the window, and the words that name the state drawn where
     it is said (`_DS_SAYS`). A read-only viewer's walk shows D8's phrase in every state but
     zero setup, whose only controls wait on a folder; "receiving" (a total not declared) is an
-    operator's only, and so are the forms, which a read-only viewer cannot open, and a file
-    sent from this computer, being sent (S9) and sent (stage G4), which only an operator can
-    send."""
+    operator's only, and so are the forms, which a read-only viewer cannot open. (A file sent
+    from this computer, being sent and sent, stage G4's states, left the walk with the browser
+    upload on 2026-12-02.)"""
     import os
 
     from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, at_floor,

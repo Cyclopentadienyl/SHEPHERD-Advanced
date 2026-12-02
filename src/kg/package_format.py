@@ -35,7 +35,8 @@ else can be listed: no run's ``config.yaml`` or ``graph_split.pt``, no
 ledger, usage history, notes, mark or lock file, no supplied version's case
 source (owner rule 5, D7, and decision 2 of 2026-12-02; the import contract
 keeps this module from importing the registry, the report stores, the
-ledger, registration or uploads). And a record lists a ``results/`` member
+ledger or registration; the browser uploads it also named were retired on
+2026-12-02). And a record lists a ``results/`` member
 only for a version or report its ``results`` block names (I.1.5, check 8),
 so a record whose ``results`` is null carries no test result at all. Only
 the run logs' two names are written here, because the training callbacks

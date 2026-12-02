@@ -9,9 +9,9 @@ The acquisition: the checks by level, the batch, the command and the service.
 - **`verify_source` by level**: each fixture file reaches ``buildable`` as its
   role (A04); an HTML page, the wrong ontology, imports, unparsable bytes, an
   empty file and one over its limit are refused at the level each reaches;
-- **a batch** copies an import-folder file (never moves or links it), keeps a
-  sent file only from the job's own staging, removes the staging on every way
-  out, and keeps going after one item fails;
+- **a batch** copies an import-folder file (never moves or links it), takes no
+  file sent from the browser (retired 2026-12-02), removes the staging on every
+  way out, and keeps going after one item fails;
 - **the command's arguments**: a credential in a URL, a relative path, a role
   given a file and a URL, an unknown role: exit 2 with nothing done, and no
   credential repeated;
@@ -202,24 +202,20 @@ class TestABatch:
             ("hpo", True, "buildable"), ("phenotype_hpoa", False, "received")]
         assert [e.role for e in source_store.list_store(root)] == ["hpo"]
 
-    def test_a_sent_file_is_kept_only_from_the_jobs_own_staging(self, root, tmp_path):
-        outside = tmp_path / "elsewhere.obo"
-        outside.write_bytes((FIXTURE / "hp.obo").read_bytes())
-        [result] = acquire(root, [AcquireItem("hpo", "upload", path=outside, locator="hp.obo")],
-                           job_id="sources-1", policy=POLICY)
-        assert not result.kept and "own staging" in result.reason
-        assert outside.exists() and source_store.list_store(root) == []
-
+    def test_a_file_sent_from_the_browser_is_no_way_to_acquire_a_file(self, root):
+        """The owner's rule of 2026-12-01 (no file comes from a browser; retired 2026-12-02):
+        an item of the method ``upload`` is refused as no way to acquire a file, even one in
+        the job's own staging where the service used to put a sent file, and nothing is
+        kept; the staging goes as on every way out. At 22c32ac that item was kept with an
+        ``upload`` receipt."""
         staging = root / ".incoming" / "sources-2"
         staging.mkdir(parents=True)
         (staging / "hpo.sent").write_bytes((FIXTURE / "hp.obo").read_bytes())
         [result] = acquire(root, [AcquireItem("hpo", "upload", path=staging / "hpo.sent",
                                               locator="my hp.obo")],
                            job_id="sources-2", policy=POLICY)
-        assert result.kept
-        [receipt] = source_store.list_store(root)[0].receipts
-        assert (receipt.method, receipt.locator) == ("upload", "my hp.obo")
-        assert not staging.exists()
+        assert not result.kept and result.reason == "'upload' is not a way to acquire a file"
+        assert source_store.list_store(root) == [] and not staging.exists()
 
     def test_getting_a_file_again_never_vouches_for_a_kept_copy_that_changed(self, root):
         """Review fix DS-R3, the reviewer's case: MONDO kept, then changed in
@@ -475,21 +471,43 @@ class TestTheCommand:
         done = _command("--sources-dir", str(tmp_path / "missing"), f"hpo={FIXTURE / 'hp.obo'}")
         assert done.returncode == 2
 
-    def test_a_path_in_the_store_is_a_check_and_one_in_the_staging_is_sent(self, root):
+    def test_a_path_in_the_store_is_a_check_and_one_in_the_staging_is_refused(self, root,
+                                                                               tmp_path):
+        """A stored file's path is a Check, any other path an import-folder copy. A path in
+        the source files folder's own staging (``.incoming``: a job's, or what the retired
+        browser receiver left) is refused, nothing done: it is no source (sweep point 3 of
+        the retirement's study, 2026-12-02). At 22c32ac a path in the job's staging was read
+        as a file sent from the browser, and one in another job's staging or a receiver's
+        leftover was silently copied and recorded as an import-folder file. ``--name``, a
+        sent file's name, is no argument any more."""
         spec = importlib.util.spec_from_file_location("acquire_sources_cli", SCRIPT)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
         digest = "a" * 64
         items, defaults = cli.plan([
             f"hpo={root / 'hpo' / digest / 'hp.obo'}",
-            f"mondo={root / '.incoming' / 'sources-1' / 'mondo.sent'}",
             f"phenotype_hpoa={FIXTURE / 'phenotype.hpoa'}",
             "genes_to_phenotype=default",
-        ], root=root, job_id="sources-1", names={"mondo": "my.obo"})
+        ], root=root)
         assert defaults is True
         assert [(i.role, i.method, i.locator) for i in items] == [
-            ("mondo", "upload", "my.obo"), ("hpo", "adopted", None),
-            ("phenotype_hpoa", "server_file", None), ("genes_to_phenotype", "download", None)]
+            ("hpo", "adopted", None), ("phenotype_hpoa", "server_file", None),
+            ("genes_to_phenotype", "download", None)]
+        incoming = root / ".incoming"
+        (incoming / "sources-1").mkdir(parents=True)
+        leftover = incoming / ("up-" + "0" * 32)
+        leftover.write_bytes((FIXTURE / "mondo.obo").read_bytes())
+        linked = tmp_path / "linked.obo"
+        linked.symlink_to(leftover)
+        for staged in (incoming / "sources-1" / "mondo.sent", leftover, linked):
+            with pytest.raises(cli.UsageError, match="own staging"):
+                cli.plan([f"mondo={staged}"], root=root)
+        done = _command("--sources-dir", str(root), f"mondo={leftover}")
+        assert done.returncode == 2 and "Nothing was done" in done.stderr, done.stderr
+        assert [e.name for e in root.iterdir()] == [".incoming"]
+        named = _command("--sources-dir", str(root), "--name", "mondo=my.obo",
+                         f"mondo={FIXTURE / 'mondo.obo'}")
+        assert named.returncode == 2 and "--name" in named.stderr, named.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -621,6 +639,8 @@ class TestTheSnapshot:
          "chosen twice"),
         ([RequestItem("go", "configured")], "not a source role"),
         ([RequestItem("hpo", "telepathy")], "not a way to get a file"),
+        # The browser upload, retired 2026-12-02 (a page open from before still sends it).
+        ([RequestItem("hpo", "upload")], "'upload' is not a way to get a file"),
         ([RequestItem("hpo", "url", url="ftp://a.example/hp.obo")], "scheme"),
     ])
     def test_a_batch_that_cannot_start(self, service, items, words):
@@ -676,8 +696,8 @@ class TestThroughTheRunner:
 
     def test_retry_is_a_new_job_from_the_records_choices(self, service, runner, monkeypatch):
         """A08: a configured item takes the URLs configured now, a one-off URL
-        is reused, an import-folder file is resolved again by its name, and a
-        sent file asks to be sent again."""
+        is reused, and an import-folder file is resolved again by its name (an
+        older record's file sent from a browser: `TestRetryReadsTheRecord`)."""
         (service["intake"] / "phenotype.hpoa").write_bytes(b"<html>")
         _with_settings(monkeypatch, _Settings({"hpo": ("http://127.0.0.1:9/hp.obo",)},
                                               allowed=("127.0.0.1",)))
@@ -737,185 +757,11 @@ class TestThroughTheRunner:
         assert entry.buildable and [r.job_id for r in entry.receipts] == [again["job_id"]]
 
 
-@pytest.fixture
-def sent(service):
-    """A file sent from the browser into the source files folder: received by
-    the real receiver (`src.api.services.uploads`, INTERFACE_SPEC §2.3) under
-    its own id, the name of its file in ``.incoming``. (Until the receiver
-    merged, a module of the same names stood in for it here; replaced
-    2026-11-29 by L-intake-eval, §5.8.)"""
-    from tests.fixtures.uploads import send
-
-    staged = send("hpo", "my hp.obo", (FIXTURE / "hp.obo").read_bytes())
-    assert staged.path.name == staged.upload_id
-    return staged.path
-
-
-class TestASentFile:
-    """SRC-R6. A Get with a file sent from the browser: the job takes the file
-    with it once it has started, and a start that fails leaves the file where
-    it was sent, for the next Get. The runner removes a job's staging when its
-    process cannot be started, and the sent file used to be moved into that
-    staging first, so it was removed with it."""
-
-    @pytest.fixture(params=["hard-links", "no-hard-links"])
-    def links(self, request, monkeypatch):
-        """Where the folder's filesystem has no hard links (``os.link``
-        refused), the sent file is copied into the staging instead."""
-        if request.param == "no-hard-links":
-            def refused(*args, **kwargs):
-                raise OSError(errno.EPERM, "Operation not permitted")
-
-            monkeypatch.setattr(source_acquisition.os, "link", refused)
-        return request.param
-
-    def test_a_start_that_fails_leaves_the_sent_file_where_it_was_sent(
-            self, service, runner, sent, links, monkeypatch):
-        from src.api.services import training_manager as runner_module
-
-        data = sent.read_bytes()
-
-        def cannot_start(*args, **kwargs):
-            raise OSError(errno.EMFILE, "Too many open files")
-
-        monkeypatch.setattr(runner_module.subprocess, "Popen", cannot_start)
-        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
-
-        assert not answer["success"] and "could not be started" in answer["error"], answer
-        assert sent.read_bytes() == data, "the sent file is gone"
-        assert sorted(p.name for p in sent.parent.iterdir()) == [sent.name]
-        assert source_store.list_store(service["root"]) == []
-
-    def test_a_started_job_takes_the_sent_file_with_it(self, service, runner, sent, links):
-        started = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
-        assert started["success"], started
-        assert not sent.exists(), "the sent file stayed behind for a job that started"
-        assert _ended(runner, started["job_id"])["status"] == "completed"
-
-        [entry] = source_store.list_store(service["root"])
-        assert [(r.method, r.locator) for r in entry.receipts] == [("upload", "my hp.obo")]
-        assert entry.sha256 == _sha(FIXTURE / "hp.obo")
-        assert list(sent.parent.iterdir()) == []
-
-
-def _let_go_before_the_link(monkeypatch, sent):
-    """The page lets go of the role's sent file (another file sent for the
-    role took its place: `file_intake.take_sent` discards the one it held)
-    after the Get resolved the file and before it links it into the job's
-    staging: the window BACKLOG 79 (b) records, made to happen every time."""
-    from src.api.services import uploads
-
-    real = source_acquisition._give_to_job
-    let_go = []
-
-    def give(source, destination):
-        uploads.discard_upload("hpo", sent.name)
-        let_go.append(sent.name)
-        return real(source, destination)
-
-    monkeypatch.setattr(source_acquisition, "_give_to_job", give)
-    return let_go
-
-
-class TestASentFileLetGoWhileAGetStarts:
-    """BACKLOG 79 (b) (the review of `88bbccd`, 2026-12-01): a second file sent
-    for a role already in a Get's batch, taken while that Get starts its job,
-    discarded the held file before the job linked it, and the job's start
-    failed ("could not be put in the job's staging"). The Get now claims the
-    file from the receiver under the receiver's lock (`uploads.claim_upload`),
-    so the discard leaves it to the job; the claim ends with the start
-    (`uploads.release_upload`)."""
-
-    def test_the_job_still_takes_the_file_it_was_given(self, service, runner, sent, monkeypatch):
-        from src.api.services import uploads
-
-        let_go = _let_go_before_the_link(monkeypatch, sent)
-        started = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
-
-        assert let_go == [sent.name]
-        assert started["success"], started
-        assert _ended(runner, started["job_id"])["status"] == "completed"
-        [entry] = source_store.list_store(service["root"])
-        assert entry.buildable and entry.sha256 == _sha(FIXTURE / "hp.obo")
-        assert [(r.method, r.locator) for r in entry.receipts] == [("upload", "my hp.obo")]
-        assert list(sent.parent.iterdir()) == [], "the receiver's name stayed behind"
-        with pytest.raises(uploads.UploadRefused):
-            uploads.resolve_upload("hpo", sent.name)
-
-    def test_a_start_that_fails_removes_a_file_the_page_let_go(self, service, runner, sent,
-                                                               monkeypatch):
-        """The job's process cannot be started: the file the page let go of
-        meanwhile is removed with the claim, never left behind for a day."""
-        from src.api.services import training_manager as runner_module
-        from src.api.services import uploads
-
-        def cannot_start(*args, **kwargs):
-            raise OSError(errno.EMFILE, "Too many open files")
-
-        monkeypatch.setattr(runner_module.subprocess, "Popen", cannot_start)
-        _let_go_before_the_link(monkeypatch, sent)
-        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
-
-        assert not answer["success"] and "could not be started" in answer["error"], answer
-        assert list(sent.parent.iterdir()) == []
-        with pytest.raises(uploads.UploadRefused):
-            uploads.resolve_upload("hpo", sent.name)
-
-    def test_a_claimed_file_is_neither_swept_nor_claimed_twice(self, service, sent):
-        """While a Get holds the file (a day old, say), the sweep leaves it and a
-        second Get is refused in words; released unused, the page holds it again."""
-        import os
-
-        from src.api.services import uploads
-
-        claimed = uploads.claim_upload("hpo", sent.name)
-        try:
-            old = time.time() - 2 * uploads.SWEEP_AFTER_SECONDS
-            os.utime(sent, (old, old))
-            assert uploads.sweep_uploads(service["root"]) == 0 and sent.exists()
-            with pytest.raises(uploads.UploadRefused, match="another Get"):
-                uploads.claim_upload("hpo", sent.name)
-        finally:
-            uploads.release_upload(claimed.upload_id, taken=False)
-        assert uploads.resolve_upload("hpo", sent.name).path == sent
-        assert uploads.sweep_uploads(service["root"]) == 1 and not sent.exists()
-
-    def test_a_file_the_page_let_go_before_the_claim_is_refused_in_its_own_words(
-            self, service, runner, sent, tmp_path, monkeypatch):
-        """The review of `88bbccd` (JS-3, 2026-12-01): the page reads a Get's batch, and the
-        Get then claims the files it names (`sources_view._on_get`, then `_plan`); a role's
-        file the page replaced or removed between the two (another file sent for the role,
-        `file_intake.take_sent`) is gone by the claim, and that Get was refused in words
-        untrue for it ("No sent file waits under that id: it was used, removed after a day,
-        or sent before the service restarted. Send the file again."). It is refused in its
-        own words now, before anything starts, and its next step is Get again. A file the
-        receiver itself removed (its folder changed) keeps the receiver's words."""
-        from src.api.services import uploads
-        from tests.fixtures.uploads import send
-
-        uploads.discard_upload("hpo", sent.name)
-        answer = source_acquisition.start([RequestItem("hpo", "upload", upload_id=sent.name)])
-
-        assert answer["success"] is False and answer["job_id"] is None, answer
-        assert answer["error"] == ("The file sent for HPO was replaced or removed on the page "
-                                   "after Get read its choices. Press Get again. Nothing was "
-                                   "started."), answer
-        assert runner.running_jobs() == []
-
-        moved = send("hpo", "other hp.obo", (FIXTURE / "hp.obo").read_bytes())
-        elsewhere = tmp_path / "elsewhere"
-        elsewhere.mkdir()
-        monkeypatch.setenv(server_settings.ENV_SOURCES_DIR, str(elsewhere))
-        first = source_acquisition.start([RequestItem("hpo", "upload", upload_id=moved.upload_id)])
-        again = source_acquisition.start([RequestItem("hpo", "upload", upload_id=moved.upload_id)])
-        assert "changed after this file was sent" in first["error"], first
-        assert again["error"].startswith("No sent file waits under that id"), again
-
-
 class TestRetryReadsTheRecord:
     """`retry`'s choices from a job's record (§2.7's `job_status` shape), for
-    what needs no start: a sent file is never retried, and a job with nothing
-    failed or still running is refused."""
+    what needs no start: an older record's file sent from a browser is never
+    retried and always said, and a job with nothing failed or still running is
+    refused."""
 
     class _Runner:
         def __init__(self, status):
@@ -937,12 +783,35 @@ class TestRetryReadsTheRecord:
         status.update(changes)
         return status
 
-    def test_a_sent_file_asks_to_be_sent_again(self, monkeypatch):
+    def test_an_older_records_sent_file_is_said_and_never_retried(self, monkeypatch):
+        """**An older record's file sent from the browser** (choice ``upload``, written before
+        the owner's rule of 2026-12-01 retired the browser upload on 2026-12-02): read as
+        before, never retried, and never skipped unsaid. Alone, Retry is refused in words that
+        say the browser upload no longer exists and to add the file from the import folder;
+        beside a failed item that can be retried, that one starts and the sent one is named
+        in ``not_retried``. At 22c32ac the words were "Send the file again"."""
         monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(self._status()))
         answer = source_acquisition.retry("sources-20261129-000000-abcdef")
         assert not answer["success"]
-        assert answer["not_retried"] == {"hpo": source_acquisition.SEND_AGAIN}
-        assert "Send the file again" in answer["error"]
+        assert answer["not_retried"] == {"hpo": source_acquisition.UPLOAD_RETIRED}
+        assert source_acquisition.UPLOAD_RETIRED == (
+            "The browser upload no longer exists. Add the file from the import folder.")
+        assert answer["error"] == (
+            "The file for hpo was sent from a browser to job sources-20261129-000000-abcdef, so "
+            "it is not retried. The browser upload no longer exists. Add the file from the "
+            "import folder. Nothing was started.")
+        assert "send the file again" not in answer["error"].lower()
+        both = self._status(progress={"items": {"hpo": {"level": "received", "reason": "HTML"},
+                                                "mondo": {"level": "none", "reason": "404"}}})
+        monkeypatch.setattr(source_acquisition, "training_manager", self._Runner(both))
+        started = []
+        monkeypatch.setattr(source_acquisition, "start", lambda items: started.append(items) or {
+            "success": True, "job_id": "sources-20261129-010000-abcdef", "status": "running",
+            "error": None})
+        answer = source_acquisition.retry("sources-20261129-000000-abcdef")
+        assert started == [[RequestItem("mondo", "configured")]]
+        assert answer["success"] and answer["not_retried"] == {
+            "hpo": source_acquisition.UPLOAD_RETIRED}
 
     @pytest.mark.parametrize("changes,words", [
         ({"status": "running"}, "still running"),

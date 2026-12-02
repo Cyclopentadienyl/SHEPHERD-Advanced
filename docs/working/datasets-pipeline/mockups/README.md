@@ -12,6 +12,16 @@ there, not here.
 The 26 HTML pages, their `assets/` and `fonts/`, and the PNGs are not committed, as the ops-wiring mockups' PNGs
 were not: the steps under Files make them again, and the round's delivery package carries the screenshots.
 
+**2026-12-02: the browser upload is retired** (the owner's rule of 2026-12-01: the client sees only the web
+interface; every dataset and model exists only on the server, and the client only has the server download and
+manage datasets, build training sets and serve models). What these mockups draw of it is no longer the product:
+Add a file's **This computer** and **Choose a file…** (S2, S9, S10), S9's sending state and **Cancel sending**, a
+file "added from this computer" (S8) and a sent file's failure (S12), and Evaluation data's case file from this
+computer. As built now, Add a file is its title over the import folder's pick and **Add** alone, and Evaluation
+data's case file comes from the import folder only (INTERFACE_SPEC's CP0 status, the record of 2026-12-02). The
+mockups, their states table and their self-check are left as they were made, as the record of the round's design;
+they are not regenerated.
+
 ## The GUI lane's changes (2026-11-29)
 
 The GUI lane (INTERFACE_SPEC §5.6, stage G3) made INTERFACE_SPEC §5.6.1's changes in `src/build.py` and
@@ -53,6 +63,9 @@ offers Import folder first, chosen when the page opens; the limit stands beside 
 *2026-11-29, the GUI lane's fix stage (the lane's design review):* the built This computer now stacks as S9 does:
 Choose a file…, then under it, on its edge, the limit, the file held and a send (Cancel sending drawn as Choose a
 file… is); only D8's phrase stands beside the button. The mockups are unchanged.
+
+*2026-12-02:* This computer, S9's sending state and the sent states are retired with the browser upload (the
+record at the top of this file); the mockups are unchanged.
 
 ## How they were made
 

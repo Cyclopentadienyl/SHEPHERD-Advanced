@@ -1482,7 +1482,8 @@ anything. *(2026-11-29, the Datasets round, on `claude/datasets-pipeline`, not m
 the import moved to Datasets › Evaluation data, for every kind below, with a supplied cohort's
 case file from the Import folder or sent from this computer; Test keeps the measurement and the
 registration, and its **Import a version…** opens that view; §4.14, "Datasets: Workspaces,
-Sources and Evaluation data".)*
+Sources and Evaluation data". 2026-12-02: the case file comes from the Import folder only, the
+browser upload retired.)*
 
 ### The registry
 
@@ -2498,7 +2499,13 @@ request (`src/api/middleware/gradio_routes.py`):
   receiver, `POST /api/v1/uploads/{kind}` (an operator route that checks the kind, the name, the
   length and the folder before it reads a byte; §4.14), never through this route. This route stays
   refused, and its refusal now names the receiver: "Refused: files are sent to this server through
-  POST /api/v1/uploads/{kind} only; nothing was written.")*
+  POST /api/v1/uploads/{kind} only; nothing was written.")* *(2026-12-02: the browser upload is
+  retired by the owner's rule of 2026-12-01 (the client sees only the web interface, every
+  dataset and model exists only on the server, and the client only has the server download and
+  manage datasets, build training sets and serve models), and its receiver with it. The
+  dashboard again has no upload control; this route stays refused, in words that name no route:
+  "Refused: this server takes no file from a browser. Its datasets come from its import folder or
+  its own downloads. Nothing was written.")*
 
 A refusal is `403` with a one-line reason and `connection: close`. The request body is not
 read, and the request log shows the refusal like any other response. The dashboard's own
@@ -2973,7 +2980,11 @@ and the GPU locks; the Source files folder for a data job. The Source files fold
 registry also wait while a file is being sent from a browser into either of them ("a file is
 being sent from a browser into …"): the gate names no folder, so a send into one holds both, and
 a send ends in minutes. A source URL saved in Datasets › Sources waits for nothing: a job takes
-the addresses in effect when it starts.)* *(2026-12-01, the package round: the Transfer folder
+the addresses in effect when it starts.)* *(2026-12-02: with the browser upload retired, the
+Results registry waits while an import writes a version into it ("a version is being imported
+into the results registry"), the hold an Import takes in Datasets › Evaluation data, and nothing
+else waits for an import: the Source files folder waits for a data job only.)*
+*(2026-12-01, the package round: the Transfer folder
 waits for a data job, since a package export writes into it and an import reads from it.)*
 
 **A start-time setting wins**: a row set by an environment variable reads "Set when the service
@@ -3185,8 +3196,8 @@ below: each request is still checked, and no route skips them.
 
 | Where | Controls |
 |---|---|
-| API | `POST /api/v1/pipeline/reload`, `POST /api/v1/pipeline/stop`, `POST /api/v1/training/start`, `POST /api/v1/training/finetune`, `POST /api/v1/training/branch`, `POST /api/v1/training/stop`, `GET /api/v1/training/checkpoints`, `GET /api/v1/workspaces/{name}/checkpoints`, `GET /api/v1/workspaces/{name}/family`; *on `claude/datasets-pipeline` since 2026-11-29,* `POST /api/v1/uploads/{kind}` (§4.14, "Datasets: Workspaces, Sources and Evaluation data") |
-| Dashboard | Diagnosis: Change model… (its list of checkpoints and its Load; since M5-2) and Stop inference (its question and its confirmation; since the ops-wiring round). ⚙ Settings: Restart Backend, Apply Settings and Stop service (its question and its confirmation; since 2026-11-16); Data locations' Check, Save, Create suggested folder, Apply and Replace the unreadable file (since 2026-11-16; §4.12). Research › Training: Start, Stop (its confirmation reads the run's last checkpoint), Continue… (it lists the parents), the parent list's Refresh, Check checkpoint, and Continue Training or Start branch. *On `claude/datasets-pipeline` since 2026-11-29,* Datasets: in Sources a tick, Get, Retry, Cancel download, Check, Add, a file sent from this computer, Change source… and Save; in Workspaces New workspace…, a field's check, Build workspace and Cancel build; in Evaluation data Import version…, its fields and their checkpoint list, a case file sent, Preview, Import and Close (§4.14) |
+| API | `POST /api/v1/pipeline/reload`, `POST /api/v1/pipeline/stop`, `POST /api/v1/training/start`, `POST /api/v1/training/finetune`, `POST /api/v1/training/branch`, `POST /api/v1/training/stop`, `GET /api/v1/training/checkpoints`, `GET /api/v1/workspaces/{name}/checkpoints`, `GET /api/v1/workspaces/{name}/family`. *(2026-12-02: `POST /api/v1/uploads/{kind}`, gated here on `claude/datasets-pipeline` from 2026-11-29, is retired with the browser upload and answers 404; §4.14, "Datasets: Workspaces, Sources and Evaluation data".)* |
+| Dashboard | Diagnosis: Change model… (its list of checkpoints and its Load; since M5-2) and Stop inference (its question and its confirmation; since the ops-wiring round). ⚙ Settings: Restart Backend, Apply Settings and Stop service (its question and its confirmation; since 2026-11-16); Data locations' Check, Save, Create suggested folder, Apply and Replace the unreadable file (since 2026-11-16; §4.12). Research › Training: Start, Stop (its confirmation reads the run's last checkpoint), Continue… (it lists the parents), the parent list's Refresh, Check checkpoint, and Continue Training or Start branch. *On `claude/datasets-pipeline` since 2026-11-29,* Datasets: in Sources a tick, Get, Retry, Cancel download, Check, Add, Change source… and Save; in Workspaces New workspace…, a field's check, Build workspace and Cancel build; in Evaluation data Import version…, its fields and their checkpoint list, Preview, Import and Close (§4.14). *(2026-12-02: a file sent from this computer, in Sources, and a case file sent, in Evaluation data, are retired with the browser upload: no dashboard control sends a file.)* |
 
 The three checkpoint lists (the family view among them), and Check checkpoint, open checkpoint files, which SPEC_4 classes as
 checkpoint inspection (C3), so they are checked like the controls. So are the reads that open a
@@ -3344,7 +3355,9 @@ the Import folder, §4.12), and another site's page could otherwise write up to 
 into Gradio's temporary directory. *(2026-11-29, on `claude/datasets-pipeline`: the dashboard's
 "This computer" sends a file to `POST /api/v1/uploads/{kind}` instead, an operator route D8
 checks before the body is read, which refuses a request D8 does not allow with 403 and closes its
-connection; Gradio's route stays refused.)* Gradio's limit of 1 MB per file stays as a second line of
+connection; Gradio's route stays refused. 2026-12-02: that receiver is retired with the browser
+upload; the dashboard sends the server no file, and Gradio's route stays refused.)* Gradio's limit
+of 1 MB per file stays as a second line of
 defence; it bounds each file, not their number.
 
 ## 4.14 Finding your way in the dashboard (since M5-2, 2026-10-20)
@@ -3765,7 +3778,7 @@ that job's exact id.
    folder makes `SHEPHERD-data/sources` in the service account's home), the Workspaces folder and
    the Results registry; the Import folder only to take files from the server.
 2. **Datasets › Sources**: tick the roles, then **Get N files**; or add a file from the import
-   folder or from this computer, then Get.
+   folder, then Get.
 3. **Datasets › Workspaces**: **New workspace…**, a ready file of each role and the samples, then
    **Build workspace**; once it is published, **Use for training ›**.
 4. Research › Prepare › Training and Fine-tune, as before.
@@ -3784,7 +3797,7 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   one batch as the runner's sources data job, each file as `acquire_sources.py` gets it (§4.5:
   received whole, checked by the build's own readers, kept with a receipt only when a build can
   read it). The line beside it says where from ("From each configured source, one after
-  another.", "1 downloaded, 1 sent from this computer."). While the batch runs, each row it fills
+  another.", "1 downloaded, 1 copied from the import folder."). While the batch runs, each row it fills
   shows the bytes received ("23.4 of 53.4 MB", with a bar only when the server declared the size;
   "12.1 MB received" otherwise; never a percentage or a time left), a role not reached yet reads
   "Waiting", and the job line beside Get reads "◌ Downloading 1 of 2: MONDO", with **Cancel
@@ -3792,8 +3805,13 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   not kept.", "○ Cancelled at 07:45 UTC. Nothing was kept." (or how many were kept), or "○
   Interrupted when the service stopped. …" (§4.11).
 - **Retry MONDO**, or **Retry N files**, stands in Get's place after a failed batch while nothing
-  was changed: a new job for the files not kept, from the failed job's record. A file sent from
-  this computer is not retried: its details say "Send the file again from this computer."
+  was changed: a new job for the files not kept, from the failed job's record. A file an older
+  job had from the browser (before 2026-12-02) is not retried, and never silently skipped: its
+  details say "The browser upload no longer exists. Add the file from the import folder.". Retry
+  counts only the other files; when such files are all the job left unkept, no Retry is offered
+  and Get stands in its place. *(Corrected 2026-12-02, the lane's review PD-3: this said a Retry
+  of that job alone is refused in those words, a Retry the page never offers; the service
+  refuses one asked for otherwise in the same words.)*
 - **A role selected** shows its details: what it is; its configured addresses in order and where
   they come from ("Set in Datasets.", "From the deployment configuration.", "Built-in.": §4.5's
   layers); and **Change source…**, which opens the form "Change source" in the details' place:
@@ -3812,25 +3830,24 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   "Details ›". A file with no receipt has **Check**, which makes checking it that role's part of
   the next Get. A file the latest job did not keep reads "✕ Not kept. …", why and the addresses
   tried behind "Details ›".
-- **Add a file**, From **Import folder** (a pick among the import folder's files of that role,
-  `.obo` or `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations, then **Add**;
-  "Up to 1 GB. Copied, never moved, and checked as MONDO before it is kept.") or **This computer**
-  (**Choose a file…**; "Up to 1 GB. Checked as MONDO before it is kept."). The limit is said
-  under the control before a file is chosen (1 GB for MONDO, 250 MB for the other roles; MB =
-  10^6 bytes). Either makes that file the role's part of the next Get and starts nothing: its row
-  reads "Picked, not checked yet" or "Sent, not checked yet", and Get checks it with the others.
-  Sending shows "Sending <name>", a bar with its figures ("31.2 of 53.4 MB"), "Keep this page
-  open until the file is sent." and **Cancel sending**, then "● mondo.obo sent, 53.4 MB.", the
-  name and size as the server received them. A reload or a closed tab ends the send, and the
-  server keeps nothing of it. A sent file stays the role's choice until something takes its place
-  (a later file sent, a pick, Check or "Use the configured source"), which removes it; Get gives
-  it to its job. Nothing removes one nobody uses on a timer: it stays in the source files folder's
-  `.incoming/` until, once it is a day old, another file is sent into that folder, whose sweep
-  removes it; with no later send it stays (after a restart the service no longer knows its id, so
-  only that sweep can remove it). A send needs no data slot, so it goes on
-  while a build runs. *Known limit:* changing the view, opening Change source… or another page
-  while a file is being sent hides its line: the file is still taken when it arrives, but its
-  sending line is not drawn again (BACKLOG 79).
+- **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
+  `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
+  of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
+  import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never
+  moved, and checked as MONDO before it is kept." under them, the first sentence as Evaluation
+  data's case file says it (1 GB for MONDO, 250 MB for the other roles; MB = 10^6 bytes).
+  *(2026-12-02, the retirement's recheck: the pick's label "File in the import folder" stood
+  under the title as a second bold title; it is the pick's name for a screen reader only now,
+  and the line under the pick says where the import folder is.)* It makes that file the role's part
+  of the next Get and starts nothing: its row reads "Picked, not checked yet", and Get checks it
+  with the others. The import folder is a folder on the server (§4.12): a file reaches it by the
+  server's own means, never from the browser. *(2026-12-02: **From** · This computer, **Choose a
+  file…**, the sending line and **Cancel sending** are retired with the browser upload, by the
+  owner's rule of 2026-12-01: the client sees only the web interface, every dataset and model
+  exists only on the server, and the client only has the server download and manage datasets,
+  build training sets and serve models. A file an older upload kept still reads "From this
+  computer" in its receipt. What the receiver left in the source files folder's `.incoming/` is removed at the
+  service's start once a day old.)*
 - **With no source files folder** the list's place shows the folder's notice, which links to
   Settings › Data locations, and Get is dimmed beside "Needs a source files folder".
 
@@ -3881,8 +3898,8 @@ chosen.
 
 - **Import version…** opens the form "Import a version · into the results registry" in the
   details' place: the import of `scripts/import_cohort.py` (§4.9), for all three kinds. **Kind**;
-  for a supplied cohort, **Case file from** · Import folder (the **Case file** select: the import
-  folder's `*.json` files) or This computer (**Choose a file…**, "Up to 64 MB."); for a KG edge
+  for a supplied cohort, the **Case file** select (the import folder's `*.json` files; until
+  2026-12-02 also This computer, retired with the browser upload); for a KG edge
   set, the checkpoint as **Run** → **Checkpoint** (an operator's list; with no checkpoint in the
   workspace it is dimmed, "Train a base on Research › Training first", and Preview with it);
   **Role** (a supplied cohort's declared purpose, typed or chosen; a KG edge set's part of the
@@ -3897,12 +3914,9 @@ chosen.
   workspace, the case file, the checkpoint, the role, the policy or the label changed since the
   preview, or the content did. A form changed after its preview says so with ▲ above the
   preview, and Import is dimmed beside "Preview again first.". One Preview or Import runs at a
-  time, on the whole server. After an Import the list is read again, the new version chosen. A
-  case file sent from this computer is removed after its Import, when another is sent in its
-  place, or when the form opens again or closes. One left behind (a reload, a closed tab, a
-  restart) is not removed on a timer: it stays in the results registry's `.incoming/` until, once
-  it is a day old, another file is sent into the registry, whose sweep removes it; with no later
-  send it stays, patient-level data in the registry (BACKLOG 79 (e)).
+  time, on the whole server. After an Import the list is read again, the new version chosen.
+  *(2026-12-02: no case file comes from the browser. A case file the retired receiver left in the
+  results registry's `.incoming/` is removed at the service's start once a day old, BACKLOG 79 (e).)*
 - Import version… is dimmed beside "Needs a results registry" or "Needs a workspaces folder". A
   KG edge set's import runs inside the request, as the command line's does: measured on the demo
   workspace (a preview in 0.54 s, its import in 0.05 s), not yet on a graph built from the official sources
@@ -3915,24 +3929,21 @@ chosen.
 lock and "Operator controls only" beside it, which opens D8's reason. The import folder is not
 listed (it is patient-level), Check is not drawn, and the import form does not open.
 
-**Sending a file: `POST /api/v1/uploads/{kind}`.** The one way a browser sends this server a file,
-used by "This computer" only; Gradio's own upload route stays refused (§4.10). An operator route
-(D8, §4.13), for the four roles and `cases`, with `?name=<file name>` and the file's raw bytes as
-the body, `Content-Length` required. Before a byte is read it checks the kind, the name (one plain
-file name: no `/`, `\`, control character or leading dot, at most 255 UTF-8 bytes), that the
-folder of its kind is set and usable (the source files folder for a role, the results registry
-for a case file), the length against the kind's limit (1 GB for MONDO, 250 MB for the other
-roles, 64 MB for a case file), and free space for the length plus 512 MB. It streams the bytes,
-hashing them, into a file of its own under that folder's `.incoming/` (a case file's own name is
-only the last part of its path), and answers 201 `{"upload_id", "kind", "name", "size_bytes",
-"sha256"}`. A sent file only waits: it starts no job, and nothing checks its content until a Get
-or a Preview takes it. A refusal is the service's error shape, `{"error", "status_code",
-"path"}`, with `connection: close`: 400 (the kind, the name, an empty file, a transfer that ended
-short), 403 (D8), 408 (no bytes for 60 s), 409 (the folder is not set or not usable), 411 (no
-length), 413 (over the limit, or more bytes than the length said), 507 (no space, or its free
-space cannot be read) or 500 (the file could not be written for another reason; nothing was
-kept); only that one file is removed. An Apply of the source files folder or the results
-registry waits while a file is being sent into either (§4.12).
+**No file comes from a browser** (2026-12-02; the owner's rule of 2026-12-01: the client sees only
+the web interface, every dataset and model exists only on the server, and the client only has the
+server download and manage datasets, build training sets and serve models). The service has no
+route that takes a file: the browser receiver, `POST /api/v1/uploads/{kind}` (2026-11-29 to
+2026-12-02), is retired and answers 404, and Gradio's own upload route stays refused (§4.10).
+A dataset's files come from the import folder (a folder on the server, §4.12) or the server's own
+downloads; a model is trained, imported and served on the server. A receipt an older upload wrote
+(method `upload`) reads as before, "From this computer", and its file stays usable. At the
+service's start, what the receiver left (its own `.incoming/up-*` entries a day and more old, in
+the source files folder and the results registry in effect, and in the ones in effect before the
+start applied a pending change of either) is removed, and nothing else: a job's
+staging, any other name and a link's target are left. `scripts/acquire_sources.py` refuses a path
+in the source files folder's own `.incoming/` ("… is not a source: place it in the import
+folder"), and its `--name` is gone. An Apply of the results registry waits while an import writes
+a version into it (§4.12).
 
 ### Research › Prepare › Training
 
@@ -4572,7 +4583,8 @@ cancelled.)* The job card, headed
 this paragraph describes is retired there (N01). Test's **Import a version…** opens Datasets ›
 Evaluation data on Test's workspace, where the same preview and import run for every kind, and a
 supplied cohort's case file comes from the Import folder or from this computer (§4.14, "Datasets:
-Workspaces, Sources and Evaluation data"). The paragraph stays as the record of `main`.*
+Workspaces, Sources and Evaluation data"). The paragraph stays as the record of `main`. 2026-12-02:
+the case file comes from the Import folder only, the browser upload retired.*
 **Import a new version…** opens a drawer over Run and Result: the file in the intake directory
 (the Import folder, §4.12: its `*.json` files by name, size and modification time; one that
 is a link leaving the directory is listed and not offered; nothing is uploaded from the

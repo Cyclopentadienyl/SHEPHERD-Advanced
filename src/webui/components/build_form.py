@@ -893,7 +893,7 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                                   elem_classes=["shep-w-name"])
                 name_note = plain_html("", elem_id="shep-ds-build-name-note")
                 plain_html(f'<h3 class="shep-ds-vt shep-ds-src-gt shep-ds-gt">{SOURCES_TITLE}</h3>',
-                           elem_id="shep-ds-build-sources-title")
+                           elem_id="shep-ds-build-sources-title", elem_classes=[sv.GROUP_TITLE])
                 picks, pick_notes = [], []
                 with gr.Row(elem_classes=["shep-ds-picks"]):
                     for role in SOURCE_ROLES:
@@ -902,7 +902,7 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                                                      value=None, elem_id=pick_id(role)))
                             pick_notes.append(plain_html("", elem_id=f"{pick_id(role)}-note"))
                 plain_html(f'<h3 class="shep-ds-vt shep-ds-src-gt shep-ds-gt">{SAMPLES_TITLE}</h3>',
-                           elem_id="shep-ds-build-samples-title")
+                           elem_id="shep-ds-build-samples-title", elem_classes=[sv.GROUP_TITLE])
                 numbers = []
                 with gr.Row(elem_classes=["shep-ds-nums"]):
                     for key, label, precision in NUMBERS:

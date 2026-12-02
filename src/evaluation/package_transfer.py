@@ -85,7 +85,8 @@ read by the reader that already checks it; the record's other values are
 display words. No evaluation or patient-level file can be named: the
 allow-list is `package_format`'s, and the import contract
 ``packages-carry-no-evaluation-data`` keeps this module from importing the
-registry, the report stores, the ledger, registration or uploads.
+registry, the report stores, the ledger or registration (and, until it was
+retired on 2026-12-02, the browser uploads).
 
 **Refusals** are `TransferRefused`: its words are said after "Not
 exported: " or "Not imported: " (§B.5, §C.3; the scripts print them so, and

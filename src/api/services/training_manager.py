@@ -1532,7 +1532,7 @@ class TrainingManager:
         job's start makes in `_slot_refusal_locked`, under the lock every Apply
         writes under (`run_with_slots`), for a step that writes and is no job:
         the evaluation import's commit, which holds the results registry's
-        Apply off while it writes (`uploads.importing`) and asks this once it
+        Apply off while it writes (`registry_imports.importing`) and asks this once it
         does, so an Apply either came first and the step is resolved again, or
         waits for it (the review of `88bbccd`, JS-1, 2026-12-01)."""
         with self._lock:

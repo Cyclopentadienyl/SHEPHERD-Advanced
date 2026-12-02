@@ -1046,7 +1046,8 @@ def test_d8_s_allowance_check_fails_on_a_refused_control(probe, change, message)
 
 def test_every_gated_api_route_is_d8_s_and_found(probe):
     """The routes D8's dependency gates are the ones its contract names
-    (src/api/operator_access.py; `OPERATOR_ROUTES`, the receiver's included);
+    (src/api/operator_access.py; `OPERATOR_ROUTES`; the browser receiver's row left
+    with the route on 2026-12-02);
     the probe finds them from the application, so one added later is asked
     too, and asks every listed one whatever is found."""
     import src.api.main as api
@@ -1099,8 +1100,8 @@ def test_a_cors_grant_is_seen_whatever_its_case(probe):
         "access-control-allow-credentials", "access-control-allow-origin"]
 
 
-# The route guard's own refusal of Gradio's upload route (its words since the browser
-# receiver arrived, 2026-11-29; T08: this line still quoted the words from before it).
+# The route guard's own refusal of Gradio's upload route (its words name no receiver since the
+# browser receiver was retired, 2026-12-02; read from the guard, never quoted here, T08).
 from src.api.middleware.gradio_routes import REFUSALS as _GUARD_REFUSALS  # noqa: E402
 
 GUARD = _GUARD_REFUSALS["upload"]

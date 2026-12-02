@@ -25,17 +25,22 @@ SOURCE is
   checked by the same rule, so one that carries credentials is refused. The
   service never passes ``default``: it resolves the URLs itself and passes
   them, so a job's child never reads settings;
-- an absolute path. A path in this job's own staging
-  (``<sources-dir>/.incoming/<job-id>/``, where the service puts a file sent
-  from the browser) is a sent file; a stored file's path
+- an absolute path. A stored file's path
   (``<sources-dir>/<role>/<sha256>/<name>``) is a Check, which re-verifies a
-  file that has no receipt and adds one of unknown origin; any other path is
+  file that has no receipt and adds one of unknown origin; a path in the
+  folder's own staging (``<sources-dir>/.incoming/``, a job's or what the
+  retired browser receiver left) is refused, nothing done; any other path is
   copied, read once while hashed, and recorded as an import-folder file.
 
 ``--allowed-host HOST`` admits an in-house mirror that the destination rule
 would otherwise refuse (the deployment's ``ontology.allowed_hosts``, which the
-service passes from its own reading); ``--name ROLE=NAME`` is a sent file's
-original name, for its receipt.
+service passes from its own reading).
+
+*2026-12-02, the owner's rule of 2026-12-01 (no file comes from the browser):*
+a path in this job's staging was read as a file sent from the browser, which
+the service put there, and ``--name ROLE=NAME`` gave its original name; both
+are retired with the browser upload. Such a path is refused now, never
+recorded as an import-folder file, and ``--name`` is no argument.
 
 Items run one after another, in role order; each is published only when it
 reads as its role, with a receipt. Nothing printed names a credential or a
@@ -103,35 +108,41 @@ def _pairs(values: Sequence[str], what: str) -> List[Tuple[str, str]]:
     return out
 
 
-def _plain_name(name: str) -> str:
-    """`name`, when it is a plain file name (`file_modes.plain_name_problem`,
-    the receiver's rule too)."""
-    from src.utils.file_modes import plain_name_problem
+def _in_staging(root: Path, path: Path) -> bool:
+    """Whether `path` is inside the folder's own staging, ``<root>/.incoming/``,
+    as written or once its links are followed."""
+    incoming = root / ".incoming"
+    if incoming in path.parents:
+        return True
+    try:
+        return incoming.resolve() in path.resolve().parents
+    except (OSError, RuntimeError):
+        return False
 
-    why = plain_name_problem(name)
-    if why:
-        raise UsageError(f"{name[:80]!r} is not a plain file name: {why}")
-    return name
 
+def _method_of(root: Path, role: str, path: Path) -> str:
+    """How a path is acquired, by where it is (module docstring).
 
-def _method_of(root: Path, role: str, path: Path, job_id: str) -> str:
-    """How a path is acquired, by where it is (module docstring)."""
-    staging = root / ".incoming" / job_id
-    if staging in path.parents:
-        return "upload"
+    Raises:
+        UsageError: a path in the folder's own staging (``.incoming``): a job's,
+            or what the retired browser receiver left, never a source to copy.
+    """
+    if _in_staging(root, path):
+        raise UsageError(f"{role}={path}: a file in the source files folder's own staging "
+                         "(.incoming) is not a source: place it in the import folder")
     if path.parent.parent == root / role and _DIGEST.fullmatch(path.parent.name):
         return "adopted"
     return "server_file"
 
 
-def plan(argv_items: Sequence[str], *, root: Path, job_id: str,
-         names: Dict[str, str]) -> Tuple[list, bool]:
+def plan(argv_items: Sequence[str], *, root: Path) -> Tuple[list, bool]:
     """The batch the ``ROLE=SOURCE`` arguments name, and whether one of them is
     ``default`` (the configured URLs, read once by `main`).
 
     Raises:
         UsageError: a malformed item, a credential in a URL, a role given two
-            kinds of source, or a relative path.
+            kinds of source, a relative path, or a path in the folder's own
+            staging.
     """
     from src.kg.acquire import AcquireItem
 
@@ -162,9 +173,7 @@ def plan(argv_items: Sequence[str], *, root: Path, job_id: str,
         path = Path(sources[0])
         if not path.is_absolute():
             raise UsageError(f"{role}={sources[0]}: a file is named by its absolute path")
-        method = _method_of(root, role, path, job_id)
-        locator = names.get(role) if method == "upload" else None
-        items.append(AcquireItem(role=role, method=method, path=path, locator=locator))
+        items.append(AcquireItem(role=role, method=_method_of(root, role, path), path=path))
     return items, defaults
 
 
@@ -220,8 +229,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="where this job reports its progress (the runner gives it)")
     parser.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
                         help="a host the destination rule admits although it is not public")
-    parser.add_argument("--name", action="append", default=[], metavar="ROLE=NAME",
-                        help="a sent file's original name, for its receipt")
     parser.add_argument("items", nargs="+", metavar="ROLE=SOURCE")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s",
@@ -282,8 +289,7 @@ def _arguments(args: argparse.Namespace) -> Tuple[Path, str, list, Tuple[str, ..
         job_id = args.job_id
     if not _JOB_ID.fullmatch(job_id):
         raise UsageError(f"--job-id {job_id[:80]!r} is not a plain job id")
-    names = {role: _plain_name(name) for role, name in _pairs(args.name, "a name")}
-    items, defaults = plan(args.items, root=root, job_id=job_id, names=names)
+    items, defaults = plan(args.items, root=root)
     allowed = tuple(args.allowed_host)
     if defaults:
         from src.ontology.settings import OntologySettingsError
