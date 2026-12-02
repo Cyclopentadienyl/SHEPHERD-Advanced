@@ -8,7 +8,7 @@
  {
   "state": "W2_transfer_unset",
   "page": "Workspaces",
-  "what": "No transfer folder: Import package… and Export… dimmed, each with its phrase “Needs a transfer folder”.",
+  "what": "No transfer folder: Import package… and Export… dimmed, each with its phrase “Needs a transfer folder” beside it.",
   "stacked": false
  },
  {
@@ -20,13 +20,19 @@
  {
   "state": "I2_empty",
   "page": "Workspaces",
-  "what": "The transfer folder holds no package: what will appear and Look again.",
+  "what": "The transfer folder, on a mounted drive, holds nothing: the next step is the other server's; Look again.",
   "stacked": false
  },
  {
   "state": "I2b_empty_own_disk",
   "page": "Workspaces",
-  "what": "The same on the server's own disk: the own-disk warning line (OWN_DISK).",
+  "what": "No drive is mounted there: the own-disk warning led by its consequence, plug in the drive; Look again.",
+  "stacked": false
+ },
+ {
+  "state": "I2c_not_packages",
+  "page": "Workspaces",
+  "what": "The drive's transfer folder holds a folder that is not a package: its name, and where a package one level down is set; Look again.",
   "stacked": false
  },
  {
@@ -38,13 +44,19 @@
  {
   "state": "I4_chosen_new",
   "page": "Workspaces",
-  "what": "A complete model package chosen, new to this server: What it adds here, the grey lineage row, the results box ticked with its duty line, the name field.",
+  "what": "A complete model package chosen, new to this server: the table keeps its row; What it adds here in the order of its decisions: the name field, the results box ticked with its duty line, then Dataset, Models and Trained from, then the copy.",
   "stacked": true
  },
  {
   "state": "I4b_chosen_same",
   "page": "Workspaces",
   "what": "The only package in the folder, preselected: the same dataset as demo; a model already here and one new; sources and results partly here.",
+  "stacked": false
+ },
+ {
+  "state": "I4c_results_off",
+  "page": "Workspaces",
+  "what": "Owner question Q3: the same preview with the import box unticked by default (the alternative to the design default).",
   "stacked": false
  },
  {
@@ -68,7 +80,7 @@
  {
   "state": "I8_import_failed",
   "page": "Workspaces",
-  "what": "The import failed on a checksum: the file and the check named, the next step, the form refilled with Import again.",
+  "what": "The import failed on a damaged file: the file named, the check under Details ›, the next step, the form refilled with Import again (secondary).",
   "stacked": false
  },
  {
@@ -104,13 +116,13 @@
  {
   "state": "X6_export_done",
   "page": "Workspaces",
-  "what": "The export done on a drive: what was checked and the eject step; Close.",
+  "what": "The export done on a drive: what was checked, the eject step and the step on the other server; Close.",
   "stacked": false
  },
  {
   "state": "X7_export_failed",
   "page": "Workspaces",
-  "what": "The export failed at its read-back: the reason under Details ›, the form refilled with Export again.",
+  "what": "The export failed at its read-back: the next step (another drive), the reason under Details ›, the form refilled with Export again (secondary).",
   "stacked": false
  },
  {
@@ -134,7 +146,7 @@
  {
   "state": "M4_models_done",
   "page": "Models",
-  "what": "The model export done, with what stayed here.",
+  "what": "The model export M3 chose, done: its size, the eject step and the other server's, the duty line and what stayed here.",
   "stacked": false
  },
  {
@@ -159,7 +171,7 @@
  {
   "state": "R1_readonly",
   "page": "Workspaces",
-  "what": "A read-only viewer: Import package…, New workspace… and Export… locked, one shared line in the list's footer.",
+  "what": "A read-only viewer: Import package…, New workspace… and Export… locked, each footer's phrase beside the buttons it names.",
   "stacked": false
  }
 ]

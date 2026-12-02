@@ -32,6 +32,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -73,6 +79,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   }
@@ -118,6 +130,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -129,8 +147,8 @@
     {
      "id": "shep-ds-details",
      "more": true,
-     "edge": true,
-     "h": 379,
+     "edge": false,
+     "h": 405,
      "sh": 694
     }
    ],
@@ -168,6 +186,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   }
  },
@@ -196,9 +220,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -226,9 +256,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -258,9 +294,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -288,9 +330,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -320,9 +368,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -350,9 +404,89 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I2c_not_packages": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -386,9 +520,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.36,
+    "lowWord": 7.36,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -420,9 +560,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.36,
+    "lowWord": 7.36,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -438,8 +584,8 @@
      "id": "shep-ds-pkg-body",
      "more": true,
      "edge": true,
-     "h": 598,
-     "sh": 765
+     "h": 625,
+     "sh": 696
     }
    ],
    "perPanel": 1,
@@ -468,7 +614,19 @@
     "lowWord": 6.66,
     "under": []
    },
-   "layout": "side"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
   },
   "1280x720": {
    "minFont": 14,
@@ -479,9 +637,9 @@
     {
      "id": "shep-ds-pkg-body",
      "more": true,
-     "edge": false,
-     "h": 403,
-     "sh": 805
+     "edge": true,
+     "h": 402,
+     "sh": 757
     }
    ],
    "perPanel": 1,
@@ -510,7 +668,19 @@
     "lowWord": 6.66,
     "under": []
    },
-   "layout": "side"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
   },
   "960x1080": {
    "minFont": 14,
@@ -544,7 +714,19 @@
     "lowWord": 6.66,
     "under": []
    },
-   "layout": "stack"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "stack",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
   }
  },
  "I4b_chosen_same": {
@@ -580,7 +762,19 @@
     "lowWord": 6.66,
     "under": []
    },
-   "layout": "side"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": null,
+    "box": true,
+    "duty": true
+   }
   },
   "1280x720": {
    "minFont": 14,
@@ -593,7 +787,7 @@
      "more": true,
      "edge": false,
      "h": 403,
-     "sh": 602
+     "sh": 629
     }
    ],
    "perPanel": 1,
@@ -622,7 +816,129 @@
     "lowWord": 6.66,
     "under": []
    },
-   "layout": "side"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": null,
+    "box": true,
+    "duty": true
+   }
+  }
+ },
+ "I4c_results_off": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 643,
+     "sh": 655
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": null
+   }
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 717
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": null
+   }
   }
  },
  "I5_incomplete": {
@@ -658,6 +974,12 @@
     "lowWord": 6.5,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -692,6 +1014,12 @@
     "lowWord": 6.5,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
    "layout": "side"
   }
  },
@@ -720,9 +1048,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -750,9 +1084,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -767,9 +1107,9 @@
     {
      "id": "shep-ds-details",
      "more": true,
-     "edge": false,
+     "edge": true,
      "h": 645,
-     "sh": 717
+     "sh": 720
     }
    ],
    "perPanel": 1,
@@ -798,6 +1138,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -811,7 +1157,7 @@
      "more": true,
      "edge": false,
      "h": 405,
-     "sh": 850
+     "sh": 832
     }
    ],
    "perPanel": 1,
@@ -839,6 +1185,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   }
@@ -855,7 +1207,7 @@
      "more": true,
      "edge": false,
      "h": 643,
-     "sh": 838
+     "sh": 663
     }
    ],
    "perPanel": 1,
@@ -880,11 +1232,23 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.36,
+    "lowWord": 7.54,
     "under": []
    },
-   "layout": "side"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import again",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
   },
   "1280x720": {
    "minFont": 14,
@@ -895,9 +1259,9 @@
     {
      "id": "shep-ds-pkg-body",
      "more": true,
-     "edge": false,
-     "h": 403,
-     "sh": 900
+     "edge": true,
+     "h": 391,
+     "sh": 746
     }
    ],
    "perPanel": 1,
@@ -922,11 +1286,23 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.36,
+    "lowWord": 7.54,
     "under": []
    },
-   "layout": "side"
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import again",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
   }
  },
  "X1_details_footer": {
@@ -961,6 +1337,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   },
@@ -1003,6 +1385,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   }
@@ -1040,6 +1428,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -1073,6 +1467,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   }
@@ -1110,6 +1510,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -1143,6 +1549,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   }
@@ -1180,6 +1592,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -1214,6 +1632,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   }
  },
@@ -1242,9 +1666,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -1272,9 +1702,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -1304,9 +1740,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   },
@@ -1334,9 +1776,15 @@
     }
    ],
    "marks": {
-    "lowShape": 6.66,
-    "lowWord": 6.66,
+    "lowShape": 7.54,
+    "lowWord": 7.54,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
    },
    "layout": "side"
   }
@@ -1373,6 +1821,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   },
@@ -1416,6 +1870,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   }
  },
@@ -1444,6 +1904,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1485,6 +1948,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   }
  },
@@ -1513,6 +1979,9 @@
     "lowWord": 99,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1533,7 +2002,7 @@
      "more": true,
      "edge": false,
      "h": 426,
-     "sh": 521
+     "sh": 484
     }
    ],
    "perPanel": 1,
@@ -1554,6 +2023,9 @@
     "lowWord": 99,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   }
  },
@@ -1582,6 +2054,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1602,7 +2077,7 @@
      "more": true,
      "edge": false,
      "h": 426,
-     "sh": 666
+     "sh": 629
     }
    ],
    "perPanel": 1,
@@ -1623,6 +2098,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   },
   "960x1080": {
@@ -1649,6 +2127,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "stack"
   }
  },
@@ -1673,6 +2154,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1703,6 +2187,9 @@
     "lowWord": 8.9,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   }
  },
@@ -1733,6 +2220,13 @@
     "greyBorder": 6.95,
     "greyText": 8.45
    },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "h"
+   },
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1746,7 +2240,7 @@
      "more": true,
      "edge": false,
      "h": 375,
-     "sh": 582
+     "sh": 602
     }
    ],
    "perPanel": 1,
@@ -1769,6 +2263,13 @@
     "greyBorder": 6.95,
     "greyText": 8.45
    },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "v"
+   },
+   "rowMarked": null,
    "layout": "side"
   },
   "960x1080": {
@@ -1797,6 +2298,13 @@
     "greyBorder": 6.95,
     "greyText": 8.45
    },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "v"
+   },
+   "rowMarked": null,
    "layout": "stack"
   }
  },
@@ -1835,6 +2343,13 @@
     "greyBorder": 6.95,
     "greyText": 8.45
    },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "h"
+   },
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1848,7 +2363,7 @@
      "more": true,
      "edge": false,
      "h": 375,
-     "sh": 889
+     "sh": 931
     }
    ],
    "perPanel": 1,
@@ -1871,6 +2386,13 @@
     "greyBorder": 6.95,
     "greyText": 8.45
    },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "v"
+   },
+   "rowMarked": null,
    "layout": "side"
   }
  },
@@ -1907,6 +2429,15 @@
     "lowWord": 7.77,
     "under": []
    },
+   "sidewaysRegions": [
+    {
+     "id": "shep-tbl-wrap shep-rs-wrap",
+     "w": 716,
+     "sw": 982
+    }
+   ],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   },
   "1280x720": {
@@ -1948,6 +2479,15 @@
     "lowWord": 7.77,
     "under": []
    },
+   "sidewaysRegions": [
+    {
+     "id": "shep-tbl-wrap shep-rs-wrap",
+     "w": 452,
+     "sw": 982
+    }
+   ],
+   "famSel": null,
+   "rowMarked": null,
    "layout": "side"
   }
  },
@@ -1992,6 +2532,12 @@
     "lowWord": 6.66,
     "under": []
    },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
    "layout": "side"
   },
   "1280x720": {
@@ -2003,8 +2549,8 @@
     {
      "id": "shep-ds-details",
      "more": true,
-     "edge": true,
-     "h": 381,
+     "edge": false,
+     "h": 405,
      "sh": 694
     }
    ],
@@ -2041,6 +2587,12 @@
     "lowShape": 6.66,
     "lowWord": 6.66,
     "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
    },
    "layout": "side"
   }

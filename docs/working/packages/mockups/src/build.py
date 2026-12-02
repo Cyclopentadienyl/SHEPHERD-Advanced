@@ -18,7 +18,7 @@ with the real renderers (`renderers.status_mark`, `notice_block`, `summary_list`
 `name_pieces_html`; `datasets_page.details_html`; `results_segment.protocol_table_html`)
 and Gradio's widget markup as the running pages draw it. Words come from the code
 where it has them (`renderers.REASONS`, `server_settings` notices,
-`data_locations.OWN_DISK`, `build_form.NAME_NOTE`); the
+`build_form.NAME_NOTE`); the
 words the code does not have yet are SPEC E.12 and I.6.6's, kept in `W` below and
 marked there as proposals.
 
@@ -28,6 +28,7 @@ Usage (the repository's Python; `data` is the world `seed_world.py` wrote):
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -43,7 +44,6 @@ from src.config.server_settings import (  # noqa: E402
 from src.utils.file_modes import size_words  # noqa: E402
 from src.webui.app import dashboard_head  # noqa: E402
 from src.webui.components import build_form as bf  # noqa: E402
-from src.webui.components import data_locations as dl  # noqa: E402
 from src.webui.components import renderers as r  # noqa: E402
 from src.webui.components.help import help_button  # noqa: E402
 from src.webui.components.workspaces import notice_view  # noqa: E402
@@ -56,7 +56,6 @@ GB, MB = 10 ** 9, 10 ** 6
 # Words. From the code where it has them; the rest SPEC E.12 and I.6.6's words
 # (`package_panel.py`'s constants as proposed), each a proposal until P5 pins it.
 # =============================================================================
-OWN_DISK = dl.OWN_DISK                    # data_locations, lane P4
 NAME_NOTE = bf.NAME_NOTE                  # the build's name note, E.2 and E.5 reuse it
 W = {  # SPEC E.12 and I.6.6 (proposals: no constant in the code yet)
     "IMPORT": "Import package…", "EXPORT": "Export…", "EXPORT_MODEL": "Export with its workspace…",
@@ -72,7 +71,33 @@ W = {  # SPEC E.12 and I.6.6 (proposals: no constant in the code yet)
     "RESULTS_LABEL": "Include its test results and test data",
     "IMPORT_RESULTS_LABEL": "Add its test results and test data",
     "ANCESTORS_LEFT_OUT": "Left out: the other server cannot fine-tune, continue or branch from them.",
-    "BEST_WEIGHTS_LEFT_OUT": "Continue of this model will be refused there: its best weights are in {run}.",
+    # Review PKM-20: "Continue of this model" read awkwardly.
+    "BEST_WEIGHTS_LEFT_OUT": "Continuing this model will be refused there: its best weights are in {run}.",
+    # Review PKM-14: the import side says what the missing runs cost, and the same best-weights line.
+    "NOT_IN_IT": "{n} earlier runs are not in it: they cannot be trained from here.",
+    "BEST_WEIGHTS_HERE": "Continuing this model will be refused here: its best weights are in {run}.",
+    # Review PKM-08: on the forms, the own-disk warning leads with its consequence
+    # (`data_locations.OWN_DISK` stays Settings' words).
+    "OWN_DISK_EXPORT": "Not on a drive: the package stays on this server's own disk.",
+    "OWN_DISK_IMPORT": "Not on a drive: the transfer folder is on this server's own disk.",
+    # Review PKM-01: I2 by cause (a drive is mounted there: never "plug its drive in").
+    "EMPTY_DRIVE": "No package is in this drive's transfer folder.",
+    "EMPTY_DRIVE_NEXT": "On the other server, export into its transfer folder on this drive.",
+    "EMPTY_OWN_DISK": "No package is in the transfer folder.",
+    "EMPTY_OWN_DISK_NEXT": "Plug in the drive the package is on.",
+    "NOT_PACKAGES": "{n} folder in it is not a package:",
+    "NOT_PACKAGES_NEXT": ("A package may be inside it: set the transfer folder to that folder in "
+                          "Settings › Data locations."),
+    # Review PKM-16: the export's done state bridges to the other server.
+    "NEXT_SERVER": "Then, on the other server: Datasets › Import package…",
+    # Review PKM-03: once a complete package is chosen, its table keeps its row.
+    "CHOSEN": "Chosen package", "CHOOSE_ANOTHER": "Choose another",
+    "LIST_LINE": "Choose one to see what it adds here. Nothing is copied until you import.",
+    # Review PKM-17: one next step for a damaged or incomplete copy, in I5 and I8 alike.
+    "DAMAGED_NEXT": "Export it again onto the drive on the server it came from.",
+    # Review PKM-06: the export's failure gives its cause's next step.
+    "EXPORT_KEPT_NEXT": "Try another drive, then export again.",
+    "SHOW_IN_MODELS": "Show it in Models ›",
     "RESULTS_DUTY": ("Its test data may hold patient-level cases. Keeping it safe is the hospital's "
                      "and your responsibility."),
     "RESULTS_DUTY_HERE": ("Its test data may hold patient-level cases. Keeping it safe here is the "
@@ -84,8 +109,8 @@ W = {  # SPEC E.12 and I.6.6 (proposals: no constant in the code yet)
 STATE_WORDS = {"complete": ("ok", "Complete"), "incomplete": ("error", "Incomplete"),
                "unreadable": ("error", "Not readable"), "newer": ("error", "Newer format")}
 IMPORT_NOTE = "Every file is checked again on this server before anything is added."
+IMPORT_NOTE_CHOSEN = "Nothing is copied until you import. " + IMPORT_NOTE
 EXPORT_NOTE = "Each file is copied, read back and checked. No evaluation data or patient data goes in."
-MODEL_NOTE = "A model always travels with the workspace it was trained on."
 IMPORT_RUNNING = ("It runs on the server: leaving or refreshing this page does not stop it. Keep the "
                   "drive plugged in until it ends.")
 EXPORT_RUNNING = ("It runs on the server: leaving or refreshing this page does not stop it. The "
@@ -109,7 +134,7 @@ HELPS = {
     "models-export-ancestors": ("Runs it was trained from",
                                 "Unticked, the runs it was trained from stay here, and show grey there.\n"
                                 "- The other server cannot fine-tune, continue or branch from a run left out.\n"
-                                "- Continue of this model is refused there if its best weights are in one.\n"
+                                "- Continuing this model is refused there if its best weights are in one.\n"
                                 "- Ticked, each of those runs travels whole, and the package is larger."),
     "models-export-results": ("Test results and test data",
                               "Ticked, test data that may hold patient-level cases leaves this server.\n"
@@ -291,6 +316,34 @@ def line(kind: str, words: str, after: str = "") -> str:
     return r.marked_line(kind, words, after=after)
 
 
+_WHEN = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
+
+
+def rw(words: str) -> str:
+    """Run words as HTML, their date and time one unbreakable unit (review PKM-23: "GATv2
+    2026- / 11-29 09:10" broke inside the date at the display floor; `run_words` is plain
+    text, so P5 draws its time in `.shep-nowrap` where it draws run words in a line)."""
+    return _WHEN.sub(r'<span class="shep-nowrap">\1</span>', e(words))
+
+
+def run_line(kind: str, template: str, run: str) -> str:
+    """A marked line naming a run (`template` holds "{run}"), the run's date and time kept whole."""
+    pre, post = template.split("{run}")
+    return r.marked_line(kind, pre.rstrip(), after=rw(run) + e(post))
+
+
+def pname(name: str) -> str:
+    """A package name in a row or a sentence, breaking only before its own separators
+    (`renderers.name_pieces_html`, E.9; review PKM-23)."""
+    return r.name_pieces_html(name)
+
+
+def named(html: str, name: str) -> str:
+    """`html` a renderer escaped whole (a job's lead), with the package `name` in it drawn
+    by `pname` (review PKM-23: "demo- / disease-20261201")."""
+    return html.replace(e(name), pname(name), 1)
+
+
 def need(words: str) -> str:
     return r.marked_line("neutral", r.need_words(words))
 
@@ -302,6 +355,17 @@ def sub(words: str) -> str:
 def link(words: str, eid: str = "") -> str:
     idattr = f' id="{e(eid)}"' if eid else ""
     return f'<button type="button" class="shep-link"{idattr}>{e(words)}</button>'
+
+
+#: The duty line under a ticked import box, marked for `shoot.cjs`'s in-view check (review
+#: PKM-03/04: whenever Import package is enabled, the box and its duty line are in view).
+DUTY_CHECK = '<p data-pk-check="duty" '
+
+
+def gui_path(words: str) -> str:
+    """`words` escaped, a GUI path in them ("Settings › Data locations") kept on one line."""
+    path = "Settings › Data locations"
+    return e(words).replace(e(path), f'<span class="shep-nowrap">{e(path)}</span>')
 
 
 def kv(rows) -> str:
@@ -360,13 +424,20 @@ BASE_W = r.run_words("gatv2", BASE_RUN, fit=False)
 FT1_W = r.run_words("gatv2", FT1_RUN, fit=False)
 FT2_W = r.run_words("gatv2", FT2_RUN, fit=False)
 LONG_W = r.run_words("gatv2", "20261201-160500_disease-long_aa77bb", fit=False)
-PACKAGES = [  # name, holds, bytes, state
-    ("lab-a-disease-20261202", "Workspace, 1 model, test results, sources", 1_612_000_000, "complete"),
+# name, holds, bytes, state. Review PKM-13: the chosen package's size and its To copy agree
+# where nothing is here yet (1.5 GB: 1,482 MB to the workspaces' disk, 18 MB of test results
+# to the registry's). Review PKM-11: a package whose record is not read holds "○ Not read", and
+# its size is its folder's bytes on disk (measured without reading the record).
+PACKAGES = [
+    ("lab-a-disease-20261202", "Workspace, 1 model, test results, sources", 1_500_000_000, "complete"),
     ("demo-20261128", "Workspace, sources", 674_000_000, "incomplete"),
-    ("lab-c-20261201", None, None, "newer"),
+    ("lab-c-20261201", None, 1_100_000_000, "newer"),
 ]
+LAB_A_TO_COPY = 1_482_000_000
+LAB_A_MODELS = 808_000_000
 SAME_DATASET_PACKAGE = ("demo-disease-20261201", "Workspace, 2 models, test results, sources",
                         1_246_000_000, "complete")
+NOT_READ = "Not read"
 
 
 def pkg_table(rows, chosen: str = "") -> str:
@@ -377,45 +448,65 @@ def pkg_table(rows, chosen: str = "") -> str:
     for name, holds, size, state in rows:
         on = name == chosen
         kind, words = STATE_WORDS[state]
+        # Review PKM-10: a name stays on one line while the table has the room (the shell's
+        # `CELL_ROOMY`); at the floor it breaks before its own separators and Size goes first.
         body.append(
             f'<tr class="{"shep-on" if on else ""}" data-key="{e(name)}" tabindex="0"'
             f'{" aria-current=\"true\"" if on else ""}>'
-            f'<td class="shep-w600">{r.name_pieces_html(name)}</td>'
-            f'<td>{e(holds) if holds else grey(r.UNKNOWN)}</td>'
-            f'<td class="shep-num shep-nowrap shep-col-opt">{e(size_words(size)) if size else grey(r.UNKNOWN)}</td>'
+            f'<td class="shep-w600"><span class="shep-cell-roomy">{r.name_pieces_html(name)}</span></td>'
+            f'<td>{e(holds) if holds else grey(NOT_READ)}</td>'
+            f'<td class="shep-num shep-nowrap shep-col-opt">{e(size_words(size))}</td>'
             f'<td class="shep-nowrap">{r.status_mark(kind, words)}</td></tr>')
     return (f'<div class="shep-tbl-wrap shep-fit"><table class="shep-tbl shep-pk-tbl shep-fit-wide" id="shep-ds-pkg-table" '
             f'aria-label="Packages">{head_}<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def pkg_list(rows, chosen: str = "") -> str:
-    return (f'<div class="shep-pk-listhd"><h3 class="shep-ds-vt">Packages <span class="shep-muted">'
-            f'({len(rows)})</span></h3>{link(W["LOOK_AGAIN"], "shep-ds-pkg-look")}</div>'
-            '<p class="shep-ds-what">Choose one to see what it adds here. Nothing is copied until you '
-            "import.</p>" + pkg_table(rows, chosen))
+def pkg_list(rows, chosen: str = "", *, keep_one: bool = False) -> str:
+    """The packages: none chosen, the title with its count and Look again, the line and the
+    table. Chosen, only "Nothing is copied until you import." (review PKM-12). A complete one
+    chosen among several (`keep_one`, review PKM-03): the table keeps its row only, under
+    "Chosen package" with Choose another at the title row's end, so the preview's decisions
+    come into view."""
+    if keep_one:
+        title = (f'<div class="shep-pk-listhd"><h3 class="shep-ds-vt">{W["CHOSEN"]}</h3>'
+                 f'{link(W["CHOOSE_ANOTHER"], "shep-ds-pkg-another")}</div>')
+        shown = [row_ for row_ in rows if row_[0] == chosen]
+    else:
+        title = (f'<div class="shep-pk-listhd"><h3 class="shep-ds-vt">Packages <span class="shep-muted">'
+                 f'({len(rows)})</span></h3>{link(W["LOOK_AGAIN"], "shep-ds-pkg-look")}</div>')
+        shown = rows
+    # Chosen, "Nothing is copied until you import." closes the preview (`IMPORT_NOTE_CHOSEN`),
+    # beside the button it is about, and the decisions above it come into view.
+    line_ = "" if chosen else f'<p class="shep-ds-what">{e(W["LIST_LINE"])}</p>'
+    return title + line_ + pkg_table(shown, chosen)
 
 
 # =============================================================================
 # Datasets › Workspaces
 # =============================================================================
 def list_foot(*, import_disabled: bool = False, new_disabled: bool = False, note: str = "",
-              lock: bool = False) -> str:
-    """E.1: [New workspace…] [Import package…], then one line per cause under them."""
+              lock: bool = False, beside: bool = False) -> str:
+    """E.1: [New workspace…] [Import package…], then one line per cause under them. A dimmed
+    control's phrase (five words at most, R-WHY) stands `beside` the buttons it names while the
+    row holds it, else on the first line under them (review PKM-09); a need line is always a
+    line of its own."""
     out = (btn(bf.NEW, eid="shep-ds-new", disabled=new_disabled or lock, lock=lock)
            + btn(W["IMPORT"], eid="shep-ds-import", disabled=import_disabled or lock, lock=lock))
     if note:
-        out += block(note, "shep-ds-import-note", "shep-ds-ftnote shep-pk-ftline")
+        out += block(note, "shep-ds-import-note",
+                     "shep-ds-ftnote " + ("shep-pk-beside" if beside else "shep-pk-ftline"))
     return row(out, "shep-panel-ft shep-pk-ft")
 
 
 def details_foot(*, export_disabled: bool = False, export_note: str = "", lock: bool = False) -> str:
-    """E.4: [Use for training ›] [Export…], Use's line, then Export…'s own line."""
+    """E.4: [Use for training ›] [Export…] and Export…'s phrase beside it (review PKM-09: under
+    Use's two-line note it read as Use's reason), then Use's line."""
     out = (btn("Use for training ›", "primary", eid="shep-ds-use")
-           + btn(W["EXPORT"], eid="shep-ds-export", disabled=export_disabled or lock, lock=lock)
-           + block(f'<span class="shep-note">{e(DATA["use_note"])}</span>', "shep-ds-use-note",
-                   "shep-ds-ftnote shep-pk-ftline"))
+           + btn(W["EXPORT"], eid="shep-ds-export", disabled=export_disabled or lock, lock=lock))
     if export_note:
-        out += block(export_note, "shep-ds-export-note", "shep-ds-ftnote shep-pk-ftline")
+        out += block(export_note, "shep-ds-export-note", "shep-ds-ftnote shep-pk-beside")
+    out += block(f'<span class="shep-note">{e(DATA["use_note"])}</span>', "shep-ds-use-note",
+                 "shep-ds-ftnote shep-pk-ftline")
     return row(out, "shep-panel-ft shep-pk-ft")
 
 
@@ -451,7 +542,7 @@ def w1():
 def w2():
     phrase_new = r.phrase_line(notice_view(TRANSFER_DIR_NOTICE), control="shep-ds-import")
     phrase_exp = r.phrase_line(notice_view(TRANSFER_DIR_NOTICE), control="shep-ds-export")
-    return ds("ds", left_foot=list_foot(import_disabled=True, note=phrase_new),
+    return ds("ds", left_foot=list_foot(import_disabled=True, note=phrase_new, beside=True),
               side=details_side(details_foot(export_disabled=True, export_note=phrase_exp)))
 
 
@@ -463,21 +554,32 @@ def import_panel(body: str, foot: str) -> str:
 CLOSE_ONLY = pkg_foot(btn(W["CLOSE"], eid="shep-ds-pkg-close"))
 
 
+LOOK_AGAIN_LINE = f'<p class="shep-pk-next">{link(W["LOOK_AGAIN"], "shep-ds-pkg-look")}</p>'
+
+
 def i1():
+    # Review PKM-19: one pattern in I1, I2, I2b and I2c: the next step's sentence, then Look
+    # again on a line of its own.
     notice = r.notice_block(notice_view(TRANSFER_DIR_MISSING_NOTICE), go=False)
-    body = notice + f'<p class="shep-pk-next">{link(W["LOOK_AGAIN"], "shep-ds-pkg-look")}</p>'
-    return ds("ds", left_foot=list_foot(), side=import_panel(body, CLOSE_ONLY))
+    return ds("ds", left_foot=list_foot(), side=import_panel(notice + LOOK_AGAIN_LINE, CLOSE_ONLY))
 
 
-def i2(own_disk: bool = False):
-    lines = ['<p>No package is in the transfer folder.</p>']
-    if own_disk:
-        lines.append(line("warn", OWN_DISK))
-        lines.append(f'<p>Plug in the drive, then look again. {link(W["LOOK_AGAIN"], "shep-ds-pkg-look")}</p>')
+def i2(cause: str = "drive"):
+    """I2 by cause (review PKM-01). `drive`: the folder is on a mounted drive and holds nothing
+    at all, so the drive is plugged in and the next step is the other server's. `own_disk`: no
+    drive is mounted there (D.2), the one case where plugging the drive in is the step.
+    `not_packages`: the folder holds folders that are not packages, named relative to the
+    transfer folder (never a path), so a package one level down is seen."""
+    if cause == "own_disk":
+        lines = [f'<p>{e(W["EMPTY_OWN_DISK"])}</p>', line("warn", W["OWN_DISK_IMPORT"]),
+                 f'<p>{e(W["EMPTY_OWN_DISK_NEXT"])}</p>']
+    elif cause == "not_packages":
+        lines = [f'<p>{e(W["EMPTY_DRIVE"])}</p>',
+                 f'<p>{e(W["NOT_PACKAGES"].format(n=1))} {r.token_html("shepherd")}</p>',
+                 f'<p>{gui_path(W["NOT_PACKAGES_NEXT"])}</p>']
     else:
-        lines.append("<p>Export one on the other server, then plug its drive in here. "
-                     f'{link(W["LOOK_AGAIN"], "shep-ds-pkg-look")}</p>')
-    body = f'<div class="shep-empty shep-pk-empty">{"".join(lines)}</div>'
+        lines = [f'<p>{e(W["EMPTY_DRIVE"])}</p>', f'<p>{e(W["EMPTY_DRIVE_NEXT"])}</p>']
+    body = f'<div class="shep-empty shep-pk-empty">{"".join(lines)}{LOOK_AGAIN_LINE}</div>'
     return ds("ds", left_foot=list_foot(), side=import_panel(body, CLOSE_ONLY))
 
 
@@ -503,44 +605,62 @@ def exported_row(manifest: str, *, revision: str = REV) -> tuple:
 
 def results_box(info: str, *, checked: bool = True, duty: bool = True) -> str:
     out = checkbox("shep-ds-pkg-results", W["IMPORT_RESULTS_LABEL"], checked,
-                   help_key="datasets-import-results") + sub(info)
-    if checked and duty:
-        out += line("warn", W["RESULTS_DUTY_HERE"])
-    if not checked:
+                   help_key="datasets-import-results")
+    if checked:
+        out += sub(info)
+        if duty:
+            out += DUTY_CHECK + line("warn", W["RESULTS_DUTY_HERE"])[len("<p "):]
+    else:
         out += line("neutral", W["RESULTS_LEFT_OUT"])
     return out
 
 
-def i4_body(chosen_rows=None) -> str:
-    adds = (kv([("Workspace", "New to this server, under the name below."),
-                ("Dataset", r.fingerprint_value(FP_LAB_A, what="dataset fingerprint")),
-                ("Models", f'<div class="shep-pk-run">{e(FT2_W)} {ok("New")}</div>'),
-                ("Trained from", grey("2 earlier runs are not in it: Models shows them grey."))])
-            + results_box("4 test results and 2 data versions to add: 18 MB in the results registry")
-            + kv([("Source files", "4 to add"),
-                  ("To copy", f"{e(size_words(1_534_000_000))} · 230 GB free here"),
-                  exported_row(MANIFEST_A)]))
-    return (pkg_list(chosen_rows or PACKAGES, "lab-a-disease-20261202")
-            + f'<h3 class="shep-ds-vt shep-ds-gt">{W["ADDS_HERE"]}</h3>' + adds
+def i4_body(*, results: bool = True, chooser: bool = True) -> str:
+    """I4 in the order of its decisions (review PKM-03): the workspace's name first (for a new
+    dataset the row is the field itself), then the test results box with its count and its duty
+    line, then what it carries (Dataset, Models, Trained from), then the copy's facts and the
+    record behind Details ›. The table keeps the chosen row (`keep_one`). Refilled after a
+    failed import (`chooser` off, I8), the package is one row: the lead above it holds the
+    reason, and the box and its duty line stay in view at the display floor."""
+    carried = kv([("Dataset", r.fingerprint_value(FP_LAB_A, what="dataset fingerprint") + " " + ok("New")),
+                  ("Models", f'<div class="shep-pk-run">{rw(FT2_W)} {ok("New")}</div>'),
+                  ("Trained from", grey(W["NOT_IN_IT"].format(n=2))
+                   + run_line("warn", W["BEST_WEIGHTS_HERE"], FT1_W))])
+    copy_ = kv([("Source files", "4 to add"),
+                ("To copy", f"{e(size_words(LAB_A_TO_COPY))} · 230 GB free here"),
+                exported_row(MANIFEST_A)])
+    pick = (pkg_list(PACKAGES, "lab-a-disease-20261202", keep_one=True) if chooser
+            else kv([("Package", pname("lab-a-disease-20261202"))]))
+    return (pick + f'<h3 class="shep-ds-vt shep-ds-gt">{W["ADDS_HERE"]}</h3>'
             + textbox("shep-ds-pkg-name", W["TARGET_LABEL"], "lab-a", info=sub(NAME_NOTE))
-            + f'<p class="shep-ds-what shep-pk-note">{e(IMPORT_NOTE)}</p>')
+            + results_box("4 test results and 2 data versions to add: 18 MB in the results registry",
+                          checked=results)
+            + carried + copy_
+            + f'<p class="shep-ds-what shep-pk-note">{e(IMPORT_NOTE_CHOSEN)}</p>')
 
 
 def i4():
     return ds("ds", left_foot=list_foot(), side=import_panel(i4_body(), import_foot()))
 
 
+def i4c():
+    """Owner question Q3 (review PKM-04): the same preview with the import box unticked by
+    default, the alternative the owner weighs against the design default (ticked)."""
+    return ds("ds", left_foot=list_foot(), side=import_panel(i4_body(results=False), import_foot()))
+
+
 def i4b():
-    adds = (kv([("Workspace", "Same dataset as demo: its models are added there."),
-                ("Models", f'<div class="shep-pk-run">{e(FT1_W)} {grey("Already here")}</div>'
-                           f'<div class="shep-pk-run">{e(LONG_W)} {ok("New")}</div>')])
-            + results_box("3 test results to add, 1 already here, on 1 data version already here")
-            + kv([("Source files", "3 to add, 1 already kept here"),
-                  ("To copy", f"{e(size_words(212_000_000))} · 230 GB free here"),
-                  exported_row("4c1e9a7b3d2f" + MANIFEST_A[12:])]))
     body = (pkg_list([SAME_DATASET_PACKAGE], SAME_DATASET_PACKAGE[0])
-            + f'<h3 class="shep-ds-vt shep-ds-gt">{W["ADDS_HERE"]}</h3>' + adds
-            + f'<p class="shep-ds-what shep-pk-note">{e(IMPORT_NOTE)}</p>')
+            + f'<h3 class="shep-ds-vt shep-ds-gt">{W["ADDS_HERE"]}</h3>'
+            + kv([("Workspace", "Same dataset as demo: its models are added there.")])
+            + results_box("3 test results to add, 1 already here, on 1 data version already here")
+            + kv([("Models", f'<div class="shep-pk-run">{rw(FT1_W)} {grey("Already here")}</div>'
+                             f'<div class="shep-pk-run">{rw(LONG_W)} {ok("New")}</div>')])
+            + kv([("Source files", "3 to add, 1 already kept here"),
+                  # Review PKM-13: where the bytes to copy differ from the package's size, why.
+                  ("To copy", f"{e(size_words(212_000_000))}, the rest already here · 230 GB free here"),
+                  exported_row("4c1e9a7b3d2f" + MANIFEST_A[12:])])
+            + f'<p class="shep-ds-what shep-pk-note">{e(IMPORT_NOTE_CHOSEN)}</p>')
     return ds("ds", left_foot=list_foot(), side=import_panel(body, import_foot()))
 
 
@@ -548,7 +668,7 @@ def i5():
     missing = [("Missing", r.token_html(p)) for p in (
         "workspace/kg.json", "workspace/node_features.pt", "sources/mondo.obo")]
     lead = r.job_state_html("failed", "Incomplete: 3 of 14 files are missing or shorter than listed.",
-                            then="Copy the package onto the drive again.", rows=missing)
+                            then=W["DAMAGED_NEXT"], rows=missing)
     body = pkg_list(PACKAGES, "demo-20261128") + f'<div class="shep-pk-lead">{lead}</div>'
     return ds("ds", left_foot=list_foot(), side=import_panel(
         body, import_foot(go=False, note=need("choose a complete package first"))))
@@ -563,36 +683,45 @@ SLOT_EXPORT = need("a package export is running")
 
 
 def i6():
-    body = (stages(IMPORT_STAGES, 2, progress=progress(312_000_000, 1_210_000_000))
+    # The current stage's bytes: the models' part of lab-a's 1.5 GB (review PKM-13's numbers).
+    body = (stages(IMPORT_STAGES, 2, progress=progress(312_000_000, LAB_A_MODELS))
             + sub(IMPORT_RUNNING)
             + '<h3 class="shep-ds-vt shep-ds-gt">Importing</h3>'
-            + kv([("Package", e("lab-a-disease-20261202")), ("Into", "A new workspace, lab-a"),
+            + kv([("Package", pname("lab-a-disease-20261202")), ("Into", "A new workspace, lab-a"),
                   ("Started (UTC)", "2026-12-02 08:04")]))
+    # Review PKM-18: Cancel's note says what has been added so far, by stage: before "Add the
+    # source files" nothing; after it, "The 3 source files already added stay."
     foot = pkg_foot(btn(W["CANCEL_IMPORT"], eid="shep-ds-pkg-cancel"),
-                    '<span class="shep-note">Removes its unfinished files. What is already added stays.</span>')
+                    '<span class="shep-note">Removes its unfinished files. Nothing has been added yet.</span>')
     return ds("ds", left_foot=list_foot(import_disabled=True, new_disabled=True, note=SLOT_IMPORT),
               side=pkg_panel("job", W["IMPORT_JOB_TITLE"], "the latest import", body, foot, help_key=""))
 
 
 def i7():
-    lead = (f'<p class="shep-ds-lead">{ok("Imported from demo-disease-20261201: 1 model, 3 source files and 3 test results added.")}</p>'
+    # Review PKM-15: the package is named once (the lead), and the lead closes with the next
+    # step to the model it added. Review PKM-23: the name breaks before its own separators.
+    said = e("Imported from ") + pname("demo-disease-20261201") + e(
+        ": 1 model, 3 source files and 3 test results added.")
+    lead = (f'<p class="shep-ds-lead">{r.status_mark("ok", said, words_html=True)} '
+            f'{link(W["SHOW_IN_MODELS"], "shep-ds-show-models")}</p>'
             + line("warn", W["RESULTS_DUTY_HERE"]))
     details = re.sub(r'(<div class="shep-panel-bd"[^>]*>)', lambda m: m.group(1) + lead, DATA["details_i7"],
                      count=1)
     first = details.index('<dt class="shep-k">Dataset fingerprint')
-    details = (details[:first] + '<dt class="shep-k">Imported (UTC)</dt><dd class="shep-v">2026-12-02 08:10, '
-               "from demo-disease-20261201</dd>" + details[first:])
+    details = (details[:first] + '<dt class="shep-k">Imported (UTC)</dt><dd class="shep-v">2026-12-02 08:10'
+               "</dd>" + details[first:])
     return ds("ds", left_foot=list_foot(), side=details_side(details_foot(), details))
 
 
 def i8():
-    sentence = "workspace/kg.json does not match the package: its checksum (SHA-256) differs."
+    # Review PKM-17: the lead in plain words, the check under Details › Why, one next step (I5's).
+    why = "workspace/kg.json does not match the package: its checksum (SHA-256) differs."
     lead = r.job_state_html(
-        "failed", f"Not imported: {sentence}",
-        then="Nothing was added. Copy the package onto the drive again, or export it again on the server it came from.",
-        rows=[("Stage", "Read the package"), ("Why", e(sentence[:1].upper() + sentence[1:])),
+        "failed", "Not imported: workspace/kg.json was damaged on the way.",
+        then="Nothing was added. " + W["DAMAGED_NEXT"],
+        rows=[("Stage", "Read the package"), ("Why", e(why[:1].upper() + why[1:])),
               ("Job", r.token_html(JOB_IMPORT))])
-    body = f'<div class="shep-pk-lead">{lead}</div>' + i4_body()
+    body = f'<div class="shep-pk-lead">{lead}</div>' + i4_body(chooser=False)
     return ds("ds", left_foot=list_foot(), side=pkg_panel(
         "import", W["IMPORT_JOB_TITLE"], "the latest import", body, import_foot(again=True)))
 
@@ -601,7 +730,7 @@ def i8():
 def transfer_row(*, own_disk: bool = False) -> tuple:
     value = "31.2 GB free"
     if own_disk:
-        value = f'{value}{line("warn", OWN_DISK)}'
+        value = f'{value}{line("warn", W["OWN_DISK_EXPORT"])}'
     return ("Transfer folder", value)
 
 
@@ -617,7 +746,10 @@ def export_form(*, sources: bool, own_disk: bool = False, name: str = "demo-2026
 
 
 def export_foot(*, again: bool = False, go: bool = True, note: str = "") -> str:
-    return pkg_foot(btn(W["EXPORT_AGAIN"] if again else W["EXPORT_GO"], "primary", eid="shep-ds-pkg-go",
+    # Review PKM-06: one rule for both failures: the retry is secondary while the cause is the
+    # medium (the next step is outside the form), primary only for a passing cause.
+    kind = "secondary" if again else "primary"
+    return pkg_foot(btn(W["EXPORT_AGAIN"] if again else W["EXPORT_GO"], kind, eid="shep-ds-pkg-go",
                         disabled=not go) + btn(W["CLOSE"], eid="shep-ds-pkg-close"), note)
 
 
@@ -648,7 +780,7 @@ EXPORT_STAGES = ("Check what is exported", "Copy the files", "Read them back", "
 def export_job_body(holds: str, name: str, total: int) -> str:
     return (stages(EXPORT_STAGES, 1, progress=progress(312_000_000, total)) + sub(EXPORT_RUNNING)
             + '<h3 class="shep-ds-vt shep-ds-gt">Exporting</h3>'
-            + kv([("Package", e(name)), ("Holds", e(holds)), ("Started (UTC)", "2026-12-02 07:40")]))
+            + kv([("Package", pname(name)), ("Holds", e(holds)), ("Started (UTC)", "2026-12-02 07:40")]))
 
 
 CANCEL_EXPORT_FOOT = lambda eid="shep-ds-pkg-cancel": pkg_foot(  # noqa: E731
@@ -663,8 +795,13 @@ def x5():
 
 
 def export_done(name: str, size: int, extra: str = "") -> str:
-    return r.job_state_html("completed", f"Exported at 07:44 UTC as {name}.",
-                            then=f"{size_words(size)}, each file read back and checked. {W['EJECT']}") + extra
+    # Review PKM-16: the eject step, then the one step on the other server.
+    done = r.job_state_html("completed", f"Exported at 07:44 UTC as {name}.",
+                            then=f"{size_words(size)}, each file read back and checked. {W['EJECT']} "
+                                 f"{W['NEXT_SERVER']}")
+    path = "Datasets › Import package…"
+    done = done.replace(e(path), f'<span class="shep-nowrap">{e(path)}</span>', 1)
+    return named(done, name) + extra
 
 
 def x6():
@@ -677,7 +814,7 @@ def x6():
 def x7():
     sentence = "the drive did not keep kg.json as written."
     lead = r.job_state_html(
-        "failed", f"Not exported: {sentence}", then="No package was written. The form keeps its values.",
+        "failed", f"Not exported: {sentence}", then="No package was written. " + W["EXPORT_KEPT_NEXT"],
         rows=[("Stage", "Read them back"),
               ("Why", "kg.json read back from the drive has another checksum (SHA-256) than the file "
                       "written."), ("Job", r.token_html(JOB_EXPORT))])
@@ -689,7 +826,7 @@ def x7():
 def r1():
     phrase_both = r.phrase_line("d8", control="shep-ds-new shep-ds-import", lock=True)
     phrase_exp = r.phrase_line("d8", control="shep-ds-export", lock=True)
-    return ("ds_ro", {"left_foot": list_foot(lock=True, note=phrase_both),
+    return ("ds_ro", {"left_foot": list_foot(lock=True, note=phrase_both, beside=True),
                       "side": details_side(details_foot(lock=True, export_note=phrase_exp))})
 
 
@@ -723,13 +860,16 @@ def aside(body: str, foot: str, *, job: bool = False) -> str:
 
 def m_form(*, ancestors: bool, results: bool) -> str:
     total = 140_000_000 + 262_000_000 + (180_000_000 if ancestors else 0) + (18_000_000 if results else 0)
-    out = kv([("Model", "Its whole run: 2 saved files and its training logs"), ("Workspace", "Its workspace")])
+    # Review PKM-20: the Workspace row carries its fact, and the closing note that said it
+    # again ("A model always travels with the workspace it was trained on.") is dropped.
+    out = kv([("Model", "Its whole run: 2 saved files and its training logs"),
+              ("Workspace", "demo, always included")])
     out += checkbox("shep-mp-export-ancestors", W["ANCESTORS_LABEL"], ancestors,
                     help_key="models-export-ancestors")
     out += sub("2 earlier runs: 5 saved files, 180 MB")
     if not ancestors:
         out += line("warn", W["ANCESTORS_LEFT_OUT"])
-        out += line("warn", W["BEST_WEIGHTS_LEFT_OUT"].format(run=FT1_W))
+        out += run_line("warn", W["BEST_WEIGHTS_LEFT_OUT"], FT1_W)
     out += checkbox("shep-mp-export-results", W["RESULTS_LABEL"], results, help_key="models-export-results")
     if results:
         out += sub("4 test results, measured on 2 data versions: 18 MB")
@@ -742,7 +882,6 @@ def m_form(*, ancestors: bool, results: bool) -> str:
     out += kv([("Size", e(size_words(total)))])
     out += textbox("shep-mp-export-name", W["NAME_LABEL"], "demo-disease-20261202", info=sub(NAME_NOTE))
     out += kv([transfer_row()])
-    out += f'<p class="shep-ds-what shep-pk-note">{e(MODEL_NOTE)}</p>'
     return out
 
 
@@ -764,8 +903,10 @@ def m3():
 
 
 def m4():
-    stayed = line("warn", "1 test result stayed here: it does not pass its checks.")
-    body = export_done("demo-disease-20261202", 838_000_000, stayed)
+    # Review PKM-21: the export M3 chose (ancestors left out, results ticked): its size, what
+    # stayed for M3's reason, and the duty line, as the import's done state says it.
+    stayed = line("warn", W["RESULTS_DUTY"]) + line("warn", "1 test result stayed here: it has no kept report.")
+    body = export_done("demo-disease-20261202", 420_000_000, stayed)
     return ("mp", {"models": "aside", "aside": aside(body, btn(W["CLOSE"], eid="shep-mp-export-close"), job=True)})
 
 
@@ -773,7 +914,7 @@ def m4():
 def grey_node(run_w: str, task: str) -> str:
     return (f'<div class="shep-fam-node shep-fam-gone">'
             f'<span class="shep-fam-ln">{grey(W["NOT_HERE"])}</span>'
-            f'<span class="shep-fam-ln shep-fam-gone-name">{e(run_w)}</span>'
+            f'<span class="shep-fam-ln shep-fam-gone-name">{rw(run_w)}</span>'
             f'<span class="shep-fam-ln">{e(task)}</span></div>')
 
 
@@ -789,11 +930,14 @@ def parent_value(open_: bool) -> str:
             ("Files", "2 saved files<div>"
                       + r.fingerprint_value("4cd9fa4f35021a7c" + "0" * 48, what="recorded file digest")
                       + " last.pt</div>"),
-            ("Checked here", "No: as the package recorded it"),
-            ("Earlier", f'{e(BASE_W)} '
+            # Review PKM-22: a state that cannot be checked here keeps its mark and words.
+            ("Checked here", grey("Not checked: as the package recorded it")),
+            ("Earlier", f'{rw(BASE_W)} '
                         + r.fingerprint_value("31e1667d9e79" + "1" * 52, what="recorded file digest")),
-            ("Recorded by", "package demo-disease-20261202, imported 2026-12-02 08:10 UTC")]
-    return (f'<div>{grey(W["NOT_HERE"] + ": " + FT1_W)}{hbtn("models-not-here")} '
+            ("Recorded by", "package " + pname("demo-disease-20261202")
+             + ', imported <span class="shep-nowrap">2026-12-02 08:10</span> UTC')]
+    said = e(W["NOT_HERE"] + ": ") + rw(FT1_W)
+    return (f'<div>{r.status_mark("neutral", said, words_html=True)}{hbtn("models-not-here")} '
             + more(rows, open_=open_) + "</div>")
 
 
@@ -850,32 +994,34 @@ def results_html() -> tuple:
 # =============================================================================
 STATES = {
     "W1_list_footer": ("Workspaces", w1, "Both openers: New workspace… and Import package… in the list's footer; Use for training › and Export… in the details' footer."),
-    "W2_transfer_unset": ("Workspaces", w2, "No transfer folder: Import package… and Export… dimmed, each with its phrase “Needs a transfer folder”."),
+    "W2_transfer_unset": ("Workspaces", w2, "No transfer folder: Import package… and Export… dimmed, each with its phrase “Needs a transfer folder” beside it."),
     "I1_folder_not_there": ("Workspaces", i1, "Import package with the transfer folder not there now: the setting's own notice, its step in words, and Look again."),
-    "I2_empty": ("Workspaces", i2, "The transfer folder holds no package: what will appear and Look again."),
-    "I2b_empty_own_disk": ("Workspaces", lambda: i2(True), "The same on the server's own disk: the own-disk warning line (OWN_DISK)."),
+    "I2_empty": ("Workspaces", i2, "The transfer folder, on a mounted drive, holds nothing: the next step is the other server's; Look again."),
+    "I2b_empty_own_disk": ("Workspaces", lambda: i2("own_disk"), "No drive is mounted there: the own-disk warning led by its consequence, plug in the drive; Look again."),
+    "I2c_not_packages": ("Workspaces", lambda: i2("not_packages"), "The drive's transfer folder holds a folder that is not a package: its name, and where a package one level down is set; Look again."),
     "I3_packages": ("Workspaces", i3, "Three packages (complete, incomplete, newer format), none chosen; Import package dimmed with its need line."),
-    "I4_chosen_new": ("Workspaces", i4, "A complete model package chosen, new to this server: What it adds here, the grey lineage row, the results box ticked with its duty line, the name field."),
+    "I4_chosen_new": ("Workspaces", i4, "A complete model package chosen, new to this server: the table keeps its row; What it adds here in the order of its decisions: the name field, the results box ticked with its duty line, then Dataset, Models and Trained from, then the copy."),
     "I4b_chosen_same": ("Workspaces", i4b, "The only package in the folder, preselected: the same dataset as demo; a model already here and one new; sources and results partly here."),
+    "I4c_results_off": ("Workspaces", i4c, "Owner question Q3: the same preview with the import box unticked by default (the alternative to the design default)."),
     "I5_incomplete": ("Workspaces", i5, "An incomplete package chosen: its lead, the next step, the missing files under Details ›."),
     "I6_import_running": ("Workspaces", i6, "The import running: its stages, the bytes of the current one, Cancel import."),
     "I7_import_done": ("Workspaces", i7, "The import done: the workspace's details with “● Imported from …”, the duty line and the Imported (UTC) row."),
-    "I8_import_failed": ("Workspaces", i8, "The import failed on a checksum: the file and the check named, the next step, the form refilled with Import again."),
+    "I8_import_failed": ("Workspaces", i8, "The import failed on a damaged file: the file named, the check under Details ›, the next step, the form refilled with Import again (secondary)."),
     "X1_details_footer": ("Workspaces", x1, "The details' footer: Use for training › and Export…, Use's line under them."),
     "X2_export_form": ("Workspaces", x2, "Export workspace, the source files box unticked."),
     "X3_export_sources": ("Workspaces", x3, "Export workspace with Include the source files ticked: the size says so."),
     "X4_export_own_disk": ("Workspaces", x4, "The transfer folder on the server's own disk: warned under its row, never refused."),
     "X5_export_running": ("Workspaces", x5, "The export running: four stages, the copy's bytes, Cancel export; the openers wait."),
-    "X6_export_done": ("Workspaces", x6, "The export done on a drive: what was checked and the eject step; Close."),
-    "X7_export_failed": ("Workspaces", x7, "The export failed at its read-back: the reason under Details ›, the form refilled with Export again."),
+    "X6_export_done": ("Workspaces", x6, "The export done on a drive: what was checked, the eject step and the step on the other server; Close."),
+    "X7_export_failed": ("Workspaces", x7, "The export failed at its read-back: the next step (another drive), the reason under Details ›, the form refilled with Export again (secondary)."),
     "M1_models_export": ("Models", m1, "Models, a fine-tune selected: Load this model and Export with its workspace…"),
     "M2_models_aside": ("Models", m2, "The export aside with both new boxes at their defaults (runs it was trained from ticked, test results unticked)."),
     "M3_models_aside_choices": ("Models", m3, "Ancestors unticked (▲ left-out and best-weights lines), test results ticked (counts and the ▲ duty line)."),
-    "M4_models_done": ("Models", m4, "The model export done, with what stayed here."),
+    "M4_models_done": ("Models", m4, "The model export M3 chose, done: its size, the eject step and the other server's, the duty line and what stayed here."),
     "G1_family_grey": ("Models", lambda: g(False), "By family on the target: the lit model under two grey “Not on this server” generations."),
     "G2_parent_details": ("Models", lambda: g(True), "Its details: the Parent row “○ Not on this server: …” with Details › open."),
     "T1_results_measured": ("Models", t1, "Models › Results: one result marked “Measured on another server”."),
-    "R1_readonly": ("Workspaces", r1, "A read-only viewer: Import package…, New workspace… and Export… locked, one shared line in the list's footer."),
+    "R1_readonly": ("Workspaces", r1, "A read-only viewer: Import package…, New workspace… and Export… locked, each footer's phrase beside the buttons it names."),
 }
 STACKED = ("I4_chosen_new", "M3_models_aside_choices", "G1_family_grey")
 #: What a state is about, brought into view inside its scroll region before it is shot (the
@@ -903,7 +1049,12 @@ def compose(capture: dict, kind: str, parts: dict) -> str:
         body = replace_outer(body, 'id="shep-ds-new"', parts["left_foot"], back='<div class="row shep-panel-ft')
         body = replace_outer(body, 'id="shep-ds-ws-side"', parts["side"])
         if 'data-pkg="import"' in parts["side"] or 'data-pkg="job"' in parts["side"]:
-            body = body.replace('class="shep-page shep-datasets', 'class="shep-page shep-datasets shep-pk-unmark', 1)
+            # Review PKM-02: while the import form or a package job holds the details' place,
+            # no row is the one beside its details. The look is `mockup.css`'s `:has` rule on
+            # the panel's `data-pkg` (the build panel's precedent); the row's `aria-current`
+            # goes too (the selection stays the page's, as for the build).
+            s, end = _span(body, 'id="shep-ds-table"')
+            body = body[:s] + body[s:end].replace(' aria-current="true"', "") + body[end:]
     else:
         mode = parts["models"]
         if mode == "foot":
@@ -918,6 +1069,20 @@ def compose(capture: dict, kind: str, parts: dict) -> str:
             body = body[:open_] + grey_tree(lit) + "</div>" + body[fe:]
             body = body.replace("Checkpoints (7 in 3 runs)", "Checkpoints (2 in 1 run)")
             body = body.replace("1 family, 3 runs, 7 saved files", "1 family, 1 run, 2 saved files")
+            # Review PKM-05: the grey generations are part of what the graph is drawn from, so
+            # its shape token changes with them and the orientation is decided again
+            # (`FAMILY_JS`'s `decide()`, which runs from Gradio's `js_on_load` in the app and
+            # is stood in for here by `FAMILY_DECIDE_JS`).
+            body = re.sub(r'(<div class="shep-fam"[^>]*data-shape=")([0-9a-f]+)"',
+                          lambda m: m.group(1) + hashlib.sha256(
+                              (m.group(2) + BASE_RUN + FT1_RUN).encode()).hexdigest()[:12] + '"',
+                          body, count=1)
+            # Review PKM-22: the family's root run is a grey generation here: said so.
+            fam = re.search(r'(<dt class="shep-k">Family</dt><dd class="shep-v">)run base · '
+                            r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2})', body)
+            body = (body[:fam.start()] + fam.group(1) + r.status_mark(
+                "neutral", e(W["NOT_HERE"] + ": run base · ") + rw(fam.group(2)), words_html=True)
+                + body[fam.end():])
             ps = body.index('<dt class="shep-k">Parent</dt>')
             dd_s = body.index("<dd", ps)
             dd_e = _element(body, dd_s)
@@ -930,7 +1095,32 @@ def compose(capture: dict, kind: str, parts: dict) -> str:
             body = m_foot_extra(body)
     # The helps this round adds, where the one bubble finds them.
     body = body.replace("</body>", f'<div hidden id="shep-pk-helps">{help_texts()}</div></body>')
+    if kind == "mp_family":
+        body = body.replace("</body>", f"<script>{FAMILY_DECIDE_JS}</script></body>")
     return body
+
+
+#: The family graph's orientation pass on the static page: `model_list.FAMILY_JS`'s `decide()`
+#: as written there (left to right where the graph, drawn so, fits its region's width with its
+#: slack, else top to bottom), run once the page and its fonts are in (in the app it runs from
+#: Gradio's `js_on_load` on each drawing whose `data-shape` changed; a static page has none).
+FAMILY_DECIDE_JS = r"""
+(function () {
+  var decide = function () {
+    document.querySelectorAll('[data-fam-orient]').forEach(function (el) {
+      var fam = el.querySelector('.shep-fam'), forest = fam && fam.querySelector('.shep-fam-forest');
+      if (!forest || !fam.clientWidth) { return; }
+      var width = fam.clientWidth;
+      el.setAttribute('data-fam-orient', 'h');
+      var need = forest.offsetWidth;
+      var slack = Math.max(24, 1.5 * parseFloat(getComputedStyle(fam).fontSize));
+      el.setAttribute('data-fam-orient', need <= width - slack ? 'h' : 'v');
+    });
+  };
+  decide();
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(decide); }
+})();
+"""
 
 
 def assemble(body: str, title: str) -> str:

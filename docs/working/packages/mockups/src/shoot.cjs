@@ -23,10 +23,18 @@ fs.mkdirSync(shots, { recursive: true });
 // - clipped: text cut by its own box;
 // - footer: each footer's buttons inside the window (the footer in view);
 // - marks: each status mark's contrast with its ground (3:1, a graphic) and its word's (4.5:1),
-//   the grey generation's border (3:1) and text (4.5:1); the lowest of each, and any under.
+//   the grey generation's border (3:1) and text (4.5:1); the lowest of each, and any under;
+// - sidewaysRegions: every element that scrolls sideways (more than it shows), with its cue;
+// - famSel: the selected family node wholly inside what clips it and the window, or its region
+//   showing its cue (review PKM-05: the lit node was cut at the floor and nothing measured it);
+// - rowMarked: a list row drawn as the one beside its details (its tint), and aria-current
+//   (review PKM-02: the import form and a package job mark none);
+// - decisions: on the import preview, whether the workspace name field, the results box and its
+//   duty line are wholly in view while Import package is enabled (review PKM-03, PKM-04).
 const MEASURE = () => {
   const out = { minFont: 99, minFontText: '', sideways: false, pageScrolls: false, regions: [], perPanel: 0,
-    overlaps: [], clipped: [], footer: [], marks: { lowShape: 99, lowWord: 99, under: [] } };
+    overlaps: [], clipped: [], footer: [], marks: { lowShape: 99, lowWord: 99, under: [] },
+    sidewaysRegions: [], famSel: null, rowMarked: null };
   const de = document.documentElement;
   out.layout = de.getAttribute('data-shep-layout');
   out.sideways = de.scrollWidth > de.clientWidth + 1;
@@ -50,6 +58,50 @@ const MEASURE = () => {
       out.regions.push({ id: el.id || String(el.className).slice(0, 40), more: el.hasAttribute('data-shep-more'),
         edge: el.hasAttribute('data-shep-more-edge'), h: el.clientHeight, sh: el.scrollHeight });
     }
+  }
+  for (const el of page.querySelectorAll('*')) {
+    const cs = getComputedStyle(el);
+    if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1 && vis(el)) {
+      out.sidewaysRegions.push({ id: el.id || String(el.className).slice(0, 40), w: el.clientWidth, sw: el.scrollWidth });
+    }
+  }
+  const sel = page.querySelector('.shep-fam-node.shep-sel');
+  if (sel && vis(sel)) {
+    const q = sel.getBoundingClientRect();
+    let box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, cue = false;
+    for (let a = sel.parentElement; a; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const r = a.getBoundingClientRect();
+      box = { left: Math.max(box.left, r.left), top: Math.max(box.top, r.top), right: Math.min(box.right, r.right), bottom: Math.min(box.bottom, r.bottom) };
+      if (a.hasAttribute('data-shep-more') || a.hasAttribute('data-shep-more-edge')) cue = true;
+    }
+    const whole = q.left >= box.left - 0.5 && q.right <= box.right + 0.5 && q.top >= box.top - 0.5 && q.bottom <= box.bottom + 0.5;
+    out.famSel = { whole, cue, orient: (document.querySelector('[data-fam-orient]') || de).getAttribute('data-fam-orient') };
+  }
+  const wholeIn = (el) => {
+    if (!el || !vis(el)) return null;
+    const q = el.getBoundingClientRect();
+    let box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const r = a.getBoundingClientRect();
+      box = { left: Math.max(box.left, r.left), top: Math.max(box.top, r.top), right: Math.min(box.right, r.right), bottom: Math.min(box.bottom, r.bottom) };
+    }
+    return q.top >= box.top - 0.5 && q.bottom <= box.bottom + 0.5;
+  };
+  const go = document.querySelector('#shep-ds-pkg-go');
+  if (go && document.querySelector('#shep-ds-pkg-results')) {
+    out.decisions = { go: go.disabled ? 'dimmed' : go.innerText.trim(),
+      name: wholeIn(document.querySelector('#shep-in-shep-ds-pkg-name')),
+      box: wholeIn(document.querySelector('#shep-ds-pkg-results label')),
+      duty: wholeIn(document.querySelector('[data-pk-check="duty"]')) };
+  }
+  const marked = document.querySelector('#shep-ds-table tr.shep-on');
+  if (marked) {
+    const td = marked.querySelector('td');
+    out.rowMarked = { tinted: getComputedStyle(td).backgroundColor !== 'rgba(0, 0, 0, 0)', current: marked.hasAttribute('aria-current') };
   }
   const panels = [...page.querySelectorAll('.shep-panel, .shep-model-main, .shep-model-foot, .shep-model-aside')].filter(vis);
   for (const p of panels) out.perPanel = Math.max(out.perPanel, scrollers.filter((s) => p.contains(s)).length);
@@ -159,7 +211,11 @@ const MEASURE = () => {
       console.log(`${s} ${size} layout=${m.layout} min=${m.minFont} sideways=${m.sideways} pageScrolls=${m.pageScrolls} ` +
         `perPanel=${m.perPanel} regions=${m.regions.map((r) => r.id + (r.more ? '+cue' : r.edge ? '+edge' : '')).join(',')} ` +
         `overlaps=${m.overlaps.length} clipped=${m.clipped.length} footerOut=${offFooter.join('|')} ` +
-        `marks=${m.marks.lowShape}/${m.marks.lowWord}${m.marks.greyBorder ? ` grey=${m.marks.greyBorder}/${m.marks.greyText}` : ''} under=${m.marks.under.length}`);
+        `marks=${m.marks.lowShape}/${m.marks.lowWord}${m.marks.greyBorder ? ` grey=${m.marks.greyBorder}/${m.marks.greyText}` : ''} under=${m.marks.under.length}` +
+        ` sidewaysRegions=${m.sidewaysRegions.map((r) => r.id).join(',')}` +
+        (m.famSel ? ` famSel=${m.famSel.orient}/${m.famSel.whole ? 'whole' : m.famSel.cue ? 'cue' : 'CUT'}` : '') +
+        (m.rowMarked ? ` row=${m.rowMarked.tinted ? 'tinted' : 'plain'}/${m.rowMarked.current ? 'current' : '-'}` : '') +
+        (m.decisions ? ` decisions=go:${m.decisions.go},name:${m.decisions.name},box:${m.decisions.box},duty:${m.decisions.duty}` : ''));
     }
   }
   await browser.close();

@@ -12,6 +12,13 @@
 }
 #shep-page-datasets .shep-pk-ftline + .shep-pk-ftline { margin-top: calc(-1 * var(--shep-space-1)) !important; }
 #shep-page-datasets .shep-pk-ftline .shep-reason { margin: 0; }
+/* A dimmed control's phrase (five words at most, R-WHY) beside the buttons it names while their
+   row holds it, else on the first line under them, before any other control's line (review
+   PKM-09: under Use's note, Export's phrase read as Use's reason). */
+#shep-page-datasets .shep-panel-ft.shep-pk-ft > .block.shep-pk-beside {
+  flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center; margin: 0 !important;
+}
+#shep-page-datasets .shep-pk-beside .shep-reason { margin: 0; }
 
 /* ---- The package panel in the details' place: sized as the details panel, one scroll region
    (`#shep-ds-pkg-body`, a column of Gradio blocks on the panel's one content edge). ---- */
@@ -22,20 +29,29 @@
 #shep-page-datasets .shep-pk-form .shep-ds-gt { margin-top: var(--shep-space-3); }
 #shep-page-datasets .shep-pk-form .shep-reason { margin: 0; }
 /* While the import form or a package job is in the details' place, no row is marked as the one
-   beside its details (the build's rule, E.4); the export form keeps its row marked. */
-#shep-page-datasets .shep-pk-unmark #shep-ds-table tr.shep-on td { background: transparent; }
-#shep-page-datasets .shep-pk-unmark #shep-ds-table tr.shep-on td:first-child { box-shadow: none; }
+   beside its details (the build's rule, E.4, keyed as the build panel's is: on what the place
+   holds, `datasets_page.PAGE_CSS`'s `:has(#shep-ds-build-panel)`); the export form keeps its row
+   marked. The row's `aria-current` goes with the mark (review PKM-02). */
+#shep-page-datasets .shep-datasets:has(#shep-ds-pkg-panel:is([data-pkg="import"], [data-pkg="job"])) #shep-ds-table tr.shep-on td { background: transparent; }
+#shep-page-datasets .shep-datasets:has(#shep-ds-pkg-panel:is([data-pkg="import"], [data-pkg="job"])) #shep-ds-table tr.shep-on td:first-child { box-shadow: none; }
 
 /* ---- The packages: a title with Look again at its row's end, then the single-select table
    (the workspaces table's row pattern), then what the chosen one adds here. ---- */
 .shep-pk-listhd { display: flex; align-items: baseline; justify-content: space-between; gap: var(--shep-space-3); }
 .shep-pk-listhd > h3 { margin: 0; }
 .shep-pk-tbl td { padding-top: 7px; padding-bottom: 7px; vertical-align: top; }
+/* The table on the form's one content edge (review PKM-10: the shared wrapper's 16 px inset). */
+#shep-page-datasets .shep-pk-form .shep-tbl-wrap { margin: var(--shep-space-2) 0 0; }
 .shep-pk-tbl th .shep-i { margin-left: 4px; }
 /* A package's name and what it holds keep a readable width: where the four columns do not fit,
-   the shell's fit drops Size (`shep-col-opt`, E.9), whose bytes the chosen one's To copy says. */
+   the shell's fit drops Size (`shep-col-opt`, E.9), whose bytes the chosen one's To copy says.
+   While the table has the room, a name is one line (`shep-cell-roomy`, review PKM-10). */
 .shep-pk-tbl td.shep-w600 { min-width: 9em; }
 .shep-pk-tbl td:nth-child(2) { min-width: 12em; }
+/* A name drawn by `name_pieces_html` breaks at its `<wbr>`s even under the roomy cell's nowrap
+   (Chromium): while the table has the room, those breaks are not drawn (a proposal for the
+   shared CELL_ROOMY rule in `style.py`). */
+.shep-fit[data-shep-roomy] .shep-cell-roomy wbr { display: none; }
 .shep-pk-tbl tr[data-key] { cursor: pointer; }
 .shep-kv.shep-pk-kv { grid-template-columns: 10em minmax(0, 1fr); }
 .shep-pk-run + .shep-pk-run { margin-top: var(--shep-space-1); }
@@ -43,6 +59,8 @@
 :is(#shep-page-datasets, #shep-page-models) .shep-pk-next { margin: var(--shep-space-1) 0 0; }
 .shep-pk-empty > p + p, .shep-pk-empty > .shep-reason + p, .shep-pk-empty > p + .shep-reason { margin-top: var(--shep-space-para); }
 .shep-pk-lead { margin-bottom: var(--shep-space-2); }
+/* A job's outcome, then its ▲ lines (what the export left here, the duty line): a group apart. */
+:is(.shep-pk-form, .shep-mp-aside-bd) .shep-nb + .shep-reason { margin-top: var(--shep-space-2) !important; }
 .shep-pk-more { display: inline; }
 .shep-pk-more[open] { display: block; margin-top: var(--shep-space-1); }
 .shep-pk-more > summary { display: inline; color: var(--shep-accent-text); cursor: pointer; }
