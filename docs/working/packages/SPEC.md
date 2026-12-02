@@ -362,6 +362,73 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   67 kB (pinned below 100 kB by `test_the_largest_lineage_of_plain_names_stays_one_argument`); with every text at
   its 200-character limit they reach about 193 kB, past Linux's 128 kB for one argument. Open for Q3 and Q5:
   refuse such a lineage at the start in words, or pass it in a file the job owns.
+- **2026-12-02, lane Q2 (I.5, I.7.2 item 6): the mark is read bounded, and nothing new hashes.**
+  `report_store.read_imported` opens ``imported.json`` with `open_regular` inside the run (no
+  link, no FIFO), reads at most 64 kB and parses it with `strict_json` by its exact keys: not
+  `read_once`, which reads a whole file before any bound and would be a reading site
+  `test_provenance_pins.ALLOWED` does not list. The mark is never hashed; it binds the report by
+  the digest the scan read. Likewise `check_result` reads a report's kept output through
+  `package_format.check_member` (the shared piece generator, already listed), so
+  `package_results` adds no hashing or reading site. A ``report.json`` that is a link, or a
+  version file that is one, is not one the store keeps: its report stays ``unchecked``, as the
+  store's scan lists such a run apart.
+- **2026-12-02, lane Q2 (I.7.1): `ResultsRefused.words` are said as they are.** From `stage`
+  they are I.3.7's whole sentence, "the package's test results do not pass their own checks:
+  <member path>: <the reader's words>." (the import's reason ``results``), with no path of this
+  server's staging (a file in it is named ``versions/<label>/…``); from `gather`, I.2.5's
+  sentences, said after "Not exported: "; from `check_result`, the reader's words alone. Words
+  the section does not give, in the same manner: "the data version demo holds a file larger
+  than a package takes." (a version's file over its cap, I.1.4); `check_result`'s "it is a
+  link…", "it measured another checkpoint than the one it is listed for", "its run is not named
+  for the checkpoint it measured", "it records another data version than the one it is kept
+  under, differing in: <fields>", "it does not name exactly one kept output (ranks or scores)",
+  "its ranks.json is not the file it names: <check>", "its data version was mapped against
+  another graph than the workspace's (<roles> differ)"; `stage`'s "its data version's record
+  does not bind it", "its data version's record binds it, and the package does not list it",
+  "it measured a checkpoint this import neither adds nor finds here"; and `commit`'s
+  "<label>: it could not be placed (<why>).", "<label>/<run_id>: its mark could not be written
+  (<why>)." and "kept, not registered: its checkpoint is not on this server".
+- **2026-12-02, lane Q2 (I.3.3, I.3.4, I.3.8): what an import stages, and the states said.**
+  `stage` judges first (`_judge`, the judgement `preview` makes too), then copies and checks
+  only what it would add: a version to add whole, with its runs; for a version here with a run
+  to add, the version's own files (checked there, I.3.3 checks 1 to 3) and the runs to add. A
+  result already here, or one the registry cannot keep (▲), is neither copied nor read by the
+  registry's readers; step 1's pass (lane Q3) still hashes it. The bytes an import needs, said
+  by `preview` (``need_bytes``) and compared by `stage` with the registry's free space plus
+  `MIN_FREE_BYTES` (I.3.5), are those staged bytes, a version here's own files included. Short,
+  `stage` adds nothing and copies nothing, every result ``not_added`` with "needs 1.2 GB free
+  in the results registry, 0.4 GB is free.", for the job to say after "Test results not
+  added: ". A version's state is ``to_add``, ``here`` or **``not_added``** in the preview
+  (I.3.8 named the first two) and ``add``, ``here`` or ``not_added`` in `Staged`; causes are
+  keyed by label, or by ``label/run_id`` for a run of a version here. `commit` judges a version
+  here again at each rename: one that no longer verifies takes no run, in I.3.4's words.
+- **2026-12-02, lane Q2 (I.2.3): what `gather` counts.** ``unchecked`` counts reports: every
+  carried report of a version whose own files do not verify counts once. A run directory with
+  no ``report.json`` (an interrupted run) is passed over, as the store's scan passes it, and
+  counts for nothing. ``not_kept`` counts the ledger records of a carried checkpoint that name
+  a run the registry does not list; a record written before each run had its own record names
+  no run and is not counted. Two carried checkpoints whose digests share their first 12 hex
+  characters are each tried against a run named for both. The label and size refusals of
+  I.2.5 come after the checks, so only a version that would travel refuses an export, and a
+  report's caps are judged before its version's files.
+- **2026-12-02, lane Q2 (I.3.6, I.5): `commit` takes the time it records, and the usage entry's
+  fields.** `commit(..., at=None)`: the one time of the marks and the usage entries (now when
+  omitted). The ``imported`` entry holds ``kind``, ``at``, ``run_id``, ``report_sha256``,
+  ``checkpoint_sha256``, ``package``, ``manifest_sha256`` and ``revision``: the mark's facts,
+  its ``imported_at`` being the entry's ``at``. A mark that cannot be written leaves its run in
+  staging, not added.
+- **2026-12-02, lane Q2 (A22): names whose production caller is a later lane.**
+  `package_results.gather` (the export's child and the service's plan), `preview` (the
+  service), `owned_staging`, `stage`, `commit` and `NO_REGISTRY` (the import job), each naming
+  its caller in its docstring: lane Q3 (`package_transfer`) and lane Q5 (`packages`).
+  `StoreScan.imported` and `imported_unread` are read by `record_states.measured_where` (lane
+  Q4). `publish_staged`, `write_imported`, `record_import` and `read_imported` are called in
+  this lane (`commit`, the store's scan). Each new guard's test was run against a broken
+  variant of it (61 variants, each failing its test; four passed every test at first and were
+  caught once a test was added for them: the ledger's report digest, a report digest the
+  record does not name, a member copied at its size with other bytes, and another valid
+  version of the label appearing before a rename), and the D7 contract against a direct import
+  of `report_store` into `package_transfer` (lint-imports: broken).
 
 ---
 
