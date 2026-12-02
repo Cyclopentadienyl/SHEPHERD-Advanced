@@ -1290,7 +1290,9 @@ def test_tab_reaches_each_checkboxs_i_and_box_in_the_order_they_are_drawn(tmp_pa
     (Diagnosis: ⓘ then box; the others, drawn box, words, ⓘ: box then ⓘ).
     Training's Continue drawer's Mixed precision is drawn only with a run to
     continue; it is the same setting field as the base form's, which is
-    walked."""
+    walked. Datasets' **Add its test results and test data** is drawn only in the import
+    form with a complete package chosen; its page's walk reaches it
+    (`test_webui_datasets_packages.py`)."""
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     from src.webui.app import create_gradio_app, mount_options
@@ -1303,7 +1305,7 @@ def test_tab_reaches_each_checkboxs_i_and_box_in_the_order_they_are_drawn(tmp_pa
     texts = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-help-texts")
     targets = set(re.findall(r'data-help-target="([^"]+)"', str(texts.value)))
     boxes = {b.elem_id: b for b in demo.blocks.values() if isinstance(b, gr.Checkbox) and b.elem_id in targets}
-    helped = set(boxes)
+    helped = set(boxes) - {"shep-ds-pkg-results"}
     assert {"dx_explanations", "use_amp", "ft_use_amp", "torch_compile"} <= helped, helped
 
     def page_of(block):

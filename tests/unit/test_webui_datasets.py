@@ -479,7 +479,8 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     answer = refresh.fn(None, None, dsp.WORKSPACES, None, None, False,
                         operator_request(monkeypatch))
     data, chosen, allowed, back, handed, shown = answer[:6]
-    header, table, details, use, note = answer[12:17]
+    # After the six writes and the seven panels (the package panel's the seventh, lane P5-D).
+    header, table, details, use, note = answer[13:18]
     assert allowed["allowed"] is True and back is None and handed is None
     assert shown == dsp.WORKSPACES
     assert chosen == data["rows"][0]["name"]
@@ -506,7 +507,7 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
         _data = {"key": "../../etc"}
 
     assert select.fn(dsp.WORKSPACES, data, chosen, None, None, allowed, None,
-                     Forged()) == [gr.update()] * 22
+                     Forged()) == [gr.update()] * 23
 
 
 def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, monkeypatch):
@@ -567,7 +568,8 @@ def test_at_first_use_the_list_says_its_cause_once_with_one_next_step(monkeypatc
               + dsp.use_note_html(data, None))
     assert screen.count("data-notice=") == 1 and screen.count("No workspaces folder is set.") == 1
     note = dsp.use_note_html(data, None)
-    assert note == r.phrase_line(data["notice"], control=dsp.USE_ID)
+    # One line for the cause Use for training › and Export… share (SPEC E.4, lane P5-D).
+    assert note == r.phrase_line(data["notice"], control=f"{dsp.USE_ID} {dsp.dp.EXPORT_ID}")
     assert 'data-notice-rel="workspaces_root"' in note
     assert dsp.DETAILS_NONE in dsp.details_html(data, None)
     assert dsp.DETAILS_SELECT not in dsp.details_html(data, None)
@@ -1349,9 +1351,10 @@ def test_the_panels_are_sized_by_what_they_hold_and_the_table_drops_optional_col
     columns = [b for b in demo.blocks.values()
                if {"shep-ds-main", "shep-ds-details", "shep-ds-details-panel"}
                & set(getattr(b, "elem_classes", None) or [])]
-    # Workspaces' two panels and the build's (in the details' place), Sources' list, details
-    # and source form, Evaluation data's list, details and form.
-    assert len(columns) == 9 and all("shep-sized" in b.elem_classes for b in columns)
+    # Workspaces' two panels, the build's and the package panel's (each in the details' place,
+    # lane P5-D), Sources' list, details and source form, Evaluation data's list, details and
+    # form.
+    assert len(columns) == 10 and all("shep-sized" in b.elem_classes for b in columns)
     assert len({b.scale for b in columns}) == 1               # Gradio's default: no share of a window
     _serving(monkeypatch, None)
     html = dsp.table_html(dsp.read_datasets(), None, "demo")
@@ -1523,9 +1526,12 @@ def test_every_writer_of_the_selection_is_in_one_queued_group_of_one():
     view = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-ds-view")
     writers = [fn for fn in demo.fns.values()
                if {selected, table, view} & set(fn.outputs) and fn.fn is not None]
-    names = sorted(fn.name for fn in writers)
+    names = sorted({fn.name for fn in writers})
+    # A published import selects its workspace through `_built` too, and the package panel's
+    # redraws write the table's mark (lane P5-D: no row marked beside the import form or a job).
     assert names == sorted(["_refresh", "_select", "_pick_workspace", "_switch",
-                            "_run_bar_changed", "_built"]), names
+                            "_run_bar_changed", "_built", "_pkg_redraw", "_pkg_opening",
+                            "_on_import_open", "_on_export_open"]), names
     for fn in writers:
         assert fn.queue is not False, fn.name
         assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), fn.name
@@ -2091,12 +2097,12 @@ def test_a_published_build_selects_its_workspace_and_changes_nothing_served(buil
     out = built_fn.fn({"name": "fixture-2026-11", "at": 1}, None, None, OPERATOR_ACCESS, None)
     data, selected, fresh = out[:3]
     header, table, details = out[3:6]
-    assert selected == fresh == "fixture-2026-11"
+    assert selected == fresh["name"] == "fixture-2026-11"
     assert _text(details).startswith(f"Selected workspace ● record verified ● {bf.NEW_LINE}")
     assert 'aria-current="true"' in re.search(r'<tr[^>]*data-key="fixture-2026-11"[^>]*>',
                                               table).group(0)
     # Another row chosen: its details have no New line.
-    assert bf.NEW_LINE not in dsp.details_html(data, "other", "fixture-2026-11")
+    assert bf.NEW_LINE not in dsp.details_html(data, "other", dsp.fresh_line("fixture-2026-11"))
     for name in ("_on_new", "_on_field", "_on_build", "_on_cancel", "_built", "_opening",
                  "_redraw", "_use"):
         for fn in (f for f in demo.fns.values() if f.name == name):
@@ -2226,10 +2232,16 @@ def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(
             assert (fn.concurrency_id, fn.concurrency_limit) == (dsp.DATASETS_SELECTION, 1), name
     for name in ("_on_build", "_on_cancel"):
         assert (fns[name].concurrency_id, fns[name].concurrency_limit) == (sv.ACT_CONCURRENCY, 1)
-    polls = [fn for fn in demo.fns.values() if fn.name == "_poll" and fn.fn.__module__ == sv.__name__]
-    assert len(polls) == 1 and polls[0].queue is False
+    # One listener a tick: the data views' poll with the package jobs' watch composed onto it
+    # (`datasets_packages.watch_poll`, lane P5-D: the location, the view and three sights in,
+    # three sights and hand-offs out).
+    from src.webui.components import datasets_packages as dp
+
+    polls = [fn for fn in demo.fns.values() if fn.name == "_poll"
+             and fn.fn.__module__ in (sv.__name__, dp.__name__)]
+    assert len(polls) == 1 and polls[0].queue is False and polls[0].fn.__module__ == dp.__name__
     assert polls[0].targets == [(ctx.timer_fast._id, "tick")]
-    assert len(polls[0].inputs) == 4 and len(polls[0].outputs) == 4
+    assert len(polls[0].inputs) == 5 and len(polls[0].outputs) == 6
     # Workspaces shown: the build's latest job is read and handed to the build view only.
     from src.api.services.training_manager import training_manager
 

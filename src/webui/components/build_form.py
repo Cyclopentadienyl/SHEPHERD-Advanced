@@ -79,7 +79,7 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tup
 
 import gradio as gr
 
-from src.api.services import workspace_builds
+from src.api.services import packages, workspace_builds
 from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
 from src.config import server_settings
 from src.config.kg_sources import SOURCE_ROLES
@@ -98,6 +98,13 @@ JOB_KIND = workspace_builds.JOB_KIND
 #: What the Workspaces view's details' place shows: the selected workspace, the form, or
 #: the latest build.
 DETAILS, FORM, JOB = "details", "form", "job"
+#: **The package panel's places** (`datasets_packages`, SPEC E.0: the details' one place): the
+#: export form, the import form, and the latest package job. The build leaves them as they are
+#: (`settle`); only a build running on an opening takes the place from them.
+EXPORT_FORM, IMPORT_FORM, PACKAGE_JOB = "export", "import", "package"
+PACKAGE_PLACES = (EXPORT_FORM, IMPORT_FORM, PACKAGE_JOB)
+#: The runner's package job types, which hold the same data slot (A09).
+PACKAGE_KINDS = (packages.EXPORT_KIND, packages.IMPORT_KIND)
 #: The statuses of a build that holds the data slot, and of one that ended unpublished.
 _BUSY = ("starting", "running", "stopping")
 _UNBUILT = ("failed", "cancelled", "interrupted")
@@ -174,6 +181,9 @@ NUMBER_NAMES: Dict[str, str] = {key: label for key, label, _p in NUMBERS}
 
 #: The element ids of the view's controls (R-WHY's ``data-for``).
 NEW_ID = "shep-ds-new"
+#: The list footer's other opener, **Import package…** (`datasets_packages`, SPEC E.1): a cause
+#: dimming both is one line naming both (`new_state`).
+IMPORT_ID = "shep-ds-import"
 BUILD_ID = "shep-ds-build"
 CANCEL_ID = "shep-ds-build-cancel"
 #: The hidden component the page's tick hands a change of the latest build over through, whose
@@ -597,7 +607,11 @@ def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any,
     back on an opening the day it ended (or when this tab started it) until closed; the
     place shows the selected workspace otherwise. `opening`: the page opened or its view
     was chosen."""
-    place = place if place in (DETAILS, FORM, JOB) else DETAILS
+    place = place if place in (DETAILS, FORM, JOB, *PACKAGE_PLACES) else DETAILS
+    if place in PACKAGE_PLACES:
+        # The package panel's place is its own (`datasets_packages.settle`): only a build
+        # running when the page opens takes it (a data job holds the one slot, A09).
+        return (JOB if opening and _busy(job) else place), None
     if job is None:
         return (DETAILS if place == JOB else place), None
     job_id = job.get("job_id")
@@ -624,20 +638,38 @@ def new_state(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
               access: Mapping[str, Any]) -> Tuple[Dict[str, Any], str]:
     """**New workspace…** in the list's footer (the gated-button rule) and the line beside
     it: D8's lock and phrase; a folder's phrase (a build needs both, §2.10); the data
-    slot's need (A09), with "Show it ›" while a build runs and its place shows something
-    else; nothing while it can be pressed."""
+    slot's need (A09), with "Show it ›" while a build or a package job runs and its place
+    shows something else; nothing while it can be pressed. **A cause Import package… shares
+    is one line naming both** (SPEC E.1, `IMPORT_ID`): D8 and the workspaces folder always,
+    the data slot while no transfer folder's notice (`data["transfer_notice"]`) dims Import
+    package… first; that line is this one, and Import package…'s own says nothing then
+    (`datasets_packages.import_state`)."""
     allowed = bool(access.get("allowed"))
+    both = f"{NEW_ID} {IMPORT_ID}"
     if not allowed:
-        return gated(NEW, False), r.phrase_line("d8", control=NEW_ID, lock=True)
-    for notice in (data.get("notice"), data.get("sources_notice")):
-        if notice:
-            return gated(NEW, True, interactive=False), r.phrase_line(notice, control=NEW_ID)
-    if slot:
-        show = (f'<button type="button" class="shep-link" data-act="show">{SHOW_BUILD}</button>'
-                if slot.get("kind") == JOB_KIND and _busy(job) and place != JOB else "")
+        return gated(NEW, False), r.phrase_line("d8", control=both, lock=True)
+    if data.get("notice"):
+        return gated(NEW, True, interactive=False), r.phrase_line(data["notice"], control=both)
+    if data.get("sources_notice"):
         return (gated(NEW, True, interactive=False),
-                r.marked_line("neutral", _slot_need(slot), after=show))
+                r.phrase_line(data["sources_notice"], control=NEW_ID))
+    if slot:
+        return gated(NEW, True, interactive=False), slot_line(slot, job, place)
     return gated(NEW, True), ""
+
+
+def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: Any) -> str:
+    """**The data slot's need line** (A09: "A package import is running."), closed by "Show
+    it ›" where the job holding the slot is drawn in the details' place and that place shows
+    something else: a build (``data-act="show"``) or a package job (``"show-package"``,
+    `datasets_packages`)."""
+    show = ""
+    if slot.get("kind") == JOB_KIND and _busy(job) and place != JOB:
+        show = f'<button type="button" class="shep-link" data-act="show">{SHOW_BUILD}</button>'
+    elif slot.get("kind") in PACKAGE_KINDS and place != PACKAGE_JOB:
+        show = (f'<button type="button" class="shep-link" data-act="show-package">'
+                f"{SHOW_BUILD}</button>")
+    return r.marked_line("neutral", _slot_need(slot), after=show)
 
 
 class Drawn(NamedTuple):
@@ -703,7 +735,7 @@ def draw(view: Any, data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
                   build=bool(usable and form_shown), values=dict(values))
     return [
         gr.update(visible=place == DETAILS) if shown else gr.update(),
-        gr.update(visible=place != DETAILS) if shown else gr.update(),
+        gr.update(visible=place in (FORM, JOB)) if shown else gr.update(),
         head,
         lead,
         gr.update(visible=form_shown),
@@ -1047,15 +1079,22 @@ __all__ = [
     "BuildView",
     "DETAILS",
     "FORM",
+    "EXPORT_FORM",
     "HANDOFF_ID",
+    "IMPORT_FORM",
+    "IMPORT_ID",
     "JOB",
     "NEW",
     "NEW_ID",
     "NEW_LINE",
+    "PACKAGE_JOB",
+    "PACKAGE_KINDS",
+    "PACKAGE_PLACES",
     "PAGE_CSS",
     "SHOW_JS",
     "VIEW",
     "create_build_view",
     "fresh_files",
     "read_source_files",
+    "slot_line",
 ]

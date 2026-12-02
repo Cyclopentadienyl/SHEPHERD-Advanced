@@ -755,7 +755,10 @@ def test_one_bar_drawn_only_for_a_declared_total():
 
 def test_a_runs_words_keep_its_date_and_time_one_unit():
     html = r.run_words_html("gatv2", "20261129-091000_disease_cd34ef")
-    assert html == 'disease · GATv2 <span class="shep-nowrap">2026-11-29 09:10</span>'
+    # The fact after the separator one unit too, the separator the shared one (lane P5-D, the
+    # walk's chain-break and sep-end).
+    assert html == (f'disease{r.SEP}<span class="shep-nowrap">GATv2 '
+                    '<span class="shep-nowrap">2026-11-29 09:10</span></span>')
     assert HOSTILE not in r.run_words_html("gatv2", f"20261129-091000_{HOSTILE}")
 
 

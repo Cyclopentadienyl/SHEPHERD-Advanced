@@ -1312,9 +1312,10 @@ def test_sources_is_the_second_view_and_its_writers_run_in_the_selection_group()
     assert wait.inputs == [] and wait.outputs == []
     assert "_after_the_choices" not in [fn.name for fn in clicked(demo, sv.CANCEL_ID)]
     # The poll: the shell's fast timer, off the queue, writing only what it saw and a hand-off
-    # (the page's one tick for its data views since G2: Sources' and the build's).
+    # (the page's one tick for its data views since G2: Sources', the build's and, since lane
+    # P5-D, the package jobs', `datasets_packages.watch_poll`).
     poll = fns["_poll"]
-    assert poll.queue is False and len(poll.outputs) == 4
+    assert poll.queue is False and len(poll.outputs) == 6
     assert any(t[0] is ctx.timer_fast for t in poll.targets) or poll.targets
     # The page's opening and a view chosen are followed by the view's read.
     redraws = [fn for fn in demo.fns.values() if fn.name == "_redraw"]

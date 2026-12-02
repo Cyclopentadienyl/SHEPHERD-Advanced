@@ -2004,9 +2004,15 @@ def run_words_html(architecture: Any, run: Any) -> str:
     whole (`fit` off), escaped, its start date and time one unit that never breaks
     (``shep-nowrap``): a line breaks before "2026-11-29 09:10" or after it, never inside it
     ("GATv2 2026-" / "11-29 09:10" at the display floor). Every row and sentence that names a
-    run draws it so: Models' rows, the Parent row, a grey generation, the best-weights lines."""
-    words = e(run_words(architecture, run, fit=False))
-    return _WHEN.sub(lambda found: f'<span class="shep-nowrap">{found.group(0)}</span>', words)
+    run draws it so: Models' rows, the Parent row, a grey generation, the best-weights lines.
+    **The fact after its separator is one unit too** (lane P5-D, 2026-12-02: the walk's
+    ``chain-break``): "GATv2 2026-11-29 09:10" moves to the next line whole, never as "GATv2" /
+    "2026-11-29 09:10." where it fits a line of its own; and the separator is the shared `SEP`
+    (the walk's ``sep-end``), which the layout pass does not draw where it ends a line."""
+    words = _WHEN.sub(lambda found: f'<span class="shep-nowrap">{found.group(0)}</span>',
+                      e(run_words(architecture, run, fit=False)))
+    *head, fact = words.split(" · ")
+    return SEP.join([*head, f'<span class="shep-nowrap">{fact}</span>']) if head else words
 
 
 def run_names(runs: Mapping[Hashable, Tuple[Any, Any]]) -> Dict[Hashable, str]:
