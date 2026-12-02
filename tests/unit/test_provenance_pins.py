@@ -290,10 +290,13 @@ ALLOWED = {
         (1, "the record's own bytes, its identity for the job: the digest of the one bounded "
             "read that is parsed, which a preview and an import bind to; it records nothing "
             "about a member, each of which is copied against its listed digest"),
-    ("src/kg/package_format.py", "copy_member", "hashlib.sha256"):
-        (1, "the chunk generator's digest compare: each piece of a member copied off a drive "
-            "is hashed as it passes, and a digest other than the listed one refuses before "
-            "the file is placed; the readers then parse the copy"),
+    # Moved from `copy_member` to the piece generator it shares with `check_member`
+    # (docs/working/packages/SPEC.md I.3.2, I.7.2 item 6; lane Q1, 2026-12-02).
+    ("src/kg/package_format.py", "_member_pieces", "hashlib.sha256"):
+        (1, "the piece generator's digest compare, one for the import's read of every member "
+            "and for every copy: each piece of a member read off a drive is hashed as it "
+            "passes, and a digest other than the listed one refuses the member (and a copy "
+            "before the file is placed); records nothing, the readers then parse the copy"),
     ("src/evaluation/package_transfer.py", "_read_back", "file_sha256"):
         (1, "a member written to a drive, compared with its copy: each file of an export's "
             "staging is synced, dropped from the page cache and hashed again from the drive, "

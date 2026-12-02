@@ -309,7 +309,7 @@ def test_a_model_moves_between_servers_byte_for_byte(servers, monkeypatch, tmp_p
     status = _wait(manager, started["job_id"])
     assert status["status"] == "failed", status
     log = "\n".join(manager.get_log(packages.IMPORT_KIND, job_id=started["job_id"])["lines"])
-    assert "kg.json is not the file the package lists" in log, log
+    assert "workspace/kg.json does not match the package" in log, log
     assert os.listdir(other["workspaces"]) == [] and os.listdir(other["sources"]) == []
 
     # 6. A cancel held in the copy: nothing is added, and the owned paths go.

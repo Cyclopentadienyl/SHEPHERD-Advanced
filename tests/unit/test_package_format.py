@@ -1,10 +1,13 @@
 """
 The package format: the record, the allow-list, the listing state and one member's copy.
 =======================================================================================
-`docs/working/packages/SPEC.md` A and G.1 (2026-12-01). A package is a plain folder
-on a drive nobody here wrote, so every case below is one a hostile or damaged package
-can hold: each is refused with the spec's words before any reader parses a member
-(G.2), and a member whose bytes are not the ones listed leaves nothing behind.
+`docs/working/packages/SPEC.md` A and G.1 (2026-12-01), and I.1 and I.8 (the owner's
+decisions of 2026-12-02: the lineage, the test results, one integrity rule for every
+member, and refusals that say where). A package is a plain folder on a drive nobody
+here wrote, so every case below is one a hostile or damaged package can hold: each is
+refused with the spec's words before any reader parses a member (G.2), naming its
+place or its package path and never another value, and a member whose bytes are not
+the ones listed leaves nothing behind.
 
 The packages here are built from bytes, never from a real workspace: the format reads
 no member's content, only its record, its stats and, when copied, its bytes against
@@ -30,9 +33,13 @@ import pytest
 from src.kg import package_format as pf
 from src.kg.package_format import (
     CheckpointEntry,
+    Generation,
     Manifest,
     Member,
     PackageRefused,
+    ResultReport,
+    Results,
+    ResultVersion,
     RunEntry,
     SourceEntry,
 )
@@ -45,55 +52,122 @@ KEY_TWICE = "its record states a key twice"
 CONTRADICTS = "its record contradicts itself"
 BAD_NAME = "it lists a name a drive cannot hold"
 NOT_TAKEN = "it lists a file this version does not take"
-LINK = "it holds a link"
-NOT_A_FILE = "it holds something that is not a file"
 SHAPE = "its record does not follow its format"
 
+
+def LINK(path: str) -> str:  # noqa: N802 - the words, as the other constants
+    return f"{path} is a link"
+
+
+def NOT_A_FILE(path: str) -> str:  # noqa: N802
+    return f"{path} is not a file"
+
+
+def DIFFERS(path: str, check: str = "its checksum (SHA-256) differs") -> str:  # noqa: N802
+    return f"{path} does not match the package: {check}"
+
+
+LARGER = "it is larger than listed"
+SMALLER = "it is smaller than listed"
+
+ROOT = "20261120-090000_base_ef56ab"
 BASE = "20261128-101500_base_ab12cd"
 CHILD = "20261129-093000_disease_cd34ef"
 SOURCE_NAMES = {"hpo": "hp.obo", "mondo": "mondo.obo", "phenotype_hpoa": "phenotype.hpoa",
                 "genes_to_phenotype": "genes_to_phenotype.txt"}
+VERSION = "demo-cohort"
 
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _files(*, contents: str, fixture: bool, build: bool, sources: bool) -> dict:
+def _checkpoint_bytes(run: str, name: str) -> bytes:
+    return f"{run} {name}\n".encode()
+
+
+def _run_id(checkpoint_sha256: str) -> str:
+    """A run id the registry names for a checkpoint (`RUN_ID_PATTERN`)."""
+    return f"20261201T074400Z-{checkpoint_sha256[:12]}-a1b2c3d4"
+
+
+#: The digests the model's chain names: the base's ``last.pt``, its parent's two files.
+BASE_LAST = _sha(_checkpoint_bytes(BASE, "last.pt"))
+ROOT_LAST = _sha(_checkpoint_bytes(ROOT, "last.pt"))
+ROOT_BEST = _sha(_checkpoint_bytes(ROOT, "model-01-0.5000.pt"))
+CHOSEN = _sha(_checkpoint_bytes(CHILD, "model-03-0.4120.pt"))
+REPORT_DIR = f"results/{VERSION}/{_run_id(CHOSEN)}"
+
+
+def _files(*, contents: str, fixture: bool, build: bool, sources: bool, ancestors: bool = True,
+           results: bool = False) -> dict:
+    """A package's members by path. With `ancestors`, the base run travels (a model
+    package with the box ticked); without, only the model's run. With `results`, one
+    supplied data version and the chosen file's report with its ranks (I.1.3)."""
     files = {path: f"the bytes of {path}\n".encode()
              for path in pf.workspace_paths(build_record=build, fixture=fixture)}
     if contents == "model":
-        for run, names in ((BASE, ("last.pt",)), (CHILD, ("last.pt", "model-03-0.4120.pt"))):
+        carried = ((BASE, ("last.pt",)),) if ancestors else ()
+        for run, names in (*carried, (CHILD, ("last.pt", "model-03-0.4120.pt"))):
             for name in names:
-                files[f"runs/gatv2/{run}/checkpoints/{name}"] = f"{run} {name}\n".encode()
+                files[f"runs/gatv2/{run}/checkpoints/{name}"] = _checkpoint_bytes(run, name)
             files[f"runs/gatv2/{run}/logs/progress.json"] = b'{"epoch": 3}\n'
             files[f"runs/gatv2/{run}/logs/train_20261128_101500.json"] = b'{"train": []}\n'
     if sources:
         for role, name in SOURCE_NAMES.items():
             files[f"sources/{name}"] = f"{role} source\n".encode()
+    if results:
+        files[f"results/{VERSION}/cohort.json"] = b'{"label": "demo-cohort"}\n'
+        files[f"results/{VERSION}/samples.json"] = b'{"cases": []}\n'
+        files[f"{REPORT_DIR}/report.json"] = b'{"metrics": {}}\n'
+        files[f"{REPORT_DIR}/ranks.json"] = b'{"ranks": []}\n'
     return files
 
 
+def _generation(run: str, *, parent: tuple = (None, None), checkpoints: tuple,
+                files: int = 0) -> Generation:
+    return Generation("gatv2", run, None, "base", "new", f"family-{run[-6:]}", "f" * 64,
+                      parent[0], parent[1], files or len(checkpoints), checkpoints)
+
+
+#: The two runs above the base, as a package that does not carry the base states them.
+LINEAGE = (
+    _generation(ROOT, checkpoints=(("last.pt", ROOT_LAST), ("model-01-0.5000.pt", ROOT_BEST)),
+                files=3),
+    _generation(BASE, parent=(ROOT, ROOT_BEST), checkpoints=(("last.pt", BASE_LAST),)),
+)
+
+
 def _manifest(files: dict, *, contents: str, fixture: bool) -> Manifest:
+    """The record of `files`: its runs from the checkpoints listed (the base, a run with
+    no parent, is carried when its files are; else it and its parent are the lineage),
+    its results from the ``results/`` members."""
     def digest(path):
         return _sha(files[path])
 
-    runs, model = (), None
+    runs, model, lineage, results = (), None, (), None
     if contents == "model":
-        base = f"runs/gatv2/{BASE}/checkpoints/"
         child = f"runs/gatv2/{CHILD}/checkpoints/"
         runs = (
-            RunEntry("gatv2", BASE, "ancestor", (
-                CheckpointEntry("last.pt", digest(base + "last.pt"), "base", None, "new",
-                                "family-1", None, None),)),
             RunEntry("gatv2", CHILD, "model", (
                 CheckpointEntry("last.pt", digest(child + "last.pt"), "finetune", "disease",
-                                "branch", "family-2", BASE, digest(base + "last.pt")),
+                                "branch", "family-2", BASE, BASE_LAST),
                 CheckpointEntry("model-03-0.4120.pt", digest(child + "model-03-0.4120.pt"),
                                 "finetune", "disease", "branch", "family-2", BASE,
-                                digest(base + "last.pt")))),
+                                BASE_LAST))),
         )
+        if f"runs/gatv2/{BASE}/checkpoints/last.pt" in files:
+            runs = (RunEntry("gatv2", BASE, "ancestor", (
+                CheckpointEntry("last.pt", BASE_LAST, "base", None, "new", "family-1", None,
+                                None),)), *runs)
+        else:
+            lineage = LINEAGE
         model = ("gatv2", CHILD, "model-03-0.4120.pt", digest(child + "model-03-0.4120.pt"))
+    if f"{REPORT_DIR}/report.json" in files:
+        results = Results(
+            (ResultVersion(VERSION, "supplied", digest(f"results/{VERSION}/cohort.json")),),
+            (ResultReport(VERSION, _run_id(CHOSEN), digest(f"{REPORT_DIR}/report.json"), CHOSEN,
+                          True),))
     sources = tuple(SourceEntry(role, digest(f"sources/{name}"), name, "2026-11-01",
                                 "download", "2026-11-02T08:00:00Z")
                     for role, name in SOURCE_NAMES.items() if f"sources/{name}" in files)
@@ -102,14 +176,25 @@ def _manifest(files: dict, *, contents: str, fixture: bool) -> Manifest:
         exporter_job_id="package_export-20261201-093000-ab12", workspace_name="demo",
         fingerprint=digest("workspace/split_manifest.json"), gene_fixture=fixture,
         built_at="2026-11-30T10:00:00Z", model=model, runs=runs, sources=sources,
-        members=tuple(Member(path, len(data), _sha(data)) for path, data in sorted(files.items())))
+        members=tuple(Member(path, len(data), _sha(data)) for path, data in sorted(files.items())),
+        lineage=lineage, results=results)
+
+
+def _beyond(manifest: Manifest) -> Manifest:
+    """`manifest` (its base carried) whose base was itself trained from ROOT, which the
+    package does not carry: ROOT is its lineage, and the base the junction."""
+    base, child = manifest.runs
+    entry = replace(base.checkpoints[0], parent_run=ROOT, parent_sha256=ROOT_BEST)
+    return replace(manifest, runs=(replace(base, checkpoints=(entry,)), child),
+                   lineage=LINEAGE[:1])
 
 
 def _package(root: Path, *, contents: str = "model", fixture: bool = True, build: bool = True,
-             sources: bool = True):
+             sources: bool = True, ancestors: bool = True, results: bool = False):
     """A whole package at `root`: its members' bytes and its record, as an export writes
     them. Returns the manifest and the members' bytes by path."""
-    files = _files(contents=contents, fixture=fixture, build=build, sources=sources)
+    files = _files(contents=contents, fixture=fixture, build=build, sources=sources,
+                   ancestors=ancestors, results=results)
     manifest = _manifest(files, contents=contents, fixture=fixture)
     for path, data in files.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -137,6 +222,17 @@ def _refused(data: bytes) -> PackageRefused:
     with pytest.raises(PackageRefused) as caught:
         pf.parse_manifest(data)
     return caught.value
+
+
+def _placed(refused: PackageRefused, words: str, place: str = None) -> str:
+    """The place a record's refusal names (I.3.7): its words are `words`, then the place
+    in brackets, which is also its cause; with `place`, that one. Returns the place."""
+    found = str(refused.__cause__)
+    assert refused.state == "unreadable"
+    assert refused.words == f"{words} ({found})", refused.words
+    if place is not None:
+        assert found == place, found
+    return found
 
 
 def _with_member(record: dict, path: str, size: int = 1) -> dict:
@@ -260,7 +356,7 @@ def test_encode_refuses_what_the_reader_would_not_read_back(manifest):
     unsorted = replace(manifest, members=tuple(reversed(manifest.members)))
     with pytest.raises(PackageRefused) as caught:
         pf.encode_manifest(unsorted)
-    assert caught.value.words == SHAPE
+    _placed(caught.value, SHAPE, "files[1] is not after files[0] by path")
 
     as_lists = replace(manifest, runs=list(manifest.runs))
     with pytest.raises(ValueError, match="would not read back"):
@@ -293,7 +389,10 @@ def test_the_format_is_compared_exactly(manifest, found, state, words):
     record = _record(manifest)
     record["format"] = found
     refused = _refused(_data(record))
-    assert (refused.state, refused.words) == (state, words)
+    if state == "newer":  # the whole record is its place: no brackets
+        assert (refused.state, refused.words) == (state, words)
+    else:
+        _placed(refused, words, "format is not shepherd-package/1")
 
 
 def test_a_newer_format_is_newer_whatever_else_it_holds():
@@ -472,8 +571,10 @@ def test_a_record_not_of_its_format_is_refused(manifest, change):
     elif change == "a path that is not text":
         member["path"] = ["workspace", "kg.json"]
     refused = _refused(_data(record))
-    assert (refused.state, refused.words) == ("unreadable", SHAPE)
-    assert refused.__cause__ is not None
+    place = _placed(refused, SHAPE)
+    # The place names keys and indexes, never a value the record holds.
+    assert "hello" not in place and "orphanet" not in place and "sibling" not in place
+    assert "main" not in place and "everything" not in place and "d" * 201 not in place
 
 
 def test_two_thousand_and_one_members_are_refused(manifest):
@@ -482,7 +583,7 @@ def test_two_thousand_and_one_members_are_refused(manifest):
                         for n in range(pf.MAX_MEMBERS + 1 - len(record["files"]))]
     assert len(record["files"]) == 2_001
     refused = _refused(_data(record))
-    assert refused.words == SHAPE and "2000" in str(refused.__cause__)
+    _placed(refused, SHAPE, "files lists more than 2000 files")
 
 
 # =============================================================================
@@ -513,14 +614,34 @@ PATHS_REFUSED = [
     ("sources/hp.json", NOT_TAKEN), ("sources/hpo/hp.obo", NOT_TAKEN),
     ("workspace/derived/gene_fixture/extra.json", NOT_TAKEN),
     ("workspace/checkpoints/last.pt", NOT_TAKEN), ("workspace/package-import-x.json", NOT_TAKEN),
+    # I.1.3 and I.8: the registry's layout, flattened, and nothing else of it.
+    ("results/demo./cohort.json", BAD_NAME), ("results/con/cohort.json", BAD_NAME),
+    (f"results/x/reports/{_run_id(CHOSEN)}/report.json", NOT_TAKEN),
+    ("results/x/evaluations.json", NOT_TAKEN), ("results/x/usage.jsonl", NOT_TAKEN),
+    ("results/x/notes.jsonl", NOT_TAKEN), ("results/x/usage.jsonl.lock", NOT_TAKEN),
+    (f"results/x/{_run_id(CHOSEN)}/notes.jsonl", NOT_TAKEN),
+    (f"results/x/{_run_id(CHOSEN)}/imported.json", NOT_TAKEN),
+    (f"results/x/{_run_id(CHOSEN)}/report.json.lock", NOT_TAKEN),
+    (f"results/x/{_run_id(CHOSEN)}/cohort.json", NOT_TAKEN),
+    (f"results/x/sources/{CHOSEN}.json", NOT_TAKEN), ("results/x/report.json", NOT_TAKEN),
+    ("results/Demo/cohort.json", NOT_TAKEN), ("results/-x/cohort.json", NOT_TAKEN),
+    ("results/cohort.json", NOT_TAKEN), ("results/x/ranks.json", NOT_TAKEN),
+    ("results/x/20261201T074400Z-ABCDEF123456-a1b2c3d4/report.json", NOT_TAKEN),
+    ("results/x/20261201T074400Z-abcdef12345-a1b2c3d4/report.json", NOT_TAKEN),
+    (f"results/x/{_run_id(CHOSEN)}/x/report.json", NOT_TAKEN),
+    ("registry/versions/x/cohort.json", NOT_TAKEN),
 ]
 
 
 @pytest.mark.parametrize("path,words", PATHS_REFUSED)
 def test_a_path_off_the_allow_list_or_not_a_drive_name_is_refused(manifest, path, words):
     assert pf.member_path_problem(path) == words
-    refused = _refused(_data(_with_member(_record(manifest), path)))
-    assert (refused.state, refused.words) == ("unreadable", words)
+    record = _with_member(_record(manifest), path)
+    index = next(i for i, member in enumerate(record["files"]) if member["path"] == path)
+    refused = _refused(_data(record))
+    place = _placed(refused, words)
+    # Its place in the record, never the path the record lists (no one here wrote it).
+    assert place.startswith(f"files[{index}]") and path not in refused.words
 
 
 def test_a_path_of_240_characters_is_a_name_a_drive_holds():
@@ -533,20 +654,26 @@ def test_case_twins_are_one_name_on_a_drive(manifest):
     """Checked before the allow-list: ``workspace/KG.json`` is not on it, and still the
     words say why a drive cannot hold the two."""
     refused = _refused(_data(_with_member(_record(manifest), "workspace/KG.json")))
-    assert refused.words == BAD_NAME
+    assert _placed(refused, BAD_NAME).endswith("are one name on a drive that ignores case")
 
     record = _record(manifest)
     for member in list(record["files"]):
         if member["path"].startswith(f"runs/gatv2/{CHILD}/logs/progress"):
             record["files"].append(dict(member, path=member["path"].replace(CHILD, CHILD.upper())))
     record["files"].sort(key=lambda member: member["path"])
-    assert _refused(_data(record)).words == BAD_NAME
+    _placed(_refused(_data(record)), BAD_NAME)
 
 
 def test_every_allowed_path_is_one_the_allow_list_takes(manifest):
     assert all(pf.member_path_problem(member.path) is None for member in manifest.members)
     assert pf.member_path_problem("runs/hgt/r/checkpoints/model-01-0.1000.pt") is None
     assert pf.member_path_problem("sources/mondo.owl") is None
+    # I.1.3: a data version's files and a report's, by the registry's names.
+    for name in pf.VERSION_FILES:
+        assert pf.member_path_problem(f"results/{VERSION}/{name}") is None
+    for name in ("report.json", "ranks.json", "scores.bin"):
+        assert pf.member_path_problem(f"{REPORT_DIR}/{name}") is None
+    assert pf.member_path_problem(f"results/{'a' * 64}/{_run_id(CHOSEN)}/scores.bin") is None
 
 
 # =============================================================================
@@ -564,7 +691,8 @@ def test_a_member_past_its_kinds_size_is_a_file_this_version_does_not_take(
     assert pf.parse_manifest(_data(record)).size_bytes > limit
     member["size"] = limit + 1
     refused = _refused(_data(record))
-    assert (refused.state, refused.words) == ("unreadable", NOT_TAKEN)
+    index = record["files"].index(member)
+    _placed(refused, NOT_TAKEN, f"files[{index}] is larger than its kind's {limit} bytes")
 
 
 def test_a_workspace_member_may_be_up_to_4_gib_less_one_byte(manifest):
@@ -675,8 +803,7 @@ def test_a_record_that_contradicts_itself_is_refused(manifest, change):
                            "sha256": runs[0]["checkpoints"][0]["sha256"]}
     elif change == "the model with another digest":
         record["model"]["sha256"] = runs[1]["checkpoints"][0]["sha256"]
-    refused = _refused(_data(record))
-    assert (refused.state, refused.words) == ("unreadable", CONTRADICTS)
+    _placed(_refused(_data(record)), CONTRADICTS)
 
 
 # =============================================================================
@@ -747,15 +874,26 @@ def test_a_member_that_is_a_link_makes_it_unreadable(tmp_path, target):
 
     scan = pf.scan_package(tmp_path / "pkg")
 
-    assert (scan.state, scan.problem) == ("unreadable", LINK)
+    assert (scan.state, scan.problem) == ("unreadable", LINK("sources/hp.obo"))
 
 
-def test_a_linked_workspace_folder_makes_it_unreadable(tmp_path):
+def test_a_linked_workspace_folder_makes_it_unreadable_naming_the_folder(tmp_path):
+    """I.3.7: the first offending path is the deepest listed prefix the scan found to
+    be a link, here the folder, never a file below it."""
     _package(tmp_path / "pkg")
     (tmp_path / "pkg" / "workspace").rename(tmp_path / "copied")
     (tmp_path / "pkg" / "workspace").symlink_to(tmp_path / "copied", target_is_directory=True)
     scan = pf.scan_package(tmp_path / "pkg")
-    assert (scan.state, scan.problem) == ("unreadable", LINK)
+    assert (scan.state, scan.problem) == ("unreadable", LINK("workspace"))
+
+
+def test_a_linked_run_folder_is_named_by_its_own_path(tmp_path):
+    _package(tmp_path / "pkg")
+    run = tmp_path / "pkg" / "runs" / "gatv2" / CHILD
+    run.rename(tmp_path / "run")
+    run.symlink_to(tmp_path / "run", target_is_directory=True)
+    scan = pf.scan_package(tmp_path / "pkg")
+    assert (scan.state, scan.problem) == ("unreadable", LINK(f"runs/gatv2/{CHILD}"))
 
 
 def test_the_record_as_a_link_makes_it_unreadable(tmp_path):
@@ -764,7 +902,7 @@ def test_the_record_as_a_link_makes_it_unreadable(tmp_path):
     record.rename(tmp_path / "record.json")
     record.symlink_to(tmp_path / "record.json")
     scan = pf.scan_package(tmp_path / "pkg")
-    assert (scan.state, scan.problem) == ("unreadable", LINK)
+    assert (scan.state, scan.problem) == ("unreadable", LINK(pf.MANIFEST_NAME))
 
 
 @pytest.mark.parametrize("kind", ["fifo", "socket", "directory", "device"])
@@ -786,7 +924,7 @@ def test_a_member_that_is_not_a_file_makes_it_unreadable_without_blocking(tmp_pa
 
     scan = _blocks_not(lambda: pf.scan_package(tmp_path / "pkg"))
 
-    assert (scan.state, scan.problem) == ("unreadable", NOT_A_FILE)
+    assert (scan.state, scan.problem) == ("unreadable", NOT_A_FILE("workspace/kg.json"))
     if kind == "socket":
         held.close()
 
@@ -801,7 +939,7 @@ def test_the_record_that_is_not_a_file_makes_it_unreadable_without_blocking(tmp_
     else:
         held = _bound_socket(record)
     scan = _blocks_not(lambda: pf.scan_package(tmp_path / "pkg"))
-    assert (scan.state, scan.problem) == ("unreadable", NOT_A_FILE)
+    assert (scan.state, scan.problem) == ("unreadable", NOT_A_FILE(pf.MANIFEST_NAME))
     if held is not None:
         held.close()
 
@@ -864,8 +1002,7 @@ def test_a_hard_linked_member_is_taken_and_its_copy_decides(tmp_path):
     with pytest.raises(PackageRefused) as caught:
         pf.copy_member(member, tmp_path / "out" / "kg2.json", within=pkg, size=listed.size,
                        sha256=listed.sha256)
-    assert (caught.value.state, caught.value.words) == (
-        "differs", "kg.json is not the file the package lists")
+    assert (caught.value.state, caught.value.words) == ("differs", DIFFERS("workspace/kg.json"))
     assert not (tmp_path / "out" / "kg2.json").exists()
 
 
@@ -874,12 +1011,13 @@ def test_a_hard_linked_member_is_taken_and_its_copy_decides(tmp_path):
 # =============================================================================
 @pytest.fixture
 def member(tmp_path):
-    folder = tmp_path / "pkg" / "workspace"
+    within = (tmp_path / "pkg").resolve()
+    folder = within / "workspace"
     folder.mkdir(parents=True)
     data = b"the graph, " * 1000
     (folder / "kg.json").write_bytes(data)
     (tmp_path / "out").mkdir()
-    return (tmp_path / "pkg").resolve(), folder / "kg.json", data
+    return within, folder / "kg.json", data
 
 
 def test_a_member_is_copied_whole_and_its_digest_returned(member, tmp_path):
@@ -900,9 +1038,11 @@ def test_a_log_is_copied_and_its_digest_is_the_one_written(member, tmp_path):
                           sha256=None) == _sha(data)
 
 
-@pytest.mark.parametrize("case", ["another digest at the size", "larger than listed",
-                                  "smaller than listed", "grows while copied"])
-def test_a_member_that_is_not_the_one_listed_leaves_nothing(member, tmp_path, case):
+@pytest.mark.parametrize("case,check", [
+    ("another digest at the size", "its checksum (SHA-256) differs"),
+    ("larger than listed", LARGER), ("smaller than listed", SMALLER),
+    ("grows while copied", LARGER)])
+def test_a_member_that_is_not_the_one_listed_leaves_nothing(member, tmp_path, case, check):
     within, source, data = member
     size, sha256, advance = len(data), _sha(data), None
     if case == "another digest at the size":
@@ -927,8 +1067,9 @@ def test_a_member_that_is_not_the_one_listed_leaves_nothing(member, tmp_path, ca
         pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=size,
                        sha256=sha256, advance=advance, chunk=1024)
 
+    # Named by its package path (its path within the package, I.3.7), then the check.
     assert (caught.value.state, caught.value.words) == (
-        "differs", "kg.json is not the file the package lists")
+        "differs", DIFFERS("workspace/kg.json", check))
     assert os.listdir(tmp_path / "out") == []
     # Refused once it grows past its size: never read (or written) to the end of a file
     # that keeps growing.
@@ -970,7 +1111,8 @@ def test_a_fifo_member_is_refused_without_blocking(member, tmp_path):
     with pytest.raises(PackageRefused) as caught:
         _blocks_not(lambda: pf.copy_member(source, tmp_path / "out" / "kg.json", within=within,
                                            size=1, sha256=None))
-    assert (caught.value.state, caught.value.words) == ("unreadable", NOT_A_FILE)
+    assert (caught.value.state, caught.value.words) == (
+        "unreadable", NOT_A_FILE("workspace/kg.json"))
     assert os.listdir(tmp_path / "out") == []
 
 
@@ -983,7 +1125,7 @@ def test_a_member_that_is_a_link_is_refused_even_inside_the_package(member, tmp_
     with pytest.raises(PackageRefused) as caught:
         pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=len(data),
                        sha256=_sha(data))
-    assert (caught.value.state, caught.value.words) == ("unreadable", LINK)
+    assert (caught.value.state, caught.value.words) == ("unreadable", LINK("workspace/kg.json"))
     assert os.listdir(tmp_path / "out") == []
 
 
@@ -995,7 +1137,7 @@ def test_a_linked_folder_leading_out_of_the_package_is_refused(member, tmp_path)
     with pytest.raises(PackageRefused) as caught:
         pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=len(data),
                        sha256=_sha(data))
-    assert (caught.value.state, caught.value.words) == ("unreadable", LINK)
+    assert (caught.value.state, caught.value.words) == ("unreadable", LINK("workspace/kg.json"))
 
 
 def test_a_copy_never_replaces_its_target(member, tmp_path):
@@ -1199,10 +1341,584 @@ def test_an_import_record_the_reader_would_skip_is_never_written(change):
 
 
 def test_refusals_are_value_errors_and_carry_their_state():
-    refusal = PackageRefused("differs", "kg.json is not the file the package lists")
+    refusal = PackageRefused("differs", DIFFERS("workspace/kg.json"))
     assert isinstance(refusal, ValueError)
     assert (refusal.state, refusal.words, str(refusal)) == (
-        "differs", "kg.json is not the file the package lists",
-        "kg.json is not the file the package lists")
+        "differs", DIFFERS("workspace/kg.json"), DIFFERS("workspace/kg.json"))
     assert pf.STATES == ("complete", "incomplete", "unreadable", "newer")
     assert errno.ELOOP  # the platform's link refusal, which `open_regular` gives
+
+
+# =============================================================================
+# I.1: the lineage and the test results
+# =============================================================================
+def _model(*, ancestors: bool = True, beyond: bool = False, results: bool = False) -> Manifest:
+    """A model package's record: the base carried (`ancestors`, and with `beyond` its
+    own parent ROOT in the lineage) or not (ROOT and the base in the lineage), with
+    `results` or none."""
+    files = _files(contents="model", fixture=True, build=True, sources=True,
+                   ancestors=ancestors, results=results)
+    manifest = _manifest(files, contents="model", fixture=True)
+    return _beyond(manifest) if beyond else manifest
+
+
+@pytest.mark.parametrize("ancestors,beyond,results", [
+    (True, False, False), (True, True, False), (False, False, False),
+    (True, False, True), (False, False, True), (True, True, True)])
+def test_a_model_record_reads_back_with_and_without_lineage_and_results(
+        tmp_path, ancestors, beyond, results):
+    """I.8: round trips with and without lineage and results, through the bytes and
+    through a package on disk."""
+    manifest = _model(ancestors=ancestors, beyond=beyond, results=results)
+    data = pf.encode_manifest(manifest)
+
+    assert pf.parse_manifest(data) == manifest
+    assert bool(manifest.lineage) == (beyond or not ancestors)
+    assert (manifest.results is not None) == results
+    record = json.loads(data)
+    assert record["lineage"] == [pf._generation_record(g) for g in manifest.lineage]
+    assert (record["results"] is None) == (not results)
+
+    written, _ = _package(tmp_path / "pkg", ancestors=ancestors, results=results)
+    assert pf.scan_package(tmp_path / "pkg").state == "complete"
+    assert pf.read_manifest(tmp_path / "pkg").results == written.results
+
+
+def test_a_workspace_record_has_an_empty_lineage_and_null_results():
+    files = _files(contents="workspace", fixture=False, build=False, sources=False)
+    record = json.loads(pf.encode_manifest(_manifest(files, contents="workspace",
+                                                     fixture=False)))
+    assert (record["lineage"], record["results"]) == ([], None)
+
+
+@pytest.mark.parametrize("key", ["lineage", "results"])
+def test_a_record_without_lineage_or_results_does_not_follow_its_format(manifest, key):
+    """I.1.1: both keys are required of ``shepherd-package/1``: one writer, one reader,
+    no format branch."""
+    record = _record(manifest)
+    del record[key]
+    _placed(_refused(_data(record)), SHAPE, f"the record has no {key}")
+
+
+def test_the_format_string_stays_and_a_later_one_is_newer():
+    assert (pf.FORMAT, pf.IMPORT_RECORD_FORMAT) == (
+        "shepherd-package/1", "shepherd-package-import/1")
+    refused = _refused(_data({"format": "shepherd-package/2", "lineage": [], "results": None}))
+    assert (refused.state, refused.words) == ("newer", NEWER)
+
+
+def _lineage_record(**change) -> dict:
+    """The record of a package that does not carry the base, its first generation
+    changed by `change` (key: value; a value of ``...`` deletes the key)."""
+    record = _record(_model(ancestors=False))
+    for key, value in change.items():
+        if value is ...:
+            del record["lineage"][0][key]
+        else:
+            record["lineage"][0][key] = value
+    return record
+
+
+@pytest.mark.parametrize("change,place", [
+    ({"layout": "gatv3"}, "lineage[0].layout is not one of "),
+    ({"run": "con"}, "lineage[0].run is not a name every drive keeps"),
+    ({"run": "run."}, "lineage[0].run is not a name every drive keeps"),
+    ({"run": "a/b"}, "lineage[0].run is not a name every drive keeps"),
+    ({"run": "r" * 201}, "lineage[0].run is longer than 200 characters"),
+    ({"task": 3}, "lineage[0].task is not text"),
+    ({"stage": "s" * 201}, "lineage[0].stage is longer than 200 characters"),
+    ({"dataset_fingerprint": "F" * 64}, "lineage[0].dataset_fingerprint is not a SHA-256"),
+    ({"parent_sha256": "0" * 63}, "lineage[0].parent_sha256 is not a SHA-256"),
+    ({"files": True}, "lineage[0].files is not a whole number of at least its checkpoints"),
+    ({"files": 1}, "lineage[0].files is not a whole number of at least its checkpoints"),
+    ({"files": "3"}, "lineage[0].files is not a whole number of at least its checkpoints"),
+    ({"checkpoints": []}, "lineage[0].checkpoints does not hold 1 to 16 entries"),
+    ({"checkpoints": [{"file": f"model-{n:02d}.pt", "sha256": "0" * 64} for n in range(17)]},
+     "lineage[0].checkpoints does not hold 1 to 16 entries"),
+    ({"checkpoints": [{"file": "last.json", "sha256": ROOT_LAST}]},
+     "lineage[0].checkpoints[0].file is not a checkpoint's file name"),
+    ({"checkpoints": [{"file": ".pt", "sha256": ROOT_LAST}]},
+     "lineage[0].checkpoints[0].file is not a checkpoint's file name"),
+    ({"checkpoints": [{"file": "x/last.pt", "sha256": ROOT_LAST}]},
+     "lineage[0].checkpoints[0].file is not a checkpoint's file name"),
+    ({"checkpoints": [{"file": "last.pt"}]}, "lineage[0].checkpoints[0] has no sha256"),
+    ({"carried": True}, "lineage[0] has a key this format does not define"),
+    ({"family_id": ...}, "lineage[0] has no family_id"),
+])
+def test_a_generation_not_of_its_shape_is_refused_by_its_place(change, place):
+    """I.1.2's value rules, each refused at its place, never echoing the value."""
+    refused = _refused(_data(_lineage_record(**change)))
+    assert _placed(refused, SHAPE).startswith(place)
+    assert "gatv3" not in refused.words and "con" not in refused.words.split("(")[1]
+
+
+def test_a_lineage_of_33_generations_is_refused():
+    record = _record(_model(ancestors=False))
+    record["lineage"] = [dict(record["lineage"][0], run=f"20261101-0000{n:02d}_base_000000")
+                         for n in range(pf.LINEAGE_MAX + 1)]
+    _placed(_refused(_data(record)), SHAPE, "lineage holds more than 32 generations")
+
+
+@pytest.mark.parametrize("change,place", [
+    (lambda r: r.update(results=[]), "results is not an object"),
+    (lambda r: r["results"].update(notes="x"), "results has a key this format does not define"),
+    (lambda r: r["results"]["versions"][0].update(kind="patients"),
+     "results.versions[0].kind is not one of supplied, kg_edges, generated"),
+    (lambda r: r["results"]["versions"][0].update(label="Demo"),
+     "results.versions[0].label is not a data version's name every drive keeps"),
+    (lambda r: r["results"]["versions"][0].update(label="demo."),
+     "results.versions[0].label is not a data version's name every drive keeps"),
+    (lambda r: r["results"]["versions"][0].update(label="aux"),
+     "results.versions[0].label is not a data version's name every drive keeps"),
+    (lambda r: r["results"]["versions"][0].update(manifest_sha256=None),
+     "results.versions[0].manifest_sha256 is not a SHA-256"),
+    (lambda r: r["results"]["reports"][0].update(run_id="20261201T074400Z-x-a1b2c3d4"),
+     "results.reports[0].run_id is not a run id"),
+    (lambda r: r["results"]["reports"][0].update(run_id=_run_id(CHOSEN) + "\n"),
+     "results.reports[0].run_id is not a run id"),
+    (lambda r: r["results"]["reports"][0].update(registered="yes"),
+     "results.reports[0].registered is not true or false"),
+    (lambda r: r["results"]["reports"][0].update(checkpoint_sha256=CHOSEN.upper()),
+     "results.reports[0].checkpoint_sha256 is not a SHA-256"),
+    (lambda r: r["results"]["reports"][0].pop("label"), "results.reports[0] has no label"),
+])
+def test_a_results_block_not_of_its_shape_is_refused_by_its_place(change, place):
+    record = _record(_model(results=True))
+    change(record)
+    refused = _refused(_data(record))
+    assert _placed(refused, SHAPE).startswith(place)
+    assert "patients" not in refused.words and "Demo" not in refused.words
+
+
+# --- I.1.4: caps -------------------------------------------------------------
+@pytest.mark.parametrize("path,capped", [
+    (f"results/{VERSION}/cohort.json", True), (f"{REPORT_DIR}/report.json", True),
+    (f"results/{VERSION}/samples.json", False), (f"{REPORT_DIR}/ranks.json", False)])
+def test_a_version_manifest_and_a_report_are_capped_at_16_mb(path, capped):
+    """A data version's ``cohort.json`` and a report are read whole by their readers:
+    16 MB each. Every other ``results/`` member is capped as any member."""
+    record = _record(_model(results=True))
+    member = next(member for member in record["files"] if member["path"] == path)
+    member["size"] = pf.RESULT_RECORD_MAX_BYTES
+    assert pf.parse_manifest(_data(record)).size_bytes > pf.RESULT_RECORD_MAX_BYTES
+    member["size"] = pf.RESULT_RECORD_MAX_BYTES + 1
+    if not capped:
+        pf.parse_manifest(_data(record))
+        return
+    index = record["files"].index(member)
+    _placed(_refused(_data(record)), NOT_TAKEN,
+            f"files[{index}] is larger than its kind's 16000000 bytes")
+
+
+# --- I.1.5: the record against itself -----------------------------------------
+def _files_of(record: dict, prefix: str) -> list:
+    return [member for member in record["files"] if member["path"].startswith(prefix)]
+
+
+def _second_version(record: dict) -> None:
+    """A second listed version with its own ``cohort.json``, which no report names."""
+    data = b'{"label": "other"}\n'
+    record["results"]["versions"].append({"label": "other", "kind": "kg_edges",
+                                          "manifest_sha256": _sha(data)})
+    record["files"].append({"path": "results/other/cohort.json", "size": len(data),
+                            "sha256": _sha(data)})
+    record["files"].sort(key=lambda member: member["path"])
+
+
+def _report_for(record: dict, sha256: str) -> None:
+    """The report moved to a run id named for `sha256`, its members with it."""
+    old = record["results"]["reports"][0]["run_id"]
+    record["results"]["reports"][0].update(run_id=_run_id(sha256), checkpoint_sha256=sha256)
+    for member in record["files"]:
+        member["path"] = member["path"].replace(old, _run_id(sha256))
+    record["files"].sort(key=lambda member: member["path"])
+
+
+def _contradiction(case: str) -> tuple:
+    """(record, the place its refusal names) for one case of I.1.5."""
+    if case.startswith("workspace"):
+        files = _files(contents="workspace", fixture=False, build=False, sources=False)
+        record = _record(_manifest(files, contents="workspace", fixture=False))
+        if case == "workspace: a lineage":
+            record["lineage"] = [pf._generation_record(LINEAGE[0])]
+            return record, "lineage is not empty in a workspace package"
+        if case == "workspace: results":
+            results = _record(_model(results=True))
+            record["results"] = results["results"]
+            record["files"] += _files_of(results, "results/")
+            record["files"].sort(key=lambda member: member["path"])
+            return record, "results is not null in a workspace package"
+        record["files"] += _files_of(_record(_model(results=True)), "results/")
+        record["files"].sort(key=lambda member: member["path"])
+        index = next(i for i, m in enumerate(record["files"]) if m["path"].startswith("results/"))
+        return record, f"files[{index}] is a test result, and results is null"
+    if case == "results null, a results/ member listed":
+        record = _record(_model(results=True))
+        record["results"] = None
+        index = next(i for i, m in enumerate(record["files"]) if m["path"].startswith("results/"))
+        return record, f"files[{index}] is a test result, and results is null"
+    record = _record(_model(ancestors=not case.startswith("uncarried"),
+                            beyond=case.startswith("beyond"), results="report" in case
+                            or "version" in case or "output" in case))
+    lineage, runs = record["lineage"], record["runs"]
+    if case == "uncarried: a gap in the lineage":
+        lineage[1]["parent_run"] = "20261101-000000_base_000000"
+        return record, "lineage[1] does not follow lineage[0]"
+    if case == "uncarried: a link to a digest the parent does not list":
+        lineage[1]["parent_sha256"] = BASE_LAST
+        return record, "lineage[1] does not follow lineage[0]"
+    if case == "uncarried: a generation twice":
+        lineage.insert(1, dict(lineage[0]))
+        return record, "lineage[1] repeats lineage[0]"
+    if case == "uncarried: a file twice in a generation":
+        lineage[0]["checkpoints"].append(dict(lineage[0]["checkpoints"][0]))
+        return record, "lineage[0].checkpoints[2] is listed twice"
+    if case == "beyond: a generation the package carries":
+        lineage.append(dict(lineage[0], run=BASE, parent_run=ROOT, parent_sha256=ROOT_BEST))
+        return record, "lineage[1] is a run the package carries"
+    if case == "uncarried: a junction elsewhere":
+        for entry in runs[0]["checkpoints"]:
+            entry.update(parent_run=ROOT, parent_sha256=ROOT_LAST)
+        return record, "runs[0].checkpoints[0] does not name a checkpoint of lineage[1]"
+    if case == "uncarried: a junction digest the parent does not list":
+        runs[0]["checkpoints"][1]["parent_sha256"] = ROOT_LAST
+        return record, "runs[0].checkpoints[1] does not name a checkpoint of lineage[1]"
+    if case == "carried: a lineage no run meets":
+        record["lineage"] = [pf._generation_record(LINEAGE[0])]
+        return record, "no run in runs names lineage[0] as its parent"
+    if case == "beyond: two runs name a parent not carried":
+        runs[1]["checkpoints"][1].update(parent_run=ROOT, parent_sha256=ROOT_LAST)
+        return record, "runs[0] and runs[1] both name a parent the package does not carry"
+    results = record["results"]
+    if case == "report: none":
+        results["reports"] = []
+        return record, "results.reports is empty"
+    if case == "report: of a version not listed":
+        results["reports"][0]["label"] = "other"
+        return record, "results.reports[0].label is not a listed version"
+    if case == "report: twice":
+        results["reports"].append(dict(results["reports"][0]))
+        return record, "results.reports[1] repeats results.reports[0]"
+    if case == "version: twice":
+        results["versions"].append(dict(results["versions"][0]))
+        return record, "results.versions[1] repeats results.versions[0]"
+    if case == "version: no report measured on it":
+        _second_version(record)
+        return record, "results.versions[1] has no report"
+    if case == "report: a run id not named for its checkpoint":
+        results["reports"][0]["checkpoint_sha256"] = BASE_LAST
+        return record, "results.reports[0].run_id is not named for its checkpoint"
+    if case == "report: for a checkpoint the package does not carry":
+        _report_for(record, ROOT_LAST)
+        return record, ("results.reports[0].checkpoint_sha256 is not a checkpoint the package "
+                        "carries")
+    if case == "report: its report.json not the one listed":
+        results["reports"][0]["report_sha256"] = "0" * 64
+        return record, "results.reports[0] has no report.json listed with its digest"
+    if case == "report: no report.json":
+        record["files"] = [m for m in record["files"] if not m["path"].endswith("report.json")]
+        return record, "results.reports[0] has no report.json listed with its digest"
+    if case == "output: two":
+        record["files"].append({"path": f"{REPORT_DIR}/scores.bin", "size": 1,
+                                "sha256": "0" * 64})
+        record["files"].sort(key=lambda member: member["path"])
+        return record, ("results.reports[0] has not exactly one of ranks.json and scores.bin "
+                        "beside it")
+    if case == "output: none":
+        record["files"] = [m for m in record["files"] if not m["path"].endswith("ranks.json")]
+        return record, ("results.reports[0] has not exactly one of ranks.json and scores.bin "
+                        "beside it")
+    if case == "version: its cohort.json not the one listed":
+        results["versions"][0]["manifest_sha256"] = "0" * 64
+        return record, "results.versions[0] has no cohort.json listed with its digest"
+    if case in ("version: a folder holding an unbound report",
+                "version: a folder of a version not listed"):
+        path = (f"results/{VERSION}/{_run_id(BASE_LAST)}/report.json"
+                if case.endswith("unbound report") else "results/other/samples.json")
+        record["files"].append({"path": path, "size": 1, "sha256": "0" * 64})
+        record["files"].sort(key=lambda member: member["path"])
+        index = next(i for i, m in enumerate(record["files"]) if m["path"] == path)
+        return record, f"files[{index}] belongs to no listed version or report"
+    raise AssertionError(case)
+
+
+CONTRADICTIONS = [
+    "workspace: a lineage", "workspace: results", "workspace: a results/ member",
+    "results null, a results/ member listed",
+    "uncarried: a gap in the lineage", "uncarried: a link to a digest the parent does not list",
+    "uncarried: a generation twice", "uncarried: a file twice in a generation",
+    "beyond: a generation the package carries", "uncarried: a junction elsewhere",
+    "uncarried: a junction digest the parent does not list",
+    "carried: a lineage no run meets", "beyond: two runs name a parent not carried",
+    "report: none", "report: of a version not listed", "report: twice", "version: twice",
+    "version: no report measured on it", "report: a run id not named for its checkpoint",
+    "report: for a checkpoint the package does not carry",
+    "report: its report.json not the one listed", "report: no report.json", "output: two",
+    "output: none", "version: its cohort.json not the one listed",
+    "version: a folder holding an unbound report", "version: a folder of a version not listed",
+]
+
+
+@pytest.mark.parametrize("case", CONTRADICTIONS)
+def test_each_cross_check_of_the_lineage_and_results_refuses_by_its_place(case):
+    """I.1.5 and I.8: each refused as "its record contradicts itself (<place>)", the
+    place key names and list indexes only: no run, label, run id or digest of the
+    record is said."""
+    record, place = _contradiction(case)
+    refused = _refused(_data(record))
+    _placed(refused, CONTRADICTS, place)
+    for value in (ROOT, BASE, CHILD, VERSION, "other", _run_id(CHOSEN), CHOSEN[:12],
+                  BASE_LAST[:12], ROOT_LAST[:12], "demo"):
+        assert value not in refused.words, value
+
+
+def test_unticked_keeps_every_test_result_out_whatever_the_files_hold():
+    """I.7.2, item 3: the allow-list is one for every record, and cross-check 8 closes
+    it per record, so no record whose ``results`` is null reads as carrying any file of
+    the registry's layout."""
+    with_results = _record(_model(results=True))
+    for member in _files_of(with_results, "results/"):
+        record = _record(_model())
+        record["files"].append(member)
+        record["files"].sort(key=lambda m: m["path"])
+        _placed(_refused(_data(record)), CONTRADICTS)
+
+
+# --- I.1.6: the registry's names, restated -------------------------------------
+def test_the_registry_names_restated_here_are_the_registry_s():
+    """`src.kg` may not import `src.evaluation` (the layers contract), so these are
+    restated, each pinned equal to its source."""
+    from src.evaluation import cohort_registry as cr
+
+    assert pf.VERSION_MANIFEST_FILE == cr.VERSION_MANIFEST
+    assert pf.VERSION_FILES == (cr.VERSION_MANIFEST, cr.VERSION_SAMPLES, cr.VERSION_PAIRS,
+                                cr.VERSION_SPLIT_MANIFEST, cr.VERSION_TASK_FIXTURE,
+                                cr.VERSION_TASK_FIXTURE_SAMPLES)
+    assert pf.REPORT_FILE == cr.REPORT_FILE
+    assert pf.OUTPUT_FILES == (cr.RANKS_FILE, cr.SCORES_FILE)
+    assert pf.RESULT_KINDS == cr.VERSION_KINDS
+    assert pf.RUN_ID_PATTERN.pattern == cr.RUN_ID_PATTERN.pattern
+    assert pf.TOPS == ("workspace", "runs", "sources", "results")
+
+
+# =============================================================================
+# The lineage alone: the export's --lineage (I.2.4)
+# =============================================================================
+def test_a_lineage_is_one_compact_text_that_reads_back():
+    text = pf.encode_lineage(LINEAGE)
+
+    assert pf.parse_lineage(text.encode("ascii")) == LINEAGE
+    assert text.isascii() and ", " not in text and ": " not in text and "\n" not in text
+    assert json.loads(text) == [pf._generation_record(g) for g in LINEAGE]
+    assert pf.encode_lineage(()) == "[]" and pf.parse_lineage(b"[]") == ()
+
+
+def test_the_largest_lineage_of_plain_names_stays_one_argument():
+    """I.2.4: 32 generations of 16 files each, with the names a run has, stay under
+    100 kB, below Linux's 128 kB for one argument."""
+    lineage = []
+    for n in range(pf.LINEAGE_MAX):
+        files = tuple((f"model-{k:02d}-0.{k:04d}.pt", f"{n:02x}{k:02x}" * 16)
+                      for k in range(pf.LINEAGE_FILES_MAX))
+        parent = (lineage[-1].run, lineage[-1].checkpoints[0][1]) if lineage else (None, None)
+        lineage.append(Generation("gatv2", f"20261101-0{n:05d}_disease_ab12cd", "disease",
+                                  "finetune", "branch", f"20261101-0{n:05d}_disease_ab12cd",
+                                  "f" * 64, *parent, 40, files))
+    text = pf.encode_lineage(lineage)
+    assert pf.parse_lineage(text.encode()) == tuple(lineage)
+    assert len(text) < 100_000, len(text)
+
+
+@pytest.mark.parametrize("data,words,place", [
+    (b"[", NOT_PLAIN, None), (b'[{"run": 1, "run": 2}]', KEY_TWICE, None),
+    (b"{}", SHAPE, "lineage is not a list"),
+    (None, SHAPE, "lineage holds more than 32 generations"),
+    (b"gap", CONTRADICTS, "lineage[1] does not follow lineage[0]"),
+])
+def test_a_lineage_given_is_read_by_the_record_s_rules(data, words, place):
+    if data is None:
+        data = json.dumps([pf._generation_record(LINEAGE[0])] * 33).encode()
+    elif data == b"gap":
+        data = json.dumps([pf._generation_record(LINEAGE[0]),
+                           pf._generation_record(replace(LINEAGE[1], parent_run=BASE))]).encode()
+    with pytest.raises(PackageRefused) as caught:
+        pf.parse_lineage(data)
+    if place is None:
+        assert (caught.value.state, caught.value.words) == ("unreadable", words)
+    else:
+        _placed(caught.value, words, place)
+
+
+def test_a_lineage_the_reader_would_refuse_is_never_given():
+    with pytest.raises(PackageRefused):
+        pf.encode_lineage((LINEAGE[1], LINEAGE[0]))  # not base first: a gap
+    with pytest.raises(ValueError):
+        pf.encode_lineage((replace(LINEAGE[0], carried=True),))  # the import record's only
+    with pytest.raises(ValueError, match="would not read back"):
+        pf.encode_lineage([replace(LINEAGE[0], checkpoints=list(LINEAGE[0].checkpoints))])
+
+
+# =============================================================================
+# One member, read and hashed, writing nothing (I.3.2)
+# =============================================================================
+SHOWN = "workspace/kg.json"
+
+
+def _tree(folder: Path) -> dict:
+    return {str(path.relative_to(folder)): (path.stat().st_size, path.stat().st_mtime_ns)
+            for path in sorted(folder.rglob("*"))}
+
+
+def test_a_member_is_read_and_hashed_and_nothing_is_written(member, tmp_path, monkeypatch):
+    within, source, data = member
+    before = _tree(tmp_path)
+    told = []
+
+    def never(*args, **kwargs):
+        raise AssertionError("check_member wrote")
+
+    monkeypatch.setattr(pf, "publish_chunks", never)
+    with count_opens() as opens:
+        assert pf.check_member(source, within=within, size=len(data), sha256=_sha(data),
+                               shown=SHOWN, advance=told.append, chunk=4096) is None
+
+    assert told == [4096, 4096, len(data) - 8192]
+    assert _tree(tmp_path) == before
+    assert opens.counts == {os.path.realpath(source): 1}, opens.counts
+
+
+@pytest.mark.parametrize("case,check", [
+    ("another digest at the size", "its checksum (SHA-256) differs"),
+    ("larger than listed", LARGER), ("smaller than listed", SMALLER),
+    ("grows while read", LARGER)])
+def test_a_member_read_that_is_not_the_one_listed_names_its_path_and_the_check(
+        member, case, check):
+    within, source, data = member
+    size, advance, told = len(data), None, []
+    if case == "another digest at the size":
+        source.write_bytes(b"x" * len(data))
+    elif case == "larger than listed":
+        size -= 1
+    elif case == "smaller than listed":
+        size += 1
+
+    def grow(n):
+        told.append(n)
+        with open(source, "ab") as handle:
+            handle.write(b"x" * 4096)
+
+    if case == "grows while read":
+        advance = grow
+    with pytest.raises(PackageRefused) as caught:
+        pf.check_member(source, within=within, size=size, sha256=_sha(data), shown=SHOWN,
+                        advance=advance, chunk=1024)
+    assert (caught.value.state, caught.value.words) == ("differs", DIFFERS(SHOWN, check))
+    assert sum(told) <= len(data)  # never read to the end of a member that keeps growing
+
+
+@pytest.mark.parametrize("call", ["check_member", "copy_member"])
+def test_a_member_far_larger_than_listed_is_read_one_byte_past_its_size(
+        member, tmp_path, monkeypatch, call):
+    """The piece generator asks for no more than the listed size and one byte, whatever
+    its chunk: a member of 11 kB listed as 10 bytes is read to 11 bytes, never whole."""
+    within, source, data = member
+    reads = _count_reads(monkeypatch)
+    with pytest.raises(PackageRefused) as caught:
+        if call == "check_member":
+            pf.check_member(source, within=within, size=10, sha256=_sha(data[:10]), shown=SHOWN)
+        else:
+            pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=10,
+                           sha256=_sha(data[:10]))
+    assert caught.value.words == DIFFERS(SHOWN, LARGER)
+    assert [handle.got for handle in reads] == [11]
+
+
+def test_check_and_copy_refuse_the_same_member_in_the_same_words(member, tmp_path):
+    """One piece generator and one opener (I.3.2): the pass and the copy after it can
+    only agree."""
+    within, source, data = member
+    source.write_bytes(b"x" * len(data))
+    refusals = []
+    for call in (lambda: pf.check_member(source, within=within, size=len(data),
+                                         sha256=_sha(data), shown=SHOWN),
+                 lambda: pf.copy_member(source, tmp_path / "out" / "kg.json", within=within,
+                                        size=len(data), sha256=_sha(data))):
+        with pytest.raises(PackageRefused) as caught:
+            call()
+        refusals.append((caught.value.state, caught.value.words, str(caught.value.__cause__)))
+    assert refusals[0] == refusals[1] == (
+        "differs", DIFFERS(SHOWN), "its digest is not the one listed")
+
+
+@pytest.mark.parametrize("kind", ["a link", "a linked folder out of the package", "a fifo",
+                                  "a socket", "a directory"])
+def test_a_member_read_that_is_not_a_file_is_refused_by_its_path_without_blocking(
+        member, tmp_path, kind):
+    within, source, data = member
+    held = None
+    if kind == "a link":
+        (source.parent / "real.json").write_bytes(data)
+        source.unlink()
+        source.symlink_to(source.parent / "real.json")
+        words = LINK(SHOWN)
+    elif kind == "a linked folder out of the package":
+        source.parent.rename(tmp_path / "outside")
+        source.parent.symlink_to(tmp_path / "outside", target_is_directory=True)
+        words = LINK(SHOWN)
+    else:
+        source.unlink()
+        if kind == "a fifo":
+            os.mkfifo(source)
+        elif kind == "a socket":
+            held = _bound_socket(source)
+        else:
+            source.mkdir()
+        words = NOT_A_FILE(SHOWN)
+    with pytest.raises(PackageRefused) as caught:
+        _blocks_not(lambda: pf.check_member(source, within=within, size=len(data),
+                                            sha256=_sha(data), shown=SHOWN))
+    assert (caught.value.state, caught.value.words) == ("unreadable", words)
+    if held is not None:
+        held.close()
+
+
+def test_a_member_read_that_is_missing_is_the_os_error_it_is(member):
+    within, source, data = member
+    source.unlink()
+    with pytest.raises(FileNotFoundError):
+        pf.check_member(source, within=within, size=len(data), sha256=_sha(data), shown=SHOWN)
+
+
+def test_a_cancel_during_the_read_stops_it(member):
+    within, source, data = member
+
+    def cancel(_n):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        pf.check_member(source, within=within, size=len(data), sha256=_sha(data), shown=SHOWN,
+                        advance=cancel, chunk=1024)
+
+
+def test_a_copy_names_the_path_it_is_given(member, tmp_path):
+    within, source, data = member
+    source.write_bytes(b"x" * len(data))
+    with pytest.raises(PackageRefused) as caught:
+        pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=len(data),
+                       sha256=_sha(data), shown="runs/gatv2/r/checkpoints/last.pt")
+    assert caught.value.words == DIFFERS("runs/gatv2/r/checkpoints/last.pt")
+    assert os.listdir(tmp_path / "out") == []
+
+
+def test_a_copy_outside_its_folder_names_its_file(tmp_path):
+    """A source whose path does not lie lexically below `within` (an export's copy from
+    a folder given another way) is named by its file name, never a path outside."""
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "kg.json").write_bytes(b"x")
+    (tmp_path / "out").mkdir()
+    within = (tmp_path / "real").resolve()
+    (tmp_path / "alias").symlink_to(within, target_is_directory=True)
+    with pytest.raises(PackageRefused) as caught:
+        pf.copy_member(tmp_path / "alias" / "kg.json", tmp_path / "out" / "kg.json",
+                       within=within, size=2, sha256=None)
+    assert caught.value.words == DIFFERS("kg.json", SMALLER)

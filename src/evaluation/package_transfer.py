@@ -884,7 +884,8 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
             gene_fixture=fixture, built_at=_text_or_none(built_at), model=request.model,
             runs=tuple(runs), sources=sources,
             members=tuple(sorted((Member(path, size, digest) for path, digest, size in written),
-                                 key=lambda member: member.path)))
+                                 key=lambda member: member.path)),
+            lineage=(), results=None)
         try:
             data = encode_manifest(manifest)
         except ValueError as exc:

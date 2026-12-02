@@ -46,7 +46,8 @@ def _package(folder: Path, *, workspace: str = "demo") -> pf.Manifest:
         fingerprint=_sha(files["workspace/split_manifest.json"]), gene_fixture=False,
         built_at=None, model=None, runs=(), sources=(),
         members=tuple(pf.Member(path, len(data), _sha(data))
-                      for path, data in sorted(files.items())))
+                      for path, data in sorted(files.items())),
+        lineage=(), results=None)
     for path, data in files.items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_bytes(data)
@@ -96,7 +97,7 @@ def test_each_package_is_listed_by_name_in_its_state(transfer):
         "whole": ("complete", None),
         "short": ("incomplete", None),
         "bad-record": ("unreadable", "its record is not plain data"),
-        "linked": ("unreadable", "it holds a link"),
+        "linked": ("unreadable", "workspace/kg.json is a link"),
         "newer": ("newer", "made by a newer version of SHEPHERD"),
     }
     item = next(item for item in listing.items if item.name == "whole")

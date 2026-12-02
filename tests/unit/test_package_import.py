@@ -569,7 +569,8 @@ def test_no_checkpoint_is_unpickled_before_its_digest_and_only_weights_only(worl
     monkeypatch.setattr(torch, "load", lambda *a, **k: loads.append(k) or real_load(*a, **k))
     monkeypatch.setattr(pt, "read_checkpoint",
                         lambda p, **k: read.append((str(p), k)) or real_read(p, **k))
-    _refused(package, b, "differs", "last.pt is not the file the package lists")
+    _refused(package, b, "differs", f"{path} does not match the package: its checksum "
+                                    "(SHA-256) differs")
     assert read, "the base's checkpoints were read before the child's"
     assert not [path for path, _k in read if world.runs["disease"] in path]
     assert all(k["weights_only"] is True and k["expected_sha256"] for _p, k in read), read
@@ -608,7 +609,7 @@ def test_a_fifo_swapped_in_after_the_scan_is_refused_without_blocking(pkg, b, mo
 
     monkeypatch.setattr(pt, "scan_package", then_swapped)
     started = time.monotonic()
-    _refused(package, b, "unreadable", "it holds something that is not a file")
+    _refused(package, b, "unreadable", "workspace/num_nodes.json is not a file")
     assert time.monotonic() - started < 60
     _untouched(b)
 
@@ -823,10 +824,11 @@ _WS = ("read_split_manifest", "verify_workspace")
 #: (case, how the package is made hostile, the words after "Not imported: ",
 #: the readers that may run before the refusal)
 HOSTILE = [
-    ("a member that is a link", _link_member, "it holds a link", _BEFORE),
-    ("workspace/ a linked folder", _link_workspace, "it holds a link", _BEFORE),
-    ("a FIFO member", _fifo, "it holds something that is not a file", _BEFORE),
-    ("a socket member", _socket, "it holds something that is not a file", _BEFORE),
+    ("a member that is a link", _link_member, "workspace/num_nodes.json is a link", _BEFORE),
+    ("workspace/ a linked folder", _link_workspace, "not readable: workspace is a link",
+     _BEFORE),
+    ("a FIFO member", _fifo, "workspace/num_nodes.json is not a file", _BEFORE),
+    ("a socket member", _socket, "workspace/num_nodes.json is not a file", _BEFORE),
     ("a file listed outside the allow-list (config.yaml)",
      _listed("runs/gatv2/r/config.yaml"), "it lists a file this version does not take", _BEFORE),
     ("a file listed outside the allow-list (evaluations.json)",
@@ -837,7 +839,7 @@ HOSTILE = [
     ("a missing file", _missing, "the package is incomplete", _BEFORE),
     ("a half-copied file", _truncated, "the package is incomplete", _BEFORE),
     ("a wrong digest at the right size", _wrong_digest,
-     "kg.json is not the file the package lists", _BEFORE),
+     "workspace/kg.json does not match the package: its checksum (SHA-256) differs", _BEFORE),
     ("a record over 1 MB", _raw(b" " * 1_000_001), "its record is larger than 1 MB", _BEFORE),
     ("a lone surrogate", _raw(b'{"format": "\\ud800"}'), "its record is not plain data",
      _BEFORE),
