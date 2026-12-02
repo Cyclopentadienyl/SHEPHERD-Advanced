@@ -1840,3 +1840,1271 @@ Every test of a new guard must fail against a deliberately broken variant of tha
 ## Decisions the owner may want to know
 
 These are repeated in `owner_decisions`.
+---
+
+## I. The owner's decisions of 2026-12-02
+
+*Addendum of 2026-12-02, written on `wt/pk-int` at `22c32ac` (lanes P1 to P4 built and integrated, GUI lane P5
+not built). Line numbers in this section are at `22c32ac`. Where this section and an earlier one differ, this
+section is the design; I.0 lists each earlier text it amends. Deviations found while building it are recorded at
+the top of this file, as before. Revised the same day for two reviews (findings S1 to S13 and PK2-UX-1 to
+PK2-UX-14); I.11 answers each, and I.10 holds what only the owner can decide.*
+
+**What it adds.** Two choices on Models' export form. A lineage record in every model package. Test results that
+can travel, marked wherever they are shown as measured on another server. One integrity rule for every file a
+package lists. Everything else stays as built.
+
+**Minimal at the shared roots** (AGENTS.md, "A minimal change at the shared root cause"):
+
+- One record format (`package_format`), still `shepherd-package/1`: two more required keys, one more top, one
+  member-reading rule.
+- One new module for evaluation data (`src/evaluation/package_results.py`). Every registry read and write goes
+  through the registry's existing readers and writers. The registry gains one no-replace rename. A report's run
+  directory gains one optional file, `imported.json`, and the usage history one entry kind.
+- One family view (`server_lists.family_rows`) learns grey generations. No list, select or job ever sees them.
+- One store scan (`report_store.scan_report_store`) reads the "measured on another server" mark, and the one
+  shared read of it (`record_states`) carries it to every surface that shows a result: the ledger's views
+  included.
+
+### I.0 The decisions, and what each changes
+
+**Decision 1 (lineage).**
+
+> 「關於上游模型是否一并打包帶走的選擇權我覺得應該留給使用者，建議做checkbox（帶有“i”提示未打包上游可能的風險）。預設為打包上游，勾選可不打包上游。我在思考家族樹目前有沒有記錄文件可以一并打包進去，至少在模型管理那邊可以讀取並顯示反灰的家族樹，只有確實存在於server本地的模型是亮起并且可選。這個設計主要是方便匯入資料的使用者知道當前模型的家族來歷。」
+
+As acknowledged: a box **Include the runs it was trained from**, ticked by default (a positive label: ticked carries
+the ancestors). Its ⓘ says the risk, and the risk is also visible text when unticked. Every model package carries a
+lineage record, and the target keeps every generation, carried or not. After import, Models › By family draws the
+whole lineage: runs here lit and selectable, runs not here grey, "Not on this server", not selectable. Scope: the
+ancestor chain only.
+
+What it changes:
+
+- Today nothing records lineage beyond each file's own parent (record.py:61-84; train_model.py:1576-1589). The
+  package's `runs[].checkpoints[]` are "preview words only" (SPEC.md:463). A chain that stopped imports cleanly,
+  and on the target its parent reads like a deleted one: ▲ "the parent run X (sha12) is not in a listed
+  workspace" (server_lists.py:1029-1031; model_list.py:1677-1680). I.1, I.2.2 and I.4 replace that.
+- A.7's claim that "the family tree, Continue and Branch need them" (SPEC.md:577) is too broad. Load and Test read
+  the chosen file only. Branch uses that file's weights only (run_plan.py:864-905). Continue of the model needs an
+  earlier run only when early stopping's best weights are in it (`_locate_best_weights`,
+  src/utils/run_plan.py:1098-1162; checkpoint_payload.py:104-117). The A.7 row is amended below.
+
+**Decision 2 (test results and test data).**
+
+> 「測試結果是選取模型的重要參考依據，如果無法匯出的話，匯入資料的使用者，例如醫院那邊，很可能就被迫必須要在自己的本地重跑一輪test。我個人建議同樣加入checkbox（帶有“i”提示打包資料的風險和免責聲明，這部分資料安全管理是醫院和使用者要負責的事情）。默認不打包測試結果和測試資料，勾選可打包。」
+
+As acknowledged: a box **Include its test results and test data**, unticked by default, on Models' export form only.
+Its ⓘ leads with the risk and carries the disclaimer. A visible line says it whenever something will go. Contents:
+the test results of every checkpoint in the package, and the data versions they were measured on. On import they
+pass the registry's own verification and go into the target's results registry. With no usable registry there,
+they are not added (▲) and the rest is imported. **Every surface that shows such a result marks it as measured on
+another server** (I.5): Models › Results, Compare, the Test page, Models' Recorded results, the Diagnosis card, the
+model list's rows, the read-only view and the loaded-model API.
+
+The importing side's choice to leave them out (a box on the import form) is an owner question (I.10, Q3). The
+design default, so building need not wait: the box, ticked (I.6.3).
+
+What it changes: §0's "No evaluation or patient-level file can enter a package" (SPEC.md:351), decision row 15
+(SPEC.md:379), A.7's registry row (SPEC.md:583), D.5's "The registry is never written" (SPEC.md:995), E.5's visible
+note on the model form, E.7's note (SPEC.md:1255), E.10's "Holds no patient data and no evaluation data"
+(SPEC.md:1294) and F.5's contract (SPEC.md:1529-1564). The ledger file stays "never" (SPEC.md:579): a target writes
+its own by registration.
+
+**Decisions 3 to 5.** Agreed as designed and unchanged: a different run of the same name stops the import (C.4,
+SPEC.md:886-895); a source file this server cannot keep is ▲ and the import goes on (decision row 9, SPEC.md:373);
+a transfer folder on the server's own disk is warned, not refused (decision row 7, D.2).
+
+**Decision 6 (integrity).**
+
+> 「沒有數位簽章，但是匯入的那些資料和檔案應該要能夠通過我們管綫原本就有的資料驗證，例如指紋、校驗等。如果有問題，則本次匯入算失敗，并且提示哪邊有問題。」
+
+As acknowledged: any file whose fingerprint or checksum does not match fails the whole import. Nothing is added,
+and the words name the file and the check. Boundary with decision 4: only an intact file (its digest matching)
+that this server cannot keep is ▲ and skipped.
+
+What it changes. Today a source file whose bytes are not the record's is only "not kept" ▲
+(acquire.py:453-459, :489; package_transfer.py:1165-1168; import_package.py:137, :176-179). Several members are
+never read at all: source files already kept here or with no folder set (package_transfer.py:1132-1153), and in an
+import into an existing workspace its workspace files, a fixture already here and runs already here
+(package_transfer.py:1359-1374, :1411-1422, :1207-1223). Two fingerprint checks the exporter makes are never made
+on import: a source must be one the workspace's dataset record names (export: package_transfer.py:705-718; import:
+the record `verify_workspace` returns is dropped, `_record` at :1292 and :1360), and an existing workspace's
+package files are never compared with the digests its split manifest binds (:1359-1366). §0 import step 1 ("Copies
+every listed file into staging … hashing it against the record", SPEC.md:340) and A.6's "Every copy is hashed"
+(SPEC.md:565) hold only for members that are copied. I.3.2 makes both true for every member and adds the two
+fingerprint checks.
+
+**Earlier text amended.**
+
+| Where | Was | Becomes |
+|---|---|---|
+| §0, What always holds (SPEC.md:351) | "No evaluation or patient-level file can enter a package. An allow-list and a lint-imports contract enforce this." | "No evaluation or patient-level file enters a package unless the operator ticks **Include its test results and test data** on a model's export. Then only the test results of the checkpoints it carries go, with the data versions they were measured on, through one module (`package_results`). The allow-list, a record cross-check and the import guards keep everything else out (I.7.2)." |
+| §0, Import step 1 (SPEC.md:340) | "Copies every listed file into staging the server owns, hashing it against the record." | "Hashes every listed file against the record once, before anything is copied (I.3.2). Then copies what it adds into staging the server owns, hashing it again." |
+| §0, Import step 2 | the existing checks | adds "the sources against the workspace's dataset record, an existing workspace's files against its split manifest, and the registry's readers for test results" (I.3.2, I.3.3) |
+| §0, Import step 3 | publishes | adds "then the test results, by the registry's no-replace rename, each with its mark, and the registration of those it added" (I.3.6) |
+| §0.1 row 6 (SPEC.md:370) | read-back of members | "… and of the package record itself" (I.2.4) |
+| §0.1 row 9 (SPEC.md:373) | "Sources, then the workspace, then the runs. A refused source is ▲ and the import goes on." | "Sources, then the workspace, then the runs, then the test results. A file whose bytes are not the record's, or that its workspace's own records do not name, fails the whole import. An intact file this server cannot keep is ▲, and the import goes on." |
+| §0.1 row 13 (SPEC.md:377) | one `package-import-<job_id>.json` | "… which also keeps every generation of the model's chain, carried or not (I.1.7)" |
+| §0.1 row 15 (SPEC.md:379) | "Allow-list plus a forbidden import contract" | "Allow-list, a record cross-check and the forbidden import contract. Evaluation data only through `src.evaluation.package_results`, imported only where a box is ticked or a record holds results (I.7.2)." |
+| A.3, A.4 | `shepherd-package/1`, its keys and checks | I.1 (the format string stays) |
+| A.7 ancestor row (SPEC.md:577) | "yes … The family tree, Continue and Branch need them." | "With **Include the runs it was trained from**, ticked by default. Left out, they travel as lineage only and show grey there. The model itself loads, tests and branches without them. Continue, Branch and Fine-tune from those runs need them there. Continue of the model needs them only when its best weights are in one, and the form says so." |
+| A.7 registry row (SPEC.md:583) | "Registry versions, reports, rank files, import-folder case files: never" | two rows, I.1.3 |
+| C.2, C.3, C.6 | | I.3, I.4 |
+| D.5 (SPEC.md:995) | "The registry is never written." | "An import that adds test results writes the registry: its own `<registry>/.incoming/<job_id>`, removed on every way out, then no-replace renames and registrations. `APPLY_GATES[KEY_REGISTRY]` gains `"data"`." |
+| E.2, E.3, E.5 (model form), E.7, E.10, E.12 | | I.6 |
+| F.1, F.2, F.5, F.6 | | I.7 |
+| G.1 to G.3 | | I.8 |
+| H.5 (SPEC.md:1831) | no signing | adds "Carried results are the exporting server's claims, checked for consistency, never measured again." |
+
+**New decision rows** (continuing §0.1's table):
+
+| # | Question | Decision | Why |
+|---|---|---|---|
+| 20 | Ancestors on Models' export | A box, ticked by default. Left out, they travel as lineage only, and the form says what that costs. | Owner, 2026-12-02 (1) |
+| 21 | Where the lineage lives | In the package record (`lineage`), then in the target's import record, every generation. Never in a run directory. | Decision row 13: no new file in run directories |
+| 22 | Test results on Models' export | A box, unticked by default. With it, each carried checkpoint's kept reports and the data versions they were measured on. | Owner, 2026-12-02 (2) |
+| 23 | Integrity at import | Every listed member is hashed once, before anything is copied. Sources are checked against the workspace's dataset record, an existing workspace's files against its split manifest. A mismatch fails the import and names the file and the check. | Owner, 2026-12-02 (6) |
+| 24 | Where "measured on another server" lives | `imported.json` beside the report, written before the run is published, read by the store's scan. The usage history keeps the event. | A mark that a reader of one file can lose is no mark (I.5) |
+| 25 | Registration on import | Only of results this import added, that the exporter had registered, through registration's own deployment-registry check. | Registration stays this server's act on its own results (I.3.6) |
+
+### I.1 The format
+
+#### I.1.1 The format string stays `shepherd-package/1`
+
+A new key needs a new format string only where a reader of the old keys exists: the key sets are exact
+(SPEC.md:484; package_format.py:387-396). None does. The package code is on worktree branches only
+(`git branch -a --contains 0469a63` lists `wt/pk-*` alone); P5, the GUI, is not built; this addendum's lanes merge
+before it (I.7.3). A `shepherd-package/1` record without the new keys exists only in tests.
+
+**Decided:** `lineage` and `results` become **required** keys of `shepherd-package/1` (`[]` and `null` when
+empty), and `lineage` a required key of `shepherd-package-import/1`. One writer, one reader, no format branch.
+`shepherd-package/<n>` with n > 1 still reads `newer` (package_format.py:165, :507-511). If a build holding P1 to P4
+is deployed anywhere before Q1 merges, Q1 renames both to `/2` instead and says which build that was; nothing
+else in this section changes.
+
+#### I.1.2 The record's new keys
+
+| Key | Shape | Used for |
+|---|---|---|
+| `lineage` | a list of at most `LINEAGE_MAX` (32) generations, **base first**, each `{"layout", "run", "task", "stage", "operation", "family_id", "dataset_fingerprint", "parent_run", "parent_sha256", "files", "checkpoints": [{"file", "sha256"}]}` | The runs the model was trained from that the package does **not** carry. A carried run is described by its `runs` entry, so each generation is said once in the package. `[]` for a workspace package and for a model whose ancestors all travel and end at a base. |
+| `results` | `null`, or `{"versions": [{"label", "kind", "manifest_sha256"}], "reports": [{"label", "run_id", "report_sha256", "checkpoint_sha256", "registered"}]}` | The test results that travel. `null` when the box is unticked or nothing was found. |
+
+Value rules, as for every other key (A.4 step 6):
+
+- `layout` in `RUN_LAYOUT_KEYS`; `run` a name `fat_name_problem` passes; text at most 200 characters.
+- Digests are 64 lowercase hex: `dataset_fingerprint` and `parent_sha256` may be null.
+- `files` is the number of `.pt` files the run held (an `int`, not a `bool`, at least `len(checkpoints)`).
+- `checkpoints` holds 1 to `LINEAGE_FILES_MAX` (16) entries: first the files the generation under it names as its
+  parent, then `last.pt`, then the rest by name. `files` keeps the count of all.
+- `kind` in `RESULT_KINDS`; `label` passes `package_name_problem` (A.5); `run_id` fully matches `RUN_ID_PATTERN`;
+  `registered` is a `bool`.
+
+What the generation fields are, on the exporter: a `CheckpointItem`'s `architecture`, `run`, `task`,
+`learning_stage`, `operation`, `family_id`, `dataset_fingerprint`, `parent_run` and `parent_sha256`
+(server_lists.py:232-340), the last two of the run's topmost file. **When it was trained** is the run directory's
+name, as everywhere else (`renderers.run_words`, renderers.py:1823). That time is the exporter's local clock with
+no zone (checkpoint_paths.py:286), so it is never compared with a UTC time.
+
+#### I.1.3 The allow-list, per form choice
+
+`TOPS` gains `"results"`. Paths stay within 5 parts and 240 characters (package_format.py:147-149), so the
+registry's layout is flattened.
+
+| Member | Workspace package | Model package, boxes as default (ancestors ☑, results ☐) | Ancestors ☐ | Results ☑ |
+|---|---|---|---|---|
+| `workspace/…` (8 bound, build record, fixture) | yes | yes | yes | yes |
+| `runs/<layout>/<model run>/…` | no | yes | yes | yes |
+| `runs/<layout>/<ancestor run>/…`, same workspace | no | yes | **no**: in `lineage` | as the ancestors box |
+| `sources/<canonical name>` | with its box | with its box | with its box | with its box |
+| `results/<label>/<version file>` | **never** | no | no | yes, for each version a carried report was measured on |
+| `results/<label>/<run_id>/report.json` and `ranks.json` or `scores.bin` | **never** | no | no | yes, for each kept report of a carried checkpoint |
+| Record key `lineage` | `[]` | the generations above the carried chain | every ancestor | as the ancestors box |
+| Record key `results` | `null` | `null` | `null` | the block |
+
+`<version file>` is one of `VERSION_FILES` (I.1.6). A version folder holds only the files its own `cohort.json`
+binds in the version (I.3.3, check 2). A run's `imported.json` (I.5) is on no row: it never travels.
+
+A.7's registry row (SPEC.md:583) becomes two rows:
+
+| Member | Workspace package | Model package | Why |
+|---|---|---|---|
+| A data version (`cohort.json` and its kind's files) and the kept reports of a carried checkpoint, with each report's ranks or scores | never | only with **Include its test results and test data** | Owner, 2026-12-02 (2). Each is checked by the registry's own readers on both sides (I.2.3, I.3.3). |
+| A supplied version's case source (`sources/<sha>.json`), import-folder case files, `evaluations.json`, the usage history, investigation notes, `imported.json`, lock files | never | never | Not part of a result's identity, or this server's own record. The target writes its own ledger, usage and marks. A supplied version's source also holds the cases it excluded (cohort_registry.py:1089-1095), which were never measured. |
+
+#### I.1.4 Caps (A.4 step 8)
+
+| Member | Cap |
+|---|---|
+| `results/<label>/cohort.json`, `results/<label>/<run_id>/report.json` | `RESULT_RECORD_MAX_BYTES` = 16 MB: each is read whole by its reader (`read_once`, report_store.py:183) |
+| every other `results/` member | `MEMBER_MAX_BYTES`, as any other member |
+| lineage | at most 32 generations, each 1 to 16 checkpoint entries |
+| the record | 1 MB and 2,000 files, unchanged (package_format.py:106-107) |
+
+The exporter refuses what would pass none of these, by name (I.2.5).
+
+#### I.1.5 Cross-checks (A.4 step 9 gains these)
+
+Each failure reads "its record contradicts itself", followed by its place in brackets (I.3.7): key names and list
+indexes only, never a value, for example "(lineage[2] does not follow lineage[1])".
+
+1. A workspace package has `lineage == []` and `results == null`.
+2. Lineage: no two generations share `(layout, run)`, and none is a carried run.
+3. Lineage links: for each generation after the first, `parent_run` is the previous generation's `run`, and
+   `parent_sha256` is among its checkpoint digests.
+4. The junction: when `lineage` is not empty, exactly one carried run has checkpoints naming a parent run that is
+   not carried. Each of its checkpoints that names a parent names `lineage[-1].run` and one of its digests.
+5. Results: `reports` is not empty. Each report's `label` is a listed version, and `(label, run_id)` is unique.
+6. Each report's `run_id` 12-hex part (`RUN_ID_PATTERN`, group 1) is `checkpoint_sha256[:12]`, and
+   `checkpoint_sha256` is the digest of a listed checkpoint of a carried run.
+7. Each report has `results/<label>/<run_id>/report.json` listed with digest `report_sha256`, and exactly one of
+   `ranks.json` and `scores.bin` beside it.
+8. Each version has `results/<label>/cohort.json` listed with digest `manifest_sha256`. **Every `results/` member
+   belongs to a listed version or report, so a record whose `results` is `null` lists no `results/` member at
+   all.** This is the reader-side half of "unticked keeps evaluation data out" (I.7.2): `_member_kind` is one
+   allow-list for every record (package_format.py:322-347), and this check closes it per record.
+
+#### I.1.6 Names restated in `src.kg`, each pinned
+
+`src.kg` may not import `src.evaluation` (layers, `.import-linter.ini:20-34`). As `_PACKAGE_NAME` restates
+`SPLIT_NAME` (package_format.py:140-142), `package_format` restates these, and `test_package_format.py` pins each
+equal to its source:
+
+| Name in `package_format` | Value | Source |
+|---|---|---|
+| `VERSION_MANIFEST_FILE` | `"cohort.json"` | `cohort_registry.VERSION_MANIFEST` (cohort_registry.py:271) |
+| `VERSION_FILES` | `cohort.json`, `samples.json`, `pairs.bin`, `split_manifest.json`, `task_fixture.json`, `task_fixture_samples.json` | cohort_registry.py:271-284 |
+| `REPORT_FILE` | `"report.json"` | cohort_registry.py:296 |
+| `OUTPUT_FILES` | `ranks.json`, `scores.bin` | cohort_registry.py:294-295 |
+| `RESULT_KINDS` | `supplied`, `kg_edges`, `generated` | `VERSION_KINDS`, cohort_registry.py:251 |
+| `RUN_ID_PATTERN` | `[0-9]{8}T[0-9]{6}Z-([0-9a-f]{12})-[0-9a-f]{8}` | cohort_registry.py:303 |
+
+#### I.1.7 The import record keeps every generation
+
+- **Format:** `shepherd-package-import/1`, whose keys (C.6, package_format.py:880-884) gain the required
+  `"lineage"`: **every generation of the model's chain, from its base to the model's own run, carried or not**,
+  base first, at most the nearest `LINEAGE_MAX`. Each is I.1.2's shape plus `"carried": bool`.
+  - A carried generation (`true`) is written from what this server read at step 3: `_Facts.entry` of each of its
+    checkpoints (package_transfer.py:340-360), which step 3 requires to equal the record's words (I.3.2), and the
+    package's fingerprint as its dataset. Its digests are confirmed by bytes read here.
+  - A generation of the package's `lineage` (`false`) is copied as its record lists it: the exporter's claim.
+  - A workspace package's record has `"lineage": []`.
+- **Why every generation:** a carried run deleted here later is then still drawn, grey, and the runs above it are
+  not lost (I.4). Rule 1 of I.4 keeps it lit while it is listed.
+- **Written:** as today (package_transfer.py:1304-1308, :1450-1455). Encoded at `reading` with the longest states
+  (review P3-R4, package_transfer.py:1241-1261), from the record's own words, which step 3 then requires the bytes to
+  match. So a record it cannot hold refuses before anything is kept.
+- **Cap:** raised from 64 kB (package_format.py:192) to `MANIFEST_MAX_BYTES`. It holds at most what its package
+  record held.
+- **Read:** `read_import_records` reads it by its exact keys and skips anything else (package_format.py:944-976).
+- **Test results are not listed in it.** Their outcome is the job's progress items, each run's `imported.json` and
+  the usage history (I.3.6). A new workspace's import record is written in staging, before the results are published
+  (package_transfer.py:1303-1308), so it could not say their outcome truly.
+
+#### I.1.8 Older servers and A/B slots
+
+"Older" means a build without this addendum: today's deployments (R12 and before), or a rollback slot of one.
+
+| What | On an older server or slot |
+|---|---|
+| Any package | A server without package code reads none. (No build reading only today's `/1` keys was deployed: I.1.1.) |
+| A data version or report published by an import | Ordinary registry files, read as any other. **The result reads as measured here: the older scan reads only `report.json`** (report_store.py:441-522), so `imported.json` is ignored, harmless and unread. |
+| A ledger record an import registered | Read as any other registration. No mark. |
+| A usage entry of kind `imported` | Drawn by the Usage table's generic branch as "imported" (models_page.py:1663-1664); the usage reader takes any kind line by line (report_store.py:613-652). |
+| An import record with `lineage` | A build without package code never reads it. |
+
+**Rollback note** (for the deployment guides at Integration): after rolling back to an older slot, results
+imported on the newer one are shown without "Measured on another server". Rolling forward shows the mark again:
+nothing was rewritten.
+
+### I.2 Export
+
+#### I.2.1 The two boxes and the plan
+
+`ExportForm` gains `include_ancestors: bool = True` and `include_results: bool = False`.
+
+- `ExportForm.from_inputs` reads `include_ancestors` as `inputs.get("include_ancestors") is not False`, so a job
+  recorded before the box existed refills ticked (today's behaviour). It reads `include_results` with `is True`, as
+  `include_sources` (packages.py:252-262).
+- **The plan holds no choice** (reviews P4-R5 and NF-1, SPEC.md:290-308): `ExportPlan` gains `ancestor_runs`,
+  `ancestor_files`, `ancestor_bytes`, the lineage parts (I.2.2), `best_weights_in` (below) and `results` (I.2.3).
+  `total_bytes` and `need_bytes` take the form's choices as keywords: `need_bytes(include_sources,
+  include_ancestors=True, include_results=False)`. The defaults keep every existing caller's need
+  (packages.py:307-325).
+- **Results are read only when ticked.** `plan_export` reads the registry only when `form.include_results`.
+  `check_export` plans again when the form asks for results its plan did not read, so a plan reused for a form
+  never under-counts (the NF-1 rule). A form's need line follows the same rule.
+- **Where the chosen file's best weights are** (`best_weights_in`, PK2-UX-3). The listing already reads each
+  record's best-k list from `callbacks.model_checkpoint` (`ListedCheckpoint.best_k`, checkpoint_paths.py:835-866,
+  :1269-1292). It also reads `callbacks.best_weights_source` the same way: `ListedCheckpoint.best_weights`, the file
+  it names and its digest when its kind is `file`. `CheckpointItem` gains `best_weights_run`: the run key that file
+  resolves into when it is another run directory (`resolve_recorded_file`, as `_locate_best_weights` resolves it,
+  src/utils/run_plan.py:1146). `ExportPlan.best_weights_in` is that run when it is an ancestor the box can leave out,
+  or one in another workspace. The form says it (I.6.1).
+- `check_export` gains the problem key `results`: "Needs a results registry" (unset), the registry's own problem
+  (refused), or "The package would list more than 2,000 files. Leave out its test results or the runs it was
+  trained from." (`MAX_MEMBERS`).
+- `start_export` passes `--run` for the model's run, and for each ancestor run only when `include_ancestors`
+  (packages.py:658-659). The child needs no flag for the box: a name that leads into a run it does not carry is
+  not judged (`_run_problem`, package_transfer.py:363-384).
+
+#### I.2.2 The lineage: how it is found
+
+`packages._chain` (packages.py:449-485) walks the family view of one listing. It goes on past the workspace:
+
+1. **In the workspace:** as today. Each run it passes is an ancestor run (carried with the box, else a generation).
+2. **In another listed workspace** (`row.parent_state == "elsewhere"`, `row.parent_workspace`): it lists that
+   workspace once (`list_checkpoints`, `list_family`; server_lists.py:770-800, :1095-1123) and goes on there. Each
+   workspace is listed at most once. These runs are generations, never carried: a package carries one workspace.
+3. **Grey on this server** (`row.parent_state == "recorded"`, I.4): the row's grey chain is added as it is,
+   base first. An imported model exported again keeps its history, as a claim of the package it came in.
+4. **It stops** at a base (no parent), at a parent unavailable here (its link stays in the topmost generation's
+   `parent_run` and `parent_sha256`), at 32 generations (the nearest 32 are kept), or at a run already seen.
+
+Each run becomes one generation from its `CheckpointItem`s (I.1.2). `ExportPlan.lineage(include_ancestors)`
+returns the generations to record: the in-workspace ancestors when unticked, then those found beyond. The plan
+reads nothing new: every fact is in the listings it already holds (packages.py:456) or in another workspace's
+listing.
+
+`base_elsewhere` (packages.py:268-272) stays, for the form's words.
+
+#### I.2.3 The test results: what is gathered
+
+`src/evaluation/package_results.py`:
+
+```python
+def gather(registry: Path, checkpoints: Mapping[str, Path], *,
+           binding: Optional[Tuple[Mapping[str, str], str]] = None) -> Gathered
+def check_result(version, report: Path, *, report_sha256: Optional[str], checkpoint_sha256: str,
+                 binding: Optional[Tuple[Mapping[str, str], str]]) -> Dict[str, Any]
+```
+
+**`check_result` is the one check of a kept result**, which `gather` (export) and `stage` (import, I.3.3) both
+call, so the importer refuses nothing the exporter let travel (the rule of package_transfer.py:23-24). In order:
+
+1. `read_report(report, expected_sha256=report_sha256)` (report_store.py:167) and `build_record` (sidecar.py:696).
+2. Its `checkpoint_digest` is `checkpoint_sha256`, and its run id is named for it (registration.py:619-629).
+3. Its version block equals `cohort_version_block(version)` (cohort_registry.py:3173), the rule registration keeps
+   (registration.py:596-614).
+4. Its output (`ranks` or `scores`) is the file and digest the report names (measure_scorer.py:1540-1548).
+5. With `binding` (`bound`, dataset record digest): `verify_cohort_binding(version.manifest, bound, digest)`
+   (cohort_registry.py:3127-3160), the measurement's own R3 comparison.
+
+`checkpoints` maps each carried checkpoint's digest to its resolved file. For each version `list_versions` reads
+(cohort_registry.py:3046):
+
+1. **Its runs, by name only.** `list_report_runs(version)` (cohort_registry.py:3076, reads no file). A run whose id
+   is named for none of the carried digests (`RUN_ID_PATTERN` group 1 against `sha256[:12]`) is never opened.
+2. **Each run named for a carried checkpoint:** `check_result`.
+3. **Its version:** `kept_contents(version)` must read `VERIFIED` (cohort_registry.py:3566). The version's files
+   are its `cohort.json`, at `version.identity.sha256`, and the files it binds, at the digests it names.
+4. **Registered or not:** the ledger beside the checkpoint's resolved path (registration.py:355-360), read with
+   `sidecar.read_ledger` (sidecar.py:579). `registered` is true when `sidecar.find_run` (sidecar.py:1091) finds a
+   record of that run, cohort and checkpoint whose `source_artifact_digest` is the report's digest. A ledger that
+   cannot be read leaves `registered` false, logged.
+
+**Who passes `binding`.** The child passes the `bound` digests and the dataset record `_checked_workspace` already
+verified (package_transfer.py:589-609, `verify_workspace`'s return), so a result the target would refuse at its
+binding check never travels. The service's plan passes none: it hashes no workspace file, and a kept report bound
+to another graph means the workspace changed after it was measured, which the measurement's own R3 check otherwise
+excludes. The child's count is therefore final, and its Done line says what stayed (I.6.1).
+
+**What stays, and why** (`Gathered.staying`, by cause): `unchecked`, a report or version that fails `check_result`
+or check 3, counted after it is read; `not_kept`, a ledger record of a carried checkpoint whose report the registry
+does not keep, counted and never read. The form says each cause in its own words (I.6.1). (A `--split` report is
+neither in the registry nor in the ledger (sidecar.py:762-771), so `gather` never sees it and counts nothing for it.)
+
+`Gathered` holds the `Results` block, one copy per member (its package path, source, the registry as `within`,
+size, and the digest its reader gave), the bytes per checkpoint (so the form's bytes follow the ancestors box) and
+`staying`.
+
+#### I.2.4 The child
+
+Command line (B.1 step 5) gains:
+
+```
+scripts/export_package.py … [--lineage JSON] [--results --registry DIR]
+```
+
+- `--lineage` is `package_format.encode_lineage(plan.lineage(include_ancestors))`: compact JSON. With I.1.4's caps
+  it stays under 100 kB, below Linux's 128 kB limit for one argument. The child reads it with `parse_lineage`, the
+  record's own rules. Recorded `inputs` gain `include_ancestors`, `include_results` and `registry`, not the
+  lineage.
+- `--results --registry DIR` only when ticked. The registry is the one in effect, resolved once by the service.
+
+Stage `checking` gains, after the runs (package_transfer.py:824-845):
+
+- **The junction, by bytes.** The child read every carried checkpoint (`_read_model`). With a lineage, the
+  carried root's parent (`_Facts.entry.parent_run`, `parent_sha256`) must be `lineage[-1]`'s run and one of its
+  digests. Otherwise: "the lineage given does not meet the run 20261128-101500_base_ab12cd." (reason `usage`).
+- **The results** (with `--results` only): `package_results.gather(registry, <carried digests>, binding=(bound,
+  record digest))`. Their copies join the list after the sources: copied by `copy_member` against their readers'
+  digests, read back like every member (`_read_back`, package_transfer.py:777-792).
+
+Stage `publishing` gains **the record's read-back** (decision row 6). After `publish_bytes` writes the record
+(package_transfer.py:894), `drop_cached(record)`, then `scan_package` (package_transfer.py:903), whose
+`manifest.sha256` must equal the digest `publish_bytes` returned. Otherwise, the existing "the drive did not keep
+the package as written." (package_transfer.py:905).
+
+#### I.2.5 Words (B.5 gains)
+
+| Cause | Words, after "Not exported: " |
+|---|---|
+| A version label a drive cannot hold (A.5) | "the data version demo. has a name a drive cannot hold, and a data version is never renamed. Leave out its test results." |
+| A results member over its cap | "the report of run 20261201T074400Z-3f2a9c1d0e4b-a1b2c3d4 is larger than a package takes." |
+| A kept result changed while copied | "the test results of 20261201T074400Z-3f2a9c1d0e4b-a1b2c3d4 changed while they were copied." |
+| The lineage does not meet the runs | "the lineage given does not meet the run 20261128-101500_base_ab12cd." |
+| More than 2,000 files | "the package would list more than 2,000 files." |
+
+### I.3 Import
+
+#### I.3.1 The steps, in order
+
+| Step | Stage | What | A refusal |
+|---|---|---|---|
+| 1 | `reading` (bytes) | Device; record read and bound to the preview's digest; `scan_package` complete; the import record encodable; **every listed member hashed** (I.3.2) | Fails the import. Nothing is added. |
+| 2 | `workspace` | As built (package_transfer.py:1283-1299, :1349-1422), plus **the sources against the dataset record** and, into an existing workspace, **its files against the split manifest** (I.3.2) | Fails. Nothing is added. |
+| 3 | `models` | As built, plus the record's words against the bytes and the lineage junction (I.3.2) | Fails. Nothing is added. |
+| 4 | `results` (new; bytes) | With `--registry` (the import box ticked and a usable registry, I.3.5): copy into `<registry>/.incoming/<job_id>`, check with `check_result` (I.3.3), judge against the registry (I.3.4) | A check's refusal fails. Nothing is added. A version or run this registry cannot keep is ▲. |
+| 5 | `receiving`, `checking` | Sources acquired, as built (package_transfer.py:1125-1170). A received digest other than the record's fails. | Other refusals are ▲ (decision 4). |
+| 6 | `publishing` | Workspace or runs, the import record, then `PUBLISHED`, as built | As built |
+| 7 | after `PUBLISHED` | The results committed (I.3.6) | ▲ each, with words. Exit stays 0. |
+
+`IMPORT_STAGES` (package_transfer.py:198) becomes `("reading", "workspace", "models", "results", "publishing")`.
+Step 4 runs inside `write(staging)` for a new workspace (before `_import_sources`, package_transfer.py:1303), and
+before `_import_sources` for a reused one (package_transfer.py:1426). So a refused result adds nothing at all, as
+P3 made a refused run add nothing (SPEC.md:28-35).
+
+**The results staging is removed on every way out** (S6). `_import_package` opens
+`package_results.owned_staging(registry, job_id)`, a context manager, around everything from step 4 to step 7
+(around `write_and_publish` for a new workspace). Its exit removes `<registry>/.incoming/<job_id>` and
+`<registry>/.incoming` when empty, whatever the way out, as the export's and a reused workspace's stagings are
+removed (package_transfer.py:918-927, :1458-1466). A runner job also lists it among its owned paths
+(training_manager.py:483-504, removed after any end but completed, :2602, :2646); a run by hand relies on the
+context. `scripts/import_package.py`'s "What it owns" (:22-26) gains it.
+
+#### I.3.2 Decision 6: one integrity rule for every member
+
+**The rule.** Every member the record lists is read once and hashed against its listed size and SHA-256 before
+anything is copied, acquired or published. A mismatch fails the import. This covers members this import does not
+add: a source already kept here, sources with no source files folder, a reused workspace's package files, a
+fixture already here, runs already here, and test results with no registry or left out. A damaged package is
+refused as damaged, whatever it would have added.
+
+**Where.** In `_read_package` (package_transfer.py:1038-1074), after the scan is complete and the record's digest
+is bound, `_check_members(manifest, root, device, progress)` streams each member through
+`package_format.check_member`. The device is checked before each member, as at :1082. Progress is in bytes, total
+`manifest.size_bytes`.
+
+**`check_member`** is `copy_member`'s twin that writes nothing. Both share one piece generator, factored out of
+`copy_member` (package_format.py:854-870), and one opener (`open_regular`, no-follow, within the package). So a
+link, a FIFO or a member growing past its size is refused the same way, by its package path (I.3.7). `copy_member`
+keeps its checks as a defence: a drive that changes its bytes after the pass is still caught.
+
+**The sources against the workspace's dataset record** (S2, the exporter's own check, package_transfer.py:705-718).
+In stage `workspace`, for a new and a reused workspace alike, `_named_sources(record)` maps each role to the digest
+the verified dataset record names: the same `named` map the export builds (:705-706), from the record
+`verify_workspace` returned (kept, not dropped, at :1292 and :1360). Each `manifest.sources` entry must be named
+with its digest. Otherwise the import fails before anything is acquired, reason `differs`: "sources/hp.obo is not
+the source its workspace's dataset record names: its checksum (SHA-256) differs." A source the record names that
+the package does not carry is not judged: the sources box may have left it out.
+
+**An existing workspace's files against its split manifest** (S5). In `_reused_workspace`, after the target's own
+`verify_workspace` and the fingerprint check (package_transfer.py:1359-1366): each listed `workspace/<name>` whose
+name is one of the eight bound files must carry the digest `digests[name]` this server's read returned, which the
+same split-manifest bytes bind. Otherwise, reason `differs`: "workspace/kg.json is not the file its split manifest
+binds: its checksum (SHA-256) differs." A new workspace already gets this check from `read_split_manifest` and
+`verify_workspace` on its staging (:1291-1292), so the same package is refused the same way into either.
+
+**After acquisition.** In `_import_sources` (package_transfer.py:1165-1168), a result whose received digest is
+not the record's (`result.sha256 not in (None, expected)`; `ItemResult.sha256` is the received digest,
+acquire.py:489) raises `TransferRefused(reason="differs")`. Acquire is unchanged. Any other refusal of a source the
+pass proved intact stays ▲ (decision 4): no folder, a folder that cannot be written, `verify_source` refusing it,
+the store refusing it.
+
+**The record's words against the bytes.** `_import_runs` (package_transfer.py:1173-1204) compares each
+checkpoint's `_Facts.entry` with the record's `CheckpointEntry` for that file (stage, task, operation, family,
+parent run and digest). A difference fails the run, naming the file and the field. The lineage hangs on these
+values, so they are verified, not "preview words only" (SPEC.md:463).
+
+**The junction by bytes.** With a lineage, the carried root's parent, as its checkpoints read on this server name
+it, must be `lineage[-1]`'s run and one of its digests. This is the one link of the uncarried lineage confirmed by
+bytes read here (I.4).
+
+**Residual.** acquire publishes item by item (acquire.py:541-543). If the drive returns other bytes on the second
+read, the import fails, but the source files acquired before stay kept. Each passed every check, and its receipt is
+honest. E.3's consequence line already says it: "Added before it stopped: 2 source files." (SPEC.md:1145).
+
+#### I.3.3 Test results: staging and the registry's own readers
+
+**Staging**, owned by the job (`_owned_path_problem`: its parent is `.incoming`, training_manager.py:483-504) and by
+`owned_staging` (I.3.1):
+
+```
+<registry>/.incoming/<job_id>/                  a registry by validate_registry (cohort_registry.py:623-653)
+  versions/<label>/<version file>               from results/<label>/<version file>
+  versions/<label>/reports/<run_id>/<file>      from results/<label>/<run_id>/<file>
+```
+
+Each member is copied with `copy_member` against its listed digest. Then these checks run, each through the
+registry's own reader, on the staging only:
+
+1. `resolve_version(staging, label, expected_sha256=manifest_sha256)` (cohort_registry.py:2664). The digest is
+   compared before anything is decoded.
+2. The version folder holds exactly the files its manifest binds in the version (`version_references`, its
+   `IN_VERSION` entries, cohort_registry.py:3327), and `reports/`.
+3. `kept_contents(version)` reads `VERIFIED` (cohort_registry.py:3566).
+4. Each report: `check_result(version, path, report_sha256=…, checkpoint_sha256=…, binding=(bound, record
+   digest))` (I.2.3), with the `bound` and dataset record `verify_workspace` returned for the workspace this import
+   goes into (workspace_check.py:28-70).
+5. Each report's `checkpoint_sha256` is a checkpoint this import adds or finds here.
+
+A failure of any of them fails the import: they are the pipeline's own fingerprint and checksum checks (decision
+6). That includes a reader of this server's revision that refuses a version or report it cannot read (H.6). Whether
+an intact result that this server's reader refuses should instead be ▲ and left out, as a source is, is the
+owner's question Q4 (I.10). The default stays "fails", and the failure's words give the next step (I.3.7).
+
+**Without a usable registry, or with the import box unticked, nothing of it is read.** Step 1's pass still hashes
+every results member.
+
+#### I.3.4 Conflicts with what the registry holds
+
+Judged at step 4, before anything is published, and again at each rename (as `_publish_run` does,
+package_transfer.py:1482-1503):
+
+| Case | State | Words |
+|---|---|---|
+| No version of that label here | `add`: the whole version, with its reports | — |
+| The same version here (same `cohort.json` digest), and its files verify (`kept_contents`) | `here`: each of its runs judged below | — |
+| The same version here, and its files do not verify | ▲ not added, with its reports | "<label>: the data version here does not pass its own checks." |
+| Another version of that label here, or a folder without `cohort.json` (an interrupted import, cohort_registry.py:761-782) | ▲ not added, with its reports. No rename is possible: the label is inside `cohort.json` and every report's block. | "<label>: a data version of this name here holds other data." |
+| A run of that id here with the same report and output digests | `already_here` | — |
+| A run of that id here with other bytes | ▲ not added | "<label>/<run_id>: another run of this id is here." |
+| A kept source under the registry's `sources/` | not touched: no source travels (I.1.3) | — |
+
+▲ is decision 4's class: an intact file this server cannot keep. It never fails the import.
+
+#### I.3.5 No registry, one that cannot be used, or left out
+
+- **The service** passes `--registry` only when the import box is ticked (I.6.3), the registry in effect is usable
+  (`server_settings.cohort_registry`) and writable, and the package has `results`. It records `include_results`
+  and `results_cause` in `inputs` (the preview's words), as it does for sources.
+- **Free space.** The results bytes to add plus `MIN_FREE_BYTES` must be free on the registry's disk. Short, they
+  are ▲ not added, and the import goes on.
+- **The child** without `--registry` says one item, `results`, state `not_added`, with the reason the service
+  recorded, or `NO_REGISTRY` ("no results registry was given") by hand. A page says the inputs' `results_cause`
+  (I.6), the same answer P4 left open for sources (SPEC.md:237-240), now taken for both.
+- **The words:** "Test results not added: no results registry is set here." / "… the results registry cannot be
+  used." / "… needs 1.2 GB free in the results registry, 0.4 GB is free." / "… left out on import."
+
+#### I.3.6 Publishing, in order
+
+1. Sources, workspace and runs, the import record, `PUBLISHED`: as built. After the first publish SIGINT stays held
+   until the process ends (`hold_cancel`, workspace_build.py:609-635), so the results commit is never cut by a
+   cancel and the job ends as imported.
+2. **The mark, in staging.** Each staged run directory gains `imported.json` (`report_store.write_imported`,
+   I.5) before any rename, so every published imported run arrives with its mark in one rename.
+3. **Each version to add.** Its staged usage history gains one `imported` entry per report
+   (`report_store.record_import`, through `_append_entry` on the staged version: no other writer can hold its
+   lock). Then `cohort_registry.publish_staged(staging, registry, label)` renames `versions/<label>` into place
+   without replacing anything.
+4. **Each run to add to a version here.** `publish_staged(staging, registry, label, run_id)`, then
+   `record_import(version_here, …)`. An append that fails or whose lock is busy leaves the run published with its
+   mark; its item reads ▲ "added, its usage history entry could not be written: <words>".
+5. **Registration, only of what this import added** (S12, S13). For each report whose result state is `added`, that
+   the exporter registered (`registered: true`), and not in the target ledger:
+   `register_report(<registry>/versions/<label>/reports/<run_id>/report.json, checkpoint=<this server's file of
+   that digest>)` (registration.py:362-372), unchanged, with `environ` left `None`. So its deployment-registry check
+   (D5, registration.py:384-386, :519-533) compares the report's registry with `SHEPHERD_REGISTRY` or the saved
+   setting, as for any registration. A child the runner starts inherits the service's environment, so a runner job
+   is unaffected. An import run by hand with another registry gets ▲ "kept, not registered: not the deployment's
+   registry". The ledger goes beside that file (registration.py:355-360): the registration's own place, not the
+   import's record, so decision row 13 holds. Any other failure (`LedgerBusy`, a ledger that cannot be read) is ▲
+   "kept, not registered: <its words>". It can be registered later by hand (`record_evaluation.py`).
+   **A result already here keeps its registration state**: the package's claim never changes a record this server
+   held before. When the exporter had registered it and this ledger does not hold it, its item says "registered on
+   the other server, not here".
+6. The staging is removed by `owned_staging`'s exit (I.3.1).
+
+`EEXIST` at a rename is compared again: the same digests mean `already_here`, anything else ▲ not added.
+
+**Items** (after `PUBLISHED`, as the existing items are): `results:<label>`, with state `added`, `already_here` or
+`not_added`, counts `{added, already_here, not_added, not_registered}` and a reason. `ImportResult` gains
+`results: Tuple[Tuple[str, str, str, Optional[str]], ...]`, as `(label, run_id, state, why)`.
+`import_package.py` prints "Test results: 4 added, 1 here already." and a line for each one not added or not
+registered. Exit codes are unchanged (SPEC.md:880): results never make exit 1 except through step 4's checks.
+
+#### I.3.7 Words (after "Not imported: "), and the next step
+
+Every refusal names **where**: a member's package path, or a record's place (key names and list indexes, never a
+value). Paths are allow-listed, FAT-checked and at most 240 characters; saying one is a recorded deviation from
+"never a value from the package" (package_format.py:59-61).
+
+| Cause | Words |
+|---|---|
+| A member's bytes (step 1, or a copy after it) | "workspace/kg.json does not match the package: its checksum (SHA-256) differs." Also "…: it is larger than listed." / "…: it is smaller than listed." |
+| A link, or something that is not a file (step 1, a copy, or the scan) | "the package is not readable: runs/gatv2/20261128-101500_base_ab12cd/checkpoints/last.pt is a link." / "… is not a file." The first offending path: the deepest listed prefix the scan found to be one (package_format.py:800, :807; `_opened_refusal`, :708-718). |
+| A record that contradicts itself, or does not follow its format | "the package is not readable: its record contradicts itself (lineage[2] does not follow lineage[1])." / "… its record does not follow its format (runs[0].checkpoints[1] has no sha256)." `_refusal` (package_format.py:380-383) gains the place it was given, appended in brackets. |
+| A source its dataset record does not name (step 2) | "sources/hp.obo is not the source its workspace's dataset record names: its checksum (SHA-256) differs." |
+| An existing workspace's file (step 2) | "workspace/kg.json is not the file its split manifest binds: its checksum (SHA-256) differs." |
+| A member the drive cannot read (step 1) | "the drive could not be read at sources/mondo.owl. Plug it in and import again." |
+| Incomplete (step 1) | "the package is incomplete: 3 of its 14 files are missing or shorter than listed, first runs/gatv2/20261128-101500_base_ab12cd/checkpoints/last.pt." The service's `_not_complete` (packages.py:887-896) says the same sentence. |
+| The record's words against the bytes | "the run 20261128-101500_base_ab12cd holds last.pt, whose parent is not the one its package record lists." |
+| The lineage junction | "the run 20261128-101500_base_ab12cd names its parent 20261120-090000_base_cd34ef (3f2a9c1d0e4b), which the package's lineage does not hold." |
+| A result's check (step 4) | "the package's test results do not pass their own checks: results/demo-cohort/20261201T074400Z-3f2a9c1d0e4b-a1b2c3d4/report.json: <the reader's words>." (reason `results`, new in `REFUSAL_REASONS`) |
+
+`_DIFFERS` (package_format.py:134) becomes "{path} does not match the package", with the check after the colon in
+plain words. Today it names the basename only, which is ambiguous (every run has `last.pt`), and keeps the check in
+`__cause__` (package_format.py:858-870). G.2's pinned substring "kg.json is not the file the package lists" becomes
+"kg.json does not match the package" (a recorded deviation).
+
+**The next step** (E.3's Then line, by reason). The form keeps its values; **Import again** stays, as a secondary
+button for these reasons, because the next step is outside the form.
+
+| Reason | Then |
+|---|---|
+| `differs`, `incomplete`, a member's `unreadable` | "Nothing was added. Copy the package onto the drive again, or export it again on the server it came from." |
+| `results` | "Nothing was added. Import it again with its test results left out, or update this server." |
+| any other | as E.3 (SPEC.md:1141-1145) |
+
+#### I.3.8 The service: preview, check, start
+
+- `ImportForm` gains `include_results: bool = True`; `from_inputs` reads it with `is not False`
+  (packages.py:688-711).
+- `ImportPreview` gains `lineage_grey` (how many generations of the record's lineage no listed workspace here
+  holds), `results` (`(label, run_id, state)`, state `to_add`, `already_here` or `not_added`), `results_versions`
+  (`(label, state)`, `to_add` or `here`), `results_cause` (one cause for all, I.3.5), `results_causes` (by label,
+  I.3.4) and `results_bytes` (what would be written in the registry).
+- `preview_import` reads the registry only when the record has `results`, through
+  `package_results.preview(registry, manifest.results, manifest.members)`: `resolve_version` per label and
+  `list_report_runs` per version here. Nothing on the drive is opened but the record (C.2).
+- `nothing_to_add` (packages.py:876-878) also needs no result `to_add` while the box is ticked. A package whose runs
+  are all here and whose results are new is importable.
+- `start_import` passes `--registry` per I.3.5, owns `<registry>/.incoming/<job_id>`, and records `registry`,
+  `include_results`, `results` and `results_cause` in `inputs` (packages.py:999-1020).
+- `APPLY_GATES[KEY_REGISTRY]` (settings_store.py:111) becomes `("gpu", "gpu_locks", "uploads", "data")`. The
+  `uploads` answer covers only the service's own version import (uploads.py:665-690), not a data child that runs
+  for minutes. The sources folder already waits for `data` (settings_store.py:114).
+
+### I.4 The lineage on the target
+
+**Kept** in the import record (I.1.7): every generation, carried or not. It is never stored elsewhere, and grey is
+computed at read time.
+
+**Read** by `server_lists.list_family` (server_lists.py:1095-1123). It calls `read_import_records(ws)` once per
+view (bounded, strict, an unreadable record skipped; package_format.py:944-976) and indexes every generation's
+checkpoints by digest. The newest record wins a digest.
+
+**Placed** by `family_rows` (server_lists.py:968-1092), in its existing order, with one new state:
+
+1. A parent listed here, by digest: `listed` (server_lists.py:1006-1013). A run here always wins, so a carried run
+   stays lit while it is listed.
+2. A run of that name here that cannot be read, or holds other bytes: ▲ as today (server_lists.py:1018-1023).
+3. A parent in another listed workspace: `elsewhere` as today. It is drawn as a boundary, not a run node (below).
+4. **New: the index holds the parent's digest under the parent's run name: `recorded`.** The row gets
+   `lineage`, the grey chain nearest first. From that generation it follows `parent_sha256` through the index
+   while the run name matches. It stops at a missing link, at a digest listed in this workspace, at 32 steps or at
+   a cycle.
+5. Otherwise `unavailable`, as today.
+
+So a grey node needs three things. No run of that name is listed in this workspace. The link is confirmed by
+bytes read here: the lit child's checkpoint, read by this server's listing, names that run and digest. And the
+node is drawn from the record only. A grey generation that this server read at import (`carried: true`), say a
+carried base deleted since, is said so; one the package recorded is said to be its claim.
+
+`FamilyRow` gains `lineage: Tuple[Mapping[str, Any], ...] = ()`, plain data: layout, run, task, stage, dataset
+fingerprint, files, checkpoints, parent run and digest, `carried`, and the package's name and import time from its
+record. `model_list.family_views` passes it through (model_list.py:572-598). `models_page.family_view` adds it to
+the bound (models_page.py:1011-1081: state `recorded` joins `elsewhere` and `unavailable`).
+
+**Drawn** by `model_list.root_html` (model_list.py:1810-1817). A `recorded` bound becomes nested grey boxes,
+farthest outermost, the lit root innermost. Each grey node leads with its state and has a look no usable node has:
+
+```html
+<li class="shep-fam-li shep-fam-gli">
+  <div class="shep-fam-node shep-fam-gone">
+    <span class="shep-fam-ln">○ Not on this server</span>
+    <span class="shep-fam-ln">base · GATv2 2026-11-28 10:15</span>
+    <span class="shep-fam-ln">Base model</span>
+  </div>
+  <ul class="shep-fam-kids">…the next node…</ul>
+</li>
+```
+
+- **Its own look** (PK2-UX-2): `.shep-fam-gone` does **not** inherit `.shep-fam-bound`. A dotted border, which
+  neither a context node (dashed, style.py:1323) nor a boundary (dashed, style.py:1328-1331) uses; the panel's grey
+  ground and `--shep-text-2`, at 4.5:1; no `shep-fam-name` weight; no hover fill, pointer or focus. A style test
+  pins that no other node class draws a dotted border.
+- **The run words** are `r.run_words(layout, run, fit=False)` (renderers.py:1823-1845): one separator, the
+  architecture as every other node writes it.
+- **The `elsewhere` boundary stays as built** ("Parent in workspace **other-ws**", model_list.py:1667-1679, G5): it is
+  not a run node, and its words say where the run is. That run is on this server, lit and selectable in its own
+  workspace's view; one workspace's view never selects across workspaces. The two never read alike: the boundary
+  names a workspace, the grey node leads with "○ Not on this server" and has its own border.
+
+**Never a run anywhere else:**
+
+- No `<button class="shep-fam-body">`, no `data-run`, no tab stop. `run_choice` never returns one
+  (model_list.py:1600-1610), since it is never in the listing's items.
+- Load, Test, Fine-tune and Continue take their choices from `list_checkpoints` items (Fine-tune: listed bases
+  only, finetune_page.py:26-29). A grey generation is never an item, so none of them can offer it.
+- Its key never collides with a listing key. A run of its name imported later is listed and wins (rule 1).
+- The export's `_chain` reads `row.lineage` as lineage only (I.2.2): never carried, never a `--run`.
+
+**A carried run deleted later** reads grey from the import record's generation (I.1.7), with the runs above it,
+instead of today's ▲ "Parent unavailable".
+
+### I.5 Test results on the target
+
+**The mark lives beside the report.** No report or row says where it was measured: the environment block records
+no host (run_environment.py:10-12). So the import writes one, in the run directory, before the run is published
+(I.3.6 step 2):
+
+```
+<registry>/versions/<label>/reports/<run_id>/imported.json
+{"format": "shepherd-imported-result/1", "package": "demo-disease-20261202", "manifest_sha256": "…",
+ "imported_at": "2026-12-02T08:10:00Z", "report_sha256": "…", "checkpoint_sha256": "…", "revision": "…" | null}
+```
+
+- `report_store.IMPORTED_FILE = "imported.json"`; `write_imported(run_dir, …)` (no replace) and
+  `read_imported(run_dir, report_sha256)`: bounded (64 kB, `read_once`), exact keys, plain data.
+- It is not on the package allow-list (I.1.3), so it never travels. A re-export (A to B to C) carries B's reports
+  again, and C writes its own mark naming B's package.
+- The usage history keeps the **event**: one `imported` entry per published report (I.3.6), with the same fields as
+  the mark and `"kind": "imported"`, `"at"`. `report_store.USAGE_KINDS` (report_store.py:107) gains `"imported"`.
+  `record_import` is written as `record_registration` is (report_store.py:699-717). The usage history decides
+  nothing (report_store.py:103-106), and the mark never depends on it: a usage file that is not UTF-8 loses every
+  entry (report_store.py:630-633), never a mark.
+
+**One scan reads it** (the shared root). `scan_report_store` (report_store.py:441-522) reads `imported.json` beside
+each `report.json` it reads. `StoreScan` gains `imported: Mapping[str, Mapping[str, Any]]` (by run id: package,
+imported_at, revision) for a mark whose `report_sha256` is the scanned report's digest (`StoreScan.digests`), and
+`imported_unread: FrozenSet[str]` (a mark that cannot be read, or names other report bytes). A run with no
+`imported.json` was measured here.
+
+**One function says where** (`record_states.measured_where(store, run_id, report_sha256)`, beside `run_contest`,
+record_states.py:95-127): `{"where": "here" | "another_server" | "cannot_be_verified", "package", "imported_at"}`.
+`cannot_be_verified` for a run in `imported_unread`, or for any run of a store that could not be scanned
+(`StoreRead.problem`). Skill §6: never merged into "here".
+
+**Every surface takes it from there** (S1, PK2-UX-1, PK2-UX-5):
+
+| Where | Change | Words |
+|---|---|---|
+| `record_states.contest_states` (record_states.py:206-245) | Each group's entry gains `measured`: by run id, `measured_where` for each run the scan grouped under that key. The Models page, the model list, the Diagnosis card and the loaded-model route all read records' states here (record_states.py:14-19). | — |
+| `results._read_registry`, `_result` (results.py:337-395, :719-790) | Each row gains `measured` and `imported` (`{"package", "imported_at", "revision"}` or null). `long_rows` (results.py:1045) adds `measured`, `imported_package` and `imported_at`. | — |
+| `server_lists._report_items` (server_lists.py:1254; the run listing `GET /api/v1/cohorts` and the Test page share, record_states.py:24-26) | Each run gains `measured` beside `run_contest`'s description. | — |
+| Models › Results, `_state_cell` (results_segment.py:534-561) | One plain line under the registration line (a normal state is quiet, skill §6); `cannot_be_verified` as its own grey state | "Measured on another server" / "○ Where measured: cannot be verified" |
+| Compare, `_fields` (results_segment.py:868-886) | One field after **Registration**: `_Field("Result", "Measured", …, ref="measured")`. Differences-only shows it exactly when the rows differ. | "On another server: package demo-disease-20261202, imported 2026-12-02 08:10 UTC" / "On this server" / "Cannot be verified" |
+| Test page, `read_reports` (test_page.py:537-600) and `result_identity_rows` (test_page.py:1992-2031) | Each run gains `measured`; one row after **Version** | **Measured** "On another server: package demo-disease-20261202, imported 2026-12-02 08:10 UTC" / "○ Cannot be verified" (no row when here) |
+| Models › Recorded results, `record_block_html` (models_page.py:806) through `records_block_html` (models_page.py:857), the same for the operator's detail and the read-only view | One plain line in each record's block, from `contest[key]["measured"][run_id]` | "Measured on another server · package demo-disease-20261202" / "○ Where measured: cannot be verified" |
+| Loaded-model route (evaluations.py:332-370, :373-430; models :200-280) | Each record view gains `measured` (where, package, imported_at). The read-only view, "Recorded results of the model in use" (models_page.py:93-99), draws the route's answer with the same `record_block_html`. | as above |
+| Model list rows and the Diagnosis card: `model_list.recorded_tests` (model_list.py:507-540), `renderers.RecordedTests` and `recorded_tests_text` (renderers.py:1693-1744), read by `diagnosis_card._recorded_html` (diagnosis_card.py:896-904) | `RecordedTests` gains `imported` and `where_unknown` counts; the text adds them as notes after its one " · " | "Recorded results: 3 · 2 measured on another server" / "…, where 1 was measured cannot be verified" |
+| Models › Usage history, `usage_entry_html` (models_page.py:1613-1667) | A branch for `imported` | What "Imported", detail "run <run_id>", result "from package demo-disease-20261202" |
+
+Each fact once per screen: the package and time on the Test page's Result and in Compare, the plain line in
+Results' table and each record's block, the counts in the one-line states, the event in Usage.
+
+### I.6 The UI (WebUI skill; English)
+
+#### I.6.1 Models: Export with its workspace (E.7's rows, amended)
+
+What always goes, then the three choices together, then their total (PK2-UX-8):
+
+| Row | Words |
+|---|---|
+| **Model** | "Its whole run: 5 saved files and its training logs" (unchanged) |
+| **Workspace** | unchanged |
+| **Trained from** | ☑ **Include the runs it was trained from** (`gr.Checkbox`, `#shep-mp-export-ancestors`, ticked) with ⓘ `models-export-ancestors`. Info: "Its base run: 3 saved files, 140 MB" / "2 earlier runs: 7 saved files, 320 MB". Unticked, a visible line under it, led by the consequence: "▲ Left out: the other server cannot fine-tune, continue or branch from them." |
+| | When the chosen file's best weights are in a run that does not go (`best_weights_in`, I.2.1), a second line: "▲ Continue of this model will be refused there: its best weights are in base · GATv2 2026-11-28 10:15." |
+| | No ancestor in this workspace: no box, and the row reads "Nothing: it is a base model" or "▲ Its base is in workspace other-ws: the other server cannot fine-tune, continue or branch from it." (E.7's ▲ kept, SPEC.md:1251) |
+| | The chain also goes on elsewhere: a plain line "And 1 earlier run in workspace other-ws: recorded, not carried." |
+| **Test results** | ☐ **Include its test results and test data** (`gr.Checkbox`, `#shep-mp-export-results`, unticked) with ⓘ `models-export-results`. Info unticked: "They stay on this server." Ticked: "4 test results, measured on 2 data versions: 18 MB" or "No test results are kept here for the models it carries." What stays, a line per cause: "1 more has no kept report and stays here." / "1 more does not pass its checks here and stays." |
+| | Ticked and something will go, a visible line under it: "▲ Its test data may hold patient-level cases. Keeping it safe is the hospital's and your responsibility." |
+| | Dimmed and unticked, with its phrase: "Needs a results registry" / "Results registry not usable" |
+| **Include the source files** | unchanged (E.5) |
+| **Size** | The total for the three boxes as they are (`need_bytes` without its margin) |
+| **Package name**, **Transfer folder** | unchanged (E.5) |
+
+- **Note:** "A model always travels with the workspace it was trained on." ("Its evaluation records stay here." is
+  dropped: SPEC.md:1255. E.5's "No evaluation data or patient data goes in." is the workspace form's only.)
+- **Footer line**, after E.5's: "The package would list more than 2,000 files."
+- **E.6's Holds row** reads the parts that travel, joined in prose: "A model, the runs it was trained from, its
+  workspace, test results and source files". **E.6's Done** says what stayed: "1 test result stayed here: it does
+  not pass its checks." (the child's count, I.2.3).
+
+#### I.6.2 ⓘ texts (each checked with `help.budget_problems(text, help.TEXT_BUDGET)` at `22c32ac`: no problem)
+
+Each lead states the risk of the choice (PK2-UX-6).
+
+`models-export-ancestors` ("Runs it was trained from"):
+
+```
+Unticked, the runs it was trained from stay here, and show grey there.
+- The other server cannot fine-tune, continue or branch from a run left out.
+- Continue of this model is refused there if its best weights are in one.
+- Ticked, each of those runs travels whole, and the package is larger.
+```
+
+`models-export-results` ("Test results and test data"):
+
+```
+Ticked, test data that may hold patient-level cases leaves this server.
+- Once exported, keeping it safe is the hospital's and your responsibility.
+- Its test results go with it, with the rank of each case.
+- Its reports also name the folders on this server where they were measured.
+- Without a results registry there, the rest is imported without them.
+Ref: SHEPHERD_REGISTRY
+```
+
+`datasets-import-results` ("Test results and test data"), by the import box (I.6.3):
+
+```
+Ticked, its test results and test data are added to the results registry here.
+- Its test data may hold patient-level cases.
+- Keeping it safe here is the hospital's and your responsibility.
+- Unticked, the model is imported without them and they stay on the drive.
+Ref: SHEPHERD_REGISTRY
+```
+
+`models-not-here` ("Not on this server"), by the grey Parent row (I.6.4):
+
+```
+A run this model was trained from, recorded by the package it came in.
+- Its files are not on this server, so it cannot be chosen or loaded.
+- Its link to the run under it is checked against that run's own file.
+- Runs the package did not carry are as the exporting server recorded them.
+```
+
+`datasets-package` (E.10, amended; its lead of 85 characters is E.10's, unchanged):
+
+```
+A folder the server writes or reads to move a workspace, its models and source files.
+- Every file is checked again on the server that imports it.
+- Test results and test data go only when ticked on Models.
+- Eject the drive on the server's desktop before unplugging it.
+Ref: shepherd-package/1, SHEPHERD_TRANSFER_DIR
+```
+
+The must-know facts are also visible text (skill §7): the left-out line and the best-weights line, the ▲ duty lines
+on both forms, the dimmed phrases.
+
+#### I.6.3 Datasets: the import form and its end (E.2, E.3)
+
+**The Holds column** (E.2 I3) gains "test results": "Workspace, 2 models, test results, sources".
+
+**I4 rows** gain, after **Models**:
+
+| Row | When | Words |
+|---|---|---|
+| **Trained from** | `lineage_grey` > 0 | "○ 2 earlier runs are not in it: Models shows them grey." |
+| **Test results** | the record has results | ☑ **Add its test results and test data** (`gr.Checkbox`, `#shep-ds-pkg-results`, ticked; owner question Q3) with ⓘ `datasets-import-results`. Info: "4 test results and 2 data versions to add: 18 MB in the results registry" / "3 test results to add, 1 already here, on 1 data version already here" / "All 4 already here". Ticked with something to add, a visible line: "▲ Its test data may hold patient-level cases. Keeping it safe here is the hospital's and your responsibility." Unticked: "○ Left out: the model is imported without them." |
+| | no usable registry | Unticked and dimmed, with the registry notice's phrase (R-WHY, skill §9), which leads to Settings › Data locations: "Needs a results registry" / "Results registry not usable". Short of space: "▲ Not added: needs 1.2 GB free in the results registry, 0.4 GB is free." |
+| | per-label causes | The row's Details › rows: "demo-cohort: a data version of this name here holds other data." |
+
+**To copy** stays the drive-to-workspace bytes (SPEC.md:1083); the results' bytes are on the registry's disk, said in
+the row's info.
+
+- **Need lines**: "Everything in it is here already." also needs no result to add while the box is ticked.
+- **Stages (E.3)**: "Check the test results" between "Copy and check the models" and "Publish", only when results
+  are imported. "Read the package" shows its bar (it hashes every file now).
+- **Done (E.3)**: "● Imported from demo-disease-20261202: 2 models and 4 test results added." When results were
+  added, the duty line again: "▲ Its test data may hold patient-level cases. Keeping it safe here is the hospital's
+  and your responsibility." A line when any is not added: "▲ 4 test results were not added. Details ›" with **Why**.
+  When any was kept but not registered: "▲ 1 test result was kept, not registered. Details ›".
+- **Failed (E.3)**: the lead is the job's first sentence (I.3.7), which names the file and the check; the Then line
+  is I.3.7's next step.
+
+#### I.6.4 Models › By family and the details
+
+- **The grey node** (I.4): "○ Not on this server", run words, task words. Its own dotted look, at 4.5:1, no hover
+  fill, no pointer, no focus.
+- **The selected lit child's Parent row** (`models_page.parent_html`, models_page.py:956-993) gains a state
+  `recorded`: "○ Not on this server: base · GATv2 2026-11-28 10:15" (`run_words`, PK2-UX-7), with ⓘ
+  `models-not-here`. Its **Details ›** rows:
+  - **Task** "Base model"
+  - **Dataset** "Same as this workspace's", or its 12-hex fingerprint with ⧉ when it differs
+  - **Files** "3 saved files", then the recorded ones, each 12 hex with ⧉
+  - **Checked here** "When it was imported" (`carried`) / "No: as the package recorded it"
+  - **Earlier** one line per higher generation: its run words, then its first recorded file's 12 hex with ⧉ (only
+    when there are any)
+  - **Recorded by** "package demo-disease-20261202, imported 2026-12-02 08:10 UTC"
+
+#### I.6.5 Read-only viewers and narrow layouts
+
+- **Read-only:** E.8 holds. The export aside is drawn locked, and its boxes are not drawn. A viewer sees "Recorded
+  results of the model in use" (models_page.py:93-99), drawn from the loaded-model route's answer by the same
+  `records_block_html`; each record carries the route's `measured`, so the viewer sees the same "Measured on another
+  server" line. It holds no path and no case.
+- **Narrow:** grey nodes wrap and indent as nodes do (E.9). Each box's lines sit on rows of their own under it.
+
+#### I.6.6 Word constants (E.12 gains, in `package_panel.py`, each pinned)
+
+`ANCESTORS_LABEL` "Include the runs it was trained from"; `RESULTS_LABEL` "Include its test results and test
+data"; `IMPORT_RESULTS_LABEL` "Add its test results and test data"; `ANCESTORS_LEFT_OUT` "▲ Left out: the other
+server cannot fine-tune, continue or branch from them."; `BEST_WEIGHTS_LEFT_OUT` "▲ Continue of this model will be
+refused there: its best weights are in {run}."; `RESULTS_DUTY` "▲ Its test data may hold patient-level cases.
+Keeping it safe is the hospital's and your responsibility."; `RESULTS_DUTY_HERE` "▲ Its test data may hold
+patient-level cases. Keeping it safe here is the hospital's and your responsibility."; `RESULTS_OFF` "They stay on
+this server."; `RESULTS_LEFT_OUT` "○ Left out: the model is imported without them."; `NO_RESULTS_HERE` "No test
+results are kept here for the models it carries."; `NOT_HERE` "Not on this server" (`model_list.py`);
+`MEASURED_ELSEWHERE` "Measured on another server" and `WHERE_UNVERIFIED` "Where measured: cannot be verified"
+(`renderers.py`, shared by Results, Recorded results and the Diagnosis card). Leads stay at 20 words or fewer,
+phrases at 5 or fewer, with no semicolon (E.12).
+
+### I.7 Code plan
+
+#### I.7.1 Modules and signatures
+
+**`src/kg/package_format.py`** (built by P1; changed):
+
+```python
+FORMAT = "shepherd-package/1"                       # unchanged; `lineage` and `results` required (I.1.1)
+IMPORT_RECORD_FORMAT = "shepherd-package-import/1"  # unchanged; `lineage` required (I.1.7)
+TOPS = ("workspace", "runs", "sources", "results")
+LINEAGE_MAX = 32; LINEAGE_FILES_MAX = 16; RESULT_RECORD_MAX_BYTES = 16 * MB
+VERSION_MANIFEST_FILE, VERSION_FILES, REPORT_FILE, OUTPUT_FILES, RESULT_KINDS, RUN_ID_PATTERN   # I.1.6
+@dataclass(frozen=True) class Generation: layout: str; run: str; task: Optional[str]; stage: Optional[str]
+    operation: Optional[str]; family_id: Optional[str]; dataset_fingerprint: Optional[str]
+    parent_run: Optional[str]; parent_sha256: Optional[str]; files: int
+    checkpoints: Tuple[Tuple[str, str], ...]                  # (file, sha256)
+    carried: Optional[bool] = None                            # the import record's only
+@dataclass(frozen=True) class ResultVersion: label: str; kind: str; manifest_sha256: str
+@dataclass(frozen=True) class ResultReport: label: str; run_id: str; report_sha256: str
+    checkpoint_sha256: str; registered: bool
+@dataclass(frozen=True) class Results: versions: Tuple[ResultVersion, ...]; reports: Tuple[ResultReport, ...]
+# Manifest gains, after `members`: lineage: Tuple[Generation, ...]; results: Optional[Results]
+def parse_lineage(data: bytes) -> Tuple[Generation, ...]         # the record's rules; PackageRefused
+def encode_lineage(generations: Sequence[Generation]) -> str
+def check_member(source: Path, *, within: Path, size: int, sha256: str, shown: str,
+                 advance: Optional[Callable[[int], None]] = None, chunk: int = 1 << 20) -> None
+def copy_member(..., shown: Optional[str] = None) -> str         # `shown` names it in every refusal's words
+def _refusal(words: str, why: str, state: str = "unreadable", place: Optional[str] = None) -> PackageRefused
+# PackageScan names the first offending path in its problem's words (I.3.7)
+```
+
+**`src/evaluation/package_results.py`** (new; layer `src.evaluation`). The only package-side importer of
+`cohort_registry`, `report_store`, `sidecar` and `registration`. It never imports `src.api.services.uploads`, and
+the layers contract already keeps it from `src.api` and `src.webui`.
+
+```python
+class ResultsRefused(ValueError):                # .words: a member's package path and the reader's words
+    def __init__(self, words: str) -> None
+def check_result(version, report: Path, *, report_sha256: Optional[str], checkpoint_sha256: str,
+                 binding: Optional[Tuple[Mapping[str, str], str]]) -> Dict[str, Any]         # I.2.3
+@dataclass(frozen=True) class ResultCopy: path: str; source: Path; within: Path; size: int; sha256: str
+    checkpoint_sha256: Optional[str]           # None for a version's file
+@dataclass(frozen=True) class Gathered: results: Optional[Results]; copies: Tuple[ResultCopy, ...]
+    bytes_by_checkpoint: Mapping[str, int]; version_bytes: Mapping[str, int]
+    staying: Mapping[str, int]                 # cause ("unchecked", "not_kept") -> count
+def gather(registry: Path, checkpoints: Mapping[str, Path], *,
+           binding: Optional[Tuple[Mapping[str, str], str]] = None) -> Gathered               # I.2.3
+@dataclass(frozen=True) class ResultsPreview: states: Tuple[Tuple[str, str, str], ...]
+    versions: Tuple[Tuple[str, str], ...]; causes: Mapping[str, str]; need_bytes: int
+    free_bytes: Optional[int]
+def preview(registry: Path, results: Results, members: Mapping[str, Member]) -> ResultsPreview    # I.3.8
+@contextmanager
+def owned_staging(registry: Path, job_id: str) -> Iterator[Path]  # removed, and .incoming when empty, on every exit
+@dataclass(frozen=True) class Staged: staging: Path; versions: Mapping[str, str]      # label -> add|here|not_added
+    runs: Mapping[Tuple[str, str], str]; why: Mapping[str, str]
+def stage(manifest: Manifest, package: Path, staging: Path, registry: Path, *, bound: Mapping[str, str],
+          dataset_record_sha256: str, checkpoints: Collection[str], device_ok: Callable[[], bool],
+          advance: Callable[[int], None]) -> Staged                   # I.3.3, I.3.4; raises ResultsRefused
+def commit(staged: Staged, registry: Path, manifest: Manifest, *, package: str,
+           files: Mapping[str, Path]) -> Tuple[Tuple[str, str, str, Optional[str]], ...]  # I.3.6
+NO_REGISTRY = "no results registry was given"
+```
+
+**`src/evaluation/cohort_registry.py`** (one writer, beside `commit_import`):
+
+```python
+def publish_staged(staging: Path, registry: Any, label: str, run_id: Optional[str] = None) -> Path
+    # staging/versions/<label> (or its reports/<run_id>) renamed into the registry without replacing anything
+    # (file_modes.publish_directory); versions/ and reports/ resolved first (_registry_directory,
+    # report_store_directory(create=True)), as commit_import resolves them (cohort_registry.py:2074-2092)
+```
+
+**`src/evaluation/report_store.py`**: `USAGE_KINDS += ("imported",)`; `IMPORTED_FILE = "imported.json"`;
+`write_imported(run_dir, *, package, manifest_sha256, report_sha256, checkpoint_sha256, revision, at=None)`;
+`read_imported(run_dir, report_sha256) -> Tuple[Optional[Dict[str, Any]], Optional[str]]`; `record_import(version,
+*, run_id, report_sha256, checkpoint_sha256, package, manifest_sha256, revision, at=None) -> Dict[str, Any]`;
+`StoreScan.imported`, `StoreScan.imported_unread`, filled by `scan_report_store`.
+
+**`src/evaluation/package_transfer.py`** (built by P3; changed): `REFUSAL_REASONS` gains `"results"`;
+`IMPORT_STAGES` gains `"results"`; `ExportRequest` gains `lineage: Tuple[Generation, ...] = ()` and
+`registry: Optional[Path] = None`; `ImportRequest` gains `registry: Optional[Path] = None`; `ImportResult` gains
+`results`. New `_check_members`, `_named_sources` (shared by `_checked_sources` and the import), the reused
+workspace's bound-file check, `_export_results` and `_import_results`. Only the last two import `package_results`,
+lazily.
+
+**`src/api/services/packages.py`** (built by P4; changed): the `ExportForm`, `ExportPlan`, `ImportForm` and
+`ImportPreview` fields of I.2 and I.3.8; `_chain` returns the lineage parts; `_results_plan` and `_results_preview`
+are the only functions that import `package_results`, lazily.
+
+**`src/utils/checkpoint_paths.py`**: `ListedCheckpoint.best_weights`, read beside `best_k`.
+**`src/api/services/server_lists.py`**: `CheckpointItem.best_weights_run`; `FamilyRow.lineage`;
+`family_rows(..., recorded=None)`; the `recorded` state; `list_family` reads the import records; `_report_items`
+attaches `measured`.
+
+**`src/api/services/record_states.py`**: `measured_where`; `contest_states`' `measured`.
+**`src/api/services/results.py`**: the row's `measured` and `imported`, and three `long_rows` columns.
+**`src/api/routes/evaluations.py`**: each loaded record view's `measured`. **`src/utils/settings_store.py`**:
+`APPLY_GATES[KEY_REGISTRY]`.
+
+**Scripts**: `export_package.py` gains `--lineage`, `--results` and `--registry`. `import_package.py` gains
+`--registry`, the results lines, and the registry staging under "What it owns".
+
+#### I.7.2 The D7 contract's replacement
+
+1. **The forbidden contract stays** (`.import-linter.ini:112-125`): `package_format`, `package_transfer` and
+   `packages` may not import the registry, the report store, the ledger, registration or uploads directly. Its
+   `name` becomes "Packages reach evaluation data only through package_results (D7, decision 2)", and its comment
+   says why `allow_indirect_imports` (.import-linter.ini:125) admits `package_results`.
+2. **One module.** `src.evaluation.package_results` is the only module of the package code that imports those
+   four. The layers contract already keeps it from `src.api` and `src.webui`.
+3. **The reader refuses results a record does not declare** (I.1.5, cross-check 8): a record with `results: null`
+   that lists any `results/` member is not readable. This is the structural half: no export that left the box
+   unticked can be read as carrying evaluation data, whatever its files.
+4. **Only when ticked.** An import-site test parses `package_transfer.py` and `packages.py` and asserts that
+   `package_results` is imported only inside `_export_results`, `_import_results`, `_results_plan` and
+   `_results_preview`. Each is called only when a box is ticked, or when the record has `results` (the preview).
+   The existing import pin of `package_format` (test_package_format.py:1061-1069) gains its new names. Matching
+   pins list the `src` modules `package_transfer` and `packages` import.
+5. **Nothing opened when unticked.** The export opens test (test_package_export.py:105-141) plants a registry
+   beside the workspace. Unticked, no path under it is opened. Ticked, only these are: each version's `cohort.json`
+   (the registry's listing, as Datasets › Evaluation data reads it), the runs named for a carried checkpoint, the
+   bound files of the versions they were measured on, and the ledgers beside the carried checkpoints. Never
+   `usage.jsonl`, `notes.jsonl`, `imported.json`, a lock, `sources/`, or a run named for another checkpoint. The
+   import's twin: with the import box unticked, no path under the registry is opened.
+6. **Provenance pins.** The hashing site in `test_provenance_pins.ALLOWED` (test_provenance_pins.py:293) moves from
+   `copy_member` to the shared piece generator. `package_results` reads through the registry's readers and copies
+   with `copy_member`, so it adds no site.
+
+#### I.7.3 Lanes, order and file ownership
+
+P1 to P4 are built and merged. These lanes start from `wt/pk-int`. A file is edited by one lane at a time; every
+lane runs its related tests and `lint-imports`; no public name merges without its production caller (A22).
+
+| Lane | Owns | Deliverable | Rough size |
+|---|---|---|---|
+| **Q1 format** | `src/kg/package_format.py`, `tests/unit/test_package_format.py`, `tests/unit/test_provenance_pins.py` (its row) | I.1: required `lineage` and `results`, allow-list, caps, cross-checks (8 for `null`), pins, `check_member`, path and place in every refusal's words, the import record's every-generation `lineage` | 1 source (~+350 lines), 2 test files, ~40 tests |
+| **Q2 results** | `src/evaluation/package_results.py` (new), `src/evaluation/cohort_registry.py` (`publish_staged` only), `src/evaluation/report_store.py` (`imported` kind, `imported.json`, the scan's read), `.import-linter.ini`, `tests/unit/test_package_results.py` (new), the report store's scan test | I.2.3, I.3.3 to I.3.6 and I.5's mark as library functions, on a planted registry | 1 new source (~600 lines), 2 changed (~+150), 1 config, ~45 tests |
+| **Q3 transfer** | `src/evaluation/package_transfer.py`, `scripts/export_package.py`, `scripts/import_package.py`, `tests/unit/test_package_export.py`, `tests/unit/test_package_import.py`, `tests/fixtures/package_world.py` (a registry and a measured report) | Decision 6 with the two fingerprint checks, the record's read-back, lineage through the child, results through both jobs, the owned staging | 3 sources (~+500), 1 fixture, ~45 tests |
+| **Q4 readers** | `src/api/services/record_states.py`, `src/api/services/results.py`, `src/api/routes/evaluations.py`, and their tests (`test_record_states*.py`, `test_results_service*.py`, the loaded-model route's) | I.5's reads: `measured_where`, `contest_states`' `measured`, the rows, the route's field | 3 sources (~+150), ~20 tests |
+| **Q5 service** | `src/api/services/packages.py`, `src/api/services/server_lists.py`, `src/utils/checkpoint_paths.py` (`best_weights`), `src/utils/settings_store.py`, and tests `test_packages_service.py`, `test_server_lists_family*.py`, `test_checkpoint_paths*.py` (its row), `test_server_settings.py` (gate row), `tests/integration/test_package_round_trip.py` | I.2.1, I.2.2, I.3.8, I.4's reader, `_report_items`' `measured` | 4 sources (~+450), ~35 tests, the round trip's 6 steps |
+| **P5 GUI** (not built; absorbs I.6) | as F.6, plus `results_segment.py`, `test_page.py` (the Measured row), `models_page.py` (Parent row, record block line, Usage branch), `model_list.py` (grey nodes, `recorded_tests`), `renderers.py` (`RecordedTests`, the shared words), `style.py` (`.shep-fam-gone`), the Datasets import form (the box), the five help topics, the mockup first (skill §12) | I.6 | ~10 sources, ~35 unit tests, 11 browser states |
+| **Integration** | `SPEC.md` (this section and its deviations), `docs/ARCHITECTURE.md`, both guides (the registry's Apply gate, the boxes, the rollback note of I.1.8) | Full suite, screenshots, review | docs only |
+
+**Merge order: Q1 → Q2 → Q3 → Q4 → Q5 → P5 → Integration.** Q3 and Q4 share no file and may be built in parallel
+once Q2 merges. Q5 follows both: its round trip asserts Q4's rows and drives Q3's children. P5's mockup may start at
+once.
+
+### I.8 Tests
+
+Every test of a new guard must fail against a broken variant of that guard; the lane records it (G).
+
+**Unit** (`test_package_format.py`, Q1):
+
+- Round trips with and without lineage and results. A record without `lineage` or `results` reads "does not
+  follow its format". `shepherd-package/2` reads `newer`.
+- Each cross-check of I.1.5 is refused by its place, and the words carry that place and no value: a gap in the
+  lineage, a junction elsewhere, a report for an uncarried checkpoint, a run id not named for its checkpoint, two
+  outputs, a version folder holding an unbound name, results in a workspace package, **a model package with
+  `results: null` that lists a `results/` member**.
+- Paths refused: `results/demo./cohort.json`, `results/x/reports/<run>/report.json` (not flattened),
+  `results/x/evaluations.json`, `results/x/<run>/notes.jsonl`, `results/x/<run>/imported.json`.
+- The six restated names pinned equal to `cohort_registry`'s.
+- `check_member`: never writes, refuses a link, a FIFO without blocking, more and fewer bytes, a digest. Each
+  refusal names the package path and the check.
+- `scan_package`: a link and a non-file are refused naming the first offending listed path.
+- The import record: every generation kept with `carried`, the 1 MB cap, a record without `lineage` skipped.
+
+**Unit** (`test_package_results.py` and the report store's scan, Q2), on a registry planted with one supplied cohort
+(ranks), one KG edge set (scores) and one generated split:
+
+- `gather` finds exactly the carried checkpoints' kept reports. It leaves out another checkpoint's report, without
+  opening it, a report under a version whose block differs, and, with `binding`, one bound to another graph.
+  `staying` counts each by its cause; a ledger record with no kept report counts as `not_kept`.
+- `registered` follows the ledger (`find_run` and the report digest), and an unreadable ledger reads false.
+- `check_result` is the one check: a test calls it through `gather` and `stage` with the same bad report and gets
+  the same refusal.
+- `stage` refuses, naming the member, each of: a restamped `cohort.json`, a `samples.json` its manifest does not
+  bind, a report's block, a run not named for its checkpoint, an output digest, and a version bound to another
+  graph.
+- Each conflict of I.3.4 gives its state.
+- `commit`: no-replace renames; every published run holds `imported.json` before its rename; a busy usage lock
+  leaves the run published with its mark, ▲; registration goes through `register_report` with `environ=None`, only
+  for `added` runs; an `already_here` run the exporter registered is not registered and says so; a registry that is
+  not the deployment's gives "kept, not registered: not the deployment's registry"; `LedgerBusy` gives "kept, not
+  registered".
+- `owned_staging`: a refusal inside it leaves no `<registry>/.incoming`.
+- The scan: a matching `imported.json` reads `imported`; one naming other report bytes, or one that cannot be read,
+  reads `imported_unread`; a usage history that is not UTF-8 changes no mark.
+
+**Unit** (`test_package_export.py`, `test_package_import.py`, Q3):
+
+- *Export:* ancestors unticked carries only the model's run, with the ancestors in `lineage`. A lineage that does
+  not meet the runs is refused. Results ticked: the members are exactly I.1.3's; a result the target's binding
+  check would refuse stays. Unticked: the planted registry is never opened. A record corrupted on the drive after
+  the write is refused at read-back.
+- *Decision 6:* a wrong digest at the right size, for each of these, exits 1 and adds nothing (workspaces, sources
+  folder and registry unchanged), with words naming the path and "checksum":
+  - a source to add;
+  - a source already kept;
+  - a source with no folder set;
+  - `workspace/kg.json` into an existing workspace;
+  - a checkpoint and a log of a run already here;
+  - a fixture file when one is here;
+  - a results member, with and without a registry, and with the import box unticked.
+- *The two fingerprint checks:* a package whose `sources/hp.obo` is intact but not the source its dataset record
+  names fails at step 2, into a new and an existing workspace alike, before anything is acquired. A package whose
+  `workspace/kg.json` is intact against its listing but not the file its split manifest binds fails into an
+  existing workspace, as it already does into a new one.
+- *The residual:* acquire receiving other bytes after the pass (monkeypatched) exits 1, saying what was kept.
+- *Decision 4 kept:* the tests at test_package_import.py:252 and :297 still exit 0.
+- *Words against bytes:* a record whose `parent_sha256` differs from the checkpoint is refused by file and field.
+- *Lineage:* the import record holds every generation, carried ones with `carried: true`, and a junction the bytes
+  do not confirm is refused.
+- *Results:* no registry gives ▲ with the rest imported (exit 0). A label holding other data gives ▲. A tampered
+  report, restamped in the record, fails the whole import at step 4, and no source is kept. **Run by hand, a
+  refusal at step 4 leaves no `<registry>/.incoming`.**
+
+**Unit** (Q4): `measured_where` for here, another server, an unreadable mark and an unscanned store;
+`contest_states`' `measured` by run id; the results rows and `long_rows` columns; the loaded-model route's
+`measured` on an open surface.
+
+**Unit** (Q5): `ExportForm.from_inputs` and `ImportForm.from_inputs` defaults; `need_bytes` for each box (the NF-1
+reuse test, test_packages_service.py); the plan reads no registry unticked; `best_weights_in` for a continued run
+whose best epoch is in its parent; the results cause per registry state; the preview's results and version states
+and bytes; `nothing_to_add` with new results, ticked and unticked; the start's args, owned paths and inputs with the
+import box either way. The family view: lit wins, another workspace wins, a same-name run with other bytes stays ▲,
+a grey node is never an item, a carried run deleted later reads grey with the runs above it, the chain cap, a
+cycle, an unreadable import record skipped. The registry Apply waits while an import runs.
+
+**Unit** (P5): each surface of I.5's table draws its words for each state; the grey node's dotted look is pinned
+apart from `.shep-ctx` and `.shep-fam-bound`; the export form's rows in I.6.1's order; the import form's box and
+lines; every help text within `TEXT_BUDGET`.
+
+**Hostile packages** (G.2 gains):
+
+| Package | Refused at | Words |
+|---|---|---|
+| A source file with a wrong digest at its size | step 1 | "sources/hp.obo does not match the package: its checksum (SHA-256) differs." Nothing added. |
+| An intact source its dataset record does not name (restamped) | step 2 | "sources/hp.obo is not the source its workspace's dataset record names: …" |
+| An intact `workspace/kg.json` its split manifest does not bind (restamped), into an existing workspace | step 2 | "workspace/kg.json is not the file its split manifest binds: …" |
+| A report changed, record not restamped | step 1 | "results/…/report.json does not match the package: …" |
+| A report changed, record restamped | step 4, `check_result` | "the package's test results do not pass their own checks: results/…/report.json: …" |
+| A results path not flattened, or a ledger under `results/` | `parse_manifest` | Not readable: it lists a file this version does not take |
+| Results in a workspace package; `results/` members under `results: null`; a lineage gap | cross-check | Not readable: its record contradicts itself (<place>) |
+| A listed member that is a link | step 1, the scan | "the package is not readable: <path> is a link." |
+| A lineage naming a parent the child's bytes do not name (restamped) | step 3 | "… which the package's lineage does not hold." |
+| A checkpoint entry's words other than the file's (restamped) | step 3 | "… whose parent is not the one its package record lists." |
+
+**CPU round trip** (G.3 gains, `test_package_round_trip.py`, through the real runner):
+
+1. On A, measure the disease child on a fixture cohort with the real measurement, and register it.
+2. Export it with both boxes ticked. Import into B with a registry set. B's Models › Results row reads
+   `measured: another_server`, and so do the Test page's run, the record in Recorded results beside B's file
+   (`contest_states`) and the loaded-model route's answer once that model is loaded. The ledger beside B's file
+   holds the run, registered as on A. Every result file is byte-identical, and `imported.json` is beside each.
+3. Export the child again from A with ancestors unticked, into a fresh B. B's family view shows the base grey
+   (`recorded`), the child lit. `list_checkpoints` and every run choice hold no grey run.
+4. Delete the carried base from the first B: the family view shows it grey, with `carried: true`.
+5. One flipped byte in a result member fails the whole import. B's workspaces, store and registry are unchanged,
+   and B's registry holds no `.incoming`.
+6. An import into B with no registry set, and one with the import box unticked, add the model, with "Test results
+   not added".
+
+**Browser checks** (G.4 gains): states `mp_export_both`, `mp_export_ancestors_off` (the ▲ lines),
+`mp_export_no_registry`, `pkg_import_results`, `pkg_import_results_off`, `pkg_import_results_no_registry`,
+`mp_family_grey`, `results_imported` (Results and Compare), `records_imported` (Recorded results and the Diagnosis
+card), `test_result_imported`, and `readonly_records_imported` (the read-only viewer's "Recorded results of the
+model in use"), each at `LAYOUT_SIZES`. Grey nodes are no tab stop. Each fingerprint is drawn once per screen.
+
+### I.9 Risks
+
+1. **One more read of the package.** The integrity pass reads every member once before the copies, which usually
+   come from the page cache next. A package larger than free RAM is read twice: about 1 minute per 1.5 GB on USB 2
+   (estimated, not measured). Members never read before are now read once: up to 1.5 GB of sources, and the whole
+   package in an import into an existing workspace.
+2. **The residual of I.3.2.** A drive that changes its bytes between two reads in one job leaves the source files
+   acquired before it kept, and the import refused, saying so.
+3. **Reports name the exporting server's folders.** `checkpoint_path`, `data_dir` and R10 evidence paths are inside
+   `report.json` (sidecar.py:44-57, :262-263). They cannot be cut without changing the digest the ledger binds. The
+   ⓘ says it, and the read-only views keep stripping R10 paths (record_views.py:50-51).
+4. **Patient-level data on a drive.** A supplied version's `samples.json`, its exclusions' case ids and each
+   `ranks.json` row (cohort_registry.py:1089-1122; measurement.py:421-446) travel when ticked. An export's staging
+   left on a pulled drive stays until the next export from that server (C.5). The visible ▲ lines on both forms and
+   the ⓘ carry the owner's disclaimer.
+5. **Results after `PUBLISHED`.** A full registry disk, `LedgerBusy` or a registry that is not the deployment's
+   after the model is published leaves results ▲ not added, or kept and not registered. The job still reads
+   imported.
+6. **Code-revision skew.** A stricter reader on the target refusing an intact carried result fails the whole import
+   (decision 6, literally; owner question Q4). The failure says to import again with the test results left out, or
+   to update this server.
+7. **A version label taken by other data** cannot be renamed. Its results are ▲ not added.
+8. **The registry's Apply waits for any data job**, builds and exports included. That is a little more waiting than
+   needed, and simpler than a runner answer for one job kind.
+9. **Grey generations the package did not carry are claims** of the exporting server, said so in the details.
+10. **A deep or wide lineage** is cut to the nearest 32 generations and 16 files each, with the counts kept. So
+    `--lineage` stays under Linux's 128 kB limit for one argument (I.2.4).
+11. **The mark can be deleted.** A removed `imported.json` reads as measured here. Without signatures (H.5), a
+    file on the server's own disk is the strongest record this design has. An older slot shows no mark (I.1.8).
+
+### I.10 Open points for the owner
+
+True trade-offs only. Each has a design default above, so building need not wait.
+
+1. **The model's best weights in a left-out run.** Default: allowed, and the form now says so as visible ▲ text
+   (I.6.1), from the listing's own read of the record (I.2.1). The alternative carries that one run whatever the box
+   says: Continue works there, and the package is bigger than the box suggests.
+2. **A supplied data version's case source** (`sources/<sha>.json`, cohort_registry.py:1964-1993). Default: not
+   carried, since it also holds every case the version excluded, which were never measured. The version still
+   verifies and its results register (`kept_contents` checks only files kept in the version itself,
+   cohort_registry.py:3566-3580). On the target, its source reference reads as missing in Datasets › Evaluation
+   data.
+3. **Can the receiving server leave the test data out?** (S3, PK2-UX-10.) Without a choice, the only way for a
+   hospital to refuse possibly patient-level data is to unset its results registry for the whole server, although
+   decision 2 places its safekeeping on the hospital. Default in this design: a box on the import form, **Add its
+   test results and test data**, ticked, with the duty line and an ⓘ (I.6.3). Unticked, no `--registry` is passed,
+   nothing under the registry is opened, and the results are "not added: left out on import". Alternatives: the
+   box unticked by default, so the hospital opts in as the exporter did; or no box, the import always adding them
+   when a registry is set (the addendum then states so on the form).
+4. **An intact result this server's reader refuses** (PK2-UX-4). Default: the whole import fails, as decision 6
+   reads ("if there is a problem, this import fails"), and the words say to import again with the test results left
+   out (which Q3's box makes one click) or to update this server. Alternative: the boundary the owner accepted for
+   sources: a checksum or fingerprint mismatch fails the import (I.3.3 checks 1, 3 and the digests of `check_result`),
+   while a reader refusing the decoded contents of intact bytes (`build_record`, the version block, the binding)
+   makes that version or report ▲ "not added: this server cannot read it (<reader's words>)", and the model is
+   imported. The cost of the alternative: a restamped, internally inconsistent result is left out quietly instead of
+   stopping the import.
+
+### I.11 Review answers
+
+Each finding of the two reviews of 2026-12-02, and where it is answered.
+
+| Finding | Answer |
+|---|---|
+| S1, PK2-UX-1 | Fixed: the mark is read once by the store's scan and carried by `record_states` to every surface, the ledger's views, the Diagnosis card, the model list, the read-only view and the API included (I.5, I.6.5, I.8). Registration on import stays, narrowed by S12 and S13. |
+| S2 | Fixed: sources against the dataset record, new and reused workspaces alike (I.3.2, I.3.7, G.2). |
+| S3, PK2-UX-10 | Owner question Q3, with a box as the default (I.6.3, I.10). |
+| S4 | Fixed: the ▲ duty line on the import form and in Done (I.6.3). It shows while the box is ticked and something will be added; unticked, nothing reaches the server. |
+| S5 | Fixed: an existing workspace's package files against the split manifest's digests (I.3.2, G.2). |
+| S6 | Fixed: `owned_staging` around steps 4 to 7, listed under the script's "What it owns", with a by-hand test (I.3.1, I.8). |
+| S7 | Fixed in its first half: cross-check 8 refuses `results/` members under `results: null` (I.1.5, I.7.2). Its second half, passing the format to `_member_kind`, is not needed: with one format (PK2-UX-13) no record of another format lists them. |
+| S8 | Fixed: one `check_result`, called by `gather` with the exported workspace's binding and by `stage` (I.2.3). The service's plan alone skips the binding, since it hashes no workspace file; the child's count is final and said. |
+| S9 | Fixed: the path in link and non-file words, the place in a record's (I.3.7, I.8). |
+| S10, PK2-UX-12 | Fixed: the import record keeps every generation, `carried` said (I.1.7, I.4). |
+| S11 | Fixed: the mark is `imported.json` beside the report, read by the scan; the older slot and rollback are stated (I.1.8, I.5). |
+| S12 | Fixed: only results this import added are registered (I.3.6). |
+| S13 | Fixed: `environ` left `None` (I.3.6). |
+| PK2-UX-2 | Fixed: the grey node has its own dotted look and leads with its state. The `elsewhere` boundary stays as built, the reviewer's second option, with the reason (I.4): it names where a run on this server is, and one workspace's view never selects across workspaces. |
+| PK2-UX-3 | Fixed: visible ▲ lines, led by the consequence, for unticked ancestors, for best weights in a run that does not go, and for a base in another workspace (I.2.1, I.6.1). |
+| PK2-UX-4 | Owner question Q4; the default stays "fails", with a next step (I.3.3, I.3.7, I.10). |
+| PK2-UX-5 | Fixed: Compare's **Measured** field (I.5). |
+| PK2-UX-6 | Fixed: risk-first leads, one noun pair, the ▲ line only when something goes, each staying cause in its own words; the `--split` claim is dropped (I.2.3, I.6.1, I.6.2). |
+| PK2-UX-7 | Fixed: `run_words` on the node and the Parent row; higher generations listed under Details › Earlier (I.4, I.6.4). |
+| PK2-UX-8 | Fixed: the export form's rows reordered (I.6.1). |
+| PK2-UX-9 | Fixed: versions and bytes to add, the visible line, the registry notice's phrase (I.3.8, I.6.3). |
+| PK2-UX-11 | Fixed by S11's durable mark: an unreadable or mismatched mark, or an unscanned store, reads "Where measured: cannot be verified" (I.5). Its third state "neither record found" is not taken: a local result has no mark by design, and inferring "here" from a `test_run` usage entry would make every local result unverifiable whenever its version's usage file cannot be read. |
+| PK2-UX-13 | Fixed: one format string, `shepherd-package/1`, with the new keys required; decision row 24 replaced (I.1.1, I.1.8). |
+| PK2-UX-14 | Fixed: a next step per reason, Import again secondary, "checksum (SHA-256)" in the lead (I.3.7). |
