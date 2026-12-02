@@ -347,8 +347,12 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   lanes' tests pin them: `tests/unit/test_package_import.py` (the link, non-file and checksum words),
   `tests/unit/test_server_lists_packages.py` (its hand-made record and import record gain the new keys; "workspace/
   kg.json is a link") and `tests/integration/test_package_round_trip.py` (G.2's substring, I.3.7). Each new guard's
-  test was run against a broken variant of it (52 variants, each failing its test), and the hashing site of
-  `test_provenance_pins.ALLOWED` moved to the shared piece generator `_member_pieces` (I.7.2, item 6).
+  test was run against a broken variant of it (59 variants, each failing its test), and the hashing site of
+  `test_provenance_pins.ALLOWED` moved to the shared piece generator `_member_pieces` (I.7.2, item 6). Of the 59,
+  seven were added for reviews Q1-R1 and Q1-R2, whose broken variants had passed every test: check 4's parent
+  carried by its digest, check 3's link with no digest, the allow-list's whole run id, `encode_import_record`'s
+  1 MB bound, `last.pt` second in a generation, `carried` required in the import record, and (found by the
+  review's own variants once those were caught) the package's lineage kept only when the chain meets it by digest.
 - **2026-12-02, lane Q1 (I.2.4, open): the 100 kB bound of `--lineage` holds for the names runs have, not for
   every value the rules take.** 32 generations of 16 files with today's run, task and file names encode to about
   67 kB (pinned below 100 kB by `test_the_largest_lineage_of_plain_names_stays_one_argument`); with every text at
