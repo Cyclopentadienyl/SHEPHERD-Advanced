@@ -166,9 +166,10 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   nothing else in the file changed.
 - **2026-12-01, lane P4 (C.1): what the list considers, and its counts.** The 50-entry cap
   counts the entries judged (folders holding a record, and link entries); a folder without a
-  record costs one `lstat` and is skipped and counted (`Listing.skipped`), and the packages past
-  the cap are counted and never read (`Listing.more`, a field C.1 does not name, so a page can
-  say there are more). Files in the transfer folder are never considered. `Listing` gains both
+  record costs two stats (its `lstat`, then a `lexists` of its record; this line said "one
+  `lstat`" until review P4-R5 corrected it, 2026-12-01) and is skipped and counted
+  (`Listing.skipped`), and the packages past the cap are counted and never read (`Listing.more`,
+  a field C.1 does not name, so a page can say there are more). Files in the transfer folder are never considered. `Listing` gains both
   fields with 0 as their default; `as_dict` is unchanged. A folder name that is not text is
   listed unreadable, "its folder name is not valid text", shown with backslash escapes and
   never resolved; a record gone between the listing and the scan reads "its record is not there
@@ -200,7 +201,8 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   does not show, as private fields (`_workspace_dir`, `_fingerprint`, `_model`, `_transfer`,
   `_sources_dir`, `_not_trainable`; `_package_dir`, `_root`, `_into_dir`, `_sources_dir`,
   `_device`, `_manifest`, `_root_cause`), so a start reads nothing twice; `ExportPlan` adds
-  `total_bytes` and `margin()`. `ImportPreview.runs` states are `new`, `already_here`,
+  `include_sources`, `total_bytes`, `margin()` and `need_bytes` (the last two since review P4-R5,
+  below). `ImportPreview.runs` states are `new`, `already_here`,
   `conflict` and `fixture_differs`; `fixture` is `added` (it goes, with a new workspace too),
   `already_here`, `differs` or `none`; `sources` are `to_add`, `already_kept` or `not_added`;
   `need_bytes` is the bytes to copy, without `MIN_FREE_BYTES`, which the check adds.
@@ -212,9 +214,9 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   here.", "Trained on another dataset than this workspace's.", B.3's live-run words), `name`
   (A.5's words, or "A package named … is in the transfer folder. Choose a new name.", by
   `casefold`), `sources` ("It names no source files.", "Not all 4 are kept here: HPO.", or the
-  source files folder's setting words), `transfer_dir` (the setting's words; not there now:
-  `TRANSFER_DIR_MISSING_NOTICE`'s summary and action; "The service cannot write to the transfer
-  folder.") and `space` ("Needs 738 MB free there, 512 MB is free.", the need with its margin,
+  source files folder's setting words), `transfer_dir` (the setting's words, in every state:
+  not there now, `TRANSFER_DIR_NOT_THERE` since review P2R-1, below; "The service cannot write
+  to the transfer folder.") and `space` ("Needs 738 MB free there, 512 MB is free.", the need with its margin,
   since free must cover both). Import: `transfer_dir`, `package` (not listed; not complete, in
   the job's words; a record, a mode or a target other than the ones previewed: C.3's words),
   `workspaces_root`, `name` (the build's words for a name that is not one, "A workspace named …
@@ -252,6 +254,55 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   inputs of each file's stage (a base: the graph alone). Each guard's test was run against a
   broken variant of it (18 variants, each failing its test), and the D7 contract against an
   import of `src.api.services.uploads` into the service (lint-imports: broken).
+- **2026-12-01, review P2R-1 (D.2, D.6): a transfer folder not there now has one problem
+  sentence of its own.** `transfer_directory`'s problem for it is
+  `server_settings.TRANSFER_DIR_NOT_THERE` ("The transfer folder is not there now, so Datasets
+  cannot export or import a package. Plug in its drive on the server, or choose another folder in
+  Settings › Data locations. The setting is kept as it is and used again once the folder is there.
+  Ref: SHEPHERD_TRANSFER_DIR"), built from `TRANSFER_DIR_MISSING_NOTICE`'s parts as
+  `TRANSFER_DIR_NOT_SET` is from its notice's, never the refusal's "is refused … The operator
+  creates it". `_directory_setting` takes it as `missing` (it replaces the flag
+  `missing_is_state`). It quotes no value, so `deployment_view.problem_words` gives it as it is to
+  a viewer whose paths are hidden. The text form ("problem:" under "(not there now)"), the route,
+  `server_lists.list_packages` and the package service all say this one sentence: the service's
+  own `_missing_words` (the notice's summary and action) is gone, so `check_export`'s and
+  `check_import`'s `transfer_dir` word is the setting's problem in every state. D.6 does not name
+  the constant. The launcher's comparison of asked settings (`launch_instance._state`) still words
+  such a folder "(refused)": outside P2's and P4's files, open as P2 left it.
+- **2026-12-01, review P2R-2 (D.2): the guides say what an empty mount point is.** Both guides'
+  `SHEPHERD_TRANSFER_DIR` row tie "Not there now" to a folder that goes with the drive: a desktop
+  automount (`/media/<account>/<label>`) or a folder on the drive below a fixed mount point
+  (`<mount point>/shepherd`, made on the drive before it is saved). A fixed mount point itself
+  stays, empty, when the drive is out: it passes every check and is the server's own disk, so a
+  package exported then is written there, which Check says under its Holds line (`OWN_DISK`).
+  The Data locations paragraph says the same in a clause. Pinned by
+  `test_entry_documents.py::test_the_guides_say_an_empty_fixed_mount_point_is_the_server_s_own_disk`.
+- **2026-12-01, review P2R-3: docstrings as built.** `settings_store.save` names every
+  `KEPT_APART` pair its lock-time check covers; `server_settings`' `SHEPHERD_SOURCES_DIR` row
+  says the source files folder is kept apart from the transfer folder too; `data_locations.
+  changeable` and `key_html` list the folder not there now among the rows whose box stays open
+  ("Change to").
+- **2026-12-01, review P4-R2 (E.11): the Holds line counts every package.** `holds_words` counts
+  the items a list gives and those past its cap it only counts (`len(items) + Listing.more`;
+  `more` is 0 for every list but the transfer folder's), so 55 packages read "Holds 55
+  packages.", not 50. Screenshots before and after (1850x960, 1280x720) were taken.
+- **2026-12-01, review P4-R5 (F.1, D.3): the export's need is one rule.** `ExportPlan` carries
+  `include_sources` (the form's choice the plan was made for); `total_bytes` is the workspace,
+  the runs and, when they go, the source files; `need_bytes` adds the `margin()`. `check_export`
+  compares `need_bytes` with the folder's free bytes (so `start_export`, which refuses by
+  `check_export`, uses it too), and a form's need line (P5) says `need_bytes`. The private
+  `_export_needs` is gone. Before, `total_bytes` left the sources out, though its docstring said
+  otherwise.
+- **2026-12-01, reviews P4-R1, P4-R3, P4-R4: guards pinned by tests.** In
+  `test_packages_service.py`: everything-here with the source files folder empty (the four
+  sources to add, so `nothing_to_add` is False and the import can start); a three-level chain
+  (a branch of the disease child, trained for real, goes with the child and the base); the
+  fixture's bytes in `need_bytes` when it is added to a reused workspace; and a reuse form that
+  also names a new workspace refused as changed. Each new guard of this review was run against a
+  broken variant of it (11 variants, each failing its test). One test left stale between the
+  lanes is corrected: `test_source_settings.py`'s P2 placeholder asserted no Holds line for the
+  transfer folder ("its Holds line is lane P4's") and failed once P4 added the line, which lane
+  P4 did not run; it now asserts the empty folder's "Holds no package yet.".
 
 ---
 
