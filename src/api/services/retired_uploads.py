@@ -15,7 +15,13 @@ be patient-level data (BACKLOG 79 (e)).
 **At the service's start** (`sweep`, called from `src.api.main`'s lifespan) the
 source files folder and the results registry in effect each lose the
 receiver's own entries of their ``.incoming/`` that are older than a day, as
-its own sweep removed them, and nothing else: a job's staging
+its own sweep removed them, and so do the two in effect before the start
+applied a pending change of either (`folders`, read by the lifespan before that
+apply: the receiver staged its files where the folder was when they were sent,
+and a change saved but not applied is applied at the next start, the
+upgrade's own among them; *2026-12-02, the lane's review SRV-1: the sweep read
+the folders after that apply only, so a pending change left the old folder's
+entries unswept for good*). Nothing else is removed: a job's staging
 (``.incoming/<job_id>/``, the job runner's, `TrainingManager.open_records`), a
 younger entry, any other name, and an ``.incoming`` that is not a directory of
 its own (a link is never followed) are left as they are. An entry is removed
@@ -38,7 +44,7 @@ from src.config import server_settings
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["INCOMING", "LEFT_AFTER_SECONDS", "sweep", "sweep_folder"]
+__all__ = ["INCOMING", "LEFT_AFTER_SECONDS", "folders", "sweep", "sweep_folder"]
 
 #: Where the receiver staged a folder's sent files, beside its own contents.
 INCOMING = ".incoming"
@@ -105,17 +111,29 @@ def _folders(environ: Optional[Mapping[str, str]]) -> Iterable[Path]:
             yield Path(setting.value)
 
 
-def sweep(environ: Optional[Mapping[str, str]] = None) -> int:
-    """**At the service's start**: the receiver's left entries of the source
-    files folder and of the results registry in effect, removed (`sweep_folder`);
-    how many. Never raises: whatever fails is logged and left."""
-    removed = 0
+def folders(environ: Optional[Mapping[str, str]] = None) -> List[Path]:
+    """The source files folder and the results registry in effect, each that is
+    set: where the receiver staged what it was sent. None when they cannot be
+    read (logged): never raises."""
     try:
-        folders = list(_folders(environ))
+        return list(_folders(environ))
     except Exception as exc:  # noqa: BLE001 - a start never fails on this
         logger.warning("The folders the retired browser receiver used could not be read: %s", exc)
-        return 0
-    for folder in folders:
+        return []
+
+
+def sweep(environ: Optional[Mapping[str, str]] = None, *, also: Iterable[Path] = ()) -> int:
+    """**At the service's start**: the receiver's left entries of the source
+    files folder and of the results registry in effect, and of `also` (the two
+    in effect before the start applied a pending change, `folders` read then),
+    removed (`sweep_folder`), each folder once; how many. Never raises: whatever
+    fails is logged and left."""
+    removed = 0
+    swept: List[Path] = []
+    for folder in [*also, *folders(environ)]:
+        if folder in swept:
+            continue
+        swept.append(folder)
         try:
             gone = sweep_folder(folder)
         except Exception as exc:  # noqa: BLE001 - a start never fails on this

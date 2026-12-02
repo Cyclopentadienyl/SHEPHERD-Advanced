@@ -8,14 +8,17 @@ takes its place: the receiver's own ``.incoming/up-*`` entries older than a day
 in the source files folder and the results registry in effect go, a case
 file's directory with the user's file in it included; a job's staging, a
 younger entry, any other name, a link's target and an ``.incoming`` that is a
-link are left; the lifespan runs it after the saved settings are applied, and
-a start never fails on it.
+link are left; the lifespan runs it after the saved settings are applied, over
+the folders in effect then and those in effect before (a pending change the
+start applies leaves no leftover in the folder it moves away from), and a start
+never fails on it.
 
 Module: tests/unit/test_retired_uploads.py
 """
 from __future__ import annotations
 
 import inspect
+import json
 import os
 import time
 from pathlib import Path
@@ -120,19 +123,66 @@ def test_the_start_sweeps_the_source_files_folder_and_the_registry_in_effect(tmp
 
 def test_the_lifespan_sweeps_after_the_saved_settings_apply_and_never_fails_the_start(
         tmp_path, monkeypatch):
-    """The lifespan runs the sweep once the saved data locations are applied (the folders in
-    effect then), and a sweep that fails is logged, never raised."""
+    """The lifespan reads the folders in effect before the saved data locations are applied
+    and runs the sweep once they are, over those and the folders in effect then; a read or a
+    sweep that fails is logged, never raised."""
     import src.api.main as api
 
     source = inspect.getsource(api.lifespan)
-    assert source.index("_apply_saved_settings()") < source.index("_sweep_retired_uploads()") < (
+    assert source.index("receiver_folders = _retired_upload_folders()") < source.index(
+        "_apply_saved_settings()") < source.index("_sweep_retired_uploads(receiver_folders)") < (
         source.index("initialize_pipeline()"))
 
-    def broken(environ=None):
+    def broken(environ=None, **_):
         raise OSError("disk gone")
 
     monkeypatch.setattr(retired_uploads, "sweep", broken)
-    api._sweep_retired_uploads()   # logged, not raised
+    monkeypatch.setattr(retired_uploads, "folders", broken)
+    assert api._retired_upload_folders() == []   # logged, not raised
+    api._sweep_retired_uploads([tmp_path])   # logged, not raised
+
+
+@pytest.mark.parametrize("key", ["registry", "sources_dir"])
+def test_a_pending_change_the_start_applies_leaves_no_leftover_in_the_folder_it_left(
+        tmp_path, monkeypatch, key):
+    """The receiver staged each file in the folder in effect when it was sent. A change of the
+    results registry or the source files folder saved but not applied is applied at the next
+    start (the upgrade's own among them), so the start's sweep covers the folder it moves away
+    from as well as the one it moves to (the lane's review SRV-1, 2026-12-02: the sweep read
+    the folders after the apply only, and the old folder's leftovers, a case file among them,
+    stayed for good). Each keeps a younger entry, a job's staging and any other name."""
+    from fastapi.testclient import TestClient
+
+    import src.api.main as api
+    import src.api.services.data_locations as dl
+    from src.api.services import training_manager as tm
+    from src.config import server_settings
+    from src.config.deployment_settings import ENV_SETTINGS_FILE, FORMAT
+
+    old, new = tmp_path / "old", tmp_path / "new"
+    _folder(old)
+    _folder(new)
+    settings = tmp_path / "settings" / "deployment.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"format": FORMAT, "applied": {key: str(old)},
+                                    "saved": {key: str(new)}}))
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(settings))
+    for name in ("SHEPHERD_REGISTRY", "SHEPHERD_SOURCES_DIR", "SHEPHERD_WORKSPACES_ROOT",
+                 "SHEPHERD_KG_PATH", "SHEPHERD_CHECKPOINT_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tm, "training_manager", manager)
+    monkeypatch.setattr(dl, "training_manager", manager)
+    monkeypatch.setattr(tm, "job_records_directory", lambda *_, **__: None)
+    in_effect = {"registry": server_settings.cohort_registry,
+                 "sources_dir": server_settings.sources_directory}[key]
+    assert in_effect().value == old.resolve()
+
+    with TestClient(api.app):
+        assert in_effect().value == new.resolve()   # applied at the start
+    left = sorted(["up-" + "ab" * 16, "sources-20261129-074500-abcdef", "up-notes.txt"])
+    for folder in (old, new):
+        assert sorted(p.name for p in (folder / ".incoming").iterdir()) == left, folder
 
 
 @pytest.mark.parametrize("name", [UP, f"{UP}.part", "up-" + "A" * 32, "up-0123", "UP-" + "0" * 32,

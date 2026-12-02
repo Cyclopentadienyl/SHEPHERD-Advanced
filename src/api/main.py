@@ -65,7 +65,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -917,13 +917,18 @@ async def lifespan(app: FastAPI):
     # running reads interrupted, and the paths it owned are removed; nothing
     # is relaunched.
     _open_job_records()
+    # **The folders the retired browser receiver staged into, read first** (the
+    # source files folder and the registry in effect now): the apply below can
+    # move either, and what the receiver left stays where it was sent.
+    receiver_folders = _retired_upload_folders()
     # **A saved change of the data locations applies at the start** (UI-06),
     # before anything reads them, when nothing holds the old GPU lock.
     _apply_saved_settings()
-    # **Then what the retired browser receiver left in the folders in effect**
-    # (the owner's rule of 2026-12-01): its own staging older than a day, as its
-    # own sweep removed it, and nothing else (`retired_uploads.sweep`).
-    _sweep_retired_uploads()
+    # **Then what the retired browser receiver left**, in those folders and the
+    # ones in effect now (the owner's rule of 2026-12-01): its own staging older
+    # than a day, as its own sweep removed it, and nothing else
+    # (`retired_uploads.sweep`).
+    _sweep_retired_uploads(receiver_folders)
     try:
         # Attempt eager initialization if a pipeline is configured. A graph
         # alone or a checkpoint alone counts: `build_pipeline` refuses either,
@@ -1270,16 +1275,33 @@ def _apply_saved_settings() -> None:
         logger.warning(outcome.message)
 
 
-def _sweep_retired_uploads() -> None:
-    """At startup, after the saved data locations are applied: the retired
-    browser receiver's own staging (``.incoming/up-*`` in the source files
-    folder and the results registry in effect) older than a day removed
-    (`retired_uploads.sweep`), nothing else. Never stops the start: whatever
-    fails is logged and left."""
+def _retired_upload_folders() -> List[Path]:
+    """At startup, before the saved data locations are applied: the source
+    files folder and the results registry in effect then, where the retired
+    browser receiver staged what it was sent (`retired_uploads.folders`), so a
+    pending change the start applies hides neither from the sweep. Never stops
+    the start: a read that fails is logged and gives none."""
     from src.api.services import retired_uploads
 
     try:
-        retired_uploads.sweep()
+        return retired_uploads.folders()
+    except Exception as exc:  # noqa: BLE001 - a start never fails on this
+        logger.warning("The folders the retired browser receiver used could not be read: %s", exc)
+        return []
+
+
+def _sweep_retired_uploads(before: Iterable[Path] = ()) -> None:
+    """At startup, after the saved data locations are applied: the retired
+    browser receiver's own staging (``.incoming/up-*`` in the source files
+    folder and the results registry in effect, and in `before`, the two in
+    effect before that apply: `_retired_upload_folders`) older than a day
+    removed (`retired_uploads.sweep`), nothing else. Never stops the start:
+    whatever fails is logged and left. *2026-12-02, the lane's review SRV-1: it
+    swept the folders in effect after the apply only.*"""
+    from src.api.services import retired_uploads
+
+    try:
+        retired_uploads.sweep(also=before)
     except Exception as exc:  # noqa: BLE001 - a start never fails on this
         logger.warning("The retired browser receiver's files could not be swept: %s", exc)
 
