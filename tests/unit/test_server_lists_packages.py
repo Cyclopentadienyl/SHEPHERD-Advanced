@@ -247,7 +247,7 @@ def test_a_workspace_names_its_newest_import(tmp_path):
             "format": pf.IMPORT_RECORD_FORMAT, "job_id": job_id, "imported_at": at,
             "package": {"name": package, "manifest_sha256": "a" * 64,
                         "created_at": "2026-12-01T07:44:00Z", "revision": None},
-            "workspace": "new", "fixture": "none", "runs": [], "sources": []})
+            "workspace": "new", "fixture": "none", "runs": [], "sources": [], "lineage": []})
         (workspace / f"{pf.IMPORT_RECORD_PREFIX}{job_id}.json").write_bytes(data)
 
     assert server_lists._newest_import(workspace) is None

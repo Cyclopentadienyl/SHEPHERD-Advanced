@@ -68,7 +68,8 @@ leaves nothing.
 
 **The import record** (C.6, I.1.7) is ``package-import-<job_id>.json`` in a
 workspace, written once and never consulted to skip a check
-(`encode_import_record`, `read_import_records`).
+(`encode_import_record`, `read_import_records`). Its ``lineage`` keeps
+every generation of the model's chain, carried or not (`import_lineage`).
 
 **Refusals** are `PackageRefused`, whose words are the spec's, said after
 "Not readable: " for a record (A.4). Each names where (I.3.7): a member's
@@ -116,7 +117,7 @@ __all__ = [
     "VERSION_FILES", "VERSION_MANIFEST_FILE", "CheckpointEntry", "Generation", "Manifest",
     "Member", "PackageRefused", "PackageScan", "ResultReport", "ResultVersion", "Results",
     "RunEntry", "SourceEntry", "check_member", "copy_member", "encode_import_record",
-    "encode_lineage", "encode_manifest", "member_path_problem",
+    "encode_lineage", "encode_manifest", "import_lineage", "member_path_problem",
     "package_name_problem", "parse_lineage", "parse_manifest", "read_import_records",
     "read_manifest", "scan_package", "workspace_paths",
 ]
@@ -255,8 +256,9 @@ _TRAIN_LOG = re.compile(r"train_.+\.json")
 #: Each canonical source name, and the role it is.
 _SOURCE_ROLE_OF = {name: role for role, names in CANONICAL_NAMES.items()
                    for name in names.values()}
-#: Read once per import record, which is a few hundred bytes.
-_IMPORT_RECORD_MAX_BYTES = 64_000
+#: An import record holds at most what its package's record held, its lineage
+#: included (I.1.7): the same bound.
+_IMPORT_RECORD_MAX_BYTES = MANIFEST_MAX_BYTES
 
 
 class PackageRefused(ValueError):
@@ -1381,10 +1383,13 @@ def copy_member(source: Path, target: Path, *, within: Path, size: int, sha256: 
 
 
 # =============================================================================
-# The import record (C.6)
+# The import record (C.6, I.1.7)
 # =============================================================================
-_IMPORT_KEYS = ("fixture", "format", "imported_at", "job_id", "package", "runs", "sources",
-                "workspace")
+_IMPORT_KEYS = ("fixture", "format", "imported_at", "job_id", "lineage", "package", "runs",
+                "sources", "workspace")
+#: The file a run's training writes last (`checkpoint_paths`' ``last.pt``), second in a
+#: generation's checkpoints (I.1.2).
+_LAST_FILE = "last.pt"
 _IMPORT_PACKAGE_KEYS = ("created_at", "manifest_sha256", "name", "revision")
 _IMPORT_RUN_KEYS = ("layout", "name", "state")
 _IMPORT_SOURCE_KEYS = ("role", "sha256", "state")
@@ -1424,15 +1429,93 @@ def _import_record_problem(record: Any) -> Optional[str]:
             _digest(entry["sha256"], f"sources[{index}].sha256")
             _one_of(entry["state"], f"sources[{index}].state",
                     ("added", "already_kept", "not_kept"))
+        _check_lineage(_read_lineage(record["lineage"], "lineage", carried=True), "lineage")
     except PackageRefused as exc:
         return str(exc.__cause__)
     return None
 
 
+def _ordered(files: Sequence[Tuple[str, str]], first: Sequence[str]) -> List[Dict[str, str]]:
+    """A generation's checkpoints (I.1.2): the files named in `first`, in its
+    order, then ``last.pt``, then the rest by name, the first
+    `LINEAGE_FILES_MAX` kept."""
+    rank = {name: index for index, name in enumerate(first)}
+    after = len(first)
+    kept = sorted(files, key=lambda item: (
+        rank.get(item[0], after if item[0] == _LAST_FILE else after + 1), item[0]))
+    return [{"file": file, "sha256": sha256} for file, sha256 in kept[:LINEAGE_FILES_MAX]]
+
+
+def import_lineage(manifest: Manifest) -> List[Dict[str, Any]]:
+    """**The import record's ``lineage``** (I.1.7): every generation of the
+    model's chain, from its base to the model's own run, carried or not,
+    base first, the nearest `LINEAGE_MAX` kept; ``[]`` for a workspace
+    package. Each is I.1.2's shape plus ``carried``.
+
+    - **Carried** (``true``): from the model's file down, each file's parent
+      while a run the package carries lists it (its name and digest), never
+      a run twice. Each such run is a generation written from the record's
+      own words for that file (stage, task, operation, family, parent), with
+      the package's fingerprint as its dataset and its listed ``.pt`` files
+      as `files`. The import reads every carried checkpoint and requires its
+      bytes to say the same (I.3.2), so these are confirmed by bytes read
+      here. Its checkpoints start with the file on the chain (the model's
+      file, or the one the run under it names) and the other files the run
+      under it names, so each link survives the cap of `LINEAGE_FILES_MAX`.
+    - **Not carried** (``false``): the package's ``lineage`` as its record
+      lists it (the exporter's claim), kept only when the lowest carried run
+      on the chain names ``lineage[-1]``'s run and one of its digests (the
+      junction, I.1.5 check 4), so the whole reads as one chain.
+
+    Encoded at the import's ``reading`` from the record alone (review
+    P3-R4), so a record it cannot hold refuses before anything is kept.
+    Called by `package_transfer._import_record`."""
+    if manifest.model is None:
+        return []
+    layout, name, file, _sha256 = manifest.model
+    by_file = {(run.name, checkpoint.sha256): (run, checkpoint)
+               for run in manifest.runs for checkpoint in run.checkpoints}
+    run = next(run for run in manifest.runs if (run.layout, run.name) == (layout, name))
+    chain = [(run, next(entry for entry in run.checkpoints if entry.file == file))]
+    while chain[-1][1].parent_run is not None:
+        found = by_file.get((chain[-1][1].parent_run, chain[-1][1].parent_sha256))
+        if found is None or any(found[0] is run for run, _entry in chain):
+            break
+        chain.append(found)
+    carried = []
+    for index, (run, entry) in enumerate(chain):
+        if index == 0:
+            first = [entry.file]
+        else:
+            named = {(child.parent_run, child.parent_sha256)
+                     for child in chain[index - 1][0].checkpoints}
+            first = [entry.file, *sorted(checkpoint.file for checkpoint in run.checkpoints
+                                         if checkpoint.file != entry.file
+                                         and (run.name, checkpoint.sha256) in named)]
+        carried.append({
+            "layout": run.layout, "run": run.name, "task": entry.task, "stage": entry.stage,
+            "operation": entry.operation, "family_id": entry.family_id,
+            "dataset_fingerprint": manifest.fingerprint, "parent_run": entry.parent_run,
+            "parent_sha256": entry.parent_sha256, "files": len(run.checkpoints),
+            "checkpoints": _ordered([(checkpoint.file, checkpoint.sha256)
+                                     for checkpoint in run.checkpoints], first),
+            "carried": True})
+    carried.reverse()
+    lowest = chain[-1][1]
+    recorded: List[Dict[str, Any]] = []
+    if manifest.lineage and lowest.parent_run == manifest.lineage[-1].run and \
+            lowest.parent_sha256 in {sha256 for _f, sha256 in manifest.lineage[-1].checkpoints}:
+        recorded = [{**_generation_record(generation), "carried": False}
+                    for generation in manifest.lineage]
+    return (recorded + carried)[-LINEAGE_MAX:]
+
+
 def encode_import_record(record: Mapping[str, Any]) -> bytes:
     """**The bytes of an import record** (C.6), ``format`` added when absent,
     in the package record's canonical form, refused (`ValueError`) before
-    anything is written when `read_import_records` would not read them back.
+    anything is written when `read_import_records` would not read them back
+    (its ``lineage`` by the package record's rules for one, each generation
+    with ``carried``: `import_lineage`).
     Its file is ``package-import-<job_id>.json`` in the workspace, written once
     (`publish_bytes(..., replace=False)`); it records an import and is never
     consulted to skip a check, and never exported."""
@@ -1450,7 +1533,8 @@ def encode_import_record(record: Mapping[str, Any]) -> bytes:
 def read_import_records(workspace: Path) -> List[Dict[str, Any]]:
     """**The import records of `workspace`, newest first** (C.6): each
     ``package-import-<job_id>.json`` opened with `open_regular` inside the
-    workspace, read bounded to 64 kB and parsed with `strict_json`. A record
+    workspace, read bounded to 1 MB (it holds at most what its package's
+    record held, I.1.7) and parsed with `strict_json`, by its exact keys. A record
     that cannot be read, or is not one this version reads (or names another
     job than its file), is skipped, never an error: it records an import,
     and nothing depends on it. Newest by ``imported_at``, then job id."""

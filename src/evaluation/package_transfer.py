@@ -134,6 +134,7 @@ from src.kg.package_format import (
     copy_member,
     encode_import_record,
     encode_manifest,
+    import_lineage,
     member_path_problem,
     package_name_problem,
     scan_package,
@@ -1236,7 +1237,8 @@ def _import_record(request: ImportRequest, package: Path, manifest: Manifest, *,
         "runs": [{"layout": layout, "name": name, "state": state}
                  for layout, name, state in runs if state in ("added", "already_here")],
         "sources": [{"role": role, "sha256": sha256, "state": state}
-                    for role, sha256, state, _why in sources]})
+                    for role, sha256, state, _why in sources],
+        "lineage": import_lineage(manifest)})
 
 
 def _check_import_record(request: ImportRequest, package: Path, manifest: Manifest) -> None:

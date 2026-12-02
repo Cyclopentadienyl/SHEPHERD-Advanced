@@ -261,7 +261,7 @@ def _blocks_not(call, seconds: float = 2.0):
     return box["value"]
 
 
-#: Far over both bounds (the record's 1 MB, an import record's 64 kB), and sparse, so
+#: Far over the bound of both records (1 MB each), and sparse, so
 #: the file costs no disk: a read that is not bounded would take all of it.
 FAR_OVER = 64 * 1024 * 1024
 
@@ -1217,13 +1217,16 @@ def test_the_module_imports_only_what_the_spec_names():
 # =============================================================================
 def _import_record(job_id: str = "package_import-20261201-100000-cd34",
                    imported_at: str = "2026-12-01T10:00:00Z") -> dict:
+    files = _files(contents="model", fixture=True, build=True, sources=False)
     return {"job_id": job_id, "imported_at": imported_at,
             "package": {"name": "demo-disease-20261201", "manifest_sha256": "a" * 64,
                         "created_at": "2026-12-01T09:30:00Z", "revision": "ab" * 20},
             "workspace": "reused", "fixture": "added",
             "runs": [{"layout": "gatv2", "name": CHILD, "state": "added"},
                      {"layout": "gatv2", "name": BASE, "state": "already_here"}],
-            "sources": [{"role": "hpo", "sha256": "b" * 64, "state": "not_kept"}]}
+            "sources": [{"role": "hpo", "sha256": "b" * 64, "state": "not_kept"}],
+            "lineage": pf.import_lineage(_beyond(_manifest(files, contents="model",
+                                                           fixture=True)))}
 
 
 def _write_import_record(workspace: Path, record: dict) -> Path:
@@ -1265,7 +1268,7 @@ def test_an_unreadable_import_record_is_skipped(tmp_path, damage):
     elif damage == "a fifo":
         os.mkfifo(bad)
     elif damage == "too large":
-        bad.write_bytes(json.dumps(good).encode() + b" " * 64_000)  # whole in 64,001
+        bad.write_bytes(json.dumps(good).encode() + b" " * 1_000_000)  # whole in 1,000,001
     elif damage == "another job's name":
         bad.write_bytes(json.dumps(dict(good, job_id="package_import-other")).encode())
     elif damage == "a lone surrogate":
@@ -1280,16 +1283,19 @@ def test_an_unreadable_import_record_is_skipped(tmp_path, damage):
     assert [record["job_id"] for record in records] == ["package_import-good"]
 
 
-def test_an_import_record_of_64_000_bytes_is_read_and_one_byte_more_is_skipped(tmp_path):
-    """C.6, "bounded to 64 kB": the padding follows the closing brace, so the bytes the
-    bounded read takes still parse, and the size alone skips the larger record.
-    2026-12-01 (review PK-P1-R2): padded inside the record, the 64,001 bytes read failed
-    as JSON whether or not the size was compared, and deleting the compare passed."""
+def test_an_import_record_of_1_000_000_bytes_is_read_and_one_byte_more_is_skipped(tmp_path):
+    """C.6, bounded, at 1 MB since I.1.7 (an import record holds at most what its
+    package's record held, its lineage included; 64 kB before): the padding follows the
+    closing brace, so the bytes the bounded read takes still parse, and the size alone
+    skips the larger record. 2026-12-01 (review PK-P1-R2): padded inside the record, the
+    bytes read failed as JSON whether or not the size was compared, and deleting the
+    compare passed."""
+    assert pf._IMPORT_RECORD_MAX_BYTES == pf.MANIFEST_MAX_BYTES == 1_000_000
     record = _import_record("package_import-edge")
     path = tmp_path / f"{pf.IMPORT_RECORD_PREFIX}package_import-edge.json"
     data = pf.encode_import_record(record)
     path.write_bytes(data + b" " * (pf._IMPORT_RECORD_MAX_BYTES - len(data)))
-    assert path.stat().st_size == 64_000
+    assert path.stat().st_size == 1_000_000
     assert [read["job_id"] for read in pf.read_import_records(tmp_path)] == [
         "package_import-edge"]
 
@@ -1299,10 +1305,10 @@ def test_an_import_record_of_64_000_bytes_is_read_and_one_byte_more_is_skipped(t
     assert pf.read_import_records(tmp_path) == []
 
 
-def test_an_import_record_far_over_64_kb_is_read_only_one_byte_past_the_bound(
+def test_an_import_record_far_over_1_mb_is_read_only_one_byte_past_the_bound(
         tmp_path, monkeypatch):
     """C.6: a record of 64 MiB (a damaged or hostile file in the workspace) is read to
-    64,001 bytes and skipped, never read whole. 2026-12-01 (review PK-P1-R2): an
+    1,000,001 bytes and skipped, never read whole. 2026-12-01 (review PK-P1-R2): an
     unbounded ``handle.read()`` passed every other test; it fails here."""
     _write_import_record(tmp_path, _import_record("package_import-good"))
     bad = _write_import_record(tmp_path, _import_record("package_import-huge"))
@@ -1922,3 +1928,142 @@ def test_a_copy_outside_its_folder_names_its_file(tmp_path):
         pf.copy_member(tmp_path / "alias" / "kg.json", tmp_path / "out" / "kg.json",
                        within=within, size=2, sha256=None)
     assert caught.value.words == DIFFERS("kg.json", SMALLER)
+
+
+# =============================================================================
+# The import record keeps every generation (I.1.7)
+# =============================================================================
+def _generations(manifest: Manifest) -> list:
+    return [(g["run"], g["carried"]) for g in pf.import_lineage(manifest)]
+
+
+@pytest.mark.parametrize("ancestors,beyond,expected", [
+    (True, False, [(BASE, True), (CHILD, True)]),
+    (True, True, [(ROOT, False), (BASE, True), (CHILD, True)]),
+    (False, False, [(ROOT, False), (BASE, False), (CHILD, True)]),
+])
+def test_the_import_record_keeps_every_generation_carried_or_not(tmp_path, ancestors, beyond,
+                                                                 expected):
+    manifest = _model(ancestors=ancestors, beyond=beyond)
+    lineage = pf.import_lineage(manifest)
+
+    assert [(g["run"], g["carried"]) for g in lineage] == expected
+    child = lineage[-1]
+    assert child == {
+        "layout": "gatv2", "run": CHILD, "task": "disease", "stage": "finetune",
+        "operation": "branch", "family_id": "family-2",
+        "dataset_fingerprint": manifest.fingerprint, "parent_run": BASE,
+        "parent_sha256": BASE_LAST, "files": 2, "carried": True,
+        # The model's file first: the file on the chain.
+        "checkpoints": [{"file": "model-03-0.4120.pt", "sha256": CHOSEN},
+                        {"file": "last.pt", "sha256": manifest.runs[-1].checkpoints[0].sha256}]}
+    for generation, stated in zip(lineage, manifest.lineage, strict=False):
+        assert generation == {**pf._generation_record(stated), "carried": False}
+    record = _import_record()
+    record["lineage"] = lineage
+    _write_import_record(tmp_path, record)
+    assert pf.read_import_records(tmp_path)[0]["lineage"] == lineage
+
+
+def test_a_workspace_package_s_import_record_has_no_lineage():
+    files = _files(contents="workspace", fixture=False, build=False, sources=False)
+    assert pf.import_lineage(_manifest(files, contents="workspace", fixture=False)) == []
+
+
+def test_a_carried_generation_starts_with_the_files_the_run_under_it_names(tmp_path):
+    """I.1.2's order, so each link survives the cap of 16: the file on the chain, the
+    other files the run under it names, ``last.pt``, then the rest by name; `files`
+    keeps the count of all."""
+    manifest = _model()
+    base, child = manifest.runs
+    extra = tuple(CheckpointEntry(f"model-{n:02d}-0.1000.pt", f"{n:064x}", "base", None,
+                                  "new", "family-1", None, None) for n in range(20, 0, -1))
+    named = CheckpointEntry("model-99-0.0001.pt", "e" * 64, "base", None, "new", "family-1",
+                            None, None)
+    base = replace(base, checkpoints=(*extra, named, *base.checkpoints))
+    child = replace(child, checkpoints=(child.checkpoints[0], replace(
+        child.checkpoints[1], parent_sha256=named.sha256)))
+    manifest = replace(manifest, runs=(base, child),
+                       model=(*manifest.model[:3], child.checkpoints[1].sha256))
+
+    generation = pf.import_lineage(manifest)[0]
+
+    assert generation["files"] == 22
+    assert [c["file"] for c in generation["checkpoints"]] == [
+        "model-99-0.0001.pt", "last.pt",
+        *[f"model-{n:02d}-0.1000.pt" for n in range(1, 15)]]
+    assert len(generation["checkpoints"]) == pf.LINEAGE_FILES_MAX
+
+
+def test_the_import_record_keeps_the_nearest_32_generations():
+    """32 generations the package states, then the model's run: the farthest goes."""
+    gens = [_generation(f"20261101-0000{n:02d}_base_000000",
+                        checkpoints=((f"model-{n:02d}.pt", f"{n:064x}"),)) for n in range(31)]
+    gens = [replace(g, parent_run=gens[n - 1].run, parent_sha256=gens[n - 1].checkpoints[0][1])
+            if n else g for n, g in enumerate(gens)]
+    gens.append(replace(LINEAGE[1], parent_run=gens[-1].run,
+                        parent_sha256=gens[-1].checkpoints[0][1]))
+    manifest = replace(_model(ancestors=False), lineage=tuple(gens))
+    pf.parse_manifest(pf.encode_manifest(manifest))
+
+    lineage = pf.import_lineage(manifest)
+
+    assert len(lineage) == pf.LINEAGE_MAX
+    assert [g["run"] for g in lineage] == [g.run for g in gens[1:]] + [CHILD]
+    record = _import_record()
+    record["lineage"] = lineage
+    pf.encode_import_record(record)
+
+
+def test_a_lineage_the_model_s_chain_does_not_meet_is_not_kept():
+    """A carried run off the model's chain meets the package's lineage (the record's
+    junction holds): the model's own chain ends at its carried base, so only that chain
+    is the model's."""
+    manifest = _model()
+    other = RunEntry("gatv2", "20261127-080000_disease_aa11bb", "ancestor", (
+        CheckpointEntry("last.pt", "a" * 64, "finetune", "disease", "branch", "family-3",
+                        ROOT, ROOT_LAST),))
+    files = {member.path: member for member in manifest.members}
+    path = f"runs/gatv2/{other.name}/checkpoints/last.pt"
+    files[path] = Member(path, 1, "a" * 64)
+    manifest = replace(manifest, runs=(*manifest.runs, other), lineage=LINEAGE[:1],
+                       members=tuple(files[p] for p in sorted(files)))
+    pf.parse_manifest(pf.encode_manifest(manifest))
+    assert _generations(manifest) == [(BASE, True), (CHILD, True)]
+
+
+def test_a_chain_that_returns_to_a_run_already_on_it_stops():
+    manifest = _model()
+    base, child = manifest.runs
+    looped = replace(base, checkpoints=(replace(
+        base.checkpoints[0], parent_run=CHILD, parent_sha256=child.checkpoints[0].sha256),))
+    manifest = replace(manifest, runs=(looped, child))
+    lineage = pf.import_lineage(manifest)
+    assert [(g["run"], g["carried"]) for g in lineage] == [(BASE, True), (CHILD, True)]
+    record = _import_record()
+    record["lineage"] = lineage
+    pf.encode_import_record(record)
+
+
+@pytest.mark.parametrize("damage", ["no lineage", "a generation without carried",
+                                    "carried as text", "a gap", "33 generations"])
+def test_an_import_record_whose_lineage_is_not_read_is_skipped_and_never_written(
+        tmp_path, damage):
+    _write_import_record(tmp_path, _import_record("package_import-good"))
+    record = _import_record("package_import-bad")
+    if damage == "no lineage":
+        del record["lineage"]
+    elif damage == "a generation without carried":
+        del record["lineage"][0]["carried"]
+    elif damage == "carried as text":
+        record["lineage"][0]["carried"] = "true"
+    elif damage == "a gap":
+        record["lineage"][1]["parent_sha256"] = "0" * 64
+    else:
+        record["lineage"] = [dict(record["lineage"][0], run=f"20261101-0000{n:02d}_x_000000")
+                             for n in range(33)]
+    with pytest.raises(ValueError, match="would not read back"):
+        pf.encode_import_record(record)
+    bad = tmp_path / f"{pf.IMPORT_RECORD_PREFIX}package_import-bad.json"
+    bad.write_bytes(json.dumps({"format": pf.IMPORT_RECORD_FORMAT, **record}).encode())
+    assert [r["job_id"] for r in pf.read_import_records(tmp_path)] == ["package_import-good"]
