@@ -592,6 +592,8 @@ def read_reports(label: Any, *, environ: Optional[Mapping[str, str]] = None) -> 
             "problem": report.problem, "key": list(key) if key is not None else None,
             "record": built[1] if built is not None else None,
             "contest": report.contest, "unbuilt": unbuilt,
+            # Where it was measured, for the bytes its state read (SPEC I.5).
+            "measured": report.measured,
         })
     return {"label": item.label, "version_sha256": item.manifest_sha256, "runs": runs,
             "problem": item.reports_problem, "notes": notes, "notes_problems": notes_problems,
@@ -1991,7 +1993,8 @@ def result_dataset_html(record: Mapping[str, Any], view: Mapping[str, Any],
 
 def result_identity_rows(record: Mapping[str, Any], view: Mapping[str, Any],
                          selection: Optional[Selection], models: Mapping[str, Any],
-                         workspaces: Sequence[Mapping[str, Any]]) -> List[Tuple[str, str]]:
+                         workspaces: Sequence[Mapping[str, Any]], *,
+                         measured: Any = None) -> List[Tuple[str, str]]:
     """**What a result is of, by its relation to what is chosen now** (the
     skill's §1.2: a fact once, elsewhere by its relation; repeated only where
     the two can differ): its dataset (the dataset record its report measured,
@@ -2004,7 +2007,11 @@ def result_identity_rows(record: Mapping[str, Any], view: Mapping[str, Any],
     role and fingerprint. So a past result keeps its own identity when the
     selection changes: it is drawn again from the record each time, never
     from the selects. Its run id, which names its model's fingerprint again,
-    is one click away (`_record_html`; R-70, BACKLOG 51 (d))."""
+    is one click away (`_record_html`; R-70, BACKLOG 51 (d)). Where it was
+    measured (`measured`, the run listing's for its bytes, SPEC I.5) is one
+    row after Version by the one builder (`renderers.measured_html`): "On
+    another server: package …, imported … UTC", or "○ Cannot be verified"; no
+    row for a result measured here (a normal state is quiet)."""
     selection = selection or Selection(None, None, None, None)
     digest = record.get("checkpoint_digest")
     if _is_selected(digest, selection):
@@ -2024,8 +2031,11 @@ def result_identity_rows(record: Mapping[str, Any], view: Mapping[str, Any],
         version = (f'{e(cohort["label"])} ({role})<div>'
                    + r.fingerprint_value(cohort["version_manifest_sha256"],
                                          what="version fingerprint") + "</div>")
-    return [("Dataset", result_dataset_html(record, view, selection, workspaces)),
+    rows = [("Dataset", result_dataset_html(record, view, selection, workspaces)),
             ("Model", model), ("Version", version)]
+    if not (isinstance(measured, Mapping) and measured.get("where") == "here"):
+        rows.append(("Measured", r.measured_html(measured, row=True)))
+    return rows
 
 
 def result_html(reports: Mapping[str, Any], run_id: Optional[str],
@@ -2179,7 +2189,8 @@ def _record_html(record: Mapping[str, Any], run: Mapping[str, Any],
     view["device"] = recorded_settings(record)["regime"].get("device")
     # Labelled by the record's own mode, as recorded, never by another's.
     mode = view["mode"]
-    identity_rows = result_identity_rows(record, view, selection, models or {}, workspaces)
+    identity_rows = result_identity_rows(record, view, selection, models or {}, workspaces,
+                                         measured=run.get("measured"))
     identity = r.summary_list(identity_rows, classes="shep-test-ident-rows")
     topic = _MODE_HELP.get(mode)
     mode_help = help_button(topic, TOPIC_HELP[topic][0]) if topic else ""

@@ -899,8 +899,12 @@ def test_contested_and_unchecked_are_counted_apart_from_the_report_store(root, m
     result = ml.recorded_tests_for(root["workspace"], [item])[ml.item_key(item)]
     assert (result.state, result.count, result.contested, result.unchecked) == (
         "records", 4, 2, 1)
+    # The stand-in scan lists no run, so where each record's run was measured cannot be
+    # verified (packages SPEC I.5, `record_states.record_measured`): counted apart, never "here".
+    assert (result.imported, result.where_unknown) == (0, 4)
     assert r.recorded_tests_text(result) == (
-        "Recorded results: 4 · runs differ for 2, comparison incomplete for 1")
+        "Recorded results: 4 · runs differ for 2, comparison incomplete for 1, where 4 were "
+        "measured cannot be verified")
     states["2" * 64] = "cannot_be_checked"
     result = ml.recorded_tests_for(root["workspace"], [item])[ml.item_key(item)]
     assert (result.count, result.contested, result.unchecked) == (4, 2, 2)
@@ -908,7 +912,8 @@ def test_contested_and_unchecked_are_counted_apart_from_the_report_store(root, m
     states["2" * 64] = "uncontested"
     result = ml.recorded_tests_for(root["workspace"], [item])[ml.item_key(item)]
     assert r.recorded_tests_text(result) == (
-        "Recorded results: 4 · comparison incomplete for 1")
+        "Recorded results: 4 · comparison incomplete for 1, where 4 were measured cannot be "
+        "verified")
     # K8-6e.1: a record that loses a field is counted apart, never as a result,
     # and never in a group's count; the others still read.
     del ledger["records"][0]["n_ranked"]
@@ -916,7 +921,8 @@ def test_contested_and_unchecked_are_counted_apart_from_the_report_store(root, m
     result = ml.recorded_tests_for(root["workspace"], [item])[ml.item_key(item)]
     assert (result.count, result.contested, result.unchecked, result.unreadable) == (3, 1, 1, 1)
     assert r.recorded_tests_text(result) == (
-        "Recorded results: 3 · 1 not readable, runs differ for 1, comparison incomplete for 1")
+        "Recorded results: 3 · 1 not readable, runs differ for 1, comparison incomplete for 1, "
+        "where 3 were measured cannot be verified")
 
 
 # --------------------------------------------------------------------------- the Load

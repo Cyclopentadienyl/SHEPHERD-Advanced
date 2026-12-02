@@ -558,6 +558,9 @@ def _state_cell(row: Mapping[str, Any]) -> str:
     elif group.get("state") == "cannot_be_checked":
         lines.append(f'<div title="{r.e(group.get("why"))}">'
                      f'{r.status_mark("neutral", "comparison incomplete")}</div>')
+    # Where it was measured (SPEC I.5), by the one builder: one plain line, nothing for a
+    # result measured here, its own grey state when that cannot be verified.
+    lines.append(r.measured_html(row.get("measured")))
     return "".join(lines)
 
 
@@ -882,6 +885,10 @@ def _fields(row: Mapping[str, Any]) -> List[_Field]:
         _Field("Result", "Report", row.get("report_sha256"), ref="report_sha256"),
         _Field("Result", "Report state", row.get("report"), why("report"), ref="report"),
         _Field("Result", "Registration", row.get("registered"), ref="registered"),
+        # Where it was measured (SPEC I.5), in the one builder's row words
+        # (`renderers.measured_html`): differences only shows it when they differ.
+        _Field("Result", "Measured", r.measured_html(row.get("measured"), row=True),
+               ref="measured"),
         _Field("Result", "Report bytes elsewhere", row.get("conflict"), ref="conflict"),
         _Field("Result", "Runs under these conditions",
                _GROUP_WORDS.get((row.get("group") or {}).get("state")), ref="group.state"),
@@ -1260,14 +1267,21 @@ def _shared_start(values: Sequence[Any]) -> int:
     return cut + 1 if cut > 0 else 0
 
 
+#: The fields whose value is HTML a shared renderer drew and escaped (`renderers.measured_html`'s
+#: row words), drawn as it is.
+_DRAWN = frozenset({"measured"})
+
+
 def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
-               name: Optional[str] = None, training_run: bool = False, skip: int = 0) -> str:
+               name: Optional[str] = None, training_run: bool = False, skip: int = 0,
+               drawn: bool = False) -> str:
     """One Compare cell: "another protocol" on a metric row of another
     protocol's result; "not applicable" for a field that does not apply to
     the result's data kind; "not recorded" for a field the result's records
     do not hold at all; "Unknown" with why for a field without a source (its
     why only as the title where its field's first row says it,
-    `_SaidAbove`); "none" for a value recorded as null; a run id (`run`)
+    `_SaidAbove`); a value a shared renderer drew (`drawn`: Measured, `_DRAWN`) as
+    drawn; "none" for a value recorded as null; a run id (`run`)
     whole between its hyphens (`_run_id_html`); a digest by its 12 hex digits
     (all of them when its row's 12 do not tell it apart), the full value as
     its title; a list as compact JSON; a number unrounded, never broken
@@ -1294,6 +1308,8 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
             return (f'<td title="{r.e(why)}">'
                     f'{r.status_mark("neutral", f"{r.UNKNOWN}: {r.short_reason(why, 120)}")}</td>')
         return '<td class="shep-muted">none</td>'
+    if drawn and isinstance(value, str):
+        return f"<td>{value}</td>"
     if run and isinstance(value, str):
         return f"<td>{_run_id_html(value)}</td>"
     if training_run and isinstance(value, str) and value:
@@ -1591,7 +1607,8 @@ def compare_html(rows: Sequence[Mapping[str, Any]], differences_only: bool, *,
         name = ref.rsplit(".", 1)[-1] if ref else None
         skip = _shared_start(values)
         cells = ("".join(_cell_html(v, w, full=full, run=run, name=name,
-                                    training_run=ref in _TRAINING_RUNS, skip=skip)
+                                    training_run=ref in _TRAINING_RUNS, skip=skip,
+                                    drawn=ref in _DRAWN)
                          for v, w in zip(values, whys))
                  if same is None else
                  f'<td colspan="{len(columns)}" class="shep-rs-same">'
