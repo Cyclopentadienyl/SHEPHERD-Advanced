@@ -80,7 +80,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Seq
 
 import gradio as gr
 
-from src.api.services.uploads import CASES
+from src.api.services.server_lists import CASES
 from src.webui.components import file_intake
 from src.webui.components import model_list as ml
 from src.webui.components import renderers as r
@@ -842,9 +842,10 @@ def import_version(preview: Optional[Mapping[str, Any]], form: ImportForm,
 
     **The registry it writes into is the one in effect while it writes** (the review of
     `88bbccd`, JS-1, 2026-12-01). It is bound from one reading of the saved settings
-    (`training_manager.start_from_one_reading`, as a job's start is), and registered with
-    the receiver while it prepares and commits (`uploads.importing`), so an Apply of the
-    registry waits for it, saying so; once registered, it asks the job runner, under the
+    (`training_manager.start_from_one_reading`, as a job's start is), and registered as
+    writing into the registry while it prepares and commits (`registry_imports.importing`),
+    so an Apply of the registry waits for it, saying so; once registered, it asks the job
+    runner, under the
     lock every Apply writes under, whether that reading is still in effect
     (`TrainingManager.reading_refusal`). An Apply that came first has it bound again from a
     new reading, which refuses a changed registry as a changed preview is refused. Before,
@@ -864,9 +865,9 @@ def _import_now(preview: Mapping[str, Any], form: ImportForm,
                 models: Optional[Mapping[str, Any]], environ: Optional[Mapping[str, str]]
                 ) -> Tuple[bool, str, Optional[str]]:
     """`import_version` from the one reading it holds: bound, then prepared and committed
-    while the registry's Apply waits for it (`uploads.importing`), once the runner has
-    found the reading still in effect."""
-    from src.api.services import uploads
+    while the registry's Apply waits for it (`registry_imports.importing`), once the runner
+    has found the reading still in effect."""
+    from src.api.services import registry_imports, uploads
     from src.api.services.training_manager import training_manager
     from src.evaluation.cohort_registry import commit_import, nothing_to_commit
 
@@ -878,7 +879,7 @@ def _import_now(preview: Mapping[str, Any], form: ImportForm,
     if changed:
         return False, (f"Refused: {changes_words(changed)} changed since the preview. Preview "
                        "again. Nothing was written."), None
-    with uploads.importing(environ):
+    with registry_imports.importing(environ):
         if training_manager.reading_refusal():
             return False, IMPORT_APPLIED_MEANWHILE, None
         try:

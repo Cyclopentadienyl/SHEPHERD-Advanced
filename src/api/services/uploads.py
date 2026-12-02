@@ -46,14 +46,12 @@ folder of its kind and refuses an upload whose bound folder is no longer that
 folder ("The source files folder changed after this file was sent. Send it
 again."), discarding it: that keeps an Apply that crossed the upload correct.
 An Apply of the folder an upload streams into waits while it is open
-(`open_upload_reason`, the ``"uploads"`` gate of `settings_store.APPLY_GATES`,
-answered by `src.api.services.data_locations`), so a long upload is not
-wasted; the binding covers the moment the two cross. **An import writing a
-version into the results registry is registered here the same way**
-(`importing`; the review of `88bbccd`, JS-1, 2026-12-01): an Apply of the
-registry waits while it writes ("a version is being imported into the results
-registry"), so it is never answered applied while the version lands in the
-registry it replaced. A role's file is then
+(`open_upload_reason`; until 2026-12-02 the ``"uploads"`` gate of
+`settings_store.APPLY_GATES`, which the owner's rule of 2026-12-01 retired with
+this receiver, so nothing asks it now), so a long upload is not
+wasted; the binding covers the moment the two cross. (An import writing a
+version into the results registry was registered here too, from 2026-12-01;
+that hold moved to `src.api.services.registry_imports` on 2026-12-02.) A role's file is then
 taken into a job's staging by **Get** (`source_acquisition.start`: a second
 name in the job's own ``.incoming/<job_id>/``, then this one removed); a case
 file is removed after its Import, when the import form's source changes or
@@ -98,9 +96,8 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, Mapping, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect, Request
@@ -122,7 +119,6 @@ __all__ = [
     "UploadRefused",
     "claim_upload",
     "discard_upload",
-    "importing",
     "open_upload_reason",
     "receive_upload",
     "release_upload",
@@ -201,9 +197,7 @@ class _Admitted(NamedTuple):
 
 
 #: What this process keeps (module docstring), guarded by `_lock`: the uploads
-#: being received, by id, with the folder each was captured under, and the
-#: imports writing into the registry, each under a key of its own (`importing`);
-#: the files received whole and not used yet, by id; those a starting Get has
+#: being received, by id, with the folder each was captured under; the files received whole and not used yet, by id; those a starting Get has
 #: claimed (`claim_upload`), by id, each with whether it is to go when the claim
 #: ends without its job (`_HELD`, `_LET_GO`, `_GONE`); and the ids of role files
 #: the page let go, the last `_LET_GO_KEPT` (`discard_upload`).
@@ -217,8 +211,6 @@ _let_go: OrderedDict[str, str] = OrderedDict()
 _HELD, _LET_GO, _GONE = "held", "let go", "gone"
 #: How many let-go ids the receiver remembers, for `_LET_GO_WORDS`.
 _LET_GO_KEPT = 256
-#: The kind an import writing into the registry is registered under (`importing`).
-_IMPORTING = "import"
 #: The refusal of an id no file waits under (used, removed, or sent before a restart).
 _NO_FILE = ("No sent file waits under that id: it was used, removed after a day, or sent "
             "before the service restarted. Send the file again.")
@@ -648,42 +640,12 @@ def sweep_uploads(root: Path, *, older_than_seconds: float = SWEEP_AFTER_SECONDS
 
 
 def open_upload_reason(root: Path) -> Optional[str]:
-    """**Why an Apply of `root` waits now**: a file is being sent into it, or
-    a version imported into it (`importing`; a clause, in Apply's words), or
-    None. The ``"uploads"`` gate's answer (`data_locations`,
-    `settings_store.APPLY_GATES`)."""
+    """**Why an Apply of `root` would wait now**: a file is being sent into it
+    (a clause, in Apply's words), or None. No gate asks it since 2026-12-02
+    (module docstring)."""
     root = Path(root)
     with _lock:
         kinds = [kind for kind, where in _open.values() if where == root]
     if not kinds:
         return None
-    if kinds[0] == _IMPORTING:
-        return f"a version is being imported into {_folder_words(CASES)}"
     return f"a file is being sent from a browser into {_folder_words(kinds[0])}"
-
-
-@contextmanager
-def importing(environ: Optional[Mapping[str, str]] = None) -> Iterator[None]:
-    """**An import writing a version into the results registry, registered
-    here as a send into it is** (module docstring; the review of `88bbccd`,
-    JS-1, 2026-12-01): while the block runs, an Apply of the registry (and,
-    as for a send, of the source files folder: the ``"uploads"`` gate names no
-    folder) waits, saying so (`open_upload_reason`). The registry is the one
-    a case file is received into, as read now: inside the import's one reading
-    of the saved settings, the one it writes into. The import then asks the
-    job runner, under the lock every Apply writes under, whether that reading
-    is still in effect (`TrainingManager.reading_refusal`), so an Apply either
-    came first, and the import is resolved again, or waits for it. No registry
-    set: nothing is registered (the import is refused for it anyway)."""
-    folder = _folder(CASES, environ)
-    if not folder.available:
-        yield
-        return
-    key = f"{_IMPORTING}-{uuid.uuid4().hex}"
-    with _lock:
-        _open[key] = (_IMPORTING, Path(folder.value))
-    try:
-        yield
-    finally:
-        with _lock:
-            _open.pop(key, None)

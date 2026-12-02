@@ -347,10 +347,11 @@ def _apply_from_another_request(values):
 def test_an_apply_of_the_registry_waits_while_an_import_writes_into_it(site, monkeypatch):
     """The review of `88bbccd` (JS-1, 2026-12-01): an Apply of the results registry that landed
     while an Import wrote was answered "applied", and the version landed in the registry that
-    Apply had replaced, missing from the one in effect. The Import is now registered with the
-    receiver while it prepares and commits (`uploads.importing`), so the registry's Apply waits
-    for it, in words, and applies once the Import has ended."""
-    from src.api.services import data_locations, uploads
+    Apply had replaced, missing from the one in effect. The Import is now registered as writing
+    into the registry while it prepares and commits (`registry_imports.importing`; the browser
+    receiver's until 2026-12-02), so the registry's Apply waits for it (its ``"imports"`` gate),
+    in words, and applies once the Import has ended."""
+    from src.api.services import data_locations, registry_imports
     from src.config import server_settings
     from src.config.deployment_settings import KEY_REGISTRY
     from src.evaluation import cohort_registry
@@ -379,9 +380,47 @@ def test_an_apply_of_the_registry_waits_while_an_import_writes_into_it(site, mon
     assert "a version is being imported into the results registry" in answer.apply.message
     assert Path(server_settings.cohort_registry().value) == site.registry
     assert _versions(site.registry) == ["vx"] and _versions(other) == []
-    assert uploads.open_upload_reason(site.registry) is None
+    assert registry_imports.import_reason(site.registry) is None
     assert data_locations.apply_saved(keys=[KEY_REGISTRY]).applied
     assert Path(server_settings.cohort_registry().value) == other
+
+
+def test_an_apply_of_the_source_files_folder_never_waits_for_an_import_into_the_registry(
+        site, monkeypatch):
+    """**The import hold is the registry's only** (2026-12-02). Until then it was the browser
+    receiver's ``"uploads"`` gate, which named no folder: an Apply of the source files folder
+    that landed while an Import wrote into the registry waited for it ("a version is being
+    imported into the results registry"), though an import writes nothing there. It now applies
+    at once (the source files folder waits for a data job only), while the Import goes on into
+    the registry it was bound to."""
+    from src.api.services import registry_imports
+    from src.config import server_settings
+    from src.config.deployment_settings import KEY_SOURCES_DIR
+    from src.evaluation import cohort_registry
+
+    sources = site.root / "sources-b"
+    sources.mkdir()
+    request = operator_request(monkeypatch)
+    form = _supplied("vx")
+    preview, refusal = ev.preview_version(form, None, request)
+    assert refusal is None, refusal
+    answers, held = [], []
+    real = cohort_registry.commit_import
+
+    def committing(*args, **kwargs):
+        held.append(registry_imports.import_reason(site.registry))
+        answers.append(_apply_from_another_request({KEY_SOURCES_DIR: str(sources)}))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cohort_registry, "commit_import", committing)
+    done, said, label = ev.import_version(preview, form, None, request)
+
+    assert done and label == "vx", said
+    assert held == ["a version is being imported into the results registry"], held
+    (answer,) = answers
+    assert answer.apply.applied and not answer.apply.pending, answer
+    assert Path(server_settings.sources_directory().value) == sources
+    assert _versions(site.registry) == ["vx"]
 
 
 def test_an_import_bound_before_an_apply_of_the_registry_is_bound_again(site, monkeypatch):
@@ -426,10 +465,10 @@ def test_an_import_whose_every_reading_an_apply_replaced_is_refused_in_its_own_w
     settings the Import is bound from is replaced by an Apply before it holds the registry's Apply
     off, here one that changes none of its inputs (a source URL). It is bound again from a new
     reading each time, `READING_ATTEMPTS` in all, and after the last it is refused in its own words
-    (`IMPORT_APPLIED_MEANWHILE`): nothing is written, and nothing is left registered with the
-    receiver, so the registry's next Apply waits for nothing. An unrelated Apply on one reading
+    (`IMPORT_APPLIED_MEANWHILE`): nothing is written, and nothing is left registered as writing
+    into the registry (`registry_imports`), so the registry's next Apply waits for nothing. An unrelated Apply on one reading
     only refuses nothing: the next reading imports."""
-    from src.api.services import uploads
+    from src.api.services import registry_imports
     from src.api.services.training_manager import READING_ATTEMPTS
     from src.config.deployment_settings import KEY_SOURCE_URLS
 
@@ -457,7 +496,7 @@ def test_an_import_whose_every_reading_an_apply_replaced_is_refused_in_its_own_w
         "Refused: settings were applied while this import was being prepared. Import again. "
         "Nothing was written."), said
     assert _versions(site.registry) == []
-    assert uploads.open_upload_reason(site.registry) is None
+    assert registry_imports.import_reason(site.registry) is None
 
     answers.clear()
 
@@ -472,7 +511,7 @@ def test_an_import_whose_every_reading_an_apply_replaced_is_refused_in_its_own_w
     assert len(answers) == 1 and answers[0].apply.applied, answers
     assert done and label == "vx", said
     assert _versions(site.registry) == ["vx"]
-    assert uploads.open_upload_reason(site.registry) is None
+    assert registry_imports.import_reason(site.registry) is None
 
 
 def _source(site, name, edit):

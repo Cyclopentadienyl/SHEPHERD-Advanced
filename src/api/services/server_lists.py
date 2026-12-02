@@ -108,6 +108,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from src.config import server_settings
 
 __all__ = [
+    "CASES",
     "FAMILY_GROUPS",
     "INTAKE_SUFFIXES",
     "CheckpointItem",
@@ -149,11 +150,15 @@ __all__ = [
     "version_item",
 ]
 
+#: The import folder's kind of a case file (a ``shepherd-cases/1`` source for
+#: Evaluation data's import flow). Its home until 2026-12-02 was the retired
+#: browser receiver's (`src.api.services.uploads.CASES`).
+CASES = "cases"
 #: The files an intake listing offers, by kind (compared in lower case): a
 #: case file (shepherd-cases/1) is JSON, and a source file has its role's
 #: suffixes (the Datasets round).
 INTAKE_SUFFIXES: Dict[str, Tuple[str, ...]] = {
-    "cases": (".json",),
+    CASES: (".json",),
     "hpo": (".obo", ".owl"),
     "mondo": (".obo", ".owl"),
     "phenotype_hpoa": (".hpoa",),
@@ -1508,7 +1513,7 @@ def _intake_suffixes(kind: Any) -> Tuple[str, ...]:
     return suffixes
 
 
-def _intake_entries(directory: Path, kind: str = "cases") -> List[Path]:
+def _intake_entries(directory: Path, kind: str = CASES) -> List[Path]:
     """The intake directory's entries of `kind` (`INTAKE_SUFFIXES`), by name;
     hidden ones (an editor's or a copy tool's, named with a leading dot) are
     left out."""
@@ -1566,7 +1571,7 @@ def _intake_item(directory: Path, entry: Path) -> IntakeFileItem:
 
 
 def list_intake_files(*, environ: Optional[Mapping[str, str]] = None,
-                      kind: str = "cases") -> Listing:
+                      kind: str = CASES) -> Listing:
     """The import sources the operator placed in `SHEPHERD_INTAKE_DIR`: its
     files of `kind` (`INTAKE_SUFFIXES`; case files, ``*.json``, by default), by
     name, each with its size and modification time, or why it is not offered
@@ -1584,7 +1589,7 @@ def list_intake_files(*, environ: Optional[Mapping[str, str]] = None,
 
 
 def resolve_intake_file(name: Any, *, environ: Optional[Mapping[str, str]] = None,
-                        kind: str = "cases") -> Path:
+                        kind: str = CASES) -> Path:
     """The path of the import source of `kind` the server lists as `name`,
     found in the intake directory's listing of that kind again and checked
     again (inside the directory, a regular file); any other name, a path, or

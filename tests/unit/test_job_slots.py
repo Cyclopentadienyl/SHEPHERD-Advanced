@@ -322,11 +322,11 @@ def test_a_busy_check_of_a_resource_the_runner_has_not_is_refused():
     silently (`run_with_slots`'s `busy`)."""
     manager = tm.TrainingManager()
     with pytest.raises(ValueError, match="not a resource of the job runner"):
-        manager.busy_reason("uploads")
+        manager.busy_reason("imports")
     seen = manager.run_with_slots(lambda busy: (busy(tm.GPU), busy(tm.DATA)))
     assert seen == (None, None)
     with pytest.raises(ValueError, match="not a resource of the job runner"):
-        manager.run_with_slots(lambda busy: busy("uploads"))
+        manager.run_with_slots(lambda busy: busy("imports"))
     manager.close()
     assert manager.run_with_slots(lambda busy: (busy(tm.GPU), busy(tm.DATA))) == (
         "the backend is stopping or restarting", "the backend is stopping or restarting")

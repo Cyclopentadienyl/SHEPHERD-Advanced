@@ -97,21 +97,22 @@ APPLY_NOW = "press Apply, or it applies at the next start"
 #: every GPU lock the old values name, taken here (`_old_lock_files`). The
 #: existing keys keep every check they had; the workspaces folder also waits
 #: for a data job (a build writes into it), the source files folder for a data
-#: job only, and a source URL for nothing: the next job snapshots it. The two
-#: folders a browser sends files into, the source files folder and the registry,
-#: also wait while a file streams into them (``"uploads"``, asked of the caller's
-#: `busy` too: `data_locations` answers it from the receiver,
-#: `src.api.services.uploads.open_upload_reason`; added 2026-11-29 with the receiver),
-#: and while a version is imported into the registry (`uploads.importing`, which the
-#: same answer covers; 2026-12-01, the review of `88bbccd`'s job-start lane, JS-1).
+#: job only, and a source URL for nothing: the next job snapshots it. The
+#: registry also waits while a version is imported into it (``"imports"``, asked
+#: of the caller's `busy` too: `data_locations` answers it,
+#: `src.api.services.registry_imports.import_reason`; 2026-12-01, the review of
+#: `88bbccd`'s job-start lane, JS-1). Until 2026-12-02 that hold was the browser
+#: receiver's ``"uploads"`` gate (added 2026-11-29), on the source files folder and
+#: the registry alike; the owner's rule of 2026-12-01 retired the receiver, and
+#: the hold is now the registry's only.
 #: The transfer folder waits for a data job (the package round, 2026-12-01, D.5): a
 #: package export writes into it and an import reads from it, both data jobs.
 APPLY_GATES: Mapping[str, Tuple[str, ...]] = {
     KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
-    KEY_REGISTRY: ("gpu", "gpu_locks", "uploads"),
+    KEY_REGISTRY: ("gpu", "gpu_locks", "imports"),
     KEY_INTAKE_DIR: ("gpu", "gpu_locks"),
     KEY_TRAINING_EVIDENCE_DIRS: ("gpu", "gpu_locks"),
-    KEY_SOURCES_DIR: ("data", "uploads"),
+    KEY_SOURCES_DIR: ("data",),
     KEY_TRANSFER_DIR: ("data",),
     KEY_SOURCE_URLS: (),
 }
@@ -395,7 +396,8 @@ def waits_for(key: str, *, busy: Optional[Busy] = None,
     """**Why `key`'s saved value would wait now**, read without acting: its
     first gate (`APPLY_GATES`, in order) that is busy, in Apply's words, as a
     clause; None when none is (or none can be asked). `busy` answers the
-    runner's resources (``"gpu"``, ``"data"``), `gpu_locks` the GPU locks the
+    runner's resources (``"gpu"``, ``"data"``) and the registry's ``"imports"``
+    (`data_locations`), `gpu_locks` the GPU locks the
     old values name (`lock_refusal`, read once by the caller for every key).
     The one check the view says (`deployment_view`) and Apply makes."""
     for resource in APPLY_GATES.get(key, ()):

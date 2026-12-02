@@ -920,6 +920,10 @@ async def lifespan(app: FastAPI):
     # **A saved change of the data locations applies at the start** (UI-06),
     # before anything reads them, when nothing holds the old GPU lock.
     _apply_saved_settings()
+    # **Then what the retired browser receiver left in the folders in effect**
+    # (the owner's rule of 2026-12-01): its own staging older than a day, as its
+    # own sweep removed it, and nothing else (`retired_uploads.sweep`).
+    _sweep_retired_uploads()
     try:
         # Attempt eager initialization if a pipeline is configured. A graph
         # alone or a checkpoint alone counts: `build_pipeline` refuses either,
@@ -1264,6 +1268,20 @@ def _apply_saved_settings() -> None:
         logger.info(outcome.message)
     elif outcome.pending:
         logger.warning(outcome.message)
+
+
+def _sweep_retired_uploads() -> None:
+    """At startup, after the saved data locations are applied: the retired
+    browser receiver's own staging (``.incoming/up-*`` in the source files
+    folder and the results registry in effect) older than a day removed
+    (`retired_uploads.sweep`), nothing else. Never stops the start: whatever
+    fails is logged and left."""
+    from src.api.services import retired_uploads
+
+    try:
+        retired_uploads.sweep()
+    except Exception as exc:  # noqa: BLE001 - a start never fails on this
+        logger.warning("The retired browser receiver's files could not be swept: %s", exc)
 
 
 def _remove_instance_info() -> None:
