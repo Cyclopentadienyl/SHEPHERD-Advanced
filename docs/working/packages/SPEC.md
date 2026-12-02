@@ -469,6 +469,70 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   related tests: the review's M1, M2, M3 and M5; its M9 and M10, whose code this fix changed; the
   five words of Q2-R5; the calendar and plain-name checks; and A.5's rule in place of the
   plain-name one).
+- **2026-12-02, lane Q4 (I.5): `measured_where` is bound to the bytes, and says more than the
+  two causes I.5 names.** `record_states.measured_where(store, run_id, report_sha256)` reads
+  ``here`` only when the store's one scan read exactly those report bytes in that run and found
+  no mark, and ``another_server`` only when the mark it read names them. Beside I.5's two causes
+  (a run in `imported_unread`, a store that could not be scanned) it is ``cannot_be_verified``
+  for a run the scan read no report in (none kept, a link, one that does not read), for bytes
+  other than the scan read there (the mark binds the scan's bytes, not the caller's), and for no
+  run (a record merged before each run had its own record names none). Never "here" (skill §6).
+  It also returns the mark's ``revision`` beside I.5's ``where``, ``package`` and
+  ``imported_at``, so the results row's ``imported`` (I.5's ``{"package", "imported_at",
+  "revision"}``) comes from the one read.
+- **2026-12-02, lane Q4 (I.5): one rule joins the reads of one result, `measured_of`.** Every
+  read of one result (`measured_where` for each place that keeps it, or each byte string its run
+  is named for) is said by `record_states.measured_of`: their answer when all agree,
+  ``cannot_be_verified`` when none was read or they differ, nothing chosen between them. Its
+  production callers are `contest_states` and the results service's row (`results._result`).
+- **2026-12-02, lane Q4 (I.5, `contest_states`): ``measured`` also holds each given record's run,
+  for the bytes the record names.** I.5 names "each run the scan grouped under that key". As
+  built, each record passed in that names a run (``run_id``) adds that run, read for its own
+  ``source_artifact_digest``; a run read both ways that differs (the record names other bytes
+  than the store keeps now) is ``cannot_be_verified`` (`measured_of`), and a record's run the
+  store no longer keeps is in the map as ``cannot_be_verified``, not missing. So
+  `contest[key]["measured"][run_id]` (P5's Recorded results, the route) holds every record that
+  names a run, and never shows the store's mark for bytes the record does not name. A record
+  naming no run has no entry: the route reads it as ``cannot_be_verified``, and P5 does the same.
+  `contest_states` now reads `StoreScan.runs`, `digests`, `imported` and `imported_unread`, so the
+  stand-in scan of `tests/unit/test_webui_model_list.py` (outside the lane;
+  `test_contested_and_unchecked_are_counted_apart_from_the_report_store`) gains those four fields,
+  empty; nothing else in it changed.
+- **2026-12-02, lane Q4 (I.5, the results rows): a row no listed store keeps cannot be verified.**
+  Each row's ``measured`` is `measured_of` over `measured_where` for each listed store keeping its
+  report (`_Kept` carries its store's read). A ledger record alone ("report not available") and
+  a historical record are ``cannot_be_verified``; a run two listed stores say differently (a mark
+  in one copy only) is ``cannot_be_verified``, as `_group` says stores that describe a group
+  differently. ``imported`` is ``{"package", "imported_at", "revision"}`` only for
+  ``another_server``, null otherwise. `long_rows`' three columns stand after ``conflict``
+  (``measured``, ``imported_package``, ``imported_at``); the revision is in the rows only, as I.5
+  lists the columns.
+- **2026-12-02, lane Q4 (I.5, the route): the field is ``where_measured``, a `RecordMeasured`.**
+  I.5 names it ``measured``, but `KgEdgesRecordView` already has a field of that name (a KG edge
+  set's run's own counts and metric statuses, which the results rows read), so a KG edge set's
+  record could not be shown (pinned by `test_ledger_by_data_kind.py`'s union test). Each loaded
+  record view gains ``where_measured`` instead, a `RecordMeasured` (``where``, ``package``,
+  ``imported_at``; a validator holds ``package`` and ``imported_at`` set exactly for
+  ``another_server``); P5's read-only view reads that name. The route
+  takes it from the same `contest_states` read as ``contest`` (`_contest_states` returns both),
+  by the view's ``run_id``; a record naming no run, or whose entry the model refuses (logged),
+  reads ``cannot_be_verified``, never a 500 that would take the model status with it.
+- **2026-12-02, lane Q4 (I.7.3, I.8): tests placed, two test files outside the lane.** No
+  `test_record_states*.py` or `test_results_service*.py` existed: the rules are tested in the new
+  `tests/unit/test_record_states_measured.py` and `tests/unit/test_results_service_measured.py`
+  (the latter on `test_results_export.py`'s ``world``), the route's in
+  `tests/unit/test_loaded_model_evaluations_api.py`. `tests/unit/test_results_export.py`, the
+  results service's existing test, gains the three columns in its pin of the export's column
+  order (the pin fails otherwise; nothing else in it changed); `test_webui_model_list.py`'s
+  stand-in scan is said above. Each new guard's test was run
+  against a broken variant of it (21 variants, each failing its test: the four causes of
+  `measured_where`, `measured_of`'s agreement, empty and order, `contest_states`' two sources and
+  its record binding, the rows' store agreement, ledger-only rows and ``imported``, the three
+  columns, and the route's shared read, fallback, validator and refused entry), and every new
+  test failed before the change. A22: `measured_where` and `measured_of` are called by
+  `contest_states` and the results service; Q5's `server_lists._report_items` (I.5's table) is
+  to call `measured_where` with the store it already scans and the run's ``report_sha256``,
+  which reads ``cannot_be_verified`` for a run that kept no report.
 
 ---
 
