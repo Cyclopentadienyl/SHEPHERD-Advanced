@@ -37,11 +37,12 @@ cause, never read further.
 
 **Import**, inside the job's own staging in the registry (`owned_staging`,
 removed on every way out): `stage` judges each version and run against what
-the registry holds (I.3.4), copies what it would add into staging with
-`copy_member` against the listed digests, and checks it there through the
-registry's readers (I.3.3); a check's refusal fails the import
+the registry holds (I.3.4), copies every result the record carries into
+staging with `copy_member` against the listed digests, and checks each there
+through the registry's readers (I.3.3), whether it will be added or not (the
+owner's decision 6, review Q2-R4); a check's refusal fails the import
 (`ResultsRefused`), and a version or run this registry cannot keep is
-▲ not added. `commit`, once the model is published, marks each run
+▲ not added, as is every result when the registry has no room for the check. `commit`, once the model is published, marks each run
 (`report_store.write_imported`), records the event in the usage history
 (`record_import`), renames into place without replacing anything
 (`cohort_registry.publish_staged`) and registers what it added that the
@@ -615,25 +616,17 @@ def _judge(root: Path, results: Results, members: Mapping[str, Member]) -> _Judg
     return _Judged(versions, runs, why, here)
 
 
-def _to_stage(results: Results, members: Mapping[str, Member], judged: _Judged) -> List[Member]:
-    """The members an import copies into its staging, by path: each version to
-    add whole, with its runs; for a version here with a run to add, its own
-    files (checked there) and the runs to add. Nothing of a version or run
-    that is not added."""
-    staged: List[Member] = []
-    for version in results.versions:
-        label = version.label
-        adding = [run_id for (of, run_id), state in judged.runs.items()
-                  if of == label and state == _TO_ADD]
-        if judged.versions[label] not in ("add", "here") or not adding:
-            continue
-        for member in members.values():
-            parts = member.path.split("/")
-            if parts[:2] != [_RESULTS, label]:
-                continue
-            if len(parts) == 3 or (len(parts) == 4 and parts[2] in adding):
-                staged.append(member)
-    return sorted(staged, key=lambda member: member.path)
+def _to_stage(members: Mapping[str, Member]) -> List[Member]:
+    """The members an import copies into its staging, by path: **every**
+    ``results/`` member the record lists, whatever the registry will keep
+    (the owner's decision 6, "if there is a problem, this import fails";
+    review Q2-R4, lane Q3, 2026-12-02): each version and report is checked by
+    the registry's own readers whether it is added, here already or cannot
+    be kept, so a result that fails its check fails the import either way.
+    Their bytes are the room the check needs in the registry (`stage`,
+    `preview`)."""
+    return sorted((member for member in members.values()
+                   if member.path.startswith(f"{_RESULTS}/")), key=lambda member: member.path)
 
 
 def _staged_path(path: str) -> str:
@@ -659,8 +652,9 @@ class ResultsPreview:
     `_NOT_ADDED`; each version as ``(label, state)``, ``to_add``, ``here`` or
     ``not_added``; the words of each version or run not added (by label, or
     ``label/run_id``); the bytes the import would write under the registry
-    (its staging, on the registry's disk); and the bytes free there (None
-    when they cannot be told)."""
+    (its staging, on the registry's disk: every test result the record
+    carries, each checked there whether it is added or not, `_to_stage`);
+    and the bytes free there (None when they cannot be told)."""
 
     states: Tuple[Tuple[str, str, str], ...]
     versions: Tuple[Tuple[str, str], ...]
@@ -696,7 +690,7 @@ def preview(registry: Path, results: Results, members: Mapping[str, Member]) -> 
         tuple((r.label, r.run_id, judged.runs[(r.label, r.run_id)]) for r in results.reports),
         tuple((v.label, shown[judged.versions[v.label]]) for v in results.versions),
         dict(judged.why),
-        sum(member.size for member in _to_stage(results, members, judged)),
+        sum(member.size for member in _to_stage(members)),
         _free_bytes(root))
 
 
@@ -818,18 +812,24 @@ def stage(manifest: Manifest, package: Path, staging: Path, registry: Path, *,
 
     1. Each version and run judged against `registry` (`_judge`): what the
        registry cannot keep is ``not_added``, with its words (▲, decision 4).
-    2. The bytes to add plus `MIN_FREE_BYTES` must be free on the registry's
-       disk; short, every result is ``not_added`` ("needs … free in the
-       results registry") and nothing is copied (I.3.5).
-    3. What would be added is copied from `package` (its resolved folder) into
+    2. The bytes of every test result the record carries (`_to_stage`) plus
+       `MIN_FREE_BYTES` must be free on the registry's disk; short, every
+       result to add is ``not_added`` ("needs … free in the results
+       registry"), and nothing is copied or checked (I.3.5): the one case
+       in which a carried result is not checked.
+    3. **Every** result is copied from `package` (its resolved folder) into
        `staging` (`owned_staging`) with `copy_member` against its listed size
-       and digest; `device_ok` is asked before each member and `advance` told
-       each piece.
-    4. The checks, by the registry's readers on the staging only: each
-       staged version (`_checked_version`, checks 1 to 3), then each report to
-       add, `check_result` with the binding of the workspace this import goes
-       into (`bound`, `dataset_record_sha256`; check 4), and its checkpoint
-       one this import adds or finds here (`checkpoints`; check 5).
+       and digest, whether it will be added or not (the owner's decision 6;
+       review Q2-R4, lane Q3, 2026-12-02); `device_ok` is asked before each
+       member and `advance` told each piece.
+    4. The checks, by the registry's readers on the staging only, of every
+       version and report the record carries, one already here or one this
+       registry cannot keep too: each version (`_checked_version`, checks 1
+       to 3), then each of its reports, `check_result` with the binding of
+       the workspace this import goes into (`bound`,
+       `dataset_record_sha256`; check 4), and its checkpoint one this import
+       adds or finds here (`checkpoints`; check 5). A failure of any fails
+       the import. `commit` then publishes only what is to be added.
 
     Called by the import job (`src.evaluation.package_transfer`, lane Q3) when
     it was given a registry, inside `owned_staging`.
@@ -852,7 +852,7 @@ def stage(manifest: Manifest, package: Path, staging: Path, registry: Path, *,
                if member.path.startswith(f"{_RESULTS}/")}
     judged = _judge(root, results, members)
     versions, runs, why = dict(judged.versions), dict(judged.runs), dict(judged.why)
-    to_stage = _to_stage(results, members, judged)
+    to_stage = _to_stage(members)
     need = sum(member.size for member in to_stage)
     free = _free_bytes(root)
     if to_stage and free is not None and free < need + MIN_FREE_BYTES:
@@ -874,13 +874,10 @@ def stage(manifest: Manifest, package: Path, staging: Path, registry: Path, *,
         copy_member(package / member.path, target, within=package, size=member.size,
                     sha256=member.sha256, advance=advance, shown=member.path)
 
-    checked = {path.split("/")[1] for path in (member.path for member in to_stage)}
     for version in results.versions:
-        if version.label not in checked:
-            continue
         staged = _checked_version(staging, version, members)
         for report in results.reports:
-            if report.label != version.label or runs[(report.label, report.run_id)] != _TO_ADD:
+            if report.label != version.label:
                 continue
             shown = f"{_RESULTS}/{report.label}/{report.run_id}/{REPORT_FILE}"
             path = staging / _staged_path(shown)

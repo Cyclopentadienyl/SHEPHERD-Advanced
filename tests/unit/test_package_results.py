@@ -24,8 +24,9 @@ in the version's store, and one is registered by `register_report`:
   run not named for its checkpoint, an output digest, a version bound to
   another graph and a checkpoint the import neither adds nor finds;
 - each conflict of I.3.4 gives its state, a store or run here that is a link
-  is said by its cause, too little room in the registry adds nothing, and a
-  result not added is never checked (as built);
+  is said by its cause, too little room in the registry adds nothing (the
+  one case a result is not checked), and every other result is checked,
+  added or not (the owner's decision 6, review Q2-R4);
 - `commit`: no-replace renames, every run marked before its rename (one whose
   mark cannot be written is left out), the usage history's ``imported`` entry
   (a busy lock leaves the run published and says so), registration through
@@ -775,9 +776,8 @@ def test_each_conflict_with_the_registry_gives_its_state(world, target, tmp_path
     assert seen.causes == {
         GENERATED: f"{GENERATED}: the data version here does not pass its own checks.",
         f"{KG}/{K_A}": f"{KG}/{K_A}: another run of this id is here."}
-    assert seen.need_bytes == sum(m.size for m in manifest.members
-                                  if m.path.startswith(f"results/{SUPPLIED}/")
-                                  and S_A not in m.path)
+    # Every result is staged and checked, added or not (review Q2-R4, lane Q3).
+    assert seen.need_bytes == sum(m.size for m in manifest.members)
 
     shutil.rmtree(here / KG)
     (here / KG).mkdir()                                                # no cohort.json
@@ -853,8 +853,11 @@ def test_a_version_here_whose_store_or_run_cannot_be_used_is_said_so(world, targ
     assert list(outside.iterdir()) == []
 
 
-def test_stage_judges_as_the_preview_does_and_copies_only_what_it_adds(world, target,
-                                                                       tmp_path):
+def test_stage_judges_as_the_preview_does_and_checks_every_result_it_carries(world, target,
+                                                                             tmp_path):
+    """Each result is copied into the staging and checked there, whether it is
+    added, here already or one the registry cannot keep (the owner's decision
+    6; review Q2-R4, lane Q3, 2026-12-02)."""
     package = tmp_path / "package"
     gathered = pr.gather(world.registry, {A: world.a, B: world.b}, binding=world.binding)
     manifest = _package(world, package, gathered)
@@ -868,12 +871,7 @@ def test_stage_judges_as_the_preview_does_and_copies_only_what_it_adds(world, ta
         assert staged.runs == {(SUPPLIED, S_A): "already_here", (SUPPLIED, S_B): "to_add",
                                (GENERATED, G_A): "already_here", (KG, K_A): "to_add"}
         assert sorted(str(p.relative_to(staging)) for p in staging.rglob("*") if p.is_file()) \
-            == sorted([f"versions/{SUPPLIED}/cohort.json", f"versions/{SUPPLIED}/samples.json",
-                       f"versions/{SUPPLIED}/reports/{S_B}/report.json",
-                       f"versions/{SUPPLIED}/reports/{S_B}/ranks.json",
-                       f"versions/{KG}/cohort.json", f"versions/{KG}/pairs.bin",
-                       f"versions/{KG}/reports/{K_A}/report.json",
-                       f"versions/{KG}/reports/{K_A}/scores.bin"])
+            == sorted(pr._staged_path(m.path) for m in manifest.members)
 
 
 def test_too_little_room_in_the_registry_adds_nothing_and_copies_nothing(world, target,
@@ -893,33 +891,39 @@ def test_too_little_room_in_the_registry_adds_nothing_and_copies_nothing(world, 
     assert staged.why == {SUPPLIED: words, GENERATED: words, KG: words}
 
 
-def test_a_result_not_added_is_never_checked(world, target, tmp_path, monkeypatch):
-    """As built (SPEC deviation "what an import stages", review Q2-R4): only
-    what an import adds is copied and checked. A KG report changed and
-    restamped in the record fails the import when it would be added; when the
-    registry's disk is short, or the label holds other data here, it is not
-    added and never read, so the same package imports with ▲. Open for the
-    owner beside I.10 Q4."""
+def test_every_result_is_checked_whether_it_is_added_or_not(world, target, tmp_path,
+                                                            monkeypatch):
+    """The owner's decision 6 ("if there is a problem, this import fails";
+    review Q2-R4, decided for lane Q3, 2026-12-02): a KG report changed and
+    restamped in the record fails the import when it would be added, when its
+    label holds other data here, and when the same version and run are here
+    already. Only a registry without room for the check leaves it not added,
+    unread, and the import goes on (I.3.5)."""
     package = tmp_path / "package"
     manifest = _package(world, package)
     path = f"results/{KG}/{K_A}/report.json"
     report = json.loads((package / path).read_bytes())
     report["manifest"]["cohort_version"]["label"] = "another"
     manifest = restamp(package, manifest, path, encode_json(report))
-    assert _refused_at(world, target, manifest, package).startswith(
-        f"{LEAD}{path}: it records another data version than the one it is kept under")
+    words = f"{LEAD}{path}: it records another data version than the one it is kept under"
+    assert _refused_at(world, target, manifest, package).startswith(words)
 
     real = pr._free_bytes
     monkeypatch.setattr(pr, "_free_bytes", lambda root: 400_000_000)
     with pr.owned_staging(target.registry, "job-2") as staging:
         short = _stage(world, target, manifest, package, staging)
     monkeypatch.setattr(pr, "_free_bytes", real)
+    assert short.runs[(KG, K_A)] == "not_added" and short.why[KG].startswith("needs ")
+
     (target.registry / "versions" / KG).mkdir(parents=True)
-    with pr.owned_staging(target.registry, "job-3") as staging:
-        taken = _stage(world, target, manifest, package, staging)
-    assert short.runs[(KG, K_A)] == taken.runs[(KG, K_A)] == "not_added"
-    assert short.why[KG].startswith("needs ")
-    assert taken.why[KG] == f"{KG}: a data version of this name here holds other data."
+    assert _refused_at(world, target, manifest, package).startswith(words)
+    shutil.rmtree(target.registry / "versions" / KG)
+    shutil.copytree(world.registry / "versions" / KG, target.registry / "versions" / KG)
+    shutil.copyfile(package / path, target.registry / "versions" / KG / "reports" / K_A
+                    / "report.json")
+    assert pr.preview(target.registry, manifest.results, {
+        m.path: m for m in manifest.members}).states[-1] == (KG, K_A, "already_here")
+    assert _refused_at(world, target, manifest, package).startswith(words)
 
 
 # =============================================================================
