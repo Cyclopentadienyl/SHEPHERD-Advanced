@@ -109,7 +109,9 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 import gradio as gr
 
 from src.webui.components import build_form as bf
+from src.webui.components import datasets_packages as dp
 from src.webui.components import evaluation_import as ev
+from src.webui.components import package_panel as pp
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
 from src.webui.components.help import help_button
@@ -193,7 +195,8 @@ def use_note_html(data: Mapping[str, Any], name: Optional[str]) -> str:
     rows = data.get("rows") or []
     row = next((x for x in rows if x["name"] == name), None)
     if not rows and data.get("notice"):
-        return r.phrase_line(data["notice"], control=USE_ID)
+        # A cause Export… shares (SPEC E.4): one line naming both.
+        return r.phrase_line(data["notice"], control=f"{USE_ID} {dp.EXPORT_ID}")
     if not rows:
         return r.marked_line("neutral", r.need_words("no workspace is listed yet"))
     if row is None:
@@ -238,7 +241,7 @@ def read_datasets() -> Dict[str, Any]:
             "notice": listed["notice"], "status_read": status is not None,
             "versions": versions, "registry_problem": registry_problem,
             "registry_notice": registry_notice, "source_files": source_files,
-            "sources_notice": sources_notice}
+            "sources_notice": sources_notice, "transfer_notice": dp.transfer_notice()}
 
 
 def _read_versions(root: Any) -> tuple:
@@ -404,11 +407,15 @@ def cell_html(column: Column, inner: Any) -> str:
     return f"<td{_classes(column, head=False)}>{_held(column, inner)}</td>"
 
 
-def table_html(data: Mapping[str, Any], run_bar: Optional[str], selected: Optional[str]) -> str:
+def table_html(data: Mapping[str, Any], run_bar: Optional[str], selected: Optional[str], *,
+               marked: bool = True) -> str:
     """The workspaces table; each row selects its details, its header and cells drawn by
     each column's declared role (`COLUMNS`). A fit box (`style.FIT`): while the whole table
     does not fit its panel, its optional columns (Built, Sources) are not drawn
-    (`style.NARROW_ATTR`)."""
+    (`style.NARROW_ATTR`). Not `marked` while the import form or a package job holds the
+    details' place (SPEC E.4, I.12 item 16): the selected row is no row beside its details
+    then, so it carries no ``aria-current`` (its look is the page's style's, keyed on what
+    the place holds)."""
     rows = data.get("rows") or []
     if not rows:
         return empty_html(data)
@@ -429,7 +436,7 @@ def table_html(data: Mapping[str, Any], run_bar: Optional[str], selected: Option
         body.append(
             # A plain table's selected row is `aria-current` (the skill's §8).
             f'<tr class="{"shep-on" if on else ""}" data-key="{r.e(name)}" tabindex="0"'
-            f'{CURRENT if on else ""}>'
+            f'{CURRENT if on and marked else ""}>'
             + "".join(cell_html(column, inner) for column, inner in zip(COLUMNS, cells))
             + "</tr>")
     return (
@@ -512,12 +519,49 @@ DETAILS_SELECT = "Select a dataset to see what its manifest binds."
 DETAILS_NONE = "A workspace’s details show here once the list holds one."
 
 
-def details_html(data: Mapping[str, Any], name: Optional[str], fresh: Optional[str] = None) -> str:
+def fresh_line(name: Optional[str], line: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """**What a job of this tab published, for the details' first lines** (`details_html`'s
+    `fresh`): the workspace's name and its lines (HTML its renderers built): a build's
+    "● New: your build published it." (`build_form.NEW_LINE`, B5) unless `line` is given (a
+    package import's outcome, `package_panel.import_done_html`, which names its package:
+    ``imported``); None for no name."""
+    if not name:
+        return None
+    if line:
+        return {"name": name, "line": line, "imported": True}
+    return {"name": name, "line": f'<p class="shep-ds-lead">{r.status_mark("ok", bf.NEW_LINE)}</p>',
+            "imported": False}
+
+
+#: The details' row of the newest package import into the workspace (SPEC E.3, I.12 item 10).
+IMPORTED_TITLE = "Imported (UTC)"
+
+
+def imported_html(row: Mapping[str, Any], *, said: bool) -> str:
+    """**Imported (UTC)**, the details' first row, from the newest package import into the
+    workspace (`WorkspaceItem.imported`): its time, and the package it came from unless the
+    lines above it name it already (`said`: the import's own outcome, I.12 item 10); "" for
+    a workspace no package was imported into."""
+    imported = row.get("imported")
+    if not isinstance(imported, Mapping) or not imported.get("imported_at"):
+        return ""
+    when = str(imported["imported_at"])
+    when = when[:16].replace("T", " ") if len(when) >= 16 else when
+    value = f'<span class="shep-nowrap">{r.e(when)}</span>'
+    if not said and imported.get("package"):
+        value += r.e(", from ") + r.name_pieces_html(imported["package"])
+    return r.summary_list([(IMPORTED_TITLE, value)])
+
+
+def details_html(data: Mapping[str, Any], name: Optional[str],
+                 fresh: Optional[Mapping[str, Any]] = None) -> str:
     """The selected workspace's details: titled by its relation
     (`DETAILS_TITLE`), with its origin and record in the run bar's form
-    (`renderers.dataset_marks_html`; the table shows neither); first, when this
-    tab's build published it (`fresh`), "● New: your build published it."
-    (`build_form.NEW_LINE`, B5); the shared details body
+    (`renderers.dataset_marks_html`; the table shows neither); first, when a
+    job of this tab published it (`fresh`, `fresh_line`), its lines: a build's
+    "● New: your build published it." (`build_form.NEW_LINE`, B5), a package
+    import's outcome (SPEC E.3, I.12 items 9, 25); then **Imported (UTC)**
+    (`imported_html`) for a workspace a package was imported into; the shared details body
     (`renderers.dataset_details_html`, as Training's popover shows it, less what
     the selected row shows), the source files it was built from
     (`sources_group_html`), its data versions and how it compares with the
@@ -533,10 +577,11 @@ def details_html(data: Mapping[str, Any], name: Optional[str], fresh: Optional[s
     body = r.dataset_details_html(row, row.get("facts"), problem=row.get("facts_problem"))
     # Named by the workspace (`renderers.keep_as`): its manifest's and its
     # versions' disclosures are never drawn open for another one selected.
-    new = (f'<p class="shep-ds-lead">{r.status_mark("ok", bf.NEW_LINE)}</p>'
-           if fresh and fresh == row["name"] else "")
+    new = (str(fresh.get("line") or "") if isinstance(fresh, Mapping)
+           and fresh.get("name") == row["name"] else "")
     group = sources_group_html(data, row)
     return (head + f'<div class="shep-panel-bd"{r.keep_as(row["name"])}>' + new
+            + imported_html(row, said=bool(new) and bool(fresh.get("imported")))
             + optional_html(row, grouped=bool(group)) + body + tasks_html(row) + group
             + versions_html(data, row) + comparison_html(row, list(rows)) + "</div>")
 
@@ -687,14 +732,16 @@ element.addEventListener('keydown', function (e) {
 
 def view_updates(view: Any, form_open: Any, place: Any = bf.DETAILS) -> List[Any]:
     """The panels the view shows (Workspaces' list and, in its details' place, the
-    selected workspace or the build, `build_form`'s `place`; Evaluation data's list
-    and its details or its form), in `create_datasets_page`'s ``panels`` order."""
+    selected workspace, the build or a package form or job, the one `place`,
+    `build_form`'s; Evaluation data's list and its details or its form), in
+    `create_datasets_page`'s ``panels`` order."""
     workspaces, evaluation = view not in (SOURCES, EVALUATION), view == EVALUATION
-    details = place not in (bf.FORM, bf.JOB)
+    details = place not in (bf.FORM, bf.JOB, *bf.PACKAGE_PLACES)
     return [gr.update(visible=workspaces), gr.update(visible=workspaces and details),
-            gr.update(visible=workspaces and not details),
+            gr.update(visible=workspaces and place in (bf.FORM, bf.JOB)),
             gr.update(visible=evaluation), gr.update(visible=evaluation and not form_open),
-            gr.update(visible=evaluation and bool(form_open))]
+            gr.update(visible=evaluation and bool(form_open)),
+            gr.update(visible=workspaces and place in bf.PACKAGE_PLACES)]
 
 
 def sources_updates(view: Any) -> List[Any]:
@@ -743,41 +790,63 @@ def create_datasets_page(ctx: Any) -> None:
                     table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s '
                                        'workspace list…</p>', elem_id="shep-ds-table",
                                        js_on_load=_ROWS_JS)
-                with gr.Row(elem_classes=["shep-panel-ft"]):
-                    # New workspace… (`build_form`): the form opens in the details' place.
+                with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
+                    # New workspace… (`build_form`) and Import package… (`datasets_packages`):
+                    # each form opens in the details' place; one line for a cause both share.
                     new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
                                            elem_id=bf.NEW_ID, scale=0)
+                    import_button = gr.Button(pp.IMPORT, variant="secondary", interactive=False,
+                                              elem_id=dp.IMPORT_ID, scale=0)
                     new_note = plain_html("", elem_id="shep-ds-new-note",
                                           elem_classes=["shep-ds-ftnote"], js_on_load=bf.SHOW_JS)
+                    import_note = plain_html("", elem_id=dp.IMPORT_NOTE_ID,
+                                             elem_classes=["shep-ds-ftnote"])
             with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"],
                            elem_id="shep-ds-ws-side") as ws_side:
                 details = plain_html(details_html({}, None), elem_id="shep-ds-details",
-                                     elem_classes=["shep-ds-scroll"])
-                with gr.Row(elem_classes=["shep-panel-ft"]):
+                                     elem_classes=["shep-ds-scroll"], js_on_load=bf.SHOW_JS)
+                with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
                     use = gr.Button("Use for training ›", variant="primary", interactive=False,
                                     elem_id=USE_ID, scale=0)
+                    # Export… (`datasets_packages`): its form opens in the details' place.
+                    export_button = gr.Button(pp.EXPORT, variant="secondary", interactive=False,
+                                              elem_id=dp.EXPORT_ID, scale=0)
+                    export_note = plain_html("", elem_id=dp.EXPORT_NOTE_ID,
+                                             elem_classes=["shep-ds-ftnote"], js_on_load=bf.SHOW_JS)
                     use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note")
             build = bf.create_build_view(ctx, bf.BuildHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
                 new_button=new_button, new_note=new_note))
+            packages_view = dp.create_package_panel(ctx, dp.PackageHost(
+                access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
+                place=build.place, selected=selected, import_button=import_button,
+                import_note=import_note, export_button=export_button, export_note=export_note,
+                new_note=new_note, table=table, table_html=table_html,
+                run_bar=ctx.training_workspace))
             sources = sv.create_sources_view(ctx, sv.SourcesHost(
                 access=access, view=view, selection=SELECTION))
             evaluation = ev.create_evaluation_view(ctx, ev.EvaluationHost(
                 data=data_state, workspace=selected, access=access, return_to=return_to,
                 selection=SELECTION, read=read_datasets, view=view))
-    # One tick for the page's data jobs (Sources' downloads, Workspaces' builds): the shell's
-    # fast timer, off the queue, the runner's memory only, a change handed to the view shown.
-    ctx.timer_fast.tick(sv.data_job_poll({sv.VIEW: sv.JOB_KIND, bf.VIEW: bf.JOB_KIND}),
-                        inputs=[ctx.location, view, sources.seen, build.seen],
-                        outputs=[sources.seen, sources.handoff, build.seen, build.handoff],
+    # One tick for the page's data jobs (Sources' downloads, Workspaces' builds and package
+    # jobs): the shell's fast timer, off the queue, the runner's memory only, a change handed
+    # to the view shown (`datasets_packages.watch_poll` adds the package jobs' watch).
+    ctx.timer_fast.tick(dp.watch_poll(sv.data_job_poll({sv.VIEW: sv.JOB_KIND,
+                                                        bf.VIEW: bf.JOB_KIND})),
+                        inputs=[ctx.location, view, sources.seen, build.seen, packages_view.seen],
+                        outputs=[sources.seen, sources.handoff, build.seen, build.handoff,
+                                 packages_view.seen, packages_view.handoff],
                         queue=False, show_progress="hidden")
-    panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form]
+    panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form,
+              packages_view.panel]
     source_panels = [sources.main, sources.side, sources.form, sources.form_open]
     workspaces_outputs = [header, table, details, use, use_note]
 
-    def _workspaces(data, name, run_bar, new=None):
-        return [header_html(data), table_html(data, run_bar, name), details_html(data, name, new),
-                _use_update(data, name), use_note_html(data, name)]
+    def _workspaces(data, name, run_bar, new=None, place=bf.DETAILS):
+        marked = place not in (bf.IMPORT_FORM, bf.PACKAGE_JOB)
+        return [header_html(data), table_html(data, run_bar, name, marked=marked),
+                details_html(data, name, new), _use_update(data, name),
+                use_note_html(data, name)]
 
     def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request,
                  place=bf.DETAILS, new=None):
@@ -792,7 +861,7 @@ def create_datasets_page(ctx: Any) -> None:
         allowed = {"allowed": decision.allowed, "reason": decision.reason}
         opened = bool(form_open) and shown == EVALUATION
         return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened, place),
-                *_workspaces(data, chosen, run_bar, new),
+                *_workspaces(data, chosen, run_bar, new, place),
                 *evaluation.draw(data, chosen, label, allowed, back), *sources_updates(shown)]
 
     refresh_outputs = [data_state, selected, access, return_to, ctx.datasets_view, view, *panels,
@@ -805,7 +874,7 @@ def create_datasets_page(ctx: Any) -> None:
         "inputs": [selected, ctx.training_workspace, view, evaluation.version,
                    ctx.datasets_view, evaluation.form_open, build.place, fresh],
         "outputs": refresh_outputs, "show_progress": "hidden", **SELECTION}) \
-        .then(**sources.refresh).then(**build.refresh)
+        .then(**sources.refresh).then(**build.refresh).then(**packages_view.refresh)
 
     def _chosen(data, name, current, run_bar, label, allowed, back, new=None):
         """A workspace chosen in the page (a row, the Workspace select): the selection
@@ -832,16 +901,18 @@ def create_datasets_page(ctx: Any) -> None:
         key = raw.get("key") if isinstance(raw, Mapping) else None
         chosen = _chosen(data, key, current, run_bar, label, allowed, back, new)
         if key not in [x["name"] for x in data.get("rows") or []]:
-            return chosen + [gr.update()] * 3
+            return chosen + [gr.update()] * 4
         if shown in (SOURCES, EVALUATION):
-            return chosen + [bf.DETAILS, gr.update(), gr.update()]
-        return chosen + [bf.DETAILS, gr.update(visible=True), gr.update(visible=False)]
+            return chosen + [bf.DETAILS, gr.update(), gr.update(), gr.update()]
+        return chosen + [bf.DETAILS, gr.update(visible=True), gr.update(visible=False),
+                         gr.update(visible=False)]
 
     select_outputs = [selected, return_to, *workspaces_outputs, *evaluation.outputs]
     table.click(_select, inputs=[view, data_state, selected, ctx.training_workspace,
                                  evaluation.version, access, return_to, fresh],
-                outputs=[*select_outputs, build.place, ws_side, build.panel],
-                show_progress="hidden", **SELECTION, **EVERY_ONE).then(**build.redraw)
+                outputs=[*select_outputs, build.place, ws_side, build.panel, packages_view.panel],
+                show_progress="hidden", **SELECTION, **EVERY_ONE) \
+        .then(**build.redraw).then(**packages_view.redraw)
 
     def _pick_workspace(data, name, current, run_bar, label, allowed, back, new=None):
         """Evaluation data's Workspace select: the shared selection, as a row's choice."""
@@ -857,7 +928,8 @@ def create_datasets_page(ctx: Any) -> None:
                 new=None):
         """A view chosen: its panels, each drawn from the data read (a read after an
         import included), the selection kept."""
-        return [*view_updates(shown, form_open, place), *_workspaces(data, name, run_bar, new),
+        return [*view_updates(shown, form_open, place),
+                *_workspaces(data, name, run_bar, new, place),
                 *evaluation.draw(data, name, label, allowed, back), *sources_updates(shown)]
 
     view.input(_switch, inputs=[data_state, selected, ctx.training_workspace, view,
@@ -865,26 +937,39 @@ def create_datasets_page(ctx: Any) -> None:
                                 build.place, fresh],
                outputs=[*panels, *workspaces_outputs, *evaluation.outputs, *source_panels],
                show_progress="hidden", **SELECTION, **EVERY_ONE) \
-        .then(**sources.refresh).then(**build.refresh)
+        .then(**sources.refresh).then(**build.refresh).then(**packages_view.refresh)
 
     def _built(built, run_bar, label, allowed, back):
-        """**A build of this tab published its workspace** (`build_form`'s `built`): the
-        list read again, the new workspace selected and its details opening with
-        "● New: your build published it." (B5). Nothing served or in the run bar
-        changes (A19)."""
+        """**A job of this tab published a workspace** (`build_form`'s `built`, a build;
+        `datasets_packages`' `built`, a package import, with its outcome's lines): the list
+        read again, that workspace selected and its details opening with "● New: your build
+        published it." (B5) or the import's outcome (SPEC E.3). Nothing served or in the run
+        bar changes (A19)."""
         if not isinstance(built, Mapping) or not built.get("name"):
             return [gr.update()] * (3 + len(workspaces_outputs) + len(evaluation.outputs))
         data = read_datasets()
         names = [x["name"] for x in data["rows"]]
         name = built["name"] if built["name"] in names else (names[0] if names else None)
-        return [data, name, built["name"], *_workspaces(data, name, run_bar, built["name"]),
+        new = fresh_line(built["name"], built.get("line"))
+        return [data, name, new, *_workspaces(data, name, run_bar, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
-    build.built.change(_built, inputs=[build.built, ctx.training_workspace, evaluation.version,
-                                       access, return_to],
-                       outputs=[data_state, selected, fresh, *workspaces_outputs,
-                                *evaluation.outputs],
-                       show_progress="hidden", **SELECTION)
+    for done in (build.built, packages_view.built):
+        done.change(_built, inputs=[done, ctx.training_workspace, evaluation.version, access,
+                                    return_to],
+                    outputs=[data_state, selected, fresh, *workspaces_outputs,
+                             *evaluation.outputs],
+                    show_progress="hidden", **SELECTION).then(**packages_view.redraw)
+
+    def _show_models(evt: gr.EventData):
+        """**Show it in Models ›** in an import's outcome (SPEC I.12 item 25): Models opened.
+        Navigation only."""
+        raw = getattr(evt, "_data", None)
+        if isinstance(raw, Mapping) and raw.get("act") == "show-models":
+            return ctx.go("models")
+        return ctx.no_nav()
+
+    details.click(_show_models, outputs=ctx.nav_outputs, show_progress="hidden")
 
     def _use(data, name):
         row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
@@ -909,11 +994,13 @@ def create_datasets_page(ctx: Any) -> None:
                           outputs=[ctx.test_model, return_to, *ctx.nav_outputs],
                           show_progress="hidden", **SELECTION)
 
-    def _run_bar_changed(data, name, run_bar):
-        return table_html(data, run_bar, name)
+    def _run_bar_changed(data, name, run_bar, place=bf.DETAILS):
+        return table_html(data, run_bar, name,
+                          marked=place not in (bf.IMPORT_FORM, bf.PACKAGE_JOB))
 
     ctx.training_workspace.change(_run_bar_changed,
-                                  inputs=[data_state, selected, ctx.training_workspace],
+                                  inputs=[data_state, selected, ctx.training_workspace,
+                                          build.place],
                                   outputs=[table], show_progress="hidden", **SELECTION)
 
 
@@ -968,10 +1055,10 @@ PAGE_CSS = f"""
 /* The details' summary lists share one key column, so their values start on one edge. */
 {_PAGE} #shep-ds-details .shep-panel-bd > .shep-kv,
 {_PAGE} #shep-ds-details .shep-ds-optkv > .shep-kv {{ grid-template-columns: 10em minmax(0, 1fr); }}
-/* What "Use for training ›" does: beside it while its one line fits there, else a line of its own
-   under it (never a column of words beside a button): its one line's width, never shrunk, at most
-   the footer's (it shrank to a column of three lines beside the button at 1850 x 960). */
-{_PAGE} #shep-ds-use-note {{ flex: 0 0 max-content !important; max-width: 100%; min-width: 0 !important; }}
+/* What "Use for training ›" does: a row of its own under the footer's buttons, Use for training ›
+   and Export… (SPEC E.4: only its row moved; its words are `USE_NOTE`), from the footer's edge
+   (`datasets_packages.PAGE_CSS` orders the footer's lines). */
+{_PAGE} #shep-ds-use-note {{ flex: 1 1 100% !important; max-width: 100%; min-width: 0 !important; }}
 /* **The two panels, sized by what they hold** (M4, the shared `shep-sized`): each grows from its
    basis, the list three times as fast; the details keep their digest grid's four columns (31rem); the
    list keeps the table with its optional columns dropped (Name, the fingerprint, Train / val and
@@ -1064,7 +1151,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-srctbl th .shep-i {{ margin-left: 4px; }}
 {_PAGE} .shep-ds-lead {{ margin: 0; font-size: var(--shep-body-size); }}
 /* The build's own rules, in the Workspaces view's details' place (`build_form.PAGE_CSS`). */
-{bf.PAGE_CSS}"""
+{bf.PAGE_CSS}
+/* The package panel's and the footers' own rules (`datasets_packages.PAGE_CSS`). */
+{dp.PAGE_CSS}"""
 
 
 __all__ = [
@@ -1088,7 +1177,9 @@ __all__ = [
     "create_datasets_page",
     "details_html",
     "empty_html",
+    "fresh_line",
     "header_html",
+    "imported_html",
     "optional_html",
     "read_datasets",
     "redact",

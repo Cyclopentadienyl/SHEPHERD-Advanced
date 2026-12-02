@@ -1,0 +1,1122 @@
+"""
+Datasets › Workspaces: Import package…, Export… and the package jobs (lane P5-D)
+================================================================================
+`src/webui/components/datasets_packages.py`, its openers in `datasets_page.py` and the
+build's shared place (`build_form.py`), as `docs/working/packages/SPEC.md` §E, §I.6.3 and
+§I.12 say. What these pin:
+
+- **the openers' lines** (E.1, E.4, I.12 item 22): a cause New workspace… and Import
+  package… share is one line naming both; the transfer folder's phrase is Import's own; a
+  transfer folder not there now dims neither; Export… says only its own causes, Use's line
+  naming both for the causes they share; "Show it ›" for a package job;
+- **the import form** (E.2, I.6.3, I.12): the table (Holds, "○ Not read", the size, the
+  state's mark and word; escaped), one package preselected only alone and complete, the
+  empty states by cause each closed by Look again, the chosen package kept as one row, the
+  preview in the order of its decisions, the same dataset's relation instead of its
+  fingerprint, a taken suggestion at once with the field empty, the results box by case
+  (unticked by default), the need lines in their order, the leads of a package that is not
+  complete;
+- **the export form** (E.5, I.12): its rows in order, Size after the box, the transfer
+  folder by its names, the need line;
+- **the jobs** (E.3, E.6): `settle` (a busy job wins, a published import gives way, a
+  published export stays, an unfinished one comes back the day it ended, Close is
+  respected, a later-ended build keeps the place), the build leaving the package places
+  alone, Cancel carrying the drawn id, the start submitting the form as drawn by listed
+  names, a published import's outcome and Imported (UTC) row;
+- **D8 first in every handler**, a read-only request getting locks, no form and no package
+  listed or previewed;
+- **the tick** handing a change of a package job to the panel alone, on Workspaces only;
+- **no row marked** while the import form or a package job holds the place.
+
+Browser checks (wiring and layout, under the lanes' shared slot) are at the end.
+
+Module: tests/unit/test_webui_datasets_packages.py
+"""
+from __future__ import annotations
+
+import html as htmllib
+import os
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+gr = pytest.importorskip("gradio")
+
+from src.webui.components import build_form as bf  # noqa: E402
+from src.webui.components import datasets_packages as dp  # noqa: E402
+from src.webui.components import datasets_page as dsp  # noqa: E402
+from src.webui.components import package_panel as pp  # noqa: E402
+from src.webui.components import renderers as r  # noqa: E402
+from tests.fixtures import package_states as ps  # noqa: E402
+
+ODD = "<img src=x onerror=1>"
+OPERATOR = {"allowed": True, "reason": None}
+READ_ONLY = {"allowed": False, "reason": "forwarded by a proxy"}
+#: `datasets_packages.draw`'s components by name, in its order.
+DRAWN = ("details", "panel", "head", "lead", "imp", "target", "target_note", "results",
+         "results_note", "exp", "sources", "sources_note", "size", "name", "name_note", "rest",
+         "go", "cancel", "close", "foot", "import", "import_note", "export", "export_note",
+         "drawn")
+assert len(DRAWN) == dp.DRAWN
+
+
+#: Tags that end a block of words (a line, a cell, a row's key or value, a button).
+_BLOCK = re.compile(r"</?(?:p|div|dt|dd|td|th|tr|li|h2|h3|summary|button|ol|ul|dl|table|thead|"
+                    r"tbody)\b[^>]*>|<span class=\"shep-panel-right\">")
+
+
+def _text(markup) -> str:
+    """The words a reader sees, a space between blocks, none inside a name's pieces."""
+    text = re.sub(r"<[^>]+>", "", _BLOCK.sub(" ", str(markup)))
+    return " ".join(htmllib.unescape(text).replace("\N{NO-BREAK SPACE}", " ").split())
+
+
+@pytest.fixture(scope="module")
+def demo_workspace(tmp_path_factory):
+    from tests.fixtures.registered_cohort import write_demo_workspace
+
+    return write_demo_workspace(tmp_path_factory.mktemp("pkws") / "demo")
+
+
+@pytest.fixture
+def world(demo_workspace, tmp_path, monkeypatch):
+    """A workspaces root holding `demo`, a transfer folder and a source files folder, in
+    effect; nothing served; no job."""
+    root, transfer, sources = tmp_path / "root", tmp_path / "transfer", tmp_path / "sources"
+    for folder in (root, transfer, sources):
+        folder.mkdir()
+    shutil.copytree(demo_workspace, root / "demo")
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(root))
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+    monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(sources))
+    monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
+    monkeypatch.setattr(dsp, "read_status", lambda: (None, "x"))
+    from src.api.services.training_manager import training_manager
+
+    monkeypatch.setattr(training_manager, "last_job", lambda kind: None)
+    monkeypatch.setattr(training_manager, "running_jobs", lambda: [])
+    monkeypatch.setattr(training_manager, "busy_reason", lambda resource="gpu": None)
+    return {"root": root, "transfer": transfer, "sources": sources}
+
+
+def _draw(data, place, *, job=None, slot=None, read=None, values=None, touched=(),
+          access=OPERATOR, said=None, selected="demo", fill=True):
+    out = dp.draw(bf.VIEW, data, place, job, slot, read or {}, values or {}, list(touched),
+                  access, said, selected, fill=fill)
+    return dict(zip(DRAWN, out, strict=True))
+
+
+def _three(world_root):
+    a = ps.item(ps.LAB_A)
+    b = ps.item(ps.INCOMPLETE, "incomplete", contents="workspace", runs=0, results=0,
+                missing=tuple(f"workspace/f{i}.json" for i in range(7)), files=14)
+    c = ps.item(ps.NEWER, "newer")
+    return a, b, c
+
+
+# ---------------------------------------------------------------------------- the openers
+def test_a_cause_both_list_openers_share_is_one_line_naming_both(world):
+    """E.1: D8 and the workspaces folder dim New workspace… and Import package… with one line,
+    New workspace…'s, naming both controls (``data-for``); the data slot too while nothing
+    dims Import package… first; Import package…'s own line says nothing then."""
+    data = dsp.read_datasets()
+    for access in (READ_ONLY,):
+        new, line = bf.new_state(data, None, None, bf.DETAILS, access)
+        imp, own = dp.import_state(data, None, access)
+        assert 'data-for="shep-ds-new shep-ds-import"' in line and own == ""
+        assert imp["interactive"] is False and "🔒" in imp["value"]
+    notice = {"kind": "neutral", "summary": "No workspaces folder is set.", "key": "workspaces_root"}
+    unset = {**data, "notice": notice, "rows": []}
+    _new, line = bf.new_state(unset, None, None, bf.DETAILS, OPERATOR)
+    imp, own = dp.import_state(unset, None, OPERATOR)
+    assert 'data-for="shep-ds-new shep-ds-import"' in line and own == "" and not imp["interactive"]
+    slot = {"kind": "package_import", "noun": "A package import", "job_id": ps.IMPORT_JOB,
+            "status": "running"}
+    _new, line = bf.new_state(data, None, slot, bf.DETAILS, OPERATOR)
+    imp, own = dp.import_state(data, slot, OPERATOR)
+    assert _text(line) == "○ A package import is running. Show it ›" and own == ""
+    assert 'data-act="show-package"' in line and not imp["interactive"]
+    _new, line = bf.new_state(data, None, slot, bf.PACKAGE_JOB, OPERATOR)
+    assert "Show it" not in line, "the job is in the place already"
+    # New workspace… dimmed first for its own folder: the slot's line is Import package…'s.
+    no_sources = {**data, "sources_notice": {"kind": "neutral", "summary": "x",
+                                             "key": "sources_dir"}}
+    _new, line = bf.new_state(no_sources, None, slot, bf.DETAILS, OPERATOR)
+    _imp, own = dp.import_state(no_sources, slot, OPERATOR)
+    assert 'data-for="shep-ds-new"' in line and _text(own) == "○ A package import is running."
+
+
+def test_the_transfer_folder_dims_import_by_its_own_phrase_and_not_when_only_unplugged(
+        world, monkeypatch, tmp_path):
+    """E.1: unset, Import package… dims with "Needs a transfer folder" keyed to it, New
+    workspace… untouched; not there now (a drive unplugged), Import package… stays usable
+    (the form says it)."""
+    monkeypatch.delenv("SHEPHERD_TRANSFER_DIR")
+    data = dsp.read_datasets()
+    imp, own = dp.import_state(data, None, OPERATOR)
+    new, line = bf.new_state(data, None, None, bf.DETAILS, OPERATOR)
+    assert not imp["interactive"] and _text(own) == "○ Needs a transfer folder"
+    assert 'data-for="shep-ds-import"' in own and new["interactive"] and line == ""
+    exp, eline = dp.export_state(data, "demo", None, bf.DETAILS, None, OPERATOR)
+    assert not exp["interactive"] and 'data-for="shep-ds-export"' in eline
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path / "unplugged"))
+    data = dsp.read_datasets()
+    assert data["transfer_notice"] is None
+    assert dp.import_state(data, None, OPERATOR) == (gr.update(**{}) and
+                                                     {"value": pp.IMPORT, "interactive": True}, "")
+    assert dp.export_state(data, "demo", None, bf.DETAILS, None, OPERATOR)[0]["interactive"]
+
+
+def test_export_says_only_its_own_causes_and_use_names_both_for_theirs(world):
+    """E.4: Export… locked with its own D8 phrase (Use for training › is no operator control);
+    no workspace chosen or one not trainable dims it with nothing more (Use's line says it);
+    the data slot's need with "Show it ›" for a package job not drawn; Use's notice phrase
+    names both."""
+    data = dsp.read_datasets()
+    exp, line = dp.export_state(data, "demo", None, bf.DETAILS, None, READ_ONLY)
+    assert "🔒" in exp["value"] and 'data-for="shep-ds-export"' in line
+    assert _text(line).endswith("Operator controls only")
+    for name in (None, "missing"):
+        exp, line = dp.export_state(data, name, None, bf.DETAILS, None, OPERATOR)
+        assert not exp["interactive"] and line == ""
+    sick = {**data, "rows": [{**data["rows"][0], "trainable": False}]}
+    assert dp.export_state(sick, "demo", None, bf.DETAILS, None, OPERATOR)[1] == ""
+    slot = {"kind": "package_export", "noun": "A package export", "job_id": ps.EXPORT_JOB,
+            "status": "running"}
+    exp, line = dp.export_state(data, "demo", slot, bf.DETAILS, None, OPERATOR)
+    assert _text(line) == "○ A package export is running. Show it ›" and not exp["interactive"]
+    assert dp.export_state(data, "demo", None, bf.DETAILS, None, OPERATOR) == (
+        {"value": pp.EXPORT, "interactive": True}, "")
+    notice = {"kind": "neutral", "summary": "No workspaces folder is set.", "key": "workspaces_root"}
+    assert 'data-for="shep-ds-use shep-ds-export"' in dsp.use_note_html(
+        {"rows": [], "notice": notice}, None)
+
+
+# ---------------------------------------------------------------------------- the import form
+def test_the_package_table_says_each_state_by_mark_and_word_and_escapes_every_name(world):
+    """E.2 I3, I.12 items 6 and 7: Holds in words, "○ Not read" for a record not read, its
+    folder's size or "○ Unknown", the state's mark and word, the chosen row alone
+    ``aria-current``; every name escaped."""
+    a, b, c = _three(world["root"])
+    odd = ps.item(ODD, "unreadable", problem=ODD, size_bytes=None)
+    html = dp.table_html([a, b, c, odd], ps.LAB_A)
+    text = _text(html)
+    assert "Workspace, 1 model, test results, sources" in text
+    assert "Workspace, sources" in text
+    assert text.count("○ Not read") == 2 and "○ Unknown" in text
+    assert "● Complete" in text and "✕ Incomplete" in text and "✕ Newer format" in text
+    assert "✕ Not readable" in text
+    assert html.count('aria-current="true"') == 1
+    assert re.search(r'<tr class="shep-on" data-key="lab-a-disease-20261202"[^>]*aria-current', html)
+    assert "<img" not in html and "&lt;img" in html
+    assert 'data-help="datasets-package-state"' in html and dp.TABLE_ID in html
+
+
+def test_one_package_is_preselected_only_when_it_is_alone_and_complete(world, monkeypatch):
+    """I.12 item 2: among several none is chosen for the operator; the folder's only package
+    is, when it is complete; an incomplete one alone is not."""
+    a, b, c = _three(world["root"])
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a, b, c]),
+                      previews={ps.LAB_A: ps.preview(a)}, facts=ps.folder()) as asked:
+        assert dp.read_import(None)["chosen"] is None and asked["previewed"] == []
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a]),
+                      previews={ps.LAB_A: ps.preview(a)}, facts=ps.folder()) as asked:
+        read = dp.read_import(None)
+        assert read["chosen"] == ps.LAB_A and asked["previewed"] == [ps.LAB_A]
+    with ps.answering(monkeypatch, packages_listed=ps.listing([b]), previews={},
+                      facts=ps.folder()):
+        assert dp.read_import(None)["chosen"] is None
+
+
+def test_no_package_to_choose_is_said_by_cause_each_closed_by_look_again(world, monkeypatch,
+                                                                       tmp_path):
+    """E.2 I1, I2 (I.12 items 3, 4, 15, 29): the folder not there now, its notice with its step
+    in words (one action) then Look again; empty on a drive; on the server's own disk, the ▲
+    line; folders that are not packages, named as tokens, the rest counted, with where to
+    set the folder. Each closed by Look again on a line of its own; Import package hidden."""
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path / "unplugged"))
+    read = dp.read_import(None)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read)
+    text = _text(out["lead"])
+    assert "The transfer folder is not there now" in text and text.endswith(pp.LOOK_AGAIN)
+    assert "data-shep-go" not in out["lead"] and out["go"]["visible"] is False
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(world["transfer"]))
+    cases = {
+        "drive": (ps.folder(), ps.listing([]), [pp.EMPTY_DRIVE, pp.EMPTY_DRIVE_NEXT]),
+        "own": (ps.folder(own_disk=True), ps.listing([]),
+                [pp.EMPTY_OWN_DISK, "▲ " + pp.OWN_DISK_IMPORT, pp.EMPTY_OWN_DISK_NEXT]),
+        "not": (ps.folder(), ps.listing([], skipped=7, not_packages=("shepherd", ODD)),
+                [pp.EMPTY_DRIVE, "7 folders in it are not packages: shepherd " + ODD
+                 + " and 5 more", pp.NOT_PACKAGES_NEXT]),
+    }
+    for tag, (facts, listed, said) in cases.items():
+        with ps.answering(monkeypatch, packages_listed=listed, previews={}, facts=facts):
+            out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=dp.read_import(None))
+        text = _text(out["lead"])
+        assert text == " ".join(said + [pp.LOOK_AGAIN]), (tag, text)
+        assert "<img" not in out["lead"] and out["lead"].count('data-act="look"') == 1, tag
+        assert out["go"]["visible"] is False and out["close"]["visible"] is True, tag
+
+
+def test_a_chosen_package_keeps_its_row_and_its_preview_follows_its_decisions(world,
+                                                                            monkeypatch):
+    """I.12 items 17, 18, 24: the chosen package's one row under "Chosen package" with Choose
+    another, no list line; What it adds here: the new workspace's name (a field, suggested),
+    the results box (unticked by default, Q3), then Dataset (● New beside its fingerprint),
+    Models, Trained from (what the missing runs cost, the best-weights ▲ line), Source
+    files, To copy (agreeing with the size), Exported (UTC) with its record behind Details,
+    and the closing note; Import package usable."""
+    a, b, c = _three(world["root"])
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a, b, c]),
+                      previews={ps.LAB_A: ps.preview(a, root=world["root"])}, facts=ps.folder()):
+        read = dp.read_import(ps.LAB_A)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read, values=dp.fresh_values(read))
+    lead = _text(out["lead"])
+    assert lead.startswith("Chosen package Choose another") and pp.LIST_LINE not in lead
+    assert lead.endswith(pp.ADDS_HERE) and out["lead"].count("<tr ") == 1
+    assert out["target"]["value"] == "lab-a" and out["target"]["visible"]
+    assert out["results"]["value"] is False and out["imp"]["visible"]
+    rest = _text(out["rest"])
+    order = ["Dataset", "● New", "Models", "Trained from",
+             "○ " + pp.not_in_it_words(2), "▲ Continuing this model will be refused here",
+             "Source files 4 to add", "To copy 1.5 GB · 230 GB free here", "Exported (UTC)",
+             "2026-12-02 07:44", "Revision cfb5de0a1b2c", pp.IMPORT_NOTE_CHOSEN]
+    places = [rest.find(words) for words in order]
+    assert -1 not in places and places == sorted(places), (places, rest)
+    assert r.short_hex(ps.FP_LAB_A) in out["rest"] and out["rest"].count(r.short_hex(ps.FP_LAB_A)) >= 1
+    assert out["go"]["visible"] and out["go"]["interactive"] and out["foot"] == ""
+    assert out["drawn"]["package"] == ps.LAB_A and out["drawn"]["manifest_sha256"] == ps.MANIFEST_A
+
+
+def test_the_same_dataset_says_its_relation_and_never_its_fingerprint(world, monkeypatch):
+    """E.0, C.2: a package of a dataset `demo` holds says "Same dataset as demo: its models are
+    added there.", draws no name field and no fingerprint; a run already here is "○ Already
+    here"; To copy says the rest is here already."""
+    same = ps.item(ps.SAME, manifest_sha256=ps.MANIFEST_SAME, size_bytes=1_246 * ps.MB)
+    with ps.answering(monkeypatch, packages_listed=ps.listing([same]),
+                      previews={ps.SAME: ps.same_preview(same, "demo", root=world["root"])},
+                      facts=ps.folder()):
+        read = dp.read_import(None)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read, values=dp.fresh_values(read))
+    assert "Same dataset as demo: its models are added there." in _text(out["lead"])
+    assert out["target"]["visible"] is False and out["target_note"] == ""
+    rest = _text(out["rest"])
+    assert "Dataset" not in rest.split("Models")[0] and ps.FP_LAB_A[:12] not in out["rest"]
+    assert "○ Already here" in rest and "● New" in rest
+    assert "Source files 3 to add, 1 already kept here" in rest
+    assert "212 MB, the rest already here" in rest
+    assert out["drawn"]["into"] == "demo"
+
+
+def test_a_taken_suggestion_is_said_at_once_with_the_field_empty(world, monkeypatch):
+    """C.2: the package's workspace name taken here: the field empty and the service's words
+    under it at once; Import package dimmed beside "Name the workspace first."."""
+    (world["root"] / "lab-a").mkdir()
+    a = ps.item(ps.LAB_A)
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a]),
+                      previews={ps.LAB_A: ps.preview(a, root=world["root"], suggested_taken=True)},
+                      facts=ps.folder()):
+        read = dp.read_import(None)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read, values=dp.fresh_values(read))
+    assert out["target"]["value"] == ""
+    # The service's words for the suggested name (C.2's), not for the empty field.
+    assert _text(out["target_note"]) == ("✕ A workspace named lab-a holds another dataset "
+                                         "here. Choose a new name.")
+    assert _text(out["foot"]) == "○ Name the workspace first." and not out["go"]["interactive"]
+    # Not taken: the name rule alone.
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a]),
+                      previews={ps.LAB_A: ps.preview(a, root=world["root"])}, facts=ps.folder()):
+        free = dp.read_import(None)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=free, values={"target": ""})
+    assert _text(out["target_note"]) == pp.NAME_NOTE
+    # Typed: a name taken says so once touched; a bad one asks to correct it.
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read, values={"target": "lab-a"},
+                touched=["target"], fill=False)
+    assert "Choose a new name" in _text(out["target_note"])
+    assert _text(out["foot"]) == "○ Choose a new name first."
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read, values={"target": "Bad Name"},
+                touched=["target"], fill=False)
+    assert _text(out["foot"]) == "○ Correct the name first."
+
+
+def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_path):
+    """I.6.3, owner question Q3 (I.12): no usable registry, dimmed and unticked beside its
+    phrase; unticked, "○ Left out: …"; ticked with something to add, the ▲ duty line; all
+    here; no room, the ▲ line; results not added, their causes behind Details; a record with
+    none, no box."""
+    a = ps.item(ps.LAB_A)
+    no_registry = dp.results_box(ps.preview(a), ticked=False,
+                                 registry=_setting("SHEPHERD_REGISTRY", None, monkeypatch))
+    assert no_registry.shown and not no_registry.interactive
+    assert _text(no_registry.html) == "○ Needs a results registry"
+    (tmp_path / "reg").mkdir()
+    registry = _setting("SHEPHERD_REGISTRY", str(tmp_path / "reg"), monkeypatch)
+    off = dp.results_box(ps.preview(a), ticked=False, registry=registry)
+    assert _text(off.html) == ("4 test results and 2 data versions to add: 18 MB in the results "
+                               "registry ○ " + pp.RESULTS_LEFT_OUT)
+    on = dp.results_box(ps.preview(a), ticked=True, registry=registry)
+    assert _text(on.html).endswith("▲ " + pp.RESULTS_DUTY_HERE) and on.interactive
+    here = dp.results_box(ps.preview(a, results=(("c", "r", "already_here"),) * 4,
+                                     results_versions=(("c", "here"),)), ticked=True,
+                          registry=registry)
+    assert _text(here.html) == "All 4 already here"
+    full = dp.results_box(ps.preview(a, results_cause="needs 1.2 GB free in the results "
+                                                      "registry, 0.4 GB is free"),
+                          ticked=True, registry=registry)
+    assert not full.interactive and _text(full.html) == (
+        "▲ Not added: needs 1.2 GB free in the results registry, 0.4 GB is free.")
+    some = dp.results_box(ps.preview(a, results=(("c", "r1", "to_add"), ("x", "r2", "not_added")),
+                                     results_versions=(("c", "to_add"),),
+                                     results_causes={"x": ODD}), ticked=True, registry=registry)
+    assert "▲ 1 test result is not added here." in _text(some.html) and "<img" not in some.html
+    assert dp.results_box(ps.preview(ps.item(ps.LAB_A, results=0), results=()), ticked=False,
+                          registry=registry).shown is False
+
+
+def _setting(variable, value, monkeypatch):
+    from src.config import server_settings
+
+    if value is None:
+        monkeypatch.delenv(variable, raising=False)
+    else:
+        monkeypatch.setenv(variable, value)
+    return server_settings.cohort_registry()
+
+
+def test_the_need_beside_import_package_is_the_first_that_applies(world, monkeypatch):
+    """E.2's footer: D8, then the name, another run of its name, a fixture that differs,
+    nothing to add, the room, the data slot; each the page's need words."""
+    a = ps.item(ps.LAB_A)
+    preview = ps.preview(a, root=world["root"], into="demo")
+    data = dsp.read_datasets()
+    form = {"target": "lab-a"}
+    assert "Operator controls only" in _text(dp.import_need(preview, {}, form, access=READ_ONLY,
+                                                            slot=None, data=data)[1])
+    lines = [
+        ({"name": "x Choose a new name.", "runs": "y"}, "○ Choose a new name first."),
+        ({"runs": "y", "fixture": "z"}, "○ Another run of this name is here."),
+        ({"fixture": "z", "here": "Everything in it is here already."},
+         "○ Its gene fixture differs from demo's."),
+        ({"here": "Everything in it is here already.", "space": "Needs 2 GB free here."},
+         "○ Everything in it is here already."),
+        ({"space": "Needs 2.5 GB free here, 0.9 GB is free."},
+         "○ Needs 2.5 GB free here, 0.9 GB is free."),
+    ]
+    for problems, said in lines:
+        usable, line = dp.import_need(preview, problems, form, access=OPERATOR, slot=None,
+                                      data=data)
+        assert not usable and _text(line) == said, (problems, _text(line))
+    slot = {"kind": "build", "noun": "A workspace build", "job_id": "b", "status": "running"}
+    assert _text(dp.import_need(preview, {}, form, access=OPERATOR, slot=slot, data=data)[1]) \
+        == "○ A workspace build is running."
+    assert dp.import_need(preview, {}, form, access=OPERATOR, slot=None, data=data) == (True, "")
+
+
+def test_a_package_that_is_not_complete_leads_with_why_and_one_next_step(world):
+    """E.2 I5, I.12 item 27: incomplete, how many of how many, the first five paths behind
+    Details then how many more, "Export it again onto the drive…"; newer, "Update this
+    server, then import it."; not readable, its record's words (escaped), the same next step
+    as a damaged copy."""
+    _a, b, c = _three(world["root"])
+    text = _text(dp.not_complete_html(b))
+    assert text.startswith("✕ Incomplete: 7 of 14 files are missing or shorter than listed. "
+                           + pp.DAMAGED_NEXT)
+    assert text.count("Missing") == dp.MISSING_SHOWN and "And 2 more" in text
+    assert _text(dp.not_complete_html(c)) == ("✕ Newer format: made by a newer version of "
+                                              "SHEPHERD. " + dp.NEWER_NEXT)
+    odd = dp.not_complete_html(ps.item("x", "unreadable", problem=ODD))
+    assert "<img" not in odd and _text(odd) == f"✕ Not readable: {ODD}. {pp.DAMAGED_NEXT}"
+
+
+# ---------------------------------------------------------------------------- the export form
+def test_the_export_form_reads_in_order_and_its_size_follows_the_box(world, monkeypatch):
+    """E.5 as I.12 settles it: Holds, the source files box, Size after it, the package's name
+    (the service's default), the transfer folder by its drive's and its own names, the
+    closing note; the box dimmed with why when the workspace names no source files."""
+    with ps.answering(monkeypatch, facts=ps.folder()):
+        read = dp.read_export("demo", {})
+        out = _draw(dsp.read_datasets(), dp.EXPORT_FORM, read=read, values=dp.fresh_values(read))
+    assert _text(out["head"]).startswith(pp.EXPORT_TITLE) and 'data-pkg="export"' in out["head"]
+    assert _text(out["lead"]) == "Holds The workspace" and out["exp"]["visible"]
+    assert out["sources"]["interactive"] is False and _text(out["sources_note"]) == \
+        "○ It names no source files."
+    assert _text(out["size"]).startswith("Size ") and "with the source files" not in out["size"]
+    assert out["name"]["value"].startswith("demo-") and out["name"]["visible"]
+    assert _text(out["rest"]) == ("Transfer folder Drive STICK, folder shepherd · 31.2 GB free "
+                                  + pp.EXPORT_NOTE)
+    assert out["go"]["value"] == pp.EXPORT_GO and out["go"]["interactive"]
+    assert out["drawn"]["workspace"] == "demo" and out["drawn"]["kind"] == dp.EXPORT_FORM
+    with ps.answering(monkeypatch, facts=ps.folder()):
+        out = _draw(dsp.read_datasets(), dp.EXPORT_FORM, read=read, values={"name": ""},
+                    touched=["name"], fill=False)
+    assert _text(out["foot"]) == "○ Name the package first." and not out["go"]["interactive"]
+
+
+# ---------------------------------------------------------------------------- the jobs
+def test_settle_shows_a_job_where_it_belongs(world):
+    """SPEC F.1's `settle` and `opening_place`: a busy job wins on an opening; a published
+    import gives way to its workspace (for the tab that started or watched it); a published
+    export stays while shown and comes back for its tab; an unfinished one stays while shown
+    and comes back on an opening the day it ended, until closed; a later-ended build keeps
+    the place; the forms and the build's places are left alone."""
+    running = ps.export_job("running")
+    assert dp.settle(bf.DETAILS, running, None, None, opening=True) == (dp.PACKAGE_JOB, None)
+    assert dp.settle(bf.DETAILS, running, None, None, opening=False) == (bf.DETAILS, None)
+    assert dp.settle(dp.IMPORT_FORM, running, None, None, opening=False) == (dp.IMPORT_FORM, None)
+    done = ps.import_job("completed", ended=ps.now_stamp())
+    assert dp.settle(dp.PACKAGE_JOB, done, None, None, opening=False) == (bf.DETAILS, "lab-a")
+    assert dp.settle(bf.DETAILS, done, ps.IMPORT_JOB, None, opening=False) == (bf.DETAILS, "lab-a")
+    assert dp.settle(bf.DETAILS, done, None, None, opening=True) == (bf.DETAILS, None)
+    assert dp.settle(dp.PACKAGE_JOB, done, None, ps.IMPORT_JOB, opening=False) == (bf.DETAILS, None)
+    exported = ps.export_job("completed", ended=ps.now_stamp())
+    assert dp.settle(dp.PACKAGE_JOB, exported, None, None, opening=False) == (dp.PACKAGE_JOB, None)
+    assert dp.settle(bf.DETAILS, exported, ps.EXPORT_JOB, None, opening=True) == (dp.PACKAGE_JOB, None)
+    assert dp.settle(bf.DETAILS, exported, None, None, opening=True) == (bf.DETAILS, None)
+    failed = ps.export_job("failed", ended=ps.now_stamp())
+    assert dp.settle(bf.DETAILS, failed, None, None, opening=True) == (dp.PACKAGE_JOB, None)
+    assert dp.settle(bf.DETAILS, failed, None, ps.EXPORT_JOB, opening=True) == (bf.DETAILS, None)
+    assert dp.settle(bf.FORM, failed, None, None, opening=True) == (bf.FORM, None)
+    old = ps.export_job("failed", ended="2026-11-01T07:00:00Z")
+    assert dp.settle(bf.DETAILS, old, None, None, opening=True) == (bf.DETAILS, None)
+    assert dp.settle(bf.DETAILS, old, ps.EXPORT_JOB, None, opening=True) == (dp.PACKAGE_JOB, None)
+    later = {"ended": "2099-01-01T00:00:00Z", "status": "failed"}
+    assert dp.settle(bf.JOB, failed, None, None, opening=True, build_job=later) == (bf.JOB, None)
+    assert dp.settle(bf.JOB, failed, None, None, opening=True,
+                     build_job={"ended": "2000-01-01T00:00:00Z"}) == (dp.PACKAGE_JOB, None)
+    assert dp.settle(dp.PACKAGE_JOB, None, None, None, opening=False) == (bf.DETAILS, None)
+    assert dp.settle("nonsense", None, None, None, opening=False) == (bf.DETAILS, None)
+
+
+def test_the_build_leaves_the_package_places_alone_but_a_running_build_takes_them(world):
+    """F.2: `build_form.settle` leaves a place that is not its own as it is; only a build
+    running when the page opens takes the details' place (one data slot)."""
+    building = {"job_id": "b", "status": "running", "kind": "build"}
+    failed = {"job_id": "b", "status": "failed", "kind": "build", "ended": ps.now_stamp()}
+    published = {"job_id": "b", "status": "completed", "kind": "build", "inputs": {"name": "x"}}
+    for place in bf.PACKAGE_PLACES:
+        assert bf.settle(place, None, None, None, opening=True) == (place, None)
+        assert bf.settle(place, building, None, None, opening=False) == (place, None)
+        assert bf.settle(place, building, None, None, opening=True) == (bf.JOB, None)
+        # This tab's build that ended, unbuilt or published, leaves them too: the package
+        # panel's own `settle` decides what its place shows.
+        assert bf.settle(place, failed, "b", None, opening=True) == (place, None)
+        assert bf.settle(place, published, "b", None, opening=False) == (place, None)
+    out = bf.draw(bf.VIEW, dsp.read_datasets(), None, None, dp.IMPORT_FORM, bf.fresh_values({}),
+                  [], OPERATOR, None, fill=False)
+    assert out[0] == gr.update(visible=False) and out[1] == gr.update(visible=False)
+
+
+def test_a_running_job_draws_its_stages_and_cancel_with_its_note(world):
+    """E.3, E.6: the job's header (no ⓘ), stages and bytes, Exporting rows; Cancel export
+    usable with its note; for a read-only viewer Cancel locked beside D8's phrase."""
+    job = ps.export_job("running", progress={"stage": "copying", "done": 312 * ps.MB,
+                                             "total": 674 * ps.MB, "unit": "bytes"})
+    out = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=job, slot=ps.slot_of(job)[0])
+    assert _text(out["head"]) == f"{pp.EXPORT_JOB_TITLE} {pp.EXPORT_JOB_SIDE}"
+    assert 'data-pkg="job"' in out["head"] and "datasets-package" not in out["head"]
+    assert "312 MB of 674 MB" in _text(out["lead"]) and pp.EXPORTING in _text(out["lead"])
+    assert out["cancel"]["visible"] and out["cancel"]["interactive"]
+    assert out["cancel"]["value"] == pp.CANCEL_EXPORT and _text(out["foot"]) == pp.CANCEL_EXPORT_NOTE
+    assert out["close"]["visible"] is False and out["go"]["visible"] is False
+    assert out["drawn"]["job_id"] == ps.EXPORT_JOB
+    locked = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=job, access=READ_ONLY)
+    assert locked["cancel"]["interactive"] is False and "🔒" in locked["cancel"]["value"]
+    assert _text(locked["foot"]).endswith("Operator controls only")
+
+
+def test_an_ended_job_leads_the_form_refilled_and_a_failure_retries_secondary(world,
+                                                                             monkeypatch):
+    """E.3, E.6, I.12 item 20: a failed export leads with its reason and its next step, the
+    form refilled from its record, Export again secondary; a cancelled one's Export again is
+    primary; a read-only viewer sees the outcome only, Close, no form."""
+    job = ps.export_job("failed", ended=ps.now_stamp(), include_sources=False, progress={
+        "stage": "verifying", "items": {"refusal": {"cause": "read_back",
+                                                    "reason": "the drive did not keep it."}}})
+    values = {"name": "demo-20261202", "sources": False}
+    with ps.answering(monkeypatch, facts=ps.folder()):
+        read = dp.read_export("demo", values)
+        out = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=job, read=read, values=values)
+    lead = _text(out["lead"])
+    assert lead.startswith("✕ Not exported: the drive did not keep it. No package was written. "
+                           "Try another drive, then export again.")
+    assert "Holds The workspace" in lead and out["exp"]["visible"]
+    assert out["go"]["value"] == pp.EXPORT_AGAIN and out["go"]["variant"] == "secondary"
+    assert out["name"]["value"] == "demo-20261202" and out["close"]["visible"]
+    cancelled = ps.export_job("cancelled", ended=ps.now_stamp())
+    with ps.answering(monkeypatch, facts=ps.folder()):
+        out = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=cancelled, read=read, values=values)
+    assert out["go"]["variant"] == "primary"
+    out = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=job, read=read, values=values,
+                access=READ_ONLY)
+    assert out["exp"]["visible"] is False and out["go"]["visible"] is False
+    assert out["close"]["visible"] and _text(out["lead"]).startswith("✕ Not exported")
+
+
+def test_an_export_that_wrote_its_package_stays_until_close(world, monkeypatch):
+    """E.6, I.12 item 26: "● Exported at … as <name>.", its size as the folder lists it, the
+    eject step and the other server's; on the server's own disk, that it stays there."""
+    job = ps.export_job("completed", ended=ps.now_stamp())
+    listed = ps.listing([ps.item("demo-20261202", contents="workspace", size_bytes=674 * ps.MB)])
+    with ps.answering(monkeypatch, packages_listed=listed, facts=ps.folder()):
+        out = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=job)
+    text = _text(out["lead"])
+    assert text.startswith("● Exported at ") and "674 MB, each file read back and checked." in text
+    assert pp.EJECT in text and pp.NEXT_SERVER in text and out["close"]["visible"]
+    with ps.answering(monkeypatch, packages_listed=listed, facts=ps.folder(own_disk=True)):
+        out = _draw(dsp.read_datasets(), dp.PACKAGE_JOB, job=job)
+    assert pp.OWN_DISK_DONE in _text(out["lead"]) and pp.EJECT not in _text(out["lead"])
+
+
+def test_a_published_import_opens_its_workspace_with_its_outcome_and_imported_row(world):
+    """E.3, I.12 items 9, 10, 25: the workspace's details lead with the import's outcome and
+    "Show it in Models ›"; Imported (UTC) is the first row, the time only (the lead names the
+    package), and with its package when no lead does; escaped."""
+    data = dsp.read_datasets()
+    row = data["rows"][0]
+    row["imported"] = {"imported_at": "2026-12-02T08:10:00Z", "package": ODD}
+    job = ps.import_job("completed", ended=ps.now_stamp(), name="demo", action="reuse",
+                        progress={"items": {"run:gatv2/x": {"level": "added"}}})
+    html = dsp.details_html(data, "demo", dsp.fresh_line("demo", pp.import_done_html(job)))
+    text = _text(html)
+    assert text.index("● Imported from") < text.index("Imported (UTC) 2026-12-02 08:10 Built")
+    assert 'data-act="show-models"' in html and pp.SHOW_IN_MODELS in text
+    assert f"from {ODD}" not in text
+    plain = dsp.details_html(data, "demo")
+    assert f"Imported (UTC) 2026-12-02 08:10, from {ODD}" in _text(plain) and "<img" not in plain
+    built = dsp.details_html(data, "demo", dsp.fresh_line("demo"))
+    assert "● " + bf.NEW_LINE in _text(built)
+
+
+def test_the_list_drops_its_mark_while_the_import_form_or_a_job_holds_the_place(world):
+    """E.4, I.12 item 16: the selected row carries no ``aria-current`` while not marked (the
+    import form, a job); the export form keeps it; the page's style unmarks it by what the
+    place holds."""
+    data = dsp.read_datasets()
+    assert 'aria-current="true"' in dsp.table_html(data, None, "demo")
+    assert 'aria-current="true"' not in dsp.table_html(data, None, "demo", marked=False)
+    assert dp._marked(dp.EXPORT_FORM) and dp._marked(bf.DETAILS)
+    assert not dp._marked(dp.IMPORT_FORM) and not dp._marked(dp.PACKAGE_JOB)
+    unmark = ('.shep-datasets:has(#shep-ds-pkg-hd [data-pkg="import"], #shep-ds-pkg-hd '
+              '[data-pkg="job"]) #shep-ds-table tr.shep-on td')
+    assert f"{unmark} {{ background: transparent; }}" in dp.PAGE_CSS
+    assert f"{unmark}:first-child {{ box-shadow: none; }}" in dp.PAGE_CSS
+    assert dp.PAGE_CSS in dsp.PAGE_CSS
+
+
+# ---------------------------------------------------------------------------- handlers and D8
+@pytest.fixture(scope="module")
+def page():
+    """The Datasets page built once."""
+    from src.webui.shell import standalone_context
+
+    with gr.Blocks() as demo:
+        ctx = standalone_context(demo)
+        dsp.create_datasets_page(ctx)
+    return demo
+
+
+def _fn(demo, name):
+    """The handler `name` of this module's panel (other views have handlers of their names)."""
+    found = {fn.fn for fn in demo.fns.values()
+             if fn.name == name and getattr(fn.fn, "__module__", None) == dp.__name__}
+    assert len(found) == 1, (name, found)
+    return found.pop()
+
+
+class _Evt:
+    def __init__(self, data):
+        self._data = data
+
+
+def test_every_package_handler_asks_d8_first_and_a_refused_one_reads_and_starts_nothing(
+        world, page, monkeypatch):
+    """E.0, E.8: Import package…, Export…, a row chosen, Look again, a field, the start and
+    Cancel each ask `operator_access` first; refused, nothing is listed, previewed, planned,
+    started or cancelled, and each answers as many updates as it writes. A redraw for a
+    refused request never draws a form."""
+    from src.api.services import packages, server_lists
+    from src.api.services.training_manager import training_manager
+    from src.webui.operator_access import operator_access
+    from tests.fixtures.operator_access import gradio_request
+
+    called = []
+    monkeypatch.setattr(server_lists, "list_packages", lambda **k: called.append("list"))
+    monkeypatch.setattr(packages, "preview_import", lambda *a, **k: called.append("preview"))
+    monkeypatch.setattr(packages, "plan_export", lambda *a, **k: called.append("plan"))
+    monkeypatch.setattr(packages, "start_import", lambda form: called.append("start"))
+    monkeypatch.setattr(packages, "start_export", lambda form: called.append("start"))
+    monkeypatch.setattr(training_manager, "cancel_job", lambda job_id: called.append("cancel"))
+    refused = gradio_request(server=("192.0.2.10", 8264))
+    data = dsp.read_datasets()
+    nothing = [gr.update()] * (5 + dp.DRAWN)
+    for name in ("_on_import_open", "_on_export_open"):
+        assert _fn(page, name)(bf.VIEW, data, OPERATOR, "demo", None, request=refused) == nothing
+    act = _fn(page, "_on_pkg_act")
+    for evt in ({"key": ps.LAB_A}, {"act": "look"}, {"act": "another"}):
+        assert act(bf.VIEW, data, dp.IMPORT_FORM, OPERATOR, {}, "demo", _Evt(evt),
+                   request=refused) == [gr.update()] * (3 + dp.DRAWN)
+    assert _fn(page, "_on_pkg_field")(bf.VIEW, data, dp.IMPORT_FORM, [], {}, OPERATOR, {}, "demo",
+                                  "x", True, False, "y", request=refused) == \
+        [gr.update()] * (2 + dp.DRAWN)
+    said = {"kind": "error", "words": operator_access(refused).refusal}
+    assert _fn(page, "_on_pkg_go")({"go": True, "kind": dp.IMPORT_FORM}, "x", True, False, "y",
+                               request=refused) == [gr.update()] * 3 + [said]
+    assert _fn(page, "_on_pkg_cancel")({"job_id": ps.IMPORT_JOB}, request=refused) == said
+    redraw = _fn(page, "_pkg_redraw")
+    out = redraw(bf.VIEW, data, dp.IMPORT_FORM, None, None, [], OPERATOR, None, {}, {}, "demo",
+                 None, "", False, False, "", request=refused)
+    assert out[0] == bf.DETAILS and called == []
+    drawn = dict(zip(DRAWN, out[7:], strict=True))
+    assert drawn["panel"] == gr.update(visible=False) and drawn["imp"] == gr.update(visible=False)
+    assert "🔒" in drawn["import"]["value"] and "🔒" in drawn["export"]["value"]
+
+
+def test_the_list_mark_follows_the_place_whichever_act_moved_it(world, page, monkeypatch):
+    """I.12 item 16: Export package moves the place from the export form (the row marked) to
+    the job (not marked) before the redraw reads it; the redraw writes the table again by the
+    mark drawn last, so ``aria-current`` goes with the look; the same place again leaves the
+    table; Close gives the row its mark back."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    redraw = _fn(page, "_pkg_redraw")
+    data = dsp.read_datasets()
+    running = ps.export_job("running", progress={"stage": "copying", "done": 1, "total": 2,
+                                                 "unit": "bytes"})
+    with ps.answering(monkeypatch, jobs={"package_export": running},
+                      running=ps.slot_of(running), facts=ps.folder()):
+        out = redraw(bf.VIEW, data, dp.PACKAGE_JOB, ps.EXPORT_JOB, None, [], OPERATOR, None,
+                     {"marked": True}, {}, "demo", None, "", False, False, "", request=request)
+        assert out[0] == dp.PACKAGE_JOB and "aria-current" not in out[6]
+        drawn = dict(zip(DRAWN, out[7:], strict=True))["drawn"]
+        assert drawn["marked"] is False
+        again = redraw(bf.VIEW, data, dp.PACKAGE_JOB, ps.EXPORT_JOB, None, [], OPERATOR, None,
+                       drawn, {}, "demo", None, "", False, False, "", request=request)
+        assert again[6] == gr.update()
+    done = ps.export_job("completed", ended=ps.now_stamp())
+    with ps.answering(monkeypatch, jobs={"package_export": done}, facts=ps.folder()):
+        out = redraw(bf.VIEW, data, bf.DETAILS, ps.EXPORT_JOB, ps.EXPORT_JOB, [], OPERATOR, None,
+                     drawn, {}, "demo", None, "", False, False, "", request=request)
+    assert out[0] == bf.DETAILS and 'aria-current="true"' in out[6]
+
+
+def test_import_package_submits_the_form_as_drawn_by_listed_names(world, page, monkeypatch):
+    """No package byte passes through the browser: Import package sends the package's listed
+    name, the record's digest as previewed, the name typed and the box; started, the tab
+    owns the job and the place shows it; refused, the service's words beside the button,
+    no server path in them. Export package alike; Cancel sends the drawn job's id."""
+    from src.api.services import packages
+    from src.api.services.training_manager import training_manager
+    from tests.fixtures.operator_access import operator_request
+
+    sent = []
+    monkeypatch.setattr(packages, "start_import",
+                        lambda form: sent.append(form) or {"success": True, "job_id": "j1"})
+    monkeypatch.setattr(packages, "start_export", lambda form: sent.append(form) or {
+        "success": False, "error": f"Not writable: {world['transfer']}/x. Nothing was started."})
+    monkeypatch.setattr(training_manager, "cancel_job",
+                        lambda job_id: sent.append(job_id) or {"success": True})
+    request = operator_request(monkeypatch)
+    go = _fn(page, "_on_pkg_go")
+    drawn = {"go": True, "kind": dp.IMPORT_FORM, "package": ps.LAB_A,
+             "manifest_sha256": ps.MANIFEST_A, "into": None}
+    assert go(drawn, "lab-a", True, False, "", request=request) == [dp.PACKAGE_JOB, "j1", [],
+                                                                    None]
+    assert sent[-1] == packages.ImportForm(package=ps.LAB_A, manifest_sha256=ps.MANIFEST_A,
+                                           name="lab-a", into=None, include_results=True)
+    reuse = {**drawn, "into": "demo"}
+    go(reuse, "ignored", False, False, "", request=request)
+    assert sent[-1].name is None and sent[-1].into == "demo"
+    out = go({"go": True, "kind": dp.EXPORT_FORM, "workspace": "demo"}, "", False, True,
+             "demo-20261202", request=request)
+    assert sent[-1] == packages.ExportForm(workspace="demo", name="demo-20261202",
+                                           include_sources=True)
+    assert out[3]["kind"] == "error" and str(world["transfer"]) not in out[3]["words"]
+    assert go({"go": False, "kind": dp.IMPORT_FORM}, "", False, False, "",
+              request=request) == [gr.update()] * 3 + [None]
+    assert _fn(page, "_on_pkg_cancel")({"job_id": ps.IMPORT_JOB}, request=request) is None
+    assert sent[-1] == ps.IMPORT_JOB
+
+
+def test_the_tick_hands_a_package_jobs_change_to_the_panel_on_workspaces_only(world,
+                                                                             monkeypatch):
+    """F.4: one listener a tick; the base watches' sights come first; the package watch reads
+    only while the slot is held or was at the last tick, hands a change once, and nothing
+    on another view or page."""
+    base_calls = []
+
+    def base(location, shown, *seens):
+        base_calls.append(seens)
+        return ["b"] * 4
+
+    poll = dp.watch_poll(base)
+    job = ps.import_job("running", progress={"stage": "models"})
+    with ps.answering(monkeypatch, jobs={"package_import": job}, running=ps.slot_of(job)):
+        out = poll("datasets", bf.VIEW, None, None, None)
+        assert out[:4] == ["b"] * 4 and isinstance(out[4], dict) and out[5] != gr.update()
+        assert poll("datasets", bf.VIEW, None, None, out[4])[4:] == [gr.update()] * 2
+        assert poll("datasets", "sources", None, None, None)[4:] == [gr.update()] * 2
+        assert poll("models", bf.VIEW, None, None, None)[4:] == [gr.update()] * 2
+    with ps.answering(monkeypatch, jobs={}, running=()):
+        assert poll("datasets", bf.VIEW, None, None, None)[4:] == [gr.update()] * 2
+    assert all(len(seens) == 2 for seens in base_calls)
+
+
+def test_the_new_words_are_short_and_plain():
+    """E.12's budgets for this page's words: a lead 20 words or fewer, no semicolon, "please"
+    or "invalid"."""
+    words = [dp.SAME_WITH_RUNS, dp.SAME_ALREADY, dp.NEWER_NEXT, dp.NOT_LISTED_NOW,
+             dp.RESULTS_NOT_ADDED, *(w for _k, w in dp.RUN_WORDS.values())]
+    for text in words:
+        assert len(text.split()) <= 20 and ";" not in text
+        assert "please" not in text.lower() and "invalid" not in text.lower()
+    assert dp.RUN_WORDS["conflict"][0] == "error" and dp.RUN_WORDS["already_here"][0] == "neutral"
+    assert dp.holds_words(ps.item("x", contents="workspace", runs=2, results=0, sources=0)) == \
+        "Workspace, 2 models"
+
+
+# ---------------------------------------------------------------------------- in a browser
+#: What each walked stop shows of the package panel and the footers (the walk's ``extra``).
+_PKG_JS = r"""() => {
+  const q = (s) => document.querySelector(s);
+  const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none';
+  const box = (e) => { if (!shown(e)) { return null; } const r = e.getBoundingClientRect();
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const words = (s) => [...document.querySelectorAll(s)].filter(shown)
+    .map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ');
+  const marked = [...document.querySelectorAll('#shep-ds-table tr.shep-on')];
+  const row = marked[0] ? marked[0].querySelector('td') : null;
+  const plain = document.querySelector('#shep-ds-table tr:not(.shep-on) td');
+  return { panel: box(q('#shep-ds-pkg-panel')), kind: (q('#shep-ds-pkg-hd [data-pkg]') || {}).dataset ?
+             q('#shep-ds-pkg-hd [data-pkg]').dataset.pkg : null,
+           body: box(q('#shep-ds-pkg-body')), go: box(q('#shep-ds-pkg-go')),
+           goEnabled: shown(q('#shep-ds-pkg-go')) && !q('#shep-ds-pkg-go').disabled,
+           cancel: box(q('#shep-ds-pkg-cancel')), target: box(q('#shep-ds-pkg-target input')),
+           results: box(q('#shep-ds-pkg-results')), duty: box([...document.querySelectorAll(
+             '#shep-ds-pkg-results-note .shep-reason')].pop() || null),
+           current: document.querySelectorAll('#shep-ds-table tr[aria-current]').length,
+           rowLook: row && shown(row) ? getComputedStyle(row).backgroundColor : null,
+           plainLook: plain ? getComputedStyle(plain).backgroundColor : null,
+           text: words('#shep-ds-pkg-panel'), details: words('#shep-ds-details'),
+           lists: words('#shep-ds-new-note, #shep-ds-import-note'),
+           export: words('#shep-ds-export-note, #shep-ds-use-note'), height: innerHeight };
+}"""
+
+#: Words each walked state draws, by tag (the panel's, or the footers' lines): the state is
+#: the one it is named for, not a page that failed to reach it.
+_PKG_SAYS = {
+    "openers": ("lists", ""),
+    "transfer-unset": ("lists", "Needs a transfer folder"),
+    "import-not-there": ("text", "The transfer folder is not there now"),
+    "import-empty": ("text", pp.EMPTY_DRIVE),
+    "import-own-disk": ("text", pp.OWN_DISK_IMPORT),
+    "import-not-packages": ("text", "1 folder in it is not a package: shepherd"),
+    "import-packages": ("text", "Packages (3)"),
+    "import-chosen": ("text", pp.CHOSEN),
+    "import-same": ("text", "Same dataset as demo"),
+    "import-incomplete": ("text", "Incomplete: 3 of 14 files"),
+    "import-running": ("text", "Copy and check the models"),
+    "import-failed": ("text", "was damaged on the way"),
+    "export-form": ("text", pp.EXPORT_NOTE),
+    "export-sources": ("text", "with the source files"),
+    "export-own-disk": ("text", pp.OWN_DISK_EXPORT),
+    "export-running": ("text", "312 MB of 674 MB"),
+    "export-failed": ("text", "Not exported"),
+    "import-done": ("details", f"New: imported from {ps.LAB_A}"),
+    "export-done": ("text", "Exported at"),
+}
+
+
+def _publishing(kind, jobs, world, mp):
+    """`packages.start_import` / `start_export` answered by a job of `kind` that published at
+    once, in `jobs` (the runner's, `package_states.answering`): the import's workspace a copy
+    of demo under the name the form submitted."""
+    import shutil
+
+    from src.api.services import packages
+
+    def start(form):
+        if kind == "import":
+            shutil.copytree(world["demo"], world["workspaces"] / form.name)
+            job = ps.import_job("completed", name=form.name, ended=ps.now_stamp(), progress={
+                "items": {"run:gatv2/x": {"level": "added"}}})
+        else:
+            job = ps.export_job("completed", workspace=form.workspace, package=form.name,
+                                ended=ps.now_stamp())
+        jobs[job["kind"]] = {**job, "started": ps.now_stamp()}
+        return {"success": True, "job_id": job["job_id"], "status": "completed", "error": None}
+    mp.setattr(packages, "start_import" if kind == "import" else "start_export", start)
+
+
+def _install(state, world, mp):
+    """The service in `state` (`package_states.walk_states`) over the Datasets world."""
+    jobs = dict(state.get("jobs", {}))
+    if state.get("publish"):
+        _publishing(state["publish"], jobs, world, mp)
+    mp.setenv("SHEPHERD_SOURCES_DIR", str(world["sources"]))
+    transfer = state.get("transfer", "set")
+    if transfer is None:
+        mp.delenv("SHEPHERD_TRANSFER_DIR", raising=False)
+    else:
+        path = world["transfer"] if transfer == "set" else world["transfer"].parent / "unplugged"
+        mp.setenv("SHEPHERD_TRANSFER_DIR", str(path))
+    return ps.answering(mp, packages_listed=state.get("listing", ps.listing([])),
+                        previews=state.get("previews", {}), facts=state.get("facts", ps.folder()),
+                        jobs=jobs, running=state.get("running", ()))
+
+
+def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tmp_path):
+    """SPEC G.4, the skill's §12: every state of the package panel and the footers (the
+    mockups' W, I and X states), reached by acting on the real page, at the owner's window
+    and the display floor (the import preview also stacked, 960 x 1080), as an operator and,
+    for the states a read-only viewer reaches, as one: no shared UI problem, no layout
+    finding, no fingerprint said twice; the state's words drawn; whenever Import package is
+    enabled, the name field, the results box and its line wholly in view; no row marked
+    (nor ``aria-current``) while the import form or a job holds the place, the export form
+    keeping it; the primary and Cancel inside the window. Screenshots in `SHEP_PKG_SHOTS`."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import (
+        READ_ONLY_HEADERS,
+        layout_problems,
+        node_with_playwright,
+        repeat_problems,
+        ui_problems,
+        walk_ui,
+    )
+    from tests.fixtures.datasets_states import build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    shots = Path(os.environ.get("SHEP_PKG_SHOTS") or tmp_path / "shots")
+    world = build_world(tmp_path / "world")
+    world["transfer"] = tmp_path / "world" / "transfer"
+    world["transfer"].mkdir()
+    sizes = ((1850, 960), (1280, 720))
+    seen = []
+    with served(create_gradio_app(), **mount_options()) as base, \
+            use_state("partial", world), pytest.MonkeyPatch.context() as mp:
+        page = base[:-len("gradio_api")]
+        for state in ps.walk_states(world):
+            walks = [("operator", None)]
+            if state.get("read_only"):
+                walks.append(("read_only", READ_ONLY_HEADERS))
+            for who, headers in walks:
+                at = sizes + (((960, 1080),) if state.get("stacked") else ())
+                stops = [{"size": list(size), "page": "datasets", "tag": f"{state['tag']}",
+                          "who": who, "focus": n == 0 and who == "operator",
+                          "act": [{"top": True}, *(state["steps"] if who == "operator"
+                                                   else [])] if n == 0 else [{"top": True}]}
+                         for n, size in enumerate(at)]
+                folder = tmp_path / f"{state['tag']}-{who}"
+                folder.mkdir()
+                with _install(state, world, mp):
+                    found = walk_ui(page, folder, stops, extra_js=_PKG_JS, headers=headers,
+                                    shots=shots / who / state["tag"])
+                for stop in found:
+                    stop["who"] = who
+                seen += found
+    # Each fingerprint once where the package panel holds the details' place (the workspace's
+    # details say the selected row's fingerprint again beside it, as they did before this lane).
+    problems = (ui_problems(seen) + layout_problems(seen, pages=("datasets",))
+                + repeat_problems([s for s in seen if s["tag"] not in ("openers",
+                                                                       "transfer-unset",
+                                                                       "import-done")]))
+    assert not problems, "\n".join(problems)
+    findings = []
+    for stop in seen:
+        tag, who, extra, where = stop["tag"], stop["who"], stop["extra"], \
+            f"{stop['tag']} {stop['who']} {stop['size']}"
+        place, words = _PKG_SAYS[tag]
+        if who == "operator" and words and words not in extra[place]:
+            findings.append(f"{where}: {words!r} not in {extra[place]!r}")
+        if who == "read_only":
+            if extra["kind"] in ("import", "export") and tag not in ("import-failed",
+                                                                     "export-failed"):
+                findings.append(f"{where}: a form for a read-only viewer")
+            if "Operator controls only" not in extra["lists"] + extra["text"] + extra["export"]:
+                findings.append(f"{where}: no D8 phrase")
+        if extra["goEnabled"]:
+            for part in ("target", "results", "duty"):
+                box = extra[part]
+                if box is not None and not (box["t"] >= extra["body"]["t"] - 0.5
+                                            and box["b"] <= extra["body"]["b"] + 0.5):
+                    findings.append(f"{where}: {part} out of the body's view {box} {extra['body']}")
+        # Side by side the frame never scrolls: the primary and Cancel are in the window.
+        # Stacked (a window as tall as wide or taller) the page scrolls as a whole, the details'
+        # place under the list, as the build's form is.
+        width, height = (int(n) for n in stop["size"].split("x"))
+        for part in ("go", "cancel") if width > height else ():
+            box = extra[part]
+            if box is not None and box["b"] > extra["height"] + 0.5:
+                findings.append(f"{where}: {part} under the window")
+        if extra["kind"] in ("import", "job") and (extra["current"] or (
+                extra["rowLook"] and extra["rowLook"] != extra["plainLook"])):
+            findings.append(f"{where}: a row is marked beside {extra['kind']}")
+        if extra["kind"] == "export" and tag.startswith("export-form") and not extra["current"]:
+            findings.append(f"{where}: the export form's row is not marked")
+    assert not findings, "\n".join(findings)
+
+
+#: An operator's whole round on the real page: Import package…, a package chosen, a name typed,
+#: the results box ticked, Import package; the job drawn, then its end handed over by the tick;
+#: Show it in Models ›; back to Datasets, Export… for a workspace, its source files ticked,
+#: Export package; the job, its end, Close.
+_ROUND_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const base = process.argv[2];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  const words = (sel) => page.$eval(sel, (e) => e.innerText.replace(/\s+/g, ' ').trim()).catch(() => '');
+  const has = (sel, re) => page.waitForFunction(([s, r]) => { const e = document.querySelector(s);
+    return !!e && e.getClientRects().length > 0 && new RegExp(r).test(e.innerText.replace(/\s+/g, ' ')); },
+    [sel, re], { timeout: 60000, polling: 250 });
+  const out = {};
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-import:not([disabled])', { timeout: 60000 });
+  await page.click('#shep-ds-import');
+  await page.waitForSelector('#shep-ds-pkg-table tr[data-key="lab-a-disease-20261202"]');
+  out.list = await words('#shep-ds-pkg-lead');
+  await page.click('#shep-ds-pkg-table tr[data-key="lab-a-disease-20261202"] td:first-child');
+  await page.waitForSelector('#shep-ds-pkg-target input', { state: 'visible' });
+  await page.fill('#shep-ds-pkg-target input', 'lab-b');
+  await page.click('#shep-ds-pkg-results input');
+  await has('#shep-ds-pkg-results-note', 'Keeping it safe here');
+  await page.waitForSelector('#shep-ds-pkg-go:not([disabled])');
+  out.chosen = await words('#shep-ds-pkg-lead');
+  out.current = await page.$$eval('#shep-ds-table tr[aria-current]', (r) => r.length);
+  await page.click('#shep-ds-pkg-go');
+  await has('#shep-ds-pkg-panel', 'Cancel import');
+  out.running = await words('#shep-ds-pkg-panel');
+  // The slot's line both list buttons share is New workspace…'s, drawn again on the tick.
+  await has('#shep-ds-new-note', 'A package import is running');
+  out.importNote = await words('#shep-ds-new-note');
+  await has('#shep-ds-details', 'New: imported from');
+  out.done = await words('#shep-ds-details');
+  out.selected = await page.$eval('#shep-ds-table tr.shep-on', (r) => r.getAttribute('data-key')).catch(() => null);
+  await page.click('#shep-ds-details button[data-act="show-models"]');
+  await page.waitForSelector('#shep-page-models', { state: 'visible', timeout: 60000 });
+  out.models = true;
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-table tr[data-key="fixture-2026-11"]', { state: 'visible' });
+  await page.click('#shep-ds-table tr[data-key="fixture-2026-11"] td:first-child');
+  await page.waitForSelector('#shep-ds-export:not([disabled])');
+  await page.click('#shep-ds-export');
+  await has('#shep-ds-pkg-hd', 'Export workspace');
+  await page.click('#shep-ds-pkg-sources input');
+  await has('#shep-ds-pkg-size', 'with the source files');
+  out.exportCurrent = await page.$$eval('#shep-ds-table tr[aria-current]', (r) => r.length);
+  out.exportForm = await words('#shep-ds-pkg-panel');
+  await page.waitForSelector('#shep-ds-pkg-go:not([disabled])');
+  await page.click('#shep-ds-pkg-go');
+  await has('#shep-ds-pkg-panel', 'Cancel export');
+  out.exporting = await words('#shep-ds-pkg-panel');
+  await has('#shep-ds-pkg-panel', 'Exported at');
+  out.exported = await words('#shep-ds-pkg-panel');
+  await page.click('#shep-ds-pkg-close');
+  await page.waitForSelector('#shep-ds-details', { state: 'visible' });
+  out.closed = await page.$eval('#shep-ds-pkg-panel', (e) => e.getClientRects().length).catch(() => 0);
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_an_import_and_an_export_run_from_the_form_to_their_end(tmp_path):
+    """The wiring, through the real page (SPEC E.1 to E.6): the import form's choice, name and
+    box reach the service as listed names (`ImportForm`), the started job takes the place,
+    New workspace…'s line says the slot is held, the tick hands its end over and the page
+    selects the workspace it went into, its details leading with the outcome; Show it in
+    Models › opens Models; an export from the selected workspace with its source files box
+    (`ExportForm`) runs, its end stays until Close, and Close gives the details back."""
+    import shutil as sh
+    import threading
+
+    from src.api.services import packages
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.datasets_states import BUILT, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    world = build_world(tmp_path / "world")
+    transfer = tmp_path / "world" / "transfer"
+    transfer.mkdir()
+    jobs, running, sent = {}, [], []
+    a, b, c = _three(None)
+    listed = [a, b, c]
+
+    def finish(kind, job, started):
+        # Started now: the newer by its start is the one the panel draws (`pp.read_job`).
+        jobs[kind] = {**job, "started": started}
+        running.clear()
+
+    def start_import(form):
+        sent.append(form)
+        started = ps.now_stamp()
+        job = {**ps.import_job("running", name=form.name, progress={"stage": "workspace"}),
+               "started": started}
+        jobs["package_import"] = job
+        running[:] = ps.slot_of(job)
+
+        def done():
+            sh.copytree(world["demo"], world["workspaces"] / form.name)
+            finish("package_import", ps.import_job(
+                "completed", name=form.name, ended=ps.now_stamp(), progress={"items": {
+                    "run:gatv2/x": {"level": "added"},
+                    "results": {"level": "added", "counts": {"added": 4}}}}), started)
+        threading.Timer(4.0, done).start()
+        return {"success": True, "job_id": job["job_id"], "status": "running", "error": None}
+
+    def start_export(form):
+        sent.append(form)
+        started = ps.now_stamp()
+        job = {**ps.export_job("running", workspace=form.workspace, package=form.name,
+                               progress={"stage": "copying", "done": 1, "total": 2,
+                                         "unit": "bytes"}), "started": started}
+        jobs["package_export"] = job
+        running[:] = ps.slot_of(job)
+
+        def done():
+            listed.append(ps.item(form.name, contents="workspace", runs=0, results=0,
+                                  size_bytes=674 * ps.MB))
+            finish("package_export", ps.export_job("completed", workspace=form.workspace,
+                                                   package=form.name, ended=ps.now_stamp()),
+                   started)
+        threading.Timer(4.0, done).start()
+        return {"success": True, "job_id": job["job_id"], "status": "running", "error": None}
+
+    with use_state("partial", world), pytest.MonkeyPatch.context() as mp:
+        mp.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+        mp.setenv("SHEPHERD_SOURCES_DIR", str(world["sources"]))
+        mp.setattr(packages, "start_import", start_import)
+        mp.setattr(packages, "start_export", start_export)
+        listing = type("L", (), {"items": property(lambda self: tuple(listed)), "problem": None,
+                                 "skipped": 0, "more": 0, "not_packages": ()})()
+        with ps.answering(mp, packages_listed=listing,
+                          previews={ps.LAB_A: ps.preview(a, root=world["workspaces"])},
+                          facts=ps.folder(), jobs=jobs, running=running), \
+                served(create_gradio_app(), **mount_options()) as base:
+            seen = run_node(_ROUND_JS, tmp_path, base[:-len("gradio_api")], timeout=600)
+    assert "Packages (3)" in seen["list"] and pp.LIST_LINE in seen["list"], seen
+    assert seen["chosen"].startswith(pp.CHOSEN) and seen["current"] == 0, seen
+    assert sent[0] == packages.ImportForm(package=ps.LAB_A, manifest_sha256=ps.MANIFEST_A,
+                                          name="lab-b", into=None, include_results=True)
+    assert pp.CANCEL_IMPORT in seen["running"] and "A new workspace, lab-b" in seen["running"]
+    assert "A package import is running" in seen["importNote"], seen
+    assert seen["selected"] == "lab-b", seen
+    assert f"● New: imported from {ps.LAB_A}, with 1 model and 4 test results." in seen["done"]
+    assert pp.SHOW_IN_MODELS in seen["done"], seen
+    assert pp.RESULTS_DUTY_HERE in seen["done"] and seen["models"], seen
+    assert seen["exportCurrent"] == 1 and "with the source files" in seen["exportForm"], seen
+    assert sent[1].workspace == BUILT and sent[1].include_sources is True
+    assert sent[1].name.startswith(BUILT) and pp.CANCEL_EXPORT in seen["exporting"]
+    assert "Exported at" in seen["exported"] and pp.EJECT in seen["exported"], seen
+    assert seen["closed"] == 0, seen
