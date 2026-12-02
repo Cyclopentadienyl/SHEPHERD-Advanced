@@ -1,0 +1,2600 @@
+{
+ "W1_list_footer": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 405,
+     "sh": 694
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "W2_transfer_unset": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Needs a transfer folder",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    },
+    {
+     "b": "Needs a transfer folder",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 405,
+     "sh": 694
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Needs a transfer folder",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    },
+    {
+     "b": "Needs a transfer folder",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "I1_folder_not_there": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I2_empty": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I2b_empty_own_disk": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I2c_not_packages": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I3_packages": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.36,
+    "lowWord": 7.36,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.36,
+    "lowWord": 7.36,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I4_chosen_new": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": true,
+     "h": 625,
+     "sh": 696
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": true,
+     "h": 402,
+     "sh": 757
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
+  },
+  "960x1080": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": true,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "stack",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
+  }
+ },
+ "I4b_chosen_same": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": null,
+    "box": true,
+    "duty": true
+   }
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 629
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": null,
+    "box": true,
+    "duty": true
+   }
+  }
+ },
+ "I4c_results_off": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 643,
+     "sh": 655
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": null
+   }
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 717
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import package",
+    "name": true,
+    "box": true,
+    "duty": null
+   }
+  }
+ },
+ "I5_incomplete": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.5,
+    "lowWord": 6.5,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.5,
+    "lowWord": 6.5,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I6_import_running": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Cancel import",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Cancel import",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "I7_import_done": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": true,
+     "h": 645,
+     "sh": 720
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 405,
+     "sh": 832
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "I8_import_failed": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 643,
+     "sh": 663
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import again",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.36,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import again",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": true,
+     "h": 391,
+     "sh": 746
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Import again",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.36,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side",
+   "decisions": {
+    "go": "Import again",
+    "name": true,
+    "box": true,
+    "duty": true
+   }
+  }
+ },
+ "X1_details_footer": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 405,
+     "sh": 694
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "Export…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "X2_export_form": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "X3_export_sources": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "X4_export_own_disk": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "X5_export_running": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Cancel export",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Cancel export",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "X6_export_done": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 7.54,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": false,
+    "current": false
+   },
+   "layout": "side"
+  }
+ },
+ "X7_export_failed": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export again",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-pkg-body",
+     "more": true,
+     "edge": false,
+     "h": 403,
+     "sh": 418
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "New workspace…",
+     "inView": true
+    },
+    {
+     "b": "Import package…",
+     "inView": true
+    },
+    {
+     "b": "Export again",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ },
+ "M1_models_export": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 12.32,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-models-research-rows",
+     "more": true,
+     "edge": false,
+     "h": 292,
+     "sh": 322
+    },
+    {
+     "id": "shep-mp-detail-bd",
+     "more": true,
+     "edge": false,
+     "h": 375,
+     "sh": 549
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 12.32,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  }
+ },
+ "M2_models_aside": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 99,
+    "lowWord": 99,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-models-research-rows",
+     "more": true,
+     "edge": false,
+     "h": 292,
+     "sh": 322
+    },
+    {
+     "id": "shep-mp-export-body",
+     "more": true,
+     "edge": false,
+     "h": 426,
+     "sh": 484
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 99,
+    "lowWord": 99,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  }
+ },
+ "M3_models_aside_choices": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.77,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-models-research-rows",
+     "more": true,
+     "edge": false,
+     "h": 292,
+     "sh": 322
+    },
+    {
+     "id": "shep-mp-export-body",
+     "more": true,
+     "edge": false,
+     "h": 426,
+     "sh": 629
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.77,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "960x1080": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": true,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Export package",
+     "inView": true
+    },
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.77,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "stack"
+  }
+ },
+ "M4_models_done": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-models-research-rows",
+     "more": true,
+     "edge": false,
+     "h": 292,
+     "sh": 322
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Close",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.54,
+    "lowWord": 8.9,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  }
+ },
+ "G1_family_grey": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 11.7,
+    "lowWord": 8.9,
+    "under": [],
+    "greyBorder": 6.95,
+    "greyText": 8.45
+   },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "h"
+   },
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-mp-detail-bd",
+     "more": true,
+     "edge": false,
+     "h": 375,
+     "sh": 602
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 11.7,
+    "lowWord": 8.9,
+    "under": [],
+    "greyBorder": 6.95,
+    "greyText": 8.45
+   },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "v"
+   },
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "960x1080": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": true,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 11.7,
+    "lowWord": 8.9,
+    "under": [],
+    "greyBorder": 6.95,
+    "greyText": 8.45
+   },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "v"
+   },
+   "rowMarked": null,
+   "layout": "stack"
+  }
+ },
+ "G2_parent_details": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-mp-detail-bd",
+     "more": true,
+     "edge": false,
+     "h": 641,
+     "sh": 785
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 11.7,
+    "lowWord": 8.9,
+    "under": [],
+    "greyBorder": 6.95,
+    "greyText": 8.45
+   },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "h"
+   },
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-mp-detail-bd",
+     "more": true,
+     "edge": false,
+     "h": 375,
+     "sh": 931
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 11.7,
+    "lowWord": 8.9,
+    "under": [],
+    "greyBorder": 6.95,
+    "greyText": 8.45
+   },
+   "sidewaysRegions": [],
+   "famSel": {
+    "whole": true,
+    "cue": false,
+    "orient": "v"
+   },
+   "rowMarked": null,
+   "layout": "side"
+  }
+ },
+ "T1_results_measured": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-mp-detail-bd",
+     "more": true,
+     "edge": true,
+     "h": 675,
+     "sh": 1382
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.77,
+    "lowWord": 7.77,
+    "under": []
+   },
+   "sidewaysRegions": [
+    {
+     "id": "shep-tbl-wrap shep-rs-wrap",
+     "w": 716,
+     "sw": 982
+    }
+   ],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "Workspace",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-models-research-rows",
+     "more": true,
+     "edge": false,
+     "h": 292,
+     "sh": 322
+    },
+    {
+     "id": "shep-mp-detail-bd",
+     "more": true,
+     "edge": false,
+     "h": 375,
+     "sh": 1611
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "Load this model",
+     "inView": true
+    },
+    {
+     "b": "Export with its workspace…",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 7.77,
+    "lowWord": 7.77,
+    "under": []
+   },
+   "sidewaysRegions": [
+    {
+     "id": "shep-tbl-wrap shep-rs-wrap",
+     "w": 452,
+     "sw": 982
+    }
+   ],
+   "famSel": null,
+   "rowMarked": null,
+   "layout": "side"
+  }
+ },
+ "R1_readonly": {
+  "1850x960": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [],
+   "perPanel": 0,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "🔒 New workspace…",
+     "inView": true
+    },
+    {
+     "b": "🔒 Import package…",
+     "inView": true
+    },
+    {
+     "b": "Operator controls only",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "🔒 Export…",
+     "inView": true
+    },
+    {
+     "b": "Operator controls only",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  },
+  "1280x720": {
+   "minFont": 14,
+   "minFontText": "On the server: the same list Training, T",
+   "sideways": false,
+   "pageScrolls": false,
+   "regions": [
+    {
+     "id": "shep-ds-details",
+     "more": true,
+     "edge": false,
+     "h": 405,
+     "sh": 694
+    }
+   ],
+   "perPanel": 1,
+   "overlaps": [],
+   "clipped": [],
+   "footer": [
+    {
+     "b": "🔒 New workspace…",
+     "inView": true
+    },
+    {
+     "b": "🔒 Import package…",
+     "inView": true
+    },
+    {
+     "b": "Operator controls only",
+     "inView": true
+    },
+    {
+     "b": "Use for training ›",
+     "inView": true
+    },
+    {
+     "b": "🔒 Export…",
+     "inView": true
+    },
+    {
+     "b": "Operator controls only",
+     "inView": true
+    }
+   ],
+   "marks": {
+    "lowShape": 6.66,
+    "lowWord": 6.66,
+    "under": []
+   },
+   "sidewaysRegions": [],
+   "famSel": null,
+   "rowMarked": {
+    "tinted": true,
+    "current": true
+   },
+   "layout": "side"
+  }
+ }
+}
