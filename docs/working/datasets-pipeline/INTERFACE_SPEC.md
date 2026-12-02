@@ -776,6 +776,10 @@ id), and never rewritten:
   - for an upload, the plain-checked original basename;
   - for a server file, its import-folder name;
   - for an adoption, `null`.
+
+  *2026-12-02 (the browser upload retired; CP0 status):* no new receipt has the method `upload`, and one an older job
+  wrote reads as before ("From this computer"). `.incoming/` holds a job's staging only; what the receiver left there
+  (`up-<uuid>[.part]`) is removed at the service's start once a day old (`retired_uploads`).
 - `resolved` holds the redirect hops through `strip_credentials`. The signed query is dropped.
 - The release tag in a hop is a **locator**, not a declared version.
 
@@ -825,6 +829,10 @@ def start(items: Sequence[RequestItem]) -> Dict[str, Any]   # one batch: resolve
 def retry(job_id: str) -> Dict[str, Any]                    # a new job for the failed items of job_id, from its record
 ```
 
+*2026-12-02 (the browser upload retired):* `RequestItem` has no `upload_id`, `start` moves no sent file, and a new job's
+choice is one of `configured`, `url`, `server_file` or `adopted` (`source_acquisition.CHOICES`); `upload` is read in an
+older job's record only.
+
 The job record's `inputs` hold each item's **choice** (`configured`, `url`, `server_file`, `upload` or `adopted`) beside
 the snapshot resolved from it. **Retry** starts a new job, with a new id (T02.8), for the failed items:
 
@@ -834,6 +842,11 @@ the snapshot resolved from it. **Retry** starts a new job, with a new id (T02.8)
 - an import-folder file is resolved again by its name (refused if it is gone);
 - a Check is repeated on the same digest;
 - an upload item is **not** retried, because its bytes left with its job. The GUI offers "Send the file again".
+  *2026-12-02: nothing is sent again (the browser upload retired). Such an item, in an older job's record, is still not
+  retried and never skipped unsaid: `retry` answers it in `not_retried` with "The browser upload no longer exists. Add
+  the file from the import folder." (`UPLOAD_RETIRED`), and refuses a job that has nothing else to retry in those
+  words. Sources leaves it out of Retry's count and shows the words in the file's details; with nothing else to retry,
+  Get stands in Retry's place.*
 
 `retry` refuses, with the job's words, a job that is still running or that has no failed item. A build has no retry
 function: **Build again** submits the build form through the same `start_build` (§2.8). The form keeps its values
@@ -851,6 +864,10 @@ The runner's plan is the same argv. `start` renames each sent file from `.incomi
 `<sources_dir>/.incoming/<job_id>/` before the child starts (§2.3). A path there is an upload, recorded as `upload`,
 and removed with the job's staging at its end, published or not. Any other path is copied, read once while hashed,
 and recorded as `server_file`. Items run one after another, in role order. A cancelled job publishes nothing more.
+*2026-12-02 (the browser upload retired):* `start` moves no sent file, and a path in the source files folder's own
+`.incoming/` (a job's staging, or what the receiver left) is refused by `acquire_sources.py` before anything runs,
+exit 2 ("… is not a source: place it in the import folder"), never recorded as `upload` or `server_file`; `kg.acquire`
+refuses the method `upload`.
 
 *2026-11-29, at integration (L-sources, merged in `bf0273b`; the code as built, where it differs from §2.3 and this
 section):*
@@ -1535,7 +1552,7 @@ and nothing left registered with the receiver, and an import after one unrelated
 
 | Entry | Common service | Artifact | Readers |
 |---|---|---|---|
-| Settings › Data locations: "Source files folder" | `data_locations.save_and_apply` → `settings_store` | deployment.json `sources_dir` | `server_settings.sources_directory`: acquisition start, build start, upload route, the Sources view |
+| Settings › Data locations: "Source files folder" | `data_locations.save_and_apply` → `settings_store` | deployment.json `sources_dir` | `server_settings.sources_directory`: acquisition start, build start, the Sources view; the start's sweep of what the retired receiver left (`retired_uploads`). *2026-12-02: the upload route, a reader until then, is retired.* |
 | Sources: "Change source…" | `data_locations.save_source_urls` → `settings_store` | deployment.json `source_urls` | `load_ontology_settings` (layered): the acquisition snapshot, the CLI build download, the probe |
 | Sources: **Get**, **Retry**; CLI `acquire_sources.py` | `source_acquisition.start`/`retry` → runner `sources` → `kg.acquire` → `download_first` → `download_ontology` → `verify_source` → `source_store.publish` | `<sources>/<role>/<sha>/<file>` + receipt | `server_lists.list_sources`; `source_store.resolve` (build); the Workspaces view (join by digest) |
 | *Retired 2026-12-02:* Sources: "Add a file" › This computer | `POST /api/v1/uploads/{role}` → `uploads.receive_upload` (staged in `<sources>/.incoming/up-*`), then the next **Get** → the same acquisition | same | same |
@@ -1794,16 +1811,16 @@ the size words are Add a file's note, under the import folder's pick.*
 
 | What | Value | Why |
 |---|---|---|
-| Size limit: hpo / mondo / phenotype_hpoa / genes_to_phenotype | 250 MB / 1 GB / 250 MB / 250 MB | At least 3× today's largest product per role, the OWL fallback included (77 MB, 255 MB). It bounds disk and parse memory. It applies alike to download, upload and import-folder copies. |
-| Size limit: supplied case file | 64 MB | `prepare_import` reads the whole file into memory. That is about 60k cases at ~1 KB, far above the synthetic cohorts this round uses. |
+| Size limit: hpo / mondo / phenotype_hpoa / genes_to_phenotype | 250 MB / 1 GB / 250 MB / 250 MB | At least 3× today's largest product per role, the OWL fallback included (77 MB, 255 MB). It bounds disk and parse memory. It applies alike to download and import-folder copies (and to uploads until 2026-12-02, when they were retired). |
+| Size limit: supplied case file | 64 MB | `prepare_import` reads the whole file into memory. That is about 60k cases at ~1 KB, far above the synthetic cohorts this round uses. *2026-12-02: this limit was the browser receiver's (`uploads.UPLOAD_LIMITS`) and was retired with it. A case file from the import folder has no size limit now (risk 3).* |
 | Free space before a transfer | declared length + 512 MB | Keeps the disk usable. With no declared length, `ENOSPC` while writing fails the item and removes its staging. |
 | Free space before a build | 1 GB, plus `ENOSPC` handling | There is no measured workspace size, so no tighter number is invented. |
 | Socket timeout | 60 s per operation (existing) | unchanged |
 | Whole-transfer deadline | 30 min per URL | 1 GB at ~0.6 MB/s. It stops a slow-drip server holding the slot. |
-| Upload idle timeout | 60 s with no bytes | the same rule as the socket timeout |
-| Unused sent file | removed after 24 h | the sweep at each upload (§2.3) |
+| Upload idle timeout | 60 s with no bytes | the same rule as the socket timeout. *Retired 2026-12-02 with the browser upload.* |
+| Unused sent file | removed after 24 h | the sweep at each upload (§2.3). *2026-12-02: no file is sent; what the receiver left is removed at the service's start once a day old (`retired_uploads`).* |
 | Redirects | 5 (existing) | the official chains take 3 |
-| Automatic retries | 0 | The configured list is the fallback (OBO, then OWL), under the existing rule (§2.2). **Retry** is a new job from the failed items' recorded choices (§2.6), so the record stays honest. A sent file is sent again. |
+| Automatic retries | 0 | The configured list is the fallback (OBO, then OWL), under the existing rule (§2.2). **Retry** is a new job from the failed items' recorded choices (§2.6), so the record stays honest. A sent file is sent again. *2026-12-02: nothing is sent again; an older record's sent file is not retried, and its words say to add the file from the import folder (§2.6).* |
 | Stop escalation | SIGINT 30 s, SIGTERM 10 s, SIGKILL 10 s, then 60 s wait (existing) | Both slots stop in parallel: 110 s ≤ `TimeoutStopSec=150` |
 | Job records kept | the newest 50 per kind | Enough for a restart; this is not a history |
 
@@ -1826,12 +1843,12 @@ These agree with the CP0 mockups (§5.6.1 lists what the mockups still change). 
 |---|---|
 | Datasets view switch | **Workspaces** · **Sources** · **Evaluation data** |
 | Role names | **HPO**, **MONDO**, **Disease annotations** (phenotype.hpoa), **Gene annotations** (genes_to_phenotype.txt); the file name is secondary |
-| Sources: primary action | **Get N files**: one batch over the roles ticked in the table's **Get** column (by default those with no ready file); its line says where from ("From each configured source, one after another." or "2 downloaded, 1 sent from this computer.") |
-| Sources: secondary actions | **Add a file** (the import folder's pick, then **Add**; until 2026-12-02 also From: **This computer**, then Choose a file…), **Change source…** (in a role's details; operator), the source choice "Configured" / **Another URL…** (this batch only), **Check** (adopt a file without a receipt), **Cancel sending**, **Cancel download** |
+| Sources: primary action | **Get N files**: one batch over the roles ticked in the table's **Get** column (by default those with no ready file); its line says where from ("From each configured source, one after another." or "1 downloaded, 1 copied from the import folder."). *2026-12-02: "1 sent from this computer." left with the browser upload.* |
+| Sources: secondary actions | **Add a file** (the import folder's pick, then **Add**; until 2026-12-02 also From: **This computer**, then Choose a file…), **Change source…** (in a role's details; operator), the source choice "Configured" / **Another URL…** (this batch only), **Check** (adopt a file without a receipt), **Cancel download**. *2026-12-02: **Cancel sending** left with the browser upload.* |
 | Sources: states | **None yet**, **Received**, **Format checked**, **Ready to build**, **Not kept** (its reason in the details), **Not checked**, **Origin unknown**; until 2026-12-02, a sent file: **Sent, not checked yet**. The Version column gives the declared version, or **Not declared**, never "—" |
-| Size limits, before a file is chosen | "Up to 1 GB. Checked as MONDO before it is kept." (250 MB for the other roles, 64 MB for a case file), read from `uploads.UPLOAD_LIMITS` |
-| Data job states | running ("◌ Downloading 1 of 2: MONDO"; a build's current stage), stopping, done ("● Downloaded 2 files at 07:44 UTC."), failed ("✕ Download ended: 1 of 2 files not kept."), cancelled ("○ Cancelled at 07:45 UTC. Nothing was kept."), interrupted ("○ Interrupted when the service stopped. Nothing was kept."; after a publish, "Interrupted after the workspace was published; it is complete."); while sending, "Keep this page open until the file is sent." |
-| Retry | Sources: **Retry MONDO** (one role) or **Retry N files**, a new job from the record (§2.6); a sent file: **Send the file again**. Workspaces: **Build again** (the form, kept or refilled from the record). **Cancel build** |
+| Size limits, before a file is chosen | "Up to 1 GB. Copied, never moved, and checked as MONDO before it is kept." (250 MB for the other roles), Add a file's note under the import folder's pick, read from `source_store.SIZE_LIMITS`. *2026-12-02: until then the words beside Choose a file…, "Up to 1 GB. Checked as MONDO before it is kept." and 64 MB for a case file, read from `uploads.UPLOAD_LIMITS`; that module is retired, and a case file has no limit to say now (§4.2).* |
+| Data job states | running ("◌ Downloading 1 of 2: MONDO"; a build's current stage), stopping, done ("● Downloaded 2 files at 07:44 UTC."), failed ("✕ Download ended: 1 of 2 files not kept."), cancelled ("○ Cancelled at 07:45 UTC. Nothing was kept."), interrupted ("○ Interrupted when the service stopped. Nothing was kept."; after a publish, "Interrupted after the workspace was published; it is complete."). *2026-12-02: "Keep this page open until the file is sent.", said while sending, left with the browser upload.* |
+| Retry | Sources: **Retry MONDO** (one role) or **Retry N files**, a new job from the record (§2.6); an older record's file sent from the browser is not retried, and its details say "The browser upload no longer exists. Add the file from the import folder." (with nothing else to retry, Get stands in Retry's place). *2026-12-02: until then a sent file offered **Send the file again**.* Workspaces: **Build again** (the form, kept or refilled from the record). **Cancel build** |
 | Workspaces | **New workspace…**, then the form's primary **Build workspace**; the existing **Use for training ›**. A role with one ready file is preselected; with several, the user picks (no default). The table's Sources cell names the two ontology releases ("HPO 2026-09-01, MONDO 2026-11-03"); the details list all four by role, version, digest and how each was acquired |
 | Evaluation data | **Import version…**; Kind **Supplied cases** / **Generated split** / **Graph edges** (drawn as **Supplied cohort version** / **Generated split** / **KG edge set**, the app's one wording of a kind: §2.9, 2026-11-29); Role; **Lost terms** (the partial policy); Version label; **Preview**, then **Import**; **Open in Test ›**; after a hand-off, **Back to Test ›** |
 | Test | **Import a version…** (opens Datasets › Evaluation data) |
@@ -2657,7 +2674,9 @@ L-integration's, §5.7) must name `SHEPHERD_SOURCES_DIR` in a Ref line, since
    role's row, of one the destination policy will refuse, judged by the download's own rule with no lookup
    (`download.judge_destination`, `data_locations.judge_source_urls`); a name is judged when it is fetched.
 3. **The supplied case file limit** (64 MB) is sized for this round's synthetic cohorts. Institutional files are a
-   later data-validation round.
+   later data-validation round. *2026-12-02: the limit was the browser receiver's and was retired with it, so a case
+   file from the import folder has no size limit now, and `prepare_import` reads it whole into memory. Open again, for
+   the owner or a later round.*
 
 **Real risks, decided here:**
 

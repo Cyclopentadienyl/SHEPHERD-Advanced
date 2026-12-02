@@ -2504,7 +2504,7 @@ request (`src/api/middleware/gradio_routes.py`):
   dataset and model exists only on the server, and the client only has the server download and
   manage datasets, build training sets and serve models), and its receiver with it. The
   dashboard again has no upload control; this route stays refused, in words that name no route:
-  "Refused: this server takes no file from a browser; its datasets come from its import folder or
+  "Refused: this server takes no file from a browser. Its datasets come from its import folder or
   its own downloads. Nothing was written.")*
 
 A refusal is `403` with a one-line reason and `connection: close`. The request body is not
@@ -3196,8 +3196,8 @@ below: each request is still checked, and no route skips them.
 
 | Where | Controls |
 |---|---|
-| API | `POST /api/v1/pipeline/reload`, `POST /api/v1/pipeline/stop`, `POST /api/v1/training/start`, `POST /api/v1/training/finetune`, `POST /api/v1/training/branch`, `POST /api/v1/training/stop`, `GET /api/v1/training/checkpoints`, `GET /api/v1/workspaces/{name}/checkpoints`, `GET /api/v1/workspaces/{name}/family`; *on `claude/datasets-pipeline` since 2026-11-29,* `POST /api/v1/uploads/{kind}` (§4.14, "Datasets: Workspaces, Sources and Evaluation data") |
-| Dashboard | Diagnosis: Change model… (its list of checkpoints and its Load; since M5-2) and Stop inference (its question and its confirmation; since the ops-wiring round). ⚙ Settings: Restart Backend, Apply Settings and Stop service (its question and its confirmation; since 2026-11-16); Data locations' Check, Save, Create suggested folder, Apply and Replace the unreadable file (since 2026-11-16; §4.12). Research › Training: Start, Stop (its confirmation reads the run's last checkpoint), Continue… (it lists the parents), the parent list's Refresh, Check checkpoint, and Continue Training or Start branch. *On `claude/datasets-pipeline` since 2026-11-29,* Datasets: in Sources a tick, Get, Retry, Cancel download, Check, Add, a file sent from this computer, Change source… and Save; in Workspaces New workspace…, a field's check, Build workspace and Cancel build; in Evaluation data Import version…, its fields and their checkpoint list, a case file sent, Preview, Import and Close (§4.14) |
+| API | `POST /api/v1/pipeline/reload`, `POST /api/v1/pipeline/stop`, `POST /api/v1/training/start`, `POST /api/v1/training/finetune`, `POST /api/v1/training/branch`, `POST /api/v1/training/stop`, `GET /api/v1/training/checkpoints`, `GET /api/v1/workspaces/{name}/checkpoints`, `GET /api/v1/workspaces/{name}/family`. *(2026-12-02: `POST /api/v1/uploads/{kind}`, gated here on `claude/datasets-pipeline` from 2026-11-29, is retired with the browser upload and answers 404; §4.14, "Datasets: Workspaces, Sources and Evaluation data".)* |
+| Dashboard | Diagnosis: Change model… (its list of checkpoints and its Load; since M5-2) and Stop inference (its question and its confirmation; since the ops-wiring round). ⚙ Settings: Restart Backend, Apply Settings and Stop service (its question and its confirmation; since 2026-11-16); Data locations' Check, Save, Create suggested folder, Apply and Replace the unreadable file (since 2026-11-16; §4.12). Research › Training: Start, Stop (its confirmation reads the run's last checkpoint), Continue… (it lists the parents), the parent list's Refresh, Check checkpoint, and Continue Training or Start branch. *On `claude/datasets-pipeline` since 2026-11-29,* Datasets: in Sources a tick, Get, Retry, Cancel download, Check, Add, Change source… and Save; in Workspaces New workspace…, a field's check, Build workspace and Cancel build; in Evaluation data Import version…, its fields and their checkpoint list, Preview, Import and Close (§4.14). *(2026-12-02: a file sent from this computer, in Sources, and a case file sent, in Evaluation data, are retired with the browser upload: no dashboard control sends a file.)* |
 
 The three checkpoint lists (the family view among them), and Check checkpoint, open checkpoint files, which SPEC_4 classes as
 checkpoint inspection (C3), so they are checked like the controls. So are the reads that open a
@@ -3807,8 +3807,11 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
 - **Retry MONDO**, or **Retry N files**, stands in Get's place after a failed batch while nothing
   was changed: a new job for the files not kept, from the failed job's record. A file an older
   job had from the browser (before 2026-12-02) is not retried, and never silently skipped: its
-  details say "The browser upload no longer exists. Add the file from the import folder.", and a
-  Retry of that job alone is refused in those words.
+  details say "The browser upload no longer exists. Add the file from the import folder.". Retry
+  counts only the other files; when such files are all the job left unkept, no Retry is offered
+  and Get stands in its place. *(Corrected 2026-12-02, the lane's review PD-3: this said a Retry
+  of that job alone is refused in those words, a Retry the page never offers; the service
+  refuses one asked for otherwise in the same words.)*
 - **A role selected** shows its details: what it is; its configured addresses in order and where
   they come from ("Set in Datasets.", "From the deployment configuration.", "Built-in.": §4.5's
   layers); and **Change source…**, which opens the form "Change source" in the details' place:
@@ -3930,7 +3933,8 @@ A dataset's files come from the import folder (a folder on the server, §4.12) o
 downloads; a model is trained, imported and served on the server. A receipt an older upload wrote
 (method `upload`) reads as before, "From this computer", and its file stays usable. At the
 service's start, what the receiver left (its own `.incoming/up-*` entries a day and more old, in
-the source files folder and the results registry in effect) is removed, and nothing else: a job's
+the source files folder and the results registry in effect, and in the ones in effect before the
+start applied a pending change of either) is removed, and nothing else: a job's
 staging, any other name and a link's target are left. `scripts/acquire_sources.py` refuses a path
 in the source files folder's own `.incoming/` ("… is not a source: place it in the import
 folder"), and its `--name` is gone. An Apply of the results registry waits while an import writes

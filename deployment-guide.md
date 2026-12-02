@@ -2633,7 +2633,7 @@ route。服務會在 Gradio 看到請求之前拒絕它們（`src/api/middleware
   server through POST /api/v1/uploads/{kind} only; nothing was written."）*
   *（2026-12-02：依擁有者 2026-12-01 的規則（客戶端能看到的只是 WebUI 介面，所有資料與模型都只存在於伺服器上，
   客戶僅可以操控伺服器下載、管理資料集並建立訓練集、推理模型），瀏覽器上傳連同其接收端一起退役。儀表板再次沒有上傳控制項；這個路由仍被拒絕，拒絕訊息不再指名任何路由：
-  "Refused: this server takes no file from a browser; its datasets come from its import folder or its own
+  "Refused: this server takes no file from a browser. Its datasets come from its import folder or its own
   downloads. Nothing was written."）*
 
 拒絕的回應是 `403`，附一行原因與 `connection: close`。請求本體不會被讀取，請求日誌會像其他
@@ -3206,8 +3206,8 @@ systemd unit 中是被註解掉的那行 `Environment=`）仍然決定一切：�
 
 | 位置 | 控制項 |
 |---|---|
-| API | `POST /api/v1/pipeline/reload`、`POST /api/v1/pipeline/stop`、`POST /api/v1/training/start`、`POST /api/v1/training/finetune`、`POST /api/v1/training/branch`、`POST /api/v1/training/stop`、`GET /api/v1/training/checkpoints`、`GET /api/v1/workspaces/{name}/checkpoints`、`GET /api/v1/workspaces/{name}/family`；*自 2026-11-29 起在 `claude/datasets-pipeline` 上，*`POST /api/v1/uploads/{kind}`（§4.14「Datasets：Workspaces、Sources 與 Evaluation data」） |
-| 儀表板 | Diagnosis：Change model…（其 checkpoint 清單與它的 Load；自 M5-2 起）與 Stop inference（它的詢問與確認；自 ops-wiring 這一輪起）。⚙ Settings：Restart Backend、Apply Settings 與 Stop service（它的詢問與確認；自 2026-11-16 起）；Data locations 的 Check、Save、Create suggested folder、Apply 與 Replace the unreadable file（自 2026-11-16 起；§4.12）。Research › Training：Start、Stop（它的確認會讀取該 run 最後的 checkpoint）、Continue…（它列出 parent）、parent 清單的 Refresh、Check checkpoint，以及 Continue Training 或 Start branch。*自 2026-11-29 起在 `claude/datasets-pipeline` 上，*Datasets：Sources 的勾選、Get、Retry、Cancel download、Check、Add、從這台電腦送出的檔案、Change source… 與 Save；Workspaces 的 New workspace…、欄位的檢查、Build workspace 與 Cancel build；Evaluation data 的 Import version…、它的欄位與其 checkpoint 清單、送出的案例檔、Preview、Import 與 Close（§4.14） |
+| API | `POST /api/v1/pipeline/reload`、`POST /api/v1/pipeline/stop`、`POST /api/v1/training/start`、`POST /api/v1/training/finetune`、`POST /api/v1/training/branch`、`POST /api/v1/training/stop`、`GET /api/v1/training/checkpoints`、`GET /api/v1/workspaces/{name}/checkpoints`、`GET /api/v1/workspaces/{name}/family`。*（2026-12-02：自 2026-11-29 起在 `claude/datasets-pipeline` 上於此檢查的 `POST /api/v1/uploads/{kind}`，已隨瀏覽器上傳退役，回應 404；§4.14「Datasets：Workspaces、Sources 與 Evaluation data」。）* |
+| 儀表板 | Diagnosis：Change model…（其 checkpoint 清單與它的 Load；自 M5-2 起）與 Stop inference（它的詢問與確認；自 ops-wiring 這一輪起）。⚙ Settings：Restart Backend、Apply Settings 與 Stop service（它的詢問與確認；自 2026-11-16 起）；Data locations 的 Check、Save、Create suggested folder、Apply 與 Replace the unreadable file（自 2026-11-16 起；§4.12）。Research › Training：Start、Stop（它的確認會讀取該 run 最後的 checkpoint）、Continue…（它列出 parent）、parent 清單的 Refresh、Check checkpoint，以及 Continue Training 或 Start branch。*自 2026-11-29 起在 `claude/datasets-pipeline` 上，*Datasets：Sources 的勾選、Get、Retry、Cancel download、Check、Add、Change source… 與 Save；Workspaces 的 New workspace…、欄位的檢查、Build workspace 與 Cancel build；Evaluation data 的 Import version…、它的欄位與其 checkpoint 清單、Preview、Import 與 Close（§4.14）。*（2026-12-02：Sources 中從這台電腦送出的檔案，以及 Evaluation data 中送出的案例檔，已隨瀏覽器上傳退役：儀表板沒有任何控制項會送出檔案。）* |
 
 三份 checkpoint 清單（含家族檢視）與 Check checkpoint 會開啟 checkpoint 檔案，SPEC_4 將此歸類為 checkpoint 檢視
 （C3），因此它們與控制項一樣受檢查。為了顯示而開啟 checkpoint 的讀取也一樣：Diagnosis 卡片的
@@ -3709,8 +3709,9 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   UTC. Nothing was kept.」（或保存了幾個），或「○ Interrupted when the service stopped. …」（§4.11）。
 - 一批失敗後、只要沒有任何改變，**Retry MONDO** 或 **Retry N files** 會取代 Get 的位置：依失敗工作的紀錄，為未
   保存的檔案啟動一個新工作。較舊的工作從瀏覽器取得的檔案（2026-12-02 之前）不會重試，也從不默默略過：它的細節說
-  「The browser upload no longer exists. Add the file from the import folder.」，只重試那個工作的 Retry 會以同樣的
-  話被拒絕。
+  「The browser upload no longer exists. Add the file from the import folder.」。Retry 只計算其他檔案；當工作未保存的
+  檔案全是這種檔案時，不會出現 Retry，由 Get 留在它的位置。*（2026-12-02 更正，本 lane 的審查 PD-3：這裡原本說只重試
+  那個工作的 Retry 會以同樣的話被拒絕，但頁面從不提供這個 Retry；以其他方式要求的 Retry，服務會以同樣的話拒絕。）*
 - **選取一個角色**會顯示它的細節：它是什麼；設定的位址（依序）與來源（「Set in Datasets.」、「From the deployment
   configuration.」、「Built-in.」：§4.5 的各層）；以及 **Change source…**，它在細節的位置打開「Change source」
   表單：**Addresses**，「One address a line, tried in order. At most 4.」，每一行在輸入時就以儲存所用的規則檢查
@@ -3799,8 +3800,8 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
 路由：瀏覽器接收端 `POST /api/v1/uploads/{kind}`（2026-11-29 至 2026-12-02）已退役，回應 404；Gradio
 自己的上傳路由仍被拒絕（§4.10）。資料集的檔案來自匯入資料夾（伺服器上的資料夾，§4.12）或伺服器自己的下載；模型在
 伺服器上訓練、匯入與服務。較舊的上傳寫下的收據（method `upload`）照舊讀取，顯示「From this computer」，其檔案仍可
-使用。服務啟動時，接收端留下的東西（它自己在 source files folder 與生效中 results registry 的 `.incoming/up-*`
-項目，滿一天以上者）會被移除，其他都不動：工作的暫存、任何其他名稱與連結的目標都保留。`scripts/acquire_sources.py`
+使用。服務啟動時，接收端留下的東西（它自己在生效中的 source files folder 與 results registry 的 `.incoming/up-*`
+項目，以及啟動套用其中任一項的待套用變更之前生效的那兩個資料夾中的同樣項目，滿一天以上者）會被移除，其他都不動：工作的暫存、任何其他名稱與連結的目標都保留。`scripts/acquire_sources.py`
 拒絕 source files folder 自己 `.incoming/` 中的路徑（「… is not a source: place it in the import folder」），
 它的 `--name` 也已移除。有匯入正把版本寫入 results registry 時，對它的 Apply 會等待（§4.12）。
 
