@@ -10,8 +10,9 @@ file's directory with the user's file in it included; a job's staging, a
 younger entry, any other name, a link's target and an ``.incoming`` that is a
 link are left; the lifespan runs it after the saved settings are applied, over
 the folders in effect then and those in effect before (a pending change the
-start applies leaves no leftover in the folder it moves away from), and a start
-never fails on it.
+start applies leaves no leftover in the folder it moves away from, both folders
+set and either or both pending, each folder swept once), and a start never fails
+on it.
 
 Module: tests/unit/test_retired_uploads.py
 """
@@ -142,6 +143,34 @@ def test_the_lifespan_sweeps_after_the_saved_settings_apply_and_never_fails_the_
     api._sweep_retired_uploads([tmp_path])   # logged, not raised
 
 
+#: What a swept folder keeps of `_folder`'s: the younger entry, a job's staging, another name.
+LEFT = sorted(["up-" + "ab" * 16, "sources-20261129-074500-abcdef", "up-notes.txt"])
+
+
+def _start_with(tmp_path, monkeypatch, applied, saved):
+    """The settings file holding `applied` and `saved` (a change saved but not applied
+    where they differ), no data location set by the environment, and a runner of its
+    own; the setting readers of the source files folder and the registry."""
+    import src.api.services.data_locations as dl
+    from src.api.services import training_manager as tm
+    from src.config import server_settings
+    from src.config.deployment_settings import ENV_SETTINGS_FILE, FORMAT
+
+    settings = tmp_path / "settings" / "deployment.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"format": FORMAT, "applied": applied, "saved": saved}))
+    monkeypatch.setenv(ENV_SETTINGS_FILE, str(settings))
+    for name in ("SHEPHERD_REGISTRY", "SHEPHERD_SOURCES_DIR", "SHEPHERD_WORKSPACES_ROOT",
+                 "SHEPHERD_KG_PATH", "SHEPHERD_CHECKPOINT_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tm, "training_manager", manager)
+    monkeypatch.setattr(dl, "training_manager", manager)
+    monkeypatch.setattr(tm, "job_records_directory", lambda *_, **__: None)
+    return {"registry": server_settings.cohort_registry,
+            "sources_dir": server_settings.sources_directory}
+
+
 @pytest.mark.parametrize("key", ["registry", "sources_dir"])
 def test_a_pending_change_the_start_applies_leaves_no_leftover_in_the_folder_it_left(
         tmp_path, monkeypatch, key):
@@ -154,35 +183,58 @@ def test_a_pending_change_the_start_applies_leaves_no_leftover_in_the_folder_it_
     from fastapi.testclient import TestClient
 
     import src.api.main as api
-    import src.api.services.data_locations as dl
-    from src.api.services import training_manager as tm
-    from src.config import server_settings
-    from src.config.deployment_settings import ENV_SETTINGS_FILE, FORMAT
 
     old, new = tmp_path / "old", tmp_path / "new"
     _folder(old)
     _folder(new)
-    settings = tmp_path / "settings" / "deployment.json"
-    settings.parent.mkdir()
-    settings.write_text(json.dumps({"format": FORMAT, "applied": {key: str(old)},
-                                    "saved": {key: str(new)}}))
-    monkeypatch.setenv(ENV_SETTINGS_FILE, str(settings))
-    for name in ("SHEPHERD_REGISTRY", "SHEPHERD_SOURCES_DIR", "SHEPHERD_WORKSPACES_ROOT",
-                 "SHEPHERD_KG_PATH", "SHEPHERD_CHECKPOINT_PATH"):
-        monkeypatch.delenv(name, raising=False)
-    manager = tm.TrainingManager()
-    monkeypatch.setattr(tm, "training_manager", manager)
-    monkeypatch.setattr(dl, "training_manager", manager)
-    monkeypatch.setattr(tm, "job_records_directory", lambda *_, **__: None)
-    in_effect = {"registry": server_settings.cohort_registry,
-                 "sources_dir": server_settings.sources_directory}[key]
+    in_effect = _start_with(tmp_path, monkeypatch, {key: str(old)}, {key: str(new)})[key]
     assert in_effect().value == old.resolve()
 
     with TestClient(api.app):
         assert in_effect().value == new.resolve()   # applied at the start
-    left = sorted(["up-" + "ab" * 16, "sources-20261129-074500-abcdef", "up-notes.txt"])
     for folder in (old, new):
-        assert sorted(p.name for p in (folder / ".incoming").iterdir()) == left, folder
+        assert sorted(p.name for p in (folder / ".incoming").iterdir()) == LEFT, folder
+
+
+@pytest.mark.parametrize("pending", [("registry",), ("sources_dir",), ("registry", "sources_dir")],
+                         ids=["registry", "sources_dir", "both"])
+def test_with_both_folders_set_a_pending_change_sweeps_every_old_and_new_folder_once(
+        tmp_path, monkeypatch, pending):
+    """**Both folders set, as a deployment sets them** (the lane's recheck NEW-1, 2026-12-02):
+    the source files folder and the registry applied, and a change of one or both saved but
+    not applied. The start applies it, and its sweep covers every folder in effect before and
+    after: both old ones and each new one, each exactly once, though the folder not changed is
+    in effect both before and after. The test above sets one folder only, so a merge that
+    stopped at the first folder met twice, or kept only the first folder read before the
+    apply, passed it."""
+    from collections import Counter
+
+    from fastapi.testclient import TestClient
+
+    import src.api.main as api
+
+    old = {key: tmp_path / f"{key}-old" for key in ("sources_dir", "registry")}
+    new = {key: tmp_path / f"{key}-new" for key in pending}
+    for folder in (*old.values(), *new.values()):
+        _folder(folder)
+    readers = _start_with(tmp_path, monkeypatch, {key: str(path) for key, path in old.items()},
+                          {key: str(new.get(key, path)) for key, path in old.items()})
+    swept = []
+    sweep_folder = retired_uploads.sweep_folder
+
+    def counted(root, **kwargs):
+        swept.append(Path(root).resolve())
+        return sweep_folder(root, **kwargs)
+
+    monkeypatch.setattr(retired_uploads, "sweep_folder", counted)
+
+    with TestClient(api.app):
+        for key, reader in readers.items():
+            assert reader().value == new.get(key, old[key]).resolve(), key   # applied
+    every = [path.resolve() for path in (*old.values(), *new.values())]
+    assert Counter(swept) == Counter(every), swept
+    for folder in every:
+        assert sorted(p.name for p in (folder / ".incoming").iterdir()) == LEFT, folder
 
 
 @pytest.mark.parametrize("name", [UP, f"{UP}.part", "up-" + "A" * 32, "up-0123", "UP-" + "0" * 32,
