@@ -38,9 +38,9 @@ Module: tests/unit/test_package_results.py
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import json
-import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -729,8 +729,6 @@ def test_a_drive_gone_before_a_member_is_said_by_its_errno(world, target, tmp_pa
         pr.stage(manifest, package, staging, target.registry, bound=world.bound,
                  dataset_record_sha256=world.record, checkpoints=(A,),
                  device_ok=lambda: False, advance=lambda n: None)
-    import errno
-
     assert gone.value.errno == errno.ENODEV
 
 
