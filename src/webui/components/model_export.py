@@ -62,7 +62,6 @@ Module: src/webui/components/model_export.py
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
@@ -70,14 +69,13 @@ import gradio as gr
 from src.api.services import packages
 from src.api.services.server_lists import ServerListRefused
 from src.api.services.training_manager import training_manager
-from src.config import server_settings
 from src.webui.components import model_list as ml
 from src.webui.components import package_panel as pp
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
 from src.webui.components.chips import gated
 from src.webui.components.help import help_button
-from src.webui.components.workspaces import path_roots, server_words, setting_notice
+from src.webui.components.workspaces import path_roots, server_words
 from src.webui.operator_access import operator_access
 from src.webui.shell import plain_html
 
@@ -100,6 +98,20 @@ SHOW_ACT = "show"
 LOOK_ACT = "look"
 #: The page the slow tick works for (`shell`'s page id).
 PAGE = "models"
+#: **Close gives the focus back to the opener** (review UX-8: it fell to the page's body), once
+#: the foot is drawn again: Export with its workspace…, or, dimmed (a job holds the data slot),
+#: its line's "Show it ›", else Load.
+CLOSE_TO_JS = """() => {
+  var go = function () {
+    var shown = function (x) { return x && !x.disabled && x.getClientRects().length > 0; };
+    var opener = document.getElementById('shep-mp-export');
+    var show = document.querySelector('#shep-mp-export-note [data-act="show"]');
+    var load = document.getElementById('shep-models-research-load');
+    var target = shown(opener) ? opener : shown(show) ? show : shown(load) ? load : null;
+    if (target) { target.focus({preventScroll: true}); }
+  };
+  requestAnimationFrame(function () { requestAnimationFrame(go); });
+}"""
 
 
 # =============================================================================
@@ -124,8 +136,9 @@ def foot_state(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]], *,
     nothing); dimmed with nothing of its own while no model is chosen (Load's line
     again); else dimmed by its own first cause: a record that cannot be read here,
     another dataset than the workspace's, its run being trained now, the transfer
-    folder's phrase (not set, not there now, not usable: its notice's, keyed to the
-    button), a data job holding the slot (with "Show it ›" while that is a package
+    folder's phrase (not set, or set and not usable: its notice's, keyed to the button;
+    a drive only unplugged dims nothing, `package_panel.transfer_notice`), a data job
+    holding the slot (with "Show it ›" while that is a package
     export the aside does not show); usable otherwise. A base can be exported."""
     if listing.get("refused") or not allowed:
         return gated(pp.EXPORT_MODEL, False), ""
@@ -140,7 +153,9 @@ def foot_state(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]], *,
         cause = packages.LIVE_RUN
     if cause is not None:
         return gated(pp.EXPORT_MODEL, True, interactive=False), r.marked_line("neutral", cause)
-    notice = setting_notice(server_settings.transfer_directory())
+    # The opener's own rule, Datasets' Export…'s too: a drive only unplugged dims nothing (the
+    # aside says it with Look again, review P5-R4).
+    notice = pp.transfer_notice()
     if notice is not None:
         return (gated(pp.EXPORT_MODEL, True, interactive=False),
                 r.phrase_line(notice, control=EXPORT_ID))
@@ -168,20 +183,24 @@ def head_html(title: str, side: str, *, help_key: Optional[str] = None) -> str:
 def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any, *,
            allowed: bool, opening: bool) -> str:
     """**What the aside shows now** (E.6, E.7, A08): nothing for a request D8 refuses;
-    a running export on an opening (the page shown, the workspace chosen) and while
-    shown; an ended one while shown, until Close, and on an opening when this tab
-    started it; the form while it is open; else nothing."""
+    a running export on an opening (the page shown, the workspace chosen, a model
+    picked) and while shown, unless the reader closed it while it ran (review
+    P5-R3: Close holds, "Show it ›" brings it back); an ended one while shown, until
+    Close, and on an opening when this tab started it; the form while it is open;
+    else nothing. `closed` is the tab's one record of what was closed, here or on
+    Datasets (`package_panel.dismissed`, review UX-7)."""
     place = place if place in (CLOSED, FORM, JOB) else CLOSED
     if not allowed:
         return CLOSED
     if job is None:
         return FORM if place == FORM else CLOSED
     job_id = job.get("job_id")
+    gone = pp.dismissed(job, closed)
     if pp.busy(job):
-        return JOB if opening or place == JOB else place
-    if place == JOB and job_id != closed:
+        return JOB if place == JOB or (opening and not gone) else place
+    if place == JOB and not gone:
         return JOB
-    if opening and job_id == mine and job_id != closed:
+    if opening and job_id == mine and not gone:
         return JOB
     return CLOSED if place == JOB else place
 
@@ -304,28 +323,6 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
     return out
 
 
-def _package_facts(job: Mapping[str, Any]) -> Tuple[Optional[int], bool]:
-    """A published export's package size as the transfer folder lists it, and whether
-    the folder is on the server's own disk (the done state's words); unknown, None
-    and False."""
-    inputs = job.get("inputs") if isinstance(job.get("inputs"), Mapping) else {}
-    size, own = None, False
-    try:
-        from src.api.services.server_lists import list_packages
-
-        found = next((p for p in list_packages().items if p.name == inputs.get("package")), None)
-        size = found.size_bytes if found is not None else None
-    except Exception:  # noqa: BLE001 - the done state says what was checked without it
-        size = None
-    folder = inputs.get("transfer_dir")
-    if isinstance(folder, str) and folder:
-        try:
-            own = packages.folder_facts(Path(folder)).own_disk
-        except Exception:  # noqa: BLE001 - not known: the eject step is said
-            own = False
-    return size, own
-
-
 def job_model(job: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The model an export job recorded (``inputs.model``): its workspace and key."""
     model = (job.get("inputs") or {}).get("model") if isinstance(job.get("inputs"), Mapping) \
@@ -377,8 +374,7 @@ def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Ma
             lead = pp.running_html(job)
         elif pp.published(job):
             out["hd"] = head_html(pp.EXPORT_JOB_TITLE, pp.EXPORT_JOB_SIDE)
-            size, own = _package_facts(job)
-            lead = pp.export_done_html(job, size_bytes=size, own_disk=own)
+            lead = pp.export_done_html(job, **pp.done_facts(job, listed=allowed))
         else:
             out["hd"] = head_html(pp.EXPORT_JOB_TITLE, pp.EXPORT_JOB_SIDE)
             lead = pp.export_ended_html(job)
@@ -389,7 +385,8 @@ def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Ma
                 values = recorded_values(job)
                 state["values"] = dict(values)
         state["drawn"] = {"job_id": job_id, "model": model,
-                          "ended": not running and not pp.published(job)}
+                          "ended": not running and not pp.published(job),
+                          "shown": pp.shown_key(job)}
     else:
         item = ml.find_item(listing, selected)
         model = ({"workspace": listing.get("workspace"), "key": selected}
@@ -418,13 +415,9 @@ def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Ma
             out[name] = ""
         out["go"] = gr.update(visible=False)
     if running:
-        cancellable = job.get("status") in ("starting", "running")
-        out["cancel"] = gr.update(visible=True, **gated(pp.CANCEL_EXPORT, allowed,
-                                                         interactive=cancellable))
-        note = (r.phrase_line("d8", control=CANCEL_ID, lock=True) if not allowed else
-                f'<span class="shep-note">{r.e(pp.cancel_words(job))}</span>'
-                if cancellable else "")
-        out["ftline"] = note
+        # The job's one footer, Datasets' too: Cancel, Close, Cancel's note under them (UX-12).
+        cancel, out["ftline"] = pp.job_foot(job, allowed=allowed, control=CANCEL_ID)
+        out["cancel"] = gr.update(**cancel)
         out["beside"] = ""
     else:
         out["cancel"] = gr.update(visible=False)
@@ -485,13 +478,15 @@ def build_aside() -> Dict[str, Any]:
                                    elem_classes=["shep-pk-box"])
         parts["src_lines"] = plain_html("", elem_id=f"{SOURCES_ID}-lines",
                                         elem_classes=["shep-ds-words"])
-        parts["size"] = plain_html("", elem_id="shep-mp-export-size", elem_classes=["shep-pk-kvb"])
+        parts["size"] = plain_html("", elem_id="shep-mp-export-size",
+                                   elem_classes=["shep-pk-kvb", "shep-pk-group"])
         parts["name"] = gr.Textbox(label=pp.NAME_LABEL, max_lines=1, elem_id=NAME_ID,
-                                   elem_classes=["shep-w-name"])
+                                   elem_classes=["shep-w-name", "shep-pk-group"])
         parts["name_note"] = plain_html("", elem_id=f"{NAME_ID}-note",
                                         elem_classes=["shep-ds-words"])
         parts["transfer"] = plain_html("", elem_id="shep-mp-export-transfer",
-                                       elem_classes=["shep-pk-kvb"], js_on_load=r.TRIGGER_JS)
+                                       elem_classes=["shep-pk-kvb", "shep-pk-group"],
+                                       js_on_load=r.TRIGGER_JS)
     with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft", "shep-mp-aside-ft"]):
         parts["go"] = gr.Button(pp.EXPORT_GO, variant="primary", interactive=False,
                                 elem_id=GO_ID, scale=0)
@@ -538,7 +533,8 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
         ctx.help.field(elem_id, label, pp.TOPIC_HELP[key][1])
     place = gr.State(CLOSED)
     mine = gr.State(None)
-    closed = gr.State(None)
+    # What the reader closed, shared with Datasets' package panel (review UX-7).
+    closed = ctx.package_closed if ctx.package_closed is not None else gr.State(None)
     touched = gr.State(False)
     said = gr.State(None)
     drawn = gr.State({})
@@ -656,15 +652,17 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
         .then(**redraw).then(**ctx.chip_refresh)
 
     def _export_close(drawn_, closed_, request: gr.Request):
-        """**Close** (D8 first): the foot again; an export shown is closed for this tab
-        (an opening does not bring it back, a running one aside). Navigation only."""
+        """**Close** (D8 first): the foot again; the export shown is closed for this tab,
+        here and on Datasets (`package_panel.shown_key`: its run while it runs, its end
+        after), so no opening and no pick brings it back. Navigation only."""
         if not operator_access(request).allowed:
             return [gr.update()] * 3
-        job_id = (drawn_ or {}).get("job_id") if isinstance(drawn_, Mapping) else None
-        return [CLOSED, job_id or closed_, None]
+        shown = (drawn_ or {}).get("shown") if isinstance(drawn_, Mapping) else None
+        return [CLOSED, shown or closed_, None]
 
     parts["close"].click(_export_close, inputs=[drawn, closed], outputs=[place, closed, said],
-                         show_progress="hidden").then(**redraw)
+                         show_progress="hidden").then(**redraw) \
+        .then(None, js=CLOSE_TO_JS, queue=False)
 
     def _export_show(evt: gr.EventData, request: gr.Request):
         """**Show it ›** beside the dimmed button (D8 first): the running export in the

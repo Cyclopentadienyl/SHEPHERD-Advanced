@@ -2114,9 +2114,9 @@ def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tm
                                                                        monkeypatch):
     """W3: the selected workspace's Sources (4), by role in the order a build reads them, each
     its declared release, its 12-hex digest and how it was acquired, joined by digest to the
-    source store's receipts. A file the store no longer keeps reads Unknown for how it was
-    acquired (and, for an annotation file, whose release no record declares, for its
-    version); a synthetic workspace names no source and draws no group."""
+    source store's receipts. A file the store no longer keeps reads "Not kept here" for how
+    it was acquired (review UX-5; and Unknown for an annotation file's version, whose release
+    no record declares); a synthetic workspace names no source and draws no group."""
     from tests.fixtures.registered_cohort import write_demo_workspace
 
     data = dsp.read_datasets()
@@ -2129,13 +2129,14 @@ def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tm
                     f"Disease annotations 2026-09-02 {d['phenotype_hpoa'][:12]} From the import folder",
                     f"Gene annotations ○ Not declared {d['genes_to_phenotype'][:12]} From the import folder"]
     assert _text(html).startswith("Sources (4)")
-    # The store no longer holds the files: the record's releases, the rest Unknown.
+    # The store no longer holds the files: the record's releases, each file not kept here.
     monkeypatch.setenv("SHEPHERD_SOURCES_DIR", str(tmp_path))
     data = dsp.read_datasets()
     html = dsp.sources_group_html(data, data["rows"][0])
     rows = [_text(row) for row in re.findall(r"<tr>(.*?)</tr>", html)][1:]
-    assert rows[0] == f"MONDO 2026-11-03 {d['mondo'][:12]} ○ Unknown"
-    assert rows[2] == f"Disease annotations ○ Unknown {d['phenotype_hpoa'][:12]} ○ Unknown"
+    assert rows[0] == f"MONDO 2026-11-03 {d['mondo'][:12]} ○ {r.NOT_KEPT_HERE}"
+    assert rows[2] == (f"Disease annotations ○ Unknown {d['phenotype_hpoa'][:12]} "
+                       f"○ {r.NOT_KEPT_HERE}")
     write_demo_workspace(tmp_path / "ws" / "demo")
     monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "ws"))
     data = dsp.read_datasets()

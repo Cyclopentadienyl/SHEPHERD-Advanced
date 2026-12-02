@@ -45,6 +45,7 @@ Module: src/webui/components/package_panel.py
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from src.api.services import packages
@@ -57,6 +58,7 @@ from src.kg.package_format import package_name_problem
 from src.utils.file_modes import size_words
 from src.webui.components import build_form as bf
 from src.webui.components import renderers as r
+from src.webui.components.chips import gated
 from src.webui.components.sources_view import SLOTS_CLOSED
 from src.webui.components.workspaces import path_roots, redact_server, server_words, setting_notice
 
@@ -131,6 +133,8 @@ OWN_DISK_DONE = "It is on this server's own disk."
 NEXT_SERVER_LEAD = "Then, on the other server: "
 NEXT_SERVER_PLACE = "Datasets › Import package…"
 NEXT_SERVER = NEXT_SERVER_LEAD + NEXT_SERVER_PLACE
+#: The other server's step as a numbered step after the eject step (review UX-13).
+NEXT_SERVER_STEP = "On the other server: " + NEXT_SERVER_PLACE
 NO_PACKAGE_WRITTEN = "No package was written."
 NOTHING_ADDED = "Nothing was added."
 DAMAGED_NEXT = "Export it again onto the drive on the server it came from."
@@ -192,9 +196,10 @@ def not_packages_words(count: int) -> str:
 
 def not_in_it_words(count: int) -> str:
     """The import's Trained from row (I.12 item 24): what the runs the package does not carry
-    cost here."""
-    runs = "1 earlier run is" if count == 1 else f"{count} earlier runs are"
-    return f"{runs} not in it: they cannot be trained from here."
+    cost here, the singular's pronoun its own (review UX-10)."""
+    if count == 1:
+        return "1 earlier run is not in it: it cannot be trained from here."
+    return f"{count} earlier runs are not in it: they cannot be trained from here."
 
 
 def task_words(stage: Any, task: Any) -> str:
@@ -338,6 +343,42 @@ def published(job: Optional[Mapping[str, Any]]) -> bool:
 def unfinished(job: Optional[Mapping[str, Any]]) -> bool:
     """Ended without its package published: failed, cancelled, or interrupted before it."""
     return bool(job) and job.get("status") in _UNFINISHED and not published(job)
+
+
+def shown_key(job: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """**What a Close of the job drawn dismisses**, both pages' one key (review UX-7, P5-R3):
+    the job's run while it runs (``"<job id>:running"``), its end once it ended
+    (``"<job id>:ended"``); None for no job. A run closed is not its end: the end of a job
+    closed while it ran can still come back, so the eject step and a failure are read."""
+    job_id = (job or {}).get("job_id")
+    if not job_id:
+        return None
+    return f"{job_id}:{'running' if busy(job) else 'ended'}"
+
+
+def dismissed(job: Optional[Mapping[str, Any]], closed: Any) -> bool:
+    """**Whether the reader closed `job` as it is now** in this browser tab, on either page:
+    `closed` is the session's one record of it (`PageContext.package_closed`, the
+    `shown_key` the last Close wrote), so Close on Models dismisses that end on Datasets too,
+    and an opening, a pick or the tick never brings it back."""
+    return bool(closed) and closed == shown_key(job)
+
+
+def job_foot(job: Mapping[str, Any], *, allowed: bool, control: str) -> Tuple[Dict[str, Any], str]:
+    """**The running job's footer, both pages' one** (E.3, E.6 as settled; review UX-12):
+    Cancel import or Cancel export (`chips.gated`: locked for a request D8 refuses, dimmed
+    while a cancel is under way), with Close beside it on both pages (navigation only: the
+    job goes on, "Show it ›" brings it back); and the line under the buttons, a row of its
+    own: D8's phrase keyed to Cancel (`control`), or what a cancel removes
+    (`cancel_words`)."""
+    export = job.get("kind") != IMPORT_KIND
+    cancellable = job.get("status") in ("starting", "running")
+    cancel = {"visible": True, **gated(CANCEL_EXPORT if export else CANCEL_IMPORT, allowed,
+                                       interactive=cancellable)}
+    if not allowed:
+        return cancel, r.phrase_line("d8", control=control, lock=True)
+    return cancel, (f'<p class="shep-note shep-pk-jobnote">{r.e(cancel_words(job))}</p>'
+                    if cancellable else "")
 
 
 def retry_primary(job: Optional[Mapping[str, Any]]) -> bool:
@@ -624,25 +665,31 @@ def _why(words: str) -> str:
 
 def export_done_html(job: Mapping[str, Any], *, size_bytes: Optional[int] = None,
                      own_disk: bool = False) -> str:
-    """**An export that wrote its package** (E.6, I.6.1; I.12 items 26 and 31), until Close:
-    "● Exported at 07:44 UTC as demo-20261202.", then what was checked (its size, the package's
-    as the transfer folder lists it, `size_bytes`; none when unknown), the eject step (on the
-    server's own disk, that it stays there, `own_disk`) and the other server's step; a model's
-    test results that went, the duty line, and each that stayed, by its cause. Interrupted after
-    its publish: "● Interrupted after the package was written: it is complete."."""
+    """**An export that wrote its package** (E.6, I.6.1; I.12 items 26 and 31; review UX-13),
+    until Close: a lead of its facts, "● Exported at 07:44 UTC as demo-20261202 (674 MB,
+    checked)." (the size the transfer folder lists, `size_bytes`; "(checked)" when unknown),
+    then the two steps the operator takes, numbered: the eject step and the other server's (on
+    the server's own disk, `own_disk`: that it stays there, then the other server's step as a
+    sentence); a model's test results that went, the duty line, and each that stayed, by its
+    cause. Interrupted after its publish: "● Interrupted after the package was written: it is
+    complete." and the same steps."""
     inputs = _inputs(job)
     name = str(inputs.get("package") or "")
+    checked = (f"({size_words(size_bytes)}, checked)"
+               if isinstance(size_bytes, int) and not isinstance(size_bytes, bool)
+               else "(checked)")
     if job.get("status") == "interrupted":
         lead = r.e("Interrupted after the package was written: it is complete.")
     else:
         when = r.job_time(job.get("ended"))
         lead = (r.e(f"Exported at {when} as ") if when else r.e("Exported as ")) \
-            + r.name_pieces_html(name) + "."
-    checked = (f"{size_words(size_bytes)}, each file read back and checked."
-               if isinstance(size_bytes, int) and not isinstance(size_bytes, bool)
-               else "Each file read back and checked.")
-    then = " ".join((checked, OWN_DISK_DONE if own_disk else EJECT, NEXT_SERVER))
-    lines = r.job_state_html("completed", lead, then=_place(then), words_html=True)
+            + r.name_pieces_html(name) + r.e(f" {checked}.")
+    if own_disk:
+        lines = r.job_state_html("completed", lead, then=_place(f"{OWN_DISK_DONE} {NEXT_SERVER}"),
+                                 words_html=True)
+    else:
+        lines = r.job_state_html("completed", lead, steps=(r.e(EJECT), _place(NEXT_SERVER_STEP)),
+                                 words_html=True)
     item = _items(job).get("results") or {}
     counts = item.get("counts") if isinstance(item.get("counts"), Mapping) else {}
     if item.get("level") == "carried" and int(counts.get("reports") or 0) > 0:
@@ -653,6 +700,34 @@ def export_done_html(job: Mapping[str, Any], *, size_bytes: Optional[int] = None
             what = _plural(count, "test result")
             lines += r.marked_line("warn", f"{what} stayed here: {said}.")
     return _wrap(lines)
+
+
+def done_facts(job: Mapping[str, Any], *, listed: bool = True) -> Dict[str, Any]:
+    """**What an export's Done says of the package it wrote** (E.6), both pages' one read
+    (`export_done_html`'s keyword arguments): its size as the transfer folder lists it, read
+    only when `listed` (a request D8 allows: a read-only viewer reads no package list, E.8,
+    review P5-R2; None when it is not listed now), and whether the folder the job wrote in
+    (its recorded ``transfer_dir``) is the server's own disk (`packages.folder_facts`: a stat
+    and the kernel's mounts, no package read; not known, False: the eject step is said)."""
+    inputs = _inputs(job)
+    size = None
+    if listed and server_settings.transfer_directory().available:
+        from src.api.services.server_lists import list_packages
+
+        try:
+            found = next((item for item in list_packages().items
+                          if item.name == inputs.get("package")), None)
+        except Exception:  # noqa: BLE001 - the done state says what was checked without it
+            found = None
+        size = found.size_bytes if found is not None else None
+    own = False
+    folder = inputs.get("transfer_dir")
+    if isinstance(folder, str) and folder:
+        try:
+            own = bool(packages.folder_facts(Path(folder)).own_disk)
+        except Exception:  # noqa: BLE001 - not known: the eject step is said
+            own = False
+    return {"size_bytes": size, "own_disk": own}
 
 
 def export_ended_html(job: Mapping[str, Any]) -> str:
@@ -679,13 +754,20 @@ def export_ended_html(job: Mapping[str, Any]) -> str:
                                   keep=str(job.get("job_id") or ""), words_html=True))
 
 
+def added_runs(job: Optional[Mapping[str, Any]]) -> List[str]:
+    """**The runs an import added**, in its record's order, each by its listed identity
+    (``layout/run``, the import's ``run:<layout>/<run>`` items whose level is ``added``): what
+    "Show it in Models ›" hands to Models (review UX-2)."""
+    return [key[len("run:"):] for key, item in _items(job).items()
+            if key.startswith("run:") and item.get("level") == "added"]
+
+
 def _import_counts(job: Mapping[str, Any]) -> Dict[str, Any]:
     """What an import's items say it did: the models (runs) and source files it added, the
     test results added, not added and kept but not registered, with their reasons, and each
     source not kept with why."""
     items = _items(job)
-    models = sum(1 for key, item in items.items()
-                 if key.startswith("run:") and item.get("level") == "added")
+    models = len(added_runs(job))
     sources = _sources_added(job)
     not_kept = [(key, item) for key, item in items.items()
                 if key in SOURCE_ROLES and item.get("level") not in ("buildable", "already_kept")]
@@ -954,22 +1036,40 @@ def results_box(plan: Any, *, ancestors: bool, ticked: bool, control: str) -> Bo
     return Box(True, True, _wrap(lines))
 
 
-def folder_words(facts: Any) -> str:
+def folder_names(facts: Any = None, folder: Optional[str] = None) -> str:
     """**The transfer folder by its names, never its path** (owner question PKM-07's default,
-    I.12): "Drive STICK, folder shepherd · 31.2 GB free"; the drive's own folder, "Drive STICK ·
-    …"; on the server's own disk or with no drive's name, "Folder shepherd · …"; each name in
-    its own unbreakable pieces. `SHOW_FOLDER_NAMES` off: the free space alone."""
-    free = r.e(f"{size_words(facts.free_bytes)} free")
+    I.12): "Drive STICK, folder shepherd"; the drive's own folder, "Drive STICK"; on the
+    server's own disk or with no drive's name, "Folder shepherd"; each name in its own
+    unbreakable pieces. With no facts (the folder not there now or not usable), the folder's
+    own name from its setting (`folder`, a name, never a path); "" with neither, or while
+    `SHOW_FOLDER_NAMES` is off."""
     if not SHOW_FOLDER_NAMES:
-        return free
-    drive, folder = facts.drive_name, facts.folder_name
-    if drive and folder and drive != folder:
-        names = (f"Drive {r.name_pieces_html(drive)}, folder {r.name_pieces_html(folder)}")
-    elif drive:
-        names = f"Drive {r.name_pieces_html(drive)}"
-    else:
-        names = f"Folder {r.name_pieces_html(folder)}"
-    return names + r.SEP + free
+        return ""
+    drive = getattr(facts, "drive_name", None) if facts is not None else None
+    name = getattr(facts, "folder_name", None) if facts is not None else folder
+    if drive and name and drive != name:
+        return f"Drive {r.name_pieces_html(drive)}, folder {r.name_pieces_html(name)}"
+    if drive:
+        return f"Drive {r.name_pieces_html(drive)}"
+    return f"Folder {r.name_pieces_html(name)}" if name else ""
+
+
+def folder_words(facts: Any) -> str:
+    """**The transfer folder by its names and its free space** (PKM-07's default, I.12):
+    "Drive STICK, folder shepherd · 31.2 GB free" (`folder_names`); `SHOW_FOLDER_NAMES` off: the
+    free space alone."""
+    free = r.e(f"{size_words(facts.free_bytes)} free")
+    names = folder_names(facts)
+    return names + r.SEP + free if names else free
+
+
+def import_side(facts: Any = None, folder: Optional[str] = None) -> str:
+    """**The import form's header, at its right: which drive and folder it read** (review
+    UX-4, PKM-07's default), so the operator can confirm the place and see two servers read
+    different folders: `folder_names` of the folder's facts, or its own name from the setting
+    where it cannot be read; `IMPORT_SIDE` with neither, or with `SHOW_FOLDER_NAMES` off.
+    HTML."""
+    return folder_names(facts, folder) or r.e(IMPORT_SIDE)
 
 
 def transfer_row(plan: Any) -> Tuple[str, str]:
@@ -1010,6 +1110,17 @@ def name_note_html(problems: Mapping[str, str], touched: bool) -> str:
     if touched and problems.get(packages.NAME):
         return _wrap(r.marked_line("error", problems[packages.NAME]))
     return _wrap(_sub(NAME_NOTE))
+
+
+def transfer_notice(environ: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
+    """**The transfer folder's notice where it dims an opener**, both pages' one rule (E.1,
+    E.4, E.7; review P5-R4): unset, or set and not usable; None while it is usable or only
+    not there now (a drive unplugged: the form says it, with Look again, and the opener stays
+    usable, so plugging the drive in needs no other act)."""
+    setting = server_settings.transfer_directory(environ)
+    if setting.available or getattr(setting, "missing", False):
+        return None
+    return setting_notice(setting)
 
 
 def slot_need(slot: Optional[Mapping[str, Any]]) -> str:
@@ -1073,15 +1184,22 @@ __all__ = [
     "IMPORT_KIND", "IMPORT_NEXT", "IMPORT_NOTE", "IMPORT_NOTE_CHOSEN", "IMPORT_RESULTS_LABEL",
     "IMPORT_RUNNING", "IMPORT_SIDE", "IMPORT_STAGE_WORDS", "IMPORT_TITLE", "KINDS",
     "LEFT_ON_DRIVE", "LIST_LINE", "LOOK_AGAIN", "NAME_LABEL", "NAME_NOTE", "NEXT_SERVER",
+    "NEXT_SERVER_STEP",
     "NOTHING_ADDED", "NOT_HERE", "NOT_PACKAGES_NEXT", "NOT_READ", "NO_PACKAGE_WRITTEN",
     "NO_RESULTS_HERE", "NO_TASK", "OWN_DISK_DONE", "OWN_DISK_EXPORT", "OWN_DISK_IMPORT",
     "PACKAGES_TITLE", "RESULTS_DUTY", "RESULTS_DUTY_HERE", "RESULTS_LABEL", "RESULTS_LEFT_OUT",
     "RESULTS_NEXT", "RESULTS_OFF", "REUSED_WORKSPACE_STAGE", "SHOW_FOLDER_NAMES",
     "SHOW_IN_MODELS", "SHOW_THEM_IN_MODELS", "SOURCES_LABEL", "STATE_WORDS", "STAYING_WORDS",
-    "TARGET_LABEL", "TOPIC_HELP", "ancestors_box", "busy", "cancel_words", "export_done_html",
-    "export_ended_html", "export_holds", "export_need", "folder_words", "import_done_html",
-    "import_ended_html", "import_into", "job_roots", "name_note_html", "not_in_it_words",
+    "TARGET_LABEL", "TOPIC_HELP", "added_runs", "ancestors_box", "busy", "cancel_words",
+    "dismissed",
+    "done_facts", "export_done_html",
+    "export_ended_html", "export_holds", "export_need", "folder_names", "folder_words",
+    "import_done_html", "import_side",
+    "import_ended_html", "import_into", "job_foot", "job_roots", "name_note_html",
+    "not_in_it_words",
     "not_packages_words", "published", "read_export_job", "read_job", "refusal",
-    "results_box", "retry_primary", "running_html", "size_row", "slot_need", "sources_box",
-    "stage_name", "stage_words", "task_words", "transfer_row", "unfinished", "what_goes_html",
+    "results_box", "retry_primary", "running_html", "shown_key", "size_row", "slot_need",
+    "sources_box",
+    "stage_name", "stage_words", "task_words", "transfer_notice", "transfer_row", "unfinished",
+    "what_goes_html",
 ]

@@ -591,6 +591,13 @@ class PageContext:
     datasets_view: Any = None
     #: The research page shown under Research (`gr.State`), Training at first.
     research_page: Any = None
+    #: A model handed to Models by a cross-link (`gr.State`: ``{"workspace", "run"}``,
+    #: Datasets' "Show it in Models ›"), taken and cleared by Models' next opening.
+    models_pick: Any = None
+    #: The package job display the reader closed in this browser tab, on either page
+    #: (`gr.State`: `package_panel.shown_key`), so Close on Models or Datasets dismisses it on
+    #: both (review UX-7).
+    package_closed: Any = None
     #: One `gr.State` per research page, bumped each time that page is shown.
     page_tokens: Dict[str, Any] = field(default_factory=dict)
     tabs: Dict[str, Any] = field(default_factory=dict)
@@ -665,7 +672,8 @@ def standalone_context(blocks: Any, help_registry: Optional[HelpRegistry] = None
         timer_fast=gr.Timer(FAST_SECONDS, active=False), timer_slow=gr.Timer(SLOW_SECONDS, active=False),
         chips=chips, served_model_changed=gr.State(None), training_workspace=gr.State(None),
         location=gr.State(CLINICAL), test_model=gr.State(None), datasets_view=gr.State(None),
-        research_page=gr.State(DEFAULT_RESEARCH_PAGE),
+        research_page=gr.State(DEFAULT_RESEARCH_PAGE), models_pick=gr.State(None),
+        package_closed=gr.State(None),
         page_tokens={page: gr.State(0) for page in RESEARCH_PAGES},
         tabs={RESEARCH: research_tab})
 
@@ -816,6 +824,8 @@ def build_shell(blocks: Any, pages: Dict[str, Callable[[PageContext], None]],
     training_workspace = gr.State(None)
     test_model = gr.State(None)
     datasets_view = gr.State(None)
+    models_pick = gr.State(None)
+    package_closed = gr.State(None)
     location = gr.State(CLINICAL)
     research_page = gr.State(DEFAULT_RESEARCH_PAGE)
     page_tokens = {page: gr.State(0) for page in RESEARCH_PAGES}
@@ -836,7 +846,9 @@ def build_shell(blocks: Any, pages: Dict[str, Callable[[PageContext], None]],
                               served_model_changed=served_model_changed,
                               training_workspace=training_workspace, location=location,
                               test_model=test_model, datasets_view=datasets_view,
-                              research_page=research_page, page_tokens=page_tokens, tabs=tabs)
+                              research_page=research_page, models_pick=models_pick,
+                              package_closed=package_closed, page_tokens=page_tokens,
+                              tabs=tabs)
             with gr.Tab(LABELS[CLINICAL], id=CLINICAL, elem_id=tab_elem_id(CLINICAL),
                         elem_classes=["shep-tab"]) as clinical_tab:
                 tabs[CLINICAL] = clinical_tab

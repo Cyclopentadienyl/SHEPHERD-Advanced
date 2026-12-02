@@ -141,6 +141,7 @@ import json
 import logging
 import math
 import re
+import time
 from datetime import datetime
 from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -347,6 +348,44 @@ if (!window.__shepModelsScroll) {
   });
 }
 """
+
+
+#: **The row of a model another page handed over, focused once drawn** (review UX-2, UX-8:
+#: Datasets' "Show it in Models ›" left the focus on the page's body): the opening writes
+#: ``{"key", "at"}`` to a hidden component (`create_models_page`), and this waits for the
+#: list to draw that model selected (its row, or By family's selected node), brings it into
+#: view and focuses it; a reader who moved the focus meanwhile keeps it. Waits for the
+#: drawing, never a fixed time, and gives up after ten seconds.
+HANDED_JS = r"""(handed) => {
+  if (!handed || !handed.key) { return; }
+  var key = String(handed.key), done = false;
+  var find = function () {
+    var rows = document.getElementById('shep-models-research-rows');
+    if (!rows || !rows.getClientRects().length) { return null; }
+    var row = Array.prototype.find.call(rows.querySelectorAll('tr.shep-on[data-key]'),
+      function (r) { return r.getAttribute('data-key') === key && r.getClientRects().length > 0; });
+    return row || rows.querySelector('.shep-fam-node.shep-sel > .shep-fam-body');
+  };
+  var observer = null;
+  var step = function () {
+    if (done) { return; }
+    var row = find();
+    if (!row) { return; }
+    done = true;
+    if (observer) { observer.disconnect(); }
+    var at = document.activeElement;
+    if (at && at !== document.body && at.getClientRects().length > 0 && !row.contains(at)) {
+      return;
+    }
+    row.scrollIntoView({block: 'nearest'});
+    row.focus({preventScroll: true});
+  };
+  observer = new MutationObserver(step);
+  observer.observe(document.body, {childList: true, subtree: true, attributes: true,
+                                   attributeFilter: ['class', 'data-key']});
+  setTimeout(function () { if (observer) { observer.disconnect(); } }, 10000);
+  step();
+}"""
 
 
 #: **A saved file picked in the details' "Saved files"** (`saved_files_html`;
@@ -1462,12 +1501,16 @@ def family_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]]) -> st
     run where the Parent row names that run, else the run by name; a root a
     package import recorded and this server does not hold is marked so, "○ Not on
     this server: run base · 2026-11-28 10:15" (`docs/working/packages/SPEC.md`
-    I.12 item 32), the run's date and time one unit."""
+    I.12 item 32), the run's date and time one unit, unless that root is the
+    parent the Parent row marks so already: then its relation, as where the
+    parent is here (each fact once, review UX-11)."""
     from src.webui.components import package_panel as pp
 
     family = item.get("family_id")
     recorded = (row or {}).get("parent_state") == "recorded" and any(
         isinstance(g, Mapping) and g.get("run") == family for g in (row or {}).get("lineage") or ())
+    if recorded and family == item.get("parent_run"):
+        return r.e(PARENT_FAMILY)
     if recorded:
         said = r.e(pp.NOT_HERE + ": run ") + _run_unit_html(None, family)
         return r.status_mark("neutral", said, words_html=True)
@@ -2022,10 +2065,33 @@ def create_models_page(ctx: Any) -> None:
 
     # The list's clock last among the opening's inputs (`_open`'s last argument).
     refresh_inputs = [i for i in handle.refresh["inputs"] if i is not handle.clock]
-    open_outputs = [*handle.refresh["outputs"], stale_state, *page_outputs]
+    # A model another page handed over (`ctx.models_pick`, Datasets' "Show it in Models ›"):
+    # taken and cleared by the opening; the row it selects is focused once drawn (`HANDED_JS`,
+    # through a hidden component the page reads: a `gr.State` never reaches the page).
+    handed_state = ctx.models_pick if ctx.models_pick is not None else gr.State(None)
+    focus_row = gr.JSON(value=None, visible=False, elem_id="shep-mp-handed")
+    open_outputs = [*handle.refresh["outputs"], stale_state, *page_outputs, handed_state,
+                    focus_row]
+
+    def _handed_pick(handed, listing, view, fold, older, clock) -> Optional[str]:
+        """**The model another page handed over, selected** (review UX-2): the run it names
+        as a Run → Checkpoint choice chooses it (`model_list.run_choice`: its latest save,
+        whatever a search hides, D04), committed through the list's clock as a pick
+        (`ListClock.commit_pick`) with its run unfolded; None when the listing committed is
+        not of its workspace, or does not list that run."""
+        if not isinstance(handed, Mapping) or listing.get("workspace") != handed.get("workspace"):
+            return None
+        run = str(handed.get("run") or "")
+        pick = ml.run_choice(listing, view, handle.preset, run, None, search="",
+                             show_older=bool(older))
+        if pick is None or not isinstance(clock, ml.ListClock):
+            return pick
+        fold = fold if isinstance(fold, dict) else {}
+        return pick if clock.commit_pick(listing, None, pick, fold, {ml.run_node(run): True}) \
+            else None
 
     def _open(name, older, current_view, previous, key, query, fold, order, task, seg_value,
-              phase, request: gr.Request, clock=None):
+              phase, request: gr.Request, clock=None, handed=None):
         # **Read, then commit, then build** (the review of bd5e678, SL-R3c:
         # the page's own data was read after the list's re-read had committed,
         # and a pick or another workspace committed during that read was set
@@ -2036,6 +2102,9 @@ def create_models_page(ctx: Any) -> None:
         # (`ModelList.commit_list`); then the outputs, from what was read and
         # what the commit kept only (the selection committed last), with no
         # read and no wait after it (`model_list.ListClock`).
+        handed = handed if isinstance(handed, Mapping) and handed.get("workspace") else None
+        if handed is not None:
+            name = handed["workspace"]
         read = handle.read_list(name, older, current_view, previous, key, request, query, fold,
                                 clock)
         data = read_for(read.listing)
@@ -2054,20 +2123,32 @@ def create_models_page(ctx: Any) -> None:
             data = {**data, "listing_key": listing_key(listing)}
         # Read now; a Load still running reads again once it has finished.
         stale = False if phase != "loading" else gr.update()
+        # A model handed over is selected as a pick is (its workspace read above).
+        focus = gr.update()
+        pick = _handed_pick(handed, listing, read.view, read.fold, shared[3], read.session) \
+            if handed is not None else None
+        if pick is not None:
+            shared = (shared[0], pick, *shared[2:])
+            focus = {"key": pick, "at": time.monotonic_ns()}
         # The detail of the selection the refresh committed (D04: a refresh
         # keeps a still-valid selection; one picked while it read is the one
         # kept, `model_list.ListClock`), the list drawing the same, never the
         # selection the opening began with.
         return (*shared, stale, *outputs_for(listing, data, (order, task), shared[1], seg_value,
-                                             condition, query, new_data=True))
+                                             condition, query, new_data=True),
+                None if handed is not None else gr.update(), focus)
 
     ctx.on_page_open("models", {
         "fn": _open,
-        "inputs": [*refresh_inputs, *control_inputs, parts["seg"], handle.phase, handle.clock],
+        "inputs": [*refresh_inputs, *control_inputs, parts["seg"], handle.phase, handle.clock,
+                   handed_state],
         "outputs": open_outputs,
         # Shown where the shared list shows its read, its count line (the
         # shell's page contract: one component).
         **progress_on(*handle.refresh["show_progress_on"])})
+
+    focus_row.change(None, inputs=[focus_row], js=HANDED_JS, queue=False,
+                     show_progress="hidden")
 
     def _load_started():
         return True
@@ -2275,9 +2356,10 @@ PAGE_CSS = f"""
    lines beside it at 1550, 1366 and 1280; V-RB2-4: never a squeezed column). */
 {_PAGE} {_LIST} > .shep-model-foot {{
   grid-area: foot; min-height: 0; display: grid !important; margin: 0 !important;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: max-content max-content minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto auto auto auto;
-  grid-template-areas: "detail detail" "load export" "reason reason" "xreason xreason" "note note";
+  grid-template-areas: "detail detail detail" "load export xbeside" "reason reason reason"
+                       ". xreason xreason" "note note note";
   align-items: center; gap: 0 !important; padding: 0 0 12px !important;
   background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px;
 }}
@@ -2289,11 +2371,18 @@ PAGE_CSS = f"""
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason {{ grid-area: reason; padding: 0 16px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason:has(.shep-reason) {{ padding-top: 8px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ grid-area: note; padding: 0 16px; }}
-/* Export with its workspace… beside Load (SPEC E.7), as wide as its words; its own line a row of
-   its own under Load's reason (a cause Load shares is said once, by Load's line). */
+/* Export with its workspace… beside Load (SPEC E.7), as wide as its words; its own line names it
+   alone (a cause Load shares is said once, by Load's line), so it is drawn by Export, never from
+   Load's edge (review UX-9): its reason's short phrase beside it, on the buttons' row, as
+   Datasets' footers draw theirs; a longer line under Load's reason, from Export's edge. */
 {_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export {{ grid-area: export; justify-self: start; margin: 12px 0 0 12px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{ grid-area: xreason; padding: 0 16px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{
+  grid-area: xreason; padding: 0 16px 0 12px;
+}}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-reason) {{ padding-top: 8px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-why-line) {{
+  grid-area: xbeside; align-self: center; padding: 12px 16px 0 12px;
+}}
 {_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 4px; }}
 {_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}
@@ -2321,14 +2410,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-mp-aside-bd > .block {{ margin-inline: 0 !important; }}
 {_PAGE} .shep-mp-aside-bd .block.padded {{ padding-inline: 0 !important; padding-block: 0 !important; }}
 {_PAGE} .shep-mp-aside-bd > .form {{ background: none !important; border: 0 !important; box-shadow: none !important;
-  gap: var(--shep-space-2) !important; margin: 0 !important; }}
+  gap: var(--shep-space-2) !important; margin-inline: 0 !important; margin-bottom: 0 !important; }}
 {_PAGE} .shep-mp-aside-bd .block {{ margin-inline: 0 !important; border: 0 !important; box-shadow: none !important; }}
-{_PAGE} .shep-mp-aside-bd > .block.shep-w-name {{ max-width: 20rem; }}
+{_PAGE} .shep-mp-aside-bd .block.shep-w-name {{ max-width: 20rem; }}
 {_PAGE} .shep-mp-aside-bd .shep-reason {{ margin: 0; }}
-{_PAGE} .shep-mp-aside-bd > .block.shep-pk-box:not(:first-child),
-{_PAGE} .shep-mp-aside-bd > .block.shep-pk-kvb:not(:first-child),
-{_PAGE} .shep-mp-aside-bd > .shep-pk-box ~ .block.shep-w-name {{ margin-top: var(--shep-space-2) !important; }}
-{_PAGE} .shep-mp-aside-bd > .shep-pk-box + .shep-ds-words {{ margin-top: calc(-1 * var(--shep-space-1)) !important; }}
 {_PAGE} .shep-mp-aside-bd .shep-nb + .shep-reason {{ margin-top: var(--shep-space-2) !important; }}
 {_PAGE} .shep-mp-aside-bd .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
 {_PAGE} .shep-mp-aside-bd .shep-ds-words {{ min-width: 0 !important; }}

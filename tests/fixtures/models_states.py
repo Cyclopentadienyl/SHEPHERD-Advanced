@@ -226,6 +226,12 @@ CHOICES = [{"click": "#shep-mp-export-ancestors input"},
            {"wait": "#shep-mp-export-results-lines .shep-pk-sub", "text": "kept here"}]
 RESULTS = [{"click": "#shep-mp-seg label:has(input[value='results'])"}, {"wait": ".shep-rs-tbl"},
            {"reveal": ".shep-rs-tbl .shep-measured"}]
+#: Newest first (the default order): the last fine-tune's run unfolded and its latest save
+#: picked in the tree (review UX-6 measures Results in both orders).
+PICK_FT2_NEWEST = [{"click": f'tr.shep-tree-run[data-fold*="{FT2}"] button.shep-fold'},
+                   {"wait": f'tr[data-key*="{FT2}/last.pt"]'},
+                   {"click": f'tr[data-key*="{FT2}/last.pt"] td:first-child'},
+                   {"wait": "#shep-mp-detail-hd h2[data-key]"}]
 PARENT = [{"click": "#shep-mp-detail-top details[data-keep^='recorded:'] > summary"},
           {"wait": "#shep-mp-detail-top details[data-keep^='recorded:'][open] dl"}]
 
@@ -242,6 +248,7 @@ VIEWS: Tuple[Tuple[str, str, Any, List[Dict[str, Any]]], ...] = (
     ("G1_grey", "grey", None, [*BY_FAMILY, *PICK_FT2, {"wait": ".shep-fam-gone"}]),
     ("G2_parent", "grey", None, [*BY_FAMILY, *PICK_FT2, *PARENT]),
     ("T1_results", "grey", None, [*BY_FAMILY, *PICK_FT2, *RESULTS]),
+    ("T2_results_newest", "grey", None, [*PICK_FT2_NEWEST, *RESULTS]),
 )
 
 

@@ -32,6 +32,7 @@ from __future__ import annotations
 import html as html_lib
 import os
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -210,6 +211,16 @@ def test_the_family_row_marks_a_root_not_on_this_server():
     assert _text(mp.family_html(ITEM, listed)) == "run base · 2026-11-28 10:15"
 
 
+def test_a_recorded_root_that_is_the_parent_is_said_by_its_relation_once():
+    """Review UX-11 (the skill's §1.2, each fact once): the Parent row marks the recorded
+    parent "Not on this server"; where that parent is the family's root, the Family row says
+    its relation, as where the parent is here, never a second mark naming the same run."""
+    child = {**ITEM, "parent_run": BASE_RUN, "parent_sha256": "4" * 64}
+    said = mp.family_html(child, ROW)
+    assert _text(said) == mp.PARENT_FAMILY and pp.NOT_HERE not in _text(said)
+    assert "shep-st-" not in said
+
+
 def test_review_q5_r4_a_recorded_parent_is_said_on_the_detail_never_left_unremarked():
     """The interim regression (SPEC Deviations, Q5-R4): the Parent row and the graph say the
     recorded state where a4f7ef9 said "parent unavailable" and Q5 said nothing."""
@@ -233,17 +244,31 @@ ROW_UNVERIFIED = {"measured": "cannot_be_verified", "imported": None}
 ROW_HERE = {"measured": "here", "imported": None}
 
 
-def test_results_state_cell_says_where_measured_by_the_one_builder():
+def test_results_result_cell_says_where_measured_by_the_one_builder():
+    """Review UX-6: where a result was measured is said under its name, in the first column
+    (always in view), never in State (cut at the wrap's edge in By family's narrower column);
+    the name and the mark are each escaped."""
     from src.api.services import results as service
     from src.webui.components import results_segment as rs
 
     row = {"report": service.REPORT_KEPT, "registered": "registered", "group": {}}
-    assert "Measured on another server" in _text(rs._state_cell({**row, **ROW_ELSEWHERE}))
-    assert "shep-measured" in rs._state_cell({**row, **ROW_ELSEWHERE})
-    assert "Where measured: cannot be verified" in _text(rs._state_cell(
-        {**row, **ROW_UNVERIFIED}))
-    assert "Where measured: cannot be verified" in _text(rs._state_cell(row))
-    assert "Measured" not in _text(rs._state_cell({**row, **ROW_HERE}))
+    name = "2026-12-02 08:10:00 UTC · 3b2c7aea27be"
+    for found in (ROW_ELSEWHERE, ROW_UNVERIFIED, ROW_HERE, {}):
+        assert "Measured" not in _text(rs._state_cell({**row, **found}))
+        assert "shep-measured" not in rs._state_cell({**row, **found})
+    cell = rs._result_cell({**row, **ROW_ELSEWHERE}, name)
+    assert cell.startswith(rs._name_html(name)) and "shep-measured" in cell
+    assert _text(cell) == f"{name} Measured on another server"
+    assert _text(rs._result_cell({**row, **ROW_UNVERIFIED}, name)).endswith(
+        "Where measured: cannot be verified")
+    assert _text(rs._result_cell(row, name)).endswith("Where measured: cannot be verified")
+    assert rs._result_cell({**row, **ROW_HERE}, name) == rs._name_html(name)
+    hostile = rs._result_cell({**row, **ROW_ELSEWHERE}, f"run <img src=x> · {name}")
+    assert "<img" not in hostile and "&lt;img" in hostile
+    table = rs.protocol_table_html("disease", [{**row, **ROW_ELSEWHERE, "metrics": []}],
+                                   names=[name])
+    assert re.search(r'<td class="shep-rs-name">[^<]*(?:<span[^>]*>[^<]*</span>\s*)+'
+                     r'<p class="shep-measured">', table)
     assert rs.measured_of_row(ROW_ELSEWHERE) == ELSEWHERE
     assert rs.measured_of_row({}) == {"where": None, "package": None, "imported_at": None}
 
@@ -261,7 +286,7 @@ def test_results_rows_the_service_reads_say_where_each_was_measured(idle):
     measured = {(row.get("measured"), (row.get("imported") or {}).get("package")) for row in rows}
     assert ("another_server", PACKAGE) in measured and ("here", None) in measured
     for row in rows:
-        cell = _text(rs._state_cell(row))
+        cell = _text(rs._result_cell(row, "r"))
         if row.get("measured") == "another_server":
             assert cell.endswith("Measured on another server") and PACKAGE not in cell, cell
             fields = {f.label: f.value for f in rs._fields(row)}
@@ -269,6 +294,7 @@ def test_results_rows_the_service_reads_say_where_each_was_measured(idle):
                 fields["Measured"])
         else:
             assert "Measured" not in cell and "cannot be verified" not in cell, cell
+        assert "Measured" not in _text(rs._state_cell(row))
 
 
 def test_compare_has_one_measured_field_after_registration():
@@ -341,7 +367,7 @@ def test_the_usage_history_names_an_import():
 # The export (E.6, E.7, I.6.1, I.12)
 # =============================================================================
 def test_the_foot_says_its_own_causes_and_leaves_the_shared_ones_to_loads_line(monkeypatch):
-    monkeypatch.setattr(me, "setting_notice", lambda setting: None)
+    monkeypatch.setattr(pp, "transfer_notice", lambda environ=None: None)
     monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: ())
     listing = {"workspace": "lab-a", "items": [ITEM]}
     button, line = me.foot_state({"refused": True}, None, allowed=False, slot=None, place=me.CLOSED)
@@ -359,7 +385,7 @@ def test_the_foot_says_its_own_causes_and_leaves_the_shared_ones_to_loads_line(m
 
 
 def test_the_foot_says_a_run_being_trained_and_a_running_export(monkeypatch):
-    monkeypatch.setattr(me, "setting_notice", lambda setting: None)
+    monkeypatch.setattr(pp, "transfer_notice", lambda environ=None: None)
     monkeypatch.setattr(me.training_manager, "writing_run_dirs",
                         lambda: (Path("/w/lab-a/runs/gatv2") / FT2_RUN,))
     listing = {"workspace": "lab-a", "items": [ITEM]}
@@ -374,29 +400,51 @@ def test_the_foot_says_a_run_being_trained_and_a_running_export(monkeypatch):
     assert "Show it" not in line
 
 
-def test_the_foot_says_the_transfer_folders_phrase(monkeypatch):
+def test_the_foot_says_the_transfer_folders_phrase(monkeypatch, tmp_path):
+    """E.7 and review P5-R4: unset (or not usable), its phrase keyed to the opener; a drive
+    only unplugged (the folder not there now) dims nothing, as Datasets' Export… (one rule,
+    `package_panel.transfer_notice`): the aside says it with Look again."""
     from src.config import server_settings
 
     monkeypatch.delenv("SHEPHERD_TRANSFER_DIR", raising=False)
     monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: ())
-    assert me.setting_notice(server_settings.transfer_directory()) is not None
-    _button, line = me.foot_state({"items": [ITEM]}, ITEM, allowed=True, slot=None,
-                                  place=me.CLOSED)
+    assert pp.transfer_notice() is not None
+    button, line = me.foot_state({"items": [ITEM]}, ITEM, allowed=True, slot=None,
+                                 place=me.CLOSED)
     assert 'class="shep-why"' in line and f'data-for="{me.EXPORT_ID}"' in line
+    assert button["interactive"] is False
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path / "unplugged" / "shepherd"))
+    setting = server_settings.transfer_directory()
+    assert setting.missing and not setting.available and pp.transfer_notice() is None
+    assert me.foot_state({"items": [ITEM]}, ITEM, allowed=True, slot=None,
+                         place=me.CLOSED) == ({"value": pp.EXPORT_MODEL, "interactive": True}, "")
 
 
 def test_the_aside_settles_by_d8_the_job_and_close():
+    """E.6, E.7, review P5-R3 and UX-7: a Close holds whatever opens next (the page, a
+    workspace, a model picked), the running job's (``j1:running``) as its end's
+    (``j1:ended``); a run closed is not its end, which still comes back for this tab; Show
+    it › (the place the job's) brings a closed running job back."""
     running = {"job_id": "j1", "status": "running"}
+    stopping = {"job_id": "j1", "status": "stopping"}
     done = {"job_id": "j1", "status": "completed"}
     failed = {"job_id": "j1", "status": "failed"}
     s = me.settle
+    assert pp.shown_key(running) == "j1:running" == pp.shown_key(stopping)
+    assert pp.shown_key(done) == "j1:ended" == pp.shown_key(failed)
     assert s(me.FORM, running, None, None, allowed=False, opening=True) == me.CLOSED
     assert s(me.CLOSED, running, None, None, allowed=True, opening=True) == me.JOB
     assert s(me.FORM, running, None, None, allowed=True, opening=False) == me.FORM
+    assert s(me.CLOSED, running, None, "j1:running", allowed=True, opening=True) == me.CLOSED
+    assert s(me.CLOSED, stopping, None, "j1:running", allowed=True, opening=True) == me.CLOSED
+    assert s(me.JOB, running, None, "j1:running", allowed=True, opening=True) == me.JOB
+    assert s(me.CLOSED, running, None, "j1:ended", allowed=True, opening=True) == me.JOB
     assert s(me.JOB, done, None, None, allowed=True, opening=False) == me.JOB
-    assert s(me.JOB, done, None, "j1", allowed=True, opening=False) == me.CLOSED
+    assert s(me.JOB, done, None, "j1:ended", allowed=True, opening=False) == me.CLOSED
     assert s(me.CLOSED, done, None, None, allowed=True, opening=True) == me.CLOSED
     assert s(me.CLOSED, failed, "j1", None, allowed=True, opening=True) == me.JOB
+    assert s(me.CLOSED, failed, "j1", "j1:running", allowed=True, opening=True) == me.JOB
+    assert s(me.CLOSED, failed, "j1", "j1:ended", allowed=True, opening=True) == me.CLOSED
     assert s(me.FORM, None, None, None, allowed=True, opening=True) == me.FORM
     assert s(me.JOB, None, None, None, allowed=True, opening=False) == me.CLOSED
 
@@ -515,6 +563,35 @@ def test_the_test_pages_runs_carry_where_each_was_measured(idle, monkeypatch):
     assert sorted(run["measured"]["where"] for run in runs) == ["another_server", "here"]
 
 
+def test_a_dimmed_box_writes_no_tick_and_ticking_results_reads_the_plan_again(idle, monkeypatch):
+    """Review P5-R5 (M1, M10): a box drawn dimmed writes value False whatever the reader had
+    ticked (no usable results registry: the results box); a plan read without test results
+    is read again once the results box asks for them, so its lines are the plan's own (what
+    stays here, by cause), never the box-free plan's."""
+    from src.api.services import packages
+
+    assert me._box(True, False, True) == {"visible": True, "interactive": False, "value": False}
+    assert me._box(True, True, True) == {"visible": True, "interactive": True, "value": True}
+    assert "value" not in me._box(True, True)
+    plain, _plan, _why = me.plan_for(MODEL, FRESH, None)
+    assert plain["results"] is False
+    read = []
+    real = packages.plan_export
+    monkeypatch.setattr(packages, "plan_export",
+                        lambda form, *a, **k: read.append(form) or real(form, *a, **k))
+    again, plan, _why = me.plan_for(MODEL, {**FRESH, "results": True}, plain)
+    assert len(read) == 1 and read[0].include_results is True and again["results"] is True
+    parts = me.form_parts(MODEL, plan, None, {**FRESH, "results": True}, allowed=True,
+                          slot=None, touched=False, said=None)
+    assert "2 more do not pass their checks here and stay." in _text(parts["res_lines"])
+    assert me.plan_for(MODEL, {**FRESH, "results": True}, again)[0] == again and len(read) == 1
+    monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
+    _cache, plan, _why = me.plan_for(MODEL, {**FRESH, "results": True}, None)
+    parts = me.form_parts(MODEL, plan, None, {**FRESH, "results": True}, allowed=True,
+                          slot=None, touched=False, said=None)
+    assert parts["res"]["interactive"] is False and parts["res"]["value"] is False
+
+
 def test_a_refusal_from_a_start_replaces_the_need_line(idle):
     parts, _cache = _parts(FRESH, said="The drive was removed. Nothing was started.")
     assert parts["beside"] == "" and "✕ The drive was removed." in _text(parts["ftline"])
@@ -547,13 +624,23 @@ def test_the_job_is_drawn_in_the_aside_with_its_ends(idle):
     assert "312 MB of 674 MB" in _text(drawing.updates["lead"])
     assert drawing.updates["cancel"]["visible"] is True
     assert pp.CANCEL_EXPORT_NOTE in drawing.updates["ftline"]
+    # The job's one footer (review UX-12): Close beside Cancel, the note a row under them.
+    assert drawing.updates["close"]["visible"] is True and drawing.updates["beside"] == ""
+    assert 'class="shep-note shep-pk-jobnote"' in drawing.updates["ftline"]
+    assert drawing.state["drawn"]["shown"] == f'{job["job_id"]}:running'
+    stopping = {**job, "status": "stopping"}
+    drawing = me.draw(me.JOB, listing, None, stopping, {"kind": pp.EXPORT_KIND}, FRESH, {},
+                      allowed=True, touched=False, said=None, drawn={})
+    assert drawing.updates["cancel"]["interactive"] is False
+    assert drawing.updates["ftline"] == ""
     assert drawing.state["drawn"]["job_id"] == job["job_id"]
     done = runner_answers("done", idle)[0]["package_export"]
     drawing = me.draw(me.JOB, listing, None, done, None, FRESH, {}, allowed=True,
                       touched=False, said=None, drawn={})
     said = _text(drawing.updates["lead"])
-    assert said.startswith("● Exported at 07:44 UTC as demo-disease-20261202.")
-    assert pp.NEXT_SERVER in said and pp.EJECT in said and pp.RESULTS_DUTY in said
+    assert said.startswith("● Exported at 07:44 UTC as demo-disease-20261202 (")
+    assert pp.NEXT_SERVER_STEP in said and pp.EJECT in said and pp.RESULTS_DUTY in said
+    assert said.index(pp.EJECT) < said.index(pp.NEXT_SERVER_STEP) < said.index(pp.RESULTS_DUTY)
     assert "1 test result stayed here: it has no kept report." in said
     failed = runner_answers("failed", idle)[0]["package_export"]
     drawing = me.draw(me.JOB, listing, None, failed, None, FRESH, {}, allowed=True,
@@ -621,6 +708,100 @@ def test_every_act_asks_d8_first(demo, monkeypatch):
     assert calls == []
 
 
+def test_another_model_closes_the_form_and_close_holds_a_running_export(demo, monkeypatch):
+    """E.7, review P5-R3 and P5-R5 (M4): another model chosen closes the form for the model it
+    drew; Close of a running export records its run (`package_panel.shown_key`), and the
+    opening redraw a pick chains does not bring it back."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    moved = _fn(demo, "_export_moved")
+    assert moved(me.FORM, {"model": MODEL}, "other", request) == me.CLOSED
+    assert moved(me.FORM, {"model": MODEL}, MODEL["key"], request) == gr.update()
+    assert moved(me.JOB, {"job_id": "j", "model": MODEL}, "other", request) == gr.update()
+    running = {"job_id": "package_export-1", "kind": pp.EXPORT_KIND, "status": "running",
+               "started": "2026-12-02T07:40:00Z", "inputs": {"package": "p"},
+               "progress": {"stage": "copying", "done": 1, "total": 2, "unit": "bytes"}}
+    monkeypatch.setattr(pp, "read_export_job", lambda: dict(running))
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: [])
+    drawn = me.draw(me.JOB, {}, None, running, None, FRESH, {}, allowed=True, touched=False,
+                    said=None, drawn={}).state["drawn"]
+    place, closed, _said = _fn(demo, "_export_close")(drawn, None, request)
+    assert (place, closed) == (me.CLOSED, "package_export-1:running")
+    listing = {"workspace": "lab-a", "items": [ITEM]}
+    assert moved(place, drawn, "other", request) == gr.update()
+    out = _fn(demo, "_export_opening")(listing, "other", place, None, closed, {}, False, None,
+                                       {}, True, False, False, "", request)
+    assert out[0] == me.CLOSED
+
+
+def test_close_on_either_page_writes_the_one_record_both_pages_read(demo):
+    """Review UX-7: Datasets' Close and Models' write the session's one record of what was
+    closed (`PageContext.package_closed`), and each page's redraw reads that same record, so
+    an export's end closed on Models no longer holds Datasets' details (and the reverse)."""
+    from src.webui.components import datasets_packages as dp
+
+    def fns(name, module):
+        return [f for f in demo.fns.values()
+                if f.name == name and getattr(f.fn, "__module__", "") == module.__name__]
+
+    def ids(blocks):
+        return {getattr(b, "_id", None) for b in blocks}
+
+    (ds_close,), (mp_close,) = fns("_on_pkg_close", dp), fns("_export_close", me)
+    shared = ids(ds_close.outputs) & ids(mp_close.outputs)
+    assert len(shared) == 1
+    readers = fns("_pkg_redraw", dp) + fns("_pkg_opening", dp) + fns("_export_redraw", me) \
+        + fns("_export_opening", me)
+    assert readers and all(shared <= ids(f.inputs) for f in readers)
+
+
+def test_show_it_in_models_hands_the_imported_model_over(demo, idle, monkeypatch, tmp_path):
+    """Review UX-2: Datasets' "Show it in Models ›" hands the workspace and the first run the
+    import added to Models (`PageContext.models_pick`); Models' opening reads that workspace,
+    selects the run's latest save as a pick (its run unfolded by the selection), clears the
+    hand-over and names the row its page focuses once drawn."""
+    from src.webui.components import datasets_packages as dp
+    from src.webui.components import datasets_page as dsp
+    from tests.fixtures.operator_access import operator_request
+    from tests.fixtures.package_states import import_job
+
+    job = import_job("completed", name="demo", action="reuse", progress={"items": {
+        f"run:gatv2/{FT2_RUN}": {"level": "added"}, "run:gatv2/other": {"level": "added"},
+        f"run:gatv2/{FT1_RUN}": {"level": "already_here"}}})
+    handed = dp.models_pick(job)
+    assert handed == {"workspace": "demo", "run": f"gatv2/{FT2_RUN}"}
+    assert dp.models_pick(import_job("completed", progress={"items": {}})) is None
+    show = [f for f in demo.fns.values() if f.name == "_show_models"
+            and getattr(f.fn, "__module__", "") == dsp.__name__]
+    assert len(show) == 1
+    new = dsp.fresh_line("demo", "<p>line</p>", handed)
+    evt = type("E", (), {"_data": {"act": "show-models"}})()
+    out = show[0].fn(new, evt)
+    assert out[0] == handed and out[-1] == "models" and len(out) == 4
+    assert show[0].fn(new, type("E", (), {"_data": {"act": "other"}})())[0] == gr.update()
+    opening = [f for f in demo.fns.values() if f.name == "_open"
+               and getattr(f.fn, "__module__", "") == mp.__name__]
+    assert len(opening) == 1
+    # The Workspace select names another listed workspace, which holds the same run: the one
+    # handed over is the one read.
+    both = tmp_path / "workspaces"
+    shutil.copytree(idle["demo"], both / "demo")
+    shutil.copytree(idle["lab"], both / "lab-a")
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(both))
+    out = opening[0].fn("lab-a", False, None, None, None, "", {}, mp.NEWEST, mp.ALL_TASKS,
+                        mp.RECORDS, "idle", operator_request(monkeypatch), handed=handed)
+    assert out[0]["workspace"] == "demo"
+    assert str(out[1]).startswith(f"gatv2/{FT2_RUN}/")
+    assert out[-2] is None and out[-1]["key"] == out[1]
+    # Nothing handed: the opening reads the select's workspace, keeps its own selection and
+    # touches neither.
+    plain = opening[0].fn("lab-a", False, None, None, None, "", {}, mp.NEWEST, mp.ALL_TASKS,
+                          mp.RECORDS, "idle", operator_request(monkeypatch))
+    assert plain[0]["workspace"] == "lab-a"
+    assert plain[-2] == gr.update() and plain[-1] == gr.update()
+
+
 def test_cancel_sends_the_job_the_aside_drew(demo, monkeypatch):
     from tests.fixtures.operator_access import operator_request
 
@@ -633,12 +814,20 @@ def test_cancel_sends_the_job_the_aside_drew(demo, monkeypatch):
 
 
 def test_the_page_style_sheet_draws_the_foot_grid_and_hides_the_foot_under_the_aside():
+    """E.7 and review UX-9: Export's own line names Export alone, so it is drawn by Export,
+    never from Load's edge: its phrase beside it in the buttons' row (``xbeside``), a longer
+    line under Load's reason from Export's column (``. xreason xreason``)."""
     css = mp.PAGE_CSS
-    assert '"detail detail" "load export" "reason reason" "xreason xreason" "note note"' in css
+    assert ('grid-template-areas: "detail detail detail" "load export xbeside" '
+            '"reason reason reason"\n                       ". xreason xreason" "note note note";'
+            ) in css
+    assert "grid-template-columns: max-content max-content minmax(0, 1fr);" in css
     assert (":has(> .shep-model-aside:not(.hide):not(.hidden)) > .shep-model-foot "
             "{ display: none !important; }") in css
     assert "#shep-mp-export { grid-area: export;" in css
-    assert "#shep-mp-export-note { grid-area: xreason;" in css
+    assert "#shep-mp-export-note {\n  grid-area: xreason;" in css
+    assert ("#shep-mp-export-note:has(.shep-why-line) {\n  grid-area: xbeside; "
+            "align-self: center;") in css
 
 
 def test_loads_d8_line_names_export_too():
@@ -668,6 +857,7 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
         ui_problems,
         walk_ui,
     )
+    from tests.fixtures import package_states as ps
     from tests.fixtures.models_states import FT2, VIEWS, build_world, use_state
     from tests.fixtures.served_page import served
 
@@ -686,7 +876,16 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
                " const box = el.querySelector('input[type=checkbox]'),"
                " i = el.querySelector('button.shep-i[data-help=\"' + id + '\"]');"
                " return [!!box, !!i, !!(box && i && (box.compareDocumentPosition(i)"
-               " & Node.DOCUMENT_POSITION_FOLLOWING))]; }).filter(Boolean)})")
+               " & Node.DOCUMENT_POSITION_FOLLOWING))]; }).filter(Boolean),"
+               # Review UX-1: each box opens a group; UX-6: the measured mark wholly inside its
+               # table's wrap, the wrap at its start (never scrolled sideways to show it).
+               " gaps: (" + ps.BOX_GAPS_JS + ")('#shep-mp-export-body'),"
+               " measured: [...document.querySelectorAll('.shep-rs-tbl .shep-measured')]"
+               ".filter((m) => m.getClientRects().length).map((m) => {"
+               " const w = m.closest('.shep-rs-wrap').getBoundingClientRect(),"
+               " b = m.getBoundingClientRect();"
+               " return [b.left >= w.left - 0.5 && b.right <= w.right + 0.5,"
+               " m.closest('.shep-rs-wrap').scrollLeft]; })})")
     world = build_world(tmp_path / "world")
     seen = []
     with served(create_gradio_app(), **mount_options()) as base:
@@ -714,8 +913,9 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     # model's 12 hex is said again inside the run ids the records and the Results table name
     # (a run id embeds its checkpoint's digest); the Results table scrolls sideways in its own
     # wrap, its result names break after their " · " and its rows are as tall as their longest
-    # cell (`results_segment`, "as built" in the mockups' README). Each is an open point of the
-    # lane's report, never one of its findings.
+    # cell (`results_segment`, "as built" in the mockups' README); newest first, the list's own
+    # Fingerprint column names each save, the selected one too (`model_list`). Each is an open
+    # point of the lane's report, never one of its findings.
     model = world["shas"][(FT2, "last.pt")][:12]
 
     def older(problem):
@@ -723,7 +923,9 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
                  and "A score from the finetuned model's disea" in problem)
                 or "shep-rs-wrap" in problem or "td.shep-rs-name" in problem
                 or problem.endswith(f"fingerprint {model} said 2 times")
-                or (" T1_results: " in problem and problem.endswith(f"{model} said 3 times")))
+                or (" T1_results: " in problem and problem.endswith(f"{model} said 3 times"))
+                or (" T2_results_newest: " in problem
+                    and problem.endswith(f"{model} said 4 times")))
 
     found = [p for p in (layout_problems(seen, pages=("models",)) + ui_problems(seen)
                          + repeat_problems(seen)) if not older(p)]
@@ -734,3 +936,116 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     assert all(node == [-1, 0, "default", "dotted"] for g in grey for node in g["gone"])
     form = [s["extra"]["boxes"] for s in seen if s.get("tag", "").startswith(("M2", "M3"))]
     assert form and all(boxes == [[True, True, True]] * 2 for boxes in form), form
+    gaps = [g for s in seen if s.get("tag", "").startswith(("M2", "M3"))
+            for g in (s["extra"].get("gaps") or [])]
+    assert gaps and all(g is None or 15.5 <= g <= 24.5 for g in gaps), gaps
+    measured = {s["tag"]: s["extra"]["measured"] for s in seen
+                if s.get("tag", "").startswith("T") and s["size"] == "1850x960"}
+    assert set(measured) == {"T1_results", "T2_results_newest"}, measured
+    assert all(marks and all(inside and left == 0 for inside, left in marks)
+               for marks in measured.values()), measured
+
+
+#: An operator's keyboard and hand-over round (review UX-2, UX-8): a package chosen with Enter
+#: keeps the focus on its row; the import that published hands its model to Models through
+#: "Show it in Models ›", which selects it and focuses its row; Close on Datasets' export form
+#: and on Models' aside gives the focus back to the opener.
+_FOCUS_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const base = process.argv[2], shots = process.argv[3];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  const out = {};
+  const active = () => page.evaluate(() => { const a = document.activeElement;
+    return a ? (a.id || a.getAttribute('data-key') || a.tagName) : null; });
+  const until = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 30000, polling: 100 });
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-import:not([disabled])', { timeout: 60000 });
+  await page.click('#shep-ds-import');
+  const row = '#shep-ds-pkg-table tr[data-key="lab-a-disease-20261202"]';
+  await page.waitForSelector(row);
+  await page.focus(row);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#shep-ds-pkg-target input', { state: 'visible' });
+  await until(() => !!document.activeElement && document.activeElement !== document.body);
+  out.picked = await active();
+  await page.fill('#shep-ds-pkg-target input', 'lab-b');
+  await page.waitForSelector('#shep-ds-pkg-go:not([disabled])');
+  await page.click('#shep-ds-pkg-go');
+  await page.waitForSelector('#shep-ds-details button[data-act="show-models"]', { timeout: 60000 });
+  await page.click('#shep-ds-details button[data-act="show-models"]');
+  await page.waitForSelector('#shep-models-research-rows tr.shep-on', { timeout: 60000 });
+  await until(() => { const a = document.activeElement;
+    return !!a && a.matches && a.matches('#shep-models-research-rows tr.shep-on'); });
+  out.handed = await active();
+  out.workspace = await page.$eval('#shep-models-research-workspace input', (e) => e.value);
+  if (shots) { await page.screenshot({ path: shots + '/handed_models_1850.png' }); }
+  await page.click('#shep-mp-export');
+  await page.waitForSelector('#shep-mp-export-close', { state: 'visible' });
+  await page.click('#shep-mp-export-close');
+  await until(() => document.activeElement && document.activeElement.id === 'shep-mp-export');
+  out.modelsClose = await active();
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-table tr[data-key="demo"]', { state: 'visible' });
+  await page.click('#shep-ds-table tr[data-key="demo"] td:first-child');
+  await page.waitForSelector('#shep-ds-export:not([disabled])');
+  await page.click('#shep-ds-export');
+  await page.waitForSelector('#shep-ds-pkg-hd [data-pkg="export"]');
+  await page.click('#shep-ds-pkg-close');
+  await until(() => document.activeElement && document.activeElement.id === 'shep-ds-export');
+  out.datasetsClose = await active();
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_the_focus_follows_a_pick_a_hand_over_and_a_close(tmp_path):
+    """Review UX-2 and UX-8, on the real page: Enter on a package row chooses it and the focus
+    stays on its row; the import that published, "Show it in Models ›" opens Models on its
+    workspace with its model selected and that row focused; Close gives the focus back to the
+    opener on both pages (never the page's body)."""
+    pytest.importorskip("torch")
+    from src.api.services import packages
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures import package_states as ps
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.models_states import FT2, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    world = build_world(tmp_path / "world")
+    shots = Path(os.environ.get("SHEP_SHOTS") or tmp_path / "shots")
+    shots.mkdir(parents=True, exist_ok=True)
+    jobs = {}
+    # Two packages, so none is chosen for the operator (I.12 item 2): Enter on a row draws the
+    # form anew, its table the chosen package's alone, and the focus has a new row to follow.
+    lab_a, newer = ps.item(ps.LAB_A), ps.item(ps.NEWER, "newer")
+
+    def start_import(form):
+        job = ps.import_job("completed", name="demo", action="reuse", ended=ps.now_stamp(),
+                            progress={"items": {f"run:gatv2/{FT2}": {"level": "added"}}})
+        jobs["package_import"] = {**job, "started": ps.now_stamp()}
+        return {"success": True, "job_id": job["job_id"], "status": "completed", "error": None}
+
+    with use_state("idle", world), pytest.MonkeyPatch.context() as mp:
+        mp.setattr(packages, "start_import", start_import)
+        with ps.answering(mp, packages_listed=ps.listing([lab_a, newer]),
+                          previews={ps.LAB_A: ps.preview(lab_a, root=world["root"])},
+                          facts=ps.folder()):
+            from src.api.services.training_manager import training_manager
+
+            exports = training_manager.last_job
+            mp.setattr(training_manager, "last_job",
+                       lambda kind: jobs.get(kind) if kind == "package_import" else exports(kind))
+            with served(create_gradio_app(), **mount_options()) as base:
+                seen = run_node(_FOCUS_JS, tmp_path, base[:-len("gradio_api")], str(shots),
+                                timeout=600)
+    assert seen["picked"] == ps.LAB_A, seen
+    assert str(seen["handed"]).startswith(f"gatv2/{FT2}/") and seen["workspace"] == "demo", seen
+    assert seen["modelsClose"] == me.EXPORT_ID and seen["datasetsClose"] == "shep-ds-export", seen

@@ -66,6 +66,7 @@ from __future__ import annotations
 import dataclasses
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import gradio as gr
@@ -134,6 +135,7 @@ RESULTS_NOT_ADDED = "Not added: {cause}."
 #: when that package is not listed in the transfer folder now.
 PACKAGE_ROW = "Package"
 NOT_LISTED_NOW = "The package is not in the transfer folder now."
+NOT_COMPLETE_NOW = "The package is not complete now."
 
 
 def holds_words(item: Any) -> str:
@@ -167,15 +169,10 @@ def _pk(inner: str) -> str:
 # What is read (each drawing reads the job and the slot again; the folder and a preview are
 # read when the form opens, a package is chosen or Look again is pressed)
 # ---------------------------------------------------------------------------
-def transfer_notice(environ: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
-    """**The transfer folder's notice where it dims an opener** (E.1, E.4): unset, or set and
-    not usable; None while it is usable or only not there now (a drive unplugged: the form
-    says it, the openers stay usable). The Datasets page reads it with its data
-    (`datasets_page.read_datasets`)."""
-    setting = server_settings.transfer_directory(environ)
-    if setting.available or getattr(setting, "missing", False):
-        return None
-    return setting_notice(setting)
+#: **The transfer folder's notice where it dims an opener** (E.1, E.4, E.7):
+#: `package_panel.transfer_notice`, the one rule Models' opener follows too. The Datasets
+#: page reads it with its data (`datasets_page.read_datasets`).
+transfer_notice = pp.transfer_notice
 
 
 def _folder_facts() -> Any:
@@ -184,24 +181,29 @@ def _folder_facts() -> Any:
     if not setting.available:
         return None
     try:
-        from pathlib import Path
-
         return packages.folder_facts(Path(setting.value))
     except OSError:
         return None
 
 
-def read_import(chosen: Optional[str]) -> Dict[str, Any]:
+def read_import(chosen: Optional[str], *, keep: bool = False) -> Dict[str, Any]:
     """**What the import form draws, read now** (D8 checked by the caller): the transfer
     folder's setting state (`missing`, its notice), the packages listed there
     (`server_lists.list_packages`), the folder's facts (whether it is the server's own disk),
     the package chosen (kept while it is listed; the folder's only package when it is
     complete, I.12 item 2) and its preview (`packages.preview_import`, for a complete one),
-    or why none could be read."""
+    or why none could be read. `keep`: the package asked for is the only one this read may
+    choose (a form refilled from a job's record names its package, review P5-R1): one not
+    listed now is chosen still, with no preview, never replaced by the folder's only one."""
     setting = server_settings.transfer_directory()
     read: Dict[str, Any] = {"kind": IMPORT_FORM, "notice": None, "missing": False,
                             "listing": None, "facts": None, "chosen": None, "preview": None,
-                            "problem": None}
+                            "problem": None, "folder": None}
+    # The folder's own name, for the header where its facts cannot be read (never a path): its
+    # value in effect, else what is set (a drive unplugged keeps its setting).
+    raw = setting.value or getattr(server_settings.configured(setting.variable), "raw", None)
+    if isinstance(raw, (str, Path)) and str(raw).strip():
+        read["folder"] = Path(str(raw).strip()).name or None
     if not setting.available:
         read["missing"] = bool(getattr(setting, "missing", False))
         read["notice"] = setting_notice(setting)
@@ -211,7 +213,7 @@ def read_import(chosen: Optional[str]) -> Dict[str, Any]:
     read["facts"] = _folder_facts()
     items = list(listing.items)
     names = [item.name for item in items]
-    if chosen not in names:
+    if chosen not in names and not (keep and chosen):
         chosen = items[0].name if len(items) == 1 and items[0].state == "complete" else None
     read["chosen"] = chosen
     item = next((entry for entry in items if entry.name == chosen), None)
@@ -309,13 +311,18 @@ def export_state(data: Mapping[str, Any], name: Optional[str], slot: Optional[Ma
 # ---------------------------------------------------------------------------
 # The import form (E.2, I.6.3, I.12)
 # ---------------------------------------------------------------------------
-def head_html(title: str, side: str, kind: str, *, helped: bool = True) -> str:
+def head_html(title: str, side: str, kind: str, *, helped: bool = True,
+              side_html: bool = False, opener: str = "") -> str:
     """The panel's header: its title (with the ⓘ ``datasets-package`` on the forms), the words
-    at its right, and what the place holds (``data-pkg``: ``import``, ``export`` or ``job``),
-    which the page's style keys the list's mark on (I.12 item 16)."""
+    at its right (`side_html`: HTML its renderers built, the import's drive and folder,
+    `package_panel.import_side`), what the place holds (``data-pkg``: ``import``, ``export``
+    or ``job``), which the page's style keys the list's mark on (I.12 item 16), and the
+    opener Close gives the focus back to (``data-opener``, `CLOSE_TO_JS`: `IMPORT_ID` or
+    `EXPORT_ID`, by the import or export the place holds)."""
     help_ = help_button("datasets-package", pp.TOPIC_HELP["datasets-package"][0]) if helped else ""
-    return (f'<div class="shep-panel-hd" data-pkg="{r.e(kind)}"><h2>{r.e(title)}{help_}</h2>'
-            f'<span class="shep-panel-right">{r.e(side)}</span></div>')
+    back = f' data-opener="{r.e(opener)}"' if opener else ""
+    return (f'<div class="shep-panel-hd" data-pkg="{r.e(kind)}"{back}><h2>{r.e(title)}{help_}'
+            f'</h2><span class="shep-panel-right">{side if side_html else r.e(side)}</span></div>')
 
 
 def _link(words: str, act: str) -> str:
@@ -660,32 +667,47 @@ def _workspace_of(job: Mapping[str, Any]) -> Optional[str]:
     return str(workspace) if isinstance(workspace, str) and workspace else None
 
 
+def models_pick(job: Optional[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
+    """**What "Show it in Models ›" hands to Models** (review UX-2; `PageContext.models_pick`):
+    the workspace a published import went into and the first run it added (its listed
+    identity, ``layout/run``), which Models selects, its run unfolded and its row focused;
+    None for an import that added no model."""
+    runs = pp.added_runs(job)
+    workspace = _workspace_of(job or {})
+    if not runs or not workspace:
+        return None
+    return {"workspace": workspace, "run": runs[0]}
+
+
 def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any, *,
            opening: bool, build_job: Optional[Mapping[str, Any]] = None
            ) -> Tuple[str, Optional[str]]:
     """**What the details' place shows now, and the workspace a published import went into**
     (its name, to select; None) (E.3, E.6; SPEC F.1's `opening_place`): a running package
     job is shown on an opening (a data job holds the one slot: a build cannot run beside it)
-    and kept while shown; an import that published while this tab started it or watched it
-    gives way to its workspace; an export that did is kept while shown, and comes back on an
-    opening for the tab that started it, until closed; one that ended unpublished stays
-    while shown, and comes back on an opening the day it ended (or when this tab started
-    it) until closed, unless a build that ended later holds the place (the later-ended job
-    wins, `build_job`). The forms and the build's places are left as they are otherwise."""
+    unless the reader closed it while it ran, and kept while shown; an import that published
+    while this tab started it or watched it gives way to its workspace; an export that did is
+    kept while shown, and comes back on an opening for the tab that started it, until closed;
+    one that ended unpublished stays while shown, and comes back on an opening the day it
+    ended (or when this tab started it) until closed, unless a build that ended later holds
+    the place (the later-ended job wins, `build_job`). `closed` is the tab's one record of
+    what was closed, on this page or Models (`package_panel.dismissed`, review UX-7). The
+    forms and the build's places are left as they are otherwise."""
     place = place if place in (bf.DETAILS, bf.FORM, bf.JOB, *PLACES) else bf.DETAILS
     if job is None:
         return (bf.DETAILS if place == PACKAGE_JOB else place), None
     job_id = job.get("job_id")
+    gone = pp.dismissed(job, closed)
     if pp.busy(job):
-        return (PACKAGE_JOB if opening or place == PACKAGE_JOB else place), None
+        return (PACKAGE_JOB if place == PACKAGE_JOB or (opening and not gone) else place), None
     forms = (bf.FORM, EXPORT_FORM, IMPORT_FORM)
-    if pp.published(job) and job_id != closed:
+    if pp.published(job) and not gone:
         if job.get("kind") == pp.IMPORT_KIND:
             if place == PACKAGE_JOB or job_id == mine:
                 return bf.DETAILS, _workspace_of(job)
         elif place == PACKAGE_JOB or (opening and job_id == mine and place not in forms):
             return PACKAGE_JOB, None
-    if pp.unfinished(job) and job_id != closed:
+    if pp.unfinished(job) and not gone:
         later_build = (place == bf.JOB and build_job is not None
                        and str(build_job.get("ended") or build_job.get("started") or "")
                        > str(job.get("ended") or ""))
@@ -716,6 +738,7 @@ class Drawn(NamedTuple):
     workspace: Optional[str]
     values: Dict[str, Any]
     marked: bool
+    shown: Optional[str] = None
 
 
 def _box_update(box: pp.Box, value: Any, *, allowed: bool, fill: bool) -> Dict[str, Any]:
@@ -771,32 +794,35 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
     if running:
         export = job.get("kind") != pp.IMPORT_KIND
         head = head_html(pp.EXPORT_JOB_TITLE if export else pp.IMPORT_JOB_TITLE,
-                         pp.EXPORT_JOB_SIDE if export else pp.IMPORT_JOB_SIDE, "job", helped=False)
+                         pp.EXPORT_JOB_SIDE if export else pp.IMPORT_JOB_SIDE, "job", helped=False,
+                         opener=EXPORT_ID if export else IMPORT_ID)
         lead = pp.running_html(job)
-        cancellable = job.get("status") in ("starting", "running")
-        cancel = {"visible": True, **gated(pp.CANCEL_EXPORT if export else pp.CANCEL_IMPORT,
-                                           allowed, interactive=cancellable)}
-        foot = (r.phrase_line("d8", control=CANCEL_ID, lock=True) if not allowed
-                else (f'<span class="shep-note">{r.e(pp.cancel_words(job))}</span>'
-                      if cancellable else ""))
+        # The job's one footer, Models' too: Cancel, Close, Cancel's note under them (UX-12).
+        cancel, foot = pp.job_foot(job, allowed=allowed, control=CANCEL_ID)
+        close = True
     elif ended and pp.published(job):
         # An export that wrote its package (an import that published gave way, `settle`).
-        head = head_html(pp.EXPORT_JOB_TITLE, pp.EXPORT_JOB_SIDE, "job", helped=False)
-        lead = pp.export_done_html(job, **_done_facts(job))
+        head = head_html(pp.EXPORT_JOB_TITLE, pp.EXPORT_JOB_SIDE, "job", helped=False,
+                         opener=EXPORT_ID)
+        # A read-only viewer reads no package list (E.8, review P5-R2): the size is not said.
+        lead = pp.export_done_html(job, **pp.done_facts(job, listed=allowed))
         close = True
     elif ended:
         importing = job.get("kind") == pp.IMPORT_KIND
         head = head_html(pp.IMPORT_JOB_TITLE if importing else pp.EXPORT_JOB_TITLE,
                          pp.IMPORT_JOB_SIDE if importing else pp.EXPORT_JOB_SIDE,
-                         "import" if importing else "export", helped=False)
+                         "import" if importing else "export", helped=False,
+                         opener=IMPORT_ID if importing else EXPORT_ID)
         lead = (pp.import_ended_html(job) if importing else pp.export_ended_html(job))
         close = True
         if allowed:
             kind = IMPORT_FORM if importing else EXPORT_FORM
     elif place in (IMPORT_FORM, EXPORT_FORM) and allowed:
         kind = place
-        head = (head_html(pp.IMPORT_TITLE, pp.IMPORT_SIDE, "import") if place == IMPORT_FORM
-                else head_html(pp.EXPORT_TITLE, pp.EXPORT_SIDE, "export"))
+        head = (head_html(pp.IMPORT_TITLE,
+                          pp.import_side(read.get("facts"), read.get("folder")),
+                          "import", side_html=True, opener=IMPORT_ID) if place == IMPORT_FORM
+                else head_html(pp.EXPORT_TITLE, pp.EXPORT_SIDE, "export", opener=EXPORT_ID))
         close = True
     if kind == IMPORT_FORM:
         again = ended
@@ -804,8 +830,18 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
         preview = read.get("preview") if read.get("kind") == IMPORT_FORM else None
         if again:
             inputs = job.get("inputs") if isinstance(job.get("inputs"), Mapping) else {}
-            lead += r.summary_list([(PACKAGE_ROW, r.name_pieces_html(inputs.get("package") or ""))],
+            recorded = str(inputs.get("package") or "")
+            lead += r.summary_list([(PACKAGE_ROW, r.name_pieces_html(recorded))],
                                    classes="shep-pk-kv")
+            # The form names the recorded package: only its preview is drawn and submitted,
+            # never another the folder holds (review P5-R1); listed but not complete, why.
+            if preview is not None and preview.item.name != recorded:
+                preview = None
+            listing = read.get("listing")
+            if listing is not None and not listing.problem:
+                chosen_item = next((x for x in listing.items if x.name == recorded), None)
+            if chosen_item is not None and chosen_item.state != "complete":
+                lead += f'<div class="shep-pk-lead">{not_complete_html(chosen_item)}</div>'
         elif read.get("listing") is None or read["listing"].problem or not read["listing"].items:
             lead += empty_html(read)
         else:
@@ -845,7 +881,9 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
             first = ("choose a complete package first" if chosen_item is not None
                      else "choose a package first")
             if again:
-                first = NOT_LISTED_NOW
+                first = (NOT_LISTED_NOW if chosen_item is None
+                         else NOT_COMPLETE_NOW if chosen_item.state != "complete"
+                         else read.get("problem") or NOT_LISTED_NOW)
                 lead += LOOK_AGAIN_LINE
             foot = (r.phrase_line("d8", control=GO_ID, lock=True) if not allowed
                     else r.marked_line("neutral", r.need_words(first)))
@@ -890,7 +928,8 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
     drawn = Drawn(kind=kind, job_id=(job or {}).get("job_id") if place == PACKAGE_JOB else None,
                   go=bool(usable and kind), package=package, manifest_sha256=manifest, into=into,
                   workspace=str(workspace) if exp and workspace else None, values=dict(values),
-                  marked=_marked(place))
+                  marked=_marked(place),
+                  shown=pp.shown_key(job) if place == PACKAGE_JOB else None)
     on = place in PLACES and (running or ended or kind is not None)
     return [
         gr.update(visible=place == bf.DETAILS or (place in PLACES and not on)) if shown
@@ -928,21 +967,6 @@ def _text_update(value: Any, *, visible: bool, allowed: bool, fill: bool) -> Dic
     if fill:
         update["value"] = str(value or "")
     return update
-
-
-def _done_facts(job: Mapping[str, Any]) -> Dict[str, Any]:
-    """What an export's Done says of the package it wrote (E.6): its size as the transfer
-    folder lists it (none when it is not listed now), and whether the folder is the server's
-    own disk."""
-    inputs = job.get("inputs") if isinstance(job.get("inputs"), Mapping) else {}
-    name = inputs.get("package")
-    size = None
-    if server_settings.transfer_directory().available:
-        found = next((item for item in server_lists.list_packages().items
-                      if item.name == name), None)
-        size = found.size_bytes if found is not None else None
-    facts = _folder_facts()
-    return {"size_bytes": size, "own_disk": bool(getattr(facts, "own_disk", False))}
 
 
 #: How many components `draw` writes.
@@ -1035,7 +1059,8 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
     # its component is labelled).
     ctx.help.field(RESULTS_ID, pp.IMPORT_RESULTS_LABEL, pp.TOPIC_HELP["datasets-import-results"][1])
     mine = gr.State(None)
-    closed = gr.State(None)
+    # What the reader closed, shared with Models' export aside (review UX-7).
+    closed = ctx.package_closed if ctx.package_closed is not None else gr.State(None)
     touched = gr.State([])
     said = gr.State(None)
     drawn = gr.State({})
@@ -1063,11 +1088,12 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
                 sources = gr.Checkbox(label=pp.SOURCES_LABEL, value=False, elem_id=SOURCES_ID,
                                       elem_classes=["shep-pk-box"])
                 sources_note = plain_html("", elem_id=f"{SOURCES_ID}-note")
-                size = plain_html("", elem_id="shep-ds-pkg-size")
+                size = plain_html("", elem_id="shep-ds-pkg-size", elem_classes=["shep-pk-group"])
                 name = gr.Textbox(label=pp.NAME_LABEL, max_lines=1, elem_id=NAME_ID,
-                                  elem_classes=["shep-w-name"])
+                                  elem_classes=["shep-w-name", "shep-pk-group"])
                 name_note = plain_html("", elem_id=f"{NAME_ID}-note")
-            rest = plain_html("", elem_id="shep-ds-pkg-rest", js_on_load=ACTS_JS)
+            rest = plain_html("", elem_id="shep-ds-pkg-rest", js_on_load=ACTS_JS,
+                              elem_classes=["shep-pk-group"])
         with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
             go = gr.Button(pp.IMPORT_GO, variant="primary", visible=False, interactive=False,
                            elem_id=GO_ID, scale=0)
@@ -1123,13 +1149,14 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
                 and (drawn_ or {}).get("job_id") != job.get("job_id"):
             current, fill, touched_ = _ended_values(job), True, list(FIELDS)
             inputs = job.get("inputs") if isinstance(job.get("inputs"), Mapping) else {}
-            read_ = (read_import(str(inputs.get("package") or ""))
+            read_ = (read_import(str(inputs.get("package") or ""), keep=True)
                      if job.get("kind") == pp.IMPORT_KIND
                      else read_export(_workspace_of(job), current))
         done = gr.update()
         if published:
-            done = {"name": published, "line": pp.import_done_html(job), "at": time.monotonic_ns()}
-            closed_ = job.get("job_id")
+            done = {"name": published, "line": pp.import_done_html(job), "at": time.monotonic_ns(),
+                    "models": models_pick(job)}
+            closed_ = pp.shown_key(job)
         # The list's mark follows the place whatever act moved it (Export package, Close):
         # the table is written again when the mark this place takes differs from the drawn one.
         was = (drawn_ or {}).get("marked")
@@ -1213,7 +1240,7 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
             chosen = None
         elif found.get("act") != "look":
             return nothing
-        fresh = read_import(chosen)
+        fresh = read_import(chosen, keep=refilled)
         if found.get("act") == "another":
             fresh["chosen"], fresh["preview"] = None, None
         values = fresh_values(fresh) if not refilled else _ended_values(job or {})
@@ -1305,10 +1332,12 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
         for this tab (an opening does not bring it back). Navigation only: D8 is asked, and
         a read-only viewer may close a job's outcome too."""
         operator_access(request)
-        return [bf.DETAILS, (drawn_ or {}).get("job_id") or closed_, None]
+        return [bf.DETAILS, (drawn_ or {}).get("shown") or closed_, None]
 
-    close.click(_on_pkg_close, inputs=[drawn, closed], outputs=[host.place, closed, said],
-                show_progress="hidden", **host.selection).then(**redraw)
+    close.click(None, js=CLOSE_FROM_JS, queue=False) \
+        .then(_on_pkg_close, inputs=[drawn, closed], outputs=[host.place, closed, said],
+              show_progress="hidden", **host.selection).then(**redraw) \
+        .then(None, js=CLOSE_TO_JS, queue=False)
 
     def _on_pkg_show(place_, evt: gr.EventData, request: gr.Request):
         """**Show it ›** beside a dimmed opener while a data job runs: a package job in the
@@ -1357,22 +1386,84 @@ def watch_poll(base: Callable[..., List[Any]]) -> Callable[..., List[Any]]:
 
 #: A package row chosen (a click, Enter or Space on a row), and the link-styled buttons of the
 #: lead and what follows the fields (Look again, Choose another), become the HTML's click
-#: event: ``{"key"}`` or ``{"act"}``.
+#: event: ``{"key"}`` or ``{"act"}``. **The focus stays where the act was** (review UX-8: the
+#: answer draws the list again, and the focus fell to the page's body, the next Tab starting
+#: from the top): once the answer is drawn, the chosen row, or the link acted on (Look
+#: again), or else the list's first row takes it, unless the reader moved it meanwhile. Waits
+#: for the drawing, never a fixed time, and gives up after five seconds.
 ACTS_JS = r"""
+var wanted = null;
+var keep = function (found) { wanted = found; wanted.at = Date.now(); };
+var settle = function () {
+  if (!wanted) { return; }
+  if (Date.now() - wanted.at > 5000) { wanted = null; return; }
+  var active = document.activeElement;
+  if (active && active !== document.body && active.isConnected && active.getClientRects().length) {
+    return;
+  }
+  var target = null;
+  if (wanted.key) {
+    target = Array.prototype.find.call(element.querySelectorAll('tr[data-key]'),
+      function (r) { return r.getAttribute('data-key') === wanted.key; }) || null;
+  }
+  if (!target && wanted.act) {
+    target = element.querySelector('button[data-act="' + wanted.act + '"]');
+  }
+  if (!target) { target = element.querySelector('tr[data-key]'); }
+  if (!target || !target.getClientRects().length) { return; }
+  wanted = null;
+  target.focus({preventScroll: true});
+};
+new MutationObserver(settle).observe(element, {childList: true, subtree: true});
 element.addEventListener('click', function (e) {
   var b = e.target.closest ? e.target.closest('button[data-act]') : null;
-  if (b) { if (!b.disabled) { trigger('click', {act: b.getAttribute('data-act')}); } return; }
+  if (b) {
+    if (!b.disabled) {
+      keep({act: b.getAttribute('data-act')});
+      trigger('click', {act: b.getAttribute('data-act')});
+    }
+    return;
+  }
   if (e.target.closest && e.target.closest('button, a, summary, details')) { return; }
   var row = e.target.closest ? e.target.closest('tr[data-key]') : null;
-  if (row) { trigger('click', {key: row.getAttribute('data-key')}); }
+  if (row) {
+    keep({key: row.getAttribute('data-key')});
+    trigger('click', {key: row.getAttribute('data-key')});
+  }
 });
 element.addEventListener('keydown', function (e) {
   var row = e.target.closest ? e.target.closest('tr[data-key]') : null;
   if (row && e.target === row && (e.key === 'Enter' || e.key === ' ')) {
-    e.preventDefault(); trigger('click', {key: row.getAttribute('data-key')});
+    e.preventDefault(); keep({key: row.getAttribute('data-key')});
+    trigger('click', {key: row.getAttribute('data-key')});
   }
 });
 """
+
+#: **Close gives the focus back to what opened the place** (review UX-8: it fell to the page's
+#: body): the opener the panel's header names (``data-opener``: Import package… or Export…),
+#: noted as Close is pressed (`CLOSE_FROM_JS`), once the details are drawn again; a dimmed
+#: opener cannot take it (a job still holds the data slot), so its line's "Show it ›" does, else
+#: the list's selected row.
+CLOSE_FROM_JS = """() => {
+  var hd = document.querySelector('#shep-ds-pkg-hd [data-opener]');
+  window.shepPkgOpener = hd ? hd.getAttribute('data-opener') : null;
+}"""
+CLOSE_TO_JS = """() => {
+  var id = window.shepPkgOpener; window.shepPkgOpener = null;
+  var go = function () {
+    var b = id ? document.getElementById(id) : null;
+    var target = (b && !b.disabled && b.getClientRects().length) ? b : null;
+    if (!target) {
+      target = Array.prototype.find.call(document.querySelectorAll(
+        '#shep-ds-ws-main [data-act="show-package"], #shep-ds-ws-side [data-act="show-package"]'),
+        function (x) { return x.getClientRects().length > 0; })
+        || document.querySelector('#shep-ds-table tr.shep-on') || null;
+    }
+    if (target) { target.focus({preventScroll: true}); }
+  };
+  requestAnimationFrame(function () { requestAnimationFrame(go); });
+}"""
 
 
 _PAGE = "#" + page_elem_id("datasets")
@@ -1400,6 +1491,12 @@ PAGE_CSS = f"""
   flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center;
 }}
 {_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-use-note {{ order: 1; flex: 1 1 100% !important; max-width: 100%; }}
+/* A running job's footer, Models' too (`package_panel.job_foot`, review UX-12): Cancel and Close,
+   then what a cancel removes on a row of its own under them (a message never shares a row with
+   buttons). */
+{_PAGE} #shep-ds-pkg-panel > .shep-panel-ft > #shep-ds-pkg-note:has(.shep-pk-jobnote) {{
+  flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important;
+}}
 /* A footer's line with nothing to say takes no row of its own (`style.SAYS_NOTHING`). */
 {_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-html{SAYS_NOTHING},
 {_PAGE} #shep-ds-ws-side > .shep-panel-ft > .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
@@ -1411,17 +1508,14 @@ PAGE_CSS = f"""
 {_PAGE} .shep-pk-fields > * {{ flex: none !important; }}
 {_PAGE} .shep-pk-fields .block {{ margin-inline: 0 !important; }}
 {_PAGE} .shep-pk-fields .block.padded {{ padding-inline: 0 !important; padding-block: 0 !important; }}
-{_PAGE} .shep-pk-fields > .block.shep-w-name {{ max-width: 20rem; }}
+{_PAGE} .shep-pk-fields .block.shep-w-name {{ max-width: 20rem; }}
 {_PAGE} .shep-pk-fields .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
-{_PAGE} .shep-pk-fields > .block.shep-pk-box:not(:first-child) {{ margin-top: var(--shep-space-2) !important; }}
-{_PAGE} .shep-pk-fields > .block.shep-pk-box + .block {{ margin-top: calc(-1 * var(--shep-space-1)) !important; }}
 {_PAGE} .shep-pk-form .shep-reason {{ margin: 0; }}
 {_PAGE} .shep-pk-form .shep-ds-gt {{ margin-top: var(--shep-space-3); }}
 {_PAGE} .shep-pk-form .shep-pk-sub, {_PAGE} #shep-ds-pkg-note .shep-pk-sub {{
   display: block; font-size: var(--shep-key-size); color: var(--shep-text-2);
   line-height: var(--shep-lh-prose); max-width: var(--shep-measure);
 }}
-{_PAGE} .shep-pk-form .shep-pk-note {{ margin-top: var(--shep-space-2); }}
 {_PAGE} .shep-pk-form .shep-kv.shep-pk-kv + .shep-kv.shep-pk-kv {{ margin-top: var(--shep-space-3); }}
 {_PAGE} .shep-pk-form .shep-pk-lead {{ margin-top: var(--shep-space-2); }}
 {_PAGE} .shep-pk-form :is(.shep-nb, .shep-pk) + :is(.shep-kv, .shep-pk-listhd) {{ margin-top: var(--shep-space-3); }}
@@ -1455,7 +1549,7 @@ __all__ = [
     "RESULTS_ID", "RUN_WORDS", "SOURCES_ID", "TABLE_ID", "TARGET_ID", "carried_html",
     "copy_words", "costs_html", "create_package_panel", "draw", "empty_html", "export_form",
     "export_state", "exported_html", "fresh_values", "holds_words", "import_form", "import_need",
-    "import_state", "list_html", "not_complete_html", "read_export", "read_import",
+    "import_state", "list_html", "models_pick", "not_complete_html", "read_export", "read_import",
     "results_box", "settle", "sources_words", "table_html", "taken_words", "target_note_html",
     "transfer_notice", "watch_poll",
 ]

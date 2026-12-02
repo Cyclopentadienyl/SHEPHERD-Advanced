@@ -1056,6 +1056,104 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   results' mode note is a help text drawn on the page, the selected model's 12 hex is said again inside the run ids
   a record and the Results table name, and the Results table's wrap, its result names breaking after " · " and its
   row heights.
+- **2026-12-02, lane P5-fix (E.6, the job's footer and its end; reviews UX-12, UX-13).** The running job's footer is
+  one builder on both pages (`package_panel.job_foot`): **Cancel export** / **Cancel import**, dimmed while a cancel
+  is under way (D10), with **Close** beside it on Datasets as on Models (navigation only: the job goes on, the
+  openers' "Show it ›" brings it back), and Cancel's note a row of its own under the buttons (`shep-pk-jobnote`), or
+  D8's phrase keyed to Cancel. E.6 lists Cancel export alone; Close beside it is one line to drop if the owner says
+  so. The finished export's lead is one sentence with its size, "● Exported at 07:44 UTC as demo-20261201 (674 MB,
+  checked).", then what is left as numbered steps (1. `EJECT`, 2. "On the other server: Datasets › Import package…",
+  `NEXT_SERVER_STEP`); on the server's own disk one sentence stays, "It is on this server's own disk. Then, on the
+  other server: Datasets › Import package…". The size is the package list's, read for the operator only and only
+  while the transfer folder is usable (`package_panel.done_facts(listed=)`): a read-only viewer's redraw reads no
+  package list (E.8, review P5-R2) and reads "(checked)".
+- **2026-12-02, lane P5-fix (E.3, E.6, E.7; reviews UX-7, P5-R3): one record of what Close put away, shared by both
+  pages.** Close records the job and the phase it showed (`package_panel.shown_key`: `<job>:running` or
+  `<job>:ended`) in one `PageContext.package_closed`, which Datasets and Models both read
+  (`package_panel.dismissed`): a run closed on either page stays put away on both while it runs, its end is shown
+  once when it ends (E.6: "The outcome stays until Close"), and that end closed stays closed. A bare job id no longer
+  closes a job's later phase; the published import that gives way (E.3) records its end itself.
+- **2026-12-02, lane P5-fix (E.3, I.6; reviews UX-2, UX-8): "Show it in Models ›" hands its model over, and the focus
+  follows.** The published import hands the workspace it went into and the first run it added (the record's
+  ``run:<layout>/<run>`` items whose level is ``added``, `package_panel.added_runs`, `datasets_packages.models_pick`)
+  through `PageContext.models_pick`; Models' opening reads that workspace, selects the run's latest save as a Run →
+  Checkpoint choice does (`model_list.run_choice`, its search cleared, its run unfolded, committed through the list's
+  clock as a pick) and focuses its row (`models_page.HANDED_JS`, through a hidden `gr.JSON`: a `gr.State` never
+  reaches the page). An import that added no model hands nothing, and Models opens as before. The focus stays on what
+  was acted on in the import form (a row chosen with Enter or a click, Look again, Choose another:
+  `datasets_packages.ACTS_JS` waits for the redraw), and Close gives it back to the opener the panel's header names
+  (`data-opener`), else the openers' "Show it ›", else the list's selected row (Datasets'
+  `CLOSE_FROM_JS`/`CLOSE_TO_JS`); Models' Close to Export with its workspace…, else its "Show it ›", else Load. A
+  reader who moved the focus meanwhile keeps it.
+- **2026-12-02, lane P5-fix (E.1, E.2; reviews UX-3, UX-4).** The empty list's next step names both openers: "Next,
+  build one with New workspace…, or bring one from another server with Import package…" (`datasets_page.BUILD_NEXT`),
+  and gives way while a data job holds the slot (the slot's line, now marked `shep-slot-line` by
+  `build_form.slot_line`, says why both openers are dimmed; the page's style hides the step by that mark). The import
+  form's header names the folder it read by the drive's and the folder's names, never a path (PKM-07's default,
+  `package_panel.import_side`, through `folder_names`): "Drive STICK, folder shepherd"; the folder's own name from
+  its setting where it cannot be read (a drive unplugged); "from the transfer folder" only with neither.
+- **2026-12-02, lane P5-fix (E.11, I.6; review UX-5): a source file this server does not keep.** A workspace's Source
+  files row whose file the source store does not list reads "○ Not kept here" (`renderers.NOT_KEPT_HERE`,
+  `source_row_html(kept=)`), only where the store was read; under the group, for a workspace a package brought, the
+  one way to keep them: "Import its workspace package with the source files to keep them here."
+  (`datasets_page.SOURCES_NOT_KEPT_NEXT`). The annotation file's version stays "Unknown": the build record declares
+  no annotation release, and a package without its sources carries none.
+- **2026-12-02, lane P5-fix (I.5, I.6; reviews UX-6, UX-9, UX-10, UX-11).** Where a result was measured is said in
+  Models › Results' Result cell, under the result's name (`results_segment._result_cell`), never in the State cell,
+  where the wrap cut it (amends lane P5-M's I.5 entry above). Export with its workspace…'s short phrase sits beside
+  it on the buttons' row (the foot's ``xbeside`` area, R-WHY), a longer line under Load's reason from Export's edge;
+  Load's "Operator controls only" stays where L7 put it. One earlier run reads "1 earlier run is not in it: it cannot
+  be trained from here." The Family row of a model whose recorded root is its parent says the relation the Parent row
+  already says, "its parent's run (the family's root)" (`models_page.PARENT_FAMILY`), never the root's name again.
+- **2026-12-02, lane P5-fix (E.2, E.5, E.7; review UX-1): one gap between a package form's groups.** Each group (a
+  box with its lines, the size and transfer rows, the name, the rest) is 16 px from the one above
+  (`--shep-gap-between`), 8 px inside, by one rule in `style.py` for `.shep-pk-form` on both pages (`shep-pk-group`
+  marks a group that is no box); the dead per-page margins are gone.
+- **2026-12-02, lane P5-fix (A.6, C.3; review UX-14): a copied file keeps its time.** `package_format.copy_member`
+  sets the copy's access and modification times to its source's once it is published (export and import alike), so
+  the checkpoint list's newest-first order after an import is the source server's. A file system that rounds times
+  (FAT, 2 s) may tie two saves; one that cannot set them leaves the copy's own.
+- **2026-12-02, lane P5-fix (C.2, E.2, E.4; reviews P5-R1, P5-R2, P5-R4).** Look again on an ended import reads the
+  folder for the recorded package and only that one (`read_import(keep=True)`): another package the folder holds is
+  never previewed, drawn or submitted; the recorded one not listed reads `NOT_LISTED_NOW`, listed but not complete
+  "The package is not complete now." (`NOT_COMPLETE_NOW`) with its state's lead. The refill read asks D8 first (D1).
+  The transfer folder's opener rule is one, `package_panel.transfer_notice` (moved from `datasets_packages`): unset
+  or not usable dims both pages' openers; a drive only unplugged dims neither (the form says it, with Look again), on
+  Models too.
+- **2026-12-02, lane P5-fix: the checks as run.** New and changed tests: `test_webui_datasets_packages.py` (the
+  refilled import and its stray preview, a read-only redraw that reads nothing, the dimmed boxes and Close, the empty
+  list both ways, the import header, a source not kept here, the published import's hand-over, the job footer and the
+  done steps; its browser walk measures each form's group gaps at 15.5–24.5 px), `test_webui_models_export.py` (the
+  Result cell, the unplugged drive, the dimmed boxes and the plan read again, another model closing the form, a
+  closed run held, the shared close record's wiring, the hand-over, the Family relation; a browser test of the focus
+  after a row chosen with Enter among two packages, after the hand-over and after Close on both pages; the walk's new
+  newest-first Results state, whose list's own Fingerprint column names the selected save, filtered as the older
+  repeats are), `test_webui_package_panel.py` (seven builders), `test_package_format.py` (a copy keeps its times),
+  `test_webui_models_page.py` (the foot's grid pin), `test_models_results_segment.py` (the Result cell's pins: a
+  name's parts, then where it was measured), `test_webui_datasets.py` (a file the store does not keep reads "Not kept
+  here"). Models' opening takes the hand-over after the list's clock (`_open(..., request, clock=None,
+  handed=None)`), so the callers that pass the clock by position keep working. 51 broken variants, each applied in a
+  copy of the worktree and its tests run (46 by the unit tests, 5 by the browser tests: the act's focus, Close's
+  focus on each page, the handed row's focus, the one group-gap rule): 49 caught at first; the 2 missed were tests
+  too weak, strengthened and run again, then caught: the hand-over's workspace (the test's root listed one workspace,
+  so the select's fell back to it; it now lists two) and the focus after a row chosen (one package listed was chosen
+  for the reader, so Enter drew nothing new; two are listed now). Related test files once (31 files: the three
+  package files, `test_webui_datasets.py`, `test_webui_models_page.py`, `test_models_results_segment.py`,
+  `test_webui_model_list.py`, `test_webui_renderers.py`, `test_webui_sources.py`, `test_webui_help.py`,
+  `test_webui_style.py`, `test_package_format.py`, `test_package_export.py`, `test_package_import.py`,
+  `tests/integration/test_package_round_trip.py`, `test_answers_hold_plain_data.py`, `test_operator_access.py`,
+  `test_webui_test_page.py`, the three `test_diagnosis_*` files, `test_evaluation_import.py`,
+  `test_package_results.py`, `test_provenance_pins.py`, `test_webui.py`, `test_webui_start_selection.py`,
+  `test_webui_finetune_page.py` and the four Training page files; two workers): 2262 passed and 8 failed: 4 Models
+  opening callers that pass the clock by position (the hand-over then sat before it; moved after it), the 2 Results
+  segment and 1 Datasets pins above, and `test_webui_datasets.py`'s browser search test, which read a select's
+  options twice under two workers and passed alone (the build form, not changed here). Run again:
+  `test_webui_models_page.py`, `test_models_results_segment.py` and `test_webui_models_export.py` without its walk:
+  207 passed; the two Datasets tests: 2 passed. `test_webui_shell.py`'s walks (`-k "every_datasets_state or
+  every_page_at_every_size or fingerprint_is_said_once or one_layout_decision"`): 22 passed. `lint-imports`: 5 kept,
+  0 broken. Where a result was measured elsewhere, the Result column is as wide as "Measured on another server" (kept
+  whole, I.12 item 13), wider than a name's longest part; the Results table's sideways scroll in its wrap is older
+  (lane P5-M's open point).
 
 ---
 

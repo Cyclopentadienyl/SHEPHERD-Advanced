@@ -75,15 +75,15 @@ dataset renderer (`renderers.dataset_identity_html` and its pieces).
   folder, the table's place shows the folder's notice
   (`workspaces.setting_notice`, drawn once by `renderers.notice_block`), its
   link to Settings › Data locations the one next step; with a folder that lists
-  no workspace, its own empty words and the one next step, New workspace…
-  (`BUILD_NEXT`). The command line stays documented in the deployment guides,
+  no workspace, its own empty words and its next step, New workspace… or
+  Import package… (`BUILD_NEXT`). The command line stays documented in the deployment guides,
   never shown here (INTERFACE_SPEC §5.5, §5.6).
 - **Sources (n)** in the selected workspace's details: the source files its
   dataset record names, each by role, declared version, digest and how it was
   acquired, joined by digest to the source store's receipts
   (`workspaces.record_sources`, `server_lists.list_sources`,
-  `renderers.source_row_html`); a file the store does not keep reads "Unknown"
-  (INTERFACE_SPEC §3).
+  `renderers.source_row_html`); a file the store does not keep reads "Not kept
+  here" (absent), one it keeps with no receipt "Unknown" (INTERFACE_SPEC §3).
 - **Laid out by what it holds** (the UI sweep of 2026-11-22): the two panels
   grow from their own bases (`--shep-panel-basis`, `--shep-panel-grow`), the
   table's panel no narrower than the table with its optional columns
@@ -155,9 +155,12 @@ EVERY_ONE = {"trigger_mode": "multiple"}
 #: A workspaces folder that is set and lists no workspace (its own words; the
 #: folder's notice is for a folder not set or not usable).
 NO_WORKSPACE_YET = "No workspace in this folder yet."
-#: Its one next step: the button that builds one (the empty state's one action, the
-#: WebUI skill's §9).
-BUILD_NEXT = "Next, build one from the four source files with New workspace."
+#: Its next step, both ways to one led by the need (the WebUI skill's §9; review UX-3: a
+#: receiving server, empty by definition, comes for Import package…): the buttons below it.
+#: Not drawn while a data job holds the slot (`PAGE_CSS`): the slot's line under them says
+#: why both are dimmed.
+BUILD_NEXT = ("Next, build one with New workspace…, or bring one from another server with "
+              "Import package…")
 #: What "Use for training ›" does, beside it: the one place the page says what
 #: "in your Training run bar" means (the In use ⓘ names the button, B51-h).
 USE_NOTE = ("Selects it in your Training run bar, for this browser tab only, and opens "
@@ -335,7 +338,7 @@ def empty_html(data: Mapping[str, Any]) -> str:
         inner = f'<p class="shep-empty">{r.status_mark("error", data["problem"])}</p>'
     else:
         inner = (f'<div class="shep-empty"><p>{r.e(NO_WORKSPACE_YET)}</p>'
-                 f"<p>{r.e(BUILD_NEXT)}</p></div>")
+                 f'<p class="shep-ds-next">{r.e(BUILD_NEXT)}</p></div>')
     return f'<div class="shep-ds-empty">{inner}</div>'
 
 
@@ -519,16 +522,19 @@ DETAILS_SELECT = "Select a dataset to see what its manifest binds."
 DETAILS_NONE = "A workspace’s details show here once the list holds one."
 
 
-def fresh_line(name: Optional[str], line: Optional[str] = None) -> Optional[Dict[str, Any]]:
+def fresh_line(name: Optional[str], line: Optional[str] = None,
+               models: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """**What a job of this tab published, for the details' first lines** (`details_html`'s
     `fresh`): the workspace's name and its lines (HTML its renderers built): a build's
     "● New: your build published it." (`build_form.NEW_LINE`, B5) unless `line` is given (a
     package import's outcome, `package_panel.import_done_html`, which names its package:
-    ``imported``); None for no name."""
+    ``imported``, and what its "Show it in Models ›" hands over, ``models``,
+    `datasets_packages.models_pick`); None for no name."""
     if not name:
         return None
     if line:
-        return {"name": name, "line": line, "imported": True}
+        return {"name": name, "line": line, "imported": True,
+                "models": dict(models) if isinstance(models, Mapping) else None}
     return {"name": name, "line": f'<p class="shep-ds-lead">{r.status_mark("ok", bf.NEW_LINE)}</p>',
             "imported": False}
 
@@ -607,6 +613,9 @@ def tasks_html(row: Mapping[str, Any]) -> str:
 
 #: The Sources group's title and its table's accessible name.
 SOURCES_TITLE = "Sources"
+#: Under it, for a workspace a package brought whose source files this server does not keep
+#: (review UX-5): the one way to keep them here.
+SOURCES_NOT_KEPT_NEXT = "Import its workspace package with the source files to keep them here."
 
 
 def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
@@ -616,26 +625,39 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     to the source store's receipts (`renderers.source_row_html`, INTERFACE_SPEC
     §2.6). A file the store keeps with a receipt reads the receipt's version and
     method; an ontology the store does not keep reads the release its record
-    declares, an annotation file (whose release no record declares) and the way
-    either was acquired read "Unknown" (§3). Nothing for a synthetic build, which
-    names none (its table cell says so), or a record not verified (its state is
-    the header's)."""
+    declares, an annotation file (whose release no record declares) "Unknown"
+    (§3), and how either was acquired "○ Not kept here" (`renderers.NOT_KEPT_HERE`,
+    review UX-5: absent, not unknown), with, for a workspace a package brought,
+    the one way to keep them (`SOURCES_NOT_KEPT_NEXT`). Nothing for a synthetic
+    build, which names none (its table cell says so), or a record not verified
+    (its state is the header's)."""
     entries = ((row.get("facts") or {}).get("sources")) or []
     if not entries:
         return ""
     store = {(f.get("role"), f.get("sha256")): f for f in data.get("source_files") or []}
+    # The store read (its folder usable): a file it does not list is not kept here (absent),
+    # never "Unknown" (review UX-5).
+    store_read = data.get("sources_notice") is None and "source_files" in data
     order = {role: place for place, role in enumerate(r.SOURCE_ROLE_NAMES)}
     body = []
+    absent = 0
     for entry in sorted(entries, key=lambda x: order.get(x.get("role"), len(order))):
         role, digest = entry.get("role"), entry.get("digest")
         receipts = (store.get((role, digest)) or {}).get("receipts") or ()
+        kept = not store_read or (role, digest) in store
+        absent += not kept
         if receipts:
             version = r.source_version_html(store[(role, digest)].get("declared_version"))
         elif role in r.ANNOTATION_ROLES:
             version = r.source_version_html(None, known=False)
         else:
             version = r.source_version_html(entry.get("declared_version"))
-        body.append(r.source_row_html(role, digest, version, r.acquired_words(receipts)))
+        body.append(r.source_row_html(role, digest, version, r.acquired_words(receipts),
+                                      kept=kept))
+    # A workspace a package brought without its source files: the one way to keep them here.
+    imported = isinstance(row.get("imported"), Mapping) and bool(row["imported"].get("imported_at"))
+    after = (f'<p class="shep-ds-src-next">{r.e(SOURCES_NOT_KEPT_NEXT)}</p>'
+             if absent and imported else "")
     title = (f'<h3 class="shep-ds-vt shep-ds-src-gt">{SOURCES_TITLE} '
              f'<span class="shep-muted">({len(body)})</span></h3>')
     head = ('<thead><tr><th scope="col">Role</th>'
@@ -643,7 +665,7 @@ def sources_group_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
             '<th scope="col">Digest</th><th scope="col">Acquired</th></tr></thead>')
     return (f'<div class="shep-ds-versions">{title}<div class="shep-tbl-wrap">'
             f'<table class="shep-tbl shep-ds-srctbl" aria-label="{SOURCES_TITLE}">{head}'
-            f'<tbody>{"".join(body)}</tbody></table></div></div>')
+            f'<tbody>{"".join(body)}</tbody></table></div>{after}</div>')
 
 
 def optional_html(row: Mapping[str, Any], *, grouped: bool = False) -> str:
@@ -950,7 +972,7 @@ def create_datasets_page(ctx: Any) -> None:
         data = read_datasets()
         names = [x["name"] for x in data["rows"]]
         name = built["name"] if built["name"] in names else (names[0] if names else None)
-        new = fresh_line(built["name"], built.get("line"))
+        new = fresh_line(built["name"], built.get("line"), built.get("models"))
         return [data, name, new, *_workspaces(data, name, run_bar, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
@@ -961,15 +983,20 @@ def create_datasets_page(ctx: Any) -> None:
                              *evaluation.outputs],
                     show_progress="hidden", **SELECTION).then(**packages_view.redraw)
 
-    def _show_models(evt: gr.EventData):
-        """**Show it in Models ›** in an import's outcome (SPEC I.12 item 25): Models opened.
-        Navigation only."""
+    def _show_models(new, evt: gr.EventData):
+        """**Show it in Models ›** in an import's outcome (SPEC I.12 item 25; review UX-2):
+        Models opened with the workspace the import went into and the first model it added
+        handed to it (`PageContext.models_pick`, as Use for training › and Open in Test ›
+        hand theirs), which Models selects, its run unfolded and its row focused. Navigation
+        only."""
         raw = getattr(evt, "_data", None)
         if isinstance(raw, Mapping) and raw.get("act") == "show-models":
-            return ctx.go("models")
-        return ctx.no_nav()
+            handed = new.get("models") if isinstance(new, Mapping) else None
+            return (handed if isinstance(handed, Mapping) else None, *ctx.go("models"))
+        return (gr.update(), *ctx.no_nav())
 
-    details.click(_show_models, outputs=ctx.nav_outputs, show_progress="hidden")
+    details.click(_show_models, inputs=[fresh], outputs=[ctx.models_pick, *ctx.nav_outputs],
+                  show_progress="hidden")
 
     def _use(data, name):
         row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
@@ -1019,6 +1046,9 @@ PAGE_CSS = f"""
    intro do. */
 {_PAGE} .shep-ds-empty {{ padding: var(--shep-space-2) var(--shep-inset) var(--shep-space-3); }}
 {_PAGE} .shep-ds-empty .shep-empty > p + p {{ margin-top: var(--shep-space-para); }}
+/* The empty list's next step names the two openers: while a data job holds the slot both are
+   dimmed and the slot's line under them says why, so the step is not drawn (review UX-3). */
+{_PAGE} #shep-ds-ws-main:has(.shep-slot-line) .shep-ds-next {{ display: none !important; }}
 {_PAGE} #shep-ds-table .shep-tbl-wrap {{ margin: 10px var(--shep-inset); }}
 /* A name breaks only before its own separators (`renderers.name_pieces_html`): its column is as
    narrow as its longest piece, never an em floor (11.5em held 173 px for "demo" and wrapped In use
@@ -1040,6 +1070,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-vt {{ font-size: 15px; font-weight: 600; }}
 {_PAGE} .shep-ds-versions .shep-sub {{ margin: 0; }}
 {_PAGE} .shep-ds-versions .shep-tbl-wrap {{ margin: 0; }}
+{_PAGE} .shep-ds-versions .shep-ds-src-next {{
+  margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2);
+  max-width: var(--shep-measure);
+}}
 {_PAGE} .shep-dsvtbl td {{ overflow-wrap: break-word; }}
 {_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: 14px; color: var(--shep-text-2); }}
 {_PAGE} #shep-ds-details .shep-v, {_PAGE} #shep-ds-details .shep-panel-hd h2 {{ overflow-wrap: anywhere; min-width: 0; }}

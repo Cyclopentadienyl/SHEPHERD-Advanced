@@ -1379,6 +1379,13 @@ def copy_member(source: Path, target: Path, *, within: Path, size: int, sha256: 
     `within`: a package member's package path, for every import's copy
     (I.3.7).
 
+    **The copy keeps its source's times** (review UX-14): a run's files are
+    listed newest first by their times (`checkpoint_paths`), so a copy dated
+    by its copying listed one run's saves in another order on the other
+    server. The export's copy keeps the run's times on the drive and the
+    import's keeps the drive's (a FAT or exFAT drive rounds them); a time
+    that cannot be set leaves the copy as it is, its bytes already checked.
+
     Raises:
         PackageRefused: ``unreadable`` or ``differs``, as `check_member`.
         OSError: the copy failed otherwise (the source's open or read, the
@@ -1387,9 +1394,18 @@ def copy_member(source: Path, target: Path, *, within: Path, size: int, sha256: 
     source, target = Path(source), Path(target)
     shown = _shown(source, within) if shown is None else shown
     with _open_member(source, within, shown) as handle:
+        try:
+            times: Any = os.fstat(handle.fileno())
+        except (AttributeError, OSError, ValueError):
+            times = None
         written, _ = publish_chunks(target, _member_pieces(
             handle, size=size, sha256=sha256, shown=shown, advance=advance, chunk=chunk),
             replace=False)
+    if times is not None:
+        try:
+            os.utime(target, ns=(times.st_atime_ns, times.st_mtime_ns))
+        except OSError:
+            pass
     return written
 
 

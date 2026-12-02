@@ -662,14 +662,16 @@ def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: 
     """**The data slot's need line** (A09: "A package import is running."), closed by "Show
     it ›" where the job holding the slot is drawn in the details' place and that place shows
     something else: a build (``data-act="show"``) or a package job (``"show-package"``,
-    `datasets_packages`)."""
+    `datasets_packages`). Marked ``shep-slot-line``: the empty list's next step gives way to
+    it (`datasets_page.BUILD_NEXT`)."""
     show = ""
     if slot.get("kind") == JOB_KIND and _busy(job) and place != JOB:
         show = f'<button type="button" class="shep-link" data-act="show">{SHOW_BUILD}</button>'
     elif slot.get("kind") in PACKAGE_KINDS and place != PACKAGE_JOB:
         show = (f'<button type="button" class="shep-link" data-act="show-package">'
                 f"{SHOW_BUILD}</button>")
-    return r.marked_line("neutral", _slot_need(slot), after=show)
+    line = r.marked_line("neutral", _slot_need(slot), after=show)
+    return f'<div class="shep-slot-line">{line}</div>'
 
 
 class Drawn(NamedTuple):

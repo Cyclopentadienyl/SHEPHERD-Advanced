@@ -188,7 +188,8 @@ def test_no_word_constant_holds_a_mark_a_semicolon_or_a_word_a_message_never_say
 def test_the_words_built_from_counts_say_one_and_many():
     assert pp.not_packages_words(1) == "1 folder in it is not a package:"
     assert pp.not_packages_words(3) == "3 folders in it are not packages:"
-    assert pp.not_in_it_words(1) == "1 earlier run is not in it: they cannot be trained from here."
+    # Review UX-10: the singular's pronoun is its own.
+    assert pp.not_in_it_words(1) == "1 earlier run is not in it: it cannot be trained from here."
     assert pp.not_in_it_words(2) == ("2 earlier runs are not in it: they cannot be trained from "
                                      "here.")
     assert pp.task_words("base", None) == "Base model"
@@ -396,17 +397,26 @@ def test_an_exports_done_says_what_was_checked_the_eject_step_and_the_other_serv
     job = _job(status="completed", ended="2026-12-02T07:44:00Z",
                inputs={"package": "demo-20261202"})
     html = pp.export_done_html(job, size_bytes=674_000_000)
+    # Review UX-13: a lead of its facts, then the two steps the operator takes, numbered.
     assert _plain(html) == (
-        "● Exported at 07:44 UTC as demo-20261202. 674 MB, each file read back and checked. "
-        "Eject the drive on the server's desktop before unplugging it. Then, on the other "
-        "server: Datasets › Import package…")
+        "● Exported at 07:44 UTC as demo-20261202 (674 MB, checked). Eject the drive on the "
+        "server's desktop before unplugging it. On the other server: "
+        "Datasets › Import package…")
+    assert len(re.sub(r"<[^>]+>", " ", html.split('<ol class="shep-nb-steps">')[0]).split()) <= 20
+    steps = re.findall(r"<li>(.*?)</li>", html.split('<ol class="shep-nb-steps">')[1])
+    assert [_plain(step) for step in steps] == [pp.EJECT, pp.NEXT_SERVER_STEP]
     assert r.name_pieces_html("demo-20261202") in html
     assert '<span class="shep-unit">Datasets › Import package…</span>' in html
-    own = _plain(pp.export_done_html(job, own_disk=True))
-    assert "Each file read back and checked. It is on this server's own disk. Then, on" in own
-    assert pp.EJECT not in own
+    unknown = _plain(pp.export_done_html(job))
+    assert unknown.startswith("● Exported at 07:44 UTC as demo-20261202 (checked). Eject")
+    own_html = pp.export_done_html(job, own_disk=True)
+    own = _plain(own_html)
+    assert "(checked). It is on this server's own disk. Then, on the other server: " in own
+    assert pp.EJECT not in own and "shep-nb-steps" not in own_html
     late = _plain(pp.export_done_html({**job, "status": "interrupted", "after_publish": True}))
-    assert late.startswith("● Interrupted after the package was written: it is complete.")
+    assert late.startswith("● Interrupted after the package was written: it is complete. Eject")
+    hostile = pp.export_done_html({**job, "inputs": {"package": HOSTILE}})
+    assert HOSTILE not in hostile and "&lt;img" in hostile
 
 
 def test_a_model_exports_done_says_the_duty_and_each_result_that_stayed():
@@ -993,3 +1003,116 @@ def test_both_scripts_record_the_refusal_they_print(script, verb, tmp_path, monk
     assert module.main([*argv, "--progress-file", str(progress)]) == module.EXIT_REFUSED
     item = read_progress(progress)["items"][package_transfer.REFUSAL_ITEM]
     assert item["cause"] == "drive_gone"
+
+
+# =============================================================================
+# The review fixes of 2026-12-02 (lane P5-fix)
+# =============================================================================
+def test_a_close_names_the_job_and_its_phase_and_dismisses_only_that():
+    """Review UX-7, P5-R3: one key for what a Close dismissed, on either page: the job's run
+    while it runs, its end once it ended; nothing for no job."""
+    running = _job(status="running")
+    stopping = _job(status="stopping")
+    done = _job(status="completed")
+    failed = _job(status="failed")
+    assert pp.shown_key(None) is None and pp.shown_key({"status": "running"}) is None
+    key = running["job_id"]
+    assert pp.shown_key(running) == pp.shown_key(stopping) == f"{key}:running"
+    assert pp.shown_key(done) == pp.shown_key(failed) == f"{key}:ended"
+    assert pp.dismissed(running, f"{key}:running") and not pp.dismissed(done, f"{key}:running")
+    assert pp.dismissed(done, f"{key}:ended") and not pp.dismissed(running, f"{key}:ended")
+    assert not pp.dismissed(done, key) and not pp.dismissed(done, None)
+    assert not pp.dismissed({**done, "job_id": "other"}, f"{key}:ended")
+
+
+def test_the_running_jobs_one_footer_on_both_pages():
+    """Review UX-12: Cancel (gated; dimmed while a cancel is under way) and what a cancel
+    removes, a row of its own under the buttons (``shep-pk-jobnote``), or D8's phrase keyed to
+    Cancel for a request it refuses."""
+    cancel, line = pp.job_foot(_job(status="running"), allowed=True, control="c")
+    assert cancel == {"visible": True, "value": pp.CANCEL_EXPORT, "interactive": True}
+    assert line == f'<p class="shep-note shep-pk-jobnote">{r.e(pp.CANCEL_EXPORT_NOTE)}</p>'
+    cancel, line = pp.job_foot(_job(kind="package_import", status="running"), allowed=True,
+                               control="c")
+    assert cancel["value"] == pp.CANCEL_IMPORT and pp.CANCEL_IMPORT_NOTE in line
+    cancel, line = pp.job_foot(_job(status="stopping"), allowed=True, control="c")
+    assert cancel["interactive"] is False and line == ""
+    cancel, line = pp.job_foot(_job(status="running"), allowed=False, control="c")
+    assert cancel["interactive"] is False and cancel["value"].startswith("🔒")
+    assert 'data-for="c"' in line and "Operator controls only" in _plain(line)
+
+
+def test_done_facts_read_no_package_list_for_a_request_d8_refuses(monkeypatch, tmp_path):
+    """Review P5-R2 (E.8): the done state's size is the transfer folder's listing, read only
+    for a request D8 allows; whether the folder it wrote in is the server's own disk is its
+    stat (no package read), for any viewer."""
+    from types import SimpleNamespace
+
+    from src.api.services import server_lists
+
+    listed = []
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path))
+    monkeypatch.setattr(server_lists, "list_packages", lambda **k: listed.append(1) or
+                        SimpleNamespace(items=[SimpleNamespace(name="p", size_bytes=7)]))
+    monkeypatch.setattr(packages, "folder_facts",
+                        lambda folder, environ=None: SimpleNamespace(own_disk=True))
+    job = _job(status="completed", inputs={"package": "p", "transfer_dir": str(tmp_path)})
+    assert pp.done_facts(job, listed=False) == {"size_bytes": None, "own_disk": True}
+    assert listed == []
+    assert pp.done_facts(job) == {"size_bytes": 7, "own_disk": True} and listed == [1]
+    assert pp.done_facts(_job(status="completed", inputs={"package": "q"}), listed=False) == {
+        "size_bytes": None, "own_disk": False}
+
+
+def test_one_transfer_folder_rule_dims_both_openers(monkeypatch, tmp_path):
+    """Review P5-R4: unset, or set and not usable, its notice; usable or only unplugged (not
+    there now), none: the opener stays usable and the form says it."""
+    monkeypatch.delenv("SHEPHERD_TRANSFER_DIR", raising=False)
+    assert pp.transfer_notice()["key"] == "transfer_dir"
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path / "gone" / "shepherd"))
+    assert pp.transfer_notice() is None
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path))
+    assert pp.transfer_notice() is None
+    from src.webui.components import datasets_packages as dp
+
+    assert dp.transfer_notice is pp.transfer_notice
+
+
+def test_an_imports_added_runs_in_their_records_order():
+    """Review UX-2: what "Show it in Models ›" hands over, the runs an import added."""
+    job = _job(kind="package_import", status="completed", progress={"items": {
+        "run:gatv2/b": {"level": "added"}, "run:gatv2/a": {"level": "already_here"},
+        "run:gatv2/c": {"level": "added"}, "results": {"level": "added"}}})
+    assert pp.added_runs(job) == ["gatv2/b", "gatv2/c"]
+    assert pp.added_runs(None) == [] and pp.added_runs(_job(progress={})) == []
+
+
+def test_the_import_header_names_the_drive_and_folder_never_a_path(monkeypatch):
+    """Review UX-4 (PKM-07's default): the import form's header says which drive and folder
+    it read, each name in its own pieces and escaped; the folder's own name from its setting
+    where it cannot be read; "from the transfer folder" with neither, or with the switch
+    off."""
+    drive = packages.FolderFacts(device=1, free_bytes=10, writable=True, own_disk=False,
+                                 drive_name="STICK", folder_name="shepherd")
+    own = replace(drive, own_disk=True, drive_name=None)
+    assert _plain(pp.import_side(drive)) == "Drive STICK, folder shepherd"
+    assert _plain(pp.import_side(own)) == "Folder shepherd"
+    assert _plain(pp.import_side(None, "shepherd")) == "Folder shepherd"
+    assert _plain(pp.import_side()) == pp.IMPORT_SIDE
+    assert "/" not in _plain(pp.import_side(None, "shepherd"))
+    hostile = pp.import_side(replace(drive, drive_name=HOSTILE))
+    assert HOSTILE not in hostile and "&lt;img" in hostile
+    assert _plain(pp.folder_words(drive)) == "Drive STICK, folder shepherd · 10 bytes free"
+    monkeypatch.setattr(pp, "SHOW_FOLDER_NAMES", False)
+    assert _plain(pp.import_side(drive)) == pp.IMPORT_SIDE
+    assert _plain(pp.folder_words(drive)) == "10 bytes free"
+
+
+def test_a_jobs_steps_are_numbered_under_its_lead_and_escaped():
+    """Review UX-13: the shared job state's steps (`renderers.job_state_html`), the notice's
+    numbered list on the words' edge; escaped unless built by the renderers."""
+    html = r.job_state_html("completed", "Done.", steps=(HOSTILE, "Second."))
+    assert html.startswith('<div class="shep-nb shep-nb-ok">')
+    assert '<ol class="shep-nb-steps"><li>&lt;img' in html and HOSTILE not in html
+    assert r.job_state_html("completed", "Done.") == (
+        '<p class="shep-reason shep-ds-job">' + r.status_mark("ok", "Done.") + "</p>")

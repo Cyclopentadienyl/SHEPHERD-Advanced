@@ -194,9 +194,28 @@ def answering(mp: Any, *, packages_listed: Optional[Any] = None,
     yield asked
 
 
-__all__ = ["EXPORT_JOB", "FP_LAB_A", "FT1_RUN", "FT2_RUN", "IMPORT_JOB", "INCOMPLETE", "LAB_A",
-           "MANIFEST_A", "MANIFEST_SAME", "NEWER", "SAME", "answering", "export_job", "folder",
-           "import_job", "item", "listing", "now_stamp", "preview", "same_preview", "slot_of"]
+#: **The gap above each box of a package form** (review UX-1: groups stand apart, 16 to 24 px
+#: before a box, never the 8 px inside a group): a function the walks' pages run on the form's
+#: body (its selector), the top of each box shown less the lowest bottom of the lines drawn
+#: above it (null for a box with nothing above it; null for no body shown).
+BOX_GAPS_JS = r"""(sel) => {
+  const root = document.querySelector(sel);
+  if (!root || !root.getClientRects().length) { return null; }
+  const shown = (e) => e.getClientRects().length > 0;
+  const boxes = [...root.querySelectorAll('.shep-pk-box')].filter(shown);
+  const lines = [...root.querySelectorAll(
+      'dl, p, h3, label, table, ol, .shep-reason, .shep-pk-listhd')]
+    .filter((e) => shown(e) && !e.closest('.shep-pk-box'));
+  return boxes.map((b) => { const top = b.getBoundingClientRect().top;
+    const above = lines.map((e) => e.getBoundingClientRect().bottom).filter((y) => y <= top + 1);
+    return above.length ? Math.round(top - Math.max(...above)) : null; });
+}"""
+
+
+__all__ = ["BOX_GAPS_JS", "EXPORT_JOB", "FP_LAB_A", "FT1_RUN", "FT2_RUN", "IMPORT_JOB",
+           "INCOMPLETE", "LAB_A", "MANIFEST_A", "MANIFEST_SAME", "NEWER", "SAME", "answering",
+           "export_job", "folder", "import_job", "item", "listing", "now_stamp", "preview",
+           "same_preview", "slot_of"]
 
 
 # ---------------------------------------------------------------------------

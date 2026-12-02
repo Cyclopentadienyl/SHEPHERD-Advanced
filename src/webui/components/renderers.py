@@ -1547,6 +1547,10 @@ ACQUIRED_WORDS = {"download": "Downloaded", "upload": "From this computer",
 #: package's file, `source_store.is_package_locator`; SPEC E.11): its own words, never "From the
 #: import folder", where the operator put no file.
 FROM_A_PACKAGE = "From a package"
+#: **A source file the source store does not keep** (review UX-5; the skill's §6: absent, never
+#: "Unknown"): the store, read now, lists no file of its role and digest, so how it was acquired
+#: is said nowhere on this server.
+NOT_KEPT_HERE = "Not kept here"
 #: A file that names no release inside itself (§4.4: never "—").
 NOT_DECLARED = "Not declared"
 #: **Where the import folder is**, said under a pick of its files: Evaluation data's case
@@ -1585,14 +1589,17 @@ def acquired_words(receipts: Any) -> Optional[str]:
     return ACQUIRED_WORDS.get(str(newest.get("method")), "Acquired")
 
 
-def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optional[str]) -> str:
+def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optional[str], *,
+                    kept: bool = True) -> str:
     """**One source file as a table row** (a workspace's Sources (n), each file joined by its
     digest to the source store's receipts, INTERFACE_SPEC §2.6): the role by its GUI name
     (`SOURCE_ROLE_NAMES`), its declared version (`source_version_html`), its 12-hex digest
     (no Copy: the full value is its title) and how it was acquired, "○ Unknown" with no
-    receipt (`acquired_words`)."""
+    receipt (`acquired_words`), "○ Not kept here" for a file the store does not keep
+    (`kept` False, `NOT_KEPT_HERE`: absent, not unknown)."""
     name = SOURCE_ROLE_NAMES.get(str(role), str(role))
-    how = e(acquired) if acquired else status_mark("neutral", UNKNOWN)
+    how = (status_mark("neutral", NOT_KEPT_HERE) if not kept
+           else e(acquired) if acquired else status_mark("neutral", UNKNOWN))
     return (f'<tr><td class="shep-w600">{e(name)}</td><td class="shep-nowrap">{version_html}</td>'
             f'<td class="shep-nowrap">{fingerprint_value(digest, what=f"{name} digest", copy=False)}'
             f"</td><td>{how}</td></tr>")
@@ -1629,7 +1636,7 @@ def job_mark(status: Any, *, after_publish: bool = False) -> str:
 
 def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then: str = "",
                    rows: Sequence[Tuple[str, str]] = (), keep: str = "",
-                   words_html: bool = False) -> str:
+                   words_html: bool = False, steps: Sequence[str] = ()) -> str:
     """**A data job's state, the one renderer** (the CP0 mockups' open point 6: a named
     renderer, not a setting's notice dressed as one), for both kinds of data job, where
     each is drawn (a download in Datasets › Sources, a build in Workspaces' details' place):
@@ -1639,12 +1646,18 @@ def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then:
     rows: HTML these renderers built and escaped), the message shape (the skill's §2): the
     mark in a column of its own, the lead, `then`, and "Details ›" closing the last line,
     its rows under it (R-DETAILS), kept open as the reader left it while it shows the same
-    job (`keep`). With `words_html`, `lead` and `then` are HTML these renderers built and
-    escaped (a package's name in its own unbreakable pieces, `name_pieces_html`; a GUI place
-    kept whole). No ``data-notice`` key: it is no setting's notice."""
+    job (`keep`). `steps`, the next steps the reader takes in order, numbered under the lead
+    on the words' edge, as the notice numbers its own (``shep-nb-steps``, `notice_block`; an
+    export's eject step and the other server's, review UX-13). With `words_html`, `lead`,
+    `then` and `steps` are HTML these renderers built and escaped (a package's name in its own
+    unbreakable pieces, `name_pieces_html`; a GUI place kept whole). No ``data-notice`` key:
+    it is no setting's notice."""
     kind = job_mark(status, after_publish=after_publish)
     said = str(lead) if words_html else e(lead)
-    if not then and not rows:
+    steps = [str(step) if words_html else e(step) for step in steps if step]
+    ol = ('<ol class="shep-nb-steps">' + "".join(f"<li>{step}</li>" for step in steps)
+          + "</ol>") if steps else ""
+    if not then and not rows and not steps:
         return (f'<p class="shep-reason shep-ds-job">'
                 f'{status_mark(kind, said, words_html=True)}</p>')
     inner = f'<span class="shep-st-w shep-st-{STATUS_MARKS[kind][1]}">{said}</span>'
@@ -1652,7 +1665,7 @@ def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then:
         inner += f' <span class="shep-nb-then">{str(then) if words_html else e(then)}</span>'
     more = _details((), lead=summary_list(rows), keep=keep) if rows else ""
     return (f'<div class="shep-nb shep-nb-{kind}">'
-            f'{_with_details(kind, inner, "shep-nb-line", more)}</div>')
+            f'{_with_details(kind, inner, "shep-nb-line", more)}{ol}</div>')
 
 
 #: **A data job's stage, as its list draws it** (`stage_list_html`): done, the current one
@@ -1831,8 +1844,9 @@ def recorded_tests_text(recorded: Optional[RecordedTests]) -> str:
 # ---------------------------------------------------------------------------
 #: **A result measured on another server**, and **one whose place of measuring cannot be
 #: verified** (`record_states.measured_where`'s ``another_server`` and
-#: ``cannot_be_verified``): the plain line under a result's registration (Models › Results'
-#: State cell, each record's block in Recorded results, the read-only view's), the line's
+#: ``cannot_be_verified``): the plain line under a result's name (Models › Results' Result
+#: cell, review UX-6) or its registration (each record's block in Recorded results, the
+#: read-only view's), the line's
 #: words (I.6.6). A result measured here says nothing (a normal state is quiet, the skill's §6).
 MEASURED_ELSEWHERE = "Measured on another server"
 WHERE_UNVERIFIED = "Where measured: cannot be verified"
@@ -1858,7 +1872,8 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
     `measured_where` (a run) or a results row's ``measured`` and ``imported``
     (`results_segment.measured_of_row`): ``{"where", "package", "imported_at"}``.
 
-    As a line (the default: Results' State cell, a record's block): ``another_server``, the
+    As a line (the default: Results' Result cell, under the result's name, a record's
+    block): ``another_server``, the
     plain line `MEASURED_ELSEWHERE` on one line (``shep-measured``), with `package` its
     package after one " · " ("Measured on another server · package demo-disease-20261202",
     the name in its own unbreakable pieces); ``here``, nothing; anything else, the grey line
@@ -4245,6 +4260,7 @@ def model_facts_html(facts: ModelFacts, *, focus: Optional[str] = None,
 __all__ = [
     "ACQUIRED_WORDS",
     "FROM_A_PACKAGE",
+    "NOT_KEPT_HERE",
     "MEASURED_ELSEWHERE",
     "ON_ANOTHER_SERVER",
     "ON_THIS_SERVER",

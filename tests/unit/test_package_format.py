@@ -1035,6 +1035,19 @@ def test_a_member_is_copied_whole_and_its_digest_returned(member, tmp_path):
     assert sorted(os.listdir(tmp_path / "out")) == ["kg.json"]
 
 
+def test_a_copy_keeps_its_sources_times(member, tmp_path):
+    """Review UX-14: a run's files are listed newest first by their times, so the export's copy
+    and the import's keep the source's (a copy dated by its copying listed one run's saves in
+    another order on the other server); a time that cannot be set leaves the checked copy."""
+    within, source, data = member
+    os.utime(source, ns=(1_700_000_000_123_000_000, 1_600_000_000_456_000_000))
+    pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=len(data),
+                   sha256=_sha(data))
+    copied = os.stat(tmp_path / "out" / "kg.json")
+    assert copied.st_mtime_ns == 1_600_000_000_456_000_000
+    assert copied.st_atime_ns == 1_700_000_000_123_000_000
+
+
 def test_a_log_is_copied_and_its_digest_is_the_one_written(member, tmp_path):
     within, source, data = member
     assert pf.copy_member(source, tmp_path / "out" / "kg.json", within=within, size=len(data),

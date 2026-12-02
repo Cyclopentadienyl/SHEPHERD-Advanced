@@ -558,10 +558,16 @@ def _state_cell(row: Mapping[str, Any]) -> str:
     elif group.get("state") == "cannot_be_checked":
         lines.append(f'<div title="{r.e(group.get("why"))}">'
                      f'{r.status_mark("neutral", "comparison incomplete")}</div>')
-    # Where it was measured (SPEC I.5), by the one builder: one plain line, nothing for a
-    # result measured here, its own grey state when that cannot be verified.
-    lines.append(r.measured_html(measured_of_row(row)))
     return "".join(lines)
+
+
+def _result_cell(row: Mapping[str, Any], name: Any) -> str:
+    """**A result's first cell**: its name (`_name_html`), then where it was measured (SPEC
+    I.5), by the one builder: one plain line, nothing for a result measured here, its own grey
+    state when that cannot be verified. In the first column, which is always in view, not in
+    State: a table wider than its wrap scrolls sideways, and the State cell's mark was cut at
+    the wrap's edge in By family's narrower column (review UX-6)."""
+    return _name_html(name) + r.measured_html(measured_of_row(row))
 
 
 def measured_of_row(row: Mapping[str, Any]) -> Dict[str, Any]:
@@ -641,7 +647,7 @@ def protocol_table_html(protocol: Any, rows: Sequence[Mapping[str, Any]],
     names = list(names) if names is not None else row_names(rows)
     columns = _metric_columns(protocol, rows)
     body = "".join(
-        f'<tr{r.keep_as(name)}><td class="shep-rs-name">{_name_html(name)}</td>'
+        f'<tr{r.keep_as(name)}><td class="shep-rs-name">{_result_cell(row, name)}</td>'
         f'<td>{_model_cell(row, family=family)}</td>'
         f'<td>{_data_cell(row)}</td>{_metrics_cells(protocol, row, columns)}'
         f'<td>{_state_cell(row)}</td><td>{_exposure_cell(row)}</td>'

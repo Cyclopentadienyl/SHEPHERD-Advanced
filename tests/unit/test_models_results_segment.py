@@ -124,8 +124,9 @@ def test_the_tables_are_one_per_protocol_newest_first_with_each_rows_state(world
     assert len(tables) == len(protocols) == len(set(protocols))
     names = rs.row_names(state["rows"])
     for protocol in protocols:
-        labels = [names[i] for i in state["shown"] if state["rows"][i] in results
-                  and state["rows"][i]["protocol"] == protocol]
+        # Each name, then where it was measured, in the first column (review UX-6).
+        labels = [_text(rs._result_cell(state["rows"][i], names[i])) for i in state["shown"]
+                  if state["rows"][i] in results and state["rows"][i]["protocol"] == protocol]
         # To the results table's own end: a row's R10 table nests in its fold.
         table = markup.split(f'aria-label="Results, {html_lib.escape(rs.mode_label(protocol))}"'
                              )[1].split("</tbody></table></div>")[0]
@@ -762,7 +763,14 @@ def test_a_name_sets_no_column_wider_than_its_longest_part(world, monkeypatch):
             assert max(len(part) for part in parts) <= _NAME_PART_MAX, name
         table = rs.tables_html(read, scope, {**shown, "shown": read["shown"]})
         cells = re.findall(r'<td class="shep-rs-name">(.*?)</td>', table)
-        assert sorted(cells) == sorted(rs._name_html(name) for name in names)
+        # A cell is its name's parts, then where the result was measured (review UX-6): words
+        # that wrap, or the one line I.12 item 13 keeps whole, "Measured on another server".
+        assert sorted(cells) == sorted(rs._result_cell(row, name) for row, name
+                                       in zip(read["rows"], rs.row_names(read["rows"]),
+                                              strict=True)
+                                       if name is not None)
+        assert all(len(part) <= _NAME_PART_MAX or part == r.MEASURED_ELSEWHERE
+                   for cell in cells for part in _unbreakable(cell))
         keys = [value for _label, value in rs.compare_choices(read)][:rs.COMPARE_CAP]
         compare = rs.compare_state_html(read, keys, False, asked=len(keys))
         heads = re.findall(r'<th scope="col">(<span class="shep-nowrap">.*?)<div '

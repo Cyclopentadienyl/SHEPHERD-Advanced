@@ -1687,6 +1687,19 @@ button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); o
 .shep-panel-ft.shep-pk-ft > .block.shep-pk-ftline { flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important; }
 .shep-panel-ft.shep-pk-ft > .block.shep-pk-beside { flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center; margin: 0 !important; }
 .shep-pk-ftline .shep-reason, .shep-pk-beside .shep-reason { margin: 0; }
+/* **The groups of a package form stand apart** (review UX-1; the skill's §2: 8 px inside a group,
+   16 px between groups): a box with its info and its ▲ lines, Size, the package's name with its
+   rule, the transfer folder, what the import adds, and the closing note each open a group, the
+   gap between groups above them, on Datasets' forms and Models' aside alike. Gradio wraps a form
+   component's block (`gr.Checkbox`, `gr.Textbox`) in a `.form`, whose own gap is the form's 8 px,
+   so the rule keys that wrapper (`.shep-pk-box`, a group's field `.shep-pk-group`); a block
+   of HTML that opens a group carries `.shep-pk-group` itself; the closing note is a line
+   inside one. */
+.shep-pk-form .form:has(> .block.shep-pk-box), .shep-pk-form .form:has(> .block.shep-pk-group),
+.shep-pk-form .block.shep-html.shep-pk-group:not(__SAYS_NOTHING__) {
+  margin-top: calc(var(--shep-gap-between) - var(--shep-space-2)) !important;
+}
+.shep-pk-form .shep-pk-note { margin-top: var(--shep-gap-between); }
 /* A box (`gr.Checkbox`) on a form's edge: its label and ⓘ beside the box, in the body's size and
    the strong weight (a field's label, not a summary row's key). */
 .shep-pk-box .checkbox-container { display: inline-flex; align-items: center; gap: var(--shep-space-2); }
@@ -1715,7 +1728,7 @@ __STACK__ {
     .replace("__RUNS_LINE__", RUNNING_LINE).replace("__RUNS__", RUNNING_MARK) \
     .replace("__CELL_WHOLE__", CELL_WHOLE).replace("__CELL_ROOMY__", CELL_ROOMY).replace("__ROOMY__", ROOMY_ATTR) \
     .replace("__FLOOR_W__", str(FLOOR_WIDTH)).replace("__FLOOR_H__", str(FLOOR_HEIGHT)) \
-    .replace("__FLOOR_VAR__", FLOOR_VAR)
+    .replace("__FLOOR_VAR__", FLOOR_VAR).replace("__SAYS_NOTHING__", SAYS_NOTHING)
 
 
 __all__ = ["BRAND_WIDTH", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",
