@@ -134,6 +134,10 @@ NOT_WRITABLE = "The service cannot write to the transfer folder."
 CHANGED = "What the folder or this server holds changed since it was shown. Look at it again."
 #: Nothing the package holds would be added (§C.4).
 EVERYTHING_HERE = "Everything in it is here already."
+#: Nothing but its test results would be added, and they cannot be (§C.4,
+#: I.3.5; review Q5-R2): said with why, after ": ".
+NOTHING_ELSE_HERE = ("Everything else in it is here already, and its test results cannot be "
+                     "added")
 #: An export asked for test results with no results registry set (I.2.1).
 NEEDS_REGISTRY = "Needs a results registry."
 #: An export whose package would list more files than a record takes (I.2.1, A.4).
@@ -142,10 +146,12 @@ TOO_MANY_FILES = (f"The package would list more than {MAX_MEMBERS:,} files. Leav
 #: Why an import adds none of a package's test results, said after "Test
 #: results not added: " (I.3.5): no registry set, one that cannot be used
 #: (`package_transfer.REGISTRY_UNUSABLE`, the job's words too), not room for
-#: the staging the check needs (`package_results`' words, restated and
-#: pinned), or the import box left unticked.
+#: the staging the check needs (`package_results`' sentence, restated
+#: without its full stop and pinned), or the import box left unticked. Each
+#: is a clause in one form, lowercase and with no full stop of its own, so a
+#: page composes each alike (review Q5-RB-5).
 NO_REGISTRY_HERE = "no results registry is set here"
-RESULTS_NO_SPACE = "needs {need} free in the results registry, {free} is free."
+RESULTS_NO_SPACE = "needs {need} free in the results registry, {free} is free"
 RESULTS_LEFT_OUT = "left out on import"
 #: The operations that continue a run, whose best weights an earlier run may
 #: hold (`run_plan._locate_best_weights`; `bundle.record.OPERATIONS`).
@@ -202,15 +208,17 @@ def _mount_point(folder: Path, mountinfo: Optional[Path] = None) -> Optional[Pat
     """**The mount point `folder` sits on**, from the mounts the kernel lists
     for this process (``/proc/self/mountinfo``, its fifth field): the longest
     that is the folder or one of its parents. None when the list cannot be
-    read (not Linux).
+    read (not Linux). A line ends at a newline only: the kernel escapes a
+    newline in a field and leaves every other line break as it is (a volume
+    label may hold one), so the file is read as bytes, with no newline
+    translation, and split there (review Q5-R3).
     The one reader of it (`folder_facts`); `folder` is resolved by the caller."""
     try:
-        text = Path(mountinfo or _MOUNTINFO).read_text(encoding="utf-8",
-                                                       errors="surrogateescape")
+        text = Path(mountinfo or _MOUNTINFO).read_bytes().decode("utf-8", "surrogateescape")
     except OSError:
         return None
     found: Optional[Path] = None
-    for line in text.splitlines():
+    for line in text.split("\n"):
         fields = line.split(" ")
         if len(fields) < 5:
             continue
@@ -439,9 +447,12 @@ class ExportPlan:
     the file's own run (Continue of the model there needs it: the form says
     so when it does not go). `results` the test results that would go, by
     the ancestors box's value (`CarriedResults`), read only for a form whose
-    results box is ticked (None otherwise), and `results_cause` why they
-    cannot go (no results registry, one refused, or a result that cannot
-    travel), said for a model package whatever the box."""
+    results box is ticked (None otherwise; a value whose results cannot go
+    is not a key), and `results_cause` why they cannot go whichever way the
+    ancestors box is (no results registry, one refused, or a result of the
+    model's own run that cannot travel), said for a model package whatever
+    the results box; `results_cause_for` adds, with the ancestors box
+    ticked, why the ancestors' cannot (review Q5-R1)."""
 
     runs: Tuple[Tuple[str, str], ...]
     run_files: int
@@ -478,6 +489,19 @@ class ExportPlan:
     _ancestor_generations: Tuple[Generation, ...] = field(default=(), repr=False,
                                                           compare=False)
     _registry: Optional[Path] = field(default=None, repr=False, compare=False)
+    _ancestors_results_cause: Optional[str] = field(default=None, repr=False, compare=False)
+
+    def results_cause_for(self, include_ancestors: bool) -> Optional[str]:
+        """**Why the test results cannot go with the ancestors box as the
+        form has it** (I.2.3, review Q5-R1): `results_cause` either way;
+        ticked, else why the ancestors' results cannot (a version or report
+        only they were measured on that cannot travel, or the registry
+        refusing it). Unticked, the ancestors' are not read for the package,
+        as the export job gathers only the checkpoints it carries. The
+        results box's problem in `check_export`, and a form's words."""
+        if self.results_cause is not None or not include_ancestors:
+            return self.results_cause
+        return self._ancestors_results_cause
 
     def lineage(self, include_ancestors: bool) -> Tuple[Generation, ...]:
         """**The runs the model was trained from that the package does not
@@ -494,7 +518,7 @@ class ExportPlan:
                      ) -> Optional[CarriedResults]:
         if not include_results or self.results is None:
             return None
-        return self.results[bool(include_ancestors)]
+        return self.results.get(bool(include_ancestors))
 
     def total_bytes(self, include_sources: bool, include_ancestors: bool = True,
                     include_results: bool = False) -> int:
@@ -849,16 +873,21 @@ def _registry_cause(environ: Optional[Mapping[str, str]]) -> Tuple[Optional[Path
 
 
 def _results_plan(registry: Path, ws: Path, chain: _Chain
-                  ) -> Tuple[Optional[Mapping[bool, CarriedResults]], Optional[str]]:
+                  ) -> Tuple[Optional[Mapping[bool, CarriedResults]], Optional[str],
+                             Optional[str]]:
     """**The test results kept here for the checkpoints that would go**
     (I.2.3), read only when the form's results box is ticked:
     `package_results.gather` over the model's run's checkpoints, and apart
     over its ancestors' in the workspace, so the numbers follow the
     ancestors box; without the workspace's binding (the plan hashes no
     workspace file: the child's count is final). Returns them by the
-    ancestors box's value, or why they cannot go: a version or report that
-    cannot travel (I.2.5's words) or a registry refused. **One of the two
-    functions of the service that import `package_results`** (I.7.2 item 4)."""
+    ancestors box's value, why none can go (the model's own run's results
+    cannot travel, in I.2.5's words, or the registry refused them), and why
+    the ancestors' cannot (None when they can): a refusal of the ancestors'
+    gather keeps the box unticked free of it, as the export job gathers only
+    the checkpoints it carries (review Q5-R1), and leaves ``True`` out of the
+    results. **One of the two functions of the service that import
+    `package_results`** (I.7.2 item 4)."""
     from src.evaluation import package_results
     from src.utils.checkpoint_paths import RUN_CHECKPOINTS_DIRNAME, RUNS_DIRNAME
 
@@ -882,15 +911,22 @@ def _results_plan(registry: Path, ws: Path, chain: _Chain
                       sum(1 for copy in gathered.copies if copy.checkpoint_sha256 is not None),
                       versions, dict(gathered.staying))
 
-    model_run = chain.runs[-1]
-    try:
-        own = found(files([model_run]))
-        theirs = found(files(chain.runs[:-1]))
-    except package_results.ResultsRefused as exc:
-        return None, _sentence(exc.words)
-    except (ValueError, OSError) as exc:  # the registry, or its versions/, refused
-        return None, _sentence(f"{REGISTRY_UNUSABLE}: {exc}")
-    return {False: _carried(own), True: _carried(own, theirs)}, None
+    def read(runs: Sequence[Tuple[str, str]]) -> Tuple[Optional[_Found], Optional[str]]:
+        try:
+            return found(files(runs)), None
+        except package_results.ResultsRefused as exc:
+            return None, _sentence(exc.words)
+        except (ValueError, OSError) as exc:  # the registry, or its versions/, refused
+            return None, _sentence(f"{REGISTRY_UNUSABLE}: {exc}")
+
+    own, cause = read(chain.runs[-1:])
+    if own is None:
+        return None, cause, None
+    theirs, ancestors_cause = read(chain.runs[:-1])
+    results = {False: _carried(own)}
+    if theirs is not None:
+        results[True] = _carried(own, theirs)
+    return results, None, ancestors_cause
 
 
 def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -> ExportPlan:
@@ -934,7 +970,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
     task = None
     chain: Optional[_Chain] = None
     registry: Optional[Path] = None
-    results = None
+    results = ancestors_cause = None
     if form.model is not None:
         if form.model.workspace != form.workspace:
             raise _NotListed(MODEL, "The model chosen is not in this workspace.")
@@ -959,7 +995,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
                 ancestor_bytes += size
         registry, results_cause = _registry_cause(environ)
         if form.include_results and results_cause is None:
-            results, results_cause = _results_plan(registry, ws, chain)
+            results, results_cause, ancestors_cause = _results_plan(registry, ws, chain)
     writing = set(training_manager.writing_run_dirs())
     live = False
     for run_dir in _run_dirs(ws, runs):
@@ -990,7 +1026,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         _sources_dir=sources_dir, _not_trainable=not_trainable,
         _workspace_files=workspace_files, _ancestor_logs=ancestor_logs,
         _ancestor_generations=chain.ancestors if chain is not None else (),
-        _registry=registry)
+        _registry=registry, _ancestors_results_cause=ancestors_cause)
 
 
 def _reads_less(plan: ExportPlan, form: ExportForm) -> bool:
@@ -1010,8 +1046,9 @@ def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
     trained now), ``name`` (A.5's words, or taken in the transfer folder),
     ``sources`` (with the box ticked: none named, not all kept, no usable
     source files folder), ``results`` (with the results box ticked: no
-    results registry, one refused, a result that cannot travel; and a
-    package that would list more than `MAX_MEMBERS` files), ``ancestors`` (a
+    results registry, one refused, a result of a run that goes that cannot
+    travel, `ExportPlan.results_cause_for` with the form's ancestors box; and
+    a package that would list more than `MAX_MEMBERS` files), ``ancestors`` (a
     lineage longer than an export is given, `lineage_argument`),
     ``transfer_dir`` (not set, not there now, refused, not writable) and
     ``space`` (the package and its margin, §D.3:
@@ -1050,8 +1087,9 @@ def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
     if form.include_sources and plan.sources_cause is not None:
         problems[SOURCES] = plan.sources_cause
     if form.model is not None:
-        if form.include_results and plan.results_cause is not None:
-            problems[RESULTS] = plan.results_cause
+        cause = plan.results_cause_for(form.include_ancestors)
+        if form.include_results and cause is not None:
+            problems[RESULTS] = cause
         try:
             lineage_argument(plan.lineage(form.include_ancestors))
         except TransferRefused as exc:
@@ -1546,6 +1584,24 @@ def _not_complete(item: Any) -> str:
     return _sentence(f"The package is not readable: {item.problem}")
 
 
+def _adds_nothing_words(preview: ImportPreview, include_results: bool) -> str:
+    """**Why an import that adds nothing is refused** (`ImportPreview.adds_nothing`):
+    everything in it here already, or, with the results box ticked and a
+    test result that cannot be added (no results registry, one that cannot
+    be used, not the room its check needs, a version or run of its id here
+    that holds other bytes), everything else here and why the results
+    cannot be added: the one cause, else that result's own (review Q5-R2).
+    Test results not here are never said to be here."""
+    if include_results:
+        for label, run_id, state in preview.results:
+            if state != "not_added":
+                continue
+            cause = (preview.results_cause or preview.results_causes.get(f"{label}/{run_id}")
+                     or preview.results_causes.get(label))
+            return _sentence(f"{NOTHING_ELSE_HERE}: {cause}" if cause else NOTHING_ELSE_HERE)
+    return EVERYTHING_HERE
+
+
 def check_import(form: ImportForm, preview: Optional[ImportPreview] = None,
                  environ: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """**Every problem of `form` that can be known before the import starts**,
@@ -1556,7 +1612,9 @@ def check_import(form: ImportForm, preview: Optional[ImportPreview] = None,
     workspace's: not a workspace name, or taken here), ``runs`` (another run
     of a name is here), ``fixture`` (the fixture here differs, for a gene or
     patients-like-me run), ``here`` (nothing to add, test results included
-    while the form's box is ticked: `ImportPreview.adds_nothing`) and
+    while the form's box is ticked: `ImportPreview.adds_nothing`; with the
+    box ticked and test results that cannot be added, why not,
+    `_adds_nothing_words`) and
     ``space`` (the bytes to copy and `MIN_FREE_BYTES` where the workspaces
     are, §D.3). Test results that cannot be added are no problem: they are
     not added (▲) and the rest is imported (I.3.5). `preview` is
@@ -1607,7 +1665,7 @@ def check_import(form: ImportForm, preview: Optional[ImportPreview] = None,
             problems.setdefault(FIXTURE, f"Its gene fixture differs from {preview.into}'s, so "
                                          f"the run {run} cannot be added.")
     if preview.adds_nothing(form.include_results):
-        problems[HERE] = EVERYTHING_HERE
+        problems[HERE] = _adds_nothing_words(preview, form.include_results)
     if preview.free_bytes is not None and preview.need_bytes \
             and preview.free_bytes < preview.need_bytes + MIN_FREE_BYTES:
         problems[SPACE] = (f"Needs {size_words(preview.need_bytes + MIN_FREE_BYTES)} free here, "

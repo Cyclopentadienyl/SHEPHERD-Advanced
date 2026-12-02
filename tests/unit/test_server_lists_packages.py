@@ -35,13 +35,15 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _package(folder: Path, *, workspace: str = "demo") -> pf.Manifest:
+def _package(folder: Path, *, workspace: str = "demo", revision: str | None = None,
+             dirty: bool | None = None) -> pf.Manifest:
     """A whole workspace package at `folder`: the eight files the split
-    manifest binds, with bytes of their own, and its record."""
+    manifest binds, with bytes of their own, and its record (stating the
+    exporting server's `revision` and `dirty` flag as given)."""
     files = {path: f"{path} of {folder.name}\n".encode("utf-8", "surrogateescape")
              for path in pf.workspace_paths(build_record=False, fixture=False)}
     manifest = pf.Manifest(
-        created_at="2026-12-01T09:30:00Z", contents="workspace", revision=None, dirty=None,
+        created_at="2026-12-01T09:30:00Z", contents="workspace", revision=revision, dirty=dirty,
         exporter_job_id=JOB, workspace_name=workspace,
         fingerprint=_sha(files["workspace/split_manifest.json"]), gene_fixture=False,
         built_at=None, model=None, runs=(), sources=(),
@@ -73,7 +75,7 @@ def _states(listing):
 def test_each_package_is_listed_by_name_in_its_state(transfer):
     """§C.1's four states: whole; a file missing and one cut short; a record
     its reader refuses, and a member that is a link; a newer format."""
-    whole = _package(transfer / "whole")
+    whole = _package(transfer / "whole", revision="88bbccd4a1b2", dirty=True)
     _package(transfer / "short")
     (transfer / "short" / "workspace" / "kg.json").unlink()
     (transfer / "short" / "workspace" / "num_nodes.json").write_bytes(b"cut")
@@ -106,9 +108,15 @@ def test_each_package_is_listed_by_name_in_its_state(transfer):
         _sha((transfer / "whole" / pf.MANIFEST_NAME).read_bytes()))
     assert (item.size_bytes, item.files, item.runs, item.models, item.sources, item.missing) == (
         whole.size_bytes, len(whole.members), 0, 0, 0, ())
+    # Who made it, as its record states (E.2 I4's "Exported by", review
+    # Q5-RB-2), and no test results in a workspace package (Q5-RB-1).
+    assert (item.revision, item.dirty, item.results) == ("88bbccd4a1b2", True, 0)
     short = next(item for item in listing.items if item.name == "short")
     assert short.missing == ("workspace/kg.json", "workspace/num_nodes.json")
     assert short.files == len(whole.members)
+    assert (short.revision, short.dirty) == (None, None)
+    newer = next(item for item in listing.items if item.name == "newer")
+    assert (newer.revision, newer.dirty, newer.results) == (None, None, 0)
 
 
 def test_dot_entries_files_and_folders_without_a_record_are_not_packages(transfer):

@@ -1847,8 +1847,13 @@ class PackageItem:
     workspace's name and dataset fingerprint, how many runs it carries
     (`runs`; each a model with its saved files), how many checkpoint files
     those hold (`models`), how many source files (`sources`), the listed
-    files not there or shorter than listed (`missing`) and how many files it
-    lists (`files`). Every value from the record is a claim, for display.
+    files not there or shorter than listed (`missing`), how many files it
+    lists (`files`), how many test results it carries (`results`, its kept
+    reports: the Holds column's "test results", I.6.3; 0 when none or the
+    record was not read) and the code that wrote it (`revision`, the
+    exporting server's commit, and `dirty`, whether it had local changes;
+    None when not recorded: E.2 I4's "Exported by"; reviews Q5-RB-1 and
+    Q5-RB-2). Every value from the record is a claim, for display.
     For a ``newer`` or ``unreadable`` package whose record was not read as
     one (no record values), `size_bytes` is its folder's bytes on the drive,
     measured from the stats of its files (`_folder_bytes`, no file opened:
@@ -1869,6 +1874,9 @@ class PackageItem:
     sources: int
     missing: Tuple[str, ...]
     files: Optional[int] = None
+    results: int = 0
+    revision: Optional[str] = None
+    dirty: Optional[bool] = None
 
 
 #: Why an entry is not read as a package (C.1 and A.4's words, said after "Not readable: ").
@@ -1998,6 +2006,8 @@ def judge_package(entry: Path) -> Tuple[PackageItem, Optional[Any]]:
         models=sum(len(run.checkpoints) for run in manifest.runs),
         sources=len(manifest.sources),
         missing=tuple(sorted((*scan.missing, *scan.short))), files=len(manifest.members),
+        results=len(manifest.results.reports) if manifest.results is not None else 0,
+        revision=manifest.revision, dirty=manifest.dirty,
     ), scan
 
 

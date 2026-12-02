@@ -1367,6 +1367,23 @@ def test_folder_facts_name_the_drive_and_the_folder_never_by_path(drive, monkeyp
     facts = packages.folder_facts(folder)
     assert (facts.drive_name, facts.folder_name, facts.own_disk) == (None, "shepherd", True)
 
+    # Review Q5-R3: the kernel escapes a newline only, so a volume label (or a
+    # mount's source) holding another line break, a carriage return among
+    # them, splits no line: the drive is found by its own mount point, and
+    # no later field is read as one.
+    for brk in (" ", "\x85", "\x0c", "\r"):
+        label = tmp_path / "media" / "u" / f"A{brk}B"
+        (label / "transfer").mkdir(parents=True)
+        victim = tmp_path / f"victim{ord(brk)}"
+        (victim / "transfer").mkdir(parents=True)
+        odd = tmp_path / f"mountinfo-{ord(brk)}"
+        odd.write_bytes(
+            ("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+             f"50 22 8:49 / {label} rw - vfat /dev/sdd1 rw\n"
+             f"51 22 0:60 / /mnt/x{brk}y rw - fuse.z {victim} rw\n").encode())
+        assert packages._mount_point(label / "transfer", odd) == label
+        assert packages._mount_point(victim / "transfer", odd) == Path("/")
+
 
 def test_the_preview_says_what_this_registry_would_do_with_the_test_results(
         measured, made_results, drive, b, manager, monkeypatch, tmp_path):
@@ -1423,23 +1440,68 @@ def test_the_preview_says_what_this_registry_would_do_with_the_test_results(
 
 def test_the_no_space_words_are_the_job_s():
     """The import's cause when the registry has not the room the check needs
-    is the job's own sentence (`package_results`), restated by the service."""
+    is the job's own sentence (`package_results`), restated by the service
+    without its full stop: the four causes a page says after "Test results
+    not added: " are clauses of one form, lowercase with no stop of their
+    own (review Q5-RB-5)."""
     from src.api.services import packages
     from src.evaluation import package_results
 
-    assert packages.RESULTS_NO_SPACE == package_results._NO_SPACE
+    assert packages.RESULTS_NO_SPACE + "." == package_results._NO_SPACE
     from src.evaluation.package_transfer import REGISTRY_UNUSABLE
 
     assert packages.REGISTRY_UNUSABLE == REGISTRY_UNUSABLE
+    for cause in (packages.NO_REGISTRY_HERE, packages.REGISTRY_UNUSABLE,
+                  packages.RESULTS_NO_SPACE.format(need="2.0 GB", free="1.0 GB"),
+                  packages.RESULTS_LEFT_OUT):
+        assert cause == cause.strip() and cause[0].islower(), cause
+        assert not cause.endswith((".", "?", "!")), cause
 
 
-def test_new_test_results_are_something_to_add_only_while_the_box_is_ticked(
-        measured, made_results, drive, b, manager, monkeypatch, tmp_path):
-    """I.3.8: the same dataset here with both runs, the fixture and every
-    source: only the test results are new. Ticked, the package is importable
-    (`adds_nothing` False); unticked, everything in it is here already, and
-    the start refuses."""
+def test_the_listing_says_how_many_test_results_a_package_carries(made, made_results, drive,
+                                                                    monkeypatch):
+    """Review Q5-RB-1 (I.6.3's Holds column, "…, test results, sources"):
+    each listed package says from its record how many test results it
+    carries, none for a package that carries none, with the revision and
+    local-changes flag its record states (Q5-RB-2), so a page draws each
+    row without a preview."""
     from src.api.services import packages
+    from src.kg.package_format import read_manifest
+
+    _serve(monkeypatch, transfer=drive)
+    with_results, without = _on(drive, made_results), _on(drive, made["model"])
+
+    listed = {item.name: item for item in packages.server_lists.list_packages().items}
+
+    for package, count in ((with_results, 1), (without, 0)):
+        manifest = read_manifest(package)
+        assert (listed[package.name].results, listed[package.name].revision,
+                listed[package.name].dirty) == (count, manifest.revision, manifest.dirty)
+
+    # Its kept reports are counted, not its data versions: a record stating
+    # two reports on its one version lists two.
+    from dataclasses import replace
+
+    import src.kg.package_format as package_format
+
+    real = package_format.scan_package
+
+    def scan(entry):
+        found = real(entry)
+        results = found.manifest.results
+        (report,) = results.reports
+        twice = replace(results, reports=(report, replace(report, run_id="another-run")))
+        return replace(found, manifest=replace(found.manifest, results=twice))
+
+    monkeypatch.setattr(package_format, "scan_package", scan)
+    item, _scan = packages.server_lists.judge_package(with_results)
+    assert (item.results, len(read_manifest(with_results).results.versions)) == (2, 1)
+
+
+def _only_results_new(measured, made_results, drive, b, monkeypatch, registry):
+    """B holding A's dataset as ``here`` with both runs, the fixture and every
+    source: only the package's test results are new. `registry` the results
+    registry in effect (None: unset). The package's folder on the drive."""
     from src.utils.checkpoint_paths import RUNS_DIRNAME
 
     root, sources = b
@@ -1449,10 +1511,21 @@ def test_new_test_results_are_something_to_add_only_while_the_box_is_ticked(
                         here / RUNS_DIRNAME / LAYOUT / measured.runs[task])
     shutil.rmtree(sources)
     shutil.copytree(measured.sources, sources)
+    _registry(monkeypatch, registry)
+    return _on(drive, made_results)
+
+
+def test_new_test_results_are_something_to_add_only_while_the_box_is_ticked(
+        measured, made_results, drive, b, manager, monkeypatch, tmp_path):
+    """I.3.8: the same dataset here with both runs, the fixture and every
+    source: only the test results are new. Ticked, the package is importable
+    (`adds_nothing` False); unticked, everything in it is here already, and
+    the start refuses."""
+    from src.api.services import packages
+
     registry = tmp_path / "registry-b"
     registry.mkdir()
-    _registry(monkeypatch, registry)
-    package = _on(drive, made_results)
+    package = _only_results_new(measured, made_results, drive, b, monkeypatch, registry)
 
     preview = packages.preview_import(package.name)
 
@@ -1468,6 +1541,60 @@ def test_new_test_results_are_something_to_add_only_while_the_box_is_ticked(
     calls = _recorded(manager, monkeypatch)
     _refused_alike(packages.start_import, unticked, problems)
     assert packages.start_import(ticked)["success"] and len(calls) == 1
+
+
+@pytest.mark.parametrize("why", ["no_registry", "unusable", "no_space", "other_version"])
+def test_test_results_that_cannot_be_added_are_refused_by_their_cause_never_as_here(
+        why, measured, made_results, drive, b, manager, monkeypatch, tmp_path):
+    """Reviews Q5-R2 and Q5-RB-3 (§C.4, I.3.5): only the test results are
+    new and, ticked, none can be added: no results registry set, one that
+    cannot be used, not the room its check needs, or a data version of the
+    label here holding other data. The import adds nothing and is refused in
+    words saying why its test results cannot be added (the one cause, else
+    the result's own), not that everything is here; the start refuses
+    alike. Unticked, or with every result here already, everything in it is
+    here already."""
+    from dataclasses import replace
+
+    import src.evaluation.package_results as package_results
+    from src.api.services import packages
+    from src.kg.workspace_build import MIN_FREE_BYTES
+    from src.utils.file_modes import size_words
+    from tests.fixtures.package_world import LABEL
+
+    registry = tmp_path / "registry-b"
+    registry.mkdir()
+    package = _only_results_new(
+        measured, made_results, drive, b, monkeypatch,
+        {"no_registry": None, "unusable": tmp_path / "no-such-registry"}.get(why, registry))
+    if why == "no_space":
+        monkeypatch.setattr(package_results, "_free_bytes", lambda root: 0)
+    if why == "other_version":
+        (registry / "versions" / LABEL).mkdir(parents=True)
+
+    preview = packages.preview_import(package.name)
+
+    assert preview.nothing_to_add is True
+    assert {state for _label, _run, state in preview.results} == {"not_added"}
+    cause = {"no_registry": packages.NO_REGISTRY_HERE, "unusable": packages.REGISTRY_UNUSABLE,
+             "no_space": packages.RESULTS_NO_SPACE.format(
+                 need=size_words(preview.results_bytes + MIN_FREE_BYTES), free=size_words(0)),
+             "other_version": package_results._OTHER_DATA.format(label=LABEL)}[why]
+    assert (preview.results_cause or preview.results_causes[LABEL]) == cause
+    sha256 = preview.item.manifest_sha256
+    ticked = packages.ImportForm(package.name, sha256, None, "here", include_results=True)
+    problems = {packages.HERE: packages._sentence(f"{packages.NOTHING_ELSE_HERE}: {cause}")}
+    assert packages.check_import(ticked, preview) == problems
+    assert problems[packages.HERE] != packages.EVERYTHING_HERE
+    calls = _recorded(manager, monkeypatch)
+    _refused_alike(packages.start_import, ticked, problems)
+    assert calls == []
+
+    everything = {packages.HERE: packages.EVERYTHING_HERE}
+    assert packages.check_import(replace(ticked, include_results=False), preview) == everything
+    here = replace(preview, results=tuple((label, run_id, "already_here")
+                                          for label, run_id, _state in preview.results))
+    assert packages.check_import(ticked, here) == everything
 
 
 def test_an_import_adds_the_test_results_only_with_its_box_ticked(
@@ -1680,6 +1807,59 @@ def test_the_results_follow_the_ancestors_box(measured, tmp_path, monkeypatch, m
     assert plan.total_bytes(True, False, True) - plan.total_bytes(True, False) == 7 * model
     assert plan.total_bytes(True, True, True) - plan.total_bytes(True, True) == \
         7 * (model + base)
+
+
+def test_a_refusal_of_the_ancestors_results_is_a_problem_only_while_they_go(
+        measured, tmp_path, monkeypatch, manager):
+    """Review Q5-R1 (I.2.3): a refusal of the ancestors' test results alone
+    (here, a data version only the base was measured on that a drive cannot
+    hold) is the results box's problem only with the ancestors box ticked;
+    unticked, the model's own results go and the export starts with them,
+    as its job gathers only the checkpoints it carries. A refusal of the
+    model's own run's results is the problem either way."""
+    from src.api.services import packages
+    from src.evaluation import package_results
+
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=measured.root, sources=measured.sources, transfer=drive)
+    _registry(monkeypatch, measured.registry)
+    listed = packages.server_lists.list_checkpoints(WORKSPACE).items
+    digests = {task: {item.sha256 for item in listed if item.run == measured.runs[task]
+                      and item.sha256} for task in ("base", "disease")}
+    words = "The data version demo. has a name a drive cannot hold. Leave out its test results."
+    refusing = set(digests["base"])
+    real = package_results.gather
+
+    def gather(registry, checkpoints, **kw):
+        if refusing & set(checkpoints):
+            raise package_results.ResultsRefused(words)
+        return real(registry, checkpoints, **kw)
+
+    monkeypatch.setattr(package_results, "gather", gather)
+    form = _form(measured)
+    alone, whole = _boxes(form, ancestors=False, results=True), _boxes(form, results=True)
+
+    plan = packages.plan_export(whole)
+
+    assert plan.results_cause is None and set(plan.results) == {False}
+    assert (plan.results_cause_for(False), plan.results_cause_for(True)) == (None, words)
+    assert plan.results[False].reports == 1
+    assert plan.need_bytes(True, False, True) == \
+        plan.need_bytes(True, False) + plan.results[False].size_bytes
+    assert packages.check_export(alone, plan) == {}
+    assert packages.check_export(whole, plan) == {packages.RESULTS: words}
+    calls = _recorded(manager, monkeypatch)
+    _refused_alike(packages.start_export, whole, {packages.RESULTS: words})
+    assert packages.start_export(alone)["success"] and len(calls) == 1
+    assert "--results" in calls[-1][1]["args"]
+
+    refusing.clear()
+    refusing.update(digests["disease"])
+    own = packages.plan_export(whole)
+    assert (own.results, own.results_cause) == (None, words)
+    for box in (alone, whole):
+        assert packages.check_export(box, own) == {packages.RESULTS: words}
 
 
 def test_results_measured_on_one_version_count_it_once_whichever_runs_go():

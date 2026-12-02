@@ -489,8 +489,8 @@ def test_both_boxes_carry_the_lineage_and_the_test_results_through_the_runner(
                                 include_ancestors=False)
     status = _job(manager, packages.start_export(alone))
     assert status["status"] == "completed", status
-    assert [generation.run for generation in read_manifest(
-        drive / "fixture-alone-20261202").lineage] == [base_run]
+    alone_manifest = read_manifest(drive / "fixture-alone-20261202")
+    assert [generation.run for generation in alone_manifest.lineage] == [base_run]
     _server(tmp_path, "q5-b2", registry=False)
     preview = packages.preview_import("fixture-alone-20261202")
     assert preview.lineage_grey == 1
@@ -499,9 +499,26 @@ def test_both_boxes_carry_the_lineage_and_the_test_results_through_the_runner(
     assert status["status"] == "completed", status
     rows = server_lists.list_family("fixture").items
     assert {row.item.run for row in rows} == {child.run}
+    # The grey base is A's base, byte for byte (review Q5-RB-4): its files'
+    # digests, the file the child names among them, how many files it held,
+    # its dataset, and the package that stated it.
+    base_a = [item for item in items.values() if item.run == base_run]
+    on_chain = next(item for item in base_a if item.sha256 == child.parent_sha256)
     for row in rows:  # each of the child's files, lit, under its grey base
         assert (row.parent_state, row.depth) == ("recorded", 0)
         assert [(g["run"], g["carried"]) for g in row.lineage] == [(base_run, False)]
+        (grey,) = row.lineage
+        assert {c["sha256"] for c in grey["checkpoints"]} == {item.sha256 for item in base_a}
+        assert child.parent_sha256 in {c["sha256"] for c in grey["checkpoints"]}
+        assert (grey["files"], grey["dataset_fingerprint"], grey["package"]) == (
+            len(base_a), on_chain.dataset_fingerprint, "fixture-alone-20261202")
+        assert grey["dataset_fingerprint"] == alone_manifest.fingerprint
+    # B2's child is A's, byte for byte, on A's dataset.
+    assert {(item.run, item.filename): item.sha256
+            for item in server_lists.list_checkpoints("fixture").items} == {
+        key: item.sha256 for key, item in items.items() if item.run == child.run}
+    assert server_lists.list_workspaces().items[0].dataset_fingerprint == \
+        alone_manifest.fingerprint
     assert {item.run for item in server_lists.list_checkpoints("fixture").items} == {child.run}
     assert [run for run, _files_ in server_lists.listed_runs("fixture")] == [
         f"gatv2/{child.run}"]
