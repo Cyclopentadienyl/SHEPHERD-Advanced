@@ -917,6 +917,67 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   (`test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows`, run beside the variants; it passes
   alone); `test_package_export.py`, `test_package_import.py`, `test_job_slots.py`: 197 passed;
   `test_webui_shell.py` (the six topics registered once): 165 passed. `lint-imports`: 5 kept, 0 broken.
+- **2026-12-02, lane P5-D (F.1, F.2): the Datasets package panel in a module of its own.**
+  `src/webui/components/datasets_packages.py` holds the panel (`create_package_panel(ctx, PackageHost)` returning
+  `PackageView`), its builders, `settle` (F.1's `opening_place` is `settle(..., opening=True)`; a build that ended
+  later than an unfinished package job keeps the place, `build_job`), `draw`, the handlers, the tick's package watch
+  and its `PAGE_CSS` (appended to `datasets_page.PAGE_CSS`); `datasets_page.py` wires it to the shared `place`, the
+  footers, the details and the selection. The two forms are two field groups in one panel, so E.2's Workspace name
+  is `#shep-ds-pkg-target` (E.5's Package name keeps `#shep-ds-pkg-name`), the boxes `#shep-ds-pkg-results` and
+  `#shep-ds-pkg-sources`. The package table is written in the openers' own answer, not by a later step, so no
+  layout pass runs on a half-drawn place. `build_form.settle` leaves the package places as they are
+  (`PACKAGE_PLACES`) and `draw` shows the build's panel for `place in (FORM, JOB)`, as F.2 says.
+- **2026-12-02, lane P5-D (F.2, F.4): the package watch composed onto the page's one poll.** F.2's `Watch`
+  generalisation of `sources_view.data_job_poll` is not built (this lane touches `sources_view.py` only for the
+  acquired words). `datasets_packages.watch_poll(base)` wraps `sv.data_job_poll({...})`: still one listener and one
+  request a tick; on Workspaces only, and only while the data slot is held or the last tick saw a job busy, it reads
+  `package_panel.read_job` and hands a change (`sv.signature`) to the panel's one redraw. The tick takes 5 inputs and
+  6 outputs; `test_webui_datasets.py`'s pin finds `_poll` in the package module.
+- **2026-12-02, lane P5-D (E.1, E.4): the openers' lines.** Causes both list buttons share are New workspace…'s line,
+  naming both (`build_form.new_state`: D8 and the workspaces folder with `control="shep-ds-new shep-ds-import"`; the
+  slot line `build_form.slot_line`, whose "Show it ›" also opens a package job, `data-act="show-package"`). Import
+  package…'s own line says only the transfer folder unset or refused (`transfer_notice`; one not there now dims
+  nothing). In the details footer, Use's note names Export… too for the causes they share (`control="shep-ds-use
+  shep-ds-export"`); Export…'s own line says only its own causes. A footer note with nothing to say takes no row
+  (`style.SAYS_NOTHING`).
+- **2026-12-02, lane P5-D (E.3, I.12 item 10): Imported (UTC).** The time alone while the import's own outcome leads
+  the details (this tab's import, whose lead names the package); selected later, with no lead, the row reads
+  "2026-12-01 07:52, from demo-20261201" (E.3's words), so the package is said once either way. `fresh` is
+  `{"name", "line", "imported"}` (`datasets_page.fresh_line`).
+- **2026-12-02, lane P5-D (E.8): a read-only viewer's ended job.** It shows the lead and its Details from the record
+  and no refilled form (no form opens for a request D8 refuses); Close stays.
+- **2026-12-02, lane P5-D (E.9): no scroll on opening when stacked.** `build_form.SHOW_JS` is the "Show it ›" act,
+  not a scroll, and the Datasets page has no row-to-detail scroll: stacked, the page scrolls as a whole and a form or
+  a job opens under the list, as the build's form does. Not built; the walk holds the primary and Cancel in the
+  window side by side only.
+- **2026-12-02, lane P5-D (I.12 item 33): `renderers.run_words_html`'s fact after its separator.** At the display
+  floor the best-weights line and a model's row broke "disease · GATv2" / "2026-11-29 09:10" (the walk's
+  `chain-break`) and then ended a line with " · " (`sep-end`). The fact after the separator is now one unit
+  (`shep-nowrap`) and the separator the shared `SEP`, which the layout pass does not draw at a line's end. Files
+  outside the lane, each a minimal change: `src/webui/components/renderers.py`, P5-0's pin in
+  `tests/unit/test_webui_package_panel.py`.
+- **2026-12-02, lane P5-D: not changed.** `sources_view.py` (E.11's "From a package" is P5-0's
+  `renderers.acquired_words`) and `data_locations.py` (E.11's Transfer folder row was built before this lane). The
+  walk's "each fingerprint once" leaves out the states where the selected workspace's details hold the place (its
+  fingerprint in its row and its details, as before this lane).
+- **2026-12-02, lane P5-D: the checks as run.** `tests/unit/test_webui_datasets_packages.py`: 25 tests of what
+  renders and of the handlers (escaping, D8 first on every handler, the form submitted by listed names, the tick's
+  watch), and two browser tests under the browser slot: the walk of every state (19 an operator reaches, from the
+  openers to an import's and an export's ends, 5 a read-only viewer reaches; `walk_ui`, `ui_problems`,
+  `layout_problems`, `repeat_problems`) and an operator's whole round on the real page (import, its end handed over by
+  the tick, Show it in Models ›, export, its end, Close). 47 broken variants, each applied in place, its test run and
+  the file restored: all caught, after four the first pass missed were answered (one variant written wrong; three weak
+  tests strengthened, one of which hid a fault: a taken suggested name read the empty field's words, not C.2's). The
+  walk found and the lane fixed: the run words' separator ending a line at the display floor (above), the list's
+  `aria-current` kept beside an export job (the place moved by Export package before the redraw read it: the panel's
+  record now keeps the mark drawn, `Drawn.marked`). Related test files once (`test_webui_datasets.py`,
+  `test_webui_package_panel.py`, `test_answers_hold_plain_data.py`, `test_webui_renderers.py`, `test_webui_sources.py`,
+  `test_webui_help.py`, `test_operator_access.py`, `test_server_lists.py`, `test_training_page.py`,
+  `test_evaluation_import.py`, `test_webui_style.py`, `test_webui_button_contrast.py`,
+  `tests/integration/test_workspace_build_job.py` with the new file): 857 passed and 3 failed on pins this lane moves
+  (the poll's 6 outputs; the box's help titled by its label; the help walk's checkbox set, which leaves out the box
+  drawn only in the import form), all passing after; `test_webui_shell.py`: 165 passed. `lint-imports`: 5 kept, 0
+  broken. Screenshots: 49, every state at 1850 x 960 and 1280 x 720, the import preview also at 960 x 1080.
 
 ---
 
