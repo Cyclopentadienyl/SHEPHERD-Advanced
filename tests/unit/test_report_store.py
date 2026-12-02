@@ -945,15 +945,28 @@ def _damaged(path: Path, how: str) -> None:
         path.write_bytes(path.read_bytes() + b" " * 64_000)
     elif how == "a key twice":
         path.write_bytes(path.read_bytes()[:-1] + b',"package":"x"}')
+    elif how == "a dangling link":
+        path.unlink()
+        path.symlink_to(path.with_name("gone.json"))
+    elif how == "an impossible time":
+        path.write_bytes(json.dumps({**json.loads(path.read_bytes()),
+                                     "imported_at": "2026-13-45T25:61:61Z"}).encode())
+    elif how == "a package that is no name":
+        path.write_bytes(json.dumps({**json.loads(path.read_bytes()),
+                                     "package": "p\n\u202eevil"}).encode())
 
 
 @pytest.mark.parametrize("how", ["not json", "a key more", "a key less", "another format",
-                                 "a link", "a folder", "too large", "a key twice",
+                                 "a link", "a dangling link", "a folder", "too large",
+                                 "a key twice", "an impossible time", "a package that is no name",
                                  "other report bytes"])
 def test_a_mark_that_cannot_be_read_or_names_other_bytes_cannot_be_verified(tmp_path, how):
     """Never "here" (skill §6): a mark the scan cannot read by its exact keys, or
     one naming other report bytes, puts its run in ``imported_unread``, and its
-    problem names the file, never a value from it."""
+    problem names the file, never a value from it. A link that leads nowhere
+    is a mark that cannot be read, not a run without one (review Q2-R3); a time
+    the calendar does not have and a package that is no plain name are no
+    mark (review Q2-R7)."""
     first = _stored(tmp_path)
     if how == "other report bytes":
         _mark(first, report_sha256="f" * 64)
@@ -977,12 +990,17 @@ def test_a_mark_is_written_once_and_holds_only_what_a_mark_may(tmp_path):
     assert (first.parent / IMPORTED_FILE).read_bytes() == before
 
     second = _stored(tmp_path)
-    for bad in ({"package": ""}, {"package": "x" * 201}, {"report_sha256": "E" * 64},
-                {"revision": "not hex"}, {"manifest_sha256": None}):
+    for bad in ({"package": ""}, {"package": "x" * 201}, {"package": "p\n\u202eevil"},
+                {"package": "../p"}, {"report_sha256": "E" * 64}, {"revision": "not hex"},
+                {"manifest_sha256": None}):
         with pytest.raises(ValueError, match="Nothing was written"):
             _mark(second, **bad)
     assert not (second.parent / IMPORTED_FILE).exists()
-    assert _mark(second, revision=None)["revision"] is None
+    # The package's folder name, as the transfer folder lists it: one copied on
+    # a drive ("… - Copy") is still a package the import names its marks by.
+    mark = _mark(second, package="Demo disease - Copy", revision=None)
+    assert mark["revision"] is None
+    assert read_imported(second.parent, _sha(second)) == (mark, None)
 
 
 def test_the_mark_never_depends_on_the_usage_history(tmp_path):

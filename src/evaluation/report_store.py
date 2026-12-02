@@ -580,19 +580,35 @@ def scan_report_store(version: "CohortVersionRead") -> StoreScan:
 # ---------------------------------------------------------------------------
 # The mark of a run imported from a package (SPEC I.5)
 # ---------------------------------------------------------------------------
+def _utc_time(value: Any) -> bool:
+    """Whether `value` is a time `_utc` writes: its exact shape, and a time
+    the calendar has (no 13th month, no 61st second)."""
+    if not (isinstance(value, str) and _UTC_TIME.fullmatch(value)):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
 def _mark_problem(mark: Any) -> Optional[str]:
     """Why `mark` is not a mark this version reads, naming the field and
     never its value, or None: exactly `_IMPORTED_KEYS`, the format, a
-    package name of at most 200 characters, a UTC time, three digests and a
-    revision (hex) or null."""
+    package name (its folder's: one plain name, `plain_name_problem`, of at
+    most 200 characters), a UTC time the calendar has, three digests and a
+    revision (hex) or null. The writer holds a mark to the same rule."""
+    from src.utils.file_modes import plain_name_problem
+
     if not isinstance(mark, dict) or sorted(mark) != list(_IMPORTED_KEYS):
         return "it does not hold exactly the keys of a mark"
     if mark["format"] != _IMPORTED_FORMAT:
         return "its format is not one this version reads"
     package = mark["package"]
-    if not (isinstance(package, str) and package.strip() and len(package) <= _TEXT_MAX_CHARS):
+    if not (isinstance(package, str) and package.strip() and len(package) <= _TEXT_MAX_CHARS
+            and plain_name_problem(package) is None):
         return "its package is not a name"
-    if not (isinstance(mark["imported_at"], str) and _UTC_TIME.fullmatch(mark["imported_at"])):
+    if not _utc_time(mark["imported_at"]):
         return "its imported_at is not a time in UTC"
     for key in ("checkpoint_sha256", "manifest_sha256", "report_sha256"):
         if not (isinstance(mark[key], str) and _DIGEST.fullmatch(mark[key])):
