@@ -116,9 +116,11 @@ __all__ = [
     "FamilyRow",
     "IntakeFileItem",
     "Listing",
+    "MAX_NOT_PACKAGES",
     "MAX_PACKAGES",
     "PackageItem",
     "ParentLookup",
+    "RecordedIndex",
     "ReportItem",
     "ServerListRefused",
     "SourceItem",
@@ -135,7 +137,9 @@ __all__ = [
     "list_workspaces",
     "listed_runs",
     "locate_checkpoint",
+    "parent_lookup",
     "record_matches",
+    "recorded_generations",
     "resolve_checkpoint",
     "resolve_cohort_version",
     "judge_package",
@@ -186,13 +190,16 @@ class Listing:
     """A list as the server offers it now: its items, or why it offers none
     (`problem`, in words an operator can act on). The transfer folder's list
     (`list_packages`) also counts the folders it skipped as not packages
-    (`skipped`) and the packages past its cap, never judged (`more`); every
-    other list leaves both 0."""
+    (`skipped`) and names the first `MAX_NOT_PACKAGES` of them by name
+    (`not_packages`, a name that is not text with backslash escapes; the
+    rest are `skipped` less those), and counts the packages past its cap,
+    never judged (`more`); every other list leaves them 0 and empty."""
 
     items: Tuple[Any, ...]
     problem: Optional[str] = None
     skipped: int = 0
     more: int = 0
+    not_packages: Tuple[str, ...] = ()
 
     @property
     def available(self) -> bool:
@@ -296,6 +303,16 @@ class CheckpointItem:
     records in the same scan, never from a file's name; a page names the best
     save from them and `validation` (`renderers.best_saves`).
 
+    `best_weights_run` is the run (its identity, as `run_key`) that holds
+    early stopping's best weights when the file records them in another
+    run's file (`ListedCheckpoint.best_weights`, resolved beside the file as
+    Continue resolves it, `run_plan.resolve_recorded_file`): a continued
+    run whose best epoch came before it continued names its parent's file.
+    `None` where they are in the file's own run, in the file itself, or not
+    recorded, and for a file not read. A package's export says by it that a
+    run it leaves out holds them (`docs/working/packages/SPEC.md` I.2.1,
+    `packages.ExportPlan.best_weights_in`).
+
     `architecture`, `run` and `filename` are text as every answer shows them,
     a name that is not text with backslash escapes; `key` is the entry's
     identity, apart from those names (`checkpoint_paths.listing_key`, BACKLOG
@@ -343,6 +360,7 @@ class CheckpointItem:
     selection: Optional[Dict[str, str]] = None
     in_best_k: Optional[bool] = None
     split_seed: Optional[int] = None
+    best_weights_run: Optional[str] = None
 
     def __post_init__(self) -> None:
         from src.utils.checkpoint_paths import listing_key
@@ -365,12 +383,19 @@ class ReportItem:
     incomplete: machine values that decide nothing), ``differing``,
     ``disagreeing_runs`` (every run carrying a differing report) and
     ``problems`` (empty but on an operator's listing); `None` when the run's
-    state was not read or it kept no report."""
+    state was not read or it kept no report. `measured` is where its report
+    was measured, for the same bytes, from the same scan
+    (`record_states.measured_where`, `docs/working/packages/SPEC.md` I.5):
+    ``where`` (``here``, ``another_server``, the mark a package import wrote
+    beside it, or ``cannot_be_verified``), and for another server
+    ``package``, ``imported_at`` and ``revision``; `None` exactly when
+    `contest` is (no state read, or no report kept)."""
 
     run_id: str
     state: Optional[Dict[str, Any]]
     problem: Optional[str]
     contest: Optional[Dict[str, Any]] = None
+    measured: Optional[Dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -857,9 +882,24 @@ def list_checkpoints(
             selection=({"monitor": entry.selection[0], "mode": entry.selection[1]}
                        if entry.selection is not None else None),
             in_best_k=entry.in_best_k,
+            best_weights_run=_best_weights_run(entry) if read else None,
             **summary,
         ))
     return Listing(tuple(item for item in items if record_matches(item, task, learning_stage)))
+
+
+def _best_weights_run(entry: Any) -> Optional[str]:
+    """The run (`run_key`) whose file holds early stopping's best weights,
+    when a listed file names one in another run (`ListedCheckpoint.best_weights`,
+    resolved by `checkpoint_paths.recorded_file_run`, by name as Continue
+    resolves it); None for its own run, for none, or for a name that is not
+    inside a run's checkpoint directory. Reads nothing."""
+    from src.utils.checkpoint_paths import recorded_file_run, run_key
+
+    if entry.best_weights is None:
+        return None
+    run_dir = recorded_file_run(entry.run_dir, entry.best_weights[0])
+    return run_key(run_dir) if run_dir is not None else None
 
 
 def listed_runs(workspace: Any, *, environ: Optional[Mapping[str, str]] = None
@@ -921,6 +961,14 @@ def record_matches(item: Any, task: Optional[str] = None,
 #: ``("absent", None)``.
 ParentLookup = Callable[[str, str], Tuple[str, Optional[str]]]
 
+#: The generations a workspace's package imports recorded (`recorded_generations`),
+#: by the SHA-256 of each of their checkpoint files: each generation as its
+#: import record keeps it (`docs/working/packages/SPEC.md` I.1.7: layout, run,
+#: task, stage, operation, family, dataset fingerprint, parent run and digest,
+#: files, checkpoints, ``carried``), with the package's name (``package``) and
+#: the import's time (``imported_at``). The newest record wins a digest.
+RecordedIndex = Mapping[str, Mapping[str, Any]]
+
 #: The groups of a family view, in order: the model families and the files
 #: whose record or read was refused (with why; a file without a model spec
 #: among them).
@@ -935,9 +983,17 @@ class FamilyRow:
     ancestors above the file. `parent_state` says where the exact parent file
     its record names is: "listed" (`parent` is that file's key,
     ``architecture/run/file``), "elsewhere" (`parent_workspace`, another listed
-    workspace, holds those bytes) or "unavailable" (`parent_problem` says why);
-    `None` for a file with no parent. `context` marks a row a filter kept only
-    because a kept file descends from it (a task's base)."""
+    workspace, holds those bytes), "recorded" (no run here holds it, and a
+    package import into this workspace recorded the run it is in: `lineage`
+    is that grey chain, nearest first, `docs/working/packages/SPEC.md` I.4) or
+    "unavailable" (`parent_problem` says why); `None` for a file with no
+    parent. `context` marks a row a filter kept only because a kept file
+    descends from it (a task's base).
+
+    `lineage` holds the recorded generations a ``recorded`` row's parent
+    leads through (`RecordedIndex`'s entries, plain data), empty otherwise.
+    **A grey generation is never an item**: it is not in the listing, so no
+    list, select or job input can offer it; only the family view draws it."""
 
     item: CheckpointItem
     group: str
@@ -948,6 +1004,7 @@ class FamilyRow:
     parent_workspace: Optional[str] = None
     parent_problem: Optional[str] = None
     context: bool = False
+    lineage: Tuple[Mapping[str, Any], ...] = ()
 
 
 def _row_key(item: CheckpointItem) -> str:
@@ -970,9 +1027,53 @@ def _parent_not_read(run: str, sha256: str, workspace: Optional[str] = None,
             f"one is the parent ({sha256[:12]}) cannot be said")
 
 
+def _grey_chain(recorded: RecordedIndex, run: str, sha256: str,
+                listed: Mapping[str, Any]) -> Tuple[Mapping[str, Any], ...]:
+    """The recorded generations a parent leads through, nearest first (I.4
+    rule 4): the generation `recorded` holds the parent's digest under the
+    parent's run name, then each one's parent by its digest while the run
+    name matches; it stops at a missing link, at a digest `listed` in this
+    workspace (that run is lit), at `LINEAGE_MAX` steps or at a cycle."""
+    from src.kg.package_format import LINEAGE_MAX
+
+    chain: List[Mapping[str, Any]] = []
+    seen: set = set()
+    generation = recorded.get(sha256)
+    while generation is not None and generation.get("run") == run \
+            and len(chain) < LINEAGE_MAX:
+        identity = (generation.get("layout"), generation.get("run"))
+        if identity in seen:
+            break
+        seen.add(identity)
+        chain.append(generation)
+        run, sha256 = generation.get("parent_run"), generation.get("parent_sha256")
+        if not isinstance(run, str) or not isinstance(sha256, str) or sha256 in listed:
+            break
+        generation = recorded.get(sha256)
+    return tuple(chain)
+
+
+def recorded_generations(records: Any) -> Dict[str, Dict[str, Any]]:
+    """**The index of every generation a workspace's import records keep**
+    (`RecordedIndex`, I.4): from `package_format.read_import_records`' answer
+    (newest first; a record it cannot read is skipped there), each
+    generation by the digest of each of its checkpoints, with the package's
+    name and the import's time; the newest record wins a digest. Reads
+    nothing."""
+    index: Dict[str, Dict[str, Any]] = {}
+    for record in records:
+        package = record["package"]["name"]
+        for generation in record.get("lineage") or ():
+            entry = {**generation, "package": package, "imported_at": record["imported_at"]}
+            for checkpoint in generation["checkpoints"]:
+                index.setdefault(checkpoint["sha256"], entry)
+    return index
+
+
 def family_rows(
     items: Tuple[CheckpointItem, ...], *, lookup: Optional[ParentLookup] = None,
     task: Optional[str] = None, learning_stage: Optional[str] = None,
+    recorded: Optional[RecordedIndex] = None,
 ) -> Tuple[FamilyRow, ...]:
     """A workspace's checkpoints as families (README §1, "Parents and the
     family tree"), from the items of one listing (`list_checkpoints`), so the
@@ -981,18 +1082,25 @@ def family_rows(
     **Each child sits under the exact file its record names**, matched by
     SHA-256, never by run or name: a run's other files are other bytes. A
     child whose parent is not listed here is looked up by `lookup` (another
-    listed workspace, `list_family`), and otherwise reads "parent
-    unavailable" with why. Families are grouped by the family id of their
-    topmost listed file, the family with the newest file first; within one,
-    each file is followed by its children, in listing order. Files whose
-    record was refused or not read (a file without a model spec among them)
-    are the last group.
+    listed workspace, `list_family`); then in `recorded`, the generations
+    this workspace's package imports recorded (`recorded_generations`):
+    a parent held there under its run's name is ``recorded``, with its grey
+    chain (`FamilyRow.lineage`, `docs/working/packages/SPEC.md` I.4), drawn
+    from the record only and never an item; otherwise it reads "parent
+    unavailable" with why. A run here always wins: a parent listed here by
+    its digest is ``listed``, and a run of its name here that cannot be read
+    or holds other bytes stays "unavailable", whatever an import recorded.
+    Families are grouped by the family id of their topmost listed file, the
+    family with the newest file first; within one, each file is followed by
+    its children, in listing order. Files whose record was refused or not
+    read (a file without a model spec among them) are the last group.
 
     `task` and `learning_stage` keep the matching model files and, as context
     rows, the listed files they descend from (a task's base); the refused
     group names neither, so a filter leaves it out.
     """
     lookup = lookup or (lambda run, sha256: ("absent", None))
+    recorded = recorded or {}
     models = [item for item in items if item.record == "model"]
     by_digest: Dict[str, List[CheckpointItem]] = {}
     for item in models:
@@ -1006,6 +1114,7 @@ def family_rows(
 
     parent_of: Dict[str, CheckpointItem] = {}
     placed: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]] = {}
+    grey: Dict[str, Tuple[Mapping[str, Any], ...]] = {}
     for item in models:
         key, sha256, run = _row_key(item), item.parent_sha256, item.parent_run
         if sha256 is None:
@@ -1027,10 +1136,15 @@ def family_rows(
             placed[key] = ("unavailable", None, _not_held(run, sha256))
         else:
             state, where = lookup(run, sha256)
+            chain = (_grey_chain(recorded, run, sha256, by_digest)
+                     if state not in ("found", "unread") else ())
+            if chain:
+                grey[key] = chain
             placed[key] = (
                 ("elsewhere", where, None) if state == "found" else
                 ("unavailable", where, _parent_not_read(run, sha256, where))
                 if state == "unread" else
+                ("recorded", None, None) if chain else
                 ("unavailable", where, _not_held(run, sha256, where)) if state == "changed" else
                 ("unavailable", None,
                  f"the parent run {run} ({sha256[:12]}) is not in a listed workspace"))
@@ -1063,8 +1177,9 @@ def family_rows(
                 parent, state = _row_key(parent_of[key]), "listed"
             else:  # topmost: no parent listed (a record naming its descendant shows none)
                 parent, state = None, (state if state != "listed" else None)
-            families[family].append(FamilyRow(item, "family", family, depth, parent, state,
-                                              where, problem))
+            families[family].append(FamilyRow(
+                item, "family", family, depth, parent, state, where, problem,
+                lineage=grey.get(key, ()) if state == "recorded" else ()))
             stack.extend((child, depth + 1) for child in reversed(children.get(key, [])))
 
     def family_of(item: CheckpointItem) -> str:
@@ -1105,7 +1220,12 @@ def list_family(
     listing (`list_checkpoints`). A parent outside the workspace is looked for
     in the other listed workspaces only, by the run its child records, and
     matched by its SHA-256 (provenance §9.3, "Parents in another workspace"):
-    only that run of each is read, and no other root is searched.
+    only that run of each is read, and no other root is searched. Then in the
+    generations the workspace's package imports recorded
+    (`package_format.read_import_records`, read once per view: bounded,
+    strict, one it cannot read skipped; `recorded_generations`), so a run a
+    package did not carry, or one it carried and deleted here since, is drawn
+    grey (``recorded``, I.4) and is never an item.
 
     `listing` is that workspace's unfiltered `list_checkpoints` listing when
     the caller already holds it: the tree is drawn from it and nothing is
@@ -1119,15 +1239,25 @@ def list_family(
         listing = list_checkpoints(workspace, environ=environ)
     if not listing.available or not listing.items:
         return listing
-    return Listing(family_rows(listing.items,
-                               lookup=_parent_lookup(listing.items[0].workspace, environ),
-                               task=task, learning_stage=learning_stage))
+    from src.kg.package_format import read_import_records
+
+    home = listing.items[0].workspace
+    try:
+        records = read_import_records(_find_workspace(home, environ)[1])
+    except ServerListRefused:
+        records = []
+    return Listing(family_rows(listing.items, lookup=parent_lookup(home, environ),
+                               task=task, learning_stage=learning_stage,
+                               recorded=recorded_generations(records)))
 
 
-def _parent_lookup(home: str, environ: Optional[Mapping[str, str]]) -> ParentLookup:
-    """`ParentLookup` over the listed workspaces other than `home`, by name:
-    each one's run of the recorded name, read through the one reader within
-    that workspace; nothing else is opened."""
+def parent_lookup(home: Optional[str], environ: Optional[Mapping[str, str]]) -> ParentLookup:
+    """`ParentLookup` over the listed workspaces other than `home` (every
+    listed one when None), by name: each one's run of the recorded name, read
+    through the one reader within that workspace; nothing else is opened.
+    The family view's (`list_family`), and the package import's preview's,
+    which asks it of each generation a package's lineage names
+    (`packages.preview_import`'s ``lineage_grey``)."""
     from src.utils.checkpoint_paths import read_run_checkpoints
 
     listed: Dict[str, Path] = {}
@@ -1261,10 +1391,11 @@ def _report_items(
     store: Optional[Any] = None, operator: bool = False,
 ) -> Tuple[Tuple[ReportItem, ...], Optional[str]]:
     """The version's runs, newest first. Given `report_state`, each with what
-    it kept, whether its report is registered, and its group's description for
-    those bytes (`run_contest`) from one scan of the store (`store`, a
-    `record_states.read_report_store`, made here when not given)."""
-    from src.api.services.record_states import read_report_store, run_contest
+    it kept, whether its report is registered, and its group's description and
+    where it was measured, for those bytes (`run_contest`, `measured_where`),
+    from one scan of the store (`store`, a `record_states.read_report_store`,
+    made here when not given)."""
+    from src.api.services.record_states import measured_where, read_report_store, run_contest
     from src.evaluation.cohort_registry import RegistryRefused, list_report_runs
 
     try:
@@ -1287,8 +1418,11 @@ def _report_items(
                 items.append(ReportItem(run.run_id, None, (
                     f"its state could not be read ({type(exc).__name__}: {exc})")))
                 continue
-            items.append(ReportItem(run.run_id, state, None,
-                                    run_contest(store, run.run_id, state, operator=operator)))
+            contest = run_contest(store, run.run_id, state, operator=operator)
+            items.append(ReportItem(
+                run.run_id, state, None, contest,
+                None if contest is None
+                else measured_where(store, run.run_id, state.get("report_sha256"))))
     return tuple(items), None
 
 
@@ -1692,6 +1826,12 @@ def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] 
 #: The most packages the transfer folder's list judges, by name: each is
 #: judged by its record (up to 1 MB) and the stats of its files (BACKLOG 88).
 MAX_PACKAGES = 50
+#: How many of the folders in the transfer folder that are not packages the
+#: list names (`Listing.not_packages`); the rest are counted (`skipped`).
+MAX_NOT_PACKAGES = 5
+#: The most entries a package folder's size is measured over
+#: (`_folder_bytes`); past it, its size is not said.
+_FOLDER_ENTRIES_MAX = 10_000
 
 
 @dataclass(frozen=True)
@@ -1708,7 +1848,12 @@ class PackageItem:
     (`runs`; each a model with its saved files), how many checkpoint files
     those hold (`models`), how many source files (`sources`), the listed
     files not there or shorter than listed (`missing`) and how many files it
-    lists (`files`). Every value from the record is a claim, for display."""
+    lists (`files`). Every value from the record is a claim, for display.
+    For a ``newer`` or ``unreadable`` package whose record was not read as
+    one (no record values), `size_bytes` is its folder's bytes on the drive,
+    measured from the stats of its files (`_folder_bytes`, no file opened:
+    the record is not read again), None when they cannot be told; a link
+    entry and a name that is not text are never measured."""
 
     name: str
     state: str
@@ -1740,13 +1885,13 @@ def _transfer_directory(environ: Optional[Mapping[str, str]]) -> Path:
     return Path(setting.value)
 
 
-def _package_entries(directory: Path) -> Tuple[List[Path], int, int]:
+def _package_entries(directory: Path) -> Tuple[List[Path], List[Path], int]:
     """The transfer folder's entries a list considers (§C.1), by name: every
     visible entry that is a link (listed, never opened) or a folder holding
-    a package record, at most `MAX_PACKAGES` of them; with how many visible
-    folders hold no record (skipped, not packages) and how many packages are
-    past the cap. Dot entries (an export's ``.incoming``) and files are never
-    considered. Stats only.
+    a package record, at most `MAX_PACKAGES` of them; with the visible
+    folders that hold no record (skipped, not packages), and how many
+    packages are past the cap. Dot entries (an export's ``.incoming``) and
+    files are never considered. Stats only.
 
     Raises:
         ServerListRefused: the folder cannot be listed.
@@ -1763,7 +1908,8 @@ def _package_entries(directory: Path) -> Tuple[List[Path], int, int]:
             f"the transfer folder {directory} cannot be listed "
             f"({type(exc).__name__}: {exc.strerror or exc})") from None
     considered: List[Path] = []
-    skipped = more = 0
+    skipped: List[Path] = []
+    more = 0
     for entry in entries:
         try:
             mode = os.lstat(entry).st_mode
@@ -1773,13 +1919,40 @@ def _package_entries(directory: Path) -> Tuple[List[Path], int, int]:
             if not stat.S_ISDIR(mode):
                 continue
             if not os.path.lexists(entry / MANIFEST_NAME):
-                skipped += 1
+                skipped.append(entry)
                 continue
         if len(considered) < MAX_PACKAGES:
             considered.append(entry)
         else:
             more += 1
     return considered, skipped, more
+
+
+def _folder_bytes(folder: Path) -> Optional[int]:
+    """The bytes of the regular files under `folder` on its drive, by their
+    stats (`lstat`, never following a link, never opening a file), over at
+    most `_FOLDER_ENTRIES_MAX` entries; None past them, or when a folder in
+    it cannot be listed. For a package whose record was not read as one
+    (`PackageItem.size_bytes`)."""
+    import stat
+
+    total, seen = 0, 0
+    pending = [folder]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as listing:
+                for entry in listing:
+                    seen += 1
+                    if seen > _FOLDER_ENTRIES_MAX:
+                        return None
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(Path(entry.path))
+                    elif stat.S_ISREG(info.st_mode):
+                        total += info.st_size
+        except OSError:
+            return None
+    return total
 
 
 def judge_package(entry: Path) -> Tuple[PackageItem, Optional[Any]]:
@@ -1815,7 +1988,8 @@ def judge_package(entry: Path) -> Tuple[PackageItem, Optional[Any]]:
         return unreadable(entry.name, PACKAGE_NOT_READ), None
     manifest = scan.manifest
     if manifest is None:
-        return unreadable(entry.name, scan.problem, scan.state), scan
+        return replace(unreadable(entry.name, scan.problem, scan.state),
+                       size_bytes=_folder_bytes(entry)), scan
     return PackageItem(
         name=entry.name, state=scan.state, problem=scan.problem, contents=manifest.contents,
         created_at=manifest.created_at, size_bytes=manifest.size_bytes,
@@ -1832,7 +2006,9 @@ def list_packages(*, environ: Optional[Mapping[str, str]] = None) -> Listing:
     by `judge_package` (its record and stats; nothing else is hashed), at
     most `MAX_PACKAGES`: a link entry is listed ``unreadable`` and never
     opened; a visible folder without a package record is not a package,
-    skipped and counted (`Listing.skipped`); packages past the cap are
+    skipped and counted (`Listing.skipped`), the first `MAX_NOT_PACKAGES` of
+    them named (`Listing.not_packages`: a package may be inside one, so a
+    page can say which folder to set instead); packages past the cap are
     counted (`Listing.more`), never judged; dot entries (an export's
     ``.incoming``) and files are never considered. Operator-only where a
     request is handled (D8): the UI lists packages for operators only.
@@ -1840,13 +2016,16 @@ def list_packages(*, environ: Optional[Mapping[str, str]] = None) -> Listing:
     No transfer folder set, one not there now (its drive unplugged), or one
     that cannot be listed: no item, and why.
     """
+    from src.utils.checkpoint_paths import shown_path
+
     try:
         directory = _transfer_directory(environ)
         entries, skipped, more = _package_entries(directory)
     except ServerListRefused as exc:
         return Listing((), str(exc))
-    return Listing(tuple(judge_package(entry)[0] for entry in entries), skipped=skipped,
-                   more=more)
+    return Listing(tuple(judge_package(entry)[0] for entry in entries), skipped=len(skipped),
+                   more=more, not_packages=tuple(shown_path(entry.name)
+                                                 for entry in skipped[:MAX_NOT_PACKAGES]))
 
 
 def resolve_package(name: Any, *, environ: Optional[Mapping[str, str]] = None) -> Path:

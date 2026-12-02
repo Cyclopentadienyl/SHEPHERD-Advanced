@@ -13,8 +13,10 @@ written by `report_store.write_imported`:
 - a run whose mark names its report: ``another_server``, with the mark's facts;
 - a run with no mark: ``here``, ``imported`` null;
 - a mark that cannot be read, a row no listed store keeps (a ledger record
-  alone, a historical record), and a run two listed stores say differently:
-  ``cannot_be_verified``, never ``here``;
+  alone), and a run two listed stores say differently: ``cannot_be_verified``,
+  never ``here``;
+- a historical record names no run, so it predates packages: ``here`` (lane
+  Q5, 2026-12-02);
 - the three columns in CSV and JSON, by the one serializer.
 
 Module: tests/unit/test_results_service_measured.py
@@ -75,8 +77,11 @@ def test_each_row_says_where_it_was_measured_never_merging_unknown_into_here(wor
     ledger_only = rows[world["elsewhere"].parent.name]
     assert ledger_only["report"] == "report not available"
     assert (ledger_only["measured"], ledger_only["imported"]) == ("cannot_be_verified", None)
+    # A historical record names no run: packages carry results by run id, so
+    # it was never imported (lane Q5, 2026-12-02).
     (historical,) = [row for row in found if row["result"] == results.HISTORICAL]
-    assert (historical["measured"], historical["imported"]) == ("cannot_be_verified", None)
+    assert historical["run_id"] is None
+    assert (historical["measured"], historical["imported"]) == ("here", None)
 
 
 def test_a_run_two_listed_stores_say_differently_cannot_be_verified(world, tmp_path):

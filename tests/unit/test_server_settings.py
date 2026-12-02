@@ -1656,6 +1656,35 @@ class TestTheTransferFolder:
         assert done.applied and done.applied_keys == ("transfer_dir",)
         assert ss.transfer_directory(environ).value == (tmp_path / "b").resolve()
 
+    def test_the_registry_s_saved_change_waits_for_a_data_job_too(self, saved_file, tmp_path):
+        """`docs/working/packages/SPEC.md` I.3.8 (lane Q5, 2026-12-02): a package import that
+        adds test results stages and renames them into the registry, and an export with its
+        test results reads it, each a data job that runs for minutes; so the registry's
+        Apply waits for any data job, after the gates it kept (a GPU job, the GPU locks, the
+        service's own version import, ``"imports"``)."""
+        from src.utils import settings_store
+
+        assert settings_store.APPLY_GATES["registry"] == ("gpu", "gpu_locks", "imports", "data")
+        path, environ = saved_file
+        for name in ("a", "b"):
+            (tmp_path / name).mkdir()
+        _write_saved(path, {"registry": str(tmp_path / "a")},
+                     saved={"registry": str(tmp_path / "b")})
+        data_job = "a package import is running in this service's job runner (job import-1)"
+        waits = settings_store.apply_saved(environ, busy={"data": data_job}.get)
+        assert not waits.applied and waits.pending
+        assert waits.pending_reasons == {
+            "registry": f"{data_job}, so {settings_store.APPLIES_LATER}"}
+        assert ss.cohort_registry(environ).value == (tmp_path / "a").resolve()
+        importing = "a version is being imported into the results registry"
+        held = settings_store.apply_saved(environ, busy={"imports": importing,
+                                                         "data": data_job}.get)
+        assert held.pending_reasons == {
+            "registry": f"{importing}, so {settings_store.APPLIES_LATER}"}
+        done = settings_store.apply_saved(environ, busy={}.get)
+        assert done.applied and done.applied_keys == ("registry",)
+        assert ss.cohort_registry(environ).value == (tmp_path / "b").resolve()
+
     def test_the_one_view_says_its_row_and_a_folder_not_there_now(self, saved_file, tmp_path):
         """`deployment_view`: the row after the source files folder with its words
         (`FIELD_WORDS`), and a folder not there now said as such (`missing`) in the view, the

@@ -793,7 +793,7 @@ def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_serve
             created_at="2026-12-01T09:30:00Z", contents="workspace", revision=None, dirty=None,
             exporter_job_id="package_export-20261201-093000-abcdef", workspace_name="demo",
             fingerprint=digest["workspace/split_manifest.json"], gene_fixture=False,
-            built_at=None, model=None, runs=(), sources=(),
+            built_at=None, model=None, runs=(), sources=(), lineage=(), results=None,
             members=tuple(pf.Member(path, len(data), digest[path])
                           for path, data in sorted(files.items())))))
 

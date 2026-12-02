@@ -239,9 +239,9 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "DRIVE_MARGIN", "EXPORT_STAGES", "IMPORT_STAGES", "LINEAGE_ARGUMENT_MAX", "NO_SOURCES_FOLDER",
-    "REFUSAL_REASONS", "SOURCES_FOLDER_UNUSABLE", "ExportRequest", "ExportResult",
-    "ImportRequest", "ImportResult", "TransferRefused", "export_package", "fixture_files",
-    "import_package", "lineage_argument", "own_disk", "run_here", "strict_roles",
+    "REFUSAL_REASONS", "REGISTRY_UNUSABLE", "SOURCES_FOLDER_UNUSABLE", "ExportRequest",
+    "ExportResult", "ImportRequest", "ImportResult", "TransferRefused", "export_package",
+    "fixture_files", "import_package", "lineage_argument", "own_disk", "run_here", "strict_roles",
     "workspace_roles",
 ]
 
@@ -266,8 +266,9 @@ IMPORT_STAGES = ("reading", "workspace", "models", "results", "publishing")
 #: the job's every input stays on the one command line the runner logs.
 LINEAGE_ARGUMENT_MAX = 100_000
 #: Why an import adds no test result, when the registry given cannot take them
-#: (an item's reason; with no registry given, `package_results.NO_REGISTRY`).
-_REGISTRY_UNUSABLE = "the results registry cannot be used"
+#: (an item's reason; with no registry given, `package_results.NO_REGISTRY`),
+#: and the service's preview of it (`packages.preview_import`, lane Q5).
+REGISTRY_UNUSABLE = "the results registry cannot be used"
 #: Why a package job was refused (`TransferRefused.reason`).
 REFUSAL_REASONS = (
     "usage",            # a request this job cannot act on
@@ -1621,7 +1622,7 @@ class _Results:
     imports; `staging` is the job's own ``<registry>/.incoming/<job_id>``
     (`package_results.owned_staging`), None when no registry takes them,
     `why` saying why (none given: `package_results.NO_REGISTRY`; one that
-    cannot be used: `_REGISTRY_UNUSABLE`, with its refusal)."""
+    cannot be used: `REGISTRY_UNUSABLE`, with its refusal)."""
 
     def __init__(self, module: Any, request: ImportRequest, package: Path, manifest: Manifest,
                  progress: Any, staging: Optional[Path], why: Optional[str]) -> None:
@@ -1679,7 +1680,7 @@ class _Results:
         except self.module.RegistryRefused as exc:
             # The registry refused since its staging was made: an intact
             # result this server cannot keep is not added (I.3.5).
-            self.staging, self.why = None, f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
+            self.staging, self.why = None, f"{REGISTRY_UNUSABLE} ({_said(exc)})"
         except OSError as exc:
             if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
                 raise _import_refused("the results registry's disk filled while the test "
@@ -1707,7 +1708,7 @@ class _Results:
             rows = self.module.commit(self.staged, Path(str(self.request.registry)),
                                       self.manifest, package=self.package.name, files=files)
         except (ValueError, OSError) as exc:
-            why = f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
+            why = f"{REGISTRY_UNUSABLE} ({_said(exc)})"
             rows = tuple((r.label, r.run_id, "not_added", why) for r in reports)
         by_label: Dict[str, List[Tuple[str, str, str, Optional[str]]]] = {}
         for row in rows:
@@ -1756,7 +1757,7 @@ def _import_results(request: ImportRequest, package: Path, manifest: Manifest,
             raise _import_refused("this job's staging is in the results registry already.",
                                   "usage", "reading") from None
         except (ValueError, OSError) as exc:
-            staging, why = None, f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
+            staging, why = None, f"{REGISTRY_UNUSABLE} ({_said(exc)})"
         yield _Results(package_results, request, package, manifest, progress, staging, why)
 
 

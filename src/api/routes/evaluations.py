@@ -79,8 +79,9 @@ own counts): ``here``, ``another_server`` (with the package it came in and when
 it was imported) or ``cannot_be_verified``, from the mark beside its run's
 report, as the same one implementation carries it (`contest_states`'
 ``measured``, by `record_states.measured_where`, for the report bytes the
-record names). A record naming no run, or one whose run's report the store does
-not keep as those bytes, cannot be verified, never "here".
+record names; `record_measured`). One whose run's report the store does not
+keep as those bytes cannot be verified, never "here"; a record naming no run
+predates packages and reads ``here`` (lane Q5, 2026-12-02).
 
 **Each record is read by the one reader, by its data kind**
 (`src.api.services.record_views`, moved there from this module in research
@@ -263,10 +264,11 @@ class RecordMeasured(_Strict):
 
     where: Literal["here", "another_server", "cannot_be_verified"] = Field(
         ..., description="here: its run's report is kept in the store with no mark of an "
-        "import; another_server: a package import brought it, and the mark beside its report "
+        "import, or the record names no run (it predates packages, which carry results by "
+        "run id); another_server: a package import brought it, and the mark beside its report "
         "names its bytes; cannot_be_verified: the mark cannot be read or names other bytes, "
-        "the store could not be read, the store does not keep the report the record names, or "
-        "the record names no run; never to be read as here")
+        "the store could not be read, or the store does not keep the report the record names; "
+        "never to be read as here")
     package: Optional[_Text] = Field(
         None, description="another_server: the package it came in, by its folder's name; "
         "otherwise null")
@@ -436,7 +438,12 @@ def _contest_states(records: List[Dict[str, Any]]) -> Tuple[
     shown: a run's value that is not a finite number is null
     (`_finite_or_null`), and a contested description whose fields or runs still
     cannot be carried is shown contested without them."""
-    from src.api.services.record_states import CohortVersions, contest_states, key_text
+    from src.api.services.record_states import (
+        CohortVersions,
+        contest_states,
+        key_text,
+        record_measured,
+    )
     from src.evaluation.report_store import CONTEST_STATES
     from src.evaluation.sidecar import record_key
 
@@ -450,17 +457,17 @@ def _contest_states(records: List[Dict[str, Any]]) -> Tuple[
 
     def measured(record: Dict[str, Any], run_id: Optional[str]) -> RecordMeasured:
         """Where the record's run was measured, as `contest_states` read it
-        for the bytes the record names; a record naming no run, or with none
-        read, ``cannot_be_verified``, never "here"."""
+        for the bytes the record names (`record_measured`, the one read):
+        with none read, ``cannot_be_verified``, never "here"; a record naming
+        no run predates packages, ``here``."""
         got = described(record)
-        where = (got.get("measured") or {}).get(run_id) if isinstance(got, dict) else None
-        if isinstance(where, dict):
-            try:
-                return RecordMeasured(where=where.get("where"), package=where.get("package"),
-                                      imported_at=where.get("imported_at"))
-            except Exception as exc:  # noqa: BLE001 -- pydantic's ValidationError included
-                logger.warning("Where a record was measured is not shown: %s: %s",
-                               type(exc).__name__, exc)
+        where = record_measured(got if isinstance(got, dict) else None, run_id)
+        try:
+            return RecordMeasured(where=where.get("where"), package=where.get("package"),
+                                  imported_at=where.get("imported_at"))
+        except Exception as exc:  # noqa: BLE001 -- pydantic's ValidationError included
+            logger.warning("Where a record was measured is not shown: %s: %s",
+                           type(exc).__name__, exc)
         return RecordMeasured(where="cannot_be_verified")
 
     def state(record: Dict[str, Any]) -> RecordContest:

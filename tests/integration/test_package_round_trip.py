@@ -19,6 +19,19 @@ refused; one flipped byte on the drive adds nothing; a cancel held in the copy
 adds nothing and leaves no staging; an Apply of the transfer folder while an
 export runs waits, named by the job's noun.
 
+**Models' two boxes** (SPEC I.8's round trip, lane Q5,
+`test_both_boxes_carry_the_lineage_and_the_test_results_through_the_runner`):
+A measures its disease child with the real measurement and registers it; its
+export carries the test results, and B, its results registry set and the
+import's box ticked, adds them byte for byte, each marked as measured on
+another server on every reader (the results rows, the Test page's run listing,
+the records' description, the loaded-model route) and registered beside B's
+file as on A; the child exported again with its ancestors left out reads its
+base grey in a fresh B's family view and in no listing; the carried base
+deleted from B reads grey with ``carried`` true; one flipped byte in a result
+adds nothing anywhere; and an import with no registry set, or with the box
+unticked, adds the model and says the test results were not added.
+
 Module: tests/integration/test_package_round_trip.py
 """
 from __future__ import annotations
@@ -102,7 +115,7 @@ def _apply(**values):
     from src.config import deployment_settings as ds
 
     keys = {"root": ds.KEY_WORKSPACES_ROOT, "sources": ds.KEY_SOURCES_DIR,
-            "transfer": ds.KEY_TRANSFER_DIR}
+            "transfer": ds.KEY_TRANSFER_DIR, "registry": ds.KEY_REGISTRY}
     return data_locations.save_and_apply({keys[key]: str(value) for key, value in values.items()})
 
 
@@ -358,3 +371,185 @@ def test_an_apply_of_the_transfer_folder_waits_while_an_export_writes_to_it(serv
     status = _wait(manager, started["job_id"])
     assert status["status"] == "completed", status
     assert sorted(os.listdir(folders["drive"])) == [NAME] and os.listdir(elsewhere) == []
+
+
+def _server(tmp_path, name, *, registry=True):
+    """A server's own empty folders, saved and applied (Settings › Data
+    locations): workspaces, source files and, with `registry`, its results
+    registry; without, none is set (the saved one cleared)."""
+    from src.api.services import data_locations
+    from src.config import deployment_settings as ds
+
+    folders = {key: tmp_path / f"{name}-{key}" for key in ("root", "sources", "registry")}
+    if not registry:
+        folders.pop("registry")
+    for folder in folders.values():
+        folder.mkdir()
+    applied = _apply(**folders)
+    assert applied.apply.applied and not applied.apply.pending, applied
+    if not registry:
+        cleared = data_locations.save_and_apply({ds.KEY_REGISTRY: None})
+        assert cleared.apply.applied, cleared
+    return folders
+
+
+def _job(manager, started) -> dict:
+    assert started["success"], started
+    return _wait(manager, started["job_id"])
+
+
+def test_both_boxes_carry_the_lineage_and_the_test_results_through_the_runner(
+        servers, monkeypatch, tmp_path):
+    """SPEC I.8's round trip (lane Q5), steps 1 to 6 (module docstring)."""
+    from src.api.routes.evaluations import _recorded_results
+    from src.api.services import packages, results, server_lists
+    from src.api.services.record_states import CohortVersions, contest_states, key_text
+    from src.evaluation.package_results import NO_REGISTRY
+    from src.evaluation.report_store import IMPORTED_FILE
+    from src.evaluation.sidecar import LEDGER_FILENAME, read_ledger, record_key
+    from src.kg.package_format import read_manifest
+    from src.utils.checkpoint_io import read_checkpoint
+    from tests.fixtures.package_world import LABEL, World, kept_reports, measure, sha
+
+    folders, manager = servers["folders"], servers["manager"]
+    drive, workspace = folders["drive"], servers["workspace"]
+    items = {(item.run, item.filename): item
+             for item in server_lists.list_checkpoints("fixture").items}
+    child = next(item for item in items.values() if item.task == "disease"
+                 and item.filename == "last.pt")
+    base_run = child.parent_run
+    home = tmp_path / "a-home"
+    home.mkdir()
+
+    # 1. On A, the disease child measured on a cohort of the graph's own cases by the real
+    #    measurement, and registered; A's registry saved and applied.
+    world = measure(World(home, folders["a-workspaces"], workspace, folders["a-sources"],
+                          servers["digests"], sha(workspace / "split_manifest.json"),
+                          {"base": base_run, "disease": child.run}))
+    assert _apply(registry=world.registry).apply.applied
+    ((run_id, kept_a),) = kept_reports(world).items()
+    ledger_a, _ = read_ledger(workspace / "runs" / "gatv2" / child.run / "checkpoints"
+                              / LEDGER_FILENAME)
+    assert any(record.get("run_id") == run_id for record in ledger_a["records"])
+
+    # 2. Exported with both boxes ticked; imported into B, its registry set, the box ticked.
+    form = packages.ExportForm("fixture", NAME, True, packages.ModelChoice("fixture", child.key),
+                               include_results=True)
+    status = _job(manager, packages.start_export(form))
+    assert status["status"] == "completed", status
+    package = drive / NAME
+    manifest = read_manifest(package)
+    assert manifest.lineage == () and [(r.label, r.run_id) for r in manifest.results.reports] \
+        == [(LABEL, run_id)]
+    b = _server(tmp_path, "q5-b")
+    preview = packages.preview_import(NAME)
+    assert preview.results == ((LABEL, run_id, "to_add"),) and preview.results_cause is None
+    started = packages.start_import(packages.ImportForm(
+        NAME, preview.item.manifest_sha256, "fixture", None, include_results=True))
+    status = _job(manager, started)
+    assert status["status"] == "completed", status
+    assert status["progress"]["items"][f"results:{LABEL}"]["counts"]["added"] == 1
+    kept_b = b["registry"] / "versions" / LABEL / "reports" / run_id
+    assert _files(kept_b) == {**_files(kept_a), IMPORTED_FILE: _files(kept_b)[IMPORTED_FILE]}
+    version_a = {path: digest for path, digest in _files(kept_a.parents[1]).items()
+                 if not path.startswith(("reports/", "usage"))}
+    version_b = {path: digest for path, digest in _files(kept_b.parents[1]).items()
+                 if not path.startswith(("reports/", "usage"))}
+    assert version_b == version_a and version_a
+    assert not (b["registry"] / ".incoming").exists()
+
+    rows = {row["run_id"]: row for row in results.query(results.deployment_sources())
+            if row["result"] != "unreadable"}
+    assert (rows[run_id]["measured"], rows[run_id]["imported"]["package"]) == (
+        "another_server", NAME)
+    (version,) = server_lists.list_cohort_versions(
+        report_state=server_lists.stored_report_state).items
+    (listed,) = version.reports
+    assert (listed.run_id, listed.measured["where"], listed.measured["package"]) == (
+        run_id, "another_server", NAME)
+    checkpoint_b = b["root"] / "fixture" / "runs" / "gatv2" / child.run / "checkpoints" / \
+        "last.pt"
+    ledger_b, _ = read_ledger(checkpoint_b.parent / LEDGER_FILENAME)
+    (record,) = [r for r in ledger_b["records"] if r.get("run_id") == run_id]
+    (record_a,) = [r for r in ledger_a["records"] if r.get("run_id") == run_id]
+    assert record["source_artifact_digest"] == record_a["source_artifact_digest"] == \
+        sha(kept_b / "report.json")
+    described = contest_states([record], CohortVersions.listed())[key_text(record_key(record))]
+    assert described["measured"][run_id]["where"] == "another_server"
+    read = read_checkpoint(checkpoint_b, map_location="cpu", weights_only=True).identity
+    (view,) = _recorded_results(read).records
+    assert (view.where_measured.where, view.where_measured.package) == ("another_server", NAME)
+
+    # 3. The child exported again from A with its ancestors left out, into a fresh B: its
+    #    base reads grey, the child lit; no listing holds the base.
+    _apply(root=folders["a-workspaces"], sources=folders["a-sources"],
+           registry=world.registry)
+    alone = packages.ExportForm("fixture", "fixture-alone-20261202", True,
+                                packages.ModelChoice("fixture", child.key),
+                                include_ancestors=False)
+    status = _job(manager, packages.start_export(alone))
+    assert status["status"] == "completed", status
+    assert [generation.run for generation in read_manifest(
+        drive / "fixture-alone-20261202").lineage] == [base_run]
+    _server(tmp_path, "q5-b2", registry=False)
+    preview = packages.preview_import("fixture-alone-20261202")
+    assert preview.lineage_grey == 1
+    status = _job(manager, packages.start_import(packages.ImportForm(
+        "fixture-alone-20261202", preview.item.manifest_sha256, "fixture", None)))
+    assert status["status"] == "completed", status
+    rows = server_lists.list_family("fixture").items
+    assert {row.item.run for row in rows} == {child.run}
+    for row in rows:  # each of the child's files, lit, under its grey base
+        assert (row.parent_state, row.depth) == ("recorded", 0)
+        assert [(g["run"], g["carried"]) for g in row.lineage] == [(base_run, False)]
+    assert {item.run for item in server_lists.list_checkpoints("fixture").items} == {child.run}
+    assert [run for run, _files_ in server_lists.listed_runs("fixture")] == [
+        f"gatv2/{child.run}"]
+
+    # 4. The carried base deleted from the first B: grey, with carried true.
+    _apply(root=b["root"], sources=b["sources"], registry=b["registry"])
+    shutil.rmtree(b["root"] / "fixture" / "runs" / "gatv2" / base_run)
+    rows = server_lists.list_family("fixture").items
+    assert rows and {row.item.run for row in rows} == {child.run}
+    for row in rows:
+        assert row.parent_state == "recorded"
+        assert [(g["run"], g["carried"]) for g in row.lineage] == [(base_run, True)]
+
+    # 5. One flipped byte in a result member: the whole import fails, nothing is added,
+    #    and the registry holds no staging.
+    flipped = Path(shutil.copytree(package, drive / "flipped-results"))
+    report = flipped / "results" / LABEL / run_id / "report.json"
+    data = bytearray(report.read_bytes())
+    data[len(data) // 2] ^= 1
+    report.write_bytes(bytes(data))
+    c = _server(tmp_path, "q5-c")
+    preview = packages.preview_import("flipped-results")
+    started = packages.start_import(packages.ImportForm(
+        "flipped-results", preview.item.manifest_sha256, "fixture", None, include_results=True))
+    status = _job(manager, started)
+    assert status["status"] == "failed", status
+    log = "\n".join(manager.get_log(packages.IMPORT_KIND, job_id=started["job_id"])["lines"])
+    assert f"results/{LABEL}/{run_id}/report.json does not match the package" in log, log
+    assert all(os.listdir(folder) == [] for folder in c.values()), c
+
+    # 6. No registry set, and the box unticked: the model is added, its test results not.
+    d = _server(tmp_path, "q5-d", registry=False)
+    preview = packages.preview_import(NAME)
+    assert preview.results_cause == packages.NO_REGISTRY_HERE
+    status = _job(manager, packages.start_import(packages.ImportForm(
+        NAME, preview.item.manifest_sha256, "fixture", None, include_results=True)))
+    assert status["status"] == "completed", status
+    assert status["inputs"]["results_cause"] == packages.NO_REGISTRY_HERE
+    assert status["progress"]["items"]["results"]["level"] == "not_added"
+    assert status["progress"]["items"]["results"]["reason"] == NO_REGISTRY
+    assert [item.run for item in server_lists.list_checkpoints("fixture").items if
+            item.filename == "last.pt"] == [child.run, base_run]
+    e = _server(tmp_path, "q5-e")
+    status = _job(manager, packages.start_import(packages.ImportForm(
+        NAME, packages.preview_import(NAME).item.manifest_sha256, "fixture", None)))
+    assert status["status"] == "completed", status
+    assert status["inputs"]["results_cause"] == packages.RESULTS_LEFT_OUT
+    assert status["inputs"]["registry"] is None
+    assert os.listdir(e["registry"]) == []
+    assert (e["root"] / "fixture" / "runs" / "gatv2" / child.run).is_dir()
+    assert d["root"] != e["root"]

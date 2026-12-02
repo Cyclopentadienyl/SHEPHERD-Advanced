@@ -444,7 +444,10 @@ def test_an_export_starts_with_plain_inputs_and_owns_only_its_staging(at_a, driv
                      ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype")],
     }
     assert set(inputs) == {"workspace", "package", "contents", "model", "runs",
-                           "include_sources", "sources", "transfer_dir", "device"}
+                           "include_sources", "sources", "include_ancestors",
+                           "include_results", "registry", "transfer_dir", "device"}
+    assert (inputs["include_ancestors"], inputs["include_results"], inputs["registry"]) == (
+        True, False, None)
     assert json.loads(json.dumps(inputs, allow_nan=False)) == inputs
     assert packages.ExportForm.from_inputs(inputs) == form
     assert call["owned_paths"] == [drive.resolve() / ".incoming" / job_id]
@@ -947,7 +950,11 @@ def test_an_import_starts_with_plain_inputs_and_owns_only_its_staging(world, mad
                     "--device", str(os.stat(drive).st_dev), "--name", WORKSPACE,
                     "--sources-dir", str(sources.resolve())]
     assert set(inputs) == {"package", "manifest_sha256", INPUTS_WORKSPACES_ROOT, "sources_dir",
-                           "workspace", "runs", "sources"}
+                           "workspace", "runs", "sources", "include_results", "registry",
+                           "results", "results_cause"}
+    # A package without test results says nothing of them (I.3.5).
+    assert (inputs["include_results"], inputs["registry"], inputs["results"],
+            inputs["results_cause"]) == (False, None, [], None)
     assert inputs["workspace"] == {"action": "new", "name": WORKSPACE}
     assert json.loads(json.dumps(inputs, allow_nan=False)) == inputs
     assert packages.ImportForm.from_inputs(inputs) == form
@@ -967,3 +974,656 @@ def test_an_import_starts_with_plain_inputs_and_owns_only_its_staging(world, mad
     assert owned[0] == root.resolve() / "here" / ".incoming" / job_id
     for path in owned:
         assert _owned_path_problem(path, job_id, inputs) is None
+
+
+# =============================================================================
+# Lane Q5 (SPEC I.2.1, I.2.2, I.3.8): Models' two boxes, the lineage, the test
+# results, and the drive's names
+# =============================================================================
+@pytest.fixture(scope="module")
+def measured(tmp_path_factory):
+    """Server A with its results registry: the disease child measured on the
+    data version `LABEL` and registered (`package_world.measure`)."""
+    return build_world(tmp_path_factory.mktemp("server-m"), tasks=("disease",), measured=True)
+
+
+@pytest.fixture(scope="module")
+def made_results(measured, tmp_path_factory):
+    """The measured disease child's package, its test results carried."""
+    drive = tmp_path_factory.mktemp("made-results")
+    return export(measured, drive, name="fixture-results-20261202", task="disease",
+                  results=True, job_id="package_export-20261202-000000-e2e2e2")
+
+
+def _registry(monkeypatch, registry):
+    """The results registry in effect (None: unset)."""
+    if registry is None:
+        monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
+    else:
+        monkeypatch.setenv("SHEPHERD_REGISTRY", str(registry))
+
+
+def _boxes(form, *, ancestors=True, results=False):
+    from dataclasses import replace
+
+    return replace(form, include_ancestors=ancestors, include_results=results)
+
+
+def test_the_forms_refill_from_their_records_with_each_box_s_default():
+    """I.2.1, I.3.8: a job recorded before the boxes existed refills Models'
+    form with the runs it was trained from ticked (what it carried) and the
+    test results unticked; only a recorded False unticks the first and only a
+    recorded True ticks the second; the import's box likewise (owner question
+    Q3, built to its recommendation: unticked unless ticked)."""
+    from src.api.services import packages
+
+    old = packages.ExportForm.from_inputs({"workspace": "w", "package": "p"})
+    assert (old.include_ancestors, old.include_results) == (True, False)
+    for ancestors, results, expected in ((False, True, (False, True)),
+                                         (None, "yes", (True, False)),
+                                         (0, 1, (True, False))):
+        form = packages.ExportForm.from_inputs({"include_ancestors": ancestors,
+                                                "include_results": results})
+        assert (form.include_ancestors, form.include_results) == expected
+    assert packages.ImportForm("p", "0" * 64, "w", None).include_results is False
+    assert packages.ImportForm.from_inputs({}).include_results is False
+    assert packages.ImportForm.from_inputs({"include_results": True}).include_results is True
+    assert packages.ImportForm.from_inputs({"include_results": "true"}).include_results is False
+
+
+def test_the_ancestors_box_moves_the_runs_it_was_trained_from_between_runs_and_lineage(
+        at_a, made, manager, monkeypatch):
+    """I.2.1, I.2.2: the plan holds the base apart (`ancestor_runs`, its
+    files and bytes, logs included), whichever way the box is; unticked, the
+    need drops by those bytes, the start passes the model's run alone and the
+    base as ``--lineage`` (the generation a package that leaves it out
+    states, `package_world.lineage_of`), and records the box; ticked, every
+    run goes and there is no lineage."""
+    from src.api.services import packages
+    from src.kg.package_format import encode_lineage, read_manifest
+    from tests.fixtures.package_world import lineage_of
+
+    world = at_a
+    form = _form(world)
+    plan = packages.plan_export(form)
+    base = run_dir(world, "base")
+    files = list((base / "checkpoints").glob("*.pt"))
+    logs = list((base / "logs").glob("*.json"))
+
+    assert plan.ancestor_runs == ((LAYOUT, world.runs["base"]),)
+    assert plan.ancestor_files == len(files)
+    assert plan.ancestor_bytes == sum(path.stat().st_size for path in files + logs)
+    assert plan.need_bytes(True, include_ancestors=False) == \
+        plan.need_bytes(True) - plan.ancestor_bytes
+    assert plan.lineage(True) == () and plan.beyond == ()
+    expected = lineage_of(read_manifest(made["model"]))
+    assert plan.lineage(False) == expected and len(expected) == 1
+
+    calls = _recorded(manager, monkeypatch)
+    alone = _boxes(form, ancestors=False)
+    assert packages.check_export(alone, plan) == {}
+    assert packages.start_export(alone)["success"]
+    args, inputs = calls[-1][1]["args"], calls[-1][1]["inputs"]
+    assert [args[i + 1] for i, flag in enumerate(args) if flag == "--run"] == [
+        f"{LAYOUT}/{world.runs['disease']}"]
+    assert args[args.index("--lineage") + 1] == encode_lineage(expected)
+    assert "--results" not in args and "--registry" not in args
+    assert (inputs["runs"], inputs["include_ancestors"]) == (
+        [f"{LAYOUT}/{world.runs['disease']}"], False)
+    assert packages.ExportForm.from_inputs(inputs) == alone
+    assert packages.start_export(form)["success"]
+    assert "--lineage" not in calls[-1][1]["args"]
+
+
+def test_the_lineage_goes_on_past_the_workspace_as_lineage_only(world, tmp_path, monkeypatch,
+                                                                 manager):
+    """I.2.2 step 2: the base in another listed workspace is no run of the
+    package; it travels as a generation of the lineage whichever way the box
+    is, with the workspace it is in, and the start passes it."""
+    from src.api.services import packages
+
+    mine = copy_world(world, tmp_path / "a")
+    shutil.copytree(mine.workspace, mine.root / "other", symlinks=True)
+    shutil.rmtree(run_dir(mine, "base"))
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=drive)
+
+    plan = packages.plan_export(_form(mine))
+
+    assert plan.runs == ((LAYOUT, mine.runs["disease"]),) and plan.ancestor_runs == ()
+    ((where, generation),) = plan.beyond
+    assert (where, generation.layout, generation.run) == ("other", LAYOUT, mine.runs["base"])
+    child = next(item for item in packages.server_lists.list_checkpoints(
+        WORKSPACE).items if item.run == mine.runs["disease"] and item.filename == "last.pt")
+    assert child.parent_sha256 in {sha256 for _file, sha256 in generation.checkpoints}
+    assert generation.checkpoints[0][1] == child.parent_sha256, "the file it names comes first"
+    assert plan.lineage(True) == plan.lineage(False) == (generation,)
+    calls = _recorded(manager, monkeypatch)
+    assert packages.start_export(_form(mine))["success"]
+    assert "--lineage" in calls[-1][1]["args"]
+
+
+def test_a_lineage_longer_than_an_export_is_given_is_refused_in_words_before_it_starts(
+        at_a, manager, monkeypatch):
+    """I.2.4, Q3's open point: the start says `lineage_argument`'s refusal
+    before anything starts (the check says it too, under ``ancestors``), so
+    a lineage never meets Linux's limit on one argument."""
+    import src.evaluation.package_transfer as transfer
+    from src.api.services import packages
+
+    world = at_a
+    monkeypatch.setattr(transfer, "LINEAGE_ARGUMENT_MAX", 100)
+    calls = _recorded(manager, monkeypatch)
+    alone = _boxes(_form(world), ancestors=False)
+
+    problems = packages.check_export(alone)
+
+    assert set(problems) == {packages.ANCESTORS}
+    assert problems[packages.ANCESTORS].startswith("The record of the runs it was trained from")
+    assert problems[packages.ANCESTORS].endswith("Include the runs it was trained from, so they "
+                                                 "travel as runs.")
+    _refused_alike(packages.start_export, alone, problems)
+    assert calls == []
+    assert packages.check_export(_form(world)) == {}
+
+
+def test_a_package_of_more_files_than_a_record_lists_is_refused(at_a, manager, monkeypatch,
+                                                                tmp_path):
+    """I.2.1: the files the package would list (the export's own count),
+    counted for the boxes as they are, past `MAX_MEMBERS` (A.4)."""
+    from src.api.services import packages
+    from src.kg.package_format import read_manifest
+
+    world = at_a
+    form = _form(world)
+    plan = packages.plan_export(form)
+    count = plan._files(True, True, False)
+    counted = tmp_path / "counted"
+    counted.mkdir()
+    assert count == len(read_manifest(export(world, counted, name="counted")).members)
+    monkeypatch.setattr(packages, "MAX_MEMBERS", count - 1)
+    assert packages.check_export(form, plan) == {packages.RESULTS: packages.TOO_MANY_FILES}
+    monkeypatch.setattr(packages, "MAX_MEMBERS", count)
+    assert packages.check_export(form, plan) == {}
+    alone = plan._files(True, False, False)
+    assert alone == count - plan.ancestor_files - len(list(
+        (run_dir(world, "base") / "logs").glob("*.json")))
+    monkeypatch.setattr(packages, "MAX_MEMBERS", alone)
+    assert packages.check_export(form, plan) == {packages.RESULTS: packages.TOO_MANY_FILES}
+    assert packages.check_export(_boxes(form, ancestors=False), plan) == {}
+
+
+def test_the_plan_reads_no_registry_unless_the_results_box_is_ticked(measured, tmp_path,
+                                                                      monkeypatch, manager):
+    """I.2.1, I.7.2 item 5: unticked, `package_results` is never asked, the
+    registry in effect or not; ticked, it is asked for the model's run and
+    its ancestors apart (the numbers follow the ancestors box). Without a
+    registry the box's cause is said whichever way it is, and is the
+    check's problem only ticked; a registry the setting refuses, its own
+    words."""
+    from src.api.services import packages
+    from src.evaluation import package_results
+
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=measured.root, sources=measured.sources, transfer=drive)
+    asked = []
+    real = package_results.gather
+    monkeypatch.setattr(package_results, "gather",
+                        lambda registry, checkpoints, **kw: asked.append(sorted(checkpoints))
+                        or real(registry, checkpoints, **kw))
+    form = _form(measured)
+    _registry(monkeypatch, measured.registry)
+
+    plan = packages.plan_export(form)
+
+    assert asked == [] and (plan.results, plan.results_cause) == (None, None)
+    assert packages.check_export(form, plan) == {}
+    ticked = packages.plan_export(_boxes(form, results=True))
+    model = {item.sha256 for item in packages.server_lists.list_checkpoints(WORKSPACE).items
+             if item.run == measured.runs["disease"]}
+    base = {item.sha256 for item in packages.server_lists.list_checkpoints(WORKSPACE).items
+            if item.run == measured.runs["base"]}
+    assert asked == [sorted(model), sorted(base)]
+    assert ticked.results is not None and ticked.results_cause is None
+
+    asked.clear()
+    _registry(monkeypatch, None)
+    unset = packages.plan_export(_boxes(form, results=True))
+    assert asked == [] and (unset.results, unset.results_cause) == (None,
+                                                                    packages.NEEDS_REGISTRY)
+    assert packages.check_export(_boxes(form, results=True), unset) == {
+        packages.RESULTS: packages.NEEDS_REGISTRY}
+    assert packages.check_export(form) == {}
+    _registry(monkeypatch, tmp_path / "no-such-registry")
+    refused = packages.check_export(_boxes(form, results=True))
+    assert set(refused) == {packages.RESULTS} and "SHEPHERD_REGISTRY" in refused[
+        packages.RESULTS]
+    assert asked == []
+
+
+def test_the_results_box_counts_what_would_go_and_a_reused_plan_never_under_counts(
+        measured, tmp_path, monkeypatch, manager):
+    """I.2.1, I.2.3: ticked, the disease child's one kept report and the
+    data version it was measured on, their bytes and files, the same either
+    way of the ancestors box (the report is the model's own run's); the need
+    and the files grow by them. A plan made without the results, reused for
+    a form that asks for them, is made again (the NF-1 rule): its check
+    never says less than the start refuses with. The start passes
+    ``--results --registry`` and records the box and the registry."""
+    from src.api.services import packages
+    from src.utils.file_modes import size_words
+    from tests.fixtures.package_world import LABEL, kept_reports
+
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=measured.root, sources=measured.sources, transfer=drive)
+    _registry(monkeypatch, measured.registry)
+    form = _form(measured)
+    with_results = _boxes(form, results=True)
+
+    plan = packages.plan_export(with_results)
+
+    (run,) = kept_reports(measured).values()
+    report = sum(path.stat().st_size for path in run.iterdir()
+                 if path.name in ("report.json", "ranks.json", "scores.bin"))
+    version = run.parent.parent
+    carried = plan.results[True]
+    assert (carried.reports, carried.versions, carried.staying) == (
+        1, 1, {"unchecked": 0, "not_kept": 0})
+    assert plan.results[False] == carried
+    assert carried.size_bytes > report and version.name == LABEL
+    assert plan.need_bytes(True, include_results=True) == \
+        plan.need_bytes(True) + carried.size_bytes
+    assert plan._files(True, True, True) == plan._files(True, True, False) + carried.files
+
+    without = packages.plan_export(form)
+    need = plan.need_bytes(True, include_results=True)
+    real = shutil.disk_usage
+    monkeypatch.setattr(packages.shutil, "disk_usage",
+                        lambda path: real(path)._replace(free=need - 1))
+    problems = {packages.SPACE: f"Needs {size_words(need)} free there, "
+                                f"{size_words(need - 1)} is free."}
+    assert packages.check_export(with_results, without) == problems
+    assert packages.check_export(form, without) == {}
+    _refused_alike(packages.start_export, with_results, problems)
+    monkeypatch.setattr(packages.shutil, "disk_usage", real)
+
+    calls = _recorded(manager, monkeypatch)
+    assert packages.start_export(with_results)["success"]
+    args, inputs = calls[-1][1]["args"], calls[-1][1]["inputs"]
+    assert args[args.index("--results") + 1:args.index("--results") + 3] == [
+        "--registry", str(measured.registry.resolve())]
+    assert (inputs["include_results"], inputs["registry"]) == (
+        True, str(measured.registry.resolve()))
+    assert packages.ExportForm.from_inputs(inputs) == with_results
+    assert calls[-1][1]["owned_paths"] == [drive.resolve() / ".incoming"
+                                           / calls[-1][1]["job_id"]]
+
+
+def test_best_weights_in_the_parent_run_are_said_by_the_listing_and_the_plan(
+        world, tmp_path, monkeypatch, manager):
+    """I.2.1 (PK2-UX-3): a continued run whose best epoch came before it
+    continued names its parent's file as its best weights; the listing reads
+    the run that holds them (`CheckpointItem.best_weights_run`) and the plan
+    says it (`best_weights_in`), the base, which the ancestors box can leave
+    out. A file whose best weights are its own run's names none."""
+    import torch
+
+    from src.api.services import packages, server_lists
+    from src.utils.checkpoint_io import write_checkpoint
+
+    mine = copy_world(world, tmp_path / "a")
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=drive)
+    base_last = run_dir(mine, "base") / "checkpoints" / "last.pt"
+    last = run_dir(mine, "disease") / "checkpoints" / "last.pt"
+    plain = packages.plan_export(_form(mine))
+    assert plain.best_weights_in is None
+    payload = torch.load(last, map_location="cpu", weights_only=True)
+    payload["callbacks"]["best_weights_source"] = {
+        "kind": "file", "file": f"../../{mine.runs['base']}/checkpoints/last.pt",
+        "sha256": sha(base_last)}
+    write_checkpoint(payload, last)
+
+    listed = {(item.run, item.filename): item
+              for item in server_lists.list_checkpoints(WORKSPACE).items}
+    assert listed[(mine.runs["disease"], "last.pt")].best_weights_run == \
+        f"{LAYOUT}/{mine.runs['base']}"
+    assert listed[(mine.runs["base"], "last.pt")].best_weights_run is None
+    plan = packages.plan_export(_form(mine))
+    assert plan.best_weights_in == (LAYOUT, mine.runs["base"])
+    assert plan.best_weights_in in plan.ancestor_runs
+
+
+def test_folder_facts_name_the_drive_and_the_folder_never_by_path(drive, monkeypatch, tmp_path):
+    """Owner question PKM-07, built to its recommendation: the drive's name
+    is its mount point's last part (a desktop names an automount after its
+    volume label), read from the kernel's list of mounts by one reader
+    (`_mount_point`: the longest mount point the folder is at or under, the
+    kernel's octal escapes undone); on the server's own disk, none. The
+    folder's own name is said too."""
+    from src.api.services import packages
+
+    stick = tmp_path / "media" / "shep" / "MY STICK"
+    folder = stick / "shepherd"
+    folder.mkdir(parents=True)
+    escaped = str(stick).replace(" ", "\\040")
+    mounts = tmp_path / "mountinfo"
+    mounts.write_text(
+        "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n"
+        f"40 22 8:17 / {tmp_path} rw shared:2 - ext4 /dev/sdb1 rw\n"
+        f"41 40 8:33 / {escaped} rw,nosuid shared:3 - vfat /dev/sdc1 rw\n"
+        f"42 41 8:33 / {escaped}/shepherd/inner rw - vfat /dev/sdc1 rw\n"
+        "short line\n")
+
+    assert packages._mount_point(folder, mounts) == stick
+    assert packages._mount_point(stick, mounts) == stick
+    assert packages._mount_point(tmp_path / "elsewhere", mounts) == tmp_path
+    assert packages._mount_point(folder, tmp_path / "missing") is None
+
+    monkeypatch.setattr(packages, "_MOUNTINFO", mounts)
+    root = tmp_path / "workspaces"
+    root.mkdir()
+    _serve(monkeypatch, root=root, transfer=folder)
+    monkeypatch.setattr(packages, "own_disk", lambda transfer_dir, root_dir: False)
+    facts = packages.folder_facts(folder)
+    assert (facts.drive_name, facts.folder_name) == ("MY STICK", "shepherd")
+    monkeypatch.setattr(packages, "own_disk", lambda transfer_dir, root_dir: True)
+    facts = packages.folder_facts(folder)
+    assert (facts.drive_name, facts.folder_name, facts.own_disk) == (None, "shepherd", True)
+
+
+def test_the_preview_says_what_this_registry_would_do_with_the_test_results(
+        measured, made_results, drive, b, manager, monkeypatch, tmp_path):
+    """I.3.5, I.3.8: no registry set, every result not added with one cause;
+    one the setting refuses, or one the service cannot write, "cannot be
+    used"; an empty one, each result and version to add, and the bytes the
+    import stages there to check every result it carries (each member under
+    ``results/``, added or not, review Q2-R4); not the room for that staging
+    and `MIN_FREE_BYTES`, the to-add ones not added with the job's words."""
+    import src.evaluation.package_results as package_results
+    from src.api.services import packages
+    from src.kg.package_format import read_manifest
+    from src.kg.workspace_build import MIN_FREE_BYTES
+    from src.utils.file_modes import size_words
+    from tests.fixtures.package_world import LABEL
+
+    package = _on(drive, made_results)
+    manifest = read_manifest(package)
+    (report,) = manifest.results.reports
+    staged = sum(member.size for member in manifest.members
+                 if member.path.startswith("results/"))
+    none_added = ((LABEL, report.run_id, "not_added"),)
+
+    _registry(monkeypatch, None)
+    unset = packages.preview_import(package.name)
+    assert (unset.results, unset.results_versions, unset.results_cause, unset.results_bytes) == (
+        none_added, ((LABEL, "not_added"),), packages.NO_REGISTRY_HERE, 0)
+    _registry(monkeypatch, tmp_path / "no-such-registry")
+    assert packages.preview_import(package.name).results_cause == packages.REGISTRY_UNUSABLE
+
+    registry = tmp_path / "registry-b"
+    registry.mkdir()
+    _registry(monkeypatch, registry)
+    with monkeypatch.context() as patched:
+        real = os.access
+        patched.setattr(os, "access", lambda path, mode: Path(path) != registry.resolve()
+                        and real(path, mode))
+        assert packages.preview_import(package.name).results_cause == packages.REGISTRY_UNUSABLE
+
+    preview = packages.preview_import(package.name)
+    assert (preview.results, preview.results_versions, preview.results_cause,
+            preview.results_causes) == (((LABEL, report.run_id, "to_add"),),
+                                        ((LABEL, "to_add"),), None, {})
+    assert preview.results_bytes == staged
+    assert preview.lineage_grey == 0 and preview.best_weights_in is None
+
+    monkeypatch.setattr(package_results, "_free_bytes",
+                        lambda root: staged + MIN_FREE_BYTES - 1)
+    short = packages.preview_import(package.name)
+    assert short.results == none_added and short.results_versions == ((LABEL, "not_added"),)
+    assert short.results_cause == packages.RESULTS_NO_SPACE.format(
+        need=size_words(staged + MIN_FREE_BYTES), free=size_words(staged + MIN_FREE_BYTES - 1))
+
+
+def test_the_no_space_words_are_the_job_s():
+    """The import's cause when the registry has not the room the check needs
+    is the job's own sentence (`package_results`), restated by the service."""
+    from src.api.services import packages
+    from src.evaluation import package_results
+
+    assert packages.RESULTS_NO_SPACE == package_results._NO_SPACE
+    from src.evaluation.package_transfer import REGISTRY_UNUSABLE
+
+    assert packages.REGISTRY_UNUSABLE == REGISTRY_UNUSABLE
+
+
+def test_new_test_results_are_something_to_add_only_while_the_box_is_ticked(
+        measured, made_results, drive, b, manager, monkeypatch, tmp_path):
+    """I.3.8: the same dataset here with both runs, the fixture and every
+    source: only the test results are new. Ticked, the package is importable
+    (`adds_nothing` False); unticked, everything in it is here already, and
+    the start refuses."""
+    from src.api.services import packages
+    from src.utils.checkpoint_paths import RUNS_DIRNAME
+
+    root, sources = b
+    here = _same_dataset(measured, root, "here")
+    for task in ("base", "disease"):
+        shutil.copytree(run_dir(measured, task),
+                        here / RUNS_DIRNAME / LAYOUT / measured.runs[task])
+    shutil.rmtree(sources)
+    shutil.copytree(measured.sources, sources)
+    registry = tmp_path / "registry-b"
+    registry.mkdir()
+    _registry(monkeypatch, registry)
+    package = _on(drive, made_results)
+
+    preview = packages.preview_import(package.name)
+
+    assert preview.nothing_to_add is True
+    assert {state for _label, _run, state in preview.results} == {"to_add"}
+    assert (preview.adds_nothing(True), preview.adds_nothing(False)) == (False, True)
+    sha256 = preview.item.manifest_sha256
+    ticked = packages.ImportForm(package.name, sha256, None, "here", include_results=True)
+    unticked = packages.ImportForm(package.name, sha256, None, "here")
+    assert packages.check_import(ticked, preview) == {}
+    problems = {packages.HERE: packages.EVERYTHING_HERE}
+    assert packages.check_import(unticked, preview) == problems
+    calls = _recorded(manager, monkeypatch)
+    _refused_alike(packages.start_import, unticked, problems)
+    assert packages.start_import(ticked)["success"] and len(calls) == 1
+
+
+def test_an_import_adds_the_test_results_only_with_its_box_ticked(
+        measured, made_results, drive, b, manager, monkeypatch, tmp_path):
+    """I.3.5, I.3.8: ticked, with a usable registry, the start passes
+    ``--registry``, owns ``<registry>/.incoming/<job_id>`` (the runner's
+    rule admits it) and records the box, the registry, each result's state
+    and no cause; unticked, no registry is passed or owned, and the cause is
+    "left out on import"; ticked with no registry set, none is passed and
+    the cause is the preview's."""
+    from src.api.services import packages
+    from src.api.services.training_manager import _owned_path_problem
+    from tests.fixtures.package_world import LABEL
+
+    registry = tmp_path / "registry-b"
+    registry.mkdir()
+    _registry(monkeypatch, registry)
+    package = _on(drive, made_results)
+    calls = _recorded(manager, monkeypatch)
+    sha256 = packages.preview_import(package.name).item.manifest_sha256
+    run_id = packages.preview_import(package.name).results[0][1]
+    ticked = packages.ImportForm(package.name, sha256, WORKSPACE, None, include_results=True)
+
+    assert packages.start_import(ticked)["success"]
+    job_id, args, inputs = calls[-1][1]["job_id"], calls[-1][1]["args"], calls[-1][1]["inputs"]
+    assert args[args.index("--registry") + 1] == str(registry.resolve())
+    owned = calls[-1][1]["owned_paths"]
+    assert owned[-1] == registry.resolve() / ".incoming" / job_id
+    for path in owned:
+        assert _owned_path_problem(path, job_id, inputs) is None
+    assert (inputs["include_results"], inputs["registry"], inputs["results"],
+            inputs["results_cause"]) == (
+        True, str(registry.resolve()), [{"label": LABEL, "run_id": run_id, "state": "to_add"}],
+        None)
+    assert packages.ImportForm.from_inputs(inputs) == ticked
+
+    unticked = packages.ImportForm(package.name, sha256, WORKSPACE, None)
+    assert packages.start_import(unticked)["success"]
+    args, inputs = calls[-1][1]["args"], calls[-1][1]["inputs"]
+    assert "--registry" not in args
+    assert not any(str(path).startswith(str(registry.resolve()))
+                   for path in calls[-1][1]["owned_paths"])
+    assert (inputs["include_results"], inputs["registry"], inputs["results_cause"]) == (
+        False, None, packages.RESULTS_LEFT_OUT)
+    assert packages.ImportForm.from_inputs(inputs) == unticked
+
+    _registry(monkeypatch, None)
+    assert packages.start_import(ticked)["success"]
+    args, inputs = calls[-1][1]["args"], calls[-1][1]["inputs"]
+    assert "--registry" not in args
+    assert (inputs["registry"], inputs["results_cause"]) == (None, packages.NO_REGISTRY_HERE)
+
+
+def test_the_preview_counts_the_generations_of_its_lineage_no_workspace_here_holds(
+        world, made, drive, b, manager, monkeypatch, tmp_path):
+    """I.3.8: a package that left the base out carries it as lineage; no
+    listed workspace here holds it (grey there: 1), and a workspace holding
+    a run of its name with one of its files does (0). A package carrying
+    every run has none."""
+    from src.api.services import packages
+    from src.kg.package_format import read_manifest
+    from src.utils.checkpoint_paths import RUNS_DIRNAME
+    from tests.fixtures.package_world import lineage_of
+
+    root, _sources = b
+    lineage = lineage_of(read_manifest(made["model"]))
+    elsewhere = tmp_path / "alone-drive"
+    elsewhere.mkdir()
+    alone = export(world, elsewhere, name="fixture-alone-20261202", task="disease",
+                   runs=((LAYOUT, world.runs["disease"]),), lineage=lineage,
+                   job_id="package_export-20261202-000000-e3e3e3")
+    package = _on(drive, alone)
+    full = _on(drive, made["model"])
+
+    assert packages.preview_import(package.name).lineage_grey == 1
+    assert packages.preview_import(full.name).lineage_grey == 0
+    holder = _same_dataset(world, root, "holder")
+    shutil.copytree(run_dir(world, "base"),
+                    holder / RUNS_DIRNAME / LAYOUT / world.runs["base"])
+    assert packages.preview_import(package.name).lineage_grey == 0
+
+
+def test_the_preview_says_where_a_continued_model_s_best_weights_are(tmp_path, monkeypatch):
+    """Mockup change 24 (PKM-14): for a model whose record says it continued
+    a run, its one file is read from the drive, bound to its listed digest,
+    weights only, for where its best weights are; that run, when the package
+    neither carries it nor the workspace it goes into holds that file. Any
+    other model's file is never opened; one not as listed, or larger than a
+    preview reads, says nothing."""
+    from src.api.services import packages
+    from src.kg.package_format import CheckpointEntry, Manifest, Member, RunEntry
+    from src.utils.checkpoint_io import write_checkpoint
+    from tests.unit import test_task_first_selection as bundles
+
+    pytest.importorskip("torch")
+    base, child = "20261001-000000_base_aaaaaa", "20261002-000000_disease_bbbbbb"
+    package = tmp_path / "pkg"
+    model = package / "runs" / LAYOUT / child / "checkpoints" / "last.pt"
+    model.parent.mkdir(parents=True)
+    weights_sha = "d" * 64
+    digest = write_checkpoint({"checkpoint_kind": "training_state", "callbacks": {
+        "best_weights_source": {"kind": "file", "file": f"../../{base}/checkpoints/model-01.pt",
+                                "sha256": weights_sha}}}, model)
+
+    def manifest(operation="resume", runs=(), sha256=digest):
+        entry = CheckpointEntry("last.pt", sha256, "finetune", "disease", operation, "fam",
+                                base, "e" * 64)
+        return Manifest(
+            created_at="2026-12-02T08:00:00Z", contents="model", revision=None, dirty=None,
+            exporter_job_id="package_export-20261202-080000-a0a0a0", workspace_name="w",
+            fingerprint="f" * 64, gene_fixture=False, built_at=None,
+            model=(LAYOUT, child, "last.pt", sha256),
+            runs=(RunEntry(LAYOUT, child, "model", (entry,)), *runs), sources=(),
+            members=(Member(f"runs/{LAYOUT}/{child}/checkpoints/last.pt",
+                            model.stat().st_size, sha256),),
+            lineage=(), results=None)
+
+    read = []
+    import src.utils.checkpoint_io as checkpoint_io
+
+    real = checkpoint_io.read_checkpoint
+    monkeypatch.setattr(checkpoint_io, "read_checkpoint",
+                        lambda *a, **k: read.append(a[0]) or real(*a, **k))
+    assert packages._best_weights_here(manifest(), package, None, None) == (LAYOUT, base)
+    assert read == [model]
+    carried = RunEntry(LAYOUT, base, "ancestor", (CheckpointEntry(
+        "model-01.pt", weights_sha, "base", None, "new", "fam", None, None),))
+    assert packages._best_weights_here(manifest(runs=(carried,)), package, None, None) is None
+    read.clear()
+    assert packages._best_weights_here(manifest("finetune"), package, None, None) is None
+    assert read == []
+    assert packages._best_weights_here(manifest(sha256="0" * 64), package, None, None) is None
+    monkeypatch.setattr(packages, "_PREVIEW_READ_MAX", model.stat().st_size - 1)
+    assert packages._best_weights_here(manifest(), package, None, None) is None
+    monkeypatch.setattr(packages, "_PREVIEW_READ_MAX", 1 << 30)
+
+    root = tmp_path / "root"
+    held = bundles._put(root / "here", LAYOUT, base, bundles._record_payload(), 100,
+                        name="model-01.pt")
+    environ = {"SHEPHERD_WORKSPACES_ROOT": str(root)}
+    assert packages._best_weights_here(manifest(), package, "here", environ) == (LAYOUT, base)
+    held_sha = sha(held)
+    write_checkpoint({"checkpoint_kind": "training_state", "callbacks": {
+        "best_weights_source": {"kind": "file", "file": f"../../{base}/checkpoints/model-01.pt",
+                                "sha256": held_sha}}}, model)
+    digest = sha(model)
+    assert packages._best_weights_here(manifest(sha256=digest), package, "here",
+                                       environ) is None
+
+
+def test_a_generation_names_the_files_the_run_under_it_names_first():
+    """I.1.2: a run left out is stated with the files the run under it names
+    as its parent first (whatever their names), then ``last.pt``, then the
+    rest by name, at most `LINEAGE_FILES_MAX`; a file not read is counted,
+    never listed; its words are its file on the chain's."""
+    from src.api.services import packages, server_lists
+    from src.kg.package_format import LINEAGE_FILES_MAX
+
+    def item(name, sha):
+        return server_lists.CheckpointItem(
+            workspace="w", architecture=LAYOUT, run="base", filename=name, sha256=sha,
+            size_bytes=1, checkpoint_kind=None, epoch=None, validation=None,
+            dataset_fingerprint="f" * 64, trained_on_this_dataset=True, problem=None,
+            record="model", learning_stage="base", operation="new", family_id="fam")
+
+    run = [item(f"model-{n:02d}.pt", f"{n:064x}") for n in range(20)]
+    run += [item("last.pt", "a" * 64), item("torn.pt", None)]
+    generation = packages._generation(run, run[17], {f"{17:064x}", f"{18:064x}"})
+
+    assert generation.files == len(run) and len(generation.checkpoints) == LINEAGE_FILES_MAX
+    assert [file for file, _sha in generation.checkpoints[:4]] == [
+        "model-17.pt", "model-18.pt", "last.pt", "model-00.pt"]
+    assert "torn.pt" not in dict(generation.checkpoints)
+    assert (generation.run, generation.stage, generation.dataset_fingerprint) == (
+        "base", "base", "f" * 64)
+
+
+def test_results_measured_on_one_version_count_it_once_whichever_runs_go():
+    """I.2.3: the model's run's and its ancestors' results apart, joined for
+    the ticked ancestors box: a data version both were measured on goes
+    once; what stays is summed by cause."""
+    from src.api.services import packages
+
+    own = packages._Found(1, 100, 2, {"v": (50, 3)}, {"unchecked": 1, "not_kept": 0})
+    theirs = packages._Found(2, 200, 4, {"v": (50, 3), "w": (10, 2)},
+                             {"unchecked": 0, "not_kept": 2})
+    both = packages._carried(own, theirs)
+    assert (both.reports, both.versions, both.size_bytes, both.files) == (3, 2, 360, 11)
+    assert both.staying == {"unchecked": 1, "not_kept": 2}
+    alone = packages._carried(own)
+    assert (alone.reports, alone.versions, alone.size_bytes, alone.files) == (1, 1, 150, 5)

@@ -13,6 +13,9 @@ store's own writers and marks written by `report_store.write_imported`:
 - everything else is ``cannot_be_verified``, never ``here`` (skill §6): a mark
   that cannot be read or names other bytes, a store that could not be scanned,
   a run the scan read no report in, bytes other than the scan read;
+- a result that names no run predates packages, which carry results by run
+  id: ``here``, whatever the store (lane Q5, 2026-12-02), for a record too
+  (`record_measured`);
 - reads of one result that differ, or none, cannot be verified;
 - `contest_states`' ``measured``: every run the scan grouped under the key,
   and each record's run for the bytes the record names.
@@ -135,8 +138,8 @@ def test_a_store_that_could_not_be_scanned_cannot_be_verified(two_runs, monkeypa
 
 def test_bytes_the_scan_did_not_read_there_cannot_be_verified(two_runs):
     """The mark is bound to the bytes the scan read: other bytes in the run
-    than the caller's, a run whose report the scan did not read (none kept,
-    or a link) and no run at all are each ``cannot_be_verified``."""
+    than the caller's and a run whose report the scan did not read (none
+    kept, or a link) are each ``cannot_be_verified``."""
     from src.api.services.record_states import measured_where
     from src.evaluation.report_store import IMPORTED_FILE
     from tests.fixtures.report_store import version_of
@@ -157,7 +160,30 @@ def test_bytes_the_scan_did_not_read_there_cannot_be_verified(two_runs):
     assert measured_where(store, second.parent.name, "f" * 64) == UNVERIFIED
     assert measured_where(store, interrupted.name, None) == UNVERIFIED
     assert measured_where(store, linked.name, _sha(second)) == UNVERIFIED
-    assert measured_where(store, None, None) == UNVERIFIED
+
+
+def test_a_result_that_names_no_run_predates_packages_and_was_measured_here(two_runs):
+    """A package carries test results only by their run ids (I.1.2,
+    `RUN_ID_PATTERN`), so a result naming no run (a record merged before each
+    run had its own record) was never imported: ``here``, whatever the store,
+    one that could not be scanned included; one record's read
+    (`record_measured`) says the same. A run id keeps every rule above."""
+    from src.api.services.record_states import StoreRead, measured_where, record_measured
+
+    _registry, first, _, _second, _ = two_runs
+    store = _store(first)
+
+    assert measured_where(store, None, None) == HERE
+    assert measured_where(store, None, _sha(first)) == HERE
+    assert measured_where(StoreRead(None, "no cohort registry"), None, "f" * 64) == HERE
+    assert record_measured(None, None) == HERE
+    assert record_measured({"measured": {first.parent.name: ELSEWHERE}}, None) == HERE
+    assert record_measured({"measured": {first.parent.name: ELSEWHERE}},
+                           first.parent.name) == ELSEWHERE
+    assert record_measured({"measured": {}}, first.parent.name) == UNVERIFIED
+    assert record_measured(None, first.parent.name) == UNVERIFIED
+    assert measured_where(StoreRead(None, "no cohort registry"), first.parent.name,
+                          _sha(first)) == UNVERIFIED
 
 
 def test_reads_of_one_result_that_differ_or_none_cannot_be_verified():
@@ -219,3 +245,27 @@ def test_a_version_the_registry_does_not_list_leaves_each_records_run_unverified
     found = contest_states([first_record], CohortVersions([], {}))
     assert found[key_text(record_key(first_record))]["measured"] == {
         first.parent.name: UNVERIFIED}
+
+
+def test_the_run_listing_says_where_each_run_was_measured_from_the_scan_it_reads(two_runs):
+    """`server_lists._report_items` (the run listing ``GET /api/v1/cohorts``
+    and the Test page share, I.5's table; lane Q5): each run's ``measured``
+    from the one scan its group's description comes from, for the bytes its
+    state read; a run that kept no report has neither (an interrupted run)."""
+    from src.api.services import server_lists
+    from src.config import server_settings as ss
+    from tests.fixtures.report_store import version_of
+
+    registry, first, _, second, _ = two_runs
+    interrupted = version_of(first).directory / "reports" / (
+        "20261016T120000Z-" + CHECKPOINT[:12] + "-0000000e")
+    interrupted.mkdir()
+
+    (version,) = server_lists.list_cohort_versions(
+        environ={ss.ENV_REGISTRY: str(registry)},
+        report_state=server_lists.stored_report_state).items
+    runs = {item.run_id: item for item in version.reports}
+
+    assert runs[first.parent.name].measured == ELSEWHERE
+    assert runs[second.parent.name].measured == HERE
+    assert runs[interrupted.name].contest is None and runs[interrupted.name].measured is None

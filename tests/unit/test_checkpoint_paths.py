@@ -1232,3 +1232,38 @@ class TestLinksUnderRuns:
                                        run_keys={f"gatv2/{other.name}"})
         assert reads == [other.name]
         assert [e.key for e in entries] == [f"gatv2/{other.name}/last.pt", "gone"]
+
+
+def test_the_listing_reads_where_a_file_records_its_best_weights(tmp_path):
+    """`ListedCheckpoint.best_weights` (packages SPEC I.2.1, lane Q5): early
+    stopping's best weights a file records in another file
+    (``callbacks.best_weights_source`` of kind ``file``), as ``(file,
+    sha256)``, read apart from the rest: none recorded, kind ``self``, and a
+    source not of its kind are `None` and hide nothing else of the file.
+    `recorded_file_run` resolves such a name to the other run it leads into
+    (a continued run names its parent's file), never its own run."""
+    from src.utils.checkpoint_paths import read_run_checkpoints, recorded_file_run
+
+    run = tmp_path / "runs" / "gatv2" / "20261002-000000_disease_bbbbbb"
+    named = "../../20261001-000000_base_aaaaaa/checkpoints/model-01.pt"
+
+    def payload(source):
+        return {"checkpoint_kind": "training_state", "epoch": 2, "logs": {},
+                "callbacks": {"best_weights_source": source}}
+
+    _write_checkpoint(run / "checkpoints" / "last.pt",
+                      payload({"kind": "file", "file": named, "sha256": "a" * 64}))
+    _write_checkpoint(run / "checkpoints" / "self.pt", payload({"kind": "self"}))
+    _write_checkpoint(run / "checkpoints" / "odd.pt", payload({"kind": "file", "file": 7}))
+    _write_checkpoint(run / "checkpoints" / "none.pt", payload(None))
+
+    entries = {entry.path.name: entry for entry in read_run_checkpoints(tmp_path)}
+    assert entries["last.pt"].best_weights == (named, "a" * 64)
+    for name in ("self.pt", "odd.pt", "none.pt"):
+        assert entries[name].best_weights is None and entries[name].problem is None
+        assert entries[name].epoch == 2
+
+    assert recorded_file_run(run, named) == tmp_path / "runs" / "gatv2" / (
+        "20261001-000000_base_aaaaaa")
+    assert recorded_file_run(run, "model-02.pt") is None
+    assert recorded_file_run(run, "../logs/progress.json") is None

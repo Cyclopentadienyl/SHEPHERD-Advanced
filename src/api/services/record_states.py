@@ -33,8 +33,12 @@ reader of the mark a package import writes beside a report (`imported.json`),
 which the store's one scan reads (`StoreScan.imported`, `imported_unread`).
 `measured_where` says it for one run's report bytes, and `measured_of` for
 every read of one result; `contest_states` carries it by run (``measured``),
-and the results service, the loaded-model route and the dashboard's surfaces
-take it from there. ``cannot_be_verified`` is never merged into ``here``.
+`record_measured` says it for one record from there, and the results service,
+the loaded-model route and the dashboard's surfaces take it from them.
+``cannot_be_verified`` is never merged into ``here``. A result that names no
+run (a record merged before each run had its own record) was measured here:
+a package carries test results only by their run ids
+(`package_format.RUN_ID_PATTERN`), so no import can have written one.
 
 Read at each call, with no cache: the registry's version manifests, each
 ``cohort.json`` once (`CohortVersions.listed`, to find a record's version by the
@@ -128,6 +132,8 @@ def run_contest(store: StoreRead, run_id: str, state: Mapping[str, Any], *,
 #: Where a result whose place cannot be told was measured (`measured_where`).
 _UNVERIFIED = {"where": "cannot_be_verified", "package": None, "imported_at": None,
                "revision": None}
+#: Where a result with no mark beside it was measured.
+_HERE = {"where": "here", "package": None, "imported_at": None, "revision": None}
 
 
 def measured_where(store: StoreRead, run_id: Optional[str],
@@ -143,9 +149,16 @@ def measured_where(store: StoreRead, run_id: Optional[str],
     ``cannot_be_verified``, never ``here``: a store that could not be scanned
     (`StoreRead.problem`), a mark that cannot be read or names other bytes
     (`StoreScan.imported_unread`), a run the scan read no report in, or other
-    bytes than the caller's (the mark is bound to the bytes the scan read),
-    and no run at all (a record merged before each run had its own record).
-    It decides nothing."""
+    bytes than the caller's (the mark is bound to the bytes the scan read).
+
+    **No run at all** (`run_id` None: a record merged before each run had
+    its own record) is ``here``, whatever the store: a package carries test
+    results only by their run ids (`package_format.RUN_ID_PATTERN`, I.1.2),
+    so such a result predates packages and no import can have marked it
+    (lane Q5, 2026-12-02; until then it read ``cannot_be_verified`` on every
+    surface). It decides nothing."""
+    if run_id is None:
+        return dict(_HERE)
     scan = store.scan
     if scan is None or run_id in scan.imported_unread:
         return dict(_UNVERIFIED)
@@ -154,9 +167,22 @@ def measured_where(store: StoreRead, run_id: Optional[str],
         return dict(_UNVERIFIED)
     mark = scan.imported.get(run_id)
     if mark is None:
-        return {"where": "here", "package": None, "imported_at": None, "revision": None}
+        return dict(_HERE)
     return {"where": "another_server", "package": mark["package"],
             "imported_at": mark["imported_at"], "revision": mark["revision"]}
+
+
+def record_measured(group: Optional[Mapping[str, Any]], run_id: Optional[str]) -> Dict[str, Any]:
+    """**Where one record's result was measured**, from its group's entry of
+    `contest_states` (`group`, None when none was read): a record naming no
+    run is `measured_where`'s answer for no run (``here``); a run the group's
+    ``measured`` holds, that answer; any other, ``cannot_be_verified``. The
+    one read every surface showing a record takes (the loaded-model route,
+    the dashboard's Recorded results)."""
+    if run_id is None:
+        return measured_where(StoreRead(None, None), None, None)
+    found = (group.get("measured") or {}).get(run_id) if isinstance(group, Mapping) else None
+    return dict(found) if isinstance(found, Mapping) else dict(_UNVERIFIED)
 
 
 def measured_of(reads: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -402,4 +428,5 @@ def group_state(store: StoreRead, key: Sequence[Any], *, operator: bool) -> Dict
 
 
 __all__ = ["CohortVersions", "StoreRead", "contest_states", "group_state", "key_text",
-           "measured_of", "measured_where", "read_report_store", "run_contest"]
+           "measured_of", "measured_where", "read_report_store", "record_measured",
+           "run_contest"]

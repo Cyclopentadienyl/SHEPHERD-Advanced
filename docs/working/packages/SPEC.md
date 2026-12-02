@@ -677,6 +677,122 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `contest_states` and the results service; Q5's `server_lists._report_items` (I.5's table) is
   to call `measured_where` with the store it already scans and the run's ``report_sha256``,
   which reads ``cannot_be_verified`` for a run that kept no report.
+- **2026-12-02, lane Q5 (I.2.1, I.2.2): the export plan as built.** `ExportForm` gains `include_ancestors` (True) and
+  `include_results` (False), read back by `from_inputs` with `is not False` and `is True`. `ExportPlan` keeps `runs`,
+  `run_files`, `log_files` and `run_bytes` as the workspace's whole chain (what goes with the box ticked) and adds
+  `ancestor_runs` (base first), `ancestor_files` (their checkpoint files) and `ancestor_bytes` (their checkpoints and
+  logs); `beyond`, I.2.2's "lineage parts": each run found past the workspace, base first, as ``(workspace,
+  Generation)`` (the listed workspace it is in, None for a generation recorded here, grey);
+  `lineage(include_ancestors)`; `best_weights_in`; `results` and `results_cause`. `total_bytes` and `need_bytes` take
+  `include_ancestors=True, include_results=False` as I.2.1 says. A generation's words are those of its file on the
+  chain (the one the run under it names as its parent), its files those of the run's listing, a file whose digest was
+  not read counted and never listed. In another listed workspace the walk takes the run of the parent's name holding
+  its digest, and a run already passed ends the chain there; at most `LINEAGE_MAX` generations are found past the
+  workspace. `best_weights_in` is the run holding the chosen file's best weights whenever it is not the file's own
+  (`CheckpointItem.best_weights_run`, resolved as Continue resolves it, `checkpoint_paths.recorded_file_run`): the
+  form says it when that run does not go (an ancestor with the box unticked, any run the plan does not carry). I.10's
+  first open point, best weights in a left-out run, is built to its default: allowed, the plan saying where they are
+  for the ▲ words.
+- **2026-12-02, lane Q5 (I.2.3): the plan's results, two gathers.** Ticked, `package_results.gather` runs once over
+  the model's run's checkpoints and once over its ancestors' in the workspace (an empty one is not asked), without
+  the workspace's binding (I.2.3), so the numbers follow the ancestors box: `ExportPlan.results` maps the box's value
+  to a `CarriedResults` (reports, versions, bytes, files, and what stays by cause, summed), a data version both were
+  measured on counted once. A version both gathers read is hashed by `kept_contents` twice; `gather`'s `staying` is
+  not split by checkpoint, which one gather over the whole chain would need. Unticked, `results` is None and the
+  registry is not opened; `results_cause` ("Needs a results registry.", the setting's refusal, a result that cannot
+  travel in I.2.5's words, or `package_transfer.REGISTRY_UNUSABLE` with the registry's) is said for a model package
+  whichever way the box is, and is a problem only ticked. `check_export` plans again when the form asks for results
+  its plan did not read (`_reads_less`, the NF-1 rule).
+- **2026-12-02, lane Q5 (I.2.1, I.2.4): the problems and the start.** A lineage longer than an export is given (Q3's
+  open point) is the check's problem under a new key, ``ancestors``, in `lineage_argument`'s words, and
+  `start_export` refuses with it before anything starts. More files than a record lists (`MAX_MEMBERS`, counted for
+  the three boxes as the form has them) is ``results``' problem, I.2.1's words, whichever box is ticked (with none
+  ticked it cannot happen to a workspace's files). The start passes ``--run`` for the model's run and, with the box
+  ticked, each ancestor in the workspace; ``--lineage`` whenever the plan's lineage is not empty (a base in another
+  workspace travels as lineage with the box either way, where P4's start passed none); ``--results --registry`` only
+  ticked. Its ``inputs`` gain ``include_ancestors``, ``include_results`` and ``registry``.
+- **2026-12-02, lane Q5 (I.3.8, I.10's third open point): the import's box is unticked by default.** `ImportForm`
+  gains `include_results: bool = False` (I.3.8 says True), read back with `is True`: I.10's first alternative, the
+  one recommended for this lane, a receiving server opting in as the exporter did, kept a one-line change.
+  `start_import` passes ``--registry`` and owns ``<registry>/.incoming/<job_id>`` only with the box ticked, a record
+  holding results and a results registry that is usable and writable (`os.access`); a registry short of room is still
+  passed (the child says so, as its stage does). Its ``inputs`` gain ``include_results``, ``registry``, ``results``
+  (``{label, run_id, state}`` as previewed) and ``results_cause``: the preview's, or `RESULTS_LEFT_OUT` ("left out on
+  import") with the box unticked, None for a record without results.
+- **2026-12-02, lane Q5 (I.3.8): the preview as built.** `ImportPreview` gains `lineage_grey`, `best_weights_in`,
+  `results`, `results_versions`, `results_cause`, `results_causes` and `results_bytes`. `nothing_to_add` keeps its
+  meaning (test results aside) and `adds_nothing(include_results)` is the one rule `check_import` refuses by (a
+  form's need line says it too). The one cause: `NO_REGISTRY_HERE` ("no results registry is set here"),
+  `REGISTRY_UNUSABLE` (made public in `src/evaluation/package_transfer.py`, outside I.7.3's Q5 files, so the job and
+  the page say one sentence) and `RESULTS_NO_SPACE` (`package_results._NO_SPACE`, restated and pinned equal); with no
+  room for the staging, each result and version to add reads ``not_added``, as `stage` makes them. **`results_bytes`
+  is the staging the check needs** (Q3's open point): every ``results/`` member, added or not (decision 6, Q2-R4),
+  more than what is written into the registry for keeps. `lineage_grey` asks each generation's digests of the family
+  view's own lookup (`server_lists.parent_lookup`, `_parent_lookup` made public with this second caller; `None` for
+  every listed workspace).
+- **2026-12-02, lane Q5 (I.3.8, C.2): the preview reads one file of the drive, for a continued model.** C.2 says
+  nothing on the drive is opened but the record, and the record does not say where a model's best weights are. So
+  `best_weights_in` is read from the model's own file, only when its record entry says it continued a run (``resume``
+  or ``extend``: another run's best epoch can hold them), only when it is at most 512 MB, bound to its listed digest
+  before it is parsed (`read_checkpoint(expected_sha256=, within=package, weights_only=True)`,
+  `checkpoint_paths.recorded_best_weights`); that run when the package does not carry it and the workspace it goes
+  into does not hold that file with that digest. Any other model's file is never opened. A file not as listed says
+  nothing; the import's own pass refuses it.
+- **2026-12-02, lane Q5 (I.4): the recorded state as built.** `family_rows(..., recorded=)` places a parent
+  ``recorded`` after ``elsewhere`` and after a run of its name in another listed workspace that cannot be read (that
+  stays ▲: whether it is the parent cannot be said), before "changed" and "absent". `RecordedIndex` and
+  `recorded_generations(records)` (public: `list_family` and its test) index every generation of the import records
+  by each checkpoint digest, the newest record winning; `FamilyRow.lineage` holds them as the record keeps them plus
+  ``package`` and ``imported_at``. A grey generation is never an item. Until P5 passes it on
+  (`model_list.family_views`), a Models row whose parent is recorded draws no bound where it drew ▲ "parent
+  unavailable".
+- **2026-12-02, lane Q5 (I.5, Q4's open point): a result that names no run was measured here.** Packages carry
+  results only by run id (`RUN_ID_PATTERN`), so a record merged before each run had its own record was never
+  imported: `record_states.measured_where(store, None, …)` is ``here`` whatever the store, and
+  `record_states.record_measured(group, run_id)` is the one read of one record (the loaded-model route's, P5's
+  Recorded results'). The results service's row that no listed store keeps is read by `measured_where` with no scan:
+  a historical row ``here``, a ledger-only row with a run ``cannot_be_verified`` as before. A mark that cannot be
+  read or names other bytes on a run id still reads ``cannot_be_verified``. Files outside I.7.3's Q5 row, each
+  changed minimally: `src/api/services/record_states.py`, `src/api/services/results.py`,
+  `src/api/routes/evaluations.py` (the route's `measured` and `RecordMeasured`'s description), and the tests that
+  pinned the old answer, `tests/unit/test_record_states_measured.py`, `tests/unit/test_results_service_measured.py`
+  and `tests/unit/test_loaded_model_evaluations_api.py`.
+- **2026-12-02, lane Q5 (I.5's table): the run listing's ``measured``.** `ReportItem.measured` is `measured_where`
+  from the scan `run_contest` reads, for the bytes the run's state read; None exactly when the description is (no
+  state read, or no report kept), not ``cannot_be_verified`` for a run that kept none (Q4's open point). Its test is
+  in `tests/unit/test_record_states_measured.py`, beside the marks' fixtures.
+- **2026-12-02, lane Q5 (C.1, the mockups' service gaps): the listing names what is not a package and measures what
+  it cannot read.** `Listing.not_packages` names the first `MAX_NOT_PACKAGES` (5) visible folders without a record (a
+  name that is not text with backslash escapes); `skipped` stays the count of all, so the rest are counted. A
+  ``newer`` or ``unreadable`` package whose record was not read as one has `size_bytes` from its folder's regular
+  files' stats (`_folder_bytes`: no link followed, no file opened, at most 10,000 entries, else None); a link entry,
+  a name that is not text, a record gone and a drive that fails are not measured. Tests in
+  `tests/unit/test_server_lists_packages.py`, outside I.7.3's Q5 row.
+- **2026-12-02, lane Q5 (the mockups' service gaps): the transfer folder's drive and folder names.** `FolderFacts`
+  gains `drive_name` (the mount point's last part when the folder is not on the server's own disk; None there, or
+  when the mounts cannot be read) and `folder_name`, from `/proc/self/mountinfo` through one reader,
+  `packages._mount_point` (its fifth field, the kernel's octal escapes undone, the longest mount point at or above
+  the folder, the later of two at one place). No new dependency.
+- **2026-12-02, lane Q5 (I.3.8's last row): the registry's Apply gate.** `APPLY_GATES[KEY_REGISTRY]` is ``("gpu",
+  "gpu_locks", "imports", "data")``: I.3.8's ``"uploads"`` is the retirement's ``"imports"`` (the service's own
+  version import), kept as it is, then any data job. Two tests of `tests/unit/test_source_settings.py` pinned the
+  registry applying while a data job ran: the one by key applies the intake folder beside the waiting keys instead,
+  the one through the real runner now has the registry wait.
+- **2026-12-02, lane Q5 (I.8): the round trip and the tests as placed.** The six steps run in one test
+  (`test_both_boxes_carry_the_lineage_and_the_test_results_through_the_runner`) on the `servers` fixture: A's child
+  measured by `package_world.measure`; B, C, D and E are folders of their own, saved and applied. The loaded-model
+  route's answer is its body for B's file read (`evaluations._recorded_results`), not a served pipeline. Step 5's
+  import goes into a fresh server (the package's record is the one B imported). The family view's rules are tested in
+  the new `tests/unit/test_server_lists_family.py`; the gate in `tests/unit/test_server_settings.py`; the best
+  weights' read in `tests/unit/test_checkpoint_paths.py`. The second open point of I.10, a supplied version's case
+  source, keeps its default (not carried): `gather` carries only a version's own files.
+  `tests/unit/test_webui_data_locations.py` built a `Manifest` without Q1's `lineage` and `results` and failed at
+  a4f7ef9 already; its two arguments are added.
+- **2026-12-02, lane Q5 (open):** P5 draws `FamilyRow.lineage` (passed through `model_list.family_views`), the export
+  form's lines from `ancestor_runs`, `beyond`, `best_weights_in` and `results`, the import form's from `results*`,
+  `lineage_grey` and `best_weights_in`, and the drive's and folder's names. P4's open point on the sources' words (a
+  folder set and refused, said two ways) is not taken here: the results' one cause is in the inputs, the sources' is
+  not.
 
 ---
 

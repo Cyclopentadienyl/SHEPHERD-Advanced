@@ -697,10 +697,12 @@ class TestAnApplyIsKeyByKey:
                 "sources_dir": str(folders["sources"])},
                saved={"workspaces_root": str(folders["other"]),
                       "sources_dir": str(folders["intake"]),
-                      "registry": str(folders["registry"])})
+                      "intake_dir": str(folders["evidence"])})
         service.slots.busy = {"data": DATA_JOB}
         outcome = service.apply_saved()
-        assert outcome.applied and outcome.applied_keys == ("registry",)
+        # Packages I.3.8 (lane Q5, 2026-12-02): the registry waits for a data job too
+        # (`test_server_settings`), so the key applied beside them is the intake folder.
+        assert outcome.applied and outcome.applied_keys == ("intake_dir",)
         assert outcome.pending_reasons == {
             "workspaces_root": f"{DATA_JOB}, so {_applies_later()}",
             "sources_dir": f"{DATA_JOB}, so {_applies_later()}"}
@@ -1152,25 +1154,28 @@ def test_with_the_runner_a_url_applies_while_a_gpu_job_runs_and_a_cuda_holder_ho
 def test_with_the_runner_the_workspaces_folder_waits_while_a_data_job_runs(
         folders, runner, monkeypatch, tmp_path):
     """A03 through the real runner (needs the job runner's slots): a data job does not take
-    the GPU slot, yet the workspaces folder a build writes into waits for it; the registry
-    does not."""
+    the GPU slot, yet the workspaces folder a build writes into waits for it, and the
+    results registry a package import stages into does too (packages I.3.8, lane Q5,
+    2026-12-02); the intake folder does not."""
     from src.api.services import data_locations
 
     manager, processes = runner
     _write({"workspaces_root": str(folders["workspaces"])},
-           saved={"workspaces_root": str(folders["other"]), "registry": str(folders["registry"])})
+           saved={"workspaces_root": str(folders["other"]), "registry": str(folders["registry"]),
+                  "intake_dir": str(folders["intake"])})
     _data_job(manager, monkeypatch, tmp_path)
     assert manager.busy_reason("gpu") is None and manager.busy_reason("data")
     outcome = data_locations.apply_saved()
-    assert outcome.applied_keys == ("registry",)
+    assert outcome.applied_keys == ("intake_dir",)
     assert "a probe data job" in outcome.pending_reasons["workspaces_root"].lower()
     assert data_locations.view().pending_reasons == {
-        "workspaces_root": outcome.pending_reasons["workspaces_root"]}
+        "workspaces_root": outcome.pending_reasons["workspaces_root"],
+        "registry": outcome.pending_reasons["workspaces_root"]}
     processes[-1].finish(0)
     deadline = time.monotonic() + 10
     while manager.busy_reason("data") is not None and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert data_locations.apply_saved().applied_keys == ("workspaces_root",)
+    assert data_locations.apply_saved().applied_keys == ("workspaces_root", "registry")
     assert ss.workspaces_root().value == folders["other"]
 
 

@@ -707,6 +707,22 @@ def unlisted_problem(under: Path, why: str) -> str:
     return f"{shown} is not listed ({why}), so it is not read"
 
 
+def recorded_file_run(run_dir: PathLike, file: str) -> Optional[Path]:
+    """**The run directory a file one of `run_dir`'s checkpoints names
+    resolves into**, when it is another run's: `file` is named relative to
+    the run's checkpoint directory (a best-k file, early stopping's best
+    weights; ``../../<run>/checkpoints/<name>`` for a parent's), resolved by
+    name as Continue resolves it (`run_plan.resolve_recorded_file`), never
+    following a link. None for the run's own, or for a name that does not
+    lead into a run's checkpoint directory. Reads nothing: the listing's
+    `best_weights_run` and a package import's preview share it."""
+    run_dir = Path(os.path.normpath(run_dir))
+    named = Path(os.path.normpath(run_dir / RUN_CHECKPOINTS_DIRNAME / file))
+    if named.parent.name != RUN_CHECKPOINTS_DIRNAME or named.parent.parent == run_dir:
+        return None
+    return named.parent.parent
+
+
 def run_architecture(run_dir: PathLike) -> str:
     """The layout directory a run directory sits in (its parent's name): a
     location, never the model's architecture, which its record names."""
@@ -843,6 +859,19 @@ class ListedCheckpoint(NamedTuple):
     `last.pt`'s); `None` where no file of its run records a best-k list, or
     for a file not read. Never from a file's name: the number in
     ``model-<epoch>-<value>.pt`` has no stable meaning.
+
+    `best_weights` is where the file records early stopping's best weights
+    when another file holds them (``callbacks.best_weights_source`` of kind
+    ``file``), as ``(file, sha256)``: `file` relative to the run's checkpoint
+    directory, as a best-k file is named (a path into the parent's run when a
+    continued run's best epoch came before it continued). `None` where it
+    records none, the file holds them itself (kind ``self``), or the source is
+    not of its kind; read apart, as the best-k list is
+    (`recorded_best_weights`), and it hides nothing else of the file. Read so
+    a package's export can say that a run it leaves out holds them
+    (`docs/working/packages/SPEC.md` I.2.1,
+    `server_lists.CheckpointItem.best_weights_run`); Continue reads the record
+    again in its own plan (`run_plan._locate_best_weights`).
     """
 
     run_dir: Path
@@ -863,6 +892,7 @@ class ListedCheckpoint(NamedTuple):
     selection: Optional[Tuple[str, str]] = None
     best_k: Optional[Tuple[Tuple[str, Optional[str]], ...]] = None
     in_best_k: Optional[bool] = None
+    best_weights: Optional[Tuple[str, Optional[str]]] = None
 
     @property
     def names(self) -> Tuple[str, str, str]:
@@ -1007,6 +1037,26 @@ def _recorded_selection(state: Dict[str, Any]
             and isinstance(entry.get("sha256"), (str, type(None))) for entry in best_k):
         named = tuple((entry["file"], entry.get("sha256")) for entry in best_k)
     return selection, named
+
+
+def recorded_best_weights(meta: Dict[str, Any]) -> Optional[Tuple[str, Optional[str]]]:
+    """``(file, sha256)`` of the best weights a checkpoint records in another
+    file (``callbacks.best_weights_source`` of kind ``file``, as
+    `checkpoint_payload._callback_state` writes it): its file as text an
+    answer can carry and its SHA-256 as text or not at all; `None` otherwise
+    (none recorded, kind ``self``, or not of its kind). Read apart, as the
+    best-k list is (`_recorded_selection`): it only describes the file. The
+    listing's read (`_read_one`) and a package import's preview, of the one
+    file it reads (`packages.preview_import`, `docs/working/packages/SPEC.md`
+    I.3.8), take it from here."""
+    callbacks = meta.get("callbacks") if isinstance(meta.get("callbacks"), dict) else {}
+    source = callbacks.get("best_weights_source")
+    if not isinstance(source, dict) or source.get("kind") != "file":
+        return None
+    file, sha256 = source.get("file"), source.get("sha256")
+    if text_problem(file) is not None or not isinstance(sha256, (str, type(None))):
+        return None
+    return file, sha256
 
 
 def _unshown(meta: Dict[str, Any], logs: Dict[str, Any], progress: Dict[str, Any],
@@ -1264,6 +1314,7 @@ def _read_one(run: Path, path: Path, within: Optional[Path]
         training=training,
         selection=selection,
         best_k=best_k,
+        best_weights=recorded_best_weights(meta),
     ), opened
 
 
@@ -1499,6 +1550,8 @@ __all__ = [
     "plain_data_problem",
     "propose_run_dir",
     "read_run_checkpoints",
+    "recorded_best_weights",
+    "recorded_file_run",
     "exception_line",
     "is_alias_problem",
     "problem_line",

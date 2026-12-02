@@ -58,9 +58,10 @@ chosen between them.
 one measured on another server, ``imported`` (its package, when it was
 imported and the exporting server's code revision), from the mark each listed
 store's one scan read beside the run's report (`record_states.measured_where`,
-`measured_of`). A row no listed store keeps (a ledger record alone, a
-historical record), or whose stores say it differently, cannot be verified,
-never "here".
+`measured_of`). A row no listed store keeps (a ledger record alone), or whose
+stores say it differently, cannot be verified, never "here". A historical
+record names no run, so it predates packages and reads ``here`` (lane Q5,
+2026-12-02: a package carries test results only by their run ids).
 
 **One unreadable item never hides another.** A registry, a version, a store, a
 kept report, a workspace entry or its listing, a checkpoint file, a ledger or a
@@ -730,7 +731,7 @@ def _exposure(view: Any) -> Dict[str, Any]:
 def _result(read: _Read, run: _Run, merged_digests: frozenset = frozenset()) -> Dict[str, Any]:
     """One result row (before the long form): every field its records hold,
     and ``unknown`` naming each without a source, with why."""
-    from src.api.services.record_states import measured_of, measured_where
+    from src.api.services.record_states import StoreRead, measured_of, measured_where
     from src.api.services.record_views import recorded_settings
 
     first = run.kept[0] if run.kept else run.registered[0]
@@ -748,10 +749,13 @@ def _result(read: _Read, run: _Run, merged_digests: frozenset = frozenset()) -> 
     merged = view.source_artifact_digest in merged_digests
     run_id = getattr(first, "run_id", None) or getattr(view, "run_id", None)
     # Where it was measured, from each listed store keeping its report (SPEC
-    # I.5): a row no listed store keeps, or whose stores disagree, cannot be
-    # verified.
-    measured = measured_of(measured_where(kept.store, kept.run_id, view.source_artifact_digest)
-                           for kept in run.kept)
+    # I.5): a row whose stores disagree, or that no listed store keeps (no
+    # scan read it), cannot be verified, unless it names no run, which
+    # predates packages (`measured_where`).
+    measured = (measured_of(measured_where(kept.store, kept.run_id,
+                                           view.source_artifact_digest) for kept in run.kept)
+                if run.kept else measured_where(StoreRead(None, None), run_id,
+                                                view.source_artifact_digest))
     result: Dict[str, Any] = {
         "result": run.kind,
         "run_id": run_id,

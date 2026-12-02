@@ -107,9 +107,16 @@ APPLY_NOW = "press Apply, or it applies at the next start"
 #: the hold is now the registry's only.
 #: The transfer folder waits for a data job (the package round, 2026-12-01, D.5): a
 #: package export writes into it and an import reads from it, both data jobs.
+#: The registry waits for a data job too (`docs/working/packages/SPEC.md` I.3.8,
+#: lane Q5, 2026-12-02): a package import that adds test results stages them in
+#: ``<registry>/.incoming/<job_id>`` and renames them into it, and an export with
+#: its test results reads it, both for minutes; it waits for any data job (a build
+#: or a source download too), a little more waiting than needed and simpler than a
+#: runner answer for one job kind (I.9 risk 8). Its ``"imports"`` gate stays the
+#: service's own version import into it.
 APPLY_GATES: Mapping[str, Tuple[str, ...]] = {
     KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
-    KEY_REGISTRY: ("gpu", "gpu_locks", "imports"),
+    KEY_REGISTRY: ("gpu", "gpu_locks", "imports", "data"),
     KEY_INTAKE_DIR: ("gpu", "gpu_locks"),
     KEY_TRAINING_EVIDENCE_DIRS: ("gpu", "gpu_locks"),
     KEY_SOURCES_DIR: ("data",),

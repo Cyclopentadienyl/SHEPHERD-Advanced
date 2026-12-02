@@ -258,3 +258,63 @@ def test_a_workspace_names_its_newest_import(tmp_path):
 
     assert server_lists._newest_import(workspace) == {
         "imported_at": "2026-12-02T08:00:00Z", "package": "demo-20261202"}
+
+
+# ---------------------------------------------------------------------------
+# Lane Q5 (2026-12-02): the mockups' service gaps
+# ---------------------------------------------------------------------------
+def test_the_folders_that_are_not_packages_are_named_capped_and_the_rest_counted(transfer):
+    """Mockup change 15 (I2c): a page says which folder in the transfer
+    folder is not a package (one may hold a package: set the transfer folder
+    to it), by name, at most `MAX_NOT_PACKAGES`; `skipped` stays the count of
+    all of them, so the rest are counted. A name that is not text is shown
+    with backslash escapes; packages, links, files and dot entries are none
+    of them."""
+    _package(transfer / "whole")
+    names = [f"folder-{number}" for number in range(server_lists.MAX_NOT_PACKAGES + 2)]
+    for name in names:
+        (transfer / name).mkdir()
+    (transfer / "a-file").write_text("not a folder")
+    (transfer / ".incoming").mkdir()
+    os.symlink(transfer / "folder-0", transfer / "linked")
+    odd = os.fsencode(str(transfer)) + b"/\xff-folder"
+    os.mkdir(odd)
+
+    listing = server_lists.list_packages()
+
+    assert listing.skipped == len(names) + 1
+    assert len(listing.not_packages) == server_lists.MAX_NOT_PACKAGES
+    assert set(listing.not_packages) <= {*names, "\\xff-folder"}
+    assert "whole" not in listing.not_packages and "linked" not in listing.not_packages
+    assert server_lists.list_workspaces().not_packages == ()
+
+
+def test_a_package_whose_record_is_not_read_says_its_folder_s_size(transfer):
+    """Mockup change 6: a newer-format or unreadable package has no record
+    values, so its size is its folder's bytes on the drive, from the stats
+    of its regular files (a link inside is not followed or counted, and no
+    file but the record the scan read is opened); a whole package's size
+    stays its record's."""
+    _package(transfer / "whole")
+    _package(transfer / "newer")
+    record = json.loads((transfer / "newer" / pf.MANIFEST_NAME).read_text())
+    record["format"] = "shepherd-package/2"
+    (transfer / "newer" / pf.MANIFEST_NAME).write_text(json.dumps(record))
+    _package(transfer / "torn")
+    (transfer / "torn" / pf.MANIFEST_NAME).write_bytes(b"{")
+    os.symlink(transfer / "whole" / "workspace" / "kg.json",
+               transfer / "torn" / "workspace" / "extra.json")
+    on_disk = {name: sum(path.stat().st_size for path in (transfer / name).rglob("*")
+                         if path.is_file() and not path.is_symlink())
+               for name in ("newer", "torn")}
+
+    with count_opens() as opens:
+        items = {item.name: item for item in server_lists.list_packages().items}
+
+    assert items["newer"].state == "newer" and items["newer"].size_bytes == on_disk["newer"]
+    assert items["torn"].state == "unreadable" and items["torn"].size_bytes == on_disk["torn"]
+    assert items["whole"].size_bytes == sum(m.size for m in pf.read_manifest(
+        transfer / "whole").members)
+    files = [Path(path) for path in opens.counts if str(path).startswith(str(transfer))
+             and Path(path).is_file()]
+    assert {path.name for path in files} <= {pf.MANIFEST_NAME}, files

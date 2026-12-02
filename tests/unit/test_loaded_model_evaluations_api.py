@@ -1784,9 +1784,9 @@ def test_reading_a_schema_3_ledger_shows_its_records_as_merged_and_leaves_its_by
 
     (view,) = body["records"]
     assert (view["run_id"], view["historical_overlap"], view["n_corroborating"]) == (None, [], 0)
-    # It names no run, beside whose report a mark could be: never "here".
-    assert view["where_measured"] == {"where": "cannot_be_verified", "package": None,
-                                "imported_at": None}
+    # It names no run: packages carry results by run id, so it predates them
+    # and was never imported (`record_measured`; lane Q5, 2026-12-02).
+    assert view["where_measured"] == {"where": "here", "package": None, "imported_at": None}
     assert path.read_bytes() == before
 
 
