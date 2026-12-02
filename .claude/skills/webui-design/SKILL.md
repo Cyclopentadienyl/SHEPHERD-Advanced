@@ -261,10 +261,12 @@ the flow (`.shep-empty`), never an overlay. A refusal says who can act ("Operato
 activation away). Refusals stay visible inline next to what they disable; nothing auto-dismisses.
 
 **Why a control is dimmed** (R-WHY, the owner's D6 of 2026-11-24, and SW-C11): one reason source per cause
-(`renderers.REASONS`: a setting's notice, or a header chip's hidden text), its whole reason drawn once per screen.
+(`renderers.REASONS`: a setting's notice, a header chip's hidden text, or, since 2026-12-01, a registered help
+text, ``"help"``, for a cause of the server with neither: `no_gpu`, "No usable GPU here", BACKLOG 84), its whole
+reason drawn once per screen.
 Beside each dimmed control stands either its cause's phrase, five words at most, a focusable link-styled button keyed
-to that source (`reason_phrase`: a notice's is brought into view with the focus on its link, a chip's opens the help
-bubble at the phrase), or, for a cause of the page's own, one line in the page's words led by the need
+to that source (`reason_phrase`: a notice's is brought into view with the focus on its link, a chip's or a help
+text's opens the help bubble at the phrase), or, for a cause of the page's own, one line in the page's words led by the need
 (`need_words`: "Choose a dataset to start.", "Load a model first."). Where the cause's own notice is drawn in the same
 bar as the controls it dims, nothing is added beside them: the notice names them (`notice_block(describes=…)`). The
 control's `aria-describedby` names its phrase or notice. Two causes are never one phrase, and the words never say

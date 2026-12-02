@@ -832,14 +832,36 @@ def test_the_load_drawers_note_is_a_row_under_load_and_its_task_segment_stays_wh
     from src.webui.style import SEG_WHOLE, SHELL_CSS
 
     css = " ".join(dp.PAGE_CSS.split())
-    assert (f"{dp._TAB} #shep-dx-change .shep-model-foot > #shep-dx-change-note "
-            "{ flex: 1 1 100% !important; min-width: 0 !important; order: 1; }") in css
-    assert f"{dp._TAB} #shep-dx-change-note .shep-note {{ display: block; max-width: var(--shep-measure);" in css
+    # The note is the shared list's own (`task_view`'s ``note``, since PKUX-R2 of 2026-12-01), the
+    # third line of the foot's grid, under Load's reason.
+    assert (f"{dp._TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-note "
+            "{ grid-area: 3 / 1 / 4 / -1; min-width: 0 !important; width: auto !important; }") in css
+    assert f"{dp._TAB} #shep-models-clinical-note .shep-note {{ display: block; max-width: var(--shep-measure);" in css
     assert "#shep-dx-change-task .wrap { display: inline-flex !important; flex-wrap: wrap; }" not in css
     demo, _ctx = _build_tab(monkeypatch)
     (task,) = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-dx-change-task"]
     assert {"shep-seg", SEG_WHOLE} <= set(task.elem_classes), task.elem_classes
     assert f".shep-seg.{SEG_WHOLE}[data-shep-narrow] .wrap {{ flex-direction: column !important;" in SHELL_CSS
+
+
+def test_the_load_drawers_note_is_the_lists_view_note_and_no_block_of_its_own(monkeypatch):
+    """PKUX-R2 (the review of wt/pk-ux, 2026-12-01): the drawer's note (`CHANGE_NOTE`) was a
+    block of the drawer's foot (``#shep-dx-change-note``), drawn whatever the list said, so on
+    a server with no usable GPU it still explained a Load dimmed beside "No usable GPU here".
+    It is the shared list's view note now, as Models' is: the list's first view and every
+    view the Task control sets carry it (`task_view`), and the list draws it by its one rule
+    (`model_list.note_html`; drawn, `test_webui_model_list.py::
+    test_the_drawers_note_is_the_lists_view_note_never_under_a_refused_load`). Fails on
+    5a66600: the block of its own, a first view of None and views with no note."""
+    demo, _ctx = _build_tab(monkeypatch)
+    ids = [getattr(b, "elem_id", None) for b in demo.blocks.values()]
+    assert "shep-dx-change-note" not in ids and "shep-models-clinical-note" in ids
+    rows = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-models-clinical-rows")
+    (draw,) = [fn for fn in demo.fns.values() if fn.name == "_draw" and rows in fn.outputs]
+    view = draw.inputs[3]
+    assert isinstance(view, gr.State) and view.value == {"task": "all", "note": dp.CHANGE_NOTE}
+    for _label, value in dp.TASK_VIEWS:
+        assert dp.task_view(value) == {"task": value, "note": dp.CHANGE_NOTE}
 
 
 def test_the_empty_results_say_what_to_do_without_a_place_the_layout_moves():
@@ -3985,8 +4007,8 @@ def test_the_change_drawer_filters_its_list_by_task(monkeypatch):
     (view,) = fn.outputs
     assert any(f.name == "_draw" and (view._id, "change") in f.targets
                for f in demo.fns.values())
-    assert dp.task_view("gene") == {"task": "gene"}
-    assert dp.task_view("history") == {"task": "all"}
+    assert dp.task_view("gene") == {"task": "gene", "note": dp.CHANGE_NOTE}
+    assert dp.task_view("history") == {"task": "all", "note": dp.CHANGE_NOTE}
     assert "shep-dx-compare" in blocks
 
 

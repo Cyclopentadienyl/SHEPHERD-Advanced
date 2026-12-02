@@ -30,7 +30,9 @@ locked writes (`src/utils/settings_store.py`) and the job runner's slots:
   Datasets › Sources (the Datasets round, §2.1): saved role by role through
   the one writer and applied at once (a URL waits for nothing: the next job
   snapshots it), and each role's URLs in effect with the layer they come
-  from (`src.ontology.settings.load_ontology_settings`).
+  from (`src.ontology.settings.load_ontology_settings`), and those the next
+  Get will not fetch, judged by the download's own destination rule with no
+  lookup (`judge_source_urls`, BACKLOG 83).
 
 The service reads its settings at each use (`src.config.server_settings`), so
 an applied change needs no restart; a restart reads the file again, since
@@ -42,7 +44,18 @@ Module: src/api/services/data_locations.py
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from src.api.services.training_manager import training_manager
 from src.config import deployment_settings, kg_sources
@@ -50,8 +63,9 @@ from src.config.deployment_settings import KEY_SOURCE_URLS
 from src.utils import deployment_view, settings_store
 from src.utils.settings_store import ApplyOutcome, RepairOutcome, SaveOutcome
 
-__all__ = ["SaveAndApply", "SourceSetting", "apply_saved", "replace_unreadable",
-           "save_and_apply", "save_source_urls", "source_settings_view", "view"]
+__all__ = ["SaveAndApply", "SourceSetting", "apply_saved", "judge_source_urls",
+           "replace_unreadable", "save_and_apply", "save_source_urls", "source_settings_view",
+           "view"]
 
 
 class SaveAndApply(NamedTuple):
@@ -156,7 +170,12 @@ class SourceSetting(NamedTuple):
     Datasets when they are not in effect yet (`pending`), else None.
     `problem`: why a job could not use them (the settings cannot be read, or a
     URL is refused by `kg_sources.check_source_url`: a legacy
-    ``configs/deployment.yaml`` entry with credentials, say), else None."""
+    ``configs/deployment.yaml`` entry with credentials, say), else None.
+    `unfetched`: the URLs the download's destination policy will refuse, as far
+    as it judges them without a lookup (`judge_source_urls`: a loopback,
+    private or link-local address the allowed hosts do not admit); `by_name`:
+    the URLs naming a host, which it judges when they are fetched (BACKLOG
+    83)."""
 
     role: str
     urls: Tuple[str, ...]
@@ -164,6 +183,38 @@ class SourceSetting(NamedTuple):
     saved: Optional[Tuple[str, ...]]
     pending: bool
     problem: Optional[str]
+    unfetched: Tuple[str, ...] = ()
+    by_name: Tuple[str, ...] = ()
+
+
+def judge_source_urls(urls: Sequence[str], allowed_hosts: Sequence[str]
+                      ) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """**Which of `urls` the next Get will not fetch, judged as it fetches but
+    with no lookup** (BACKLOG 83, the owner's decision of 2026-12-01: no GUI
+    control admits a private or loopback host, which only the server's own
+    configuration does, `ontology.allowed_hosts`; and Save warns of an address
+    that will be refused). Each URL goes through the download's own rule
+    (`download.judge_destination`, `check_destination` stopped at the lookup)
+    with the policy a Get gives its child, the configured allowed hosts
+    (`source_acquisition.start`): ``(refused, by_name)``, the URLs it refuses
+    now and those naming a host, which it judges when it fetches them. Nothing
+    is sent to the network."""
+    from src.ontology.download import (
+        DestinationPolicy,
+        OntologyDestinationRefused,
+        judge_destination,
+    )
+
+    policy = DestinationPolicy(allowed_hosts=tuple(allowed_hosts))
+    refused: List[str] = []
+    by_name: List[str] = []
+    for url in urls:
+        try:
+            if not judge_destination(url, policy):
+                by_name.append(url)
+        except OntologyDestinationRefused:
+            refused.append(url)
+    return tuple(refused), tuple(by_name)
 
 
 def source_settings_view() -> Dict[str, SourceSetting]:
@@ -204,7 +255,11 @@ def source_settings_view() -> Dict[str, SourceSetting]:
             urls = tuple(strip_credentials(url) for url in urls)
         elif not urls:
             problem = f"No source URL is configured for {role}"
+        # What the next Get will not fetch, by its own destination rule (BACKLOG 83).
+        unfetched, by_name = (((), ()) if problem is not None
+                              else judge_source_urls(urls, settings.allowed_hosts))
         pending = saved.get(role) != applied.get(role)
         out[role] = SourceSetting(role, urls, settings.url_layers.get(role),
-                                  saved.get(role) if pending else None, pending, problem)
+                                  saved.get(role) if pending else None, pending, problem,
+                                  unfetched, by_name)
     return out

@@ -295,6 +295,31 @@ def _status_of(
     )
 
 
+def load_device_refusal(device: Optional[str] = None) -> Optional[str]:
+    """**Why a reload asking `device` is refused for its device on this host**,
+    or None: the step its lifecycle settles first (`ServingLoad.settle`:
+    `resolve_serving_device` of `requested_serving_device(device)`), asked by
+    itself. It reads the request, the deployment's setting and the host, never
+    a path, so a page asks it once per drawing and dims Load before any click
+    (BACKLOG 84: the dashboard's Load names no device, so the deployment's
+    applies, and a server with no usable GPU loads no model). A refusal for
+    another cause (no PyTorch) is the reload's to say."""
+    from src.config.serving_device import requested_serving_device
+    from src.inference.pipeline import (
+        PipelineBuildError,
+        ServingDeviceUnavailable,
+        resolve_serving_device,
+    )
+
+    try:
+        resolve_serving_device(requested_serving_device(device))
+    except ServingDeviceUnavailable as refused:
+        return str(refused)
+    except PipelineBuildError:
+        return None
+    return None
+
+
 def _still_serving() -> str:
     """The tail every rejected-candidate message carries.
 

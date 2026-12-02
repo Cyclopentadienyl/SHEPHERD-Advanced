@@ -3705,7 +3705,12 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   configuration.」、「Built-in.」：§4.5 的各層）；以及 **Change source…**，它在細節的位置打開「Change source」
   表單：**Addresses**，「One address a line, tried in order. At most 4.」，每一行在輸入時就以儲存所用的規則檢查
   （`http` 或 `https`、有主機名稱、沒有使用者名稱、密碼、query 或 fragment），接著 **Save**（儲存並立即套用：工作
-  在啟動時取用當時生效的位址，執行中的工作保留自己的）與 **Close**。選取其他角色時，每個角色保留自己的草稿。然後是
+  在啟動時取用當時生效的位址，執行中的工作保留自己的）與 **Close**。*2026-12-01（BACKLOG 83）：*伺服器不會擷取的
+  位址，Save 也照樣儲存，並在它的說明與該角色的列上說明：「Will not be fetched: 127.0.0.1 is not a public address,
+  and the server's configuration does not allow it.」，設定只出現在結尾的 Ref（`ontology.allowed_hosts`，部署設定，
+  §4.5）；頁面上沒有任何控制項能放行這種主機。Save 以下載本身的目的地規則判斷寫出的位址，不查詢任何名稱，所以它的
+  說明寫明下一次 Get「checks a name's address when it fetches it」。這段說明只有一行時站在 Save 與 Close 旁邊，
+  否則自成一行放在它們下方。選取其他角色時，每個角色保留自己的草稿。然後是
   **Files (n)**：每個已保存檔案的 digest（12 個十六進位數字，附 Copy）、它宣告的版本、檢查到哪一層與取得方式，收據
   在「Details ›」之後。沒有收據的檔案有 **Check**，它讓檢查這個檔案成為該角色在下一次 Get 中的部分。最近一次工作
   未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。
@@ -4208,9 +4213,11 @@ split）上量測模型、保留報告並登錄它。共有三個面板：
   `SHEPHERD_DEVICE`），各自有自己的 ⓘ。**Start test** 透過 job runner（§4.11）啟動真正的
   `measure_scorer.py`，使用伺服器在自己的清單中重新找到的 workspace、版本與 checkpoint，並以
   **頁面顯示過的完整模型指紋與版本 digest 作為預期值**：執行時讀到的檔案或版本若是其他位元組，
-  會在量測之前拒絕。Start 旁邊會說明它為何不可用：先說持有 GPU 的是什麼，以短語「GPU in use」表示，
+  會在量測之前拒絕。Start 旁邊會說明它為何不可用：先說伺服器沒有可用的 GPU，以短語「No usable GPU here」
+  表示（它的說明泡泡：「This server has no usable GPU, so tests and model loads cannot run here.」，開發用的
+  做法只在其 Ref 行；*2026-12-01，BACKLOG 84*），再說持有 GPU 的是什麼，以短語「GPU in use」表示，
   與 Training 及 Fine-tune 的 Start 相同（它會打開 GPU chip 的原因：持有者，以及在 CUDA 上服務的模型持有它時
-  在哪裡停止本服務的推論；自 2026-11-24 起），因為那期間任何選擇都無法讓它可用；然後才是缺少某個選擇或
+  在哪裡停止本服務的推論；自 2026-11-24 起），因為兩者持續期間任何選擇都無法讓它可用；然後才是缺少某個選擇或
   另一個圖譜，以頁面自己的文字、從需要什麼說起；workspace 已列出 checkpoint 而尚未選擇時為「Choose the
   run, then the checkpoint to test.」，這是頁面唯一要求這個選擇的地方。量測的拒絕以白話名稱指稱量測，協定名稱只出現在結尾的「Ref:」（「…which the
   patients-like-me measurement needs. Import a source that lists causal_genes. Ref:

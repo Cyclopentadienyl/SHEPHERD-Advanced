@@ -3123,6 +3123,60 @@ def test_a_busy_gpu_is_the_start_reason_before_any_choice(site, monkeypatch):
         assert why == "gpu_problem", kind
 
 
+@pytest.mark.parametrize("setting", [None, "auto", "cuda"])
+def test_start_is_dimmed_before_any_click_on_a_server_with_no_usable_gpu(site, monkeypatch,
+                                                                         setting):
+    """BACKLOG 84 (the owner's B of 2026-12-01; A20-F2): on a server with no usable GPU
+    and the deployment's device auto (unset) or cuda, Start test stood enabled with every
+    choice made, and the runner refused only after the click, telling the operator to
+    start the service again with the CPU device, which the GUI cannot do. The page now
+    reads **the runner's own check** (`training_manager.measurement_device_refusal`, the
+    one `start_test` asks) once per drawing (`read_page`), never per click: Start is
+    dimmed whatever is chosen, with the cause's phrase beside it ("No usable GPU here",
+    R-WHY's ``no_gpu``) whose bubble leads with the consequence and keeps the development
+    route in its Ref (`renderers.NO_GPU_HELP`). With ``cpu`` set (development) Start is
+    enabled as before. Fails on f219a9e: (True, None) with every choice made."""
+    import src.api.services.training_manager as tm
+    import src.utils.training_device as td
+    from src.webui.components.help import TEXT_BUDGET, budget_problems, text_id
+
+    monkeypatch.setattr(td, "cuda_visible", lambda: False)      # a server with no usable GPU
+    if setting is None:
+        monkeypatch.delenv("SHEPHERD_DEVICE", raising=False)
+    else:
+        monkeypatch.setenv("SHEPHERD_DEVICE", setting)
+    asked, real = [], getattr(tm, "measurement_device_refusal", None)
+    if real is not None:
+        monkeypatch.setattr(tm, "measurement_device_refusal",
+                            lambda *a, **k: asked.append(a) or real(*a, **k))
+    page, request = _page(monkeypatch)
+    models = tp.read_models("demo", request)
+    binding = tp.workspace_binding(site.demo, tp.find(page["workspaces"], "name", "demo"))
+    for ws, label, key in ((None, None, None), ("demo", LABEL, site.key)):
+        assert tp.start_state(page, models, ws, label, key, binding, ("none", ""),
+                              protocol="disease") == (False, "no_gpu"), (ws, label, key)
+    # The one check a start asks, read once with the page, never per choice or click.
+    assert asked == [(None if setting in (None, "auto") else setting,)], asked
+    why = tp.start_reason_html(page, True, False, "no_gpu")
+    assert 'data-why="no_gpu"' in why and 'data-for="shep-test-start"' in why
+    assert ">No usable GPU here</button>" in why
+    assert f'aria-describedby="{text_id(tp.r.NO_GPU_HELP[0])}"' in why
+    # The bubble: the consequence first, the development route only in its Ref.
+    _key, title, text = tp.r.NO_GPU_HELP
+    lead, *body, ref = text.split("\n")
+    assert lead == "This server has no usable GPU, so tests and model loads cannot run here."
+    assert "SHEPHERD_" not in " ".join([lead, *body])
+    assert ref.startswith("Ref: SHEPHERD_DEVICE=cpu when the service starts, for development")
+    assert "Stop service" not in text and budget_problems(text, TEXT_BUDGET) == ()
+    _demo, _ctx, registry = _page_component()
+    assert tp.r.NO_GPU_HELP[0] in registry
+    # Development: the CPU set when the service starts, and Start as before.
+    monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")
+    page, request = _page(monkeypatch)
+    assert tp.start_state(page, models, "demo", LABEL, site.key, binding, ("none", ""),
+                          protocol="disease") == (True, None)
+
+
 def _runs(n):
     return [{"run_id": f"202610{20 - i // 24:02d}T{23 - i % 24:02d}0000Z-{'a' * 12}-{i:08x}",
              "when": f"run {i}", "sha12": "a" * 12, "state": {"kept": "kept",
@@ -5079,6 +5133,8 @@ def test_at_first_use_the_screen_says_each_setting_once_and_each_control_its_rel
     from src.config import server_settings
 
     _unset(monkeypatch, "SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY")
+    # A server a test run can use (on one with no usable GPU Start says that, BACKLOG 84).
+    monkeypatch.setenv("SHEPHERD_DEVICE", "cpu")
     page = tp.read_page(operator_request(monkeypatch))
     screen, (can, why) = _first_use_screen(page)
     html = "".join(screen.values())

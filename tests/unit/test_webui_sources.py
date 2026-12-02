@@ -1015,6 +1015,218 @@ def test_change_source_keeps_each_roles_draft_and_saves_one_role(store, monkeypa
     assert done == gr.update()
 
 
+@pytest.mark.parametrize("allowed", [False, True])
+def test_save_stores_an_address_the_server_will_not_fetch_and_warns_beside_it_and_on_its_row(
+        store, monkeypatch, tmp_path, allowed):
+    """BACKLOG 83 (the owner's decision of 2026-12-01; A20-F1): Change source… saved A20's
+    fixture route on 127.0.0.1 with no warning, and the next Get ended "4 of 4 files not
+    kept". No GUI control admits such a host (only the server's configuration does,
+    ``ontology.allowed_hosts``); Save still stores the address, and where the download's own
+    destination rule (judged with no lookup) will refuse it, the note beside Save and the
+    role's row say in one sentence that the server will not fetch it and why, the setting
+    only in the trailing Ref. A name is never looked up at Save: the note says the Get checks
+    it when it fetches it. An allowed host is fetched, so nothing warns. Fails on f219a9e:
+    "Saved at … The next Get takes them." alone, and no warning on the row."""
+    import html as html_lib
+    import socket
+
+    from src.ontology import settings as settings_module
+    from tests.fixtures.operator_access import operator_request
+
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a lookup was made: {args}")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    config = tmp_path / "deployment.yaml"
+    config.write_text("ontology:\n  allowed_hosts:\n    - 127.0.0.1\n" if allowed else "{}\n")
+    monkeypatch.setattr(settings_module, "DEFAULT_CONFIG_PATH", config)
+    data = sv.read_sources(operator=True)
+    fixture = "http://127.0.0.1:18931/mondo.obo"
+    text = f"{fixture}\nhttps://mirror.example/mondo.owl"
+    drafts, said, done = sv._on_save_source(data, "mondo", text, {},
+                                            operator_request(monkeypatch))
+    assert done and drafts == {}
+    # Stored whatever the rule finds: the next Get takes it.
+    assert locations.source_settings_view()["mondo"].urls == (
+        fixture, "https://mirror.example/mondo.owl")
+    def words(html):
+        return [" ".join(html_lib.unescape(re.sub(r"<[^>]+>", "", line)).split())
+                for line in re.findall(r"<p[^>]*>(.*?)</p>", html)]
+
+    note = words(said)
+    assert note[0].startswith("● Saved at ") and note[0].split(" UTC. ", 1)[1] == (
+        "The next Get takes them, and checks a name's address when it fetches it.")
+    warning = ("▲ Will not be fetched: 127.0.0.1 is not a public address, and the server's "
+               "configuration does not allow it. Ref: ontology.allowed_hosts (deployment "
+               "configuration)")
+    row = words(sv.roles_table_html(sv.read_sources(operator=True), "mondo", {}, {},
+                                    ticks_on=True))
+    if allowed:
+        assert note[1:] == [] and not any("Will not be fetched" in line for line in row), row
+    else:
+        assert note[1:] == [warning], note
+        assert row == [warning], "said once, on MONDO's row"
+        assert 'shep-st-warn' in said and '<code class="shep-tok">' in said
+
+
+def test_saves_note_is_placed_by_the_shared_beside_rule_with_no_class_of_its_own():
+    """PKUX-R1 (the review of wt/pk-ux, 2026-12-01): to draw Save's note with a warning under
+    Save and Close, the lane wrapped it in ``shep-ds-wide`` and gave that a rule of the page's
+    sheet. That class was retired at debb7ea (a table cell's wide form, switched by a window
+    query that no longer exists), and `test_webui_datasets.py::
+    test_a_row_is_one_line_and_in_use_is_no_input_box` holds the sheet free of it. The note
+    is drawn as the page draws its notes now: its parts as the foot's lines
+    (``shep-ds-ftline``, as beside Get), placed by the shared rule for words beside a control
+    (``shep-beside`` in a ``shep-beside-row``: beside Save and Close while it is one line,
+    else a line of its own under them, as the layout pass measures it), never by a class set
+    from a guess at its length. Fails on 5a66600: the wrapper class, and the note a
+    ``shep-ds-ftnote``. In a browser:
+    `test_in_a_browser_saves_note_stands_beside_save_only_while_it_is_one_line`."""
+    saved = sv.save_outcome_html("07:44 UTC", {"unfetched": ("http://127.0.0.1:1/x.obo",)})
+    lines = re.findall(r'<div class="shep-ds-ftline">(<p class="shep-reason">.*?</p>)</div>',
+                       saved)
+    assert len(lines) == 2 and "".join(f'<div class="shep-ds-ftline">{line}</div>'
+                                       for line in lines) == saved
+    assert "Saved at 07:44 UTC." in lines[0] and "Will not be fetched" in lines[1]
+    short = sv.save_outcome_html("07:44 UTC", {})
+    assert re.fullmatch(r'<div class="shep-ds-ftline"><p class="shep-reason">.*</p></div>', short)
+    assert "shep-ds-wide" not in sv.PAGE_CSS and "shep-ds-wide" not in dsp.PAGE_CSS
+    demo, _ctx, _fns = _page()
+    (note,) = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-ds-src-save-note"]
+    assert "shep-beside" in note.elem_classes and "shep-ds-ftnote" not in note.elem_classes
+    foot = next(b for b in demo.blocks.values()
+                if isinstance(b, gr.Row) and note in getattr(b, "children", []))
+    assert {"shep-panel-ft", "shep-beside-row"} <= set(foot.elem_classes), foot.elem_classes
+    assert [getattr(b, "elem_id", None) for b in foot.children] == [
+        sv.SAVE_ID, "shep-ds-src-close", "shep-ds-src-save-note"]
+
+
+def test_in_a_browser_saves_note_stands_beside_save_only_while_it_is_one_line(
+        store, tmp_path, monkeypatch):
+    """PKUX-R1 measured at the owner's window and at the display floor (1280 × 720): Save's
+    note with a warning (an address the server will not fetch, BACKLOG 83) is more than a
+    line, so it stands on a line of its own under Save and Close, from the foot's edge; the
+    one-line note of a public address stands beside Close (the shared ``shep-beside``
+    rule, as the layout pass measures it). The page never scrolls sideways."""
+    import json
+
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.operator_access import operator_mode
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    script = _SAVE_NOTE_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")])
+    assert set(seen) == {"long", "short"}, seen
+    for kind, sizes in seen.items():
+        assert set(sizes) == {"1850x960", "1280x720"}, (kind, sizes)
+        for size, got in sizes.items():
+            save, close, note = got["save"], got["close"], got["note"]
+            assert got["sideways"] == 0, (kind, size, got)
+            assert note["right"] <= got["foot"]["right"] + 1, (kind, size, got)
+            if kind == "long":
+                assert "Will not be fetched" in got["words"] and got["lines"] >= 2, (kind, size, got)
+                assert note["top"] >= max(save["bottom"], close["bottom"]) - 1, (kind, size, got)
+                assert abs(note["left"] - save["left"]) <= 1, (kind, size, got)
+            else:
+                assert "Will not be fetched" not in got["words"] and got["lines"] == 1, (
+                    kind, size, got)
+                assert note["left"] >= close["right"], (kind, size, got)
+                assert note["top"] < save["bottom"] and note["bottom"] > save["top"], (
+                    kind, size, got)
+
+
+#: Opens Sources › MONDO › Change source…, saves an address the server will not fetch, then a
+#: public one, and measures Save's note against Save and Close at each size
+#: (`test_in_a_browser_saves_note_stands_beside_save_only_while_it_is_one_line`).
+_SAVE_NOTE_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const base = process.argv[2];
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
+  await page.addInitScript(QUEUE_JS);
+  const quiet = async () => {
+    await page.evaluate(() => window.__shepQueue.hold());
+    await page.waitForFunction(() => window.__shepQueue && window.__shepQueue.held(), null,
+                               { polling: 'raf', timeout: 30000 });
+  };
+  // The note's box held still for five frames in a row: the layout pass has placed it.
+  const settled = () => page.waitForFunction(() => {
+    const n = document.querySelector('#shep-ds-src-save-note');
+    const r = n.getBoundingClientRect(), key = [r.left, r.top, r.right, r.bottom].join();
+    const s = window.__noteSettle = window.__noteSettle || { key: '', n: 0 };
+    s.n = s.key === key ? s.n + 1 : 0;
+    s.key = key;
+    return s.n >= 5;
+  }, null, { polling: 'raf', timeout: 30000 });
+  await page.goto(base);
+  await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
+  await page.click('#shep-tab-research-button', { force: true });
+  await page.click('#shep-page-datasets-button', { force: true });
+  await page.waitForSelector('#shep-ds-view', { state: 'visible' });
+  await quiet();
+  await page.click("#shep-ds-view label:has(input[value='sources'])");
+  await page.waitForSelector('#shep-ds-src-main', { state: 'visible' });
+  await quiet();
+  await page.click('#shep-ds-src-table tr[data-key="mondo"] td:nth-child(2)');
+  await quiet();
+  await page.click('#shep-ds-src-change');
+  await page.waitForSelector('#shep-ds-src-urls textarea', { state: 'visible' });
+  const out = {};
+  for (const [kind, address] of [['long', 'http://127.0.0.1:18931/mondo.obo'],
+                                 ['short', 'https://93.184.216.34/mondo.obo']]) {
+    await page.setViewportSize({ width: 1850, height: 960 });
+    await page.fill('#shep-ds-src-urls textarea', address);
+    await quiet();
+    await page.click('#shep-ds-src-save');
+    await page.waitForFunction((long) => {
+      const t = (document.querySelector('#shep-ds-src-save-note') || {}).textContent || '';
+      return /Saved at/.test(t) && /Will not be fetched/.test(t) === long;
+    }, kind === 'long', { polling: 'raf', timeout: 30000 });
+    await quiet();
+    const at = out[kind] = {};
+    for (const [w, h] of [[1850, 960], [1280, 720]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await quiet();
+      await settled();
+      at[`${w}x${h}`] = await page.evaluate(() => {
+        const box = (s) => { const r = document.querySelector(s).getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+        const note = document.querySelector('#shep-ds-src-save-note');
+        // The lines its words are drawn on, as the shell's layout pass counts them.
+        const rects = [];
+        const walk = document.createTreeWalker(note, NodeFilter.SHOW_TEXT);
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          if (!t.data.trim()) { continue; }
+          const range = document.createRange();
+          range.selectNodeContents(t);
+          for (const r of range.getClientRects()) { if (r.width > 0.5 && r.height > 0.5) { rects.push(r); } }
+        }
+        rects.sort((a, b) => a.top - b.top);
+        let lines = 0, bottom = -Infinity;
+        for (const q of rects) {
+          if (q.top > bottom - q.height / 2) { lines += 1; bottom = q.bottom; } else { bottom = Math.max(bottom, q.bottom); }
+        }
+        const foot = note.parentElement.getBoundingClientRect();
+        return { save: box('#shep-ds-src-save'), close: box('#shep-ds-src-close'),
+                 note: box('#shep-ds-src-save-note'), foot: { left: foot.left, right: foot.right },
+                 lines, words: note.textContent.replace(/\s+/g, ' ').trim(),
+                 sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+    }
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
 def test_the_save_rules_words_stand_beside_the_address_field():
     usable = sv.urls_check_html("https://purl.obolibrary.org/obo/mondo.obo")
     assert sv.URLS_FORMAT in usable and "shep-st-error" not in usable and "refused" not in usable

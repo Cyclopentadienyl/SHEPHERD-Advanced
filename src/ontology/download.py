@@ -76,7 +76,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urljoin, urlsplit
@@ -98,6 +98,7 @@ __all__ = [
     "TransferResult",
     "check_destination",
     "download_ontology",
+    "judge_destination",
 ]
 
 # `ALLOWED_SCHEMES` is imported above from `src.config.kg_sources`, the one
@@ -368,6 +369,39 @@ def check_destination(url: str, policy: DestinationPolicy, *, why: str = "source
         # and admitting it because the first answer was acceptable is the whole
         # gap in one line.
         _require_global(address, host, named, why)
+
+
+class _NoLookupError(Exception):
+    """`judge_destination`'s answer for a name: `check_destination` reached the
+    lookup, which this judgement never makes (not an `OSError`, so
+    `DestinationPolicy.resolve` passes it through untouched)."""
+
+
+def judge_destination(url: str, policy: DestinationPolicy, *, why: str = "source") -> bool:
+    """**`check_destination` as far as it goes without a lookup** (BACKLOG 83,
+    the owner's decision of 2026-12-01: an address is judged when it is saved,
+    and nothing is sent to the network then). The rule is `check_destination`'s
+    own, run as it is with a resolver that stops at the lookup, never a copy.
+
+    Returns True when the policy admits the address now (an allowed host, or a
+    literal address that is public); False when the address names a host the
+    policy judges by what the name resolves to, which it does when the address
+    is fetched (each redirect again).
+
+    Raises:
+        OntologyDestinationRefused: as `check_destination` raises it: a literal
+            address that is not public (loopback, private, link-local or
+            reserved) and no allowed host admits, an address with credentials,
+            or one it cannot read.
+    """
+    def stop(host: str) -> Sequence[str]:
+        raise _NoLookupError(host)
+
+    try:
+        check_destination(url, replace(policy, resolver=stop), why=why)
+    except _NoLookupError:
+        return False
+    return True
 
 
 def _declared_length(response: Any) -> Optional[int]:

@@ -459,8 +459,10 @@ def read_page(request: Any, *, environ: Optional[Mapping[str, str]] = None) -> D
     the workspaces (the dashboard's one reader), the serving workspace, the
     registry's cohort versions (their manifests only), the evidence setting and
     the device, and the workspaces folder's and the registry's notices
-    (`workspaces.setting_notice`: None while each can be used). Opens no
-    checkpoint."""
+    (`workspaces.setting_notice`: None while each can be used). The device
+    is read with the check a start asks (``no_gpu``:
+    `training_manager.measurement_device_refusal`), so a server with no usable
+    GPU dims Start in every drawing, before any click. Opens no checkpoint."""
     from src.api.services.server_lists import list_cohort_versions
     from src.config import server_settings
     from src.webui.components.served_status import read_status, serving_workspace
@@ -479,11 +481,15 @@ def read_page(request: Any, *, environ: Optional[Mapping[str, str]] = None) -> D
                 if registry.available else None)
     evidence = server_settings.training_evidence_dirs(environ)
     try:
-        from src.api.services.training_manager import deployment_device
+        from src.api.services.training_manager import deployment_device, measurement_device_refusal
 
-        device: Dict[str, Any] = {"value": deployment_device() or "auto", "problem": None}
+        value = deployment_device()
+        # **The one check a start asks** (`start_test`), read once per drawing: on a server
+        # with no usable GPU, Start is dimmed before any click (BACKLOG 84).
+        device: Dict[str, Any] = {"value": value or "auto", "problem": None,
+                                  "no_gpu": measurement_device_refusal(value) is not None}
     except ValueError as exc:
-        device = {"value": None, "problem": str(exc)}
+        device = {"value": None, "problem": str(exc), "no_gpu": False}
     return {
         "access": _access(request),
         "roots": roots,
@@ -1699,9 +1705,11 @@ def start_state(page: Mapping[str, Any], models: Mapping[str, Any], workspace: O
     (the Measurement radio's value; None: none chosen), and why not, in the
     order an operator fixes things: a setting the Data panel's notice names
     first, as its cause key (`start_notice`, `renderers.reason_key`: its
-    phrase, never the notice again), then a busy or unread GPU lock before
-    the choices, since no choice would enable Start while it lasts (the GPU
-    chip's reason, by its key). A keyed cause (`renderers.REASONS`) is
+    phrase, never the notice again), then a server with no usable GPU
+    (``no_gpu``, the runner's own device check read with the page, BACKLOG
+    84) and a busy or unread GPU lock before the choices, since no choice
+    would enable Start while they last (the GPU chip's reason, by its key). A
+    keyed cause (`renderers.REASONS`) is
     returned as its key, the page's own cause as its words led by the need
     (`renderers.need_words`). Only a display: the handler checks D8 and the
     runner refuses again at start."""
@@ -1715,6 +1723,11 @@ def start_state(page: Mapping[str, Any], models: Mapping[str, Any], workspace: O
     off = r.need_words
     if page.get("registry_problem"):
         return False, off("no registry is available")
+    if (page.get("device") or {}).get("no_gpu"):
+        # A server with no usable GPU runs no test, whatever is chosen (BACKLOG 84): the
+        # runner's own check, read with the page (`read_page`), by its phrase; its bubble
+        # says why, the development route only in its Ref (`renderers.NO_GPU_HELP`).
+        return False, "no_gpu"
     kind, _words = gpu
     if kind == "busy":
         # Whatever holds the lock, a job or inference, Start waits for it:
@@ -2578,6 +2591,7 @@ def create_test_page(ctx: Any) -> None:
     """Build Research › Evaluate › Test (the page contract: `src/webui/shell.py`)."""
     ctx.help.fields(FIELD_HELP)
     ctx.help.topics(TOPIC_HELP)
+    ctx.help.topic(*r.NO_GPU_HELP)
     page_state = gr.State({})
     models_state = gr.State(dict(_EMPTY_MODELS))
     binding_state_ = gr.State(None)

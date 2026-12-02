@@ -156,6 +156,48 @@ class TestTheDestinationRule:
                               policy({"odd.example": ["not-an-address"]}))
 
 
+class TestTheJudgementWithoutALookup:
+    """BACKLOG 83 (the owner's decision of 2026-12-01): Datasets › Sources › Change source…
+    Save warns of an address the destination rule will refuse, with no network access at
+    Save. `judge_destination` is `check_destination` itself stopped at the lookup: what the
+    rule decides before it resolves (an allowed host, a literal address) is decided as a
+    fetch decides it, and a name is left to the fetch (False), never looked up. Fails on
+    f219a9e: no such judgement (Save checked the address's form only)."""
+
+    @pytest.fixture(autouse=True)
+    def no_lookup(self, monkeypatch):
+        import socket
+
+        def refuse(*args, **kwargs):
+            raise AssertionError(f"a lookup was made: {args}")
+
+        monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+    @pytest.mark.parametrize("url", [
+        f"http://{LOOPBACK}:18931/mondo.obo", f"http://{PRIVATE}/hp.obo",
+        f"http://{METADATA}/latest", "http://[::1]/x.obo", "http://[fe80::1]/x.obo",
+    ])
+    def test_a_literal_address_inside_the_network_is_refused_as_a_fetch_refuses_it(self, url):
+        from src.ontology.download import OntologyDestinationRefused, judge_destination
+
+        with pytest.raises(OntologyDestinationRefused) as judged:
+            judge_destination(url, DestinationPolicy())
+        with pytest.raises(OntologyDestinationRefused) as fetched:
+            check_destination(url, DestinationPolicy(resolver=lambda host: pytest.fail(host)))
+        assert str(judged.value) == str(fetched.value)
+
+    def test_what_the_rule_decides_without_a_lookup_and_what_it_leaves_to_the_fetch(self):
+        from src.ontology.download import judge_destination
+
+        allowed = DestinationPolicy(allowed_hosts=(LOOPBACK, "Mirror.Example"))
+        assert judge_destination(f"http://{LOOPBACK}:18931/mondo.obo", allowed) is True
+        assert judge_destination("http://mirror.example/mondo.obo", allowed) is True
+        assert judge_destination(f"http://{PUBLIC}/mondo.obo", DestinationPolicy()) is True
+        # A name: judged by what it resolves to, which only the fetch looks up.
+        for url in ("https://purl.obolibrary.org/obo/mondo.obo", "http://localhost/x.obo"):
+            assert judge_destination(url, DestinationPolicy()) is False, url
+
+
 class TestTheRedirectIsWhereTheRuleActuallyBites:
     """Acceptance 22, 23 and 28. The stdlib handler is the measured hazard."""
 
