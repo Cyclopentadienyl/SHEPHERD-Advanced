@@ -25,6 +25,13 @@ only (it was "a file from this computer and the import folder"), H07's case file
 **Add**; there is no **From**, **Choose a file…** or **Cancel sending** any more. (2026-12-02, later: the pick draws no
 label of its own; **Add a file** is its only visible title, and "File in the import folder" is its screen-reader name.)
 
+**2026-12-02, the package round.** Steps **H12–H15** are added (section 2, after H11) for package export and import
+([`../packages/SPEC.md`](../packages/SPEC.md), BACKLOG 91), with the names read from `src/webui/**` on `wt/pk-q` at
+`825296d` (`package_panel`'s words). They are not in the owner's package's `ACCEPTANCE.txt`: they are the manual
+check the package spec asks for (SPEC H, risk 1), since FAT and exFAT are unverified for the package's no-replace
+rename, a folder's fsync and the claim-then-replace of a new file, which no container test shows. They need the GB10,
+a second server and a real USB drive. **Prepared, not run**; they run after Codex's review of the round, as H01–H11 do.
+
 **What it does not close.** The ops-wiring round's H01 (the look and feel, Firefox 1550 × 830 included) and H02 (the
 GB10 flow) stay pending ([`../ops-wiring-and-ui-ux/README.md`](../ops-wiring-and-ui-ux/README.md)): the steps below are
 new data-flow steps, not their sign-off. Firefox was not available in the round's container (the browser checks ran
@@ -46,6 +53,10 @@ the automatic evidence (the probe, digests, logs, the GPU lock) and keeps the re
   action in the panel's footer.
 - **⚙ Settings** holds **Data locations** (five rows: Workspaces folder, Results registry, Import folder, Source files
   folder, Training evidence folders) and **Runtime settings** (with **Restart Backend** and **Stop service**).
+  *(2026-12-02, on `wt/pk-q`: a sixth row, **Transfer folder**, optional, for H12–H15.)*
+- *(2026-12-02, on `wt/pk-q`.)* Packages: **Datasets › Workspaces** has **Import package…** in the list's footer and
+  **Export…** in the selected workspace's details; **Models** has **Export with its workspace…** for the selected model,
+  which opens an aside; **Models › Order: By family** draws a model's family graph.
 
 ## 1. Part B: the environment, before the owner starts (Codex)
 
@@ -305,6 +316,81 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
   find it uncomfortable even with every test green; that verdict stands as given.
 - **Record.** `H11-<view>-<size>.png` as the owner chooses, and the owner's words in `README.md`.
 
+### Packages (H12–H15, 2026-12-02): before them (Codex)
+
+1. **A second server**, "the other server" below: another machine that runs the tested head from its own normal
+   launcher, with its own data folders, settings file and results registry, none shared with the GB10 (not the
+   GB10's other A/B slot). Record its head, platform and folders in `environment.md`. Its results registry is set
+   and usable, so H15 can add test results.
+2. **A real USB drive**, formatted **exFAT** for one round trip and **FAT32** for another if both can be had (one at
+   least; record which). On each server, the Transfer folder is set to a folder on that drive as the service's
+   account mounts it (a desktop automount `/media/<account>/<label>/shepherd`, or a folder on the drive below a fixed
+   mount point), saved while the drive is mounted. Record `findmnt -no FSTYPE,SOURCE,OPTIONS -T <transfer folder>` on
+   each server in `environment.md`.
+3. **What travels**: on the GB10, the H06 disease fine-tune (its base run is its parent) and a kept test result of it
+   from H08 on a synthetic version (never patient data). Nothing real or institutional goes on the drive.
+
+### H12. Export a model with its workspace onto the USB drive, and eject (GB10)
+
+- **Do.** **Models**: choose the H06 disease fine-tune, **Export with its workspace…**. Read the aside: the
+  **Transfer folder** row ("Drive <label>, folder <name> · … free", never a path), **Include the runs it was trained
+  from** ticked, **Include its test results and test data** unticked ("They stay on this server."). Tick the results
+  box and read its lines; **Export package**. Watch the stages to the end ("Exported at …"), then follow its steps:
+  **Eject the drive on the server's desktop before unplugging it.**, and unplug it.
+- **Look for.** The folder named by drive and folder, never a path; the ticked results box says what goes ("N test
+  results, measured on M data versions: …") and the duty line, ▲ "Its test data may hold patient-level cases. Keeping
+  it safe is the hospital's and your responsibility."; the job's progress and end are understandable; leaving the page
+  and coming back does not stop it; the drive ejects cleanly (no "device busy").
+- **Codex.** Before the eject: the package folder on the drive, its `shepherd-package.json` and every member's
+  SHA-256 against it (`sha256sum`), no `.incoming/` left on the drive, the filesystem type; the job record and
+  progress file (`package_export`, `published`); the export did not take the GPU lock.
+- **Record.** `H12-export-form.png`, `H12-export-done.png`, the drive's listing and the package record's digest in
+  `identity.md`.
+
+### H13. Import on the other server
+
+- **Do.** On the other server, plug the drive in. **⚙ Settings › Data locations**: the **Transfer folder** row reads
+  as usable (not "Not there now"). **Datasets › Workspaces › Import package…**: choose the package, read the preview
+  (what it adds here) and leave **Add its test results and test data** as it opens; **Import package**; at the end,
+  **Show it in Models ›**. Then eject and unplug the drive.
+- **Look for.** The package's state **Complete**; the preview says what it adds before anything is copied; the import
+  ends with the workspace and its models added; nothing is half added if it fails (say what it says, and which file).
+- **Codex.** On the other server: the workspace's fingerprint (`split_manifest.json`'s digest) and each checkpoint's
+  SHA-256 equal the GB10's (H12's `identity.md`); `package-import-<job_id>.json` in the workspace; no
+  `.incoming/<job_id>` left under the workspaces folder or the registry; the job record (`package_import`,
+  `published`).
+- **Record.** `H13-preview.png`, `H13-imported.png`, the digests in `identity.md`.
+
+### H14. The grey lineage
+
+- **Do.** On the GB10, export the same model once more with **Include the runs it was trained from** unticked (read
+  its line, "Left out: the other server cannot fine-tune, continue or branch from them."), and import it on the other
+  server with its **Workspaces folder** set, for this step only, to a second empty folder Codex prepares (Settings ›
+  Data locations, then Apply; H13's import holds the base in the first one), set back afterwards. On the other
+  server, **Models › Order: By family**.
+- **Look for.** The model lit and selectable; its base drawn grey, "Not on this server", not selectable and offered
+  by no list, select or job; the Parent and Family rows say the same; the preview before the import said how many
+  earlier runs are not in it.
+- **Codex.** The import record's `lineage` (every generation, carried or not); Training, Fine-tune and Test offer no
+  grey run.
+- **Record.** `H14-by-family.png`, `H14-preview.png`.
+
+### H15. The test results: both boxes, their duty line, the measured mark
+
+- **Do.** On the other server, with H12's package: H13 imported it with the box unticked (its default), so its test
+  results were left out ("○ Left out: the model is imported without them."). **Import package…** again with the same
+  package and **Add its test results and test data** ticked, and read its duty line: its runs are here already, and
+  only its test results are added. Then **Models › Results**, **Compare**, the **Test** page's result, and the
+  model's **Recorded results**.
+- **Look for.** Ticked, ▲ "Its test data may hold patient-level cases. Keeping it safe here is the hospital's and
+  your responsibility."; unticked, nothing is added to the results registry. Every carried result reads
+  **"Measured on another server · package <name>"** wherever it is shown, never as measured here; a result
+  measured on this server never reads so; the counts in the model list and the Diagnosis card count them apart.
+- **Codex.** The registry before and after (the versions and reports added only with the box ticked; each added
+  report's `imported.json`); the loaded-model route's `where_measured`; nothing under the registry opened with the
+  box unticked.
+- **Record.** `H15-boxes.png`, `H15-results.png`, `H15-compare.png`, the registry's listing in `identity.md`.
+
 ## 3. The evidence template
 
 One directory per run, outside the product code: `docs/working/datasets-pipeline-acceptance-<date>/`, as the earlier
@@ -319,6 +405,7 @@ model, no `.venv`, no real or institutional data; the package stays under 30 MB.
 | `identity.md` | The chain of part D: source digests (H02) → workspace fingerprint (H04) → checkpoint digests (H05, H06) → version manifests (H07) → report and ledger digests (H08) → what was displayed and exported → the model loaded for H09's diagnosis |
 | `probe-report.json` | Part B step 6's report (K1–K4 among its probes) |
 | `H01-…png` … `H11-…png`, `H08-export.csv`, `H08-export.json` | The screenshots and exports each step names |
+| `H12-…png` … `H15-…png` | *(2026-12-02.)* The package steps' screenshots; the drive's listing, the package record's digest and both servers' digests go in `identity.md`, and the drive's filesystem type and the other server in `environment.md` |
 | `SHA256SUMS` | Every file above |
 
 **The record table**, one row per step (the package's evidence rule, `ACCEPTANCE.txt` part 0):
@@ -326,6 +413,9 @@ model, no `.venv`, no real or institutional data; the package stays under 30 MB.
 | ID | Commit | Slot / platform / browser | Data type | Entry | Inputs → outputs (identity) | Result | Where | Limits |
 |---|---|---|---|---|---|---|---|---|
 | H01 | the tested head | GB10, slot, browser and version | synthetic / public source (never real institutional here) | the desktop entry, Settings › Data locations | folders chosen → settings file | pass / fail / not run / blocked | file names | what it did not cover |
+
+*(2026-12-02.)* H12–H15 take a row each the same way; the Slot / platform column names both servers and the drive's
+filesystem (exFAT or FAT32), and a round trip run on both filesystems takes a row per filesystem.
 
 A step that fails keeps its evidence as it was; after a fix, only the affected steps run again, and the row says
 which commit each ran on. A step not run, or the owner's feel not given, stays **pending**; neither is written as

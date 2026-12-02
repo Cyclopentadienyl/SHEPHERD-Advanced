@@ -3034,6 +3034,8 @@ being sent from a browser into …」）：這個閘門不指名資料夾，所�
 into the results registry」，即 Datasets › Evaluation data 的 Import 所持有的閘門），其他位置都不等待匯入：Source
 files folder 只等待資料工作。）*
 *（2026-12-01，套件這一輪：Transfer folder 等待資料工作，因為匯出套件會寫入其中、匯入會從中讀取。）*
+*（2026-12-02，套件這一輪：Results registry 也等待資料工作，因為加入測試結果的套件匯入會寫入其中；匯入結束前，它顯示
+「▲ Saved, not in effect yet」以及該工作的原因。）*
 
 **啟動時的設定優先**：由環境變數設定的列顯示「Set when the service started」；它的路徑框與 Save 只
 改變儲存的值，顯示為「Saved, applies when the start-up setting is removed」。只要那個設定還在，這個值
@@ -3807,6 +3809,53 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
 項目，以及啟動套用其中任一項的待套用變更之前生效的那兩個資料夾中的同樣項目，滿一天以上者）會被移除，其他都不動：工作的暫存、任何其他名稱與連結的目標都保留。`scripts/acquire_sources.py`
 拒絕 source files folder 自己 `.incoming/` 中的路徑（「… is not a source: place it in the import folder」），
 它的 `--name` 也已移除。有匯入正把版本寫入 results registry 時，對它的 Apply 會等待（§4.12）。
+
+### 套件：把 workspace 或模型帶到另一台伺服器（套件這一輪，2026-12-02）
+
+*建置於 `wt/pk-q`，尚未外部審查、驗收或合併；尚未在 GB10 上、也尚未在真正的 FAT 或 exFAT 隨身碟上執行。設計與其
+實作偏差：`docs/working/packages/SPEC.md`。*
+
+套件是伺服器寫入 **Transfer folder**、或從中讀取的一個資料夾（§4.12 的 `SHEPHERD_TRANSFER_DIR`，在 Settings ›
+Data locations 設定，通常是 USB 隨身碟的資料夾）。它永遠不經過瀏覽器。表單以隨身碟的名稱、資料夾自己的名稱與可用
+空間稱呼這個資料夾（「Drive STICK, folder shepherd · 31.2 GB free」），從不顯示路徑。每次匯出與匯入都是一個資料
+工作（在 job runner 的資料槽位上，與 Get 或建置相同，一次一個資料工作，與 GPU 工作並行）：離開或重新整理頁面不會
+停止它，**Cancel export** 或 **Cancel import** 會移除它未完成的檔案，匯出結束時會說下一步（「Eject the drive on
+the server's desktop before unplugging it.」，然後「On the other server: Datasets › Import package…」）。
+
+- **Datasets › Workspaces › Export…**（所選 workspace 的細節）：workspace 本身；勾選 **Include the source
+  files** 時連同它的來源檔案。不會放入任何評估資料或病患資料。
+- **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
+  - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
+    「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
+    一個 run 時，還有「Continuing this model will be refused there: its best weights are in <run>.」（依擁有者
+    未決事項的預設，允許）。
+  - **Include its test results and test data**，預設不勾選（「They stay on this server.」）。勾選時，套件所帶
+    每個 checkpoint 保留的測試結果，連同測量它們的資料版本一起帶走，且勾選框下方顯示**責任說明**：「▲ Its test
+    data may hold patient-level cases. Keeping it safe is the hospital's and your responsibility.」。這裡沒有
+    可用的 results registry 時，勾選框變暗且不勾選。評估資料不會以其他任何方式進入套件。
+- **Datasets › Workspaces › Import package…**（清單的頁尾）列出 Transfer folder 中的套件及其狀態（Complete、
+  Incomplete、Not readable、Newer format），判斷時不打開它們的檔案；選擇一個即可預覽它在這裡會加入什麼，按下
+  **Import package** 之前不會複製任何東西。套件帶有測試結果時，勾選框 **Add its test results and test data** 預設
+  不勾選（擁有者未決事項的預設）：「○ Left out: the model is imported without them.」；勾選時，它們會加入這裡的
+  results registry，並顯示同樣的責任說明（「… Keeping it safe here is the hospital's and your
+  responsibility.」）；這裡沒有可用的 registry 或空間不足時，它們會 ▲ 不被加入，其餘照常匯入。匯入在複製任何
+  東西之前，先依套件記錄雜湊它列出的每個檔案，並以伺服器既有的讀取器檢查它要加入的內容（workspace 的指紋、每個
+  checkpoint、每個來源檔案對照 workspace 的 dataset record、每個測試結果以 registry 自己的讀取器）。**只要有一個
+  檔案不符，整個匯入就失敗**，指出是哪個檔案與哪項檢查（「… was damaged on the way.」），且什麼都不加入；只有這台
+  伺服器無法保留、但完好無損的來源檔案會 ▲ 被略過。同名但不是同一個 run 的 run 會讓匯入停止；不會改名或取代任何
+  東西。
+- **匯入之後**，Models › By family 會畫出模型完整的 lineage：在這台伺服器上的 run 亮起且可選；套件沒有帶來的 run
+  顯示為灰色「Not on this server」，任何清單、選單或工作都不會提供它們。匯入加入的每個測試結果，在 Models ›
+  Results 與 Compare、Test 頁面以及每筆紀錄的區塊中顯示 **「Measured on another server · package <name>」**，並在
+  模型清單與 Diagnosis 卡片中分開計數；loaded-model 路由以 `where_measured` 說明。這樣的結果是匯出端伺服器的
+  聲明，經過一致性檢查，但不會在這裡重新測量。
+- **Results registry 的 Apply** 會等待資料工作（§4.12 的日期註記）：加入測試結果的匯入會寫入 registry。
+
+**回滾到較舊的槽位**（沒有套件程式的建置，即 R12 的 head 或更早）：沒有套件程式的伺服器不讀取任何套件，它的
+Datasets 與 Models 也不提供以上任何功能。匯入所發布的資料版本與報告是一般的 registry 檔案，照常讀取，但**在較新槽位
+上匯入的結果，在較舊槽位上會被讀成在這裡測量**（它的 report store 掃描只讀 `report.json`；標記存在旁邊的
+`imported.json` 中，較舊的掃描會忽略它）。匯入所登記的 ledger 紀錄照一般登記讀取，種類為 `imported` 的使用紀錄
+顯示為「imported」。再前滾回來時，「Measured on another server」會再次出現：沒有任何東西被改寫。
 
 ### Research › Prepare › Training
 

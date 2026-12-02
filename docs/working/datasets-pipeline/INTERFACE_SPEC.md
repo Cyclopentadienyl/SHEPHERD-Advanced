@@ -359,7 +359,7 @@ row's own reason. No existing key loses a gate. Startup and the Apply button sti
 argv or a plan file. A child never reads settings. The CLI resolves once at its own start. `OntologyLoader` takes
 `settings=` (build lane) so that one build reads its settings once.
 
-*2026-12-01 (the review of `88bbccd`, DS-R2; branch `wt/r12-jobstart`, not reviewed yet):* "resolved once" did not
+*2026-12-01 (the review of `88bbccd`, DS-R2; branch `wt/r12-jobstart`, not reviewed yet then; corrected 2026-12-02: the lane was reviewed and rechecked in R12 and merged, `dc8abba`, the branch at `f219a9e`; not reviewed externally since):* "resolved once" did not
 hold at `88bbccd`. A start resolved through several readers, each of which read the saved file again: a build read
 both folders, then each chosen file's folder again (`server_lists.resolve_source`); a Get read its folder, then its
 URLs, an import-folder file and a sent file's folder; Test's Start read the registry, the evidence folders and the
@@ -383,7 +383,7 @@ import flow resolves its inputs from one reading too (`evaluation_import.resolve
 another thread), `tests/unit/test_job_slots.py` (every start refuses a replaced reading before anything; one is
 resolved again), `tests/unit/test_webui_test_page.py::test_start_takes_its_workspace_and_checkpoint_from_one_reading`.
 
-*2026-12-01 (the lane's review, JS-1, JS-2, JS-4, JS-5; branch `wt/r12-jobstart`, not reviewed yet):* the audit had
+*2026-12-01 (the lane's review, JS-1, JS-2, JS-4, JS-5; branch `wt/r12-jobstart`, not reviewed yet then; corrected 2026-12-02: the lane was reviewed and rechecked in R12 and merged, `dc8abba`, the branch at `f219a9e`; not reviewed externally since):* the audit had
 left two readers out. **The evaluation import's commit** now holds the registry's Apply off while it prepares and
 commits (`uploads.importing`, the `"uploads"` gate, §2.3's and §2.9's dated lines) and asks the runner, under the same
 lock, whether its reading is still in effect (`TrainingManager.reading_refusal`), so the registry's Apply is never
@@ -635,7 +635,7 @@ function) and `kg.acquire` says its limits in: a refusal says "250 MB" as the pa
 receiver's refusals keep their exact bytes, as above. BACKLOG 79 (e) (no timer removes a sent file; the two
 docstrings' "after a day") stands at `5802103`.
 
-*2026-12-01 (the review of `88bbccd`, BACKLOG 79 (b); branch `wt/r12-jobstart`, not reviewed yet):* **a Get claims
+*2026-12-01 (the review of `88bbccd`, BACKLOG 79 (b); branch `wt/r12-jobstart`, not reviewed yet then; corrected 2026-12-02: the lane was reviewed and rechecked in R12 and merged, `dc8abba`, the branch at `f219a9e`; not reviewed externally since; the receiver it changed was retired on 2026-12-02, §2.3):* **a Get claims
 the sent file it takes.** A second file sent for a role already in a Get's batch, taken while that Get started its
 job, discarded the held file (`file_intake.take_sent`, `discard_upload`) between the Get's resolution and its link
 into the job's staging, and the start failed ("could not be put in the job's staging"). The receiver now has
@@ -648,7 +648,7 @@ lands before the Get claims the file still removes it, and that Get is refused b
 waits under that id …"), naming no job. Nothing on the page changes. Tests:
 `tests/unit/test_acquire_sources.py::TestASentFileLetGoWhileAGetStarts`.
 
-*2026-12-01 (the lane's review, JS-3; branch `wt/r12-jobstart`, not reviewed yet):* **79 (b) is narrowed, not
+*2026-12-01 (the lane's review, JS-3; branch `wt/r12-jobstart`, not reviewed yet then; corrected 2026-12-02: the lane was reviewed and rechecked in R12 and merged, `dc8abba`, the branch at `f219a9e`; not reviewed externally since; the receiver it changed was retired on 2026-12-02, §2.3):* **79 (b) is narrowed, not
 removed.** Gradio reads a Get's batch (the `drawn` state) when `_on_get` starts in the acts' group, not at
 `_after_the_choices` (Gradio 6.30's `Blocks.preprocess_data` reads a `gr.State` input from the session as the event is
 processed), so a role's file answered before `_on_get` starts is in its batch. The window left is in the process,
@@ -1492,7 +1492,7 @@ answered "applied", the Import "Imported …", and the version landed in the reg
 the registry in effect did not list. (Corrected the same day after the lane's review, JS-1: this line first called
 that "nothing mixed or lost" and left it as the owner's call. It was neither, and it is fixed below.)
 
-*2026-12-01 (the lane's review, JS-1; branch `wt/r12-jobstart`, not reviewed yet):* no new gate was needed: **Import is
+*2026-12-01 (the lane's review, JS-1; branch `wt/r12-jobstart`, not reviewed yet then; corrected 2026-12-02: the lane was reviewed and rechecked in R12 and merged, `dc8abba`, the branch at `f219a9e`; not reviewed externally since):* no new gate was needed: **Import is
 bound from one reading of the saved settings** (`import_version` through `training_manager.start_from_one_reading`),
 **registered with the receiver while it prepares and commits** (`uploads.importing`, which the existing `"uploads"` gate
 of the registry answers: "a version is being imported into the results registry"), and **asks the runner, once
@@ -1765,7 +1765,7 @@ Removed by the T08 fixes: `TrainingManager._active` (§2.7's dated line); `Works
 `SIZE_UNITS` and `size_words` in `renderers` (each now imports the one); and two unused module loggers
 (`scripts/acquire_sources.py`, `evaluation_import`).
 
-*2026-12-01 (the review of `88bbccd`, DS-R2 and BACKLOG 79 (b); branch `wt/r12-jobstart`, not reviewed yet):* new
+*2026-12-01 (the review of `88bbccd`, DS-R2 and BACKLOG 79 (b); branch `wt/r12-jobstart`, not reviewed yet then; corrected 2026-12-02: the lane was reviewed and rechecked in R12 and merged, `dc8abba`, the branch at `f219a9e`; not reviewed externally since; its `uploads` names were retired or moved on 2026-12-02, the rows above):* new
 public names and their production callers. `deployment_settings.one_reading`, `held_reading`, `HeldReading`:
 `training_manager.start_from_one_reading` and `TrainingManager._slot_refusal_locked`; `evaluation_import.resolved_inputs`.
 `training_manager.start_from_one_reading`, `SETTINGS_APPLIED_MEANWHILE`, `READING_ATTEMPTS`:

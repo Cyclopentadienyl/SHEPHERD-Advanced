@@ -2986,6 +2986,9 @@ into the results registry"), the hold an Import takes in Datasets › Evaluation
 else waits for an import: the Source files folder waits for a data job only.)*
 *(2026-12-01, the package round: the Transfer folder
 waits for a data job, since a package export writes into it and an import reads from it.)*
+*(2026-12-02, the package round: the Results registry also waits for a data job, since a package
+import whose test results are added writes into it; it reads "▲ Saved, not in effect yet" with the
+job's reason until the import ends.)*
 
 **A start-time setting wins**: a row set by an environment variable reads "Set when the service
 started"; its box and Save change only the saved value, which reads "Saved, applies when the
@@ -3944,6 +3947,68 @@ staging, any other name and a link's target are left. `scripts/acquire_sources.p
 in the source files folder's own `.incoming/` ("… is not a source: place it in the import
 folder"), and its `--name` is gone. An Apply of the results registry waits while an import writes
 a version into it (§4.12).
+
+### Packages: a workspace or a model to another server (the package round, 2026-12-02)
+
+*Built on `wt/pk-q`, not reviewed externally, accepted or merged; no run on the GB10 or on a real
+FAT or exFAT drive yet. The design and its deviations as built: `docs/working/packages/SPEC.md`.*
+
+A package is a folder the server writes into, or reads from, the **Transfer folder** (§4.12's
+`SHEPHERD_TRANSFER_DIR`, set in Settings › Data locations, usually a USB drive's folder). It never
+passes through the browser. The forms name the folder by its drive's and its own names and its free
+space ("Drive STICK, folder shepherd · 31.2 GB free"), never by a path. Every export and import is
+a data job (on the runner's data slot, one data job at a time, as a Get or a build, beside the GPU
+jobs): leaving or refreshing the page does not stop it, **Cancel export** or **Cancel import**
+removes its unfinished files, and an export's end says the next steps ("Eject the drive on the
+server's desktop before unplugging it.", then "On the other server: Datasets › Import package…").
+
+- **Datasets › Workspaces › Export…** (the selected workspace's details): the workspace, with its
+  source files when **Include the source files** is ticked. No evaluation data or patient data goes
+  in.
+- **Models › Export with its workspace…** (the selected model): the model's run with its workspace,
+  always, and two boxes:
+  - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
+    travel only as lineage: "Left out: the other server cannot fine-tune, continue or branch from
+    them.", and when the model's best weights are in one of them, "Continuing this model will be
+    refused there: its best weights are in <run>." (allowed, by the owner's open point's default).
+  - **Include its test results and test data**, unticked by default ("They stay on this server.").
+    Ticked, the kept test results of every checkpoint the package carries go, with the data
+    versions they were measured on, and **its duty line** stands under the box: "▲ Its test data may
+    hold patient-level cases. Keeping it safe is the hospital's and your responsibility." The box is
+    dimmed, unticked, with no usable results registry here. Evaluation data enters a package in no
+    other way.
+- **Datasets › Workspaces › Import package…** (the list's footer) lists the packages in the
+  Transfer folder with their state (Complete, Incomplete, Not readable, Newer format), judged
+  without opening their files; choosing one previews what it adds here, and nothing is copied until
+  **Import package**. When the package carries test results, the box **Add its test results and test
+  data** is unticked by default (the owner's open point's default): "○ Left out: the model is
+  imported without them."; ticked, they are added to the results registry here, under the same duty
+  line ("… Keeping it safe here is the hospital's and your responsibility."); with no usable
+  registry here, or too little room in it, they are ▲ not added and the rest is imported. The import hashes every file the package lists against its record before
+  anything is copied, and checks what it adds with the readers the server already has (the
+  workspace's fingerprint, each checkpoint, each source against the workspace's dataset record, each
+  test result by the registry's own readers). **One file that does not match fails the whole
+  import**, names the file and the check ("… was damaged on the way."), and adds nothing; only an
+  intact source file this server cannot keep is ▲ and left out. A run of the same name that is not
+  the same run stops the import; nothing is renamed or replaced.
+- **After an import**, Models › By family draws the whole lineage of the model: runs on this server
+  lit and selectable, runs the package did not carry grey, "Not on this server", which no list,
+  select or job offers. Every test result the import added reads **"Measured on another server ·
+  package <name>"** on Models › Results and Compare, the Test page and each record's block, and is
+  counted apart in the model list and the Diagnosis card; the loaded-model route says it in
+  `where_measured`. Such a result is the exporting server's claim, checked for consistency, never
+  measured again here.
+- **The Results registry's Apply** waits for a data job (§4.12's dated line): an import whose test
+  results are added writes into the registry.
+
+**Rolling back to an older slot** (a build without the package code, the R12 head or before): a
+server without package code reads no package, and its Datasets and Models offer none of the above.
+Data versions and reports an import published are ordinary registry files and read as any other,
+but **a result imported on the newer slot reads as measured here on the older one** (its report
+store scan reads only `report.json`; the mark lives in `imported.json` beside it, which the older
+scan ignores). A ledger record the import registered reads as any other registration, and a usage
+entry of kind `imported` is drawn as "imported". Rolling forward shows "Measured on another server"
+again: nothing was rewritten.
 
 ### Research › Prepare › Training
 
