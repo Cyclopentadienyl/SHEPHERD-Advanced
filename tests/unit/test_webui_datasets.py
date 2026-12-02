@@ -3034,11 +3034,13 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     with no layout finding or shared UI problem at any stop:
 
     - D5: Add's bottom is the import folder select's bottom (11 px lower);
-    - D6: a group title sits at most the in-group 8 px over the label of the field it heads
-      (the skill's §2: 4 px below a heading, 8 px or less inside a group): Add a file's over
-      the pick's, at most half as far as the files table above it, and the build form's Source
-      files and Samples over theirs (the lane's review PD-4, 2026-12-02: 10.5 px each, and
-      this check, loosened when From was retired, let it pass);
+    - D6: a group title sits the skill's 4 px to the in-group 8 px over the label of the field
+      it heads (the skill's §2: 4 px below a heading, 8 px or less inside a group): Add a
+      file's over the pick's, at most half as far as the files table above it, and the build
+      form's Source files and Samples over theirs (the lane's review PD-4, 2026-12-02: 10.5 px
+      each, and this check, loosened when From was retired, let it pass; its recheck NEW-2,
+      the same day: with no floor but 0, a title squeezed onto its label passed too, as the
+      rule's selector without ``.block.`` drew it, 2.5 px);
     - D8: a read-only viewer's "Operator controls only" for the dimmed 🔒 Add is the note
       under the pick bar, on its edge;
     - D7: a field's note sits the form's gap under its field (23 px, as far as the next title);
@@ -3098,7 +3100,7 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
         title_gap = g["pickLabel"]["t"] - g["title"]["b"]
         check(f"D6 {size} Add a file's title within a group's gap of its content, at most half "
               "as far as the table above",
-              0 <= title_gap <= 8 and title_gap <= (g["title"]["t"] - g["above"]["b"]) / 2,
+              4 <= title_gap <= 8 and title_gap <= (g["title"]["t"] - g["above"]["b"]) / 2,
               g["above"], g["title"], g["pickLabel"])
         g = by[("ro-intake", size)]
         check(f"D8 {size} Operator controls only under the pick bar, on its edge",
@@ -3113,7 +3115,7 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
               g["build"] and 0 <= g["nameNote"]["t"] - g["name"]["b"] <= 10,
               g["name"], g["nameNote"])
         check(f"D6 {size} the build form's group titles within a group's gap of their fields",
-              len(g["heads"]) == 2 and all(gap is not None and 0 <= gap <= 8 for gap in g["heads"]),
+              len(g["heads"]) == 2 and all(gap is not None and 4 <= gap <= 8 for gap in g["heads"]),
               g["heads"])
         check(f"D4 {size} no row marked beside the build",
               g["marked"] and g["plain"] and all(m == g["plain"] for m in g["marked"]),
