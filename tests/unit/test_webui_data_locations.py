@@ -755,6 +755,55 @@ def test_a_checked_empty_folder_says_its_state_then_where_its_contents_appear(dl
     assert holds == ["Holds 1 workspace."], said
 
 
+def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_server_s_disk(
+        dl, monkeypatch, tmp_path):
+    """The package round (2026-12-01, E.11, D.2; lane P4): Check of the transfer folder says
+    what it holds by the server's own list of packages (`server_lists.list_packages`), and
+    while it holds none, where they appear; a line under it warns, never refuses, when the
+    folder is on the server's own disk (the device of ``/`` or of the workspaces root,
+    `packages.folder_facts`), and says nothing for a drive."""
+    import hashlib
+    import html
+
+    import src.api.services.packages as packages
+    from src.kg import package_format as pf
+
+    drive = tmp_path / "drive"
+    drive.mkdir()
+
+    def lines(said):
+        """Each block's words, entities read and every space one space."""
+        return [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", part)).split())
+                for part in re.findall(r"<(?:p|div)[^>]*>(.*?)</(?:p|div)>", said)]
+
+    monkeypatch.setattr(packages, "own_disk", lambda folder, root: False)
+    said = dl.check_words("transfer_dir", str(drive))
+    assert lines(said)[1:] == ["Holds no package yet. Each package written here or brought on "
+                               "a drive is offered by Import package\u2026 in "
+                               "Datasets \u203a Workspaces."], said
+    files = {path: path.encode() for path in pf.workspace_paths(build_record=False,
+                                                               fixture=False)}
+    digest = {path: hashlib.sha256(data).hexdigest() for path, data in files.items()}
+    for name in ("demo-20261201", "demo-20261202"):
+        for path, data in files.items():
+            (drive / name / path).parent.mkdir(parents=True, exist_ok=True)
+            (drive / name / path).write_bytes(data)
+        (drive / name / pf.MANIFEST_NAME).write_bytes(pf.encode_manifest(pf.Manifest(
+            created_at="2026-12-01T09:30:00Z", contents="workspace", revision=None, dirty=None,
+            exporter_job_id="package_export-20261201-093000-abcdef", workspace_name="demo",
+            fingerprint=digest["workspace/split_manifest.json"], gene_fixture=False,
+            built_at=None, model=None, runs=(), sources=(),
+            members=tuple(pf.Member(path, len(data), digest[path])
+                          for path, data in sorted(files.items())))))
+    (drive / "photos").mkdir()
+    assert lines(dl.check_words("transfer_dir", str(drive)))[1:] == ["Holds 2 packages."]
+    monkeypatch.setattr(packages, "own_disk", lambda folder, root: True)
+    said = dl.check_words("transfer_dir", str(drive))
+    assert lines(said)[1:] == ["Holds 2 packages.", f"\u25b2 {dl.OWN_DISK}"], said
+    assert dl.OWN_DISK == "On this server's own disk: no drive is mounted there."
+    assert dl.own_disk_words("sources_dir", drive) is None
+
+
 def test_every_value_the_panel_shows_is_escaped(dl, monkeypatch, tmp_path):
     hostile = "<img src=x onerror=alert(1)>"
     folder = tmp_path / hostile.replace("/", "")

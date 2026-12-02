@@ -80,6 +80,17 @@ and digest with each file's receipts (`list_sources`, over
 `src.kg.source_store.list_store`, which hashes nothing), and one stored file
 found again by role and digest for a build (`resolve_source`, which needs a
 receipt saying it was checked as buildable).
+**Packages** (`docs/working/packages/SPEC.md` §C.1; the package round,
+2026-12-01, lane P4): the folders in the transfer folder
+(`server_settings.transfer_directory`, usually a USB drive's) that hold a
+package record, by name, each judged by its record and the stats of its files
+only (`judge_package`, `package_format.scan_package`: nothing is hashed but
+each record's own bytes), at most `MAX_PACKAGES`; a link entry is listed
+unreadable and never opened, a folder without a record is skipped and
+counted, and dot entries (an export's ``.incoming``) are never considered
+(`list_packages`). A request names one by its folder name and
+`resolve_package` finds it in that listing again. A workspace's newest
+package import is read from its import records (`WorkspaceItem.imported`).
 **One cohort version by its label** (`resolve_cohort_version`,
 `cohort_version_item`) and **one run's report** (`resolve_report`) are found the
 same way: through the registry's one reader and the version's listed run
@@ -89,6 +100,7 @@ Module: src/api/services/server_lists.py
 """
 from __future__ import annotations
 
+import os
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
@@ -103,6 +115,8 @@ __all__ = [
     "FamilyRow",
     "IntakeFileItem",
     "Listing",
+    "MAX_PACKAGES",
+    "PackageItem",
     "ParentLookup",
     "ReportItem",
     "ServerListRefused",
@@ -115,6 +129,7 @@ __all__ = [
     "list_cohort_versions",
     "list_family",
     "list_intake_files",
+    "list_packages",
     "list_sources",
     "list_workspaces",
     "listed_runs",
@@ -122,7 +137,9 @@ __all__ = [
     "record_matches",
     "resolve_checkpoint",
     "resolve_cohort_version",
+    "judge_package",
     "resolve_intake_file",
+    "resolve_package",
     "resolve_report",
     "resolve_source",
     "resolve_workspace",
@@ -162,10 +179,15 @@ class ServerListRefused(ValueError):
 @dataclass(frozen=True)
 class Listing:
     """A list as the server offers it now: its items, or why it offers none
-    (`problem`, in words an operator can act on)."""
+    (`problem`, in words an operator can act on). The transfer folder's list
+    (`list_packages`) also counts the folders it skipped as not packages
+    (`skipped`) and the packages past its cap, never judged (`more`); every
+    other list leaves both 0."""
 
     items: Tuple[Any, ...]
     problem: Optional[str] = None
+    skipped: int = 0
+    more: int = 0
 
     @property
     def available(self) -> bool:
@@ -188,6 +210,10 @@ class WorkspaceItem:
     `declared_releases` are the dataset record's sources as each declares its
     release (`declared_version`, `None` where a source declares none); empty for
     a synthetic workspace. The counts are the sample counts the manifest records.
+    `imported` is the newest package import into it (`imported_at`, ``package``,
+    the package's folder name), from its import records
+    (`package_format.read_import_records`, the package round, 2026-12-01), None
+    when none was; descriptive only, never consulted to skip a check.
     """
 
     name: str
@@ -199,6 +225,7 @@ class WorkspaceItem:
     declared_releases: Tuple[Dict[str, Any], ...] = ()
     train_samples: Optional[int] = None
     val_samples: Optional[int] = None
+    imported: Optional[Dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -574,7 +601,22 @@ def _workspace_item(root: Path, entry: Path) -> WorkspaceItem:
         declared_releases=releases,
         train_samples=_count(generation.get("num_train")),
         val_samples=_count(generation.get("num_val")),
+        imported=_newest_import(resolved),
     )
+
+
+def _newest_import(workspace: Path) -> Optional[Dict[str, Any]]:
+    """The newest package import into `workspace` (`WorkspaceItem.imported`):
+    its time and the package's folder name, from the import records' one
+    reader (bounded, strict, each record checked; one it cannot read is
+    skipped); None when none is there."""
+    from src.kg.package_format import read_import_records
+
+    records = read_import_records(workspace)
+    if not records:
+        return None
+    newest = records[0]
+    return {"imported_at": newest["imported_at"], "package": newest["package"]["name"]}
 
 
 def list_workspaces(*, environ: Optional[Mapping[str, str]] = None) -> Listing:
@@ -1637,3 +1679,199 @@ def resolve_source(role: Any, sha256: Any, environ: Optional[Mapping[str, str]] 
         return source_store.resolve(root, role, sha256)
     except source_store.SourceRefused as exc:
         raise ServerListRefused(str(exc)) from None
+
+
+# ---------------------------------------------------------------------------
+# Packages: the transfer folder (docs/working/packages/SPEC.md §C.1)
+# ---------------------------------------------------------------------------
+#: The most packages the transfer folder's list judges, by name: each is
+#: judged by its record (up to 1 MB) and the stats of its files (BACKLOG 88).
+MAX_PACKAGES = 50
+
+
+@dataclass(frozen=True)
+class PackageItem:
+    """One package in the transfer folder, judged by its record and stats
+    only (`package_format.scan_package`; §C.1): its folder `name` (what a
+    request names), `state` (``complete``, ``incomplete``, ``unreadable`` or
+    ``newer``, `package_format.STATES`) and `problem` (A.4's words for
+    ``unreadable`` and ``newer``, said after "Not readable: "). From its
+    record, when it was read: what it holds (`contents`), when it was made
+    (`created_at`), the bytes of its files (`size_bytes`), the record's
+    digest (`manifest_sha256`, which a preview and a job bind to), the
+    workspace's name and dataset fingerprint, how many runs it carries
+    (`runs`; each a model with its saved files), how many checkpoint files
+    those hold (`models`), how many source files (`sources`), the listed
+    files not there or shorter than listed (`missing`) and how many files it
+    lists (`files`). Every value from the record is a claim, for display."""
+
+    name: str
+    state: str
+    problem: Optional[str]
+    contents: Optional[str]
+    created_at: Optional[str]
+    size_bytes: Optional[int]
+    manifest_sha256: Optional[str]
+    workspace_name: Optional[str]
+    fingerprint: Optional[str]
+    runs: int
+    models: int
+    sources: int
+    missing: Tuple[str, ...]
+    files: Optional[int] = None
+
+
+#: Why an entry is not read as a package (C.1 and A.4's words, said after "Not readable: ").
+PACKAGE_IS_LINK = "it is a link"
+PACKAGE_NAME_NOT_TEXT = "its folder name is not valid text"
+PACKAGE_GONE = "its record is not there now"
+PACKAGE_NOT_READ = "it could not be read from the drive"
+
+
+def _transfer_directory(environ: Optional[Mapping[str, str]]) -> Path:
+    setting = server_settings.transfer_directory(environ)
+    if not setting.available:
+        raise ServerListRefused(setting.problem)
+    return Path(setting.value)
+
+
+def _package_entries(directory: Path) -> Tuple[List[Path], int, int]:
+    """The transfer folder's entries a list considers (§C.1), by name: every
+    visible entry that is a link (listed, never opened) or a folder holding
+    a package record, at most `MAX_PACKAGES` of them; with how many visible
+    folders hold no record (skipped, not packages) and how many packages are
+    past the cap. Dot entries (an export's ``.incoming``) and files are never
+    considered. Stats only.
+
+    Raises:
+        ServerListRefused: the folder cannot be listed.
+    """
+    import stat
+
+    from src.kg.package_format import MANIFEST_NAME
+
+    try:
+        entries = sorted((Path(entry.path) for entry in os.scandir(directory)
+                          if not entry.name.startswith(".")), key=lambda p: p.name)
+    except OSError as exc:
+        raise ServerListRefused(
+            f"the transfer folder {directory} cannot be listed "
+            f"({type(exc).__name__}: {exc.strerror or exc})") from None
+    considered: List[Path] = []
+    skipped = more = 0
+    for entry in entries:
+        try:
+            mode = os.lstat(entry).st_mode
+        except OSError:
+            continue
+        if not stat.S_ISLNK(mode):
+            if not stat.S_ISDIR(mode):
+                continue
+            if not os.path.lexists(entry / MANIFEST_NAME):
+                skipped += 1
+                continue
+        if len(considered) < MAX_PACKAGES:
+            considered.append(entry)
+        else:
+            more += 1
+    return considered, skipped, more
+
+
+def judge_package(entry: Path) -> Tuple[PackageItem, Optional[Any]]:
+    """**One entry of the transfer folder judged as a package** (§C.1), and
+    its scan (`package_format.PackageScan`, None when it was not scanned): a
+    link is ``unreadable``, "it is a link", and never opened; a folder name
+    that is not text is ``unreadable``, shown with backslash escapes, and
+    never read (no request can name it); any other is judged by
+    `scan_package` alone, which hashes nothing but the record's own bytes. A
+    record gone meanwhile or a drive that fails to read is ``unreadable``
+    with why. The one judgement, for the list (`list_packages`) and the
+    preview of one package (`src.api.services.packages.preview_import`)."""
+    import stat
+
+    from src.kg.package_format import scan_package
+    from src.utils.checkpoint_paths import shown_path, text_problem
+
+    entry = Path(entry)
+
+    def unreadable(name: str, problem: Optional[str], state: str = "unreadable"
+                   ) -> PackageItem:
+        return PackageItem(name, state, problem, None, None, None, None, None, None, 0, 0, 0, ())
+
+    if text_problem(entry.name) is not None:
+        return unreadable(shown_path(entry.name), PACKAGE_NAME_NOT_TEXT), None
+    try:
+        if stat.S_ISLNK(os.lstat(entry).st_mode):
+            return unreadable(entry.name, PACKAGE_IS_LINK), None
+        scan = scan_package(entry)
+    except FileNotFoundError:
+        return unreadable(entry.name, PACKAGE_GONE), None
+    except OSError:
+        return unreadable(entry.name, PACKAGE_NOT_READ), None
+    manifest = scan.manifest
+    if manifest is None:
+        return unreadable(entry.name, scan.problem, scan.state), scan
+    return PackageItem(
+        name=entry.name, state=scan.state, problem=scan.problem, contents=manifest.contents,
+        created_at=manifest.created_at, size_bytes=manifest.size_bytes,
+        manifest_sha256=manifest.sha256, workspace_name=manifest.workspace_name,
+        fingerprint=manifest.fingerprint, runs=len(manifest.runs),
+        models=sum(len(run.checkpoints) for run in manifest.runs),
+        sources=len(manifest.sources),
+        missing=tuple(sorted((*scan.missing, *scan.short))), files=len(manifest.members),
+    ), scan
+
+
+def list_packages(*, environ: Optional[Mapping[str, str]] = None) -> Listing:
+    """**The packages in the transfer folder** (§C.1), by name, each judged
+    by `judge_package` (its record and stats; nothing else is hashed), at
+    most `MAX_PACKAGES`: a link entry is listed ``unreadable`` and never
+    opened; a visible folder without a package record is not a package,
+    skipped and counted (`Listing.skipped`); packages past the cap are
+    counted (`Listing.more`), never judged; dot entries (an export's
+    ``.incoming``) and files are never considered. Operator-only where a
+    request is handled (D8): the UI lists packages for operators only.
+
+    No transfer folder set, one not there now (its drive unplugged), or one
+    that cannot be listed: no item, and why.
+    """
+    try:
+        directory = _transfer_directory(environ)
+        entries, skipped, more = _package_entries(directory)
+    except ServerListRefused as exc:
+        return Listing((), str(exc))
+    return Listing(tuple(judge_package(entry)[0] for entry in entries), skipped=skipped,
+                   more=more)
+
+
+def resolve_package(name: Any, *, environ: Optional[Mapping[str, str]] = None) -> Path:
+    """The folder of the package the server lists as `name` in the transfer
+    folder, found by listing the folder again (`_package_entries`), never by
+    joining a request's text onto a path: a path, ``..``, a dot name and a
+    name not listed are refused, and so is a listed entry that is a link or
+    whose name is not text. Returns the listed entry
+    (``<transfer folder>/<name>``); its record is read by its caller, which
+    binds to its digest.
+
+    Raises:
+        ServerListRefused: no usable transfer folder, or `name` is not a
+            package the server lists there.
+    """
+    import stat
+
+    from src.utils.checkpoint_paths import text_problem
+
+    directory = _transfer_directory(environ)
+    entries, _skipped, _more = _package_entries(directory)
+    for entry in entries:
+        if entry.name == name and isinstance(name, str):
+            if text_problem(name) is not None:
+                break
+            try:
+                if stat.S_ISLNK(os.lstat(entry).st_mode):
+                    raise ServerListRefused(f"the package {name} is a link, so it is not read")
+            except OSError:
+                break
+            return entry
+    raise ServerListRefused(
+        f"{_echo(name)} is not a package the server lists in the transfer folder")

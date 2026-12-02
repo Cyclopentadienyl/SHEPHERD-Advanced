@@ -177,15 +177,20 @@ from src.utils.fingerprint import (
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "DRIVE_MARGIN", "EXPORT_STAGES", "IMPORT_STAGES", "REFUSAL_REASONS", "ExportRequest",
-    "ExportResult", "ImportRequest", "ImportResult", "TransferRefused", "export_package",
-    "import_package", "strict_roles", "workspace_roles",
+    "DRIVE_MARGIN", "EXPORT_STAGES", "IMPORT_STAGES", "NO_SOURCES_FOLDER", "REFUSAL_REASONS",
+    "SOURCES_FOLDER_UNUSABLE", "ExportRequest", "ExportResult", "ImportRequest", "ImportResult",
+    "TransferRefused", "export_package", "fixture_files", "import_package", "own_disk",
+    "run_here", "strict_roles", "workspace_roles",
 ]
 
 #: The free space an export keeps on a drive beyond the package (§D.3); on the
 #: server's own disk it keeps `MIN_FREE_BYTES` (1 GB). The one definition: the
 #: service's form reads it from here (`src.api.services.packages`).
 DRIVE_MARGIN = 64 * MB
+#: Why an import adds no source file, when no source files folder can take them
+#: (an item's reason, and the service's preview of it, `packages.preview_import`).
+NO_SOURCES_FOLDER = "no source files folder is set"
+SOURCES_FOLDER_UNUSABLE = "the source files folder cannot be used"
 #: An export's stages, in order, and an import's (the acquisition's own
 #: ``receiving`` and ``checking`` come between ``reading`` and ``workspace``
 #: when sources are added).
@@ -505,15 +510,20 @@ def _same_device(folder: Path, device: Optional[int]) -> bool:
         return False
 
 
-def _own_disk(transfer: Path, workspace: Path) -> bool:
-    """Whether the transfer folder is on the server's own disk: on the device
-    of ``/`` or of the workspaces root (§D.2, `packages.folder_facts`' rule)."""
+def own_disk(transfer: Path, workspaces_root: Optional[Path]) -> bool:
+    """**Whether the transfer folder is on the server's own disk** (§D.2): on
+    the device of ``/`` or of the workspaces root. The one rule: the export
+    says it in its result, and the service's form, its import and Data
+    locations say it from `src.api.services.packages.folder_facts`, which
+    calls this. A folder that cannot be stat-ed is not said to be on it."""
     try:
         device = os.stat(transfer).st_dev
     except OSError:
         return False
     others = set()
-    for path in (Path("/"), workspace.parent):
+    for path in (Path("/"), workspaces_root):
+        if path is None:
+            continue
         try:
             others.add(os.stat(path).st_dev)
         except OSError:
@@ -590,7 +600,7 @@ def _checked_workspace(request: ExportRequest, copies: List[_Copy]
             # is then refused by name, below.
             logger.warning("The gene fixture is not exported: %s", _said(exc))
     if fixture is not None:
-        for file_name, digest in _fixture_files(fixture).items():
+        for file_name, digest in fixture_files(fixture).items():
             source = fixture_dir(ws) / file_name
             copies.append(_Copy(f"{_WORKSPACE}/{FIXTURE_DIR.as_posix()}/{file_name}",
                                 source, ws, _size(source), digest, None,
@@ -599,10 +609,12 @@ def _checked_workspace(request: ExportRequest, copies: List[_Copy]
     return ws, current, built_at, fixture is not None, record
 
 
-def _fixture_files(fixture: Any) -> Dict[str, str]:
+def fixture_files(fixture: Any) -> Dict[str, str]:
     """The digest of each of a gene fixture's three files by its name, as
     `read_gene_fixture` returned them (`fixture`): what an export carries and
-    lists, and what an import compares with the package's listed digests."""
+    lists, and what an import, and the service's preview of it
+    (`src.api.services.packages.preview_import`), compare with the package's
+    listed digests."""
     return {FIXTURE_RECORD: fixture.identity.sha256,
             **{f"{split}_samples.json": fixture.samples[split].identity.sha256
                for split in ("train", "val")}}
@@ -834,8 +846,8 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
                                   "hold.", "not_exportable", "checking")
 
     total = sum(copy.size for copy in copies)
-    own_disk = _own_disk(transfer, ws)
-    margin = MIN_FREE_BYTES if own_disk else DRIVE_MARGIN
+    on_own_disk = own_disk(transfer, ws.parent)
+    margin = MIN_FREE_BYTES if on_own_disk else DRIVE_MARGIN
     _stage(progress, "copying", total=total, unit="bytes")
     _need_space(transfer, total, margin, "copying")
     incoming = transfer / source_store.INCOMING
@@ -918,7 +930,7 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         pass
     _published(progress)
     return ExportResult(path=final, size_bytes=manifest.size_bytes + len(data),
-                        own_disk=own_disk)
+                        own_disk=on_own_disk)
 
 
 def _revision() -> Dict[str, Any]:
@@ -1122,8 +1134,7 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
     items = []
     for source in sorted(manifest.sources, key=lambda s: SOURCE_ROLES.index(s.role)):
         if not usable:
-            why = ("no source files folder is set" if root is None
-                   else "the source files folder cannot be used")
+            why = NO_SOURCES_FOLDER if root is None else SOURCES_FOLDER_UNUSABLE
             out.append((source.role, source.sha256, "not_kept", why))
             if progress is not None:
                 progress.item(source.role, NOT_RECEIVED, reason=why, sha256=source.sha256)
@@ -1193,11 +1204,12 @@ def _import_runs(manifest: Manifest, runs: Sequence[RunEntry], package: Path, in
                                   "run", "models")
 
 
-def _run_here(workspace: Path, run: RunEntry, manifest: Manifest) -> str:
+def run_here(workspace: Path, run: RunEntry, manifest: Manifest) -> str:
     """Whether a run of the package is here already: ``absent``,
     ``already_here`` (the workspace's run of that name holds the same
     checkpoint names and digests, by this server's own reads) or
-    ``conflict``."""
+    ``conflict``. The one judgement: the import and the service's preview of
+    it (`src.api.services.packages.preview_import`) both make it."""
     run_dir = workspace / RUNS_DIRNAME / run.layout / run.name
     if not os.path.lexists(run_dir):
         return "absent"
@@ -1354,7 +1366,7 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                               "workspace")
     states: Dict[Tuple[str, str], str] = {}
     for run in manifest.runs:
-        here = _run_here(workspace, run, manifest)
+        here = run_here(workspace, run, manifest)
         if here == "conflict":
             raise _import_refused(f"another run of this name is here: {run.name}. Nothing is "
                                   "replaced.", "run_conflict", "workspace")
@@ -1406,7 +1418,7 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
             listed = {posixpath.basename(member.path): member.sha256 for member in
                       _members(manifest, f"{_WORKSPACE}/{FIXTURE_DIR.as_posix()}/")}
             if manifest.gene_fixture and fixture is not None \
-                    and _fixture_files(fixture) == listed:
+                    and fixture_files(fixture) == listed:
                 fixture_state = "already_here"
         current = workspace_roles(bound, digests, manifest.fingerprint, fixture)
         _import_runs(manifest, adding, package, staging, staging, current, request.device,
@@ -1483,7 +1495,7 @@ def _publish_run(workspace: Path, staged: Path, run: RunEntry,
             return "not_added", "its place lies outside the workspace"
         publish_directory(staged, target)
     except FileExistsError:
-        if _run_here(workspace, run, manifest) == "already_here":
+        if run_here(workspace, run, manifest) == "already_here":
             return "already_here", None
         return "not_added", "another run of this name appeared meanwhile"
     except OSError as exc:

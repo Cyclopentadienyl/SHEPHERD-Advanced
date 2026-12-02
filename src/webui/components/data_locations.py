@@ -19,7 +19,8 @@ it shows escaped:
   **Check** (the same rule a job's read applies, the source files and transfer
   folders kept apart from the folders `KEPT_APART` names as a Save keeps them, the
   resolved path and, for a folder the server lists, what it holds:
-  "2 workspaces") and **Save**, open on a row with nothing in effect
+  "2 workspaces"; a transfer folder on the server's own disk is warned of,
+  never refused, `OWN_DISK`) and **Save**, open on a row with nothing in effect
   (the next step) and behind **Change…** on a set row, which opens it in its
   place with **Cancel** (the owner's "Set to / Change to" decision of
   2026-11-24, `key_html`); for a required folder that is not set,
@@ -98,6 +99,7 @@ from src.config.deployment_settings import (
     KEY_REGISTRY,
     KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
+    KEY_TRANSFER_DIR,
     KEY_WORKSPACES_ROOT,
     KEYS,
     suggested_folder,
@@ -151,6 +153,9 @@ NOT_THERE = "Not there now"
 NOT_THERE_STEP = "If it is on a USB drive, plug the drive in on the server."
 #: The key of that next step's row.
 NEXT_STEP = "Next step"
+#: **A transfer folder on the server's own disk** (§D.2, E.11): warned under Check's Holds line,
+#: never refused (`own_disk_words`). The export form and the import's empty state say it too.
+OWN_DISK = "On this server's own disk: no drive is mounted there."
 
 #: The folders that hold patient-level data: created 0700 (only the account
 #: that runs the service can open them), as the deployment guide asks.
@@ -613,6 +618,11 @@ HOLDS = {
                      "Each case file placed in it appears in Datasets\u00a0› Evaluation data."),
     KEY_SOURCES_DIR: ("list_sources", "source file", "source files",
                       "Each file got or added appears in Datasets\u00a0› Sources."),
+    # The package round (2026-12-01, E.11): the transfer folder's packages, by
+    # `server_lists.list_packages` (each judged by its record and stats only).
+    KEY_TRANSFER_DIR: ("list_packages", "package", "packages",
+                       "Each package written here or brought on a drive is offered by Import "
+                       "package\u2026 in Datasets\u00a0› Workspaces."),
 }
 
 
@@ -638,6 +648,21 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     if listing.problem:
         return f"Its contents cannot be listed: {listing.problem.rstrip('.')}.", None
     return f"Holds no {one} yet.", step
+
+
+def own_disk_words(key: str, resolved: Any) -> Optional[str]:
+    """**The own-disk line under a checked transfer folder's Holds line** (§D.2, E.11):
+    `OWN_DISK` when the folder is on the server's own disk (the device of ``/`` or of the
+    workspaces root in effect, `packages.folder_facts`, the rule the export says it by too),
+    else None; None for every other folder, and for a folder that cannot be stat-ed."""
+    if key != KEY_TRANSFER_DIR:
+        return None
+    from src.api.services.packages import folder_facts
+
+    try:
+        return OWN_DISK if folder_facts(Path(resolved)).own_disk else None
+    except OSError:
+        return None
 
 
 def _value_of(key: str, text: Any) -> Any:
@@ -672,6 +697,9 @@ def check_words(key: str, text: Any) -> str:
     said = f'<div>{r.status_mark("ok", "Usable")} <code>{r.e(shown)}</code></div>'
     if holds:
         said += f'<p class="shep-dl-holds">{holds}</p>'
+    disk = own_disk_words(key, resolved)
+    if disk:
+        said += f'<div>{r.status_mark("warn", disk)}</div>'
     if note:
         said += f'<div>{r.status_mark("warn", note)}</div>'
     return said
@@ -1108,7 +1136,7 @@ PAGE_CSS = f"""
 
 __all__ = ["APPLY_LABEL", "CANCEL_LABEL", "CHANGE_JS", "CHANGE_KEY", "CHANGE_LABEL",
            "CHECK_LABEL", "CREATE_LABEL", "INTRO", "NOTHING_SET", "NOTHING_SET_DETAILS",
-           "NOTHING_SET_THEN", "SET_KEY", "NEXT_STEP", "NOT_THERE", "NOT_THERE_STEP",
+           "NOTHING_SET_THEN", "SET_KEY", "NEXT_STEP", "NOT_THERE", "NOT_THERE_STEP", "OWN_DISK",
            "OVERRIDDEN",
            "PAGE_CSS", "PANEL_PARTS", "PATH_HIDDEN", "PRIVATE_KEYS", "REPAIR_LABEL",
            "NAME_LEAST", "NAME_MOST",
