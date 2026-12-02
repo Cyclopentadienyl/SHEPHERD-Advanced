@@ -463,7 +463,10 @@ def test_no_route_of_the_service_takes_a_file_from_a_browser(monkeypatch):
     it, is answered as no route at all (404). No route of the service reads a raw body, a
     form or a file: no endpoint takes an ``UploadFile``, a ``File`` or a ``Form``, and no code
     of the API streams or reads a request's body itself (the receiver's
-    ``request.stream()``). At 22c32ac the receiver answered 201 and staged the bytes."""
+    ``request.stream()``). At 22c32ac the route existed: this request, from an operator with
+    no source files folder set, was answered 409 ("No source files folder is set, … Nothing
+    was written."), where 404 is expected now. *Corrected 2026-12-02 (the lane's review
+    SRV-3): this line said 201, the bytes staged.*"""
     import re as re_
 
     from fastapi import UploadFile

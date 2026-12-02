@@ -68,7 +68,7 @@ _PROTOCOL_OR_UNC = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+\-.]*://|//|\\\\|\\/|/\\)
 REFUSALS = {
     "file-url": "Refused: this server does not fetch external URLs through file=.",
     "process_recording": "Refused: screen-recording processing is disabled on this server.",
-    "upload": ("Refused: this server takes no file from a browser; its datasets come from its "
+    "upload": ("Refused: this server takes no file from a browser. Its datasets come from its "
                "import folder or its own downloads. Nothing was written."),
 }
 

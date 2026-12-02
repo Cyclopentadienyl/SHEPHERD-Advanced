@@ -29,7 +29,8 @@ store's (`CANONICAL_NAMES`). Nothing else can be listed: no evaluation or
 patient-level file, no run's ``config.yaml`` or ``graph_split.pt``, no registry
 file (owner rule 5, D7; the import contract
 ``packages-carry-no-evaluation-data`` keeps this module from importing the
-registry, the report stores, the ledger, registration or uploads). Only the
+registry, the report stores, the ledger or registration, and, until it was
+retired on 2026-12-02, the browser uploads). Only the
 run logs' two names are written here, because the training callbacks that
 write them (`src.training.callbacks`) sit above this layer.
 

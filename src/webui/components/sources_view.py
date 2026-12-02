@@ -164,6 +164,10 @@ ADD = "Add"
 SAVE = "Save"
 CLOSE = "Close"
 ADD_TITLE = "Add a file"
+#: The class of a group title's own block (a ``shep-ds-gt`` heading over the field it heads:
+#: Add a file here, Source files and Samples in the build form): the step under it is the
+#: skill's 4 px below a heading, not the column's 8 px gap (`CSS`).
+GROUP_TITLE = "shep-ds-gthead"
 INTAKE_LABEL = "File in the import folder"
 URLS_LABEL = "Addresses"
 #: The address field's format, said under it at all times, before the check's words.
@@ -1490,7 +1494,7 @@ def _add_group() -> AddGroup:
     with gr.Column(elem_classes=["shep-ds-form", "shep-ds-src-add"], elem_id="shep-ds-src-addbox",
                    visible=False) as box:
         plain_html(f'<h3 class="shep-ds-vt shep-ds-gt shep-ds-src-gt">{ADD_TITLE}</h3>',
-                   elem_id="shep-ds-src-add-title")
+                   elem_id="shep-ds-src-add-title", elem_classes=[GROUP_TITLE])
         # One bar: the pick and Add as one group (never apart), and the bar's note under it
         # (the skill's §2): why Add is dimmed, then the limit.
         with gr.Row(elem_classes=["shep-bar", "shep-ds-addbar"]):
@@ -1719,6 +1723,12 @@ PAGE_CSS = f"""
 {_PAGE} .shep-kv dd > .shep-ds-sub2 {{ margin-top: 2px; }}
 {_PAGE} .shep-ds-src-gt {{ margin: 0; font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); line-height: var(--shep-lh-title); }}
 {_PAGE} .shep-ds-gt {{ margin-top: var(--shep-space-2); }}
+/* A group title sits 4 px over the field it heads (the skill's §2: below a heading 4 px, 8 px
+   or less inside a group): its block gives 4 px of the column's 8 px gap back, so the field's
+   label starts 6.5 px under the title's words. (The lane's review PD-4, 2026-12-02: 10.5 px,
+   off the scale, Add a file's title right over its pick's label once From was retired, and the
+   build form's two titles alike.) Only the block: Gradio gives an HTML's inner box its classes too. */
+{_PAGE} .block.{GROUP_TITLE} {{ margin-bottom: calc(var(--shep-space-1) - var(--shep-space-2)) !important; }}
 {_PAGE} .shep-ds-choice {{ max-width: var(--shep-measure); }}
 {_PAGE} .shep-ds-src-bd {{ gap: 0 !important; }}
 {_PAGE} #shep-ds-src-details .shep-panel-bd {{ padding-bottom: 0; }}
@@ -1755,6 +1765,7 @@ __all__ = [
     "FORM_TITLE",
     "FROM_CONFIGURED",
     "GET",
+    "GROUP_TITLE",
     "HANDOFF_ID",
     "LIST_TITLE",
     "NOT_TRIED",

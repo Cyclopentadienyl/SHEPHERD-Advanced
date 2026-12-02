@@ -2991,8 +2991,9 @@ def test_a_built_workspaces_releases_are_said_once_in_its_details(built):
 
 
 #: The design review's geometry (the fix stage's D4-D8), read at each stop: Add a file's title,
-#: the import folder's pick, Add and the note under them; the build form's and Change
-#: source…'s first field and its note; the workspaces table's marked row against a plain one.
+#: the import folder's pick, Add and the note under them; the build form's group titles over
+#: the first label each heads; the build form's and Change source…'s first field and its note;
+#: the workspaces table's marked row against a plain one.
 #: (Choose a file…, its line, a send under it and Cancel sending's look, D1 and D9, left with
 #: the browser upload on 2026-12-02.)
 _DESIGN_JS = r"""() => {
@@ -3013,6 +3014,11 @@ _DESIGN_JS = r"""() => {
     select: box(q('#shep-ds-src-intake .wrap:has(> .wrap-inner)')), add: box(q('#shep-ds-src-add')),
     addNote: words(q('#shep-ds-src-add-note')),
     addNoteText: shown(q('#shep-ds-src-add-note')) ? q('#shep-ds-src-add-note').innerText : null,
+    heads: ['#shep-ds-build-sources-title', '#shep-ds-build-samples-title'].map((s) => {
+      const b = q(s); if (!shown(b)) { return null; }
+      let nx = b.nextElementSibling; while (nx && !shown(nx)) { nx = nx.nextElementSibling; }
+      const t = words(b.querySelector('h3')), l = words(nx && nx.querySelector('.container > span'));
+      return t && l ? l.t - t.b : null; }),
     name: box(q('#shep-ds-build-name .input-container')), nameNote: words(q('#shep-ds-build-name-note .shep-ds-sub2')),
     urls: box(q('#shep-ds-src-urls textarea')), urlsNote: words(q('#shep-ds-src-urls-note .shep-ds-sub2')),
     build: shown(q('#shep-ds-build-panel')),
@@ -3028,9 +3034,11 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     with no layout finding or shared UI problem at any stop:
 
     - D5: Add's bottom is the import folder select's bottom (11 px lower);
-    - D6: Add a file's title is closer to its content, the pick's label right under it (within
-      the scale's 12 px), than to the files table above it (the skill's §2; measured from the
-      From choice, at most half the gap above, until From was retired);
+    - D6: a group title sits at most the in-group 8 px over the label of the field it heads
+      (the skill's §2: 4 px below a heading, 8 px or less inside a group): Add a file's over
+      the pick's, at most half as far as the files table above it, and the build form's Source
+      files and Samples over theirs (the lane's review PD-4, 2026-12-02: 10.5 px each, and
+      this check, loosened when From was retired, let it pass);
     - D8: a read-only viewer's "Operator controls only" for the dimmed 🔒 Add is the note
       under the pick bar, on its edge;
     - D7: a field's note sits the form's gap under its field (23 px, as far as the next title);
@@ -3088,8 +3096,9 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
         check(f"D5 {size} Add's bottom on the select's",
               abs(g["add"]["b"] - g["select"]["b"]) <= 1, g["add"], g["select"])
         title_gap = g["pickLabel"]["t"] - g["title"]["b"]
-        check(f"D6 {size} Add a file's title nearer its content than the table above",
-              0 <= title_gap < g["title"]["t"] - g["above"]["b"] and title_gap <= 12,
+        check(f"D6 {size} Add a file's title within a group's gap of its content, at most half "
+              "as far as the table above",
+              0 <= title_gap <= 8 and title_gap <= (g["title"]["t"] - g["above"]["b"]) / 2,
               g["above"], g["title"], g["pickLabel"])
         g = by[("ro-intake", size)]
         check(f"D8 {size} Operator controls only under the pick bar, on its edge",
@@ -3103,6 +3112,9 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
         check(f"D7 {size} the name's note under its field",
               g["build"] and 0 <= g["nameNote"]["t"] - g["name"]["b"] <= 10,
               g["name"], g["nameNote"])
+        check(f"D6 {size} the build form's group titles within a group's gap of their fields",
+              len(g["heads"]) == 2 and all(gap is not None and 0 <= gap <= 8 for gap in g["heads"]),
+              g["heads"])
         check(f"D4 {size} no row marked beside the build",
               g["marked"] and g["plain"] and all(m == g["plain"] for m in g["marked"]),
               g["marked"], g["plain"])
