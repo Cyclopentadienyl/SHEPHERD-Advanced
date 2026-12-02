@@ -3725,9 +3725,12 @@ is running.」）。頁面在每次打開、切換檢視以及 shell 快速計�
   **Files (n)**：每個已保存檔案的 digest（12 個十六進位數字，附 Copy）、它宣告的版本、檢查到哪一層與取得方式，收據
   在「Details ›」之後。沒有收據的檔案有 **Check**，它讓檢查這個檔案成為該角色在下一次 Get 中的部分。最近一次工作
   未保存的檔案顯示「✕ Not kept. …」，原因與試過的位址在「Details ›」之後。
-- **Add a file**：從匯入資料夾中該角色的檔案挑選（**File in the import folder**：本體為 `.obo` 或 `.owl`，註解檔為
-  `.hpoa`、`.txt` 或 `.tsv`），再按 **Add**；下方寫「Up to 1 GB. Copied, never moved, and checked as MONDO before
-  it is kept.」（MONDO 為 1 GB，其他角色為 250 MB；MB = 10^6 位元組）。它讓該檔案成為該角色在下一次 Get 中的部分，
+- **Add a file**：標題下方是從匯入資料夾中該角色的檔案挑選（本體為 `.obo` 或 `.owl`，註解檔為 `.hpoa`、`.txt` 或
+  `.tsv`；挑選欄位不畫出自己的標籤，螢幕閱讀器讀到的名稱是「File in the import folder」），再按 **Add**；下方寫「The
+  import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked as
+  MONDO before it is kept.」，第一句與 Evaluation data 的案例檔說法相同（MONDO 為 1 GB，其他角色為 250 MB；MB =
+  10^6 位元組）。*（2026-12-02，退役的複查：挑選欄位的標籤「File in the import folder」原本在標題下成為第二個粗體
+  標題；現在只是螢幕閱讀器讀到的名稱，挑選欄位下方那一行說明匯入資料夾在哪裡。）*它讓該檔案成為該角色在下一次 Get 中的部分，
   而不啟動任何東西：該行顯示「Picked, not checked yet」，由 Get 與其他檔案一起檢查。匯入資料夾是伺服器上的資料夾
   （§4.12）：檔案以伺服器自己的方式放入，從不來自瀏覽器。*（2026-12-02：**From** · This computer、**Choose a
   file…**、送出那一行與 **Cancel sending** 隨瀏覽器上傳退役，依擁有者 2026-12-01 的規則：客戶端能看到的只是

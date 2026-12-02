@@ -3830,10 +3830,15 @@ with no receipt); **Version**, what the newest ready file declares, or "Not decl
   "Details ›". A file with no receipt has **Check**, which makes checking it that role's part of
   the next Get. A file the latest job did not keep reads "✕ Not kept. …", why and the addresses
   tried behind "Details ›".
-- **Add a file**: a pick among the import folder's files of that role (**File in the import
-  folder**: `.obo` or `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations), then
-  **Add**; "Up to 1 GB. Copied, never moved, and checked as MONDO before it is kept." under them
-  (1 GB for MONDO, 250 MB for the other roles; MB = 10^6 bytes). It makes that file the role's part
+- **Add a file**: the title over a pick among the import folder's files of that role (`.obo` or
+  `.owl` for an ontology, `.hpoa`, `.txt` or `.tsv` for the annotations; the pick draws no label
+  of its own, and a screen reader names it "File in the import folder"), then **Add**; "The
+  import folder is on the server, set in Settings › Data locations. Up to 1 GB. Copied, never
+  moved, and checked as MONDO before it is kept." under them, the first sentence as Evaluation
+  data's case file says it (1 GB for MONDO, 250 MB for the other roles; MB = 10^6 bytes).
+  *(2026-12-02, the retirement's recheck: the pick's label "File in the import folder" stood
+  under the title as a second bold title; it is the pick's name for a screen reader only now,
+  and the line under the pick says where the import folder is.)* It makes that file the role's part
   of the next Get and starts nothing: its row reads "Picked, not checked yet", and Get checks it
   with the others. The import folder is a folder on the server (§4.12): a file reaches it by the
   server's own means, never from the browser. *(2026-12-02: **From** · This computer, **Choose a
