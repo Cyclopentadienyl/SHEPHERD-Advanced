@@ -134,13 +134,14 @@ def test_the_grey_chain_stops_at_a_missing_link_a_digest_here_a_cycle_and_32_ste
                 job="package_import-20261202-081000-b1b1b1")])
     assert [g["run"] for g in sl.family_rows((_child(),), recorded=cycle)[0].lineage] == [
         "base", "loop"]
-    # 40 generations recorded: the nearest 32 are drawn.
+    # 40 generations recorded by two imports: the nearest 32 are drawn.
     lineage, parent = [], None
     for number in range(40):
         sha = f"{number:064x}"
         lineage.append(_generation(f"run-{number:02d}", sha, parent=parent))
         parent = (sha, f"run-{number:02d}")
-    deep = sl.recorded_generations([_record(lineage[-LINEAGE_MAX:])])
+    deep = sl.recorded_generations([
+        _record(lineage[20:]), _record(lineage[:20], job="package_import-20261201-081000-b1b1b1")])
     child = _item("child", sha="c" * 64, parent=parent)
     drawn = sl.family_rows((child,), recorded=deep)[0].lineage
     assert len(drawn) == LINEAGE_MAX

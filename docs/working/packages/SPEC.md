@@ -711,14 +711,14 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   ticked, each ancestor in the workspace; ``--lineage`` whenever the plan's lineage is not empty (a base in another
   workspace travels as lineage with the box either way, where P4's start passed none); ``--results --registry`` only
   ticked. Its ``inputs`` gain ``include_ancestors``, ``include_results`` and ``registry``.
-- **2026-12-02, lane Q5 (I.3.8, I.10's third open point): the import's box is unticked by default.** `ImportForm`
-  gains `include_results: bool = False` (I.3.8 says True), read back with `is True`: I.10's first alternative, the
-  one recommended for this lane, a receiving server opting in as the exporter did, kept a one-line change.
-  `start_import` passes ``--registry`` and owns ``<registry>/.incoming/<job_id>`` only with the box ticked, a record
-  holding results and a results registry that is usable and writable (`os.access`); a registry short of room is still
-  passed (the child says so, as its stage does). Its ``inputs`` gain ``include_results``, ``registry``, ``results``
-  (``{label, run_id, state}`` as previewed) and ``results_cause``: the preview's, or `RESULTS_LEFT_OUT` ("left out on
-  import") with the box unticked, None for a record without results.
+- **2026-12-02, lane Q5 (I.3.8, I.10's third open point, PKM-04): the import's box is unticked by default.**
+  `ImportForm` gains `include_results: bool = False` (I.3.8 says True), read back with `is True`: I.10's first
+  alternative, the one recommended for this lane, a receiving server opting in as the exporter did, kept a one-line
+  change. `start_import` passes ``--registry`` and owns ``<registry>/.incoming/<job_id>`` only with the box ticked, a
+  record holding results and a results registry that is usable and writable (`os.access`); a registry short of room
+  is still passed (the child says so, as its stage does). Its ``inputs`` gain ``include_results``, ``registry``,
+  ``results`` (``{label, run_id, state}`` as previewed) and ``results_cause``: the preview's, or `RESULTS_LEFT_OUT`
+  ("left out on import") with the box unticked, None for a record without results.
 - **2026-12-02, lane Q5 (I.3.8): the preview as built.** `ImportPreview` gains `lineage_grey`, `best_weights_in`,
   `results`, `results_versions`, `results_cause`, `results_causes` and `results_bytes`. `nothing_to_add` keeps its
   meaning (test results aside) and `adds_nothing(include_results)` is the one rule `check_import` refuses by (a
@@ -730,14 +730,14 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   more than what is written into the registry for keeps. `lineage_grey` asks each generation's digests of the family
   view's own lookup (`server_lists.parent_lookup`, `_parent_lookup` made public with this second caller; `None` for
   every listed workspace).
-- **2026-12-02, lane Q5 (I.3.8, C.2): the preview reads one file of the drive, for a continued model.** C.2 says
-  nothing on the drive is opened but the record, and the record does not say where a model's best weights are. So
-  `best_weights_in` is read from the model's own file, only when its record entry says it continued a run (``resume``
-  or ``extend``: another run's best epoch can hold them), only when it is at most 512 MB, bound to its listed digest
-  before it is parsed (`read_checkpoint(expected_sha256=, within=package, weights_only=True)`,
-  `checkpoint_paths.recorded_best_weights`); that run when the package does not carry it and the workspace it goes
-  into does not hold that file with that digest. Any other model's file is never opened. A file not as listed says
-  nothing; the import's own pass refuses it.
+- **2026-12-02, lane Q5 (I.3.8, C.2, the mockups' change 24, PKM-14): the preview reads one file of the drive, for a
+  continued model.** C.2 says nothing on the drive is opened but the record, and the record does not say where a
+  model's best weights are. So `best_weights_in` is read from the model's own file, only when its record entry says
+  it continued a run (``resume`` or ``extend``: another run's best epoch can hold them), only when it is at most 512
+  MB, bound to its listed digest before it is parsed (`read_checkpoint(expected_sha256=, within=package,
+  weights_only=True)`, `checkpoint_paths.recorded_best_weights`); that run when the package does not carry it and the
+  workspace it goes into does not hold that file with that digest. Any other model's file is never opened. A file not
+  as listed says nothing; the import's own pass refuses it.
 - **2026-12-02, lane Q5 (I.4): the recorded state as built.** `family_rows(..., recorded=)` places a parent
   ``recorded`` after ``elsewhere`` and after a run of its name in another listed workspace that cannot be read (that
   stays ▲: whether it is the parent cannot be said), before "changed" and "absent". `RecordedIndex` and
@@ -768,11 +768,11 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   files' stats (`_folder_bytes`: no link followed, no file opened, at most 10,000 entries, else None); a link entry,
   a name that is not text, a record gone and a drive that fails are not measured. Tests in
   `tests/unit/test_server_lists_packages.py`, outside I.7.3's Q5 row.
-- **2026-12-02, lane Q5 (the mockups' service gaps): the transfer folder's drive and folder names.** `FolderFacts`
-  gains `drive_name` (the mount point's last part when the folder is not on the server's own disk; None there, or
-  when the mounts cannot be read) and `folder_name`, from `/proc/self/mountinfo` through one reader,
-  `packages._mount_point` (its fifth field, the kernel's octal escapes undone, the longest mount point at or above
-  the folder, the later of two at one place). No new dependency.
+- **2026-12-02, lane Q5 (owner question PKM-07): the transfer folder's drive and folder names.** `FolderFacts` gains
+  `drive_name` (the mount point's last part when the folder is not on the server's own disk; None there, or when the
+  mounts cannot be read) and `folder_name`, from `/proc/self/mountinfo` through one reader, `packages._mount_point`
+  (its fifth field, the kernel's octal escapes undone, the longest mount point at or above the folder). No new
+  dependency.
 - **2026-12-02, lane Q5 (I.3.8's last row): the registry's Apply gate.** `APPLY_GATES[KEY_REGISTRY]` is ``("gpu",
   "gpu_locks", "imports", "data")``: I.3.8's ``"uploads"`` is the retirement's ``"imports"`` (the service's own
   version import), kept as it is, then any data job. Two tests of `tests/unit/test_source_settings.py` pinned the

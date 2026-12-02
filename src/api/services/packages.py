@@ -201,8 +201,8 @@ def _unescaped(field_text: str) -> str:
 def _mount_point(folder: Path, mountinfo: Optional[Path] = None) -> Optional[Path]:
     """**The mount point `folder` sits on**, from the mounts the kernel lists
     for this process (``/proc/self/mountinfo``, its fifth field): the longest
-    that is the folder or one of its parents, the later of two at one place
-    (a mount over another). None when the list cannot be read (not Linux).
+    that is the folder or one of its parents. None when the list cannot be
+    read (not Linux).
     The one reader of it (`folder_facts`); `folder` is resolved by the caller."""
     try:
         text = Path(mountinfo or _MOUNTINFO).read_text(encoding="utf-8",

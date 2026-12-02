@@ -289,7 +289,7 @@ def test_the_folders_that_are_not_packages_are_named_capped_and_the_rest_counted
     assert server_lists.list_workspaces().not_packages == ()
 
 
-def test_a_package_whose_record_is_not_read_says_its_folder_s_size(transfer):
+def test_a_package_whose_record_is_not_read_says_its_folder_s_size(transfer, monkeypatch):
     """Mockup change 6: a newer-format or unreadable package has no record
     values, so its size is its folder's bytes on the drive, from the stats
     of its regular files (a link inside is not followed or counted, and no
@@ -318,3 +318,7 @@ def test_a_package_whose_record_is_not_read_says_its_folder_s_size(transfer):
     files = [Path(path) for path in opens.counts if str(path).startswith(str(transfer))
              and Path(path).is_file()]
     assert {path.name for path in files} <= {pf.MANIFEST_NAME}, files
+    # Past the entries it reads (`_FOLDER_ENTRIES_MAX`), the size is not said.
+    monkeypatch.setattr(server_lists, "_FOLDER_ENTRIES_MAX", 2)
+    items = {item.name: item for item in server_lists.list_packages().items}
+    assert (items["newer"].size_bytes, items["torn"].size_bytes) == (None, None)

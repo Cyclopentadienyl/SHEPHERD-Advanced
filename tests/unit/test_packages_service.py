@@ -1103,6 +1103,34 @@ def test_the_lineage_goes_on_past_the_workspace_as_lineage_only(world, tmp_path,
     assert packages.start_export(_form(mine))["success"]
     assert "--lineage" in calls[-1][1]["args"]
 
+    # I.2.2 step 3: with the other workspace gone, the base an import into
+    # this workspace recorded (grey, I.4) and its own parent travel as
+    # lineage, as the record keeps them, base first.
+    from src.kg.package_format import IMPORT_RECORD_PREFIX, encode_import_record
+
+    shutil.rmtree(mine.root / "other")
+    grand = "20260901-000000_base_cccccc"
+
+    def generation(run, sha256, parent):
+        return {"layout": LAYOUT, "run": run, "task": None, "stage": "base",
+                "operation": "new" if parent is None else "resume", "family_id": "fam-a",
+                "dataset_fingerprint": None, "parent_run": parent and parent[1],
+                "parent_sha256": parent and parent[0], "files": 1,
+                "checkpoints": [{"file": "last.pt", "sha256": sha256}], "carried": False}
+
+    job = "package_import-20261202-081000-a0a0a0"
+    (mine.workspace / f"{IMPORT_RECORD_PREFIX}{job}.json").write_bytes(encode_import_record({
+        "job_id": job, "imported_at": "2026-12-02T08:10:00Z",
+        "package": {"name": "fixture-base-20261202", "manifest_sha256": "9" * 64,
+                    "created_at": "2026-12-01T08:00:00Z", "revision": None},
+        "workspace": "new", "fixture": "none", "runs": [], "sources": [],
+        "lineage": [generation(grand, "e" * 64, None),
+                    generation(mine.runs["base"], child.parent_sha256, ("e" * 64, grand))]}))
+    grey = packages.plan_export(_form(mine))
+    assert [(where, found.run) for where, found in grey.beyond] == [
+        (None, grand), (None, mine.runs["base"])]
+    assert grey.lineage(False) == tuple(found for _where, found in grey.beyond)
+
 
 def test_a_lineage_longer_than_an_export_is_given_is_refused_in_words_before_it_starts(
         at_a, manager, monkeypatch):
@@ -1251,6 +1279,10 @@ def test_the_results_box_counts_what_would_go_and_a_reused_plan_never_under_coun
     monkeypatch.setattr(packages.shutil, "disk_usage", real)
 
     calls = _recorded(manager, monkeypatch)
+    assert packages.start_export(form)["success"]
+    args, inputs = calls[-1][1]["args"], calls[-1][1]["inputs"]
+    assert "--results" not in args and "--registry" not in args, "unticked, though one is set"
+    assert (inputs["include_results"], inputs["registry"]) == (False, None)
     assert packages.start_export(with_results)["success"]
     args, inputs = calls[-1][1]["args"], calls[-1][1]["inputs"]
     assert args[args.index("--results") + 1:args.index("--results") + 3] == [
@@ -1611,6 +1643,43 @@ def test_a_generation_names_the_files_the_run_under_it_names_first():
     assert "torn.pt" not in dict(generation.checkpoints)
     assert (generation.run, generation.stage, generation.dataset_fingerprint) == (
         "base", "base", "f" * 64)
+
+
+def test_the_results_follow_the_ancestors_box(measured, tmp_path, monkeypatch, manager):
+    """I.2.3: the model's run's test results and its ancestors' are read
+    apart (`package_results.gather` once each, here answering one report
+    of 7 bytes per checkpoint), so the plan says what goes either way of the
+    ancestors box: unticked, the model's run's alone; ticked, both; and the
+    bytes the form needs follow the box."""
+    from types import SimpleNamespace
+
+    from src.api.services import packages
+    from src.evaluation import package_results
+
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=measured.root, sources=measured.sources, transfer=drive)
+    _registry(monkeypatch, measured.registry)
+
+    def gather(registry, checkpoints, **kw):
+        return SimpleNamespace(
+            copies=[SimpleNamespace(checkpoint_sha256=sha256, path=f"results/{sha256}", size=7)
+                    for sha256 in checkpoints],
+            results=SimpleNamespace(reports=tuple(checkpoints)),
+            bytes_by_checkpoint={sha256: 7 for sha256 in checkpoints},
+            staying={"unchecked": 0, "not_kept": 0})
+
+    monkeypatch.setattr(package_results, "gather", gather)
+    plan = packages.plan_export(_boxes(_form(measured), results=True))
+
+    listed = packages.server_lists.list_checkpoints(WORKSPACE).items
+    model = sum(1 for item in listed if item.run == measured.runs["disease"] and item.sha256)
+    base = sum(1 for item in listed if item.run == measured.runs["base"] and item.sha256)
+    assert model and base
+    assert (plan.results[False].reports, plan.results[True].reports) == (model, model + base)
+    assert plan.total_bytes(True, False, True) - plan.total_bytes(True, False) == 7 * model
+    assert plan.total_bytes(True, True, True) - plan.total_bytes(True, True) == \
+        7 * (model + base)
 
 
 def test_results_measured_on_one_version_count_it_once_whichever_runs_go():

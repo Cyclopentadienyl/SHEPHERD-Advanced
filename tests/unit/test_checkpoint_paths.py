@@ -1254,12 +1254,15 @@ def test_the_listing_reads_where_a_file_records_its_best_weights(tmp_path):
     _write_checkpoint(run / "checkpoints" / "last.pt",
                       payload({"kind": "file", "file": named, "sha256": "a" * 64}))
     _write_checkpoint(run / "checkpoints" / "self.pt", payload({"kind": "self"}))
+    # Kind ``self`` naming a file anyway is still its own run's: not read as a file.
+    _write_checkpoint(run / "checkpoints" / "selfnamed.pt",
+                      payload({"kind": "self", "file": named, "sha256": "a" * 64}))
     _write_checkpoint(run / "checkpoints" / "odd.pt", payload({"kind": "file", "file": 7}))
     _write_checkpoint(run / "checkpoints" / "none.pt", payload(None))
 
     entries = {entry.path.name: entry for entry in read_run_checkpoints(tmp_path)}
     assert entries["last.pt"].best_weights == (named, "a" * 64)
-    for name in ("self.pt", "odd.pt", "none.pt"):
+    for name in ("self.pt", "selfnamed.pt", "odd.pt", "none.pt"):
         assert entries[name].best_weights is None and entries[name].problem is None
         assert entries[name].epoch == 2
 
