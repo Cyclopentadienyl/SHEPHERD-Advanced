@@ -341,11 +341,13 @@ def problem_words(item: FieldView, *, paths_shown: bool) -> Optional[str]:
     Hidden: a value that is set and refused, or one that would come from a
     saved file that cannot be used, in fixed words naming only the location
     and its source, never the refusal's (which quote the value as given, a
-    relative or ``~`` path included); the unset words, which name no value,
-    with every path hidden (`hide_paths`)."""
+    relative or ``~`` path included); the unset words and a folder's words
+    for not there now (`missing`: the transfer folder's
+    `TRANSFER_DIR_NOT_THERE`, never "is refused", review P2R-1), which name
+    no value, with every path hidden (`hide_paths`)."""
     if paths_shown or item.problem is None:
         return item.problem
-    if item.unset:
+    if item.unset or item.missing:
         return hide_paths(item.problem)
     verb = "are" if item.key == KEY_TRAINING_EVIDENCE_DIRS else "is"
     where = _SET_WHERE.get(item.source)

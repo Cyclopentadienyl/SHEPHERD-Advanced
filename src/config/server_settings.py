@@ -40,7 +40,7 @@ and `configured` (this read point's raw answer), never a reader of their own.
 | `SHEPHERD_WORKSPACES_ROOT` | `workspaces_root` | the one workspace root: its subdirectories are the workspaces the server lists (SPEC_4 M1's "one explicit workspace namespace"), and the GPU lock is `.shepherd-gpu.lock` directly under it | no workspace listed; no GPU lock, so every managed GPU job is refused |
 | `SHEPHERD_REGISTRY` | `registry` | the cohort registry (the `--registry` of the CLI), the only one reports are registered from and cohort versions measured in (`deployment_registry_refusal`) | no cohort feature; every registration and `--cohort` measurement refused |
 | `SHEPHERD_INTAKE_DIR` | `intake_dir` | where an operator places import sources | no import source |
-| `SHEPHERD_SOURCES_DIR` | `sources_dir` | the source files folder: the ontology and annotation files Datasets downloads or adds, kept once by content (`src.kg.source_store`); outside the repository and kept apart from the workspaces folder and the registry (`KEPT_APART`) | nothing can be downloaded, added or built in Datasets |
+| `SHEPHERD_SOURCES_DIR` | `sources_dir` | the source files folder: the ontology and annotation files Datasets downloads or adds, kept once by content (`src.kg.source_store`); outside the repository and kept apart from the workspaces folder and the registry (`KEPT_APART`), and since 2026-12-01 from the transfer folder | nothing can be downloaded, added or built in Datasets |
 | `SHEPHERD_TRANSFER_DIR` | `transfer_dir` | the transfer folder (optional; the package round, 2026-12-01): where Datasets writes a package of a workspace and its models for another server and reads one brought from one, usually the folder a USB drive is mounted at; outside the repository and kept apart from the workspaces, source files and import folders and the registry (`KEPT_APART`). Nothing there now (a drive unplugged) is a state of its own, `Setting.missing` | no package can be exported or imported |
 | `SHEPHERD_TRAINING_EVIDENCE_DIRS` | `training_evidence_dirs` (a list) | R10 evidence directories, `os.pathsep`-separated in the environment (optional); one that cannot be checked is kept and noted | none |
 
@@ -76,7 +76,8 @@ and the transfer folder from those three and the import folder (2026-12-01).
 **A transfer folder with nothing at its path** (a drive unplugged from a
 desktop automount) is refused as every folder that is not there is, by the
 `DirectoryMissing` refusal, and its reader says so as a state of its own
-(`Setting.missing`), which the pages say in neutral words. The registry
+(`Setting.missing`) in neutral words (`TRANSFER_DIR_NOT_THERE`, its problem;
+the pages' notice and row), never a refusal's. The registry
 rule is `check_registry_root`, and `src.evaluation.cohort_registry.
 validate_registry` applies the same function, so `--registry` on the command line
 and the service's registry are one rule. It lives here, below
@@ -266,6 +267,7 @@ __all__ = [
     "TRANSFER_DIR_MISSING_NOTICE",
     "TRANSFER_DIR_NOTICE",
     "TRANSFER_DIR_NOT_SET",
+    "TRANSFER_DIR_NOT_THERE",
     "TRANSFER_FOLDER",
     "WORKSPACES_FOLDER",
     "WORKSPACES_ROOT_NOTICE",
@@ -397,9 +399,10 @@ class Setting(NamedTuple):
     `missing` (the package round, 2026-12-01): the value set names a folder
     with nothing at its path now (`DirectoryMissing`), for a setting whose
     reader says that as a state of its own (the transfer folder: its drive
-    unplugged); the setting is not available, as for any refusal, and a page
-    says it in neutral words. False for every other reader and every other
-    refusal, told apart by this flag, never by the words.
+    unplugged); the setting is not available, as for any refusal, and its
+    `problem` is that reader's neutral words (`TRANSFER_DIR_NOT_THERE`), never
+    a refusal's (review P2R-1, 2026-12-01). False for every other reader and
+    every other refusal, told apart by this flag, never by the words.
     """
 
     variable: str
@@ -690,12 +693,16 @@ def deployment_mode(environ: Optional[Mapping[str, str]] = None) -> Setting:
 
 def _directory_setting(
     environ: Optional[Mapping[str, str]], variable: str, *, unset: str,
-    check: Callable[[str], Path], consequence: str, missing_is_state: bool = False,
+    check: Callable[[str], Path], consequence: str, missing: Optional[str] = None,
 ) -> Setting:
     """A setting naming one directory, resolved by `_resolve`: unset, its
-    saved file unreadable, refused by `check`, or resolved. With
-    `missing_is_state` (the transfer folder), a folder with nothing at its
-    path (`DirectoryMissing`) is refused with `Setting.missing` set."""
+    saved file unreadable, refused by `check`, or resolved. With `missing`
+    (the transfer folder's `TRANSFER_DIR_NOT_THERE`), a folder with nothing
+    at its path (`DirectoryMissing`) is a state of its own: not available,
+    `Setting.missing` set, and `missing` its problem, never the refusal's
+    words, which tell the operator to create the folder (review P2R-1,
+    2026-12-01: the text form, the route and the package service read this
+    problem)."""
     found = _resolve(environ, variable)
     if found.problem is not None:
         return Setting(variable, None, found.problem)
@@ -704,9 +711,10 @@ def _directory_setting(
     try:
         resolved = check(found.raw)
     except DirectoryRefused as exc:
+        if missing is not None and isinstance(exc, DirectoryMissing):
+            return Setting(variable, None, missing, source=found.source, missing=True)
         return Setting(variable, None, _refusal(variable, found.source, str(exc), consequence),
-                       source=found.source,
-                       missing=missing_is_state and isinstance(exc, DirectoryMissing))
+                       source=found.source)
     return Setting(variable, resolved, source=found.source)
 
 
@@ -1240,18 +1248,34 @@ TRANSFER_DIR_NOTICE = Notice(
     ref=(ENV_TRANSFER_DIR,),
     name=TRANSFER_FOLDER,
 )
+#: The parts the missing notice and its whole sentence share (`TRANSFER_DIR_NOT_THERE`).
+_TRANSFER_NOT_THERE = "The transfer folder is not there now"
+_PLUG_IN_OR_CHOOSE = ("Plug in its drive on the server, or choose another folder in "
+                      f"{DATA_LOCATIONS}")
+_KEPT_AS_IT_IS = ("kept as it is", "used again once the folder is there")
 #: **The transfer folder set and not there now** (`Setting.missing`: its drive unplugged),
 #: a neutral state of its own, never "not usable" (D.2): the folder stays set and is used
 #: again once it is there.
 TRANSFER_DIR_MISSING_NOTICE = Notice(
     key="transfer_dir_missing",
-    summary="The transfer folder is not there now.",
+    summary=f"{_TRANSFER_NOT_THERE}.",
     short="the transfer folder is not there now",
-    action=f"Plug in its drive on the server, or choose another folder in {DATA_LOCATIONS}",
+    action=_PLUG_IN_OR_CHOOSE,
     target=DATA_LOCATIONS_TARGET,
-    details=("Setting: kept as it is, used again once the folder is there",),
+    details=(f"Setting: {', '.join(_KEPT_AS_IT_IS)}",),
     ref=(ENV_TRANSFER_DIR,),
     name=TRANSFER_FOLDER,
+)
+#: **Why no package can be exported or imported while the transfer folder set is not there
+#: now** (`Setting.missing`): `transfer_directory`'s problem then, from
+#: `TRANSFER_DIR_MISSING_NOTICE`'s parts as `TRANSFER_DIR_NOT_SET` is from its notice's, so
+#: the CLI's text, the route and the package service say the one neutral state, never a
+#: refusal's words (review P2R-1, 2026-12-01). It quotes no value, so a viewer whose paths
+#: are hidden reads it as it is.
+TRANSFER_DIR_NOT_THERE = (
+    f"{_TRANSFER_NOT_THERE}, so Datasets cannot export or import a package. "
+    f"{_PLUG_IN_OR_CHOOSE}. The setting is {' and '.join(_KEPT_AS_IT_IS)}. "
+    f"Ref: {ENV_TRANSFER_DIR}"
 )
 
 
@@ -1262,8 +1286,9 @@ def transfer_directory(environ: Optional[Mapping[str, str]] = None) -> Setting:
     folder is (absolute, existing, outside the repository) and **kept apart** from the
     workspaces, import and source files folders and the registry in effect (`KEPT_APART`),
     whichever setting made them overlap. **Nothing at its path now** (the drive unplugged)
-    is refused with `Setting.missing` set, a state of its own: Save still requires the
-    folder to be there, so it is chosen while the drive is mounted."""
+    is a state of its own: not available, `Setting.missing` set, and its problem
+    `TRANSFER_DIR_NOT_THERE`, never a refusal's words. Save still requires the folder to be
+    there, so it is chosen while the drive is mounted."""
 
     def check(raw: Any) -> Path:
         resolved = _check_transfer_directory(raw)
@@ -1273,7 +1298,7 @@ def transfer_directory(environ: Optional[Mapping[str, str]] = None) -> Setting:
     return _directory_setting(
         environ, ENV_TRANSFER_DIR, unset=TRANSFER_DIR_NOT_SET, check=check,
         consequence="Datasets cannot export or import a package until it is corrected.",
-        missing_is_state=True,
+        missing=TRANSFER_DIR_NOT_THERE,
     )
 
 

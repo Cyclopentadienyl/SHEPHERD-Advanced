@@ -200,6 +200,43 @@ def test_the_chain_stops_at_a_parent_in_another_workspace_and_names_it(world, tm
     assert plan.base_elsewhere == "other"
 
 
+def test_a_chain_deeper_than_one_parent_carries_every_ancestor(world, tmp_path, monkeypatch,
+                                                                manager):
+    """B.1 step 1 (review P4-R3): the parent's own parent is followed in turn. A branch of
+    the disease child (its own child, trained for real with nothing changed) goes with the
+    child and the base, ancestors first, every checkpoint and log of the three counted."""
+    import sys
+
+    from src.api.services import packages
+    from tests.fixtures.package_world import REPO
+
+    mine = copy_world(world, tmp_path / "a")
+    branch = mine.workspace / "runs" / LAYOUT / "20261005-000000_disease_eeeeee"
+    if str(REPO / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO / "scripts"))
+    import train_model
+
+    fields = {"data_dir": str(mine.workspace), "run_dir": str(branch),
+              "learning_stage": "finetune", "task": "disease", "device": "cpu",
+              "branch_from": str(run_dir(mine, "disease") / "checkpoints" / "last.pt")}
+    train_model.train(train_model.TrainConfig(**fields), set(fields) - {"data_dir", "run_dir"})
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=drive)
+    form = _form(mine, name="deep", key=f"{LAYOUT}/{branch.name}/last.pt")
+
+    plan = packages.plan_export(form)
+
+    assert plan.runs == ((LAYOUT, mine.runs["base"]), (LAYOUT, mine.runs["disease"]),
+                         (LAYOUT, branch.name))
+    dirs = (run_dir(mine, "base"), run_dir(mine, "disease"), branch)
+    files = [path for folder in dirs for path in (folder / "checkpoints").glob("*.pt")]
+    logs = [path for folder in dirs for path in (folder / "logs").glob("*.json")]
+    assert (plan.run_files, plan.log_files) == (len(files), len(logs))
+    assert plan.run_bytes == sum(path.stat().st_size for path in files + logs)
+    assert plan.base_elsewhere is None and packages.check_export(form, plan) == {}
+
+
 @pytest.mark.parametrize("live", ["disease", "base"])
 def test_a_run_being_trained_now_is_refused_whether_chosen_or_an_ancestor(
         at_a, manager, monkeypatch, live):
@@ -281,9 +318,9 @@ def test_check_export_says_each_problem_in_the_words_the_start_refuses_with(
     assert packages.check_export(form) == problems
     _refused_alike(packages.start_export, form, problems)
     _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=tmp_path / "unplugged")
-    notice = server_settings.TRANSFER_DIR_MISSING_NOTICE
-    problems = {packages.TRANSFER: f"{notice.summary} {notice.action}."}
-    assert problems[packages.TRANSFER].startswith("The transfer folder is not there now. Plug in")
+    # The setting's own neutral words, the one source (review P2R-1).
+    problems = {packages.TRANSFER: server_settings.TRANSFER_DIR_NOT_THERE}
+    assert problems[packages.TRANSFER].startswith("The transfer folder is not there now, so")
     assert packages.check_export(form) == problems
     _refused_alike(packages.start_export, form, problems)
     _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=drive)
@@ -314,6 +351,13 @@ def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, mon
     form = _form(world)
     plan = packages.plan_export(form)
     size = plan.workspace_bytes + plan.run_bytes + plan.sources_bytes
+    # Review P4-R5: the plan's total is the package the form makes, the source files with it
+    # when they go, and its need adds the margin: the one need a form's line and the check say.
+    assert plan.sources_bytes > 0 and plan.total_bytes == size
+    assert plan.need_bytes == size + plan.margin()
+    without = packages.plan_export(_form(world, sources=False))
+    assert without.total_bytes == size - plan.sources_bytes
+    assert without.need_bytes == without.total_bytes + without.margin()
     real = shutil.disk_usage
 
     for own, margin in ((False, packages.DRIVE_MARGIN), (True, MIN_FREE_BYTES)):
@@ -694,6 +738,16 @@ def test_a_fixture_that_differs_here_refuses_the_runs_trained_on_it(world, made,
     added = packages.preview_import(package.name)
     assert added.fixture == "added"
     assert added.runs[1] == (LAYOUT, world.runs["gene"], "new")
+    # Review P4-R4 (a): the fixture added to the reused workspace is copied, so its bytes
+    # count in the need beside the two new runs'.
+    from src.kg.package_format import read_manifest
+    from src.utils.checkpoint_paths import RUNS_DIRNAME
+
+    members = read_manifest(package).members
+    fixture = sum(m.size for m in members
+                  if m.path.startswith(f"workspace/{FIXTURE_DIR.parent.as_posix()}/"))
+    runs = sum(m.size for m in members if m.path.startswith(f"{RUNS_DIRNAME}/"))
+    assert fixture > 0 and added.need_bytes == fixture + runs
 
 
 def test_each_source_is_to_add_already_kept_or_not_added_with_why(world, made, drive, b,
@@ -732,18 +786,29 @@ def test_each_source_is_to_add_already_kept_or_not_added_with_why(world, made, d
 def test_everything_here_already_is_said_and_refuses_the_start(world, made, drive, b,
                                                                manager, monkeypatch):
     """C.2's last relation, C.4: the same dataset, both runs here, the
-    fixture here, every source kept: nothing to add, and the start refuses."""
+    fixture here, every source kept: nothing to add, and the start refuses.
+    The sources count (review P4-R1): with the runs and the fixture here and
+    the source files folder empty, its four sources are to add ("Source to
+    add"), so something is added and the import can start."""
     from src.api.services import packages
     from src.utils.checkpoint_paths import RUNS_DIRNAME
 
     root, sources = b
-    shutil.rmtree(sources)
-    shutil.copytree(world.sources, sources)
     here = _same_dataset(world, root, "here")
     for task in ("base", "disease"):
         shutil.copytree(run_dir(world, task), here / RUNS_DIRNAME / LAYOUT / world.runs[task])
     package = _on(drive, made["model"])
 
+    adds = packages.preview_import(package.name)
+    assert {state for _layout, _run, state in adds.runs} == {"already_here"}
+    assert adds.fixture == "already_here" and adds.need_bytes == 0
+    assert {state for _role, state in adds.sources} == {"to_add"} and len(adds.sources) == 4
+    assert adds.nothing_to_add is False
+    reuse = packages.ImportForm(package.name, adds.item.manifest_sha256, None, "here")
+    assert packages.check_import(reuse, adds) == {}
+
+    shutil.rmtree(sources)
+    shutil.copytree(world.sources, sources)
     preview = packages.preview_import(package.name)
 
     assert preview.nothing_to_add is True and preview.need_bytes == 0
@@ -805,6 +870,16 @@ def test_check_import_says_each_problem_in_the_words_the_start_refuses_with(
     _refused_alike(packages.start_import, form, problems)
     _serve(monkeypatch, sources=sources, transfer=drive)
     problems = {packages.WORKSPACES_ROOT: server_settings.workspaces_root().problem}
+    assert packages.check_import(form) == problems
+    _refused_alike(packages.start_import, form, problems)
+
+    # Review P4-R4 (b): a form for the workspace that holds the dataset names no new one; the
+    # same form with a new name too is not the one previewed.
+    _serve(monkeypatch, root=root, sources=sources, transfer=drive)
+    _same_dataset(world, root, "here")
+    assert packages.check_import(packages.ImportForm(package.name, sha256, None, "here")) == {}
+    form = packages.ImportForm(package.name, sha256, "other", "here")
+    problems = {packages.PACKAGE: packages.CHANGED}
     assert packages.check_import(form) == problems
     _refused_alike(packages.start_import, form, problems)
 

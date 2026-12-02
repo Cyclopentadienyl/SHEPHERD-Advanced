@@ -159,6 +159,10 @@ concern — a modularity violation. Removing it **serves** the principle.
   Settings › Data locations' row); Save still requires the folder to be there. Its saved change waits
   for a data job (`settings_store.APPLY_GATES["transfer_dir"] == ("data",)`). The file's format stays
   `shepherd-deployment-settings/1`; the other A/B slot keeps the key it does not know.
+- *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
+  its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
+  refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or
+  hidden) and the package service say the same state the pages do.
 
 ## Rollout (behavior-preserving; each step an independent, revertible PR)
 

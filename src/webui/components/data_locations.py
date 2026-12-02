@@ -370,8 +370,10 @@ def changeable(item: FieldView) -> bool:
     """**Whether a row shows "Change…" in its box's place** (the owner's "Set to / Change to"
     decision of 2026-11-24): a row with a value in effect, its box opened only to change it. A
     row with nothing in effect keeps its box open, the next step: nothing set, a value set and
-    not usable, or one the unreadable settings file would hold. The evidence folders' box
-    replaces their whole list (`box_value`, `_value_of`), so a set list follows the same rule."""
+    not usable, a folder set and not there now (`FieldView.missing`, the transfer folder's
+    drive unplugged, 2026-12-01), or one the unreadable settings file would hold. The
+    evidence folders' box replaces their whole list (`box_value`, `_value_of`), so a set list
+    follows the same rule."""
     return item.value is not None
 
 
@@ -397,12 +399,13 @@ def _drawn_as(item: FieldView) -> str:
 def key_html(item: FieldView, *, allowed: bool) -> str:
     """**What stands before a row's box** (the owner's "Set to / Change to" decision of
     2026-11-24). A row with nothing in effect: its key ("Set to", or "Change to" for a value
-    set and not usable), its box open beside it. A set row (`changeable`): "Change…" in its
-    box's place, a button whose ``aria-expanded`` and ``aria-controls`` name the "Change to"
-    key it shows (its own HTML: the shared keeper holds it open across the panel's redraws
-    while the row says the same, `_drawn_as`); its script (`CHANGE_JS`) opens the box there,
-    the focus in it, and Cancel or Escape closes it. For a request D8 refuses, a set row's
-    Change… is locked (`chips.gated`'s lock) and its phrase beside it names what it dims."""
+    set and not usable or a folder set and not there now, `FieldView.missing`), its box open
+    beside it. A set row (`changeable`): "Change…" in its box's place, a button whose
+    ``aria-expanded`` and ``aria-controls`` name the "Change to" key it shows (its own HTML:
+    the shared keeper holds it open across the panel's redraws while the row says the same,
+    `_drawn_as`); its script (`CHANGE_JS`) opens the box there, the focus in it, and Cancel or
+    Escape closes it. For a request D8 refuses, a set row's Change… is locked
+    (`chips.gated`'s lock) and its phrase beside it names what it dims."""
     key = item.key
     if not changeable(item):
         words = SET_KEY if item.configured is None else CHANGE_KEY
@@ -631,9 +634,12 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     on "(no workspace yet…)": a short state and the next step, apart, never in a
     parenthesis): read by the server's own lists with that folder alone (an explicit mapping:
     no saved file is read). The state ("Holds 2 workspaces.", "Holds no workspace yet."),
-    and while it holds none, where its contents will appear (`HOLDS`); None for no step. A
-    list that cannot be read says so, with its reason, and no step. A folder with no list in
-    `HOLDS` says nothing it holds: ``(None, None)``."""
+    counting every item the folder holds: those the list gives and those past its cap that it
+    only counts (`Listing.more`: the transfer folder's packages past `MAX_PACKAGES`; 0 for
+    every other list; review P4-R2, 2026-12-01), and while it holds none, where its contents
+    will appear (`HOLDS`); None for no step. A list that cannot be read says so, with its
+    reason, and no step. A folder with no list in `HOLDS` says nothing it holds:
+    ``(None, None)``."""
     from src.api.services import server_lists
 
     if key == KEY_TRAINING_EVIDENCE_DIRS:
@@ -644,7 +650,7 @@ def holds_words(key: str, resolved: Any) -> Tuple[Optional[str], Optional[str]]:
     environ = {server_settings.SAVED_VARIABLES[key]: str(resolved)}
     listing = getattr(server_lists, reader)(environ=environ)
     if listing.items:
-        return f"Holds {_count(len(listing.items), one, many)}.", None
+        return f"Holds {_count(len(listing.items) + listing.more, one, many)}.", None
     if listing.problem:
         return f"Its contents cannot be listed: {listing.problem.rstrip('.')}.", None
     return f"Holds no {one} yet.", step

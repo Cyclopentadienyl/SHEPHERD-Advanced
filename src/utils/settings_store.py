@@ -225,12 +225,14 @@ def save(values: Mapping[str, Any], environ: Optional[Mapping[str, str]] = None
 
     Each value is checked first by the rule its setting is read by (a data
     location by `server_settings.check_data_location`, the source URLs by
-    `kg_sources.normalise_source_urls`; the source files folder is kept
-    apart from the workspaces folder and the registry, checked under the lock
-    against the values saved, applied and set at start, `server_settings.
-    apart_values`), and one refusal refuses the whole save, with a reason for
-    each refused key. A file that cannot be read is never overwritten: the
-    save is refused, naming it."""
+    `kg_sources.normalise_source_urls`; each folder in `server_settings.
+    KEPT_APART` is kept apart, both ways, from the folders it lists there: the
+    source files folder from the workspaces folder and the registry, and since
+    2026-12-01 the transfer folder from those three and the import folder,
+    each checked under the lock against the values saved, applied and set at
+    start, `server_settings.apart_values`), and one refusal refuses the whole
+    save, with a reason for each refused key. A file that cannot be read is
+    never overwritten: the save is refused, naming it."""
     refusals: Dict[str, str] = {}
     normalised: Dict[str, Any] = {}
     urls: Optional[Tuple[Dict[str, Tuple[str, ...]], Tuple[str, ...]]] = None

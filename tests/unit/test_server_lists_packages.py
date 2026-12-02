@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from src.api.services import server_lists
+from src.config import server_settings
 from src.kg import package_format as pf
 from tests.fixtures.opens import count_opens
 
@@ -211,7 +212,8 @@ def test_no_usable_transfer_folder_lists_nothing_and_says_why(tmp_path, monkeypa
     assert unset.items == () and "No transfer folder is set" in unset.problem
     monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path / "unplugged"))
     gone = server_lists.list_packages()
-    assert gone.items == () and gone.problem
+    # In the setting's neutral words, never a refusal's (review P2R-1).
+    assert gone.items == () and gone.problem == server_settings.TRANSFER_DIR_NOT_THERE
     with pytest.raises(server_lists.ServerListRefused):
         server_lists.resolve_package("pkg")
 

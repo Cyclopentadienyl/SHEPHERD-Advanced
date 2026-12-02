@@ -629,7 +629,8 @@ class TestTheTransferFolderIsKeptApart:
         from src.webui.components.data_locations import check_words
 
         said = check_words("transfer_dir", str(folders["other"]))
-        assert "Usable" in said and "Holds" not in said, "its Holds line is lane P4's"
+        # Lane P4's Holds line, here for an empty folder (it said none before P4 added it).
+        assert "Usable" in said and "Holds no package yet." in said
         (folders["intake"] / "usb").mkdir()
         said = check_words("transfer_dir", str(folders["intake"] / "usb"))
         assert "Not usable" in said and "lies inside the import folder" in said

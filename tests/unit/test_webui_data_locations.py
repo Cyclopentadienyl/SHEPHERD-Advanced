@@ -784,7 +784,8 @@ def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_serve
     files = {path: path.encode() for path in pf.workspace_paths(build_record=False,
                                                                fixture=False)}
     digest = {path: hashlib.sha256(data).hexdigest() for path, data in files.items()}
-    for name in ("demo-20261201", "demo-20261202"):
+
+    def package(name):
         for path, data in files.items():
             (drive / name / path).parent.mkdir(parents=True, exist_ok=True)
             (drive / name / path).write_bytes(data)
@@ -795,6 +796,9 @@ def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_serve
             built_at=None, model=None, runs=(), sources=(),
             members=tuple(pf.Member(path, len(data), digest[path])
                           for path, data in sorted(files.items())))))
+
+    for name in ("demo-20261201", "demo-20261202"):
+        package(name)
     (drive / "photos").mkdir()
     assert lines(dl.check_words("transfer_dir", str(drive)))[1:] == ["Holds 2 packages."]
     monkeypatch.setattr(packages, "own_disk", lambda folder, root: True)
@@ -802,6 +806,15 @@ def test_a_checked_transfer_folder_says_its_packages_and_whether_it_is_the_serve
     assert lines(said)[1:] == ["Holds 2 packages.", f"\u25b2 {dl.OWN_DISK}"], said
     assert dl.OWN_DISK == "On this server's own disk: no drive is mounted there."
     assert dl.own_disk_words("sources_dir", drive) is None
+    # Review P4-R2: past the packages the list judges (`server_lists.MAX_PACKAGES`), the
+    # rest counted in `Listing.more`, the line counts every package in the folder.
+    from src.api.services.server_lists import MAX_PACKAGES, list_packages
+
+    for index in range(MAX_PACKAGES + 3):
+        package(f"more-{index:03d}")
+    listing = list_packages(environ={"SHEPHERD_TRANSFER_DIR": str(drive)})
+    assert (len(listing.items), listing.more) == (MAX_PACKAGES, 5)
+    assert dl.holds_words("transfer_dir", drive) == (f"Holds {MAX_PACKAGES + 5} packages.", None)
 
 
 def test_every_value_the_panel_shows_is_escaped(dl, monkeypatch, tmp_path):

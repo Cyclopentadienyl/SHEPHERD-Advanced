@@ -2924,7 +2924,7 @@ owner 在 2026-11-16 撤回了這條規則：它讓雙擊啟動無法使用。�
 | `SHEPHERD_REGISTRY`（`registry`，Results registry） | cohort registry（§4.9），即各指令以 `--registry` 接收的目錄：絕對路徑、已存在、位於 repository 之外；服務與各指令唯一從中登錄報告、在其中進行 `--cohort` 量測的 registry | 不列出任何 cohort 版本；每次登錄與 `--cohort` 量測都被拒絕 |
 | `SHEPHERD_INTAKE_DIR`（`intake_dir`，Import folder） | 位於 repository 之外的已存在目錄，你把要匯入的 `shepherd-cases/1` 檔案放在這裡；絕對路徑 | 不提供任何匯入來源 |
 | `SHEPHERD_SOURCES_DIR`（`sources_dir`，Source files folder；2026-11-29 起） | Datasets 下載或加入的本體與註解檔，依內容只存一份，並附上每份取得方式的收據；位於 repository 之外的已存在目錄，絕對路徑，且不在 Workspaces folder 或 Results registry 之內，也不包住它們 | 無法在 Datasets 下載、加入或建置任何東西 |
-| `SHEPHERD_TRANSFER_DIR`（`transfer_dir`，Transfer folder；2026-12-01 起） | 選填：Datasets 寫出要交給另一台伺服器的 workspace 及其模型的套件、並讀取從另一台帶來的套件之處，通常是 USB 隨身碟掛載的資料夾（一個由服務帳號擁有的固定掛載點；拔出前先在桌面上退出）；位於 repository 之外的已存在目錄，絕對路徑，且不在 Workspaces folder、Source files folder、Import folder 或 Results registry 之內，也不包住它們。要在隨身碟掛載時儲存；資料夾目前不在（隨身碟已拔出）時設定保留，顯示「Not there now」，不會被永久拒絕 | 無法匯出或匯入任何套件 |
+| `SHEPHERD_TRANSFER_DIR`（`transfer_dir`，Transfer folder；2026-12-01 起） | 選填：Datasets 寫出要交給另一台伺服器的 workspace 及其模型的套件、並讀取從另一台帶來的套件之處，通常是 USB 隨身碟掛載的資料夾（一個由服務帳號擁有的固定掛載點；拔出前先在桌面上退出）；位於 repository 之外的已存在目錄，絕對路徑，且不在 Workspaces folder、Source files folder、Import folder 或 Results registry 之內，也不包住它們。要在隨身碟掛載時儲存。資料夾目前不在時設定保留，顯示「Not there now」，不會被永久拒絕：那是隨隨身碟一起消失的資料夾，例如桌面自動掛載的 `/media/<account>/<label>`，或固定掛載點底下、位於隨身碟上的資料夾（`<mount point>/shepherd`，儲存前先在隨身碟上建立）。固定掛載點本身在隨身碟拔出後仍然存在、是空的：它通過所有檢查，且是這台伺服器自己的磁碟，此時匯出的套件會寫在那裡；Check 會在 Holds 一行之下說明（「On this server's own disk: no drive is mounted there.」；自 2026-12-01 的審查起） | 無法匯出或匯入任何套件 |
 | `SHEPHERD_TRAINING_EVIDENCE_DIRS`（`training_evidence_dirs`，一個清單：Training evidence folders） | 選填：R10 證據目錄，與 `--training-evidence` 接收的相同，以 `:` 分隔（Windows 為 `;`）；每一個都必須是已存在的絕對路徑 | 無；已知不是目錄的項目會讓整個設定被拒絕；無法檢查的項目會保留並附註 |
 
 若服務是從會設定它們的 shell 或 unit 啟動（每一個都優先於 Settings 中儲存的值）：
@@ -2973,7 +2973,8 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
 or adds, kept once by content. Needed to download, add or build.」；自 2026-12-01 起還有 Transfer folder，
 「Where Datasets writes and reads packages, usually a USB drive's folder. Optional.」，資料夾目前不在（隨身碟
 已拔出）時顯示「○ Not there now」與下一步「If it is on a USB drive, plug the drive in on the server.」，
-不會顯示「Not usable」）：誰需要它、
+不會顯示「Not usable」；空的固定掛載點則是存在的資料夾，位於這台伺服器自己的磁碟上，其 Check 會在
+Holds 一行之下說明「▲ On this server's own disk: no drive is mounted there.」，自 2026-12-01 起）：誰需要它、
 目前生效的值與來源（「Saved in Settings」、「Set when the service started」），以及一個路徑框。
 沒有生效值的列保持路徑框打開（「Set to」）：那就是下一步。已設定的列在路徑框的位置顯示它的值與
 **Change…**（自 2026-11-24 起），按下後在原處打開路徑框（「Change to」），焦點移入框內，並在 Check

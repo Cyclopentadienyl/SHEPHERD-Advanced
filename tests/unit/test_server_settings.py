@@ -1548,8 +1548,8 @@ class TestTheTransferFolder:
         assert not setting.missing and setting.source == ss.SOURCE_ENVIRONMENT
 
     @pytest.mark.parametrize("given, fragment, missing", [
-        (lambda tmp: str(tmp / "unplugged"), "does not exist", True),
-        (lambda tmp: str(tmp / "to-unplugged"), "does not exist", True),
+        (lambda tmp: str(tmp / "unplugged"), None, True),
+        (lambda tmp: str(tmp / "to-unplugged"), None, True),
         (lambda tmp: str(tmp / "file"), "not a directory", False),
         (lambda tmp: str(tmp / "file" / "below"), "does not exist", False),
         (lambda tmp: "relative/usb", "not an absolute path", False),
@@ -1560,14 +1560,19 @@ class TestTheTransferFolder:
     def test_missing_is_said_only_when_nothing_is_at_the_path(self, tmp_path, given, fragment,
                                                               missing):
         """G.1: `Setting.missing` is True only when nothing is at the resolved path (a link
-        whose target is gone included); a file there, a parent that is a file, a relative path
-        or one inside the repository is refused as any folder is, and not missing."""
+        whose target is gone included), said in its neutral words (`TRANSFER_DIR_NOT_THERE`,
+        review P2R-1); a file there, a parent that is a file, a relative path or one inside the
+        repository is refused as any folder is, and not missing."""
         (tmp_path / "file").write_text("x")
         (tmp_path / "to-unplugged").symlink_to(tmp_path / "media" / "usb")
         (tmp_path / "into-repo").symlink_to(REPO_ROOT / "src")
         setting = ss.transfer_directory(_env(TRANSFER_DIR=given(tmp_path)))
         assert setting.value is None and not setting.available and not setting.unset
         assert setting.missing is missing
+        assert setting.source == ss.SOURCE_ENVIRONMENT
+        if missing:
+            assert setting.problem == ss.TRANSFER_DIR_NOT_THERE
+            return
         assert setting.problem.startswith(REFUSED_AT_START["SHEPHERD_TRANSFER_DIR"])
         assert fragment in setting.problem
         assert setting.problem.endswith("Datasets cannot export or import a package until it "
@@ -1687,6 +1692,51 @@ class TestTheTransferFolder:
         assert all(not row["missing"] for row in as_dict(view, paths_shown=True)["fields"]
                    if row["key"] != "transfer_dir")
 
+    @pytest.mark.parametrize("set_at", ["start", "saved"])
+    def test_a_folder_not_there_now_is_said_in_its_neutral_words_only(self, saved_file,
+                                                                      tmp_path, set_at):
+        """Review P2R-1 (2026-12-01): a transfer folder not there now carries one neutral
+        sentence as its problem (`TRANSFER_DIR_NOT_THERE`, from its notice's parts), never a
+        refusal's words ("is refused", "The operator creates it"), so the text form, the route
+        (paths shown or hidden) and every later reader (the package list) say the one state,
+        set at start or saved alike."""
+        import json
+
+        from src.api.services import server_lists
+        from src.utils.deployment_view import as_dict, deployment_view, text_lines
+
+        path, environ = saved_file
+        usb = tmp_path / "media" / "usb"
+        if set_at == "start":
+            environ = {**environ, "SHEPHERD_TRANSFER_DIR": str(usb)}
+        else:
+            usb.mkdir(parents=True)
+            _write_saved(path, {"transfer_dir": str(usb)})
+            usb.rmdir()
+        setting = ss.transfer_directory(environ)
+        assert setting.missing and setting.problem == ss.TRANSFER_DIR_NOT_THERE
+        assert ss.TRANSFER_DIR_NOT_THERE == (
+            "The transfer folder is not there now, so Datasets cannot export or import a "
+            "package. Plug in its drive on the server, or choose another folder in Settings › "
+            "Data locations. The setting is kept as it is and used again once the folder is "
+            "there. Ref: SHEPHERD_TRANSFER_DIR")
+        view = deployment_view(environ)
+        lines = text_lines(view)
+        row = lines[lines.index(f"  set to:    {usb} (not there now)"):]
+        row = row[:row.index("")]
+        assert f"  problem:   {ss.TRANSFER_DIR_NOT_THERE}" in row
+        said = ["\n".join(row)]
+        for shown in (True, False):
+            field = next(f for f in as_dict(view, paths_shown=shown)["fields"]
+                         if f["key"] == "transfer_dir")
+            assert field["missing"] is True, shown
+            assert field["problem"] == ss.TRANSFER_DIR_NOT_THERE, shown
+            said.append(json.dumps(field, ensure_ascii=False))
+        for refusal in ("refused", "The operator creates it", "does not exist"):
+            assert not any(refusal in text for text in said), refusal
+        listing = server_lists.list_packages(environ=environ)
+        assert listing.items == () and listing.problem == ss.TRANSFER_DIR_NOT_THERE
+
 
 # ---------------------------------------------------------------------------
 # The notices: a setting's state in parts, the whole sentences from the same parts
@@ -1725,6 +1775,12 @@ WHOLE = {
         "Settings › Data locations: usually the folder a USB drive is mounted at on this server, "
         "apart from the workspaces, source files and import folders and the results registry. "
         "Ref: SHEPHERD_TRANSFER_DIR"),
+    # Review P2R-1 (2026-12-01): the transfer folder set and not there now, its problem.
+    "TRANSFER_DIR_NOT_THERE": (
+        "The transfer folder is not there now, so Datasets cannot export or import a package. "
+        "Plug in its drive on the server, or choose another folder in Settings › Data locations. "
+        "The setting is kept as it is and used again once the folder is there. "
+        "Ref: SHEPHERD_TRANSFER_DIR"),
 }
 #: Each notice beside its whole sentence, and the facts the sentence says that
 #: its parts must say too.
@@ -1752,6 +1808,10 @@ NOTICE_OF = {
         "the folder a USB drive is mounted at on this server",
         "the workspaces, source files and import folders and the results registry",
         "SHEPHERD_TRANSFER_DIR")),
+    "TRANSFER_DIR_NOT_THERE": ("TRANSFER_DIR_MISSING_NOTICE", (
+        "The transfer folder is not there now", "Plug in its drive on the server",
+        "choose another folder in Settings › Data locations", "kept as it is",
+        "used again once the folder is there", "SHEPHERD_TRANSFER_DIR")),
 }
 
 

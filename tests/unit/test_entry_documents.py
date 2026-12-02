@@ -314,6 +314,35 @@ def test_the_guides_say_a_reload_comes_back_on_the_page_shown(guide, says, withd
     assert withdrawn not in text
 
 
+@pytest.mark.parametrize("guide, says, withdrawn", [
+    ("deployment-guide.en.md",
+     ("a desktop automount (`/media/<account>/<label>`) or a folder on the drive below a fixed "
+      "mount point", "A fixed mount point itself stays when the drive is out, empty: it passes "
+      "every check and is this server's own disk"),
+     'a folder that is not there now (the drive unplugged) stays set and reads "Not there now"'),
+    ("deployment-guide.md",
+     ("桌面自動掛載的 `/media/<account>/<label>`，或固定掛載點底下、位於隨身碟上的資料夾",
+      "固定掛載點本身在隨身碟拔出後仍然存在、是空的：它通過所有檢查，且是這台伺服器自己的磁碟"),
+     "資料夾目前不在（隨身碟已拔出）時設定保留"),
+])
+def test_the_guides_say_an_empty_fixed_mount_point_is_the_server_s_own_disk(guide, says,
+                                                                           withdrawn):
+    """Review P2R-2 (2026-12-01; SPEC D.2): "Not there now" is a folder that goes with the
+    drive (a desktop automount, a folder on the drive below a fixed mount point); a fixed
+    mount point with the drive out stays, empty, passes every check and is the server's own
+    disk, which Check says in the page's own words (`data_locations.OWN_DISK`). Neither
+    guide still ties "Not there now" to any unplugged drive under the fixed mount point it
+    recommends."""
+    pytest.importorskip("gradio")
+    from src.webui.components.data_locations import OWN_DISK
+
+    text = _text(guide)
+    for part in says:
+        assert part in text, part
+    assert OWN_DISK in text
+    assert withdrawn not in text
+
+
 # ---------------------------------------------------------------------------
 # The settings: pointed to, not copied
 # ---------------------------------------------------------------------------

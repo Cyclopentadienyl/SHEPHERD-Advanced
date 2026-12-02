@@ -157,19 +157,15 @@ def folder_facts(folder: Path, *, environ: Optional[Mapping[str, str]] = None) -
                        own_disk=own_disk(folder, Path(root.value) if root.available else None))
 
 
-def _missing_words() -> str:
-    notice = server_settings.TRANSFER_DIR_MISSING_NOTICE
-    return f"{notice.summary} {_sentence(notice.action)}"
-
-
 def _transfer(environ: Optional[Mapping[str, str]]
               ) -> Tuple[Optional[Path], Optional[FolderFacts], Optional[str]]:
     """The transfer folder in effect, its facts, and why it cannot be used
     now (None when it can be read): not set, not there now (its drive
-    unplugged, `Setting.missing`), refused, or unreadable."""
+    unplugged, `Setting.missing`: the setting's own neutral words,
+    `server_settings.TRANSFER_DIR_NOT_THERE`), refused, or unreadable."""
     setting = server_settings.transfer_directory(environ)
     if not setting.available:
-        return None, None, _missing_words() if setting.missing else setting.problem
+        return None, None, setting.problem
     folder = Path(setting.value)
     try:
         return folder, folder_facts(folder, environ=environ), None
@@ -277,10 +273,12 @@ class ExportPlan:
     and fixture) and of the runs; `fixture` whether the gene fixture goes;
     `sources` the digests the dataset record names by role, `sources_bytes`
     their size when all are kept here, `sources_cause` why they cannot go
-    (None: they can); `default_name` (§B.4) and `taken`, the names in the
-    transfer folder; `folder` its facts, `folder_cause` why it cannot be used
-    now; `live_run` whether a run that goes is being trained now;
-    `record_cause` why the chosen file cannot go (its record, its dataset)."""
+    (None: they can), `include_sources` whether the form sends them (which
+    `total_bytes` and `need_bytes` count); `default_name` (§B.4) and `taken`,
+    the names in the transfer folder; `folder` its facts, `folder_cause` why
+    it cannot be used now; `live_run` whether a run that goes is being
+    trained now; `record_cause` why the chosen file cannot go (its record,
+    its dataset)."""
 
     runs: Tuple[Tuple[str, str], ...]
     run_files: int
@@ -292,6 +290,7 @@ class ExportPlan:
     sources: Mapping[str, str]
     sources_bytes: Optional[int]
     sources_cause: Optional[str]
+    include_sources: bool
     default_name: str
     taken: FrozenSet[str]
     folder: Optional[FolderFacts]
@@ -308,14 +307,25 @@ class ExportPlan:
 
     @property
     def total_bytes(self) -> int:
-        """What the package would hold, with the source files when they go."""
-        return self.workspace_bytes + self.run_bytes
+        """What the package would hold: the workspace, the runs, and the source
+        files when the form sends them (`include_sources`)."""
+        sources = (self.sources_bytes or 0) if self.include_sources else 0
+        return self.workspace_bytes + self.run_bytes + sources
 
     def margin(self) -> int:
         """The free space kept beyond the package (§D.3): `DRIVE_MARGIN` on a
         drive, `MIN_FREE_BYTES` on the server's own disk."""
         return MIN_FREE_BYTES if self.folder is not None and self.folder.own_disk \
             else DRIVE_MARGIN
+
+    @property
+    def need_bytes(self) -> int:
+        """**The free space the transfer folder must have** for this package
+        (§D.3): `total_bytes` and the `margin`. The one need: `check_export`
+        compares it with the folder's free bytes (and so `start_export`
+        refuses by it), and a form's need line says it (review P4-R5,
+        2026-12-01)."""
+        return self.total_bytes + self.margin()
 
 
 class _NotListed(ServerListRefused):
@@ -544,18 +554,13 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         runs=runs, run_files=run_files, log_files=log_files, base_elsewhere=elsewhere,
         workspace_bytes=workspace_bytes, run_bytes=run_bytes, fixture=fixture,
         sources=dict(named), sources_bytes=sources_bytes, sources_cause=sources_cause,
+        include_sources=bool(form.include_sources),
         default_name=default_package_name(form.workspace, task if form.model else None, taken,
                                           today),
         taken=taken, folder=facts, folder_cause=folder_cause, live_run=live,
         record_cause=record_cause, _workspace_dir=ws, _fingerprint=fingerprint,
         _model=chosen_model, _transfer=transfer, _sources_dir=sources_dir,
         _not_trainable=not_trainable)
-
-
-def _export_needs(form: ExportForm, plan: ExportPlan) -> int:
-    """The bytes the package would hold: the workspace, the runs, and the
-    source files when they go."""
-    return plan.total_bytes + ((plan.sources_bytes or 0) if form.include_sources else 0)
 
 
 def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
@@ -567,8 +572,9 @@ def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
     trained now), ``name`` (A.5's words, or taken in the transfer folder),
     ``sources`` (with the box ticked: none named, not all kept, no usable
     source files folder), ``transfer_dir`` (not set, not there now, refused,
-    not writable) and ``space`` (the package and its margin, §D.3). `plan`
-    is `plan_export`'s, read again when not given."""
+    not writable) and ``space`` (the package and its margin, §D.3:
+    `ExportPlan.need_bytes`). `plan` is `plan_export(form)`'s, read again
+    when not given."""
     problems: Dict[str, str] = {}
     if plan is None:
         try:
@@ -602,7 +608,7 @@ def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
     elif plan.folder is not None and not plan.folder.writable:
         problems[TRANSFER] = NOT_WRITABLE
     if plan.folder is not None:
-        need = _export_needs(form, plan) + plan.margin()
+        need = plan.need_bytes
         if plan.folder.free_bytes < need:
             problems[SPACE] = (f"Needs {size_words(need)} free there, "
                                f"{size_words(plan.folder.free_bytes)} is free.")
@@ -912,7 +918,7 @@ def check_import(form: ImportForm, preview: Optional[ImportPreview] = None,
         except ServerListRefused as exc:
             setting = server_settings.transfer_directory(environ)
             if not setting.available:
-                problems[TRANSFER] = _missing_words() if setting.missing else setting.problem
+                problems[TRANSFER] = setting.problem
             else:
                 problems[PACKAGE] = _sentence(exc)
             return problems
