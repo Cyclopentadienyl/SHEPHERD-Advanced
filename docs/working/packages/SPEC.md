@@ -371,7 +371,14 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `package_format.check_member` (the shared piece generator, already listed), so
   `package_results` adds no hashing or reading site. A ``report.json`` that is a link, or a
   version file that is one, is not one the store keeps: its report stays ``unchecked``, as the
-  store's scan lists such a run apart.
+  store's scan lists such a run apart. The mark's ``package`` is held, by its writer and its reader
+  alike, to `file_modes.plain_name_problem` (one plain name: no control character, separator or
+  leading dot) and 200 characters, not to A.5's `package_name_problem` (review Q2-R7 asked for that
+  rule): the import names a package by its folder, and the transfer folder lists any folder whose
+  name is text (C.1, `server_lists.judge_package`), so a package copied on a drive as "… - Copy"
+  would make every mark unwritable and its results ▲. Its ``imported_at`` must be a time the
+  calendar has (`datetime.strptime`), not only its shape. A dangling ``imported.json`` link reads
+  as a mark that cannot be read, never as none (review Q2-R3).
 - **2026-12-02, lane Q2 (I.7.1): `ResultsRefused.words` are said as they are.** From `stage`
   they are I.3.7's whole sentence, "the package's test results do not pass their own checks:
   <member path>: <the reader's words>." (the import's reason ``results``), with no path of this
@@ -385,9 +392,14 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   "its ranks.json is not the file it names: <check>", "its data version was mapped against
   another graph than the workspace's (<roles> differ)"; `stage`'s "its data version's record
   does not bind it", "its data version's record binds it, and the package does not list it",
-  "it measured a checkpoint this import neither adds nor finds here"; and `commit`'s
+  "it measured a checkpoint this import neither adds nor finds here"; `commit`'s
   "<label>: it could not be placed (<why>).", "<label>/<run_id>: its mark could not be written
-  (<why>)." and "kept, not registered: its checkpoint is not on this server".
+  (<why>)." and "kept, not registered: its checkpoint is not on this server"; and, for a run of a
+  version here that is neither the same run nor another one (review Q2-R5, `_run_here`, said by
+  the preview and at a rename alike), "<label>: its report store here cannot be used (<why>)."
+  (its ``reports/`` refused, a link out of the registry) and "<label>/<run_id>: the run of this
+  id here cannot be read (<why>)." (the run a link out of its store, a file in it a link or not
+  readable), where I.3.4 has "another run of this id is here." only for other bytes.
 - **2026-12-02, lane Q2 (I.3.3, I.3.4, I.3.8): what an import stages, and the states said.**
   `stage` judges first (`_judge`, the judgement `preview` makes too), then copies and checks
   only what it would add: a version to add whole, with its runs; for a version here with a run
@@ -402,6 +414,21 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   (I.3.8 named the first two) and ``add``, ``here`` or ``not_added`` in `Staged`; causes are
   keyed by label, or by ``label/run_id`` for a run of a version here. `commit` judges a version
   here again at each rename: one that no longer verifies takes no run, in I.3.4's words.
+  **So a result that is not added is never checked** (review Q2-R4): when I.3.4 says the
+  registry cannot keep it (another version of the label, a version here that does not verify, a
+  run of the id here) or its disk is short (I.3.5), its bytes are hashed by step 1 against the
+  record only, and `check_result` and checks 1 to 3 never read it. A package whose such result
+  was changed and restamped in its record then imports with ▲ not added (exit 0), where I.3.3
+  ("a failure of any of them fails the import") and I.8's hostile row ("a report changed, record
+  restamped") say it fails; nothing of it is added either way. Copying and checking it anyway
+  (into a staging the short disk may not hold) is the owner's to decide, beside I.10 Q4. Pinned
+  by `test_a_result_not_added_is_never_checked`. **The preview reads more than I.3.8 names**
+  (review Q2-R6): `preview` makes `stage`'s judgement (`_judge`), so it reads each label's
+  ``cohort.json`` here, hashes that version's own files (`kept_contents`, to tell ``here`` from a
+  version that does not verify) and, for each package run whose id is in such a version, reads
+  its ``report.json`` and hashes its kept output (`_run_here`, to tell ``already_here`` from
+  another run): `list_report_runs`' names alone cannot. Its cost grows with the package's versions
+  and runs already here, on each preview the service makes (lane Q5).
 - **2026-12-02, lane Q2 (I.2.3): what `gather` counts.** ``unchecked`` counts reports: every
   carried report of a version whose own files do not verify counts once. A run directory with
   no ``report.json`` (an interrupted run) is passed over, as the store's scan passes it, and
@@ -429,6 +456,19 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   record does not name, a member copied at its size with other bytes, and another valid
   version of the label appearing before a rename), and the D7 contract against a direct import
   of `report_store` into `package_transfer` (lint-imports: broken).
+- **2026-12-02, lane Q2, review Q2-R1 to Q2-R7: a test for each guard a broken variant passed.**
+  In `test_package_results.py`: a mark that cannot be written (two runs in one version to add,
+  one mark failing) leaves that run out of the renamed version, so every run the scan reads there
+  is marked (Q2-R1); a version that appears before the rename with ``reports/`` linked out of the
+  registry takes no run and nothing lands outside, and `publish_staged` refuses a label
+  `validate_label` refuses, renaming nothing (Q2-R2); a store, a run and an output that are links
+  are each said by their cause, by the preview and at the rename, and the report beyond a linked
+  run is never opened (Q2-R5). In `test_report_store.py`: a dangling mark (Q2-R3), an impossible
+  time and a package that is no plain name read as marks that cannot be verified, and a folder
+  name "… - Copy" is a mark (Q2-R7). Each was run against a broken variant (14, each caught by the
+  related tests: the review's M1, M2, M3 and M5; its M9 and M10, whose code this fix changed; the
+  five words of Q2-R5; the calendar and plain-name checks; and A.5's rule in place of the
+  plain-name one).
 
 ---
 
