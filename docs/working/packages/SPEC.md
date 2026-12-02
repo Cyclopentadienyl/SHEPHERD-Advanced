@@ -311,6 +311,49 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   lanes is corrected: `test_source_settings.py`'s P2 placeholder asserted no Holds line for the
   transfer folder ("its Holds line is lane P4's") and failed once P4 added the line, which lane
   P4 did not run; it now asserts the empty folder's "Holds no package yet.".
+- **2026-12-02, lane Q1 (I.1.5, I.1.2): checks the section does not list.** As built, the record is also refused
+  ("its record contradicts itself (<place>)") for a data version listed twice, a version no carried report was
+  measured on (I.1.3: a version travels only for one), and a generation that lists one file twice; and as not
+  following its format for a lineage file name that is not a checkpoint's (`<name>.pt`, a name every drive keeps)
+  and a generation's `run` a drive cannot keep. Check 4 reads "a parent run that is not carried" by digest: a
+  checkpoint's parent is carried when a carried run of that name lists its digest. `files` has no upper bound.
+- **2026-12-02, lane Q1 (I.3.7): places and paths as built.** Every refusal of a field, a path or a cross-check
+  names its place in brackets, which is also its `__cause__` (for example "it lists a file this version does not
+  take (files[12].path is not on the allow-list)"). Four name none: "its record is not plain data" and "its record
+  states a key twice", whose causes can quote a key from the package (review PK-P1-R1's words), and "made by a
+  newer version of SHEPHERD" and "its record is larger than 1 MB", whose place is the whole record. An unknown key
+  is said "<where> has a key this format does not define", no longer with a count. A link or a non-file found by
+  `open_regular` in a read or a copy is said of the member opened ("runs/…/last.pt is a link"), also when the link
+  is a middle part: only the scan, which runs first, can name the deepest listed prefix ("workspace is a link").
+  The record's own name stands for the record ("shepherd-package.json is a link").
+- **2026-12-02, lane Q1 (I.7.1): `copy_member`'s `shown` defaults to the source's path within `within`.** Every
+  import copy (`package_transfer._copy_in`, whose `within` is the package) so names the member's package path
+  with no change to its caller, and P3's tests pinning "last.pt is not the file the package lists" now read
+  "<path> does not match the package: its checksum (SHA-256) differs". A source not lexically below `within` is
+  named by its file name (the export's copies, whose words it never says).
+- **2026-12-02, lane Q1 (I.1.7): the import record's lineage as built (`package_format.import_lineage`).** It is
+  computed from the record alone, at `reading` (review P3-R4). The carried generations follow the model's file
+  down, each file's parent while a carried run of that name lists its digest, never a run twice; a carried run
+  off that chain is no generation. The package's `lineage` is kept only when the lowest carried run on the chain
+  names `lineage[-1]`'s run and one of its digests, so the record reads as one chain. The model's own run lists
+  the model's file first (I.1.2's order covers only a generation with one under it), and each ancestor lists the
+  file on the chain before the other files the run under it names, so every link survives the cap of 16. The
+  reader holds the import record's lineage to the package record's rules for one (shape, at most 32, checks 2 and
+  3), and `encode_import_record` refuses what it would skip.
+- **2026-12-02, lane Q1 (I.7.3): files outside the lane, each a minimal change.** `src/evaluation/package_transfer.py`
+  (Q3's): the export's `Manifest` states `lineage=()` and `results=None` (both fields are required, as the keys
+  are; Q3 passes the request's), and `_import_record` writes `"lineage": import_lineage(manifest)`. Without them
+  every export and import refused once the keys were required. The words I.3.7 changes are followed where other
+  lanes' tests pin them: `tests/unit/test_package_import.py` (the link, non-file and checksum words),
+  `tests/unit/test_server_lists_packages.py` (its hand-made record and import record gain the new keys; "workspace/
+  kg.json is a link") and `tests/integration/test_package_round_trip.py` (G.2's substring, I.3.7). Each new guard's
+  test was run against a broken variant of it (52 variants, each failing its test), and the hashing site of
+  `test_provenance_pins.ALLOWED` moved to the shared piece generator `_member_pieces` (I.7.2, item 6).
+- **2026-12-02, lane Q1 (I.2.4, open): the 100 kB bound of `--lineage` holds for the names runs have, not for
+  every value the rules take.** 32 generations of 16 files with today's run, task and file names encode to about
+  67 kB (pinned below 100 kB by `test_the_largest_lineage_of_plain_names_stays_one_argument`); with every text at
+  its 200-character limit they reach about 193 kB, past Linux's 128 kB for one argument. Open for Q3 and Q5:
+  refuse such a lineage at the start in words, or pass it in a file the job owns.
 
 ---
 
