@@ -23,12 +23,14 @@ in the version's store, and one is registered by `register_report`:
   ``samples.json`` the version's record does not bind, a report's block, a
   run not named for its checkpoint, an output digest, a version bound to
   another graph and a checkpoint the import neither adds nor finds;
-- each conflict of I.3.4 gives its state, and too little room in the
-  registry adds nothing;
-- `commit`: no-replace renames, every run marked before its rename, the usage
-  history's ``imported`` entry (a busy lock leaves the run published and
-  says so), registration through `register_report` with ``environ`` left
-  None and only of runs it added, a result already here keeping its state;
+- each conflict of I.3.4 gives its state, a store or run here that is a link
+  is said by its cause, too little room in the registry adds nothing, and a
+  result not added is never checked (as built);
+- `commit`: no-replace renames, every run marked before its rename (one whose
+  mark cannot be written is left out), the usage history's ``imported`` entry
+  (a busy lock leaves the run published and says so), registration through
+  `register_report` with ``environ`` left None and only of runs it added, a
+  result already here keeping its state;
 - `owned_staging` leaves no ``<registry>/.incoming`` on any way out.
 
 The mark's reader and the store's scan are pinned in `test_report_store.py`.
@@ -813,6 +815,44 @@ def test_another_valid_version_of_the_label_and_a_report_of_other_bytes_are_not_
         f"{SUPPLIED}/{S_A}": f"{SUPPLIED}/{S_A}: another run of this id is here."}
 
 
+def test_a_version_here_whose_store_or_run_cannot_be_used_is_said_so(world, target, tmp_path):
+    """A version here whose ``reports/`` is a link out of the registry takes no
+    run, said as its store that cannot be used; a run of the id here that is a
+    link out of its store, or whose output is a link, as a run that cannot be
+    read. None is "another run of this id" (review Q2-R5): the next step is to
+    replace the link."""
+    package = tmp_path / "package"
+    manifest = _package(world, package)
+    here = target.registry / "versions"
+    shutil.copytree(world.registry / "versions", here)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    shutil.rmtree(here / KG / "reports")
+    (here / KG / "reports").symlink_to(outside)
+    run = here / GENERATED / "reports" / G_A
+    run.rename(tmp_path / "moved")
+    run.symlink_to(tmp_path / "moved")
+    ranks = here / SUPPLIED / "reports" / S_A / "ranks.json"
+    ranks.rename(ranks.with_name("kept.json"))
+    ranks.symlink_to("kept.json")
+
+    with count_opens() as opens:
+        seen = _preview(manifest, target.registry)
+    assert opens.opens(tmp_path / "moved" / "report.json") == 0, "read through the link"
+    assert seen.versions == ((SUPPLIED, "here"), (GENERATED, "here"), (KG, "here"))
+    assert set(seen.states) == {(SUPPLIED, S_A, "not_added"), (GENERATED, G_A, "not_added"),
+                                (KG, K_A, "not_added")}
+    assert sorted(seen.causes) == [f"{SUPPLIED}/{S_A}", f"{GENERATED}/{G_A}", f"{KG}/{K_A}"]
+    assert seen.causes[f"{KG}/{K_A}"].startswith(
+        f"{KG}: its report store here cannot be used (")
+    assert seen.causes[f"{GENERATED}/{G_A}"].startswith(
+        f"{GENERATED}/{G_A}: the run of this id here cannot be read (")
+    assert seen.causes[f"{SUPPLIED}/{S_A}"] == (
+        f"{SUPPLIED}/{S_A}: the run of this id here cannot be read (ranks.json is a link).")
+    assert not [words for words in seen.causes.values() if "another run" in words]
+    assert list(outside.iterdir()) == []
+
+
 def test_stage_judges_as_the_preview_does_and_copies_only_what_it_adds(world, target,
                                                                        tmp_path):
     package = tmp_path / "package"
@@ -851,6 +891,35 @@ def test_too_little_room_in_the_registry_adds_nothing_and_copies_nothing(world, 
     assert set(staged.runs.values()) == {"not_added"}
     assert set(staged.versions.values()) == {"not_added"}
     assert staged.why == {SUPPLIED: words, GENERATED: words, KG: words}
+
+
+def test_a_result_not_added_is_never_checked(world, target, tmp_path, monkeypatch):
+    """As built (SPEC deviation "what an import stages", review Q2-R4): only
+    what an import adds is copied and checked. A KG report changed and
+    restamped in the record fails the import when it would be added; when the
+    registry's disk is short, or the label holds other data here, it is not
+    added and never read, so the same package imports with ▲. Open for the
+    owner beside I.10 Q4."""
+    package = tmp_path / "package"
+    manifest = _package(world, package)
+    path = f"results/{KG}/{K_A}/report.json"
+    report = json.loads((package / path).read_bytes())
+    report["manifest"]["cohort_version"]["label"] = "another"
+    manifest = restamp(package, manifest, path, encode_json(report))
+    assert _refused_at(world, target, manifest, package).startswith(
+        f"{LEAD}{path}: it records another data version than the one it is kept under")
+
+    real = pr._free_bytes
+    monkeypatch.setattr(pr, "_free_bytes", lambda root: 400_000_000)
+    with pr.owned_staging(target.registry, "job-2") as staging:
+        short = _stage(world, target, manifest, package, staging)
+    monkeypatch.setattr(pr, "_free_bytes", real)
+    (target.registry / "versions" / KG).mkdir(parents=True)
+    with pr.owned_staging(target.registry, "job-3") as staging:
+        taken = _stage(world, target, manifest, package, staging)
+    assert short.runs[(KG, K_A)] == taken.runs[(KG, K_A)] == "not_added"
+    assert short.why[KG].startswith("needs ")
+    assert taken.why[KG] == f"{KG}: a data version of this name here holds other data."
 
 
 # =============================================================================
@@ -963,6 +1032,62 @@ def test_nothing_is_replaced_a_version_that_appeared_meanwhile_is_judged_again(
     assert [row[2] for row in rows[1:]] == ["added", "added"]
 
 
+def test_a_version_that_appeared_with_its_store_linked_out_takes_no_run(world, target,
+                                                                       tmp_path):
+    """Between the stage and the commit the KG version appears here, the same
+    version, its ``reports/`` a link out of the registry: the rename of its run
+    is refused when `publish_staged` resolves that store, and nothing lands
+    outside the registry (review Q2-R2)."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    version = target.registry / "versions" / KG
+
+    def appear():
+        shutil.copytree(world.registry / "versions" / KG, version,
+                        ignore=shutil.ignore_patterns("reports"))
+        (version / "reports").symlink_to(outside)
+
+    _, rows = _imported(world, target, tmp_path, prepare=appear)
+    assert rows[2][:3] == (KG, K_A, "not_added")
+    assert rows[2][3].startswith(f"{KG}: it could not be placed (")
+    assert list(outside.iterdir()) == []
+
+
+def test_a_mark_that_cannot_be_written_leaves_its_run_unpublished(world, target, tmp_path,
+                                                                  monkeypatch):
+    """Two carried checkpoints, so the supplied version to add holds two runs,
+    and B's mark cannot be written (the disk full): B's run is not added, in
+    its words, and is not renamed into place with its version, so every run
+    the store's scan reads there holds its mark (review Q2-R1)."""
+    real = pr.write_imported
+
+    def failing(run_dir, **kwargs):
+        if Path(run_dir).name == S_B:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(run_dir, **kwargs)
+
+    monkeypatch.setattr(pr, "write_imported", failing)
+    package = tmp_path / "package"
+    manifest = _package(world, package, pr.gather(world.registry, {A: world.a, B: world.b},
+                                                  binding=world.binding))
+    with pr.owned_staging(target.registry, "job-1") as staging:
+        staged = _stage(world, target, manifest, package, staging, checkpoints=(A, B))
+        assert staged.versions[SUPPLIED] == "add"
+        rows = pr.commit(staged, target.registry, manifest, package=PACKAGE,
+                         files={A: target.checkpoint})
+
+    by_run = {row[1]: row for row in rows}
+    assert by_run[S_A][2] == "added"
+    assert by_run[S_B] == (SUPPLIED, S_B, "not_added", f"{SUPPLIED}/{S_B}: its mark could not "
+                                                       "be written (No space left on device).")
+    version = resolve_version(target.registry, SUPPLIED)
+    assert not (version.directory / "reports" / S_B).exists()
+    scan = scan_report_store(version)
+    assert set(scan.digests) == set(scan.imported) == {S_A}
+    entries, _ = read_usage_history(version)
+    assert [e["run_id"] for e in entries if e["kind"] == "imported"] == [S_A]
+
+
 def test_a_version_here_that_stopped_verifying_meanwhile_takes_no_run(world, target,
                                                                      tmp_path):
     """Judged again at the rename: a version here whose files no longer verify
@@ -988,6 +1113,26 @@ def test_a_run_that_appeared_meanwhile_with_the_same_bytes_is_already_here(
                         prepare=lambda: shutil.copytree(world.run(KG, K_A), run))
     assert rows[2] == (KG, K_A, "already_here", None)
     assert not (run / IMPORTED_FILE).exists(), "the run here is never replaced"
+
+
+def test_a_run_that_appeared_meanwhile_as_a_link_is_said_as_one_that_cannot_be_read(
+        world, target, tmp_path):
+    """The rename meets a run of the id that appeared meanwhile, a link out of
+    the store: judged again by `_run_here`, it is said by its cause, not as
+    another run (review Q2-R5), and the link is never replaced."""
+    shutil.copytree(world.registry / "versions" / KG, target.registry / "versions" / KG)
+    run = target.registry / "versions" / KG / "reports" / K_A
+    shutil.rmtree(run)
+    elsewhere = tmp_path / "elsewhere"
+
+    def appear():
+        shutil.copytree(world.run(KG, K_A), elsewhere)
+        run.symlink_to(elsewhere)
+
+    _, rows = _imported(world, target, tmp_path, prepare=appear)
+    assert rows[2][:3] == (KG, K_A, "not_added")
+    assert rows[2][3].startswith(f"{KG}/{K_A}: the run of this id here cannot be read (")
+    assert run.is_symlink() and not (elsewhere / IMPORTED_FILE).exists()
 
 
 def test_a_result_already_here_keeps_its_registration_state_and_says_where_it_was(
@@ -1077,6 +1222,22 @@ def test_publish_staged_refuses_a_versions_folder_that_leads_out(world, tmp_path
     with pytest.raises(RegistryRefused):
         publish_staged(staging, tmp_path / "registry", KG)
     assert list(outside.iterdir()) == []
+
+
+def test_publish_staged_refuses_a_label_that_is_not_one(world, tmp_path):
+    """The label is checked before a path is made of it (`validate_label`):
+    ``../escape`` would name a folder beside ``versions/`` in the staging and
+    in the registry, and nothing is renamed (review Q2-R2)."""
+    from src.evaluation.cohort_registry import CohortVersionRefused
+
+    registry = tmp_path / "registry"
+    staging = registry / ".incoming" / "job-1"
+    (staging / "versions").mkdir(parents=True)
+    shutil.copytree(world.registry / "versions" / KG, staging / "escape")
+    with pytest.raises(CohortVersionRefused):
+        publish_staged(staging, registry, "../escape")
+    assert (staging / "escape" / "cohort.json").is_file()
+    assert not (registry / "escape").exists()
 
 
 # =============================================================================

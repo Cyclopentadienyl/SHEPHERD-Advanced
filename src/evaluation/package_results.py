@@ -156,6 +156,8 @@ _VERSION_TOO_LARGE = "the data version {label} holds a file larger than a packag
 _OTHER_DATA = "{label}: a data version of this name here holds other data."
 _NOT_VERIFIED_HERE = "{label}: the data version here does not pass its own checks."
 _OTHER_RUN = "{label}/{run_id}: another run of this id is here."
+_STORE_UNUSABLE = "{label}: its report store here cannot be used ({why})."
+_RUN_UNREAD = "{label}/{run_id}: the run of this id here cannot be read ({why})."
 _NO_SPACE = "needs {need} free in the results registry, {free} is free."
 _NOT_PLACED = "{label}: it could not be placed ({why})."
 _NO_MARK = "{label}/{run_id}: its mark could not be written ({why})."
@@ -532,25 +534,41 @@ def _output_member(members: Mapping[str, Member], label: str, run_id: str) -> Op
 
 
 def _run_here(version: CohortVersionRead, report: ResultReport,
-              members: Mapping[str, Member]) -> str:
-    """A run of the package against the version here (the same version):
-    `_TO_ADD` when no run of its id is here, `_ALREADY_HERE` when one is with
-    the same report and output bytes, else `_NOT_ADDED`."""
+              members: Mapping[str, Member]) -> Tuple[str, Optional[str]]:
+    """A run of the package against the version here (the same version), and
+    the words of a run not added (None for the others): `_TO_ADD` when no run
+    of its id is here; `_ALREADY_HERE` when one is with the same report bytes
+    (read against the record's digest) and output bytes (hashed against the
+    listed ones); else `_NOT_ADDED`, said by its cause (review Q2-R5): another
+    run of this id (other bytes), the version's report store refused (a link
+    that takes ``reports/`` out of the registry), or the run here that cannot
+    be read (a link out of the store, a file that cannot be opened)."""
+    label, run_id = report.label, report.run_id
     try:
         reports = report_store_directory(version, done="Nothing is read from there.")
-        if reports is None or not os.path.lexists(reports / report.run_id):
-            return _TO_ADD
-        run_dir = report_run_directory(reports, report.run_id)
+    except RegistryRefused as exc:
+        return _NOT_ADDED, _STORE_UNUSABLE.format(label=label, why=_reason(exc))
+    if reports is None or not os.path.lexists(reports / run_id):
+        return _TO_ADD, None
+    other = _OTHER_RUN.format(label=label, run_id=run_id)
+    try:
+        run_dir = report_run_directory(reports, run_id)
         read_report(run_dir / REPORT_FILE, report.report_sha256)
-        output = _output_member(members, report.label, report.run_id)
+        output = _output_member(members, label, run_id)
         if output is None:
-            return _NOT_ADDED
+            return _NOT_ADDED, other
         name = output.path.rsplit("/", 1)[1]
         check_member(run_dir / name, within=run_dir, size=output.size, sha256=output.sha256,
                      shown=name)
-    except (_NotTheExpectedBytes, PackageRefused, RegistryRefused, OSError, ValueError):
-        return _NOT_ADDED
-    return _ALREADY_HERE
+    except _NotTheExpectedBytes:
+        return _NOT_ADDED, other
+    except PackageRefused as exc:
+        if exc.state == "differs":
+            return _NOT_ADDED, other
+        return _NOT_ADDED, _RUN_UNREAD.format(label=label, run_id=run_id, why=_reason(exc))
+    except (RegistryRefused, OSError, ValueError) as exc:
+        return _NOT_ADDED, _RUN_UNREAD.format(label=label, run_id=run_id, why=_reason(exc))
+    return _ALREADY_HERE, None
 
 
 def _judge(root: Path, results: Results, members: Mapping[str, Member]) -> _Judged:
@@ -560,7 +578,10 @@ def _judge(root: Path, results: Results, members: Mapping[str, Member]) -> _Judg
     each run judged by `_run_here`; the same version here that does not
     verify, or another one, or a folder that is no version (an interrupted
     import), ``not_added`` with its runs, in words. Reads the registry's
-    versions of the package's labels and their runs of the package's ids."""
+    versions of the package's labels (each ``cohort.json`` against the
+    record's digest, then its files hashed by `kept_contents`) and, of a
+    version here, its runs of the package's ids (`_run_here`: the report
+    read, the output hashed)."""
     versions: Dict[str, str] = {}
     why: Dict[str, str] = {}
     here: Dict[str, CohortVersionRead] = {}
@@ -586,10 +607,9 @@ def _judge(root: Path, results: Results, members: Mapping[str, Member]) -> _Judg
         key = (report.label, report.run_id)
         state = versions[report.label]
         if state == "here":
-            runs[key] = _run_here(here[report.label], report, members)
-            if runs[key] == _NOT_ADDED:
-                why[f"{report.label}/{report.run_id}"] = _OTHER_RUN.format(
-                    label=report.label, run_id=report.run_id)
+            runs[key], words = _run_here(here[report.label], report, members)
+            if words is not None:
+                why[f"{report.label}/{report.run_id}"] = words
         else:
             runs[key] = _TO_ADD if state == "add" else _NOT_ADDED
     return _Judged(versions, runs, why, here)
@@ -651,12 +671,20 @@ class ResultsPreview:
 
 def preview(registry: Path, results: Results, members: Mapping[str, Member]) -> ResultsPreview:
     """**A package's test results against this registry, for the import's
-    preview** (I.3.8), by the judgement the import makes (`_judge`): each
-    label's version here read by `resolve_version`, and its runs by
-    `list_report_runs`'s place, from the record's words alone (`members` its
-    files by path). Nothing on the drive is opened. Called by the service's
-    preview (`src.api.services.packages`, lane Q5), only when a record holds
-    results.
+    preview** (I.3.8), by the judgement the import makes (`_judge`), so the
+    preview says what the job will do. Of the registry it reads each label's
+    version here by `resolve_version` (its ``cohort.json`` against the
+    record's digest) and hashes that version's own files (`kept_contents`,
+    to tell ``here`` from a version that does not verify); for each of the
+    package's runs whose id is in such a version, it reads that run's
+    ``report.json`` against the record's digest and hashes its kept output
+    against the listed one (`_run_here`, to tell ``already_here`` from
+    another run of the id): more than I.3.8's `resolve_version` and
+    `list_report_runs`, whose names alone cannot tell them apart. Nothing
+    else under the registry is read; nothing on the drive is opened (the
+    package's side is the record's words, `members` its files by path).
+    Called by the service's preview (`src.api.services.packages`, lane Q5),
+    only when a record holds results.
 
     Raises:
         RegistryRefused: the registry is refused.
@@ -1019,10 +1047,11 @@ def commit(staged: Staged, registry: Path, manifest: Manifest, *, package: str,
             try:
                 publish_staged(staging, root, label, key[1])
             except FileExistsError:
-                state = _run_here(here, reports[key], {
+                state, words = _run_here(here, reports[key], {
                     member.path: member for member in manifest.members})
                 outcome[key] = ((_ALREADY_HERE, None) if state == _ALREADY_HERE else
-                                (_NOT_ADDED, _OTHER_RUN.format(label=label, run_id=key[1])))
+                                (_NOT_ADDED, words or _OTHER_RUN.format(label=label,
+                                                                        run_id=key[1])))
                 continue
             except (OSError, ValueError) as exc:
                 outcome[key] = (_NOT_ADDED, _NOT_PLACED.format(label=label, why=_reason(exc)))
