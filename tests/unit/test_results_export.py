@@ -755,12 +755,14 @@ def test_a_path_in_a_components_reason_or_source_fact_is_never_exported(world):
 def test_the_exports_columns_keep_their_names_and_order_with_components_added():
     from src.api.services import results
 
-    added = ("components", "parent_changes")
+    added = ("components", "parent_changes", "measured", "imported_package", "imported_at")
     assert tuple(name for name in results.COLUMN_NAMES if name not in added) == (
         COLUMNS_BEFORE_COMPONENTS)
     names = list(results.COLUMN_NAMES)
     assert names.index("components") == names.index("native_identity") + 1
     assert names.index("parent_changes") == names.index("parent_run") + 1
+    # Where it was measured (packages SPEC I.5), after the run's conflict.
+    assert names.index("measured") == names.index("conflict") + 1
 
 
 def test_the_parent_changes_column_keeps_none_changed_apart_from_null(world):

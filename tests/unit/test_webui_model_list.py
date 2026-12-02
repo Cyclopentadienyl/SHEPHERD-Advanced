@@ -875,6 +875,11 @@ def test_contested_and_unchecked_are_counted_apart_from_the_report_store(root, m
 
     class Scan:
         reports: dict = {}
+        # Where each run was measured (packages SPEC I.5): no run is listed.
+        runs: dict = {}
+        digests: dict = {}
+        imported: dict = {}
+        imported_unread = frozenset()
 
         def __init__(self, state):
             self._state = state

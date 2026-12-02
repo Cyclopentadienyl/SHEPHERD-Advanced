@@ -73,6 +73,15 @@ validation is shown contested without them. **With the group's investigation
 notes** (``contest.notes``, BACKLOG 40; ``notes_readable`` false when they cannot
 all be read), the ones the Test page and Models show, without a server path.
 
+**Where each record's result was measured** (``where_measured``; packages
+SPEC I.5, whose ``measured`` a KG edge set's view already holds for its run's
+own counts): ``here``, ``another_server`` (with the package it came in and when
+it was imported) or ``cannot_be_verified``, from the mark beside its run's
+report, as the same one implementation carries it (`contest_states`'
+``measured``, by `record_states.measured_where`, for the report bytes the
+record names). A record naming no run, or one whose run's report the store does
+not keep as those bytes, cannot be verified, never "here".
+
 **Each record is read by the one reader, by its data kind**
 (`src.api.services.record_views`, moved there from this module in research
 comparison Stage 8): a supplied cohort version's as `RecordView`, a KG edge
@@ -120,7 +129,18 @@ from __future__ import annotations
 import logging
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Callable, Dict, List, Literal, Optional, Union
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from fastapi import APIRouter
 from pydantic import Discriminator, Field, Tag, model_validator
@@ -235,25 +255,55 @@ class RecordContest(_Strict):
         return self
 
 
+class RecordMeasured(_Strict):
+    """Where a record's result was measured (packages SPEC I.5), from the
+    mark a package import wrote beside its run's report, as the one
+    implementation the dashboard shows says it (`record_states.measured_where`,
+    carried by `contest_states`). It decides nothing and names no path."""
+
+    where: Literal["here", "another_server", "cannot_be_verified"] = Field(
+        ..., description="here: its run's report is kept in the store with no mark of an "
+        "import; another_server: a package import brought it, and the mark beside its report "
+        "names its bytes; cannot_be_verified: the mark cannot be read or names other bytes, "
+        "the store could not be read, the store does not keep the report the record names, or "
+        "the record names no run; never to be read as here")
+    package: Optional[_Text] = Field(
+        None, description="another_server: the package it came in, by its folder's name; "
+        "otherwise null")
+    imported_at: Optional[_Text] = Field(
+        None, description="another_server: when it was imported, in UTC; otherwise null")
+
+    @model_validator(mode="after")
+    def _only_another_server_names_its_package(self) -> "RecordMeasured":
+        named = (self.package is not None, self.imported_at is not None)
+        if named != ((self.where == "another_server"),) * 2:
+            raise ValueError(f"where {self.where!r} with package and imported_at {named!r}")
+        return self
+
+
 class LoadedRecordView(RecordView):
     """A record on a supplied cohort version as this route shows it:
-    `RecordView` and its group's description."""
+    `RecordView`, its group's description and where it was measured."""
 
     contest: RecordContest
+    where_measured: RecordMeasured
 
 
 class LoadedKgEdgesRecordView(KgEdgesRecordView):
-    """A record on a KG edge set as this route shows it: `KgEdgesRecordView`
-    and its group's description."""
+    """A record on a KG edge set as this route shows it: `KgEdgesRecordView`,
+    its group's description and where it was measured."""
 
     contest: RecordContest
+    where_measured: RecordMeasured
 
 
 class LoadedGeneratedRecordView(GeneratedRecordView):
     """A record on a generated split as this route shows it:
-    `GeneratedRecordView` and its group's description."""
+    `GeneratedRecordView`, its group's description and where it was
+    measured."""
 
     contest: RecordContest
+    where_measured: RecordMeasured
 
 
 #: Each kind's view as this route shows it, by the view's class.
@@ -359,8 +409,9 @@ def _recorded_results(read: "ReadIdentity") -> LoadedModelEvaluations:
     for item in unreadable:
         logger.warning("A ledger record for checkpoint %s... is not shown: the ledger's record "
                        "%d: %s", digest[:12], item.index, item.reason)
-    contest = _contest_states([record for record, _ in viewed])
-    shown = [_LOADED_VIEWS[type(view)](**dict(view), contest=contest(record))
+    contest, measured = _contest_states([record for record, _ in viewed])
+    shown = [_LOADED_VIEWS[type(view)](**dict(view), contest=contest(record),
+                                       where_measured=measured(record, view.run_id))
              for record, view in viewed]
     shown.sort(key=lambda view: view.registration.sequence)
     return LoadedModelEvaluations(
@@ -370,11 +421,14 @@ def _recorded_results(read: "ReadIdentity") -> LoadedModelEvaluations:
     )
 
 
-def _contest_states(records: List[Dict[str, Any]]) -> Callable[[Dict[str, Any]], RecordContest]:
-    """Each shown record's group description, by the one implementation the
-    dashboard uses (`record_states.contest_states`, with the versions the
-    server's registry lists), without the problems' words, which may name a
-    server path. It decides nothing.
+def _contest_states(records: List[Dict[str, Any]]) -> Tuple[
+        Callable[[Dict[str, Any]], RecordContest],
+        Callable[[Dict[str, Any], Optional[str]], RecordMeasured]]:
+    """Each shown record's group description, and where its result was
+    measured, by the one implementation the dashboard uses
+    (`record_states.contest_states`, with the versions the server's registry
+    lists: one read gives both), without the problems' words, which may name
+    a server path. It decides nothing.
 
     A record with no description read is ``cannot_be_checked``, never
     uncontested and never a 500 that would take the model status with it. **A
@@ -388,11 +442,29 @@ def _contest_states(records: List[Dict[str, Any]]) -> Callable[[Dict[str, Any]],
 
     found = contest_states(records, CohortVersions.listed(), operator=False) if records else {}
 
-    def state(record: Dict[str, Any]) -> RecordContest:
+    def described(record: Dict[str, Any]) -> Any:
         try:
-            got = found.get(key_text(record_key(record)))
+            return found.get(key_text(record_key(record)))
         except ValueError:  # a key this record does not have: nothing was read for it
-            got = None
+            return None
+
+    def measured(record: Dict[str, Any], run_id: Optional[str]) -> RecordMeasured:
+        """Where the record's run was measured, as `contest_states` read it
+        for the bytes the record names; a record naming no run, or with none
+        read, ``cannot_be_verified``, never "here"."""
+        got = described(record)
+        where = (got.get("measured") or {}).get(run_id) if isinstance(got, dict) else None
+        if isinstance(where, dict):
+            try:
+                return RecordMeasured(where=where.get("where"), package=where.get("package"),
+                                      imported_at=where.get("imported_at"))
+            except Exception as exc:  # noqa: BLE001 -- pydantic's ValidationError included
+                logger.warning("Where a record was measured is not shown: %s: %s",
+                               type(exc).__name__, exc)
+        return RecordMeasured(where="cannot_be_verified")
+
+    def state(record: Dict[str, Any]) -> RecordContest:
+        got = described(record)
         if not isinstance(got, dict) or got.get("state") not in CONTEST_STATES:
             return RecordContest(state="cannot_be_checked", differing=[], runs=[])
         # The group's notes (BACKLOG 40), already without a server path; any
@@ -419,7 +491,7 @@ def _contest_states(records: List[Dict[str, Any]]) -> Callable[[Dict[str, Any]],
             return RecordContest(state="cannot_be_checked", differing=[], runs=[], notes=notes,
                                  notes_readable=readable)
 
-    return state
+    return state, measured
 
 
 def _finite_or_null(value: Any) -> Optional[float]:
@@ -472,6 +544,7 @@ __all__ = [
     "LoadedModelEvaluations",
     "LoadedRecordView",
     "RecordContest",
+    "RecordMeasured",
     "get_loaded_model_evaluations",
     "router",
 ]

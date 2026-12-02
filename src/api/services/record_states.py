@@ -28,6 +28,14 @@ a shown state**, for records and runs alike: a scan that fails is caught and
 worded once (`read_report_store`), and the problems' words, which may name a
 server path, are left out of an open surface's answer in one place (`_shown`).
 
+**Where a result was measured** (`docs/working/packages/SPEC.md` I.5): the one
+reader of the mark a package import writes beside a report (`imported.json`),
+which the store's one scan reads (`StoreScan.imported`, `imported_unread`).
+`measured_where` says it for one run's report bytes, and `measured_of` for
+every read of one result; `contest_states` carries it by run (``measured``),
+and the results service, the loaded-model route and the dashboard's surfaces
+take it from there. ``cannot_be_verified`` is never merged into ``here``.
+
 Read at each call, with no cache: the registry's version manifests, each
 ``cohort.json`` once (`CohortVersions.listed`, to find a record's version by the
 cohort digest its key carries), and one scan of each named version's report
@@ -115,6 +123,51 @@ def run_contest(store: StoreRead, run_id: str, state: Mapping[str, Any], *,
     return {"state": status.state, "differing": list(status.differing),
             "disagreeing_runs": list(status.disagreeing_runs),
             "problems": _shown(status.problems, operator)}
+
+
+#: Where a result whose place cannot be told was measured (`measured_where`).
+_UNVERIFIED = {"where": "cannot_be_verified", "package": None, "imported_at": None,
+               "revision": None}
+
+
+def measured_where(store: StoreRead, run_id: Optional[str],
+                   report_sha256: Optional[str]) -> Dict[str, Any]:
+    """**Where the report in run directory `run_id` was measured**, for the
+    report bytes the caller read there (`report_sha256`), from the store's one
+    scan (SPEC I.5): ``{"where", "package", "imported_at", "revision"}``.
+
+    ``another_server`` when the scan read those bytes there and the mark
+    beside them names them (`StoreScan.imported`: the package it came in,
+    when it was imported and the exporting server's code revision); ``here``
+    when the scan read those bytes and the run holds no mark. Otherwise
+    ``cannot_be_verified``, never ``here``: a store that could not be scanned
+    (`StoreRead.problem`), a mark that cannot be read or names other bytes
+    (`StoreScan.imported_unread`), a run the scan read no report in, or other
+    bytes than the caller's (the mark is bound to the bytes the scan read),
+    and no run at all (a record merged before each run had its own record).
+    It decides nothing."""
+    scan = store.scan
+    if scan is None or run_id in scan.imported_unread:
+        return dict(_UNVERIFIED)
+    read = scan.digests.get(run_id)
+    if read is None or read != report_sha256:
+        return dict(_UNVERIFIED)
+    mark = scan.imported.get(run_id)
+    if mark is None:
+        return {"where": "here", "package": None, "imported_at": None, "revision": None}
+    return {"where": "another_server", "package": mark["package"],
+            "imported_at": mark["imported_at"], "revision": mark["revision"]}
+
+
+def measured_of(reads: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Where one result was measured, from every read of it (`measured_where`
+    for each place that keeps it, or each byte string its run is named for):
+    their answer when all agree, ``cannot_be_verified`` when none was read or
+    they differ. Nothing is chosen between them."""
+    reads = [dict(read) for read in reads]
+    if reads and all(read == reads[0] for read in reads):
+        return reads[0]
+    return dict(_UNVERIFIED)
 
 
 class CohortVersions:
@@ -220,16 +273,26 @@ def contest_states(records: Iterable[Mapping[str, Any]], versions: CohortVersion
     group's key, and ``notes_problems``, why they cannot all be read (empty
     words on an open surface), so a page or an answer never says "no note is
     kept" when one may be. Read once per store, beside its scan; on an open
-    surface a note's words carry no absolute server path (`_open_note`)."""
+    surface a note's words carry no absolute server path (`_open_note`).
+
+    **With where each run was measured** (``measured``, SPEC I.5): by run
+    id, `measured_where` for each run the scan grouped under the key, and for
+    each given record's run, for the report bytes the record names; two reads
+    of one run that differ (a record naming other bytes than the store keeps)
+    are ``cannot_be_verified`` (`measured_of`). Its words name no path."""
     from src.evaluation.sidecar import record_key
 
     keys: Dict[str, Tuple[Any, ...]] = {}
+    named: Dict[str, List[Tuple[str, Any]]] = {}
     for record in records:
         try:
             key = record_key(dict(record))
         except ValueError:
             continue
         keys[key_text(key)] = key
+        if isinstance(record.get("run_id"), str):
+            named.setdefault(key_text(key), []).append(
+                (record["run_id"], record.get("source_artifact_digest")))
     scans: Dict[str, StoreRead] = {}
     notes: Dict[str, Tuple[List[Dict[str, Any]], List[str]]] = {}
     out: Dict[str, Dict[str, Any]] = {}
@@ -241,8 +304,25 @@ def contest_states(records: Iterable[Mapping[str, Any]], versions: CohortVersion
                              else read_report_store(version))
             notes[digest] = (([], [why]) if version is None else _store_notes(version))
         out[text] = {**group_state(scans[digest], key, operator=operator),
-                     **_group_notes(notes[digest], key, operator=operator)}
+                     **_group_notes(notes[digest], key, operator=operator),
+                     "measured": _group_measured(scans[digest], key, named.get(text, ()))}
     return out
+
+
+def _group_measured(store: StoreRead, key: Sequence[Any],
+                    named: Iterable[Tuple[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Where each run of one group was measured, by run id: each run the
+    scan grouped under `key`, for the bytes the scan read, and each run a
+    record names (`named`, ``(run id, report digest)``), for the bytes the
+    record names; reads of one run that differ are ``cannot_be_verified``."""
+    reads: Dict[str, List[Dict[str, Any]]] = {}
+    if store.scan is not None:
+        for run_id in store.scan.runs.get(tuple(key), ()):
+            reads.setdefault(run_id, []).append(
+                measured_where(store, run_id, store.scan.digests.get(run_id)))
+    for run_id, digest in named:
+        reads.setdefault(run_id, []).append(measured_where(store, run_id, digest))
+    return {run_id: measured_of(found) for run_id, found in sorted(reads.items())}
 
 
 def _store_notes(version: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -322,4 +402,4 @@ def group_state(store: StoreRead, key: Sequence[Any], *, operator: bool) -> Dict
 
 
 __all__ = ["CohortVersions", "StoreRead", "contest_states", "group_state", "key_text",
-           "read_report_store", "run_contest"]
+           "measured_of", "measured_where", "read_report_store", "run_contest"]

@@ -53,6 +53,15 @@ run whose report bytes differ between two listed places (a store and a ledger,
 or two stores) keeps a row for each, each saying so (``conflict``); nothing is
 chosen between them.
 
+**Where each result was measured** (`docs/working/packages/SPEC.md` I.5):
+``measured`` (``here``, ``another_server`` or ``cannot_be_verified``) and, for
+one measured on another server, ``imported`` (its package, when it was
+imported and the exporting server's code revision), from the mark each listed
+store's one scan read beside the run's report (`record_states.measured_where`,
+`measured_of`). A row no listed store keeps (a ledger record alone, a
+historical record), or whose stores say it differently, cannot be verified,
+never "here".
+
 **One unreadable item never hides another.** A registry, a version, a store, a
 kept report, a workspace entry or its listing, a checkpoint file, a ledger or a
 ledger record (one naming no weights among them) that cannot be read is a row
@@ -219,13 +228,15 @@ def explicit_sources(workspaces_roots: Sequence[Tuple[str, Any]] = (),
 # ---------------------------------------------------------------------------
 @dataclass
 class _Kept:
-    """A kept report as one store's scan built it."""
+    """A kept report as one store's scan built it, with that scan
+    (`StoreRead`), which says where the run was measured."""
 
     source: str
     label: str
     run_id: str
     record: Dict[str, Any]
     view: Any
+    store: Any
 
 
 @dataclass
@@ -381,7 +392,7 @@ def _read_registry(read: _Read, source: SourceContext) -> None:
                 key = (record["cohort_digest"], run_id)
                 run = read.runs.setdefault(key, {}).setdefault(
                     record["source_artifact_digest"], _Run(RUN))
-                run.kept.append(_Kept(source.name, entry.label, run_id, record, view))
+                run.kept.append(_Kept(source.name, entry.label, run_id, record, view, store))
         for entries in scan.unbuilt.values():
             for run_id, problem in entries:
                 _unreadable(read, source.name, "kept report", _redacted(problem, roots),
@@ -719,6 +730,7 @@ def _exposure(view: Any) -> Dict[str, Any]:
 def _result(read: _Read, run: _Run, merged_digests: frozenset = frozenset()) -> Dict[str, Any]:
     """One result row (before the long form): every field its records hold,
     and ``unknown`` naming each without a source, with why."""
+    from src.api.services.record_states import measured_of, measured_where
     from src.api.services.record_views import recorded_settings
 
     first = run.kept[0] if run.kept else run.registered[0]
@@ -735,6 +747,11 @@ def _result(read: _Read, run: _Run, merged_digests: frozenset = frozenset()) -> 
                                                        r.location["ledger"]))
     merged = view.source_artifact_digest in merged_digests
     run_id = getattr(first, "run_id", None) or getattr(view, "run_id", None)
+    # Where it was measured, from each listed store keeping its report (SPEC
+    # I.5): a row no listed store keeps, or whose stores disagree, cannot be
+    # verified.
+    measured = measured_of(measured_where(kept.store, kept.run_id, view.source_artifact_digest)
+                           for kept in run.kept)
     result: Dict[str, Any] = {
         "result": run.kind,
         "run_id": run_id,
@@ -750,6 +767,9 @@ def _result(read: _Read, run: _Run, merged_digests: frozenset = frozenset()) -> 
         "historical_overlap": (sorted({s for r in registered for s in r.view.historical_overlap})
                                if registered else []),
         "conflict": run.conflict,
+        "measured": measured["where"],
+        "imported": ({name: measured[name] for name in ("package", "imported_at", "revision")}
+                     if measured["where"] == "another_server" else None),
         "group": _group(read, record),
         "protocol": view.mode,
         "semantics": view.score_semantics,
@@ -981,6 +1001,9 @@ COLUMNS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("n_corroborating", ("n_corroborating",)),
     ("historical_overlap", ("historical_overlap",)),
     ("conflict", ("conflict",)),
+    ("measured", ("measured",)),
+    ("imported_package", ("imported", "package")),
+    ("imported_at", ("imported", "imported_at")),
     ("condition_group", ("group", "condition_group")),
     ("group_state", ("group", "state")),
     ("group_differing", ("group", "differing")),
