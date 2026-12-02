@@ -21,7 +21,11 @@ The Datasets round's settings (T01): source URLs, the source files folder, a per
   ``pending_reason`` (the route, ``deployment_settings.py --json``), with ``applied_keys`` and
   ``pending_reasons`` added;
 - **one file, read alike**: concurrent saves of URL and path keys from real processes lose
-  nothing (the file's real ``flock``), and a new process reads what was saved.
+  nothing (the file's real ``flock``), and a new process reads what was saved;
+- **the transfer folder is kept apart** (the package round, 2026-12-01, lane P2, D.5) from the
+  workspaces, import and source files folders and the registry, both ways, each pair said in
+  the words of its newer key (`server_settings.APART_WHY`), and its change waits for a data
+  job only.
 
 The tests marked "needs the job runner's slots" drive the real `TrainingManager` through
 `run_with_slots` and `busy_reason(resource)` (§2.7, the jobs lane), its processes stand-ins:
@@ -82,7 +86,7 @@ def folders(tmp_path, monkeypatch):
     for variable in ss.SAVED_VARIABLES.values():
         monkeypatch.delenv(variable, raising=False)
     made = {}
-    for name in ("workspaces", "registry", "intake", "sources", "other", "evidence"):
+    for name in ("workspaces", "registry", "intake", "sources", "transfer", "other", "evidence"):
         (tmp_path / name).mkdir()
         made[name] = (tmp_path / name).resolve()
     return made
@@ -535,6 +539,105 @@ class TestTheSourceFilesFolder:
 
 
 # ---------------------------------------------------------------------------
+# The transfer folder is kept apart (the package round, 2026-12-01, lane P2: SPEC D.5)
+# ---------------------------------------------------------------------------
+#: Each folder the transfer folder is kept apart from, by key, and its folder here.
+OLDER = {"workspaces_root": "workspaces", "registry": "registry", "intake_dir": "intake",
+         "sources_dir": "sources"}
+
+
+class TestTheTransferFolderIsKeptApart:
+    """Inside the workspaces folder every package would list as a broken workspace; inside the
+    import folder, packages would sit among patient-level files (D.5). `KEPT_APART` keeps the
+    transfer folder from the four, and each of the four from it; an overlap is refused at the
+    save of either, against the other saved, applied, set at start or given in the same save,
+    in the transfer folder's words (the pair's newer key, `APART_WHY`); nothing is written."""
+
+    def test_the_table_keeps_each_pair_both_ways_with_one_sentence_per_newer_key(self):
+        assert ss.KEPT_APART["transfer_dir"] == tuple(OLDER)
+        for key, others in ss.KEPT_APART.items():
+            for other in others:
+                assert key in ss.KEPT_APART[other], (key, other)
+        assert set(ss.APART_WHY) == {"sources_dir", "transfer_dir"}
+        assert ss.APART_WHY["transfer_dir"] == (
+            "The transfer folder is kept apart from the other data folders, so no package lands "
+            "among their files: give a folder outside each.")
+
+    @pytest.mark.parametrize("where, relation", [
+        (lambda other: other, "is"),
+        (lambda other: other / "usb", "lies inside"),
+        (lambda other: other.parent, "contains"),
+    ], ids=["is", "inside", "contains"])
+    @pytest.mark.parametrize("other", list(OLDER))
+    @pytest.mark.parametrize("held", ["saved", "environment", "same save"])
+    def test_its_save_is_refused_against_each_of_the_four(self, folders, monkeypatch, where,
+                                                          relation, other, held):
+        from src.utils import settings_store
+
+        target = folders[OLDER[other]]
+        transfer = where(target)
+        transfer.mkdir(exist_ok=True)
+        values = {"transfer_dir": str(transfer)}
+        if held == "saved":
+            _write({}, saved={other: str(target)})
+        elif held == "environment":
+            monkeypatch.setenv(ss.SAVED_VARIABLES[other], str(target))
+        else:
+            values[other] = str(target)
+        before = _settings_path().read_bytes() if _settings_path().exists() else None
+        outcome = settings_store.save(values)
+        assert not outcome.saved, outcome.message
+        words = outcome.refusals["transfer_dir"]
+        assert (f"the transfer folder {transfer} {relation} {ss.FIELD_NAMES[other]} "
+                f"{target}. {ss.APART_WHY['transfer_dir']}") in words, words
+        after = _settings_path().read_bytes() if _settings_path().exists() else None
+        assert after == before
+
+    @pytest.mark.parametrize("other", list(OLDER))
+    @pytest.mark.parametrize("held", ["saved", "applied", "environment"])
+    def test_the_other_folders_save_is_refused_while_a_transfer_folder_is_set(
+            self, folders, monkeypatch, other, held):
+        """Both ways: the save of each of the four is refused against the transfer folder, in
+        the transfer folder's words (the newer key of the pair, the source files folder's
+        pair too)."""
+        from src.utils import settings_store
+
+        transfer = folders["transfer"]
+        inside = transfer / "nested"
+        inside.mkdir()
+        if held == "saved":
+            _write({}, saved={"transfer_dir": str(transfer)})
+        elif held == "applied":
+            _write({"transfer_dir": str(transfer)}, saved={})
+        else:
+            monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(transfer))
+        for value, relation in ((transfer, "is"), (inside, "lies inside"),
+                                (transfer.parent, "contains")):
+            outcome = settings_store.save({other: str(value)})
+            assert not outcome.saved, (value, outcome.message)
+            assert (f"{ss.FIELD_NAMES[other]} {value} {relation} the transfer folder {transfer}. "
+                    f"{ss.APART_WHY['transfer_dir']}") in outcome.refusals[other], outcome.refusals
+        assert settings_store.save({other: str(folders["other"])}).saved
+
+    def test_apart_folders_are_saved_and_check_says_the_same_as_save(self, folders):
+        from src.utils import settings_store
+
+        assert settings_store.save({key: str(folders[name]) for key, name in OLDER.items()}
+                                   | {"transfer_dir": str(folders["transfer"])}).saved
+        assert ds.read_saved().saved["transfer_dir"] == str(folders["transfer"])
+        pytest.importorskip("gradio")  # Check is the WebUI's
+        from src.webui.components.data_locations import check_words
+
+        said = check_words("transfer_dir", str(folders["other"]))
+        assert "Usable" in said and "Holds" not in said, "its Holds line is lane P4's"
+        (folders["intake"] / "usb").mkdir()
+        said = check_words("transfer_dir", str(folders["intake"] / "usb"))
+        assert "Not usable" in said and "lies inside the import folder" in said
+        said = check_words("intake_dir", str(folders["transfer"]))
+        assert "Not usable" in said and "is the transfer folder" in said
+
+
+# ---------------------------------------------------------------------------
 # A per-key apply (A03, C9)
 # ---------------------------------------------------------------------------
 class TestAnApplyIsKeyByKey:
@@ -607,6 +710,28 @@ class TestAnApplyIsKeyByKey:
         assert view.pending_reasons == outcome.pending_reasons
         service.slots.busy = {}
         assert service.apply_saved().applied_keys == ("workspaces_root", "sources_dir")
+
+    def test_the_transfer_folder_waits_for_a_data_job_only(self, folders, service):
+        """D.5: a package export writes into the transfer folder and an import reads from it,
+        both data jobs, so its change waits for the data slot and for nothing else: not for a
+        GPU job, nor for a GPU lock the old values name."""
+        from src.utils.gpu_lock import GpuLock
+
+        _write({"workspaces_root": str(folders["workspaces"]),
+                "transfer_dir": str(folders["transfer"])},
+               saved={"workspaces_root": str(folders["workspaces"]),
+                      "transfer_dir": str(folders["other"])})
+        service.slots.busy = {"data": DATA_JOB}
+        outcome = service.apply_saved()
+        assert not outcome.applied and outcome.pending_reasons == {
+            "transfer_dir": f"{DATA_JOB}, so {_applies_later()}"}
+        assert service.view().pending_reasons == outcome.pending_reasons
+        service.slots.busy = {"gpu": GPU_JOB}
+        lock = folders["workspaces"] / ss.GPU_LOCK_FILE_NAME
+        with GpuLock(lock, job_type="training", command="train_model.py by hand").acquire():
+            outcome = service.apply_saved()
+        assert outcome.applied_keys == ("transfer_dir",) and not outcome.pending
+        assert ss.transfer_directory().value == folders["other"]
 
     @pytest.mark.parametrize("key, folder", [
         ("workspaces_root", "other"), ("registry", "registry"), ("intake_dir", "intake"),

@@ -22,7 +22,8 @@ the file). Every write is here, and each one:
 **Save** (`save`) writes the Settings page's choice as the file's `saved`
 values, after checking each value by the rule its setting is read by: a data
 location by `server_settings.check_data_location` (the source files folder
-kept apart from the workspaces folder and the registry, `KEPT_APART`, checked
+kept apart from the workspaces folder and the registry, and the transfer
+folder from those three and the import folder, `KEPT_APART`, checked
 under the file's lock against what is saved, applied and set at start), the
 source URLs by `kg_sources.normalise_source_urls`. One refused value refuses
 the whole save, with a reason per field. It changes nothing in use.
@@ -72,6 +73,7 @@ from src.config.deployment_settings import (
     KEY_SOURCE_URLS,
     KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
+    KEY_TRANSFER_DIR,
     KEY_WORKSPACES_ROOT,
     KEYS,
     SETTING_KEYS,
@@ -102,12 +104,15 @@ APPLY_NOW = "press Apply, or it applies at the next start"
 #: `src.api.services.uploads.open_upload_reason`; added 2026-11-29 with the receiver),
 #: and while a version is imported into the registry (`uploads.importing`, which the
 #: same answer covers; 2026-12-01, the review of `88bbccd`'s job-start lane, JS-1).
+#: The transfer folder waits for a data job (the package round, 2026-12-01, D.5): a
+#: package export writes into it and an import reads from it, both data jobs.
 APPLY_GATES: Mapping[str, Tuple[str, ...]] = {
     KEY_WORKSPACES_ROOT: ("gpu", "gpu_locks", "data"),
     KEY_REGISTRY: ("gpu", "gpu_locks", "uploads"),
     KEY_INTAKE_DIR: ("gpu", "gpu_locks"),
     KEY_TRAINING_EVIDENCE_DIRS: ("gpu", "gpu_locks"),
     KEY_SOURCES_DIR: ("data", "uploads"),
+    KEY_TRANSFER_DIR: ("data",),
     KEY_SOURCE_URLS: (),
 }
 #: The gate this module checks itself; every other one is the caller's `busy`.

@@ -25,10 +25,13 @@ dashboard shows besides:
 
 **The notices** (the WebUI's first-use messages, said once per screen): a
 setting's state in parts (`server_settings.Notice`), chosen by the reader's
-``unset`` flag, never by its words: `setting_notice` (the workspaces folder, the
-results registry or the import folder: unset, a normal setup step; set but refused, its own
-short words and where to see why), `lock_notice` (the GPU lock: unset, which
-follows from the workspaces folder; another problem, said to an operator) and
+``unset`` and ``missing`` flags, never by its words: `setting_notice` (the
+workspaces folder, the results registry, the import, source files or transfer
+folder: unset, a normal setup step; set but refused, its own short words and
+where to see why; the transfer folder set and not there now, its drive
+unplugged, a neutral notice of its own, 2026-12-01), `lock_notice` (the GPU
+lock: unset, which follows from the workspaces folder; another problem, said
+to an operator) and
 `read_workspaces`' ``notice``, from the read it already makes. Each is plain
 data for `renderers.notice_block`, `notices_block` and `phrase_line`.
 
@@ -55,11 +58,14 @@ from src.config.server_settings import (
     ENV_INTAKE_DIR,
     ENV_REGISTRY,
     ENV_SOURCES_DIR,
+    ENV_TRANSFER_DIR,
     ENV_WORKSPACES_ROOT,
     GPU_LOCK_NOTICE,
     INTAKE_DIR_NOTICE,
     REGISTRY_NOTICE,
     SOURCES_DIR_NOTICE,
+    TRANSFER_DIR_MISSING_NOTICE,
+    TRANSFER_DIR_NOTICE,
     WORKSPACES_ROOT_NOTICE,
     Notice,
 )
@@ -122,13 +128,14 @@ def shown_path(path: Any, root: Optional[Path]) -> str:
 def path_roots(environ: Optional[Mapping[str, str]] = None) -> List[Tuple[str, str]]:
     """The server directories a shown text may name, with the name each is
     shown under, longest first: the registry, the workspaces root, the intake
-    directory, each evidence directory and the repository."""
+    directory, the transfer folder, each evidence directory and the repository."""
     from src.config import server_settings
 
     roots: List[Tuple[str, str]] = []
     for reader, token in ((server_settings.cohort_registry, "<registry>"),
                           (server_settings.workspaces_root, "<workspaces>"),
-                          (server_settings.intake_directory, "<intake>")):
+                          (server_settings.intake_directory, "<intake>"),
+                          (server_settings.transfer_directory, "<transfer>")):
         try:
             setting = reader(environ)
         except Exception:  # noqa: BLE001 - a root not read is a path shown as "a server path"
@@ -204,7 +211,12 @@ def workspaces_root(environ: Optional[Mapping[str, str]] = None
 # ---------------------------------------------------------------------------
 #: The notice of each setting a page says a notice for, by its variable.
 NOTICES = {ENV_WORKSPACES_ROOT: WORKSPACES_ROOT_NOTICE, ENV_REGISTRY: REGISTRY_NOTICE,
-           ENV_INTAKE_DIR: INTAKE_DIR_NOTICE, ENV_SOURCES_DIR: SOURCES_DIR_NOTICE}
+           ENV_INTAKE_DIR: INTAKE_DIR_NOTICE, ENV_SOURCES_DIR: SOURCES_DIR_NOTICE,
+           ENV_TRANSFER_DIR: TRANSFER_DIR_NOTICE}
+#: **A setting set whose folder is not there now** (`Setting.missing`: the transfer
+#: folder's drive unplugged): its own notice, kind ``neutral``, by its variable (the
+#: package round, D.2). A setting with none here is said as not usable.
+MISSING_NOTICES = {ENV_TRANSFER_DIR: TRANSFER_DIR_MISSING_NOTICE}
 #: **A setting that is set and cannot be used** (refused by its check, or its
 #: saved file not readable): its state in short words, by its variable. Why is
 #: said in Settings › Data locations, to an operator, with its path; a page
@@ -212,7 +224,8 @@ NOTICES = {ENV_WORKSPACES_ROOT: WORKSPACES_ROOT_NOTICE, ENV_REGISTRY: REGISTRY_N
 NOT_USABLE = {ENV_WORKSPACES_ROOT: "The workspaces folder cannot be used.",
               ENV_REGISTRY: "The results registry cannot be used.",
               ENV_INTAKE_DIR: "The import folder cannot be used.",
-              ENV_SOURCES_DIR: "The source files folder cannot be used."}
+              ENV_SOURCES_DIR: "The source files folder cannot be used.",
+              ENV_TRANSFER_DIR: "The transfer folder cannot be used."}
 #: The GPU lock set and not usable (a problem that is not "unset").
 LOCK_NOT_USABLE = "The GPU lock cannot be used."
 #: Where an operator sees why a setting that is set cannot be used.
@@ -241,9 +254,11 @@ def _not_usable(base: Notice, summary: str, details: Tuple[str, ...] = ()) -> Di
 def setting_notice(setting: Any) -> Optional[Dict[str, Any]]:
     """**The notice of a setting as read now** (`server_settings.Setting`):
     None while it is usable; unset, its notice (`NOTICES`, kind ``neutral``);
-    set and not usable, its short words (`NOT_USABLE`, kind ``error``) and
-    where to see why, never the setting's value or path. Chosen by
-    ``unset`` and ``available``, never by the words."""
+    set and not there now (``missing``), its own notice where it has one
+    (`MISSING_NOTICES`, kind ``neutral``: the transfer folder's drive
+    unplugged); set and not usable, its short words (`NOT_USABLE`, kind
+    ``error``) and where to see why, never the setting's value or path.
+    Chosen by ``unset``, ``missing`` and ``available``, never by the words."""
     if setting is None or setting.available:
         return None
     base = NOTICES.get(setting.variable)
@@ -251,6 +266,9 @@ def setting_notice(setting: Any) -> Optional[Dict[str, Any]]:
         return None
     if setting.unset:
         return notice_view(base)
+    missing = MISSING_NOTICES.get(setting.variable)
+    if missing is not None and getattr(setting, "missing", False):
+        return notice_view(missing)
     return _not_usable(base, NOT_USABLE[setting.variable])
 
 
@@ -481,6 +499,7 @@ __all__ = [
     "BOUND_ROLES",
     "CHANGED_CONTENTS",
     "LOCK_NOT_USABLE",
+    "MISSING_NOTICES",
     "NOTICES",
     "NOT_USABLE",
     "OUTSIDE_PATH",

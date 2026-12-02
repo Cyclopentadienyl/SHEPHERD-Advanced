@@ -111,6 +111,44 @@ unchanged. Where a line here differs from it, the line here is what the code doe
 - **2026-12-01, review PK-P3-R6 (F.2): the build's hold is public.** `workspace_build._hold_cancel` is
   `workspace_build.hold_cancel`, in its `__all__`, since `src.evaluation.package_transfer` holds its commits with it;
   the comment in `scripts/build_knowledge_graph.py` (outside F.6's P3 files) that names it follows the name.
+- **2026-12-01, lane P2 (E.11, the unset notice): its first term is "Carries", not "Holds".** The notices'
+  test says each details term once across them, since one screen may merge them, and the results registry's notice
+  already says "Holds". `TRANSFER_DIR_NOTICE.details` reads "Carries: packages of workspaces and models, for another
+  server or from one", then E.11's "Usually" and "Kept apart" rows as written. Data locations' Holds line (P4) keeps
+  E.11's words.
+- **2026-12-01, lane P2 (D.2): the missing notice's parts the spec does not give.** `TRANSFER_DIR_MISSING_NOTICE`
+  has D.2's summary and action, the key `transfer_dir_missing` (the cause `REASONS` and `_NOTICE_CAUSE` name), the
+  short form "the transfer folder is not there now", one details row "Setting: kept as it is, used again once the
+  folder is there", and Ref `SHEPHERD_TRANSFER_DIR`.
+- **2026-12-01, lane P2 (E.11, the row): the missing state is drawn as the not-usable state is, in neutral words.**
+  In effect reads "○ Not there now" before the folder set and its source (a read-only viewer: "Set (path hidden)"),
+  and the next step "If it is on a USB drive, plug the drive in on the server." stands on a row "Next step" in the
+  Problem's place, so E.11's one line is two rows of the row's summary list. No refusal is quoted. The box stays open
+  ("Change to") to choose another folder.
+- **2026-12-01, lane P2 (D.5): a read refuses an overlap a start-up setting made.** A save cannot see a variable set
+  at a later start, so `transfer_directory` checks the folder it reads against the workspaces, import and source
+  files folders and the registry in effect, each read by its own reader, as `sources_directory` already did against
+  its two. Both go through one helper (`_apart_in_effect`). Of a pair that overlaps only the newer folder's read is
+  refused (`_newer`: the later in `PATH_KEYS`, the key `APART_WHY` is chosen by), so the older folder in use stays
+  usable.
+- **2026-12-01, lane P2 (D.6): names D.6 does not list.** The missing state travels through the one view:
+  `deployment_view.FieldView.missing`, the route's ``"missing"`` and the text form's "(not there now)". Also
+  `server_settings.NO_TRANSFER_FOLDER` (the notice's and the sentence's shared part, as for the other folders),
+  `workspaces.MISSING_NOTICES` (the table `setting_notice` chooses the missing notice from, by variable) and
+  `data_locations.NOT_THERE`, `NOT_THERE_STEP` and `NEXT_STEP` (the row's words). `check_operator_directory` raises
+  `DirectoryMissing` for every folder; only the transfer folder's reader turns it into `Setting.missing`, and every
+  other reader refuses it as before.
+- **2026-12-01, lane P2 (D.1): optional in its words, not in the view's `OPTIONAL_KEYS`.** Unset, the transfer folder
+  turns the packages off, so its row reads "○ Not set" as a required folder's does and it counts for a first start
+  (`nothing_set`). `OPTIONAL_KEYS` stays the evidence folders, whose unset is usable (an empty list).
+- **2026-12-01, lane P2 (F.6, G.1): the tests where their module's tests already are.** `test_settings_store.py`
+  and `test_deployment_view.py` do not exist: `APPLY_GATES` and the one view are tested in
+  `test_server_settings.py` (`TestTheTransferFolder`) and the apply through the job runner's slots in
+  `test_source_settings.py`. The page's notice choice, phrases and `<transfer>` token are tested in
+  `test_webui_data_locations.py`. The guide rows and `_M5_SETTINGS` are pinned by the existing tests that read every
+  setting of `all_settings` (`test_both_guides_document_every_setting`,
+  `test_the_m5_settings_cover_every_deployment_setting`). Both guides' Data locations paragraph and Apply-gate note
+  also gain a dated sentence for the row and its gate.
 
 ---
 

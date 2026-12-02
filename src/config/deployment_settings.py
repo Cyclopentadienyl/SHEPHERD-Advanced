@@ -3,7 +3,8 @@ The saved deployment settings file: where it is, and what it holds
 ==================================================================
 UI-06 (the owner's decision of 2026-11-16): the data locations a deployment
 uses -- the workspaces folder, the results registry, the import folder, the
-source files folder and the training evidence folders -- can be chosen in
+source files folder, the transfer folder (since the package round,
+2026-12-01) and the training evidence folders -- can be chosen in
 Settings › Data locations and are kept in one small file outside the
 repository, read again at the next start. Since the Datasets round
 (2026-11-29) the file also holds the source URLs chosen in Datasets › Sources
@@ -35,17 +36,19 @@ process's environment.
 
     {"format": "shepherd-deployment-settings/1",
      "applied": {"workspaces_root": "/…", "registry": "/…", "intake_dir": "/…",
-                 "sources_dir": "/…", "training_evidence_dirs": ["/…", "/…"],
+                 "sources_dir": "/…", "transfer_dir": "/…",
+                 "training_evidence_dirs": ["/…", "/…"],
                  "source_urls": {"hpo": ["https://…"]}},
      "saved":   {…the same keys…},
      "applied_at": "2026-11-16T09:00:00Z", "saved_at": "2026-11-16T09:00:00Z"}
 
 The format stays ``shepherd-deployment-settings/1`` with the two keys the
-Datasets round added (``sources_dir``, ``source_urls``): it is compared
-exactly, and the other A/B slot, which shares this per-account file, would
-read a new one as unreadable; it ignores and keeps keys it does not know
-(`_merged`). A role absent from ``source_urls`` has no value saved here; an
-empty list is never stored.
+Datasets round added (``sources_dir``, ``source_urls``) and the one the package
+round added (``transfer_dir``, 2026-12-01): it is compared exactly, and the
+other A/B slot, which shares this per-account file, would read a new one as
+unreadable; it ignores and keeps keys it does not know (`_merged`). A role
+absent from ``source_urls`` has no value saved here; an empty list is never
+stored.
 
 `applied` is what every process uses: the service, a command run by hand and a
 job the service starts. `saved` is the latest choice made in Settings. They
@@ -118,9 +121,14 @@ KEY_WORKSPACES_ROOT = "workspaces_root"
 KEY_REGISTRY = "registry"
 KEY_INTAKE_DIR = "intake_dir"
 KEY_SOURCES_DIR = "sources_dir"
+#: The transfer folder (the package round, 2026-12-01): where Datasets writes a
+#: package for another server and reads one brought from one. Optional, with no
+#: suggested folder: it is usually where a USB drive is mounted.
+KEY_TRANSFER_DIR = "transfer_dir"
 KEY_TRAINING_EVIDENCE_DIRS = "training_evidence_dirs"
 #: The keys holding one path (a string), and the one holding a list of paths.
-PATH_KEYS: Tuple[str, ...] = (KEY_WORKSPACES_ROOT, KEY_REGISTRY, KEY_INTAKE_DIR, KEY_SOURCES_DIR)
+PATH_KEYS: Tuple[str, ...] = (KEY_WORKSPACES_ROOT, KEY_REGISTRY, KEY_INTAKE_DIR, KEY_SOURCES_DIR,
+                              KEY_TRANSFER_DIR)
 LIST_KEYS: Tuple[str, ...] = (KEY_TRAINING_EVIDENCE_DIRS,)
 #: The data locations: a row each in Settings › Data locations.
 KEYS: Tuple[str, ...] = PATH_KEYS + LIST_KEYS
@@ -156,6 +164,7 @@ __all__ = [
     "KEY_SOURCES_DIR",
     "KEY_SOURCE_URLS",
     "KEY_TRAINING_EVIDENCE_DIRS",
+    "KEY_TRANSFER_DIR",
     "KEY_WORKSPACES_ROOT",
     "LIST_KEYS",
     "LOCK_SUFFIX",

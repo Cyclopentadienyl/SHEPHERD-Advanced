@@ -2850,6 +2850,7 @@ each read, as a variable is.
 | `SHEPHERD_REGISTRY` (`registry`, the Results registry) | the cohort registry (§4.9), the directory the commands take as `--registry`: absolute, existing, outside the repository; the only registry reports are registered from and `--cohort` runs measure in, for the service and the commands alike | no cohort version is listed; every registration and `--cohort` measurement is refused |
 | `SHEPHERD_INTAKE_DIR` (`intake_dir`, the Import folder) | an existing directory outside the repository where you place `shepherd-cases/1` files to import; absolute | no import source is offered |
 | `SHEPHERD_SOURCES_DIR` (`sources_dir`, the Source files folder; since 2026-11-29) | the ontology and annotation files Datasets downloads or adds, kept once by their content with a receipt of how each was obtained; an existing directory outside the repository, absolute, and neither inside nor around the Workspaces folder or the Results registry | nothing can be downloaded, added or built in Datasets |
+| `SHEPHERD_TRANSFER_DIR` (`transfer_dir`, the Transfer folder; since 2026-12-01) | optional: where Datasets writes a package of a workspace and its models for another server and reads one brought from one, usually the folder a USB drive is mounted at (a fixed mount point the service account owns; eject the drive on the desktop before pulling it); an existing directory outside the repository, absolute, and neither inside nor around the Workspaces, Source files or Import folder or the Results registry. It is saved while the drive is mounted; a folder that is not there now (the drive unplugged) stays set and reads "Not there now", never refused for good | no package can be exported or imported |
 | `SHEPHERD_TRAINING_EVIDENCE_DIRS` (`training_evidence_dirs`, a list: the Training evidence folders) | optional: R10 evidence directories, as `--training-evidence` takes them, separated by `:` (`;` on Windows); each absolute and existing | none; an entry known not to be a directory refuses the whole setting; one that cannot be checked is kept and noted |
 
 For a service started from a shell or a unit that sets them (each one wins over the value saved
@@ -2906,7 +2907,10 @@ and reported success). The
 **Data locations** panel has one row per location (Workspaces folder, Results registry, Import
 folder, Training evidence folders; on `claude/datasets-pipeline` since 2026-11-29 also the Source
 files folder, "Ontology and annotation files that Datasets downloads or adds, kept once by
-content. Needed to download, add or build."): what needs it, what is in effect and where it came from
+content. Needed to download, add or build."; since 2026-12-01 also the Transfer folder, "Where
+Datasets writes and reads packages, usually a USB drive's folder. Optional.", whose folder not
+there now, its drive unplugged, reads "○ Not there now" with the next step "If it is on a USB
+drive, plug the drive in on the server.", never "Not usable"): what needs it, what is in effect and where it came from
 ("Saved in Settings", "Set when the service started"), and a path box. A row with nothing in
 effect keeps its box open ("Set to"): that is the next step. A set row shows its value with
 **Change…** in the box's place (since 2026-11-24), which opens the box there ("Change to"), the
@@ -2967,7 +2971,8 @@ and the GPU locks; the Source files folder for a data job. The Source files fold
 registry also wait while a file is being sent from a browser into either of them ("a file is
 being sent from a browser into …"): the gate names no folder, so a send into one holds both, and
 a send ends in minutes. A source URL saved in Datasets › Sources waits for nothing: a job takes
-the addresses in effect when it starts.)*
+the addresses in effect when it starts.)* *(2026-12-01, the package round: the Transfer folder
+waits for a data job, since a package export writes into it and an import reads from it.)*
 
 **A start-time setting wins**: a row set by an environment variable reads "Set when the service
 started"; its box and Save change only the saved value, which reads "Saved, applies when the

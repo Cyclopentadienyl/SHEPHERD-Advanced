@@ -26,7 +26,14 @@ default path, and one directory rule shared with `--registry`.
   (`is_directory`), never `Path.is_dir`, which from Python 3.14 reads an
   unknown state as absent;
 - **each read sees the environment as it is now**: no value is cached (the
-  saved file is read again whenever it changes).
+  saved file is read again whenever it changes);
+- **the transfer folder** (the package round, 2026-12-01, lane P2;
+  `TestTheTransferFolder`): optional, outside the repository, and a folder
+  with nothing at its path now (a drive unplugged) is a state of its own
+  (`Setting.missing`, `DirectoryMissing`), while one that is a file, sits
+  behind a file or is inside the repository is refused as before; its
+  read refuses an overlap with the four older folders a start-up setting
+  made, its saved change waits for a data job, and the one view says it.
 
 Module: tests/unit/test_server_settings.py
 """
@@ -53,6 +60,8 @@ REFUSED_AT_START = {
                                 "(Ref: SHEPHERD_WORKSPACES_ROOT) is refused: ",
     "SHEPHERD_REGISTRY": "The results registry set at start (Ref: SHEPHERD_REGISTRY) is refused: ",
     "SHEPHERD_INTAKE_DIR": "The import folder set at start (Ref: SHEPHERD_INTAKE_DIR) is refused: ",
+    "SHEPHERD_TRANSFER_DIR": "The transfer folder set at start (Ref: SHEPHERD_TRANSFER_DIR) is "
+                             "refused: ",
     "SHEPHERD_TRAINING_EVIDENCE_DIRS": "The training evidence folders set at start "
                                        "(Ref: SHEPHERD_TRAINING_EVIDENCE_DIRS) are refused: ",
 }
@@ -247,12 +256,14 @@ class TestADirectoryThatCannotBeChecked:
 
     @pytest.mark.parametrize("reader, key", [
         (ss.workspaces_root, "WORKSPACES_ROOT"), (ss.cohort_registry, "REGISTRY"),
-        (ss.intake_directory, "INTAKE_DIR"),
+        (ss.intake_directory, "INTAKE_DIR"), (ss.transfer_directory, "TRANSFER_DIR"),
     ])
     def test_each_required_setting_is_refused_not_raised(self, locked, reader, key):
+        """The transfer folder too (the package round): a state that cannot be learned is
+        refused, never said "not there now"."""
         setting = reader(_env(**{key: str(locked)}))
         assert setting.value is None and "cannot be checked" in setting.problem
-        assert not setting.available and setting.note is None
+        assert not setting.available and setting.note is None and not setting.missing
 
     def test_the_optional_evidence_setting_keeps_it_and_says_why(self, locked, tmp_path):
         """P2-B of the K8-6 completion review. The entry is optional evidence:
@@ -272,7 +283,7 @@ class TestADirectoryThatCannotBeChecked:
 
     def test_a_status_view_still_reads_every_setting(self, locked):
         settings = ss.all_settings(_env(REGISTRY=str(locked), WORKSPACES_ROOT=str(locked)))
-        assert len(settings) == 6
+        assert len(settings) == 7
         assert "cannot be checked" in settings[2].problem
 
     def test_validate_registry_refuses_it_too(self, locked):
@@ -490,7 +501,8 @@ def test_all_settings_in_the_documented_order():
     names = [setting.variable for setting in ss.all_settings({})]
     assert names == [
         "SHEPHERD_DEPLOYMENT_MODE", "SHEPHERD_WORKSPACES_ROOT", "SHEPHERD_REGISTRY",
-        "SHEPHERD_INTAKE_DIR", "SHEPHERD_SOURCES_DIR", "SHEPHERD_TRAINING_EVIDENCE_DIRS",
+        "SHEPHERD_INTAKE_DIR", "SHEPHERD_SOURCES_DIR", "SHEPHERD_TRANSFER_DIR",
+        "SHEPHERD_TRAINING_EVIDENCE_DIRS",
     ]
 
 
@@ -915,7 +927,8 @@ class TestAnUnreadableFile:
         assert says in read.problem and read.repairable
         for setting, name in zip(ss.all_settings(environ)[1:],
                                  ("workspaces folder", "results registry", "import folder",
-                                  "source files folder", "training evidence folders"),
+                                  "source files folder", "transfer folder",
+                                  "training evidence folders"),
                                  strict=True):
             assert setting.value is None and not setting.unset and setting.source is None
             assert setting.problem == (f"{read.problem}: the {name} is not known. Fix it in "
@@ -1403,11 +1416,12 @@ class TestTheOneViewOfTheDataLocations:
         environ = {**environ, ss.ENV_REGISTRY: "clinic/MRN 0012345/registry",
                    ss.ENV_INTAKE_DIR: "~/intake/Jane Doe",
                    ss.ENV_SOURCES_DIR: "src/MRN 5 sources",
+                   ss.ENV_TRANSFER_DIR: "usb/MRN 7 packages",
                    ss.ENV_TRAINING_EVIDENCE_DIRS: "ev/MRN 99"}
         view = deployment_view(environ)
         hidden = as_dict(view, paths_shown=False)
         said = json.dumps(hidden, ensure_ascii=False)
-        for given in ("rel/ws", "clinic", "MRN", "Jane", "Doe", "ev/", "src/"):
+        for given in ("rel/ws", "clinic", "MRN", "Jane", "Doe", "ev/", "src/", "usb/"):
             assert given not in said, given
         problems = {f["key"]: f["problem"] for f in hidden["fields"]}
         assert problems["registry"] == ("Results registry set when the service started is "
@@ -1420,6 +1434,9 @@ class TestTheOneViewOfTheDataLocations:
         assert problems["sources_dir"] == ("Source files folder set when the service started "
                                            "is refused: an operator sees why in Settings › "
                                            "Data locations.")
+        assert problems["transfer_dir"] == ("Transfer folder set when the service started is "
+                                            "refused: an operator sees why in Settings › Data "
+                                            "locations.")
         assert hidden["gpu_lock"]["problem"].startswith("The GPU lock cannot be used")
         assert all(f["set"] for f in hidden["fields"])
         shown = {f["key"]: f["problem"] for f in as_dict(view, paths_shown=True)["fields"]}
@@ -1508,6 +1525,170 @@ class TestTheOneViewOfTheDataLocations:
 
 
 # ---------------------------------------------------------------------------
+# The transfer folder (the package round, 2026-12-01, lane P2: SPEC D, G.1 "Settings (P2)")
+# ---------------------------------------------------------------------------
+class TestTheTransferFolder:
+    """`transfer_directory` (D.1, D.2): optional, outside the repository, and a folder with
+    nothing at its path now (its USB drive unplugged, a desktop automount gone with it) is a
+    state of its own, `Setting.missing`; anything else that is not a directory is refused as
+    before. Its read refuses an overlap a start-up setting made with each of the four older
+    folders it is kept apart from (D.5), its saved change waits for a data job, and the one
+    view says its row and its state."""
+
+    def test_unset_turns_the_packages_off_and_is_not_missing(self):
+        setting = ss.transfer_directory({})
+        assert setting.value is None and setting.unset and not setting.missing
+        assert setting.source is None and setting.problem.endswith("Ref: SHEPHERD_TRANSFER_DIR")
+
+    def test_an_existing_absolute_directory_outside_the_repository_is_resolved(self, tmp_path):
+        (tmp_path / "usb").mkdir()
+        (tmp_path / "link").symlink_to(tmp_path / "usb")
+        setting = ss.transfer_directory(_env(TRANSFER_DIR=str(tmp_path / "link")))
+        assert setting.available and setting.value == (tmp_path / "usb").resolve()
+        assert not setting.missing and setting.source == ss.SOURCE_ENVIRONMENT
+
+    @pytest.mark.parametrize("given, fragment, missing", [
+        (lambda tmp: str(tmp / "unplugged"), "does not exist", True),
+        (lambda tmp: str(tmp / "to-unplugged"), "does not exist", True),
+        (lambda tmp: str(tmp / "file"), "not a directory", False),
+        (lambda tmp: str(tmp / "file" / "below"), "does not exist", False),
+        (lambda tmp: "relative/usb", "not an absolute path", False),
+        (lambda tmp: str(REPO_ROOT / "data"), "inside the repository", False),
+        (lambda tmp: str(tmp / "into-repo"), "inside the repository", False),
+    ], ids=["nothing-there", "link-to-nothing", "a-file", "behind-a-file", "relative",
+            "inside", "link-inside"])
+    def test_missing_is_said_only_when_nothing_is_at_the_path(self, tmp_path, given, fragment,
+                                                              missing):
+        """G.1: `Setting.missing` is True only when nothing is at the resolved path (a link
+        whose target is gone included); a file there, a parent that is a file, a relative path
+        or one inside the repository is refused as any folder is, and not missing."""
+        (tmp_path / "file").write_text("x")
+        (tmp_path / "to-unplugged").symlink_to(tmp_path / "media" / "usb")
+        (tmp_path / "into-repo").symlink_to(REPO_ROOT / "src")
+        setting = ss.transfer_directory(_env(TRANSFER_DIR=given(tmp_path)))
+        assert setting.value is None and not setting.available and not setting.unset
+        assert setting.missing is missing
+        assert setting.problem.startswith(REFUSED_AT_START["SHEPHERD_TRANSFER_DIR"])
+        assert fragment in setting.problem
+        assert setting.problem.endswith("Datasets cannot export or import a package until it "
+                                        "is corrected.")
+
+    def test_every_other_reader_is_unaffected(self, tmp_path):
+        """D.2: a workspaces folder, a registry, an import or source files folder that is not
+        there is refused as before, never said "missing": only the transfer folder's reader
+        says it as a state of its own."""
+        gone = str(tmp_path / "gone")
+        for reader, name in ((ss.workspaces_root, "WORKSPACES_ROOT"), (ss.cohort_registry, "REGISTRY"),
+                             (ss.intake_directory, "INTAKE_DIR"),
+                             (ss.sources_directory, "SOURCES_DIR")):
+            setting = reader(_env(**{name: gone}))
+            assert setting.value is None and "does not exist" in setting.problem, name
+            assert setting.missing is False, name
+
+    def test_the_rule_raises_directory_missing_only_for_nothing_there(self, tmp_path):
+        """`check_operator_directory`: `DirectoryMissing`, a `DirectoryRefused` in the words of
+        any directory that is not there, only when nothing is at the resolved path."""
+        (tmp_path / "file").write_text("x")
+        rule = {"what": "the folder", "holds": "files", "outside_repository": False}
+        with pytest.raises(ss.DirectoryMissing, match="does not exist or is not a directory"):
+            ss.check_operator_directory(str(tmp_path / "gone"), **rule)
+        assert issubclass(ss.DirectoryMissing, ss.DirectoryRefused)
+        for given in (tmp_path / "file", tmp_path / "file" / "below"):
+            with pytest.raises(ss.DirectoryRefused) as refused:
+                ss.check_operator_directory(str(given), **rule)
+            assert not isinstance(refused.value, ss.DirectoryMissing), given
+
+    def test_a_save_needs_the_folder_there(self, tmp_path):
+        """D.1: Save still requires an existing folder, so it is chosen while the drive is
+        mounted: the save's check refuses a folder not there."""
+        with pytest.raises(ss.DirectoryMissing):
+            ss.check_data_location("transfer_dir", str(tmp_path / "unplugged"))
+        (tmp_path / "usb").mkdir()
+        assert ss.check_data_location("transfer_dir", str(tmp_path / "usb")) == (
+            (tmp_path / "usb").resolve(), None)
+
+    @pytest.mark.parametrize("older", ["workspaces_root", "registry", "intake_dir", "sources_dir"])
+    def test_a_read_refuses_an_overlap_a_start_up_setting_made_with_each_older_folder(
+            self, saved_file, tmp_path, older):
+        """A save cannot see a variable set at a later start: the transfer folder's read refuses
+        an overlap with each folder it is kept apart from as that folder is in effect, in the
+        pair's words (`APART_WHY`, by the newer key), and that folder's own read stays as it
+        was: only the newer of the pair is refused."""
+        readers = {"workspaces_root": ss.workspaces_root, "registry": ss.cohort_registry,
+                   "intake_dir": ss.intake_directory, "sources_dir": ss.sources_directory}
+        path, environ = saved_file
+        outer = tmp_path / "outer"
+        (outer / "usb").mkdir(parents=True)
+        _write_saved(path, {"transfer_dir": str(outer / "usb")})
+        assert ss.transfer_directory(environ).available
+        environ = {**environ, ss.SAVED_VARIABLES[older]: str(outer)}
+        refused = ss.transfer_directory(environ)
+        assert refused.value is None and refused.source == "saved" and not refused.missing
+        assert refused.problem.startswith("The transfer folder saved in Settings is refused: the "
+                                          f"transfer folder {(outer / 'usb').resolve()} lies inside "
+                                          f"{ss.FIELD_NAMES[older]} {outer.resolve()}. ")
+        assert ss.APART_WHY["transfer_dir"] in refused.problem
+        assert readers[older](environ).available, "the older folder's read does not look back"
+
+    def test_its_saved_change_waits_for_a_data_job_only(self, saved_file, tmp_path):
+        """D.5: `APPLY_GATES["transfer_dir"] == ("data",)`: a package export writes into it and
+        an import reads from it, both data jobs; a GPU job does not hold it."""
+        from src.utils import settings_store
+
+        assert settings_store.APPLY_GATES["transfer_dir"] == ("data",)
+        path, environ = saved_file
+        for name in ("a", "b"):
+            (tmp_path / name).mkdir()
+        _write_saved(path, {"transfer_dir": str(tmp_path / "a")},
+                     saved={"transfer_dir": str(tmp_path / "b")})
+        data_job = "a package export is running in this service's job runner (job export-1)"
+        waits = settings_store.apply_saved(environ, busy={"data": data_job}.get)
+        assert not waits.applied and waits.pending
+        assert waits.pending_reasons == {
+            "transfer_dir": f"{data_job}, so {settings_store.APPLIES_LATER}"}
+        assert ss.transfer_directory(environ).value == (tmp_path / "a").resolve()
+        done = settings_store.apply_saved(environ, busy={"gpu": "training is running"}.get)
+        assert done.applied and done.applied_keys == ("transfer_dir",)
+        assert ss.transfer_directory(environ).value == (tmp_path / "b").resolve()
+
+    def test_the_one_view_says_its_row_and_a_folder_not_there_now(self, saved_file, tmp_path):
+        """`deployment_view`: the row after the source files folder with its words
+        (`FIELD_WORDS`), and a folder not there now said as such (`missing`) in the view, the
+        route's answer (paths hidden too) and the text form; set alone, it is no first start."""
+        import json
+
+        from src.utils.deployment_view import FIELD_WORDS, as_dict, deployment_view, text_lines
+
+        assert FIELD_WORDS["transfer_dir"] == (
+            "Transfer folder",
+            "Where Datasets writes and reads packages, usually a USB drive's folder. Optional.")
+        path, environ = saved_file
+        usb = tmp_path / "usb"
+        usb.mkdir()
+        _write_saved(path, {"transfer_dir": str(usb)})
+        view = deployment_view(environ)
+        assert [item.key for item in view.fields] == [
+            "workspaces_root", "registry", "intake_dir", "sources_dir", "transfer_dir",
+            "training_evidence_dirs"]
+        item = view.field("transfer_dir")
+        assert item.value == str(usb.resolve()) and not item.missing and not item.optional
+        usb.rmdir()
+        view = deployment_view(environ)
+        item = view.field("transfer_dir")
+        assert item.value is None and item.missing and not item.unset
+        assert (item.configured, item.source) == (str(usb), "saved")
+        assert not view.nothing_set
+        for shown in (True, False):
+            answer = as_dict(view, paths_shown=shown)
+            row = next(f for f in answer["fields"] if f["key"] == "transfer_dir")
+            assert row["missing"] is True and row["set"] is True
+            assert (str(usb) in json.dumps(answer)) is shown
+        assert f"  set to:    {usb} (not there now)" in text_lines(view)
+        assert all(not row["missing"] for row in as_dict(view, paths_shown=True)["fields"]
+                   if row["key"] != "transfer_dir")
+
+
+# ---------------------------------------------------------------------------
 # The notices: a setting's state in parts, the whole sentences from the same parts
 # ---------------------------------------------------------------------------
 #: The whole sentences the CLI, the API and the logs say, byte for byte (the
@@ -1538,6 +1719,12 @@ WHOLE = {
         "files. Choose it in Settings › Data locations: a folder outside the repository, apart "
         "from the workspaces folder and the results registry; its Create suggested folder makes "
         "SHEPHERD-data/sources in the service account's home folder. Ref: SHEPHERD_SOURCES_DIR"),
+    # The package round (2026-12-01, lane P2): the transfer folder.
+    "TRANSFER_DIR_NOT_SET": (
+        "No transfer folder is set, so Datasets cannot export or import a package. Choose it in "
+        "Settings › Data locations: usually the folder a USB drive is mounted at on this server, "
+        "apart from the workspaces, source files and import folders and the results registry. "
+        "Ref: SHEPHERD_TRANSFER_DIR"),
 }
 #: Each notice beside its whole sentence, and the facts the sentence says that
 #: its parts must say too.
@@ -1560,6 +1747,11 @@ NOTICE_OF = {
         "a folder outside the repository", "apart from the workspaces folder and the results "
         "registry", "SHEPHERD-data/sources in the service account's home folder",
         "Create suggested folder", "SHEPHERD_SOURCES_DIR")),
+    "TRANSFER_DIR_NOT_SET": ("TRANSFER_DIR_NOTICE", (
+        "No transfer folder is set", "Settings › Data locations", "package",
+        "the folder a USB drive is mounted at on this server",
+        "the workspaces, source files and import folders and the results registry",
+        "SHEPHERD_TRANSFER_DIR")),
 }
 
 
@@ -1586,6 +1778,7 @@ def test_each_whole_sentence_is_unchanged_and_its_notice_says_every_fact(name):
     assert ss.cohort_registry({}).problem == WHOLE["REGISTRY_NOT_SET"]
     assert ss.intake_directory({}).problem == WHOLE["INTAKE_DIR_NOT_SET"]
     assert ss.sources_directory({}).problem == WHOLE["SOURCES_DIR_NOT_SET"]
+    assert ss.transfer_directory({}).problem == WHOLE["TRANSFER_DIR_NOT_SET"]
 
 
 def test_the_notices_parts_are_short_front_loaded_and_name_no_server_path():
@@ -1596,18 +1789,20 @@ def test_the_notices_parts_are_short_front_loaded_and_name_no_server_path():
     each term said once across the three notices (one screen may merge them);
     the codes only in the Ref items; and no server path anywhere."""
     notices = (ss.WORKSPACES_ROOT_NOTICE, ss.GPU_LOCK_NOTICE, ss.REGISTRY_NOTICE,
-               ss.INTAKE_DIR_NOTICE, ss.SOURCES_DIR_NOTICE)
+               ss.INTAKE_DIR_NOTICE, ss.SOURCES_DIR_NOTICE, ss.TRANSFER_DIR_NOTICE)
     assert [n.key for n in notices] == ["workspaces_root", "gpu_lock", "registry", "intake_dir",
-                                        "sources_dir"]
+                                        "sources_dir", "transfer_dir"]
     assert ss.GPU_LOCK_NOTICE.cause == "workspaces_root"
     assert ss.WORKSPACES_ROOT_NOTICE.cause is None and ss.REGISTRY_NOTICE.cause is None
     assert ss.INTAKE_DIR_NOTICE.cause is None and ss.SOURCES_DIR_NOTICE.cause is None
+    assert ss.TRANSFER_DIR_NOTICE.cause is None
     assert ss.SOURCES_DIR_NOTICE.name == "Source files folder"
+    assert ss.TRANSFER_DIR_NOTICE.name == "Transfer folder"
     terms = []
     for n in notices:
         assert n.summary.endswith(".") and len(n.summary) <= 60, n.summary
         assert n.summary.split()[:2] in (["No", "workspaces"], ["No", "results"], ["GPU", "jobs"],
-                                         ["No", "import"], ["No", "source"])
+                                         ["No", "import"], ["No", "source"], ["No", "transfer"])
         assert n.short == n.short.strip() and not n.short.endswith(".") and len(n.short) <= 40
         assert n.short[0].islower() or n.short.startswith("GPU"), n.short
         assert n.action == "Choose one in Settings › Data locations"
@@ -1621,3 +1816,35 @@ def test_the_notices_parts_are_short_front_loaded_and_name_no_server_path():
         for part in (n.summary, n.short, n.action, *n.details, *n.ref):
             assert "/home" not in part and not part.startswith("/") and " /" not in part, part
     assert len(terms) == len(set(terms)), terms
+
+
+def test_the_transfer_folders_two_notices_say_the_specs_words():
+    """The package round (2026-12-01, D.2 and E.11): unset, the transfer folder's notice is a
+    setup step like the other folders' (its details' first term "Carries" for E.11's "Holds",
+    which the registry's notice already says: each term once across the notices); set and not
+    there now (its drive unplugged), a notice of its own in neutral words that never say
+    "refused" or "cannot be used", whose next step names the drive first and its place in the
+    GUI as its tail (the link draws that place as one unit)."""
+    unset = ss.TRANSFER_DIR_NOTICE
+    assert (unset.summary, unset.action) == ("No transfer folder is set.",
+                                             "Choose one in Settings › Data locations")
+    assert unset.details == (
+        "Carries: packages of workspaces and models, for another server or from one",
+        "Usually: the folder a USB drive is mounted at on this server",
+        "Kept apart: from the workspaces, source files and import folders and the results "
+        "registry")
+    assert unset.ref == ("SHEPHERD_TRANSFER_DIR",)
+    gone = ss.TRANSFER_DIR_MISSING_NOTICE
+    assert gone.key == "transfer_dir_missing" and gone.key != unset.key
+    assert gone.summary == "The transfer folder is not there now."
+    assert gone.action == ("Plug in its drive on the server, or choose another folder in "
+                           "Settings › Data locations")
+    assert gone.action.endswith(ss.PLACE_NAMES[gone.target])
+    assert gone.target == ss.DATA_LOCATIONS_TARGET and gone.name == ss.TRANSFER_FOLDER
+    assert gone.short == "the transfer folder is not there now" and len(gone.short) <= 40
+    assert gone.ref == ("SHEPHERD_TRANSFER_DIR",) and gone.cause is None
+    for row in gone.details:
+        term, _, text = row.partition(": ")
+        assert term and text and term[0].isupper() and not text.endswith("."), row
+    said = " ".join((gone.summary, gone.short, gone.action, *gone.details)).lower()
+    assert not any(word in said for word in ("refused", "cannot be used", "not usable", "/"))

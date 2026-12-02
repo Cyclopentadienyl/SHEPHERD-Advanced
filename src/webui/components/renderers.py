@@ -46,6 +46,8 @@ from src.config.server_settings import (
     REGISTRY_NOTICE,
     SEVERAL_ACTIONS,
     SOURCES_DIR_NOTICE,
+    TRANSFER_DIR_MISSING_NOTICE,
+    TRANSFER_DIR_NOTICE,
     WORKSPACES_ROOT_NOTICE,
 )
 from src.evaluation.caveats import (
@@ -1347,19 +1349,25 @@ class Reason(NamedTuple):
 #: **Every cause's phrase and source, the one table** (R-WHY): two causes are
 #: always two phrases, never one merged to save words. A setting set and not
 #: usable is a cause of its own (``*_unusable``), apart from the same
-#: setting unset.
+#: setting unset; so is a transfer folder set and not there now
+#: (``transfer_dir_missing``, its own notice: the package round, D.2).
 REASONS: Dict[str, Reason] = {
     "d8": Reason(OPERATOR_ONLY, "chip", D8_WHY_ID, CHIP_TITLES["d8"]),
     "workspaces_root": Reason("Needs a workspaces folder", "notice", WORKSPACES_ROOT_NOTICE.key),
     "registry": Reason("Needs a results registry", "notice", REGISTRY_NOTICE.key),
     "intake": Reason("Needs an import folder", "notice", INTAKE_DIR_NOTICE.key),
     "sources_dir": Reason("Needs a source files folder", "notice", SOURCES_DIR_NOTICE.key),
+    "transfer_dir": Reason("Needs a transfer folder", "notice", TRANSFER_DIR_NOTICE.key),
     "workspaces_root_unusable": Reason("Workspaces folder not usable", "notice",
                                        WORKSPACES_ROOT_NOTICE.key),
     "registry_unusable": Reason("Results registry not usable", "notice", REGISTRY_NOTICE.key),
     "intake_unusable": Reason("Import folder not usable", "notice", INTAKE_DIR_NOTICE.key),
     "sources_dir_unusable": Reason("Source files folder not usable", "notice",
                                    SOURCES_DIR_NOTICE.key),
+    "transfer_dir_unusable": Reason("Transfer folder not usable", "notice",
+                                    TRANSFER_DIR_NOTICE.key),
+    "transfer_dir_missing": Reason("Transfer folder not found", "notice",
+                                   TRANSFER_DIR_MISSING_NOTICE.key),
     "gpu_busy": Reason("GPU in use", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
     "gpu_problem": Reason("GPU lock not usable", "chip", GPU_TEXT_ID, CHIP_TITLES["gpu"]),
 }
@@ -1367,11 +1375,14 @@ REASONS: Dict[str, Reason] = {
 REASON_PHRASES: Dict[str, str] = {key: reason.phrase for key, reason in REASONS.items()}
 #: A notice's key as a cause key (``intake_dir`` is the cause ``intake``).
 _NOTICE_CAUSE = {WORKSPACES_ROOT_NOTICE.key: "workspaces_root", REGISTRY_NOTICE.key: "registry",
-                 INTAKE_DIR_NOTICE.key: "intake", SOURCES_DIR_NOTICE.key: "sources_dir"}
+                 INTAKE_DIR_NOTICE.key: "intake", SOURCES_DIR_NOTICE.key: "sources_dir",
+                 TRANSFER_DIR_NOTICE.key: "transfer_dir",
+                 TRANSFER_DIR_MISSING_NOTICE.key: "transfer_dir_missing"}
 #: Where each notice's next step is in the GUI, for a phrase whose notice the
 #: screen does not draw.
 _NOTICE_TARGET = {n.key: n.target for n in (WORKSPACES_ROOT_NOTICE, REGISTRY_NOTICE,
                                             INTAKE_DIR_NOTICE, SOURCES_DIR_NOTICE,
+                                            TRANSFER_DIR_NOTICE, TRANSFER_DIR_MISSING_NOTICE,
                                             GPU_LOCK_NOTICE)}
 
 
@@ -1379,9 +1390,10 @@ def reason_key(cause: Any) -> Optional[str]:
     """**The cause key of `cause`**: a key of `REASONS` as it is, or a
     notice (`_as_notice`) by its key and kind, never by its words: a setting
     unset is its own cause; set and not usable (kind ``error``), its
-    ``*_unusable`` cause; the GPU lock's notice, the cause it follows from (no
-    workspaces folder) or, set and not usable, ``gpu_problem``. None for no
-    known cause."""
+    ``*_unusable`` cause; a transfer folder not there now, its own notice's
+    cause (``transfer_dir_missing``); the GPU lock's notice, the cause it
+    follows from (no workspaces folder) or, set and not usable,
+    ``gpu_problem``. None for no known cause."""
     if isinstance(cause, str) and cause in REASONS:
         return cause
     found = _as_notice(cause)

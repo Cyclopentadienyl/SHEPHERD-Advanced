@@ -16,7 +16,10 @@ variables before the start. These pin the panel that replaced that:
 - a pending change says why, with Apply; an unreadable file has one notice
   and Replace, Save off and Create hidden;
 - a read-only request sees no path, every control locked with D8's reason;
-- every value shown is escaped; Stop service asks before it stops.
+- every value shown is escaped; Stop service asks before it stops;
+- the transfer folder (the package round, 2026-12-01, lane P2): a folder not
+  there now (its drive unplugged) reads in neutral words with its next step,
+  never "Not usable", and a page says it by its own notice and phrase.
 
 Every test reads and writes a settings file and folders of its own
 (`tests/conftest.py` points ``SHEPHERD_SETTINGS_FILE`` at an empty directory;
@@ -39,9 +42,11 @@ from src.config import server_settings  # noqa: E402
 from src.config.deployment_settings import ENV_SETTINGS_FILE, SUGGESTED  # noqa: E402
 from tests.fixtures.operator_access import gradio_request, operator_request  # noqa: E402
 
-KEYS = ("workspaces_root", "registry", "intake_dir", "sources_dir", "training_evidence_dirs")
+KEYS = ("workspaces_root", "registry", "intake_dir", "sources_dir", "transfer_dir",
+        "training_evidence_dirs")
 ENV = {"workspaces_root": "SHEPHERD_WORKSPACES_ROOT", "registry": "SHEPHERD_REGISTRY",
        "intake_dir": "SHEPHERD_INTAKE_DIR", "sources_dir": "SHEPHERD_SOURCES_DIR",
+       "transfer_dir": "SHEPHERD_TRANSFER_DIR",
        "training_evidence_dirs": "SHEPHERD_TRAINING_EVIDENCE_DIRS"}
 
 
@@ -1648,7 +1653,9 @@ def test_in_a_browser_the_rows_share_their_columns_and_a_path_reads(dl, tmp_path
     windows, a laptop and the display floor: the rows share their columns
     (`_columns_problems`), and at the owner's window all its rows and "Where these are kept
     ›" stay in the panel's body or the body says more is below (SW-LK1's done-when; five rows,
-    which run past it, since the Datasets round's source files folder, 2026-11-29). The same
+    which run past it, since the Datasets round's source files folder, 2026-11-29; six since
+    the package round's transfer folder, 2026-12-01, here set at start and not there now, its
+    path under "○ Not there now" read as the registry's is). The same
     for a read-only viewer, whose paths are
     hidden and whose rows say why they are locked (the sweep's L7 check, D6: each row's lock
     line under its buttons made the body 28 px taller than its room at 1850 x 960)."""
@@ -1667,6 +1674,8 @@ def test_in_a_browser_the_rows_share_their_columns_and_a_path_reads(dl, tmp_path
     registry = tmp_path / "a-results-registry-folder-kept-on-the-server" / "for-the-cohort-versions" / "registry"
     registry.mkdir(parents=True, mode=0o700)
     monkeypatch.setenv(ENV["registry"], str(registry))
+    # The package round (2026-12-01): a transfer folder set at start whose drive is unplugged.
+    monkeypatch.setenv(ENV["transfer_dir"], str(tmp_path / "media" / "usb-drive-unplugged"))
     sizes = ([1850, 960], [1550, 830], [1366, 768], [1280, 720])
     stops = [{"size": size, "page": "settings", "focus": False} for size in sizes]
     with served(create_gradio_app(), **mount_options()) as base:
@@ -1676,15 +1685,16 @@ def test_in_a_browser_the_rows_share_their_columns_and_a_path_reads(dl, tmp_path
         rows = stop["extra"]["rows"]
         assert len(rows) == len(KEYS) and all((row["box"] and row["check"]) or row["change"]
                                               for row in rows), stop
-        assert [row["id"] for row in rows if row["path"]] == (["dl_row_registry"] if operator
-                                                              else []), stop
+        assert [row["id"] for row in rows if row["path"]] == (
+            ["dl_row_registry", "dl_row_transfer_dir"] if operator else []), stop
         assert [row["id"] for row in rows if row["create"]] == [
             "dl_row_workspaces_root", "dl_row_intake_dir", "dl_row_sources_dir"], stop
         problems += _columns_problems(stop)
         if stop["size"] == "1850x960":
             # SW-LK1's done-when: every row and its links in view, or the region says more is
             # below (the shared scroll cue). Five rows since the source files folder (the
-            # Datasets round, 2026-11-29) run past the owner's window, with the cue.
+            # Datasets round, 2026-11-29), six since the transfer folder (2026-12-01), run past
+            # the owner's window, with the cue.
             body, last = stop["extra"]["body"], stop["extra"]["where"]
             if last["bottom"] > body["bottom"] + 0.5 and not stop["extra"]["cue"]:
                 problems.append(f"1850x960: Where these are kept › ends at {last['bottom']}, the body at "
@@ -1780,7 +1790,8 @@ def test_a_set_rows_change_shares_the_line_its_facts_end_on(dl, tmp_path, monkey
     beside its name, "Change…" on the left (the boxes' column) stood a line under "Advanced:
     source ›" on the right, the last line of each part, so each set row took a line more than it
     needed. Every row set (the workspaces folder and the registry when the service started, the
-    import, source files and evidence folders saved here), for an operator and a read-only viewer ("🔒
+    import, source files, transfer and evidence folders saved here), for an operator and a
+    read-only viewer ("🔒
     Change…" with its phrase), at the owner's window, his Firefox width, 1340 x 800 (a read-only
     name column too narrow for "🔒 Change…" and its phrase) and the display floor: beside, the
     two stand on one line under both parts and end the row; stacked (configured at 1340 and at
@@ -1803,7 +1814,7 @@ def test_a_set_rows_change_shares_the_line_its_facts_end_on(dl, tmp_path, monkey
     for key in ("workspaces_root", "registry"):
         monkeypatch.setenv(ENV[key], str(folders[key]))
     request = operator_request(monkeypatch)
-    for key in ("intake_dir", "sources_dir", "training_evidence_dirs"):
+    for key in ("intake_dir", "sources_dir", "transfer_dir", "training_evidence_dirs"):
         _parts(dl, dl._on_save(key, str(folders[key]), request))
     if not operator:
         monkeypatch.delenv(DEPLOYMENT_MODE)
@@ -1871,7 +1882,7 @@ def test_settings_opened_again_paints_the_set_rows_as_they_were_from_the_first_f
     for key in ("workspaces_root", "registry"):
         monkeypatch.setenv(ENV[key], str(folders[key]))
     request = operator_request(monkeypatch)
-    for key in ("intake_dir", "sources_dir", "training_evidence_dirs"):
+    for key in ("intake_dir", "sources_dir", "transfer_dir", "training_evidence_dirs"):
         _parts(dl, dl._on_save(key, str(folders[key]), request))
     if not operator:
         monkeypatch.delenv(DEPLOYMENT_MODE)
@@ -1914,3 +1925,89 @@ def test_the_settings_help_texts_meet_the_text_budget():
         assert fact.lower() in allocator.lower(), fact
     for fact in ("graph-break", "eager", "GATv2, the one architecture built today", "Restart"):
         assert fact in compile_, fact
+
+
+# ---------------------------------------------------------------------------
+# The transfer folder (the package round, 2026-12-01, lane P2: SPEC D.2, E.11)
+# ---------------------------------------------------------------------------
+def test_a_transfer_folder_not_there_now_reads_neutral_with_its_next_step(dl, monkeypatch,
+                                                                         tmp_path):
+    """D.2, E.11: a transfer folder saved while its USB drive was mounted and not there now (the
+    drive unplugged) is a state of its own, never "Not usable": ○ Not there now with the folder
+    set and its source, and the next step in the Problem's place, no refusal quoted; its box
+    stays open ("Change to") to choose another folder, and the saved value stays. A read-only
+    viewer reads the same state with the path hidden. Plugged in again, the row reads it in
+    effect with no restart. A transfer folder refused for another reason (a file at its path)
+    still reads ✕ Not usable with its Problem: told apart by the reader's flag
+    (`FieldView.missing`), never by the words."""
+    usb = tmp_path / "media" / "usb"
+    usb.mkdir(parents=True)
+    request = operator_request(monkeypatch)
+    _parts(dl, dl._on_save("transfer_dir", str(usb), request))
+    usb.rmdir()                                        # the drive is unplugged
+    row = _parts(dl, dl._on_locations_open(request))[0]["transfer_dir"]
+    state, saved = row["state"]["value"], "Saved in Settings"
+    cells = _cells_text(state)
+    assert cells["In effect"].endswith(f"{dl.NOT_THERE} {usb}\n{saved}"), cells
+    assert "shep-st-neutral" in state and "shep-st-error" not in state
+    assert cells[dl.NEXT_STEP] == dl.NOT_THERE_STEP and "Problem" not in cells, cells
+    assert not any(word in state for word in ("Not usable", "does not exist", "refused"))
+    assert ">Change to<" in row["key"]["value"] and "shep-dl-change" not in row["key"]["value"]
+    assert row["box"]["interactive"] is True and row["save"]["interactive"] is True
+    assert row["create"]["visible"] is False                # no suggested folder for it
+    assert _saved_file()["applied"]["transfer_dir"] == str(usb)
+    # Read-only: the same state, the path hidden.
+    hidden = _parts(dl, dl._on_locations_open(gradio_request(server=("192.0.2.10", 8264))))[0]
+    seen = _cells_text(hidden["transfer_dir"]["state"]["value"])
+    assert seen["In effect"].endswith(f"{dl.NOT_THERE} {dl.PATH_HIDDEN} {saved}"), seen
+    assert seen[dl.NEXT_STEP] == dl.NOT_THERE_STEP
+    assert str(tmp_path) not in json.dumps(hidden["transfer_dir"], default=str)
+    # Plugged in again: in effect, with no restart.
+    usb.mkdir()
+    cells = _cells_text(_parts(dl, dl._on_locations_open(request))[0]["transfer_dir"]["state"]
+                        ["value"])
+    assert cells["In effect"] == f"{usb.resolve()}\n{saved}" and dl.NEXT_STEP not in cells
+    # Something else at its path: refused as any folder is.
+    usb.rmdir()
+    usb.write_text("not a folder")
+    state = _parts(dl, dl._on_locations_open(request))[0]["transfer_dir"]["state"]["value"]
+    cells = _cells_text(state)
+    assert cells["In effect"].endswith(f"Not usable {usb}\n{saved}") and "shep-st-error" in state
+    assert "not a directory" in cells["Problem"] and dl.NEXT_STEP not in cells
+
+
+def test_a_page_says_the_transfer_folder_by_its_state_and_names_it_transfer(tmp_path):
+    """D.2, D.6: `workspaces.setting_notice` chooses the transfer folder's notice by the
+    reader's flags, never its words: unset, its setup notice; not there now (`missing`), its
+    own neutral notice, whose cause and phrase are their own (`renderers.REASONS`: "Transfer
+    folder not found"); refused for another reason, "The transfer folder cannot be used." (kind
+    error) with its own phrase; usable, none. A server text that names a path in it is shown
+    under ``<transfer>`` (`workspaces.path_roots`), never as "a server path"."""
+    from src.webui.components import renderers as r
+    from src.webui.components import workspaces as w
+
+    usb = tmp_path / "usb"
+    environ = {"SHEPHERD_TRANSFER_DIR": str(usb)}
+    unset = w.setting_notice(server_settings.transfer_directory({}))
+    assert (unset["key"], unset["kind"], r.reason_key(unset)) == (
+        "transfer_dir", "neutral", "transfer_dir")
+    assert r.REASON_PHRASES["transfer_dir"] == "Needs a transfer folder"
+    gone = w.setting_notice(server_settings.transfer_directory(environ))
+    assert (gone["key"], gone["kind"], r.reason_key(gone)) == (
+        "transfer_dir_missing", "neutral", "transfer_dir_missing")
+    assert (gone["summary"], gone["action"]) == (
+        server_settings.TRANSFER_DIR_MISSING_NOTICE.summary,
+        server_settings.TRANSFER_DIR_MISSING_NOTICE.action)
+    assert r.REASON_PHRASES["transfer_dir_missing"] == "Transfer folder not found"
+    assert ">Transfer folder not found<" in r.reason_phrase(gone, control="shep-pk-import")
+    usb.write_text("not a folder")
+    broken = w.setting_notice(server_settings.transfer_directory(environ))
+    assert (broken["kind"], broken["summary"], r.reason_key(broken)) == (
+        "error", "The transfer folder cannot be used.", "transfer_dir_unusable")
+    assert r.REASON_PHRASES["transfer_dir_unusable"] == "Transfer folder not usable"
+    usb.unlink()
+    usb.mkdir()
+    assert w.setting_notice(server_settings.transfer_directory(environ)) is None
+    said = w.redact_server(f"Not exported: {usb / 'demo-20261201'} is there already.",
+                           w.path_roots(environ))
+    assert said == "Not exported: <transfer>/demo-20261201 is there already.", said

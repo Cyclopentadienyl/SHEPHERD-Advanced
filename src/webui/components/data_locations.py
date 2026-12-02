@@ -11,13 +11,13 @@ the one view of the data locations (`src.utils.deployment_view`: what
 it shows escaped:
 
 - **Each row** (Workspaces folder, Results registry, Import folder, Source
-  files folder, Training evidence folders) names the folder in plain words
-  and what needs it, then:
+  files folder, Transfer folder, Training evidence folders) names the folder
+  in plain words and what needs it, then:
   *In effect* (the value, or ○ Not set) with its source in plain words
   ("Saved in Settings", "Set when the service started"); *Saved* only when it
   differs from what is in effect (pending, or overridden); a path box with
-  **Check** (the same rule a job's read applies, the source files folder kept
-  apart from the workspaces folder and the registry as a Save keeps it, the
+  **Check** (the same rule a job's read applies, the source files and transfer
+  folders kept apart from the folders `KEPT_APART` names as a Save keeps them, the
   resolved path and, for a folder the server lists, what it holds:
   "2 workspaces") and **Save**, open on a row with nothing in effect
   (the next step) and behind **Change…** on a set row, which opens it in its
@@ -29,6 +29,11 @@ it shows escaped:
   import folder, which hold patient-level data); never a guessed old folder
   or a slot's.
   The variable is named only under "Advanced: source ›".
+- **A folder that is not there now** (`FieldView.missing`: the transfer
+  folder, its USB drive unplugged; the package round, 2026-12-01, E.11) is a
+  neutral state of its own, never "Not usable": ○ Not there now, and the
+  next step (`NOT_THERE`, `NOT_THERE_STEP`) in the Problem's place. Its box
+  stays open, to choose another folder; the one set stays saved.
 - **A box is the reader's**: it is set when the panel first opens and when
   its own row's Save succeeds (`box_value`: the evidence folders' saved list,
   else empty); every other act and answer, another row's Check or Save, a
@@ -140,6 +145,12 @@ PLACEHOLDER = "Folder path on the server"
 EVIDENCE_PLACEHOLDER = "One folder path on the server per line"
 #: The evidence row with nothing set: what that means.
 EVIDENCE_NONE = "None set: the check reads the measured workspace only"
+#: **A folder set and not there now** (`FieldView.missing`, the transfer folder's drive
+#: unplugged: E.11): its neutral state, and the next step said in the Problem's place.
+NOT_THERE = "Not there now"
+NOT_THERE_STEP = "If it is on a USB drive, plug the drive in on the server."
+#: The key of that next step's row.
+NEXT_STEP = "Next step"
 
 #: The folders that hold patient-level data: created 0700 (only the account
 #: that runs the service can open them), as the deployment guide asks.
@@ -216,7 +227,8 @@ def _words(text: Optional[str], shown: bool) -> str:
 
 def state_html(item: FieldView, view: DeploymentView, *, shown: bool) -> str:
     """A row's facts (the module docstring): In effect and its source, Saved
-    when it differs (pending, overridden), the problem or the note. The
+    when it differs (pending, overridden), the problem (for a folder not
+    there now, its next step) or the note. The
     start-up setting is named under its "Advanced: source ›" only
     (`advanced_html`)."""
     rows: List[Tuple[str, str]] = []
@@ -226,6 +238,11 @@ def state_html(item: FieldView, view: DeploymentView, *, shown: bool) -> str:
     path = False
     if item.value is not None:
         effect, path = (_value_html(item.value), True) if shown else (r.e(PATH_HIDDEN), False)
+    elif item.missing and item.configured is not None:
+        # Not there now (a drive unplugged): neutral, never "Not usable" (E.11).
+        path = shown
+        effect = (r.status_mark("neutral", NOT_THERE) + " "
+                  + (_value_html(item.configured) if shown else r.e(PATH_HIDDEN)))
     elif item.configured is not None and item.problem:
         path = shown
         effect = (r.status_mark("error", "Not usable") + " "
@@ -251,7 +268,9 @@ def state_html(item: FieldView, view: DeploymentView, *, shown: bool) -> str:
         else:
             mark = ""
         rows.append(("Saved", f"{saved}<br>{mark}" if mark else saved))
-    if item.problem and not unknown and (item.configured is not None or not item.unset):
+    if item.missing and item.configured is not None:
+        rows.append((NEXT_STEP, f'<span class="shep-dl-problem">{r.e(NOT_THERE_STEP)}</span>'))
+    elif item.problem and not unknown and (item.configured is not None or not item.unset):
         # A refused value in fixed words for a viewer whose paths are hidden:
         # its refusal quotes the value as given (`deployment_view.problem_words`).
         problem = r.e(deployment_view.problem_words(item, paths_shown=shown))
@@ -1089,7 +1108,7 @@ PAGE_CSS = f"""
 
 __all__ = ["APPLY_LABEL", "CANCEL_LABEL", "CHANGE_JS", "CHANGE_KEY", "CHANGE_LABEL",
            "CHECK_LABEL", "CREATE_LABEL", "INTRO", "NOTHING_SET", "NOTHING_SET_DETAILS",
-           "NOTHING_SET_THEN", "SET_KEY",
+           "NOTHING_SET_THEN", "SET_KEY", "NEXT_STEP", "NOT_THERE", "NOT_THERE_STEP",
            "OVERRIDDEN",
            "PAGE_CSS", "PANEL_PARTS", "PATH_HIDDEN", "PRIVATE_KEYS", "REPAIR_LABEL",
            "NAME_LEAST", "NAME_MOST",

@@ -41,6 +41,7 @@ and `configured` (this read point's raw answer), never a reader of their own.
 | `SHEPHERD_REGISTRY` | `registry` | the cohort registry (the `--registry` of the CLI), the only one reports are registered from and cohort versions measured in (`deployment_registry_refusal`) | no cohort feature; every registration and `--cohort` measurement refused |
 | `SHEPHERD_INTAKE_DIR` | `intake_dir` | where an operator places import sources | no import source |
 | `SHEPHERD_SOURCES_DIR` | `sources_dir` | the source files folder: the ontology and annotation files Datasets downloads or adds, kept once by content (`src.kg.source_store`); outside the repository and kept apart from the workspaces folder and the registry (`KEPT_APART`) | nothing can be downloaded, added or built in Datasets |
+| `SHEPHERD_TRANSFER_DIR` | `transfer_dir` | the transfer folder (optional; the package round, 2026-12-01): where Datasets writes a package of a workspace and its models for another server and reads one brought from one, usually the folder a USB drive is mounted at; outside the repository and kept apart from the workspaces, source files and import folders and the registry (`KEPT_APART`). Nothing there now (a drive unplugged) is a state of its own, `Setting.missing` | no package can be exported or imported |
 | `SHEPHERD_TRAINING_EVIDENCE_DIRS` | `training_evidence_dirs` (a list) | R10 evidence directories, `os.pathsep`-separated in the environment (optional); one that cannot be checked is kept and noted | none |
 
 **A saved value is checked like an environment value**, by the same
@@ -68,9 +69,14 @@ variable follows as "Ref:" for a start from the command line (UI-06, item 9).
 **One rule for a directory an operator names** (`check_operator_directory`):
 absolute, resolved, an existing directory, and for the two that hold
 patient-level data (the registry and the intake directory) and the source
-files folder outside the repository after `resolve()`, so a symlink into the
-tree is caught. The source files folder is also kept apart from the workspaces
-folder and the registry (`KEPT_APART`, 2026-11-29). The registry
+files folder and the transfer folder outside the repository after `resolve()`,
+so a symlink into the tree is caught. The source files folder is also kept
+apart from the workspaces folder and the registry (`KEPT_APART`, 2026-11-29),
+and the transfer folder from those three and the import folder (2026-12-01).
+**A transfer folder with nothing at its path** (a drive unplugged from a
+desktop automount) is refused as every folder that is not there is, by the
+`DirectoryMissing` refusal, and its reader says so as a state of its own
+(`Setting.missing`), which the pages say in neutral words. The registry
 rule is `check_registry_root`, and `src.evaluation.cohort_registry.
 validate_registry` applies the same function, so `--registry` on the command line
 and the service's registry are one rule. It lives here, below
@@ -143,7 +149,9 @@ from src.config.deployment_settings import (
     KEY_REGISTRY,
     KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
+    KEY_TRANSFER_DIR,
     KEY_WORKSPACES_ROOT,
+    PATH_KEYS,
 )
 
 #: The repository this module is part of. Computed from this file, as
@@ -155,6 +163,7 @@ ENV_WORKSPACES_ROOT = "SHEPHERD_WORKSPACES_ROOT"
 ENV_REGISTRY = "SHEPHERD_REGISTRY"
 ENV_INTAKE_DIR = "SHEPHERD_INTAKE_DIR"
 ENV_SOURCES_DIR = "SHEPHERD_SOURCES_DIR"
+ENV_TRANSFER_DIR = "SHEPHERD_TRANSFER_DIR"
 ENV_TRAINING_EVIDENCE_DIRS = "SHEPHERD_TRAINING_EVIDENCE_DIRS"
 #: The launcher's mark of the local start (`deployment_mode`): set by it, to
 #: `LOCAL_ENTRY`, only for ``--local-entry`` and a loopback bind; an operator
@@ -195,12 +204,14 @@ PATIENT_LEVEL_DATA = "patient-level data"
 
 __all__ = [
     "ACCEPTS_NETWORK_BIND",
+    "APART_WHY",
     "BindDecision",
     "CHOOSE_IN_DATA_LOCATIONS",
     "CHOOSE_THEM_IN_DATA_LOCATIONS",
     "CREATE_SUGGESTED",
     "DATA_LOCATIONS_TARGET",
     "DEFAULT_BIND_HOST",
+    "DirectoryMissing",
     "DirectoryRefused",
     "DirectoryUncheckable",
     "ENV_ACCEPT_UNAUTHENTICATED_NETWORK_BIND",
@@ -212,6 +223,7 @@ __all__ = [
     "ENV_REGISTRY",
     "ENV_SOURCES_DIR",
     "ENV_TRAINING_EVIDENCE_DIRS",
+    "ENV_TRANSFER_DIR",
     "ENV_WORKSPACES_ROOT",
     "FIELD_NAMES",
     "GPU_LOCK_FILE_NAME",
@@ -227,6 +239,7 @@ __all__ = [
     "NO_IMPORT_FOLDER",
     "NO_RESULTS_REGISTRY",
     "NO_SOURCES_FOLDER",
+    "NO_TRANSFER_FOLDER",
     "NO_WORKSPACES_FOLDER",
     "Notice",
     "OPEN_DATA_LOCATIONS",
@@ -250,6 +263,10 @@ __all__ = [
     "SUGGESTED_SOURCES",
     "SUGGESTED_WORKSPACES",
     "Setting",
+    "TRANSFER_DIR_MISSING_NOTICE",
+    "TRANSFER_DIR_NOTICE",
+    "TRANSFER_DIR_NOT_SET",
+    "TRANSFER_FOLDER",
     "WORKSPACES_FOLDER",
     "WORKSPACES_ROOT_NOTICE",
     "WORKSPACES_ROOT_NOT_SET",
@@ -274,6 +291,7 @@ __all__ = [
     "sources_directory",
     "startup_bind",
     "training_evidence_dirs",
+    "transfer_directory",
     "workspaces_root",
 ]
 
@@ -297,6 +315,18 @@ class DirectoryUncheckable(DirectoryRefused):
         super().__init__(message)
         self.path = path
         self.reason = reason
+
+
+class DirectoryMissing(DirectoryRefused):
+    """A directory an operator named with nothing at its resolved path: no
+    file, no directory, no link (the package round, 2026-12-01, D.2: a
+    transfer folder on a drive that is not plugged in, a desktop automount's
+    ``/media/<account>/<label>`` gone with it). Its words are those of any
+    directory that is not there ("does not exist or is not a directory"):
+    a caller tells it apart by its type, never by the words. A
+    `DirectoryRefused`, so every directory is refused for it as before; a
+    path that holds something that is not a directory, or that cannot be
+    reached as one (a parent that is a file), is not missing."""
 
 
 #: The stat errors that say a path is not a directory and cannot be one: it is
@@ -364,6 +394,12 @@ class Setting(NamedTuple):
     `SOURCE_SAVED`, `SOURCE_LOCAL_DEFAULT`), for a refused value too; None
     when nothing is set or the saved file that would hold it cannot be read.
     `variable` is the setting's environment variable whatever the source.
+    `missing` (the package round, 2026-12-01): the value set names a folder
+    with nothing at its path now (`DirectoryMissing`), for a setting whose
+    reader says that as a state of its own (the transfer folder: its drive
+    unplugged); the setting is not available, as for any refusal, and a page
+    says it in neutral words. False for every other reader and every other
+    refusal, told apart by this flag, never by the words.
     """
 
     variable: str
@@ -372,6 +408,7 @@ class Setting(NamedTuple):
     note: Optional[str] = None
     unset: bool = False
     source: Optional[str] = None
+    missing: bool = False
 
     @property
     def available(self) -> bool:
@@ -401,6 +438,8 @@ def check_operator_directory(
         DirectoryUncheckable: its state cannot be learned (a parent the account
             cannot enter, an I/O error): "cannot be checked", or "cannot be
             resolved" when its resolve failed so. A `DirectoryRefused`.
+        DirectoryMissing: nothing is at its resolved path (`_nothing_at`), in
+            the words of any directory that is not there. A `DirectoryRefused`.
         DirectoryRefused: naming the directory and which rule it fails.
     """
     if not isinstance(path, (str, os.PathLike)):
@@ -435,11 +474,26 @@ def check_operator_directory(
             path=resolved, reason=_error_reason(exc),
         ) from None
     if not directory:
-        raise DirectoryRefused(
+        refusal = DirectoryMissing if _nothing_at(resolved) else DirectoryRefused
+        raise refusal(
             f"{what} {given} does not exist or is not a directory. The operator creates it; "
             "nothing creates one, so a mistyped path cannot become a directory nobody chose."
         )
     return resolved
+
+
+def _nothing_at(path: Path) -> bool:
+    """Whether nothing at all is at `path` (no file, directory or link: its
+    ``lstat`` says it does not exist), for a path `is_directory` found is not
+    a directory. Anything else -- something there, a parent that is a file,
+    an error that leaves the state unknown -- is not "nothing there"."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def check_registry_root(path: Any) -> Path:
@@ -479,6 +533,7 @@ _FIELDS = {
     ENV_REGISTRY: _Field(KEY_REGISTRY, "the results registry"),
     ENV_INTAKE_DIR: _Field(KEY_INTAKE_DIR, "the import folder"),
     ENV_SOURCES_DIR: _Field(KEY_SOURCES_DIR, "the source files folder"),
+    ENV_TRANSFER_DIR: _Field(KEY_TRANSFER_DIR, "the transfer folder"),
     ENV_TRAINING_EVIDENCE_DIRS: _Field(KEY_TRAINING_EVIDENCE_DIRS,
                                        "the training evidence folders", "are"),
 }
@@ -635,10 +690,12 @@ def deployment_mode(environ: Optional[Mapping[str, str]] = None) -> Setting:
 
 def _directory_setting(
     environ: Optional[Mapping[str, str]], variable: str, *, unset: str,
-    check: Callable[[str], Path], consequence: str,
+    check: Callable[[str], Path], consequence: str, missing_is_state: bool = False,
 ) -> Setting:
     """A setting naming one directory, resolved by `_resolve`: unset, its
-    saved file unreadable, refused by `check`, or resolved."""
+    saved file unreadable, refused by `check`, or resolved. With
+    `missing_is_state` (the transfer folder), a folder with nothing at its
+    path (`DirectoryMissing`) is refused with `Setting.missing` set."""
     found = _resolve(environ, variable)
     if found.problem is not None:
         return Setting(variable, None, found.problem)
@@ -648,7 +705,8 @@ def _directory_setting(
         resolved = check(found.raw)
     except DirectoryRefused as exc:
         return Setting(variable, None, _refusal(variable, found.source, str(exc), consequence),
-                       source=found.source)
+                       source=found.source,
+                       missing=missing_is_state and isinstance(exc, DirectoryMissing))
     return Setting(variable, resolved, source=found.source)
 
 
@@ -660,6 +718,8 @@ _check_intake_directory = partial(check_operator_directory, what="the intake dir
                                   holds=PATIENT_LEVEL_DATA, outside_repository=True)
 _check_sources_directory = partial(check_operator_directory, what="the source files folder",
                                    holds="the source data", outside_repository=True)
+_check_transfer_directory = partial(check_operator_directory, what="the transfer folder",
+                                    holds="packages for another server", outside_repository=True)
 
 # ---------------------------------------------------------------------------
 # A setting's state in parts (the WebUI's notices) and as one sentence
@@ -711,11 +771,13 @@ WORKSPACES_FOLDER = "Workspaces folder"
 RESULTS_REGISTRY = "Results registry"
 IMPORT_FOLDER = "Import folder"
 SOURCES_FOLDER = "Source files folder"
+TRANSFER_FOLDER = "Transfer folder"
 #: The parts the notices and the whole sentences share (`Notice`).
 NO_WORKSPACES_FOLDER = "No workspaces folder is set"
 NO_RESULTS_REGISTRY = "No results registry is set"
 NO_IMPORT_FOLDER = "No import folder is set"
 NO_SOURCES_FOLDER = "No source files folder is set"
+NO_TRANSFER_FOLDER = "No transfer folder is set"
 #: The format of an import source the import folder holds.
 INTAKE_FORMAT = "shepherd-cases/1"
 #: The Data locations button that makes the suggested folder
@@ -1017,15 +1079,38 @@ SOURCES_DIR_NOTICE = Notice(
 #: results registry (the Datasets round, §2.1): it may not be one of them, lie
 #: inside one or contain one. Inside the workspaces folder it would list as a
 #: broken workspace (every visible subfolder is listed), and the registry's
-#: versions and the source store must never hold each other's files. Each key
-#: and the keys it is kept apart from (`check_data_location`'s ``beside``). The
-#: same overlap between the registry and the workspaces folder is possible and
-#: left as it is (a BACKLOG row).
+#: versions and the source store must never hold each other's files. **The
+#: transfer folder is kept apart** from those three and the import folder (the
+#: package round, 2026-12-01, D.5): inside the workspaces folder every package
+#: would list as a broken workspace, and inside the import folder packages would
+#: sit among patient-level files. Each key and the keys it is kept apart from,
+#: both ways (`check_data_location`'s ``beside``). The same overlap between the
+#: registry and the workspaces folder is possible and left as it is (a BACKLOG
+#: row).
 KEPT_APART: Mapping[str, Tuple[str, ...]] = {
-    KEY_SOURCES_DIR: (KEY_WORKSPACES_ROOT, KEY_REGISTRY),
-    KEY_WORKSPACES_ROOT: (KEY_SOURCES_DIR,),
-    KEY_REGISTRY: (KEY_SOURCES_DIR,),
+    KEY_SOURCES_DIR: (KEY_WORKSPACES_ROOT, KEY_REGISTRY, KEY_TRANSFER_DIR),
+    KEY_WORKSPACES_ROOT: (KEY_SOURCES_DIR, KEY_TRANSFER_DIR),
+    KEY_REGISTRY: (KEY_SOURCES_DIR, KEY_TRANSFER_DIR),
+    KEY_INTAKE_DIR: (KEY_TRANSFER_DIR,),
+    KEY_TRANSFER_DIR: (KEY_WORKSPACES_ROOT, KEY_REGISTRY, KEY_INTAKE_DIR, KEY_SOURCES_DIR),
 }
+#: **Why two folders are kept apart, by the newer key of the pair** (`_newer`: the later
+#: in `PATH_KEYS`), whichever of the two is being set: the sentence an overlap's refusal
+#: ends with (`_apart_refusal`).
+APART_WHY: Mapping[str, str] = {
+    KEY_SOURCES_DIR: ("The source files folder is kept apart from the workspaces folder and the "
+                      "results registry, so neither lists the other's files: give a folder "
+                      "outside each."),
+    KEY_TRANSFER_DIR: ("The transfer folder is kept apart from the other data folders, so no "
+                       "package lands among their files: give a folder outside each."),
+}
+
+
+def _newer(key: str, other: str) -> str:
+    """The newer of two data locations (the later in `PATH_KEYS`): the one whose
+    words say why a pair is kept apart (`APART_WHY`), and whose read refuses the
+    pair's overlap (`_apart_in_effect`)."""
+    return max(key, other, key=PATH_KEYS.index)
 
 
 def _as_resolved(value: Any) -> Optional[Path]:
@@ -1062,10 +1147,31 @@ def _apart_refusal(key: str, resolved: Path,
             else:
                 continue
             return (f"{_FIELDS[SAVED_VARIABLES[key]].name} {resolved} {relation} "
-                    f"{FIELD_NAMES[other]} {there}. The source files folder is kept apart from "
-                    "the workspaces folder and the results registry, so neither lists the "
-                    "other's files: give a folder outside each.")
+                    f"{FIELD_NAMES[other]} {there}. {APART_WHY[_newer(key, other)]}")
     return None
+
+
+def _apart_in_effect(key: str, resolved: Path,
+                     environ: Optional[Mapping[str, str]]) -> None:
+    """**A read refuses an overlap a start-up setting made** (a save cannot see a
+    variable set at a later start): `resolved`, the folder `key` reads, against the
+    folder each older key it is kept apart from (`KEPT_APART`, `_newer`) has in
+    effect now, read by that key's own reader. The older folder's read does not look
+    back, so of two folders that overlap only the newer one is refused (the source
+    files folder, never the workspaces folder it lies in).
+
+    Raises:
+        DirectoryRefused: the overlap, in `_apart_refusal`'s words."""
+    readers = {KEY_WORKSPACES_ROOT: workspaces_root, KEY_REGISTRY: cohort_registry,
+               KEY_INTAKE_DIR: intake_directory, KEY_SOURCES_DIR: sources_directory}
+    in_effect = {}
+    for other in KEPT_APART.get(key, ()):
+        if _newer(key, other) == key:
+            value = readers[other](environ).value
+            in_effect[other] = () if value is None else (value,)
+    refusal = _apart_refusal(key, resolved, in_effect)
+    if refusal is not None:
+        raise DirectoryRefused(refusal)
 
 
 def apart_values(key: str, saved: Any = None, environ: Optional[Mapping[str, str]] = None,
@@ -1099,19 +1205,75 @@ def sources_directory(environ: Optional[Mapping[str, str]] = None) -> Setting:
 
     def check(raw: Any) -> Path:
         resolved = _check_sources_directory(raw)
-        in_effect = {KEY_WORKSPACES_ROOT: (workspaces_root(environ).value,),
-                     KEY_REGISTRY: (cohort_registry(environ).value,)}
-        refusal = _apart_refusal(KEY_SOURCES_DIR, resolved,
-                                 {key: tuple(v for v in vs if v is not None)
-                                  for key, vs in in_effect.items()})
-        if refusal is not None:
-            raise DirectoryRefused(refusal)
+        _apart_in_effect(KEY_SOURCES_DIR, resolved, environ)
         return resolved
 
     return _directory_setting(
         environ, ENV_SOURCES_DIR, unset=SOURCES_DIR_NOT_SET, check=check,
         consequence="Datasets cannot download, add or build from source files until it is "
                     "corrected.",
+    )
+
+
+#: Why no package can be exported or imported with no transfer folder set
+#: (`transfer_directory`; the package round, 2026-12-01).
+TRANSFER_DIR_NOT_SET = (
+    f"{NO_TRANSFER_FOLDER}, so Datasets cannot export or import a package. Choose it in "
+    f"{DATA_LOCATIONS}: usually the folder a USB drive is mounted at on this server, apart "
+    "from the workspaces, source files and import folders and the results registry. "
+    f"Ref: {ENV_TRANSFER_DIR}"
+)
+#: `TRANSFER_DIR_NOT_SET` in parts. Its term "Carries" stands for E.11's "Holds", which the
+#: registry's notice says (each term once across the notices).
+TRANSFER_DIR_NOTICE = Notice(
+    key="transfer_dir",
+    summary=f"{NO_TRANSFER_FOLDER}.",
+    short=_relation(NO_TRANSFER_FOLDER),
+    action=CHOOSE_IN_DATA_LOCATIONS,
+    target=DATA_LOCATIONS_TARGET,
+    details=(
+        "Carries: packages of workspaces and models, for another server or from one",
+        "Usually: the folder a USB drive is mounted at on this server",
+        "Kept apart: from the workspaces, source files and import folders and the results "
+        "registry",
+    ),
+    ref=(ENV_TRANSFER_DIR,),
+    name=TRANSFER_FOLDER,
+)
+#: **The transfer folder set and not there now** (`Setting.missing`: its drive unplugged),
+#: a neutral state of its own, never "not usable" (D.2): the folder stays set and is used
+#: again once it is there.
+TRANSFER_DIR_MISSING_NOTICE = Notice(
+    key="transfer_dir_missing",
+    summary="The transfer folder is not there now.",
+    short="the transfer folder is not there now",
+    action=f"Plug in its drive on the server, or choose another folder in {DATA_LOCATIONS}",
+    target=DATA_LOCATIONS_TARGET,
+    details=("Setting: kept as it is, used again once the folder is there",),
+    ref=(ENV_TRANSFER_DIR,),
+    name=TRANSFER_FOLDER,
+)
+
+
+def transfer_directory(environ: Optional[Mapping[str, str]] = None) -> Setting:
+    """`SHEPHERD_TRANSFER_DIR`, or the saved transfer folder: where Datasets writes a package
+    for another server and reads one brought from one (the package round, 2026-12-01),
+    usually the folder a USB drive is mounted at. Optional. Checked as the source files
+    folder is (absolute, existing, outside the repository) and **kept apart** from the
+    workspaces, import and source files folders and the registry in effect (`KEPT_APART`),
+    whichever setting made them overlap. **Nothing at its path now** (the drive unplugged)
+    is refused with `Setting.missing` set, a state of its own: Save still requires the
+    folder to be there, so it is chosen while the drive is mounted."""
+
+    def check(raw: Any) -> Path:
+        resolved = _check_transfer_directory(raw)
+        _apart_in_effect(KEY_TRANSFER_DIR, resolved, environ)
+        return resolved
+
+    return _directory_setting(
+        environ, ENV_TRANSFER_DIR, unset=TRANSFER_DIR_NOT_SET, check=check,
+        consequence="Datasets cannot export or import a package until it is corrected.",
+        missing_is_state=True,
     )
 
 
@@ -1199,8 +1361,8 @@ def check_data_location(key: str, value: Any, *,
 
     With `beside` (`apart_values`: each folder `key` is kept apart from, and
     every value it is set to), the folder must also be apart from those
-    (`KEPT_APART`): the save of the source files folder, and of the
-    workspaces folder or the registry while a source files folder is set.
+    (`KEPT_APART`): the save of the source files folder or the transfer
+    folder, and of another folder either is kept apart from while it is set.
 
     Raises:
         ValueError: `key` is not a data location or `value` is not of its
@@ -1216,7 +1378,8 @@ def check_data_location(key: str, value: Any, *,
         return _check_evidence_dirs(value)
     check = {KEY_WORKSPACES_ROOT: _check_workspaces_root, KEY_REGISTRY: check_registry_root,
              KEY_INTAKE_DIR: _check_intake_directory,
-             KEY_SOURCES_DIR: _check_sources_directory}[key]
+             KEY_SOURCES_DIR: _check_sources_directory,
+             KEY_TRANSFER_DIR: _check_transfer_directory}[key]
     resolved = check(value)
     refusal = _apart_refusal(key, resolved, beside or {})
     if refusal is not None:
@@ -1232,6 +1395,7 @@ def all_settings(environ: Optional[Mapping[str, str]] = None) -> Tuple[Setting, 
         cohort_registry(environ),
         intake_directory(environ),
         sources_directory(environ),
+        transfer_directory(environ),
         training_evidence_dirs(environ),
     )
 

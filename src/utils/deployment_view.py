@@ -59,6 +59,7 @@ from src.config.deployment_settings import (
     KEY_REGISTRY,
     KEY_SOURCES_DIR,
     KEY_TRAINING_EVIDENCE_DIRS,
+    KEY_TRANSFER_DIR,
     KEY_WORKSPACES_ROOT,
     KEYS,
 )
@@ -85,6 +86,9 @@ FIELD_WORDS: Dict[str, Tuple[str, str]] = {
         server_settings.SOURCES_FOLDER,
         "Ontology and annotation files that Datasets downloads or adds, kept once by content. "
         "Needed to download, add or build."),
+    KEY_TRANSFER_DIR: (
+        server_settings.TRANSFER_FOLDER,
+        "Where Datasets writes and reads packages, usually a USB drive's folder. Optional."),
     KEY_TRAINING_EVIDENCE_DIRS: (
         "Training evidence folders",
         "Optional. More folders the training/test overlap check (R10) reads."),
@@ -96,10 +100,13 @@ _READERS = {
     KEY_REGISTRY: server_settings.cohort_registry,
     KEY_INTAKE_DIR: server_settings.intake_directory,
     KEY_SOURCES_DIR: server_settings.sources_directory,
+    KEY_TRANSFER_DIR: server_settings.transfer_directory,
     KEY_TRAINING_EVIDENCE_DIRS: server_settings.training_evidence_dirs,
 }
 
-#: The one optional location: unset is usable (an empty list).
+#: The one location whose unset is usable (an empty list). The transfer folder is
+#: optional too (its purpose says so), but unset it turns the packages off, so it is
+#: said as any location that is not set.
 OPTIONAL_KEYS = (KEY_TRAINING_EVIDENCE_DIRS,)
 
 __all__ = [
@@ -130,7 +137,9 @@ class FieldView(NamedTuple):
     `pending`: saved in Settings and not applied yet. `overridden`: the
     environment sets it while the file holds a value. `problem`: why its
     feature is off; `note`: a remark that turns nothing off; `unset`:
-    nothing is set at all."""
+    nothing is set at all; `missing`: the folder set is not there now, a state
+    of its own (`server_settings.Setting.missing`: the transfer folder's drive
+    unplugged)."""
 
     key: str
     name: str
@@ -147,6 +156,7 @@ class FieldView(NamedTuple):
     note: Optional[str]
     unset: bool
     optional: bool
+    missing: bool = False
 
 
 class FileView(NamedTuple):
@@ -193,7 +203,8 @@ class DeploymentView(NamedTuple):
 
     @property
     def nothing_set(self) -> bool:
-        """No required location is set anywhere (a first start)."""
+        """No location is set anywhere but the optional evidence folders, whose
+        unset is usable (a first start)."""
         return all(item.unset for item in self.fields if not item.optional)
 
 
@@ -284,7 +295,7 @@ def deployment_view(environ: Optional[Mapping[str, str]] = None, *,
             overridden=(found.source == server_settings.SOURCE_ENVIRONMENT
                         and (applied is not None or saved is not None)),
             problem=setting.problem, note=setting.note, unset=setting.unset,
-            optional=key in OPTIONAL_KEYS))
+            optional=key in OPTIONAL_KEYS, missing=setting.missing))
     pending = (tuple(key for key in saved_file.pending if key in KEYS)
                if saved_file.problem is None else ())
     held = tuple(key for key in held_back(saved_file, environ) if key in pending) if pending else ()
@@ -396,7 +407,7 @@ def as_dict(view: DeploymentView, *, paths_shown: bool) -> Dict[str, Any]:
             "pending": item.pending, "overridden": item.overridden,
             "problem": problem_words(item, paths_shown=paths_shown),
             "note": words(item.note),
-            "unset": item.unset, "optional": item.optional,
+            "unset": item.unset, "optional": item.optional, "missing": item.missing,
         })
     return {
         "paths_shown": paths_shown,
@@ -468,7 +479,8 @@ def text_lines(view: DeploymentView) -> List[str]:
                                             else _value_text(item.value)))
         lines.append(f"  source:    {_SOURCE_TEXT.get(item.source, item.source)}")
         if item.configured is not None and item.value is None:
-            lines.append(f"  set to:    {_value_text(item.configured)} (refused)")
+            lines.append(f"  set to:    {_value_text(item.configured)} "
+                         + ("(not there now)" if item.missing else "(refused)"))
         if item.saved is not None or item.applied is not None:
             lines.append(f"  saved:     {_value_text(item.saved)}"
                          + (" (pending: not applied yet)" if item.pending else ""))

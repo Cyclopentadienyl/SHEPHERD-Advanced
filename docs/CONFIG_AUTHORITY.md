@@ -147,6 +147,18 @@ concern — a modularity violation. Removing it **serves** the principle.
   using its old value (`settings_store.APPLY_GATES`); a URL waits for nothing, since a job snapshots
   its URLs when it starts. `configs/deployment.yaml` no longer claims that `SHEPHERD_<KEY>`
   variables override its keys: nothing implemented that.
+- *Note (2026-12-01, the package round, lane P2):* **the transfer folder** (`transfer_dir`,
+  `SHEPHERD_TRANSFER_DIR`: where Datasets writes a package for another server and reads one brought
+  from one, usually the folder a USB drive is mounted at) is one more data location with the same
+  home and the same resolution (`server_settings.transfer_directory`). It is optional and has no
+  suggested folder. It lies outside the repository and is kept apart, both ways, from the
+  workspaces, import and source files folders and the results registry (`server_settings.KEPT_APART`,
+  with each pair's words keyed by its newer key, `APART_WHY`); a read refuses an overlap a start-up
+  setting made with an older folder. Nothing at its path (a drive unplugged) is a state of its own,
+  `Setting.missing` (`DirectoryMissing`), said neutrally by the pages (`workspaces.MISSING_NOTICES`,
+  Settings › Data locations' row); Save still requires the folder to be there. Its saved change waits
+  for a data job (`settings_store.APPLY_GATES["transfer_dir"] == ("data",)`). The file's format stays
+  `shepherd-deployment-settings/1`; the other A/B slot keeps the key it does not know.
 
 ## Rollout (behavior-preserving; each step an independent, revertible PR)
 
