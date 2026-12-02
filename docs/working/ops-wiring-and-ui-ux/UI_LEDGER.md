@@ -59,6 +59,7 @@ A row is closed only with its scope, its tests and the screen it was seen on; a 
 - **At the Datasets round's GUI fix stage (2026-11-29, lane `wt/gui`, local, after `2447217`)**: 383 rows: the 382 above and DS-11, the lane's two reviews answered (a panel follows the view shown, Get spends only what it started, Retry is the service's rule, the build form reads the store where it is drawn, one sight of the job; Add a file stacked under Choose a file…, the forms' notes under their fields, each fact once, no row marked beside the build); dated lines on DS-9 and DS-10. By state: 4 to do, 15 partly done, 268 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 21 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged; the owner's look (H01), Firefox included, is pending.
 - **At the Datasets round's integration (2026-11-29, `claude/datasets-pipeline` at `3175bff`, T07 documents)**: 385 rows: the 383 above and two for what merged with no row of its own: DS-12, Evaluation data's case file from this computer (the evaluation-import lane's phase B), and DS-13, Test's Cancel bound to the run its card shows; a dated line on DS-3. By state: 4 to do, 15 partly done, 269 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 22 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged into `main`, not reviewed externally; the owner's look (H01), Firefox included, is pending.
 - **At the Datasets round's T08 fixes (2026-11-30, `claude/datasets-pipeline` at `5802103`, the fix branch `wt/fix8` merged in `44b0251`)**: 389 rows: the 385 above and four for the UI changes `eae9f29` made from the A20 real-launcher run's findings: DS-14, Workspaces' Fine-tune tasks row; DS-15, a source receipt's Rows without the header line; DS-16, the generated split's preview words; DS-17, the destination policy's refusal words (with `13df589`'s shortening). DS-9 is partly done: the build's refusal names each number by its label (`2605b12`, the design review's D3), Sources' 140-character lead is left. By state: 3 to do, 16 partly done, 273 code-verified, 59 code-verified at ba6e85e (audit), 1 awaiting hardware, 22 awaiting owner acceptance, 6 not applicable, 9 outside this round's scope. Not merged into `main`, not reviewed externally; the full suite at `5802103` is the integrator's; the owner's look (H01), Firefox included, is pending.
+- **At the browser upload's retirement (2026-12-02, branch `wt/pk-retire`)**: 389 rows, the same; DS-10 and DS-12 are not applicable, their subject retired by the owner's rule of 2026-12-01 (the client sees only the web interface; every dataset and model exists only on the server); dated lines on both.
 
 ## Rows by task
 
@@ -4275,6 +4276,9 @@ The owner's direction of 2026-11-28, relayed with the external recheck of `ffb14
 
 9 rows: 1 to do, 1 partly done, 3 awaiting owner acceptance, 4 code-verified.
 
+*2026-12-02:* 17 rows: 3 awaiting owner acceptance, 2 partly done, 10 code-verified, 2 not applicable (DS-10 and
+DS-12, the browser upload retired). The line above counted the first nine.
+
 *2026-11-29, stage G4:* 10 rows: 1 to do, 1 partly done, 4 awaiting owner acceptance, 4 code-verified (DS-10 added).
 
 *2026-11-29, fix stage:* 11 rows: 1 to do, 1 partly done, 4 awaiting owner acceptance, 5 code-verified (DS-11 added).
@@ -4295,6 +4299,7 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/ (`<access>/datasets_<state>-sources*_<WxH>.png`: zero, empty, partial, downloading, receiving, building, failed, cancelled, interrupted; 1850x960, 1280x720, 1100x1050, 1080x1920)
 - **Left**: This computer and the sending state (S9) wait for the intake lane's `file_intake` (seam `sources_view._add_group`); "Another URL…" not built; Firefox not run here; the owner's look (H01).
 - *2026-11-29, stage G4:* This computer and S9 are built (DS-10); "Another URL…", Firefox and the owner's look are left.
+- *2026-12-02:* This computer and S9 are retired with the browser upload (DS-10).
 
 #### DS-2 · Datasets › Workspaces: New workspace…, the build drawn as its stages, and each workspace's sources, built to B1-B5 and W1-W3
 
@@ -4316,6 +4321,7 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Screens**: scratchpad/c6a5/D2/gui/ev/g3/shots/ (`datasets_*-evaluation*`, `datasets_partial-stale-preview*`)
 - **Left**: at 1280x720 the stale preview's ▲ lies under the form's fade (Import dimmed beside "Preview again first." says it); the import from this computer waits for the intake lane's phase B; the owner's look (H01).
 - *2026-11-29, at integration:* the import from this computer is built (phase B, merged at `81bce93`): DS-12.
+- *2026-12-02:* the import from this computer is retired with the browser upload (DS-12).
 
 #### DS-4 · Every Datasets state, at every layout size, as an operator and a read-only viewer (A17)
 
@@ -4378,7 +4384,7 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 
 #### DS-10 · Datasets › Sources: Add a file › This computer and its sending state (S9)
 
-- **State**: awaiting owner acceptance · found by the Datasets round's plan (T06, T02.3, 2026-11-29) · severity medium · page: datasets
+- **State**: not applicable (2026-12-02: the browser upload is retired; until then awaiting owner acceptance) · found by the Datasets round's plan (T06, T02.3, 2026-11-29) · severity medium · page: datasets
 - **Problem**: Sources' Add a file took a file from the server's import folder only; a role's file on the reader's own computer could not be added from the GUI (the mockups' S2, S9 and S10 drew This computer).
 - **Done when**: Add a file offers From: Import folder · This computer; the one "This computer" control (`file_intake`) is drawn for the selected role, of its kind, its limit beside Choose a file…; a file sent is the server's (name and size from the receiver), becomes the role's choice as a pick does, its row "Sent, not checked yet", and the next Get submits exactly its upload id; the file a role holds stays until another choice takes its place (the one replaced removed); the sending state is the control's own and nothing else waits for it; a read-only viewer sees Choose a file… locked with D8's phrase; every state at every layout size with no finding; the owner has looked (H01).
 - **Fixed**: G4 on `wt/gui` (`sources_view.py`: From, one control a role shown by class, `_on_sent`, the held file's life; `file_intake.take_sent`/`discard`, the answer's step moved there from Evaluation data and called by both; the control's sending line drawn as the shared reason line, which G4's walk found missing beside the dimmed Choose a file…; INTERFACE_SPEC §5.6.1's dated G4 block and a §5.8 row).
@@ -4386,6 +4392,7 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 - **Screens**: scratchpad/c6a5/D2/gui/ev/g4/shots/look-final/ (`operator/datasets_{computer,sending,sent,refused}[-shown]_<WxH>.png`, `read_only/datasets_read-only*`; 1850x960 and 1280x720) and ev/g4/shots/a17-final/ (`datasets_{sending,sent}-sources_<WxH>.png` at every layout size); before: ev/g3/shots/ and ev/g1/shots/states/S3_acquired_mondo_* (the import folder only)
 - **Left**: a view switch, Change source… or another page during a send unmounts the Sources panels: the file is still taken when it arrives, but its line is not drawn again (recorded in the spec's G4 block); Firefox not run here; the owner's look (H01).
 - *2026-11-29, fix stage:* the limit, the file held and a send now stand under Choose a file…, on its edge (the mockup S9), only D8's phrase beside it, and Cancel sending is drawn as a secondary button (DS-11: the design review's D1, D8, D9).
+- *2026-12-02 (branch `wt/pk-retire`):* retired with the browser upload, by the owner's rule of 2026-12-01 (the client sees only the web interface; every dataset and model exists only on the server). From, each role's Choose a file…, the send view, Cancel sending and the sent words are gone with `file_intake`; Add a file is its title over the import folder's pick bar alone (`test_webui_sources.py::test_add_a_file_is_the_import_folders_pick_alone_and_no_file_control_is_drawn`, failing at `22c32ac`). The row's tests left with it. Seen in the browser through the shared walk, no UI or layout finding: before and after, Datasets › Sources › Add a file at 1850x960 and 1280x720 (scratchpad/c6a5/PK/retire/shots/before and after). A file an older upload kept still reads "From this computer".
 
 #### DS-11 · Datasets: the lane's functional and design reviews answered (a panel follows the view; Get, Retry and the build form read what they act on; Add a file, notes and marks as the mockups draw them)
 
@@ -4400,13 +4407,14 @@ The Datasets round's T06 (`docs/working/datasets-pipeline/INTERFACE_SPEC.md` §5
 
 #### DS-12 · Datasets › Evaluation data: a case file from this computer (the evaluation-import lane's phase B)
 
-- **State**: awaiting owner acceptance · found by the Datasets round's plan (T02.3, T05, 2026-11-29; BACKLOG 25's upload) · severity medium · page: datasets
+- **State**: not applicable (2026-12-02: the browser upload is retired; until then awaiting owner acceptance) · found by the Datasets round's plan (T02.3, T05, 2026-11-29; BACKLOG 25's upload) · severity medium · page: datasets
 - **Problem**: A supplied cohort's case file could be imported only from the server's import folder; one on the reader's computer could not (M5 left the upload out by scope, `PLAN_TEST_RESULTS.md` D7).
 - **Done when**: "Case file from" · Import folder / This computer, on a line of its own; This computer is the one control (`file_intake`), "Up to 64 MB." said before a file is chosen; the file goes to the one receiver and is taken by its id, its name and size the server's; sending shows "Sending <name>", the bar with its figures, "Keep this page open until the file is sent." and Cancel sending, drawn once and then updated, so Cancel sending stays the node under the pointer or the focus; the file the form holds stays said beside a later send that is refused, fails or is cancelled; the preview is bound to the upload id and Import refuses a changed registry or file; the sent file is removed after its Import, when another takes its place, or when the form opens again or closes; a read-only viewer gets no form; the owner has looked (H01).
 - **Fixed**: `3d413de` (the receiver and Case file from), `6e18a22` (Case file from on its own line: the walk's row-top finding at 1080x1920), `a1d1c79` (the review's B-R1, the sending line built once; B-R2, the held file stays said; B-R3, D8's 403 closes its connection), merged at `81bce93`; then the GUI lane's `2447217` (the answer's step moved into `file_intake.take_sent`, shared with Sources; the sending line drawn as the shared reason line) and `8cd4c50` (Choose a file… with only its reason beside it, Cancel sending a secondary button, the form's panels written with the view in the selection group).
 - **Tests**: `test_evaluation_import.py` (`test_a_case_file_sent_from_this_computer_imports_as_the_command_line_would`, `test_a_version_is_unchanged_by_a_later_upload_of_other_bytes_of_one_name`, `test_import_refuses_a_sent_file_whose_registry_or_identity_changed`, `test_the_form_takes_the_sent_file_from_its_receiver_and_removes_it_when_done`, `test_the_case_files_limit_is_said_before_a_file_is_chosen`, `test_case_file_from_shows_one_source_at_a_time`, `test_cancel_sending_works_while_bytes_flow_and_a_failed_send_keeps_the_held_file`); `test_uploads_route.py` (the receiver)
 - **Screens**: scratchpad/c6a5/D2/intake-eval/ev/fix-b/shots_before and shots_after (the review fixes)
 - **Left**: hiding "Case file from"'s control during a send hides its line (BACKLOG 79 (a)); where the focus goes when a send starts from the keyboard (79 (c)); Firefox not run here; the owner's look (H01).
+- *2026-12-02 (branch `wt/pk-retire`):* retired with the browser upload (the owner's rule of 2026-12-01). The form has no "Case file from" and no sent state: Kind, then the import folder's Case file (`test_evaluation_import.py::test_no_case_file_comes_from_the_browser`, failing at `22c32ac`); BACKLOG 79 is closed by the retirement. Seen in the browser through the shared walk, no finding: Evaluation data › Import before and after at 1850x960 and 1280x720 (scratchpad/c6a5/PK/retire/shots/before and after).
 
 #### DS-13 · Research › Test: Cancel is bound to the run its card shows (A08)
 

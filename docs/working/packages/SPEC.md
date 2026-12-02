@@ -1556,6 +1556,10 @@ forbidden_modules =
 allow_indirect_imports = True
 ```
 
+*2026-12-02:* `src.api.services.uploads` left the forbidden list with the module itself: the browser upload is
+retired by the owner's rule of 2026-12-01 (no file comes from a browser), and the contract's name no longer says
+"or uploads" (`.import-linter.ini`). The other four forbidden modules stand.
+
 **`test_provenance_pins.py::ALLOWED` gains:**
 - `src/config/plain_data.py strict_json json.loads`: "not a provenance input, a record read before any answer shows it";
 - `src/kg/package_format.py read_manifest hashlib.sha256`: the record's own bytes, its identity for the job;
