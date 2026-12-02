@@ -143,12 +143,17 @@ def _graph(listing, selected=None):
 def test_the_graph_nests_the_grey_generations_farthest_outermost_around_the_lit_run():
     html = _graph(_listing())
     grey = [m.start() for m in re.finditer("shep-fam-node shep-fam-gone\"", html)]
-    base, ft1, lit = (html.index("base · GATv2"), html.index("disease · GATv2"),
+    # Each generation's run words as the shared builder draws them (`renderers.run_words_html`:
+    # its separator the shared `SEP`, lane P5-D), not as plain " · " text.
+    base_words = r.run_words_html("gatv2", BASE_RUN)
+    ft1_words = r.run_words_html("gatv2", FT1_RUN)
+    base, ft1, lit = (html.index(base_words), html.index(ft1_words),
                       html.index('data-run="gatv2/' + FT2_RUN))
     assert len(grey) == 2 and base < ft1 < lit
     # The lit run is inside the nearest generation's children, which is inside the base's.
-    assert re.search(r'shep-fam-gli">.*?base · GATv2.*?<ul class="shep-fam-kids">'
-                     r'<li class="shep-fam-li shep-fam-gli">.*?disease · GATv2.*?'
+    assert re.search(r'shep-fam-gli">.*?' + re.escape(base_words)
+                     + r'.*?<ul class="shep-fam-kids">'
+                     r'<li class="shep-fam-li shep-fam-gli">.*?' + re.escape(ft1_words) + r'.*?'
                      r'<ul class="shep-fam-kids"><li class="shep-fam-li" '
                      r'data-run="gatv2/' + FT2_RUN, html, re.S)
     assert "Parent unavailable" not in html
