@@ -35,7 +35,7 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `models`, the acquisition's `receiving` and `checking` by role, then `publishing`: E.3's stage list (P5) follows
   that order. The acquisition's empty `<sources>/.incoming` is removed after it.
 - **2026-12-01, lane P3 (B.2 step 4, C.3 step 5): a commit holds SIGINT with the build's own hold.** The export's
-  rename, and the fixture, runs and record a reused workspace receives, are held by `workspace_build._hold_cancel`
+  rename, and the fixture, runs and record a reused workspace receives, are held by `workspace_build.hold_cancel`
   (SIGINT held from the last parent check on, and kept held once the first publish happened), not by
   `interrupt_deferred`, which raises a held SIGINT again when its block ends: a cancel landing at the rename would
   have ended a published export as cancelled (exit 130), and a page would say "No package was written".
@@ -76,6 +76,41 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `write_and_publish` tests. The hostile packages of G.2 run through `scripts/import_package.py` as a child with a
   progress file, under a driver that records each reader call (`test_package_import.py`); export names refused by
   A.5 exit 2 from `scripts/export_package.py` (`check_export` is P4's).
+- **2026-12-01, review PK-P3-R1 (C.3 step 5, C.5, §2.7): a reused workspace's commit is one unit, and `PUBLISHED`
+  is said without a parent check.** From the last parent check before the first publish to the stage `PUBLISHED`,
+  nothing checks the parent: the fixture, each run and the import record are published with no progress item between
+  them, then `PUBLISHED`, then each item (`workspace`, `fixture`, `run:<layout>/<run>` with its reason). As built, a
+  run's item was said after its publish and checked the parent, so a service that died there split the commit (a
+  run published, the next not, no import record) or ended it without `PUBLISHED`. The stage `PUBLISHED` needed the
+  same rule at its root: `JobProgress.stage(PUBLISHED)` checked the parent first, so an orphan during any job's
+  publish lost the stage and the job read as interrupted with its work published. Now `JobProgress`
+  (`src/utils/job_progress.py`, outside F.6's P3 files) writes `PUBLISHED` with no parent check and watches no parent
+  after it, for every data job (a build, a source download, an export, an import); `write_and_publish` and the
+  export lost their `except JobOrphaned` around it, which could no longer fire.
+- **2026-12-01, review PK-P3-R3 (C.2, C.6): a fixture here is the package's only by its three digests.** A reuse
+  import compares the package's listed digests of `task_fixture.json`, `train_samples.json` and `val_samples.json`
+  with those `read_gene_fixture` returns here. Equal: `already_here`. One that differs, or that cannot be read here,
+  is not written (it is never replaced) and is not said as here: the result and the import record say `none` (C.6's
+  record has no other state for it) and no `fixture` item is said; a gene or patients-like-me run is refused by its
+  fixture roles, by name, as before.
+- **2026-12-01, review PK-P3-R4 (C.3 step 1, C.6): the import record is encoded at `reading`.** Before anything is
+  acquired or copied, the import record this job may write is encoded once with every run and source of the package
+  in the longest state each can take (the record written at the end holds the same values or fewer runs, in states no
+  longer). A value it cannot hold (a package folder's name of more than 200 characters, which a drive allows) is
+  refused as "the record of this import cannot be written (…)." (reason `usage`), and nothing is kept; encoded only
+  at the end, its `ValueError` came after the source files were kept, with a traceback for the last line.
+- **2026-12-01, review PK-P3-R5 (decision 9, C.2, C.3 step 2): a source files folder that cannot be written is each
+  source not kept.** `acquire` makes its staging (`<sources>/.incoming/<job_id>`) inside each item's own refusal,
+  so a folder made read-only or full when the job runs marks each source not kept with why ("The file could not be
+  kept (Read-only file system).") and the import goes on. This is `acquire`'s rule for every caller: a source
+  download (Get) into such a folder now ends with each item not kept, with why, instead of an uncaught `OSError`.
+- **2026-12-01, review PK-P3-R6 (F.6): a test fixture F.6 does not name.** `tests/fixtures/package_world.py` builds
+  server A by the production path (the synthetic sources acquired into a store, a workspace built from them, a base
+  and its children trained on it), writes packages by the real export, and makes hostile ones from good ones
+  (`restamp`, `drop`, `write_record`), for `test_package_export.py` and `test_package_import.py` alike.
+- **2026-12-01, review PK-P3-R6 (F.2): the build's hold is public.** `workspace_build._hold_cancel` is
+  `workspace_build.hold_cancel`, in its `__all__`, since `src.evaluation.package_transfer` holds its commits with it;
+  the comment in `scripts/build_knowledge_graph.py` (outside F.6's P3 files) that names it follows the name.
 
 ---
 
