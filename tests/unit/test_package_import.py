@@ -479,9 +479,15 @@ def _parent_digest(payload):
     payload["parent"]["sha256"] = "ab" * 32
 
 
-#: (case, the checkpoint changed, how, the words of `_run_problem`'s guard)
+#: (case, the checkpoint changed, how, the words of `_run_problem`'s guard).
+#: A best file saved again under another family also has another digest than
+#: the one ``last.pt``'s best-k names, so the named-file guard would refuse it
+#: too; ``last.pt``, whose digest no record of the package names, is stopped
+#: by the family guard alone (recheck P3R-N1).
 DISAGREEING = [
-    ("one family", "model-*.pt", _another_family, "its files belong to more than one family"),
+    ("one family, a named file", "model-*.pt", _another_family,
+     "its files belong to more than one family"),
+    ("one family alone", "last.pt", _another_family, "its files belong to more than one family"),
     ("a named best-k digest", "last.pt", _best_k_digest, "with another digest than the file's"),
     ("the parent's digest", "last.pt", _parent_digest,
      "last.pt was continued from a file its parent run {base} does not hold"),
@@ -494,9 +500,9 @@ def test_a_run_whose_files_disagree_is_refused_by_its_guard(world, pkg, b, case,
                                                            words):
     """P3-R2 (C.3 step 4.4): each of `_run_problem`'s guards, a package whose
     record agrees with its bytes (`restamp`) and whose checkpoint each reader
-    passes: one family across the run's files, a best-k file named with
-    another digest than the one held, a parent run carried that does not
-    hold the file its child names."""
+    passes: one family across the run's files (once where nothing else
+    disagrees), a best-k file named with another digest than the one held, a
+    parent run carried that does not hold the file its child names."""
     package = pkg()
     run = world.runs["disease"]
     folder = package / "runs" / LAYOUT / run / "checkpoints"
