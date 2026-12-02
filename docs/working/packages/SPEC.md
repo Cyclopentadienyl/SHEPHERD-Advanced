@@ -744,8 +744,8 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `recorded_generations(records)` (public: `list_family` and its test) index every generation of the import records
   by each checkpoint digest, the newest record winning; `FamilyRow.lineage` holds them as the record keeps them plus
   ``package`` and ``imported_at``. A grey generation is never an item. Until P5 passes it on
-  (`model_list.family_views`), a Models row whose parent is recorded draws no bound where it drew ▲ "parent
-  unavailable".
+  (`model_list.family_views`) and draws it, a Models row whose parent is recorded draws no ▲ "parent unavailable"
+  where a4f7ef9 drew one, on three surfaces (review Q5-R4, below).
 - **2026-12-02, lane Q5 (I.5, Q4's open point): a result that names no run was measured here.** Packages carry
   results only by run id (`RUN_ID_PATTERN`), so a record merged before each run had its own record was never
   imported: `record_states.measured_where(store, None, …)` is ``here`` whatever the store, and
@@ -807,10 +807,67 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   disk). Related test files once (1,903 passed; the three that failed are the two registry-gate pins and the
   `Manifest` fixture above); `lint-imports`: 5 kept, 0 broken.
 - **2026-12-02, lane Q5 (open):** P5 draws `FamilyRow.lineage` (passed through `model_list.family_views`), the export
-  form's lines from `ancestor_runs`, `beyond`, `best_weights_in` and `results`, the import form's from `results*`,
-  `lineage_grey` and `best_weights_in`, and the drive's and folder's names. P4's open point on the sources' words (a
-  folder set and refused, said two ways) is not taken here: the results' one cause is in the inputs, the sources' is
-  not.
+  form's lines from `ancestor_runs`, `beyond`, `best_weights_in` and `results` (the results box's words from
+  `results_cause_for` with the form's ancestors box), the import form's from `results*`, `lineage_grey` and
+  `best_weights_in`, the drive's and folder's names, and the listing's Holds and "Exported by" from
+  `PackageItem.results`, `revision` and `dirty`. P4's open point on the sources' words (a folder set and refused,
+  said two ways) is not taken here: the results' one cause is in the inputs, the sources' is not. Until P5 draws
+  ``recorded``, three Models surfaces lose a ▲ (review Q5-R4, below).
+- **2026-12-02, lane Q5, review Q5-R1 (I.2.3): a refusal of the ancestors' test results refuses only a package that
+  carries them.** `_results_plan` gathers the model's own run first and the ancestors apart, each refusal caught on
+  its own: the own run's (I.2.5's words, or the registry's) is `results_cause`, as before, whichever way the
+  ancestors box is; the ancestors' alone leaves ``True`` out of `ExportPlan.results` and is kept privately, and the
+  new `ExportPlan.results_cause_for(include_ancestors)` (production caller `check_export`; P5's form words) gives it
+  only with the box ticked. So unticked, the model's own results go, as the export job gathers only the checkpoints
+  it carries; `_results_for` reads the box's value with `.get`. Test:
+  `test_a_refusal_of_the_ancestors_results_is_a_problem_only_while_they_go`.
+- **2026-12-02, lane Q5, reviews Q5-R2 and Q5-RB-3 (§C.4, I.3.5): test results that cannot be added are refused by
+  their cause, never as "here".** `ImportPreview.adds_nothing` is unchanged; its refusal's words come from
+  `_adds_nothing_words`: with the results box ticked and a result ``not_added``, `NOTHING_ELSE_HERE` ("Everything else
+  in it is here already, and its test results cannot be added") and the cause after ": " (the one `results_cause`:
+  no registry set, one that cannot be used, not the room its check needs; else that result's own in
+  `results_causes`, by ``label/run_id`` then label, as a version of the label here holding other data); unticked, or
+  every result here already, `EVERYTHING_HERE` as before. `start_import` refuses with the same words. Test:
+  `test_test_results_that_cannot_be_added_are_refused_by_their_cause_never_as_here` (the four causes, the box
+  unticked, every result here).
+- **2026-12-02, lane Q5, review Q5-R3 (PKM-07): the mount reader splits at newlines only.** The kernel escapes a
+  newline in a mountinfo field and leaves every other line break as it is (a volume label may hold U+2028, U+0085, a
+  form feed or a carriage return), so `_mount_point` reads the file as bytes (no newline translation), decodes with
+  ``surrogateescape`` and splits at ``\n`` only. Its test adds those four breaks in a mount point and in a source
+  field.
+- **2026-12-02, lane Q5, review Q5-R4 (I.4, open until P5): three Models surfaces lose the ▲ of a recorded parent.**
+  `family_rows` returns ``recorded`` (with no ``parent_problem``) where a4f7ef9 returned ``unavailable``, and
+  `src/webui/components/models_page.py` (P5's) knows only ``listed``, ``elsewhere`` and ``unavailable``: the family
+  view draws no parent bound (`family_view`, its ``bounds``), the detail's Parent row (`parent_html`) shows the
+  parent run and fingerprint with no state and no "parent unavailable", and the provenance's "Parent unavailable"
+  row (`identity_html`) is not drawn. Not changed here: the page is P5's, which draws the grey chain in their place; until P5 merges,
+  an imported fine-tune whose base was not carried reads as if its parent were unremarkable on those three surfaces.
+- **2026-12-02, lane Q5, reviews Q5-RB-1 and Q5-RB-2 (I.6.3's Holds, E.2 I4's "Exported by"): the listing says what
+  a page draws per row.** `PackageItem` gains `results` (the record's kept reports, 0 for none or a record not read),
+  `revision` and `dirty` (as the record states them; None when not recorded or not read), set by `judge_package`,
+  so P5 needs no preview and no private read per row. Tests: `test_the_listing_says_how_many_test_results_a_package_carries`
+  (reports counted, not versions) and `test_each_package_is_listed_by_name_in_its_state`.
+- **2026-12-02, lane Q5, review Q5-RB-4 (I.8): the round trip binds the grey base to A's bytes.** Step 3 also asserts
+  that the recorded generation's checkpoint digests are A's base's (the child's parent digest among them), its file
+  count, dataset fingerprint (A's, the package's) and package name, and that B2's child files and dataset
+  fingerprint are A's.
+- **2026-12-02, lane Q5, review Q5-RB-5 (I.3.5): the four results causes in one form.** `RESULTS_NO_SPACE` is
+  `package_results._NO_SPACE` less its full stop (the pin above becomes ``RESULTS_NO_SPACE + "." == _NO_SPACE``), so
+  `NO_REGISTRY_HERE`, `REGISTRY_UNUSABLE`, `RESULTS_NO_SPACE` and `RESULTS_LEFT_OUT` are clauses alike, lowercase with
+  no stop of their own, pinned together in `test_the_no_space_words_are_the_job_s`.
+- **2026-12-02, lane Q5, the review fixes' checks as run.** Against 1b40586's source, 9 of the new or changed tests
+  fail and pass after (R1, R3, RB-1, RB-2, RB-5, and R2/RB-3's four causes; the refactored
+  `test_new_test_results_are_something_to_add_only_while_the_box_is_ticked` passes either way). 20 broken variants,
+  each applied in place, its test run and the file restored, all caught: 2 of the mount reader (`splitlines`, read
+  with newline translation), 6 of R1 (the cause for the box ignoring it, either way; the check reading the box-free
+  cause; either gather refusing both; the own run's refusal only with the ancestors; a strict key), 4 of R2 (always
+  "here", the cause unticked, a result here already read as not added, no result's own cause), 2 of RB-1 (versions
+  counted, none counted), 2 of RB-2, 1 of RB-5, and 3 of the export's generations through the round trip (only the
+  file named first listed, no dataset, a file count of 1), of which the first two pass 1b40586's round trip. Related
+  test files once (`test_packages_service.py`, `test_server_lists_packages.py`, `test_server_lists_family*.py`,
+  `test_checkpoint_paths*.py`, `test_server_settings.py`, `test_webui_data_locations.py`, `test_operator_access.py`,
+  `test_entry_documents.py`, `test_pyg_install_identity.py`, the round trip): 630 passed; `lint-imports`: 5 kept, 0
+  broken.
 
 ---
 
