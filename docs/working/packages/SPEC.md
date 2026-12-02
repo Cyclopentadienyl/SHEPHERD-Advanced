@@ -959,6 +959,42 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   here, so `test_webui_model_list.py`'s `test_contested_and_unchecked_are_counted_apart_from_the_report_store`
   (its stand-in scan lists no run) gains ", where N were measured cannot be verified" in its three pins (outside
   the lane's new tests, nothing else in it changed).
+- **2026-12-02, lane P5-M: what the checks changed, and the checks as run.** A results row says where it was
+  measured in two fields (``measured``, the word, and ``imported``, apart: `results._result`), so the State cell and
+  Compare build the one builder's shape from both (`results_segment.measured_of_row`): the cell had read
+  ``measured`` as that shape, and every row said "cannot be verified" (`renderers.measured_html`'s docstring now
+  names both fields, a docstring change to a P5-0 piece). The two Models boxes' ⓘ are field help titled by the
+  boxes' labels ("Include the runs it was trained from", "Include its test results and test data") with the shared
+  topics' texts, since a field's help is titled as its field is labelled (`test_webui_help.py`); that file's
+  checkbox order walk leaves the two boxes out, drawn only in the export aside (as it leaves out Branch's Mixed
+  precision), and the lane's walk checks each box before its ⓘ there. Every export handler asks D8 first, the
+  navigation ones (Close, Show it ›, Cancel's own dimming, another model chosen) and the slow tick too, which reads
+  nothing for a request D8 refuses; the handlers are named `_export_*` (`test_webui_models_page.py` finds a page's
+  handler by its name, and Models has an `_open` of its own). An ended export's form is refilled once, also when
+  this tab watched it run (`draw`'s ``drawn["ended"]``). A tree node's architecture and time stay one unit, the date
+  and time their own unbroken word inside it. `test_webui_models_page.py`'s two pins follow the foot's two buttons
+  (its grid areas; the one D8 phrase's `data-for` naming Load, then Export, which the shell reads id by id).
+  `package_panel.transfer_row` draws the folder's names and free space as a line of their own (a `div`), so a ▲ or
+  ✕ line under them is another fact (the walk's chain-break rule; lane P5-M's commit 891ef54).
+  `tests/unit/test_webui_models_export.py`: 37 tests, one for each rule (escaping included; the service's own rows
+  for the measured marks), one of them a browser walk of the nine states (`tests/fixtures/models_states.py`) and a
+  read-only viewer's Models at 1850 × 960 and 1280 × 720 (and 960 × 1080 for the aside and the grey tree), the
+  shared walk's layout, UI and repeat rules on each, the grey generations no tab stop, each export box before its
+  ⓘ. 51 broken variants, each applied in a copy of the worktree, its tests run: 50 caught, 1 equivalent (the grey
+  node's task words unescaped: `package_panel.task_words` returns fixed words only). Related test files once
+  (`test_webui_models_export.py`, `test_webui_models_page.py`, `test_webui_model_list.py`, `test_webui_test_page.py`,
+  `test_models_results_segment.py`, `test_diagnosis_card.py`, `test_diagnosis_panel.py`, `test_webui_package_panel.py`,
+  `test_webui_help.py`, `test_webui_renderers.py`, `test_record_states_measured.py`,
+  `test_loaded_model_evaluations_api.py`, `test_server_lists.py`): 1200 passed and 3 failed (the walk's Results
+  state, which found no measured mark, and the two help tests above), each fixed as above and its file run again
+  (`test_webui_models_export.py`, `test_webui_help.py`, `test_webui_models_page.py`: 207 passed;
+  `test_models_results_segment.py`, `test_webui_renderers.py`: 123 passed); `test_webui_shell.py`'s all-pages walks
+  (`-k "every_page_at_every_size or one_layout_decision or fingerprint_is_said_once"`, the Models foot's two
+  buttons among them): 5 passed. `lint-imports`: 5 kept, 0 broken. Findings older than the lane, which the walk
+  meets only because this world keeps results, are filtered by name in the walk test and left open: Recorded
+  results' mode note is a help text drawn on the page, the selected model's 12 hex is said again inside the run ids
+  a record and the Results table name, and the Results table's wrap, its result names breaking after " · " and its
+  row heights.
 
 ---
 

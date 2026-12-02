@@ -560,8 +560,18 @@ def _state_cell(row: Mapping[str, Any]) -> str:
                      f'{r.status_mark("neutral", "comparison incomplete")}</div>')
     # Where it was measured (SPEC I.5), by the one builder: one plain line, nothing for a
     # result measured here, its own grey state when that cannot be verified.
-    lines.append(r.measured_html(row.get("measured")))
+    lines.append(r.measured_html(measured_of_row(row)))
     return "".join(lines)
+
+
+def measured_of_row(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """**A results row's place of measurement** in the one builder's shape
+    (`renderers.measured_html`'s ``{"where", "package", "imported_at"}``): the row's
+    ``measured`` word and, for one measured on another server, its ``imported``
+    (`results._result`, SPEC I.5)."""
+    imported = row.get("imported") if isinstance(row.get("imported"), Mapping) else {}
+    return {"where": row.get("measured"), "package": imported.get("package"),
+            "imported_at": imported.get("imported_at")}
 
 
 def _exposure_cell(row: Mapping[str, Any]) -> str:
@@ -887,7 +897,7 @@ def _fields(row: Mapping[str, Any]) -> List[_Field]:
         _Field("Result", "Registration", row.get("registered"), ref="registered"),
         # Where it was measured (SPEC I.5), in the one builder's row words
         # (`renderers.measured_html`): differences only shows it when they differ.
-        _Field("Result", "Measured", r.measured_html(row.get("measured"), row=True),
+        _Field("Result", "Measured", r.measured_html(measured_of_row(row), row=True),
                ref="measured"),
         _Field("Result", "Report bytes elsewhere", row.get("conflict"), ref="conflict"),
         _Field("Result", "Runs under these conditions",
@@ -1916,6 +1926,7 @@ __all__ = [
     "create_results_segment",
     "export_file",
     "filter_choices",
+    "measured_of_row",
     "protocol_table_html",
     "read_results",
     "row_names",

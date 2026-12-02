@@ -86,8 +86,9 @@ def build_world(base: Path) -> Dict[str, Any]:
             payload = bundles._record_payload("disease", logs={"val_pooled_mrr": 0.38 + index / 40},
                                               parent=named, family_id=BASE)
             payload["operation"] = "finetune"
-            payload["weight_transfer"] = {"parts": {"input": "trainable", "encoder": "trainable",
-                                                    "lp_head": "trainable", "task_head": "trainable"}}
+            payload["weight_transfer"] = {"parts": {
+                "input": "trainable", "encoder": "trainable",
+                "lp_head": "trainable", "task_head": "trainable"}}
             shas[(run, name)] = _put(ws, run, name, {**payload, **meta, "epoch": 4 + 2 * index},
                                      t0 + later + index * 600)
     # lab-a: the same dataset, the last fine-tune's run alone, and the import record of the
@@ -126,7 +127,8 @@ def build_world(base: Path) -> Dict[str, Any]:
              registered_at="2026-12-01T07:44:00Z")
     report_path, kept = register(
         registry, lab / "runs" / "gatv2" / FT2 / "checkpoints" / "last.pt",
-        report_for(shas[(FT2, "last.pt")], block, metrics={**DISEASE_METRICS, "pooled_mrr": 0.3988}),
+        report_for(shas[(FT2, "last.pt")], block,
+                   metrics={**DISEASE_METRICS, "pooled_mrr": 0.3988}),
         registered_at="2026-12-02T08:12:00Z")
     write_imported(report_path.parent, package=PACKAGE, manifest_sha256="9" * 64,
                    report_sha256=file_sha256(report_path),
@@ -218,10 +220,14 @@ FIND_FT2 = [{"fill": "#shep-models-research-search textarea, #shep-models-resear
              "value": "disease-tuned"}, {"wait": f'button.shep-fam-body[data-run*="{FT2}"]'},
             *PICK_FT2]
 OPEN = [{"click": "#shep-mp-export"}, {"wait": "#shep-mp-export-go"}]
-CHOICES = [{"click": "#shep-mp-export-ancestors input"}, {"wait": "#shep-mp-export-ancestors-lines .shep-reason"},
-           {"click": "#shep-mp-export-results input"}, {"wait": "#shep-mp-export-results-lines .shep-reason"}]
-RESULTS = [{"click": "#shep-mp-seg label:has(input[value='results'])"}, {"wait": ".shep-rs-tbl"}]
-PARENT = [{"click": "#shep-mp-detail-top .shep-nb-more > summary"}]
+CHOICES = [{"click": "#shep-mp-export-ancestors input"},
+           {"wait": "#shep-mp-export-ancestors-lines .shep-reason"},
+           {"click": "#shep-mp-export-results input"},
+           {"wait": "#shep-mp-export-results-lines .shep-pk-sub", "text": "kept here"}]
+RESULTS = [{"click": "#shep-mp-seg label:has(input[value='results'])"}, {"wait": ".shep-rs-tbl"},
+           {"reveal": ".shep-rs-tbl .shep-measured"}]
+PARENT = [{"click": "#shep-mp-detail-top details[data-keep^='recorded:'] > summary"},
+          {"wait": "#shep-mp-detail-top details[data-keep^='recorded:'][open] dl"}]
 
 #: Each view walked: ``(tag, state, after, steps)`` (`use_state`).
 VIEWS: Tuple[Tuple[str, str, Any, List[Dict[str, Any]]], ...] = (

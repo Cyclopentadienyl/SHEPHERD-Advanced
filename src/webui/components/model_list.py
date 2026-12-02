@@ -1806,8 +1806,8 @@ def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pre
             f'<span class="shep-fam-name"><span class="shep-w600">{r.e(what)}</span>'
             # The architecture and start time one fact, whole on its line (the walk's
             # chain-break rule: "GATv2" / "2026-11-30 14:20" parted a deep node's name).
-            + (f'<span class="shep-muted">{r.SEP}<span class="shep-nowrap">{r.e(rest)}</span>'
-               '</span>' if rest else "")
+            + (f'<span class="shep-muted">{r.SEP}'
+               f'<span class="shep-nowrap">{r.whole_words(rest)}</span></span>' if rest else "")
             + "</span>",
             f'<span class="shep-fam-ln">{r.whole_words(r.record_kind_text(summary))} · '
             f'{r.whole_words(r.operation_words(summary))}</span>',

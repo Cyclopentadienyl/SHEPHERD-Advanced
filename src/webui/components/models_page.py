@@ -101,10 +101,13 @@ computed again here, so this view and an API client cannot disagree). Its
 reasons name no server path.
 
 **Per browser session:** the page's data, its controls and the selection are
-`gr.State` or component values; nothing here is module state. Nothing ticks: the
-page is read when it is opened (`ctx.on_page_open`), when the workspace changes
-and after every Load. Its opening reads the list and its own data first, then
-commits the list's state, then writes what it read and what the commit kept
+`gr.State` or component values; nothing here is module state. The list ticks
+for nothing: it is read when the page is opened (`ctx.on_page_open`), when the
+workspace changes and after every Load; only the export's aside polls, on the
+shell's slow timer while a package export holds the data slot
+(`model_export`, `docs/working/packages/SPEC.md` E.7). Its opening reads the
+list and its own data first, then commits the list's state, then writes what it
+read and what the commit kept
 (the review of bd5e678, SL-R3c), so a pick or a workspace chosen while it read
 is never set back. A Load marks the page's data stale ("Reload with …"
 clicked) and the page reads it again once the Load has finished, even when the
@@ -119,6 +122,12 @@ read, whichever of them asked (UI-05), and never writes a control back unless
 it cannot apply as it reads. From a change of Order or Task until the rows are
 drawn for it, "Applying …" is said beside the switch (`PENDING_JS`); a failed
 answer says what was not applied.
+
+**Packages** (`docs/working/packages/SPEC.md` E.7, I.4 to I.6): **Export with
+its workspace…** beside Load opens the export aside in the foot's place
+(`model_export`); a parent a package import recorded is drawn grey in By family
+and said in the Parent and Family rows (`recorded_parent_html`, `family_html`);
+each record's block says where it was measured (`measured_of_view`).
 
 **Stacked** (the shell's one layout decision, ``data-shep-layout``), choosing a
 row scrolls to its detail, which has a "Back to the list" button (`SCROLL_JS`).
@@ -1523,7 +1532,6 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
                         f'{r.e(REFERENCE_ANCHOR)}</div>')
         else:
             relation = r.status_mark("neutral", r.UNKNOWN)
-        family = item.get("family_id")
         # The tree's own words for its run (`renderers.operation_words`: a
         # fine-tune full, frozen or partly frozen), one spelling on the screen.
         rows += [("Operation", r.e(r.operation_words(item))),

@@ -1290,7 +1290,10 @@ def test_tab_reaches_each_checkboxs_i_and_box_in_the_order_they_are_drawn(tmp_pa
     (Diagnosis: ⓘ then box; the others, drawn box, words, ⓘ: box then ⓘ).
     Training's Continue drawer's Mixed precision is drawn only with a run to
     continue; it is the same setting field as the base form's, which is
-    walked."""
+    walked. Models' two export boxes (the package round's P5-M) are drawn
+    only in the export aside, a model chosen and its export opened: the
+    lane's walk (`test_webui_models_export.py`) checks their box before
+    their ⓘ there."""
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     from src.webui.app import create_gradio_app, mount_options
@@ -1315,8 +1318,9 @@ def test_tab_reaches_each_checkboxs_i_and_box_in_the_order_they_are_drawn(tmp_pa
                 return block.elem_id.split("-", 2)[2]
         raise AssertionError("not on a page")
 
+    unwalked = {"branch_use_amp", "shep-mp-export-ancestors", "shep-mp-export-results"}
     expected: dict[str, list[str]] = {}
-    for k in sorted(helped - {"branch_use_amp"}):
+    for k in sorted(helped - unwalked):
         expected.setdefault(page_of(boxes[k]), []).append(k)
     assert set(expected) == {"clinical", "training", "finetune", "test", "settings"}, expected
     with served(demo, **mount_options()) as base:
@@ -1325,7 +1329,7 @@ def test_tab_reaches_each_checkboxs_i_and_box_in_the_order_they_are_drawn(tmp_pa
                         timeout=600)
     assert set(seen) == {"1850x960", "1440x1600"}
     for size, rows in seen.items():
-        assert set(rows) == helped - {"branch_use_amp"}, (size, sorted(helped - set(rows)))
+        assert set(rows) == helped - unwalked, (size, sorted(helped - set(rows)))
         for k, row in rows.items():
             assert row["oneLine"] and set(row["drawn"]) == {"i", "box"}, (size, k, row)
             assert row["tab"] == row["drawn"], (size, k, row)

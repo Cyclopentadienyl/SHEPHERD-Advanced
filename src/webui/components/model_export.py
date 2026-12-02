@@ -383,10 +383,13 @@ def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Ma
             out["hd"] = head_html(pp.EXPORT_JOB_TITLE, pp.EXPORT_JOB_SIDE)
             lead = pp.export_ended_html(job)
             model, again = job_model(job), job
-            if drawn.get("job_id") != job_id:
+            # Refilled once, when this job is first drawn ended (one watched while it ran
+            # ends here too): later drawings keep what the reader changed since.
+            if drawn.get("job_id") != job_id or not drawn.get("ended"):
                 values = recorded_values(job)
                 state["values"] = dict(values)
-        state["drawn"] = {"job_id": job_id, "model": model}
+        state["drawn"] = {"job_id": job_id, "model": model,
+                          "ended": not running and not pp.published(job)}
     else:
         item = ml.find_item(listing, selected)
         model = ({"workspace": listing.get("workspace"), "key": selected}
@@ -465,7 +468,8 @@ def build_aside() -> Dict[str, Any]:
     parts["hd"] = plain_html(head_html(pp.EXPORT_MODEL_TITLE, pp.EXPORT_MODEL_SIDE,
                                        help_key="datasets-package"),
                              elem_id="shep-mp-export-hd")
-    with gr.Column(elem_id="shep-mp-export-body", elem_classes=["shep-mp-aside-bd", "shep-pk-form"]):
+    with gr.Column(elem_id="shep-mp-export-body",
+                   elem_classes=["shep-mp-aside-bd", "shep-pk-form"]):
         parts["lead"] = plain_html("", elem_id="shep-mp-export-lead")
         parts["goes"] = plain_html("", elem_id="shep-mp-export-goes",
                                    elem_classes=["shep-pk-kvb"])
@@ -500,12 +504,12 @@ def build_aside() -> Dict[str, Any]:
     return parts
 
 
-def _poll(location: Any, seen: Any) -> List[Any]:
-    """**The slow tick** (E.7): nothing off Models, nor while the data slot is free and
-    was free at the last tick (memory only); else the latest export and the slot
-    compared with the last sight (`sources_view.signature`), a change handed to the
-    aside's redraw."""
-    if location != PAGE:
+def _export_poll(location: Any, seen: Any, request: gr.Request) -> List[Any]:
+    """**The slow tick** (E.7): nothing off Models, for a request D8 refuses (it is
+    never shown the aside), nor while the data slot is free and was free at the last
+    tick (memory only); else the latest export and the slot compared with the last
+    sight (`sources_view.signature`), a change handed to the aside's redraw."""
+    if location != PAGE or not operator_access(request).allowed:
         return [gr.update(), gr.update()]
     seen = seen if isinstance(seen, Mapping) else {}
     slot = sv.data_slot()
@@ -527,10 +531,11 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
     poll; every handler asks D8 first."""
     handle, parts = host.handle, host.parts
     # The two Models boxes' ⓘ beside their labels: the shared texts (`package_panel.TOPIC_HELP`,
-    # registered once by the shell as topics), attached to the boxes by their element ids.
-    for elem_id, key in ((ANCESTORS_ID, "models-export-ancestors"),
-                         (RESULTS_ID, "models-export-results")):
-        ctx.help.field(elem_id, *pp.TOPIC_HELP[key])
+    # registered once by the shell as topics), attached to the boxes by their element ids under
+    # the boxes' own labels (a field's help is titled as its field is labelled).
+    for elem_id, label, key in ((ANCESTORS_ID, pp.ANCESTORS_LABEL, "models-export-ancestors"),
+                                (RESULTS_ID, pp.RESULTS_LABEL, "models-export-results")):
+        ctx.help.field(elem_id, label, pp.TOPIC_HELP[key][1])
     place = gr.State(CLOSED)
     mine = gr.State(None)
     closed = gr.State(None)
@@ -545,8 +550,8 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
     outputs = [place, cache, drawn, *(panel if n == "panel" else parts[n] for n in PARTS),
                host.button, host.note]
 
-    def _redraw(listing, selected, place_, mine_, closed_, cache_, touched_, said_, drawn_,
-                anc, res, src, name, request: gr.Request, opening=False):
+    def _export_redraw(listing, selected, place_, mine_, closed_, cache_, touched_, said_,
+                       drawn_, anc, res, src, name, request: gr.Request, opening=False):
         listing = listing if isinstance(listing, Mapping) else {}
         allowed = operator_access(request).allowed and not listing.get("refused")
         job = pp.read_export_job()
@@ -560,16 +565,16 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
         return [new_place, drawing.state["cache"], drawing.state["drawn"],
                 *(drawing.updates[n] for n in PARTS), gr.update(**button), note]
 
-    def _opening(listing, selected, place_, mine_, closed_, cache_, touched_, said_, drawn_,
-                 anc, res, src, name, request: gr.Request):
-        return _redraw(listing, selected, place_, mine_, closed_, cache_, touched_, said_,
-                       drawn_, anc, res, src, name, request, opening=True)
+    def _export_opening(listing, selected, place_, mine_, closed_, cache_, touched_, said_,
+                        drawn_, anc, res, src, name, request: gr.Request):
+        return _export_redraw(listing, selected, place_, mine_, closed_, cache_, touched_,
+                              said_, drawn_, anc, res, src, name, request, opening=True)
 
     inputs = [handle.listing, handle.selected, place, mine, closed, cache, touched, said, drawn,
               *boxes]
-    redraw = {"fn": _redraw, "inputs": inputs, "outputs": outputs, "show_progress": "hidden"}
+    redraw = {"fn": _export_redraw, "inputs": inputs, "outputs": outputs, "show_progress": "hidden"}
 
-    def _open(listing, selected, request: gr.Request):
+    def _export_open(listing, selected, request: gr.Request):
         """**Export with its workspace…** (D8 first): the form for the selected model,
         its values fresh (the ancestors box ticked, the others not, the service's
         default name)."""
@@ -583,29 +588,29 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
         return [FORM, state, False, None, gr.update(value=True), gr.update(value=False),
                 gr.update(value=False), gr.update(value=default)]
 
-    host.button.click(_open, inputs=[handle.listing, handle.selected],
+    host.button.click(_export_open, inputs=[handle.listing, handle.selected],
                       outputs=[place, cache, touched, said, *boxes],
                       show_progress="hidden").then(**redraw)
 
-    def _changed(touched_, request: gr.Request):
+    def _export_changed(touched_, request: gr.Request):
         """A box or the name changed (D8 first): the line and every row drawn again
         from the service's one check; a start's refusal said before is gone."""
         if not operator_access(request).allowed:
             return [gr.update(), gr.update()]
         return [touched_, None]
 
-    def _named(request: gr.Request):
+    def _export_named(request: gr.Request):
         if not operator_access(request).allowed:
             return [gr.update(), gr.update()]
         return [True, None]
 
     for box in boxes[:3]:
-        box.input(_changed, inputs=[touched], outputs=[touched, said], show_progress="hidden",
-                  trigger_mode="always_last").then(**redraw)
-    parts["name"].input(_named, outputs=[touched, said], show_progress="hidden",
+        box.input(_export_changed, inputs=[touched], outputs=[touched, said],
+                  show_progress="hidden", trigger_mode="always_last").then(**redraw)
+    parts["name"].input(_export_named, outputs=[touched, said], show_progress="hidden",
                         trigger_mode="always_last").then(**redraw)
 
-    def _go(listing, selected, drawn_, anc, res, src, name, request: gr.Request):
+    def _export_go(listing, selected, drawn_, anc, res, src, name, request: gr.Request):
         """**Export package** or **Export again** (D8 first): the form exactly as the
         aside holds it, for the model it drew (`packages.start_export`, which plans and
         checks again). Started, this tab owns the job and the aside shows it; refused,
@@ -621,15 +626,17 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
                     server_words(result.get("error") or "Nothing was started.", path_roots())]
         return [JOB, result.get("job_id"), None]
 
-    parts["go"].click(_go, inputs=[handle.listing, handle.selected, drawn, *boxes],
+    parts["go"].click(_export_go, inputs=[handle.listing, handle.selected, drawn, *boxes],
                       outputs=[place, mine, said], show_progress="minimal",
                       show_progress_on=[], concurrency_id=sv.ACT_CONCURRENCY,
                       concurrency_limit=1).then(**redraw).then(**ctx.chip_refresh)
 
-    def _cancelling():
+    def _export_cancelling(request: gr.Request):
+        if not operator_access(request).allowed:
+            return gr.update()
         return gr.update(interactive=False)
 
-    def _cancel(drawn_, request: gr.Request):
+    def _export_cancel(drawn_, request: gr.Request):
         """**Cancel export** (D8 first): exactly the job the aside drew (A08), never
         "whatever runs now"; refused, the runner's words."""
         if not operator_access(request).allowed:
@@ -642,49 +649,56 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
             return None
         return server_words(result.get("error") or "Nothing was cancelled.", path_roots())
 
-    parts["cancel"].click(_cancelling, outputs=[parts["cancel"]], show_progress="hidden",
+    parts["cancel"].click(_export_cancelling, outputs=[parts["cancel"]], show_progress="hidden",
                           queue=False) \
-        .then(_cancel, inputs=[drawn], outputs=[said], show_progress="minimal",
+        .then(_export_cancel, inputs=[drawn], outputs=[said], show_progress="minimal",
               show_progress_on=[], concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)
 
-    def _close(drawn_, closed_):
-        """**Close**: the foot again; an export shown is closed for this tab (an opening
-        does not bring it back, a running one aside). Navigation only."""
+    def _export_close(drawn_, closed_, request: gr.Request):
+        """**Close** (D8 first): the foot again; an export shown is closed for this tab
+        (an opening does not bring it back, a running one aside). Navigation only."""
+        if not operator_access(request).allowed:
+            return [gr.update()] * 3
         job_id = (drawn_ or {}).get("job_id") if isinstance(drawn_, Mapping) else None
         return [CLOSED, job_id or closed_, None]
 
-    parts["close"].click(_close, inputs=[drawn, closed], outputs=[place, closed, said],
+    parts["close"].click(_export_close, inputs=[drawn, closed], outputs=[place, closed, said],
                          show_progress="hidden").then(**redraw)
 
-    def _show(evt: gr.EventData):
-        """**Show it ›** beside the dimmed button: the running export in the aside."""
+    def _export_show(evt: gr.EventData, request: gr.Request):
+        """**Show it ›** beside the dimmed button (D8 first): the running export in the
+        aside."""
+        if not operator_access(request).allowed:
+            return gr.update()
         return JOB if r.event_act(evt) == SHOW_ACT else gr.update()
 
-    host.note.click(_show, outputs=[place], show_progress="hidden").then(**redraw)
+    host.note.click(_export_show, outputs=[place], show_progress="hidden").then(**redraw)
 
-    def _look(evt: gr.EventData, request: gr.Request):
+    def _export_look(evt: gr.EventData, request: gr.Request):
         """**Look again** under a transfer folder not there now (D8 first): the plan read
         again."""
         if r.event_act(evt) != LOOK_ACT or not operator_access(request).allowed:
             return gr.update()
         return {}
 
-    parts["transfer"].click(_look, outputs=[cache], show_progress="hidden").then(**redraw)
+    parts["transfer"].click(_export_look, outputs=[cache], show_progress="hidden").then(**redraw)
 
-    def _moved(place_, drawn_, selected):
-        """Another model chosen, or another workspace: the form for the model it drew
-        closes (E.7); a job shown stays."""
+    def _export_moved(place_, drawn_, selected, request: gr.Request):
+        """Another model chosen, or another workspace (D8 first): the form for the model
+        it drew closes (E.7); a job shown stays."""
+        if not operator_access(request).allowed:
+            return gr.update()
         model = (drawn_ or {}).get("model") if isinstance(drawn_, Mapping) else None
         if place_ == FORM and (not isinstance(model, Mapping) or model.get("key") != selected):
             return CLOSED
         return gr.update()
 
-    gr.on([handle.selected.change, handle.listing.change], _moved,
+    gr.on([handle.selected.change, handle.listing.change], _export_moved,
           inputs=[place, drawn, handle.selected], outputs=[place], show_progress="hidden",
-          queue=False).then(**{**redraw, "fn": _opening})
+          queue=False).then(**{**redraw, "fn": _export_opening})
 
-    ctx.timer_slow.tick(_poll, inputs=[ctx.location, seen], outputs=[seen, parts["handoff"]],
+    ctx.timer_slow.tick(_export_poll, inputs=[ctx.location, seen], outputs=[seen, parts["handoff"]],
                         queue=False, show_progress="hidden")
     parts["handoff"].change(**redraw)
     return ModelExportView(panel=panel, seen=seen, handoff=parts["handoff"], redraw=redraw)

@@ -1855,8 +1855,8 @@ def _imported_when(stamp: Any) -> Optional[str]:
 def measured_html(measured: Any, *, package: bool = False, row: bool = False) -> str:
     """**Where one test result was measured, the one builder** (SPEC I.5, I.6.6) of every
     surface that shows a result, from `record_states.record_measured` (a record),
-    `measured_where` (a run) or a results row's ``measured``: ``{"where", "package",
-    "imported_at"}``.
+    `measured_where` (a run) or a results row's ``measured`` and ``imported``
+    (`results_segment.measured_of_row`): ``{"where", "package", "imported_at"}``.
 
     As a line (the default: Results' State cell, a record's block): ``another_server``, the
     plain line `MEASURED_ELSEWHERE` on one line (``shep-measured``), with `package` its

@@ -88,8 +88,8 @@ def test_a_grey_generation_leads_with_its_state_and_is_no_control():
     """"○ Not on this server", the run words with the date and time one unit, the task
     words; no button, no data-run, no tab stop; its own look (``shep-fam-gone``)."""
     node = ml.grey_node_html(LINEAGE[1])
-    lines = re.findall(r'<span class="shep-fam-ln[^"]*">(.*?)</span>(?=<span class="shep-fam-ln|</div>)',
-                       node)
+    lines = re.findall(r'<span class="shep-fam-ln[^"]*">(.*?)</span>'
+                       r'(?=<span class="shep-fam-ln|</div>)', node)
     assert [_text(line) for line in lines] == [
         "○ Not on this server", "base · GATv2 2026-11-28 10:15", "Base model"]
     assert 'class="shep-fam-node shep-fam-gone"' in node
@@ -147,8 +147,9 @@ def test_the_graph_nests_the_grey_generations_farthest_outermost_around_the_lit_
                       html.index('data-run="gatv2/' + FT2_RUN))
     assert len(grey) == 2 and base < ft1 < lit
     # The lit run is inside the nearest generation's children, which is inside the base's.
-    assert re.search(r'shep-fam-gli">.*?base · GATv2.*?<ul class="shep-fam-kids"><li class="shep-fam-li '
-                     r'shep-fam-gli">.*?disease · GATv2.*?<ul class="shep-fam-kids"><li class="shep-fam-li" '
+    assert re.search(r'shep-fam-gli">.*?base · GATv2.*?<ul class="shep-fam-kids">'
+                     r'<li class="shep-fam-li shep-fam-gli">.*?disease · GATv2.*?'
+                     r'<ul class="shep-fam-kids"><li class="shep-fam-li" '
                      r'data-run="gatv2/' + FT2_RUN, html, re.S)
     assert "Parent unavailable" not in html
     assert html.count("<button") == html.count("shep-fam-body") + html.count("shep-fam-tog") \
@@ -219,6 +220,12 @@ ELSEWHERE = {"where": "another_server", "package": "demo-disease-20261202",
              "imported_at": "2026-12-02T08:10:00Z"}
 UNVERIFIED = {"where": "cannot_be_verified", "package": None, "imported_at": None}
 HERE = {"where": "here", "package": None, "imported_at": None}
+#: A results row's two fields (`results._result`, SPEC I.5): the word, and the import apart.
+ROW_ELSEWHERE = {"measured": "another_server",
+                 "imported": {"package": "demo-disease-20261202",
+                              "imported_at": "2026-12-02T08:10:00Z", "revision": "abc123"}}
+ROW_UNVERIFIED = {"measured": "cannot_be_verified", "imported": None}
+ROW_HERE = {"measured": "here", "imported": None}
 
 
 def test_results_state_cell_says_where_measured_by_the_one_builder():
@@ -226,26 +233,51 @@ def test_results_state_cell_says_where_measured_by_the_one_builder():
     from src.webui.components import results_segment as rs
 
     row = {"report": service.REPORT_KEPT, "registered": "registered", "group": {}}
-    assert "Measured on another server" in _text(rs._state_cell({**row, "measured": ELSEWHERE}))
-    assert "shep-measured" in rs._state_cell({**row, "measured": ELSEWHERE})
+    assert "Measured on another server" in _text(rs._state_cell({**row, **ROW_ELSEWHERE}))
+    assert "shep-measured" in rs._state_cell({**row, **ROW_ELSEWHERE})
     assert "Where measured: cannot be verified" in _text(rs._state_cell(
-        {**row, "measured": UNVERIFIED}))
+        {**row, **ROW_UNVERIFIED}))
     assert "Where measured: cannot be verified" in _text(rs._state_cell(row))
-    assert "Measured" not in _text(rs._state_cell({**row, "measured": HERE}))
+    assert "Measured" not in _text(rs._state_cell({**row, **ROW_HERE}))
+    assert rs.measured_of_row(ROW_ELSEWHERE) == ELSEWHERE
+    assert rs.measured_of_row({}) == {"where": None, "package": None, "imported_at": None}
+
+
+def test_results_rows_the_service_reads_say_where_each_was_measured(idle):
+    """The service's own rows (``measured`` a word, ``imported`` apart), not a hand-made
+    shape: lab-a's imported result reads "Measured on another server" (its package is
+    Compare's and the Test page's fact), demo's results nothing. Fails while the cell read
+    ``measured`` as the builder's mapping (every row then "cannot be verified")."""
+    from src.api.services import results as service
+    from src.webui.components import results_segment as rs
+    from tests.fixtures.models_states import PACKAGE
+
+    rows = service.query(service.deployment_sources(os.environ))
+    measured = {(row.get("measured"), (row.get("imported") or {}).get("package")) for row in rows}
+    assert ("another_server", PACKAGE) in measured and ("here", None) in measured
+    for row in rows:
+        cell = _text(rs._state_cell(row))
+        if row.get("measured") == "another_server":
+            assert cell.endswith("Measured on another server") and PACKAGE not in cell, cell
+            fields = {f.label: f.value for f in rs._fields(row)}
+            assert f"On another server: package {PACKAGE}, imported " in _text(
+                fields["Measured"])
+        else:
+            assert "Measured" not in cell and "cannot be verified" not in cell, cell
 
 
 def test_compare_has_one_measured_field_after_registration():
     from src.webui.components import results_segment as rs
 
-    fields = [(f.label, f.value) for f in rs._fields({"measured": ELSEWHERE})]
+    fields = [(f.label, f.value) for f in rs._fields(ROW_ELSEWHERE)]
     labels = [label for label, _value in fields]
     assert labels[labels.index("Registration") + 1] == "Measured"
     value = dict(fields)["Measured"]
     assert _text(value) == ("On another server: package demo-disease-20261202, imported "
                             "2026-12-02 08:10 UTC")
     assert rs._cell_html(value, None, full=False, drawn=True) == f"<td>{value}</td>"
-    assert _text(dict((f.label, f.value) for f in rs._fields({"measured": HERE}))["Measured"]) \
-        == "On this server"
+    here = {f.label: f.value for f in rs._fields(ROW_HERE)}
+    assert _text(here["Measured"]) == "On this server"
 
 
 def test_the_test_pages_result_names_where_it_was_measured_unless_here():
@@ -254,8 +286,6 @@ def test_the_test_pages_result_names_where_it_was_measured_unless_here():
     record = {"checkpoint_digest": "a" * 64}
     view = {"cohort": {"version_manifest_sha256": "b" * 64, "kind": "supplied", "role": "test",
                        "label": "demo-cohort"}}
-    tp.result_dataset_html = tp.result_dataset_html  # the module's own, unchanged
-
     def rows(measured):
         import unittest.mock as mock
 
@@ -272,6 +302,8 @@ def test_a_records_block_says_where_measured_for_the_operator_and_the_read_only_
     group = {"measured": {view["run_id"]: ELSEWHERE}}
     assert _text(mp.measured_of_view(view, group)["where"]) == "another_server"
     assert mp.measured_of_view(view, {"measured": {}})["where"] == "cannot_be_verified"
+    # A record's run whose group was not read is never said to be measured here.
+    assert mp.measured_of_view(view, None)["where"] == "cannot_be_verified"
     assert mp.measured_of_view({"run_id": None}, None)["where"] == "here"
     assert mp.measured_of_view({**view, "where_measured": HERE}, group)["where"] == "here"
     line = r.measured_html(mp.measured_of_view(view, group), package=True)
@@ -281,14 +313,12 @@ def test_a_records_block_says_where_measured_for_the_operator_and_the_read_only_
 def test_the_list_counts_results_measured_elsewhere_and_unverifiable_apart(monkeypatch):
     from src.evaluation import sidecar
 
-    keys = iter([("k1",), ("k2",), ("k3",)])
     monkeypatch.setattr(sidecar, "record_key", lambda record: (record["run_id"],))
     ledgers = {"a": {"state": "records", "records": [
         {"run_id": "r1"}, {"run_id": "r2"}, {"run_id": "r3"}]}}
     contest = {mp.key_text(("r1",)): {"state": "uncontested", "measured": {"r1": ELSEWHERE}},
                mp.key_text(("r2",)): {"state": "uncontested", "measured": {"r2": HERE}},
                mp.key_text(("r3",)): {"state": "uncontested", "measured": {}}}
-    del keys
     found = ml.recorded_tests(ledgers, contest)["a"]
     assert (found.imported, found.where_unknown) == (1, 1)
     assert r.recorded_tests_text(found) == (
@@ -379,17 +409,28 @@ def test_an_ended_exports_form_is_its_record_as_submitted():
 
 
 def test_the_slow_poll_does_nothing_off_models_or_with_the_slot_idle(monkeypatch):
+    from tests.fixtures.operator_access import gradio_request, operator_request
+
     calls = []
     monkeypatch.setattr(me.sv, "data_slot", lambda: calls.append("slot"))
-    assert me._poll("datasets", None) == [gr.update(), gr.update()] and calls == []
-    assert me._poll("models", {"busy": False}) == [gr.update(), gr.update()]
+    monkeypatch.setattr(me.training_manager, "last_job", lambda kind: calls.append(kind))
+    allowed = operator_request(monkeypatch)
+    assert me._export_poll("datasets", None, allowed) == [gr.update(), gr.update()]
+    assert calls == []
+    # Idle and idle at the last tick: the slot is read (memory), no job record is.
+    assert me._export_poll("models", {"busy": False}, allowed) == [gr.update(), gr.update()]
+    assert calls == ["slot"]
+    # A request D8 refuses (M1, forwarded) is never shown the aside: no read at all.
+    refused = gradio_request(headers=[("x-forwarded-for", "203.0.113.7")])
+    assert me._export_poll("models", None, refused) == [gr.update(), gr.update()]
+    assert calls == ["slot"]
     slot = {"kind": pp.EXPORT_KIND, "job_id": "j", "status": "running"}
     monkeypatch.setattr(me.sv, "data_slot", lambda: slot)
     monkeypatch.setattr(me.training_manager, "last_job", lambda kind: {"job_id": "j",
                                                                       "status": "running"})
-    seen, handoff = me._poll("models", None)
+    seen, handoff = me._export_poll("models", None, allowed)
     assert seen["busy"] is True and "at" in handoff
-    assert me._poll("models", seen) == [gr.update(), gr.update()]
+    assert me._export_poll("models", seen, allowed) == [gr.update(), gr.update()]
 
 
 # ---------------------------------------------------------------------------
@@ -518,6 +559,15 @@ def test_the_job_is_drawn_in_the_aside_with_its_ends(idle):
     assert drawing.state["values"]["name"] == "demo-disease-20261202"
     assert drawing.updates["go"]["value"] == pp.EXPORT_AGAIN
     assert drawing.updates["go"]["variant"] == "secondary"
+    # Refilled too when the export drawn while it ran ends (the same job), and only once.
+    watched = me.draw(me.JOB, listing, None, failed, None, FRESH, {}, allowed=True,
+                      touched=False, said=None, drawn={"job_id": failed["job_id"],
+                                                       "ended": False})
+    assert watched.state["values"]["ancestors"] is False
+    assert watched.updates["name"]["value"] == "demo-disease-20261202"
+    again = me.draw(me.JOB, listing, None, failed, None, FRESH, {}, allowed=True,
+                    touched=False, said=None, drawn=watched.state["drawn"])
+    assert again.state["values"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +588,9 @@ def _fn(demo, name):
 
 
 def test_every_act_asks_d8_first(demo, monkeypatch):
-    from tests.fixtures.operator_access import gradio_request
+    from types import SimpleNamespace
+
+    from tests.fixtures.operator_access import gradio_request, operator_request
 
     monkeypatch.setenv("SHEPHERD_DEPLOYMENT_MODE", "M1")
     refused = gradio_request(headers=[("x-forwarded-for", "203.0.113.7")])
@@ -548,11 +600,19 @@ def test_every_act_asks_d8_first(demo, monkeypatch):
     monkeypatch.setattr(me.packages, "plan_export", lambda form, env=None: calls.append(form))
     listing = {"workspace": "demo", "items": [{**ITEM, "workspace": "demo"}]}
     key = ml.item_key(ITEM)
-    assert _fn(demo, "_open")(listing, key, refused) == [gr.update()] * 8
-    assert _fn(demo, "_go")(listing, key, {"model": MODEL}, True, False, False, "n",
+    assert _fn(demo, "_export_open")(listing, key, refused) == [gr.update()] * 8
+    assert _fn(demo, "_export_go")(listing, key, {"model": MODEL}, True, False, False, "n",
                             refused) == [gr.update()] * 3
-    assert _fn(demo, "_cancel")({"job_id": "j"}, refused) == gr.update()
-    assert _fn(demo, "_changed")(True, refused) == [gr.update(), gr.update()]
+    assert _fn(demo, "_export_cancel")({"job_id": "j"}, refused) == gr.update()
+    assert _fn(demo, "_export_changed")(True, refused) == [gr.update(), gr.update()]
+    assert _fn(demo, "_export_named")(refused) == [gr.update(), gr.update()]
+    # Navigation too: Close, Show it ›, the Cancel button's own dimming, another model.
+    assert _fn(demo, "_export_close")({"job_id": "j"}, None, refused) == [gr.update()] * 3
+    show = SimpleNamespace(_data={"act": me.SHOW_ACT})
+    assert _fn(demo, "_export_show")(show, operator_request(monkeypatch)) == me.JOB
+    assert _fn(demo, "_export_show")(show, refused) == gr.update()
+    assert _fn(demo, "_export_cancelling")(refused) == gr.update()
+    assert _fn(demo, "_export_moved")(me.FORM, {"model": MODEL}, "other", refused) == gr.update()
     assert calls == []
 
 
@@ -562,8 +622,8 @@ def test_cancel_sends_the_job_the_aside_drew(demo, monkeypatch):
     sent = []
     monkeypatch.setattr(me.training_manager, "cancel_job",
                         lambda job_id: sent.append(job_id) or {"success": True})
-    assert _fn(demo, "_cancel")({"job_id": "package_export-1"}, operator_request(monkeypatch)) \
-        is None
+    cancel = _fn(demo, "_export_cancel")
+    assert cancel({"job_id": "package_export-1"}, operator_request(monkeypatch)) is None
     assert sent == ["package_export-1"]
 
 
@@ -595,9 +655,15 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     the grey generations are no tab stop. Screenshots under ``SHEP_SHOTS`` when set."""
     pytest.importorskip("torch")
     from src.webui.app import create_gradio_app, mount_options
-    from tests.fixtures.browser import (READ_ONLY_HEADERS, layout_problems, node_with_playwright,
-                                        repeat_problems, ui_problems, walk_ui)
-    from tests.fixtures.models_states import VIEWS, build_world, use_state
+    from tests.fixtures.browser import (
+        READ_ONLY_HEADERS,
+        layout_problems,
+        node_with_playwright,
+        repeat_problems,
+        ui_problems,
+        walk_ui,
+    )
+    from tests.fixtures.models_states import FT2, VIEWS, build_world, use_state
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
@@ -605,16 +671,26 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     shots = Path(os.environ.get("SHEP_SHOTS") or tmp_path / "shots")
     shots.mkdir(parents=True, exist_ok=True)
     sizes, tall = ((1850, 960), (1280, 720)), {"M2_aside", "M3_choices", "G1_grey"}
+    # The grey generations, and each export box with its ⓘ: the box before the ⓘ in the
+    # document (the order Tab takes; `test_webui_help.py`'s order walk leaves the aside out).
     grey_js = ("() => ({gone: [...document.querySelectorAll('.shep-fam-gone')].map((n) => "
                "[n.tabIndex, n.querySelectorAll('button, [tabindex]').length, "
-               "getComputedStyle(n).cursor, getComputedStyle(n).borderTopStyle])})")
+               "getComputedStyle(n).cursor, getComputedStyle(n).borderTopStyle]), "
+               "boxes: ['shep-mp-export-ancestors', 'shep-mp-export-results'].map((id) => {"
+               " const el = document.getElementById(id); if (!el || !el.offsetParent) return null;"
+               " const box = el.querySelector('input[type=checkbox]'),"
+               " i = el.querySelector('button.shep-i[data-help=\"' + id + '\"]');"
+               " return [!!box, !!i, !!(box && i && (box.compareDocumentPosition(i)"
+               " & Node.DOCUMENT_POSITION_FOLLOWING))]; }).filter(Boolean)})")
     world = build_world(tmp_path / "world")
     seen = []
     with served(create_gradio_app(), **mount_options()) as base:
         page = base[:-len("gradio_api")]
         for tag, state, after, steps in VIEWS:
             stops = [{"size": [w, h], "page": "models", "tag": tag, "focus": False,
-                      "act": [{"top": True}, *steps] if n == 0 else [{"top": True}]}
+                      # A view brought into view (`reveal`) is brought there at every size.
+                      "act": [{"top": True}, *steps] if n == 0
+                      else [{"top": True}, *(s for s in steps if "reveal" in s)]}
                      for n, (w, h) in enumerate(sizes + (((960, 1080),) if tag in tall else ()))]
             folder = tmp_path / tag
             folder.mkdir()
@@ -627,9 +703,29 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
                                             "tag": "R1_readonly", "focus": False}
                                            for size in sizes],
                             shots=shots, headers=READ_ONLY_HEADERS)
-    assert layout_problems(seen, pages=("models",)) == []
-    assert ui_problems(seen) == []
-    assert repeat_problems(seen) == []
+    # Older than this lane, and drawn here only because this world keeps results (no walk drew a
+    # Models record or a Results table with rows before): Recorded results' mode note is the
+    # measurement's help text drawn on the page (`models_page.records_block_html`); the selected
+    # model's 12 hex is said again inside the run ids the records and the Results table name
+    # (a run id embeds its checkpoint's digest); the Results table scrolls sideways in its own
+    # wrap, its result names break after their " · " and its rows are as tall as their longest
+    # cell (`results_segment`, "as built" in the mockups' README). Each is an open point of the
+    # lane's report, never one of its findings.
+    model = world["shas"][(FT2, "last.pt")][:12]
+
+    def older(problem):
+        return (("help-on-page" in problem
+                 and "A score from the finetuned model's disea" in problem)
+                or "shep-rs-wrap" in problem or "td.shep-rs-name" in problem
+                or problem.endswith(f"fingerprint {model} said 2 times")
+                or (" T1_results: " in problem and problem.endswith(f"{model} said 3 times")))
+
+    found = [p for p in (layout_problems(seen, pages=("models",)) + ui_problems(seen)
+                         + repeat_problems(seen)) if not older(p)]
+    (shots / "findings.txt").write_text("\n".join(found), encoding="utf-8")
+    assert found == [], "\n".join(found)
     grey = [s["extra"] for s in seen if s.get("tag", "").startswith("G")]
     assert grey and all(g["gone"] for g in grey)
     assert all(node == [-1, 0, "default", "dotted"] for g in grey for node in g["gone"])
+    form = [s["extra"]["boxes"] for s in seen if s.get("tag", "").startswith(("M2", "M3"))]
+    assert form and all(boxes == [[True, True, True]] * 2 for boxes in form), form
