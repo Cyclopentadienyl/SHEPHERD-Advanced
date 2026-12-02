@@ -22,7 +22,8 @@ web interface, and every dataset and model exists only on the server): H03 adds 
 only (it was "a file from this computer and the import folder"), H07's case file comes from the import folder only
 (no **Case file from**), and part B step 7 puts nothing on the owner's desktop. The names are read again from
 `src/webui/**` on `wt/pk-retire`: **Add a file** is the import folder's pick, **File in the import folder**, and
-**Add**; there is no **From**, **Choose a file…** or **Cancel sending** any more.
+**Add**; there is no **From**, **Choose a file…** or **Cancel sending** any more. (2026-12-02, later: the pick draws no
+label of its own; **Add a file** is its only visible title, and "File in the import folder" is its screen-reader name.)
 
 **What it does not close.** The ops-wiring round's H01 (the look and feel, Firefox 1550 × 830 included) and H02 (the
 GB10 flow) stay pending ([`../ops-wiring-and-ui-ux/README.md`](../ops-wiring-and-ui-ux/README.md)): the steps below are
@@ -165,7 +166,7 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
 ### H03. A file from the import folder, a wrong file, a cancel
 
 - **Do.** **Datasets › Sources**, the role of the copied file (part B step 7). In **Add a file**, choose the copy
-  under **File in the import folder**, **Add**, then **Get**. Then the wrong file the same way. (2026-12-02: no file
+  in the pick under its title, **Add**, then **Get** (2026-12-02: the pick shows no label of its own). Then the wrong file the same way. (2026-12-02: no file
   comes from this computer any more; this step sent the same bytes from the desktop until then.)
   Last, start a **Get** of MONDO and press **Cancel download** while it runs (Codex may cancel a large download for
   the owner by the same button's job id; the owner need not race the progress bar).
