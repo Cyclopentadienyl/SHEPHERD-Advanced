@@ -168,7 +168,14 @@ ADD_TITLE = "Add a file"
 #: Add a file here, Source files and Samples in the build form): the step under it is the
 #: skill's 4 px below a heading, not the column's 8 px gap (`CSS`).
 GROUP_TITLE = "shep-ds-gthead"
+#: **The import folder's pick's name, for a screen reader only**: Add a file's title heads the
+#: pick, so no label is drawn between them (the retirement's recheck, PD-4, 2026-12-02: the
+#: two stood as two bold titles, one over the other, once From was retired); the line under
+#: the pick says where the folder is (`IMPORT_FOLDER_WHERE`).
 INTAKE_LABEL = "File in the import folder"
+#: Where the pick's files come from, said under it before the size words, as Evaluation data's
+#: case file says it.
+IMPORT_FOLDER_WHERE = r.IMPORT_FOLDER_WHERE
 URLS_LABEL = "Addresses"
 #: The address field's format, said under it at all times, before the check's words.
 URLS_FORMAT = f"One address a line, tried in order. At most {MAX_URLS_PER_ROLE}."
@@ -975,13 +982,24 @@ def details_html(data: Mapping[str, Any], role: Optional[str], choices: Mapping[
             + choice_html(data, role, choices, allowed) + "</div>")
 
 
-def size_note(role: str) -> str:
+def size_note(role: str, *, space: str = " ") -> str:
     """The size limit under the role's import-folder pick (T02.3; §4.2's decimal words), with
     what Add does: "Up to 1 GB. Copied, never moved, and checked as MONDO before it is
     kept." (`source_store.SIZE_LIMITS`: the one limit a download and an import-folder copy
-    hold alike)."""
-    return (f"Up to {r.size_words(SIZE_LIMITS[role])}. Copied, never moved, and checked as "
-            f"{ROLE_NAMES[role]} before it is kept.")
+    hold alike). `space` joins the limit's number and unit (`add_note`'s no-break space)."""
+    size = r.size_words(SIZE_LIMITS[role]).replace(" ", space)
+    return (f"Up to {size}. Copied, never moved, and checked as {ROLE_NAMES[role]} before it "
+            f"is kept.")
+
+
+def add_note(role: str) -> str:
+    """**The line under the import folder's pick**: where its files come from, then the size
+    limit and what Add does (`size_note`), each said once: "The import folder is on the
+    server, set in Settings › Data locations. Up to 1 GB. Copied, never moved, and checked
+    as MONDO before it is kept." The pick draws no label (`INTAKE_LABEL`). The limit's
+    number and unit are joined by a no-break space: the line no longer starts with them, and
+    "1 GB" broke as "1" / "GB" at the measure."""
+    return f"{IMPORT_FOLDER_WHERE} {size_note(role, space=chr(0xA0))}"
 
 
 def intake_choices(data: Mapping[str, Any], role: str) -> List[Tuple[str, str]]:
@@ -1010,14 +1028,16 @@ def add_state(data: Mapping[str, Any], role: Optional[str], pick: Any,
     elif listing.get("problem"):
         why = r.marked_line("error", _said(listing["problem"], data.get("roots") or []))
     elif not choices:
+        # The line under it says the folder is on the server (`add_note`): each fact once.
         why = r.marked_line("neutral", r.need_words(
-            f"place a {ROLE_NAMES.get(role, 'source')} file in the import folder on the server first"))
+            f"place a {ROLE_NAMES.get(role, 'source')} file in the import folder first"))
     elif value is None:
         why = r.marked_line("neutral", CHOOSE_A_FILE)
     pick_update = {"choices": choices, "value": value, "interactive": bool(choices)}
     add_update = gated(ADD, allowed, interactive=value is not None)
-    # The reason first, right under the control it dims (R-WHY), then the limit beside the pick.
-    note = why + (f'<p class="shep-ds-sub2">{r.e(size_note(role))}</p>' if role in SOURCE_ROLES
+    # The reason first, right under the control it dims (R-WHY), then where the files come
+    # from and the limit.
+    note = why + (f'<p class="shep-ds-sub2">{r.e(add_note(role))}</p>' if role in SOURCE_ROLES
                   else "")
     return pick_update, add_update, note
 
@@ -1490,17 +1510,20 @@ def _add_group() -> AddGroup:
     a pick, then Add, which makes it the role's choice for the next Get (§5.6.1 item 2). Its
     title over the pick bar alone: until 2026-12-02 a **From** choice stood between them
     (Import folder or This computer, the browser upload the owner's rule of 2026-12-01
-    retired)."""
+    retired). The title heads the pick, which draws no label of its own: "File in the import
+    folder" is its name for a screen reader (`INTAKE_LABEL`), and the line under the bar says
+    where the folder is (`add_note`)."""
     with gr.Column(elem_classes=["shep-ds-form", "shep-ds-src-add"], elem_id="shep-ds-src-addbox",
                    visible=False) as box:
         plain_html(f'<h3 class="shep-ds-vt shep-ds-gt shep-ds-src-gt">{ADD_TITLE}</h3>',
                    elem_id="shep-ds-src-add-title", elem_classes=[GROUP_TITLE])
         # One bar: the pick and Add as one group (never apart), and the bar's note under it
-        # (the skill's §2): why Add is dimmed, then the limit.
+        # (the skill's §2): why Add is dimmed, then where the files come from and the limit.
         with gr.Row(elem_classes=["shep-bar", "shep-ds-addbar"]):
             with gr.Row(elem_classes=["shep-grp", "shep-grp-grow", "shep-ds-addgrp"]):
-                pick = gr.Dropdown(label=INTAKE_LABEL, choices=[], value=None, interactive=False,
-                                   elem_id=INTAKE_ID, elem_classes=["shep-ds-pick"])
+                pick = gr.Dropdown(label=INTAKE_LABEL, show_label=False, choices=[], value=None,
+                                   interactive=False, elem_id=INTAKE_ID,
+                                   elem_classes=["shep-ds-pick"])
                 add = gr.Button(ADD, variant="secondary", interactive=False, elem_id=ADD_ID,
                                 scale=0)
             note = plain_html("", elem_id="shep-ds-src-add-note", elem_classes=["shep-bar-note"])
@@ -1791,6 +1814,7 @@ __all__ = [
     "selected_role",
     "signature",
     "size_note",
+    "add_note",
     "unfetched_html",
     "urls_check_html",
 ]

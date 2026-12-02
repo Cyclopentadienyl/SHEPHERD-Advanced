@@ -2991,9 +2991,10 @@ def test_a_built_workspaces_releases_are_said_once_in_its_details(built):
 
 
 #: The design review's geometry (the fix stage's D4-D8), read at each stop: Add a file's title,
-#: the import folder's pick, Add and the note under them; the build form's group titles over
-#: the first label each heads; the build form's and Change source…'s first field and its note;
-#: the workspaces table's marked row against a plain one.
+#: the import folder's pick (whether its label is drawn, and its name), Add and the note under
+#: them; the build form's group titles over the first label each heads; the build form's and
+#: Change source…'s first field and its note; the workspaces table's marked row against a
+#: plain one.
 #: (Choose a file…, its line, a send under it and Cancel sending's look, D1 and D9, left with
 #: the browser upload on 2026-12-02.)
 _DESIGN_JS = r"""() => {
@@ -3006,11 +3007,16 @@ _DESIGN_JS = r"""() => {
     return rs.length ? { l: Math.min(...rs.map((x) => x.left)), t: Math.min(...rs.map((x) => x.top)),
                          r: Math.max(...rs.map((x) => x.right)), b: Math.max(...rs.map((x) => x.bottom)) } : null; };
   const mark = (td) => { if (!shown(td)) { return null; } const s = getComputedStyle(td); return [s.backgroundColor, s.boxShadow]; };
+  // Drawn to the eye: a box wider and taller than a pixel (a screen reader's text, Gradio's
+  // ``sr-only``, is a 1 px box whose words still give rectangles).
+  const drawn = (e) => { if (!shown(e)) { return false; } const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const pickInput = q('#shep-ds-src-intake input');
   const tables = [...document.querySelectorAll('#shep-ds-src-details .shep-tbl-wrap')].filter(shown);
   return {
     title: words(q('#shep-ds-src-add-title h3')),
     above: tables.length ? box(tables[tables.length - 1]) : null,
-    pickLabel: words(q('#shep-ds-src-intake .container > span')),
+    pickLabel: drawn(q('#shep-ds-src-intake .container > span')),
+    pickName: pickInput ? pickInput.getAttribute('aria-label') : null,
     select: box(q('#shep-ds-src-intake .wrap:has(> .wrap-inner)')), add: box(q('#shep-ds-src-add')),
     addNote: words(q('#shep-ds-src-add-note')),
     addNoteText: shown(q('#shep-ds-src-add-note')) ? q('#shep-ds-src-add-note').innerText : null,
@@ -3034,13 +3040,16 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     with no layout finding or shared UI problem at any stop:
 
     - D5: Add's bottom is the import folder select's bottom (11 px lower);
-    - D6: a group title sits the skill's 4 px to the in-group 8 px over the label of the field
-      it heads (the skill's §2: 4 px below a heading, 8 px or less inside a group): Add a
-      file's over the pick's, at most half as far as the files table above it, and the build
-      form's Source files and Samples over theirs (the lane's review PD-4, 2026-12-02: 10.5 px
-      each, and this check, loosened when From was retired, let it pass; its recheck NEW-2,
-      the same day: with no floor but 0, a title squeezed onto its label passed too, as the
-      rule's selector without ``.block.`` drew it, 2.5 px);
+    - D6: a group title sits the skill's 4 px to the in-group 8 px over the field it heads
+      (the skill's §2: 4 px below a heading, 8 px or less inside a group): Add a file's over
+      the pick itself, at most half as far as the files table above it, and the build form's
+      Source files and Samples over their fields' labels (the lane's review PD-4, 2026-12-02:
+      10.5 px each, and this check, loosened when From was retired, let it pass; its recheck
+      NEW-2, the same day: with no floor but 0, a title squeezed onto its label passed too, as
+      the rule's selector without ``.block.`` drew it, 2.5 px);
+    - PD-4 (the recheck, 2026-12-02): Add a file is one title. The pick draws no label of its
+      own under it, where "File in the import folder" stood as a second bold title, and keeps
+      that as its name for a screen reader;
     - D8: a read-only viewer's "Operator controls only" for the dimmed 🔒 Add is the note
       under the pick bar, on its edge;
     - D7: a field's note sits the form's gap under its field (23 px, as far as the next title);
@@ -3097,11 +3106,14 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
         g = by[("intake", size)]
         check(f"D5 {size} Add's bottom on the select's",
               abs(g["add"]["b"] - g["select"]["b"]) <= 1, g["add"], g["select"])
-        title_gap = g["pickLabel"]["t"] - g["title"]["b"]
+        title_gap = g["select"]["t"] - g["title"]["b"]
         check(f"D6 {size} Add a file's title within a group's gap of its content, at most half "
               "as far as the table above",
               4 <= title_gap <= 8 and title_gap <= (g["title"]["t"] - g["above"]["b"]) / 2,
-              g["above"], g["title"], g["pickLabel"])
+              g["above"], g["title"], g["select"])
+        check(f"PD-4 {size} Add a file one title: the pick draws no label, its name kept",
+              g["pickLabel"] is False and g["pickName"] == "File in the import folder",
+              g["pickLabel"], g["pickName"])
         g = by[("ro-intake", size)]
         check(f"D8 {size} Operator controls only under the pick bar, on its edge",
               g["addNote"] and "Operator controls only" in (g["addNoteText"] or "")

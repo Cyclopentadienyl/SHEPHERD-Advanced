@@ -1535,6 +1535,10 @@ ACQUIRED_WORDS = {"download": "Downloaded", "upload": "From this computer",
                   "server_file": "From the import folder", "adopted": "Checked where kept"}
 #: A file that names no release inside itself (§4.4: never "—").
 NOT_DECLARED = "Not declared"
+#: **Where the import folder is**, said under a pick of its files: Evaluation data's case
+#: file (`evaluation_import.CASE_FILE_INFO`) and Sources' Add a file (`sources_view`), so
+#: the two say it alike (the retirement's recheck, PD-4, 2026-12-02).
+IMPORT_FOLDER_WHERE = "The import folder is on the server, set in Settings › Data locations."
 
 
 def source_version_html(version: Any, *, known: bool = True) -> str:
@@ -4076,6 +4080,7 @@ def model_facts_html(facts: ModelFacts, *, focus: Optional[str] = None,
 __all__ = [
     "ACQUIRED_WORDS",
     "ANNOTATION_ROLES",
+    "IMPORT_FOLDER_WHERE",
     "JOB_MARKS",
     "NOT_DECLARED",
     "SIZE_UNITS",

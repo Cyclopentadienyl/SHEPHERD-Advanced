@@ -58,6 +58,7 @@ from src.api.services import source_acquisition  # noqa: E402
 from src.api.services.training_manager import training_manager  # noqa: E402
 from src.kg import source_store  # noqa: E402
 from src.webui.components import datasets_page as dsp  # noqa: E402
+from src.webui.components import evaluation_import as ev  # noqa: E402
 from src.webui.components import renderers as r  # noqa: E402
 from src.webui.components import sources_view as sv  # noqa: E402
 
@@ -830,13 +831,21 @@ const QUEUE_JS = __QUEUE_JS__;
 
 
 def test_each_roles_size_limit_is_said_beside_its_file_control():
-    """T02.3: §4.2's decimal limits, read from the one table every way in holds."""
+    """T02.3: §4.2's decimal limits, read from the one table every way in holds. The line
+    under the pick says first where its files come from, as Evaluation data's case file says
+    it, then the limit (the retirement's recheck, PD-4, 2026-12-02: the pick's label, "File in
+    the import folder", no longer stands under Add a file's title)."""
     assert sv.size_note("mondo").startswith("Up to 1 GB. ")
     for role in ("hpo", "phenotype_hpoa", "genes_to_phenotype"):
         assert sv.size_note(role).startswith("Up to 250 MB. "), role
         assert sv.ROLE_NAMES[role] in sv.size_note(role)
     _pick, _add, note = sv.add_state({"intake": {}}, "mondo", None, OPERATOR)
-    assert sv.size_note("mondo") in note
+    assert sv.size_note("mondo") in _text(note)
+    assert sv.add_note("mondo") == (
+        "The import folder is on the server, set in Settings › Data locations. Up to 1\u00a0GB. "
+        "Copied, never moved, and checked as MONDO before it is kept.")
+    assert r.e(sv.add_note("mondo")) in note
+    assert sv.IMPORT_FOLDER_WHERE == ev.CASE_FILE_INFO == r.IMPORT_FOLDER_WHERE
 
 
 def test_add_offers_the_import_folders_files_and_only_those(store):
@@ -846,9 +855,11 @@ def test_add_offers_the_import_folders_files_and_only_those(store):
     assert add["interactive"] is False and sv.CHOOSE_A_FILE in note
     pick, add, note = sv.add_state(data, "mondo", "mondo-2026-11-03.obo", OPERATOR)
     assert add["interactive"] is True and sv.CHOOSE_A_FILE not in note
-    # A role whose kind the folder holds none of says how to offer one.
+    # A role whose kind the folder holds none of says how to offer one; the line under it
+    # says the folder is on the server, so the need does not say it again (each fact once).
     _pick, add, note = sv.add_state(data, "phenotype_hpoa", None, OPERATOR)
-    assert add["interactive"] is False and "import folder on the server first" in note
+    assert add["interactive"] is False and "file in the import folder first." in note
+    assert _text(note).count("on the server") == 1, _text(note)
 
 
 # --------------------------------------------------------------------------- the handlers
@@ -1941,6 +1952,12 @@ def test_add_a_file_is_the_import_folders_pick_alone_and_no_file_control_is_draw
     assert len(box.children) == 2, "the title, then the pick bar alone"
     assert list(ids(box)) == ["shep-ds-src-add-title", sv.INTAKE_ID, sv.ADD_ID,
                               "shep-ds-src-add-note"], list(ids(box))
+    # One title: the pick draws no label under Add a file's, and keeps its name for a screen
+    # reader (the retirement's recheck, PD-4, 2026-12-02: two bold titles stood one over the
+    # other, "Add a file" and the pick's "File in the import folder").
+    pick = blocks[sv.INTAKE_ID]
+    assert pick.label == sv.INTAKE_LABEL == "File in the import folder"
+    assert pick.show_label is False
     data = sv.read_sources(operator=True)
     drawn = _named(sv.draw(data, "mondo", {}, {}, OPERATOR, None, "mondo-2026-11-03.obo"))
     assert drawn["add_box"] == gr.update(visible=True)

@@ -135,7 +135,7 @@ OPEN_IN_TEST_NOTE = "Opens Test with this workspace and version chosen."
 BACK_TO_TEST_NOTE = "Returns to Test with this version chosen."
 #: Field labels and the notes under them.
 CASE_FILE_LABEL = "Case file"
-CASE_FILE_INFO = "The import folder is on the server, set in Settings › Data locations."
+CASE_FILE_INFO = r.IMPORT_FOLDER_WHERE
 LABEL_INFO = "A new label. The registry never replaces one."
 SUPPLIED_ROLE_INFO = "Its declared purpose, for example mygene2 or research_selection."
 KG_ROLE_INFO = "The part of the checkpoint’s edge split the set takes."
