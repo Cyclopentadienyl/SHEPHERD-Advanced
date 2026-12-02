@@ -1932,6 +1932,35 @@ def test_a_member_read_that_is_not_a_file_is_refused_by_its_path_without_blockin
         held.close()
 
 
+def test_a_link_inside_the_package_in_a_middle_part_is_followed_and_the_bytes_decide(
+        tmp_path):
+    """What the opener refuses, as its words say (review Q1-R3): a link as the last part
+    or one leading outside. A link inside the package, as a middle part, is followed,
+    and the bytes read through it are held to the listed size and digest. The scan, run
+    first, refuses every link, naming the deepest listed prefix."""
+    _, files = _package(tmp_path / "pkg")
+    root = (tmp_path / "pkg").resolve()
+    run = root / "runs" / "gatv2" / CHILD
+    run.rename(run.parent / "moved")
+    run.symlink_to(run.parent / "moved", target_is_directory=True)
+    path = f"runs/gatv2/{CHILD}/checkpoints/last.pt"
+    data = files[path]
+
+    assert pf.scan_package(root).problem == LINK(f"runs/gatv2/{CHILD}")
+    pf.check_member(root / path, within=root, size=len(data), sha256=_sha(data), shown=path)
+
+    (run.parent / "moved" / "checkpoints" / "last.pt").write_bytes(b"x" * len(data))
+    with pytest.raises(PackageRefused) as read:
+        pf.check_member(root / path, within=root, size=len(data), sha256=_sha(data),
+                        shown=path)
+    with pytest.raises(PackageRefused) as copied:
+        pf.copy_member(root / path, tmp_path / "out.pt", within=root, size=len(data),
+                       sha256=_sha(data))
+    assert (read.value.state, read.value.words) == (copied.value.state, copied.value.words) \
+        == ("differs", DIFFERS(path))
+    assert not (tmp_path / "out.pt").exists()
+
+
 def test_a_member_read_that_is_missing_is_the_os_error_it_is(member):
     within, source, data = member
     source.unlink()

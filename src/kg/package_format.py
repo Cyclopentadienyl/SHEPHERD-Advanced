@@ -1161,8 +1161,10 @@ def encode_lineage(generations: Sequence[Generation]) -> str:
 def _opened_refusal(exc: BaseException, shown: str) -> Optional[PackageRefused]:
     """`open_regular`'s refusal of the package's file `shown` (its path in
     the package) as A.4's words, naming it (I.3.7), or None for an error that
-    is not one (a missing file, a failing drive). A link met in a middle
-    part is said of the file opened through it."""
+    is not one (a missing file, a failing drive). A link in a middle part
+    that leads outside the package is said of the file opened through it;
+    one that stays inside is followed (`open_regular`), and no refusal comes
+    here."""
     if isinstance(exc, NotRegularFile):
         return _refusal(_NOT_A_FILE.format(path=shown), "a listed name is not a regular file")
     if isinstance(exc, ReadOutside):
@@ -1270,7 +1272,8 @@ def _open_member(source: Path, within: Path, shown: str) -> Any:
     """The one opener of a package's file: `open_regular` inside `within`
     (already resolved), no link as its last part, none leading outside, no
     FIFO, socket or device, a FIFO without blocking; a refusal names `shown`
-    (`_opened_refusal`)."""
+    (`_opened_refusal`). A link in a middle part that stays inside `within`
+    is followed: only `scan_package`, run first, refuses every link."""
     try:
         return open_regular(source, within=within)
     except (OSError, ReadOutside) as exc:
@@ -1325,11 +1328,15 @@ def check_member(source: Path, *, within: Path, size: int, sha256: str, shown: s
                  advance: Optional[Callable[[int], None]] = None, chunk: int = 1 << 20) -> None:
     """**Read one member and hash it against its listed size and SHA-256,
     writing nothing** (I.3.2): `copy_member`'s twin, through the same opener
-    and the same piece generator, so a link, a FIFO, a member growing past
-    its size or a digest not the one listed is refused the same way, by its
-    package path `shown`. The import's integrity pass reads every listed
-    member through it before anything is copied, acquired or published
-    (`package_transfer._check_members`, lane Q3).
+    and the same piece generator, so a FIFO, a socket, a device, a member
+    growing past its size or a digest not the one listed is refused the same
+    way, by its package path `shown`. So is a link as its last part, or one
+    leading outside the package; a link inside it, as a middle part, is
+    followed, and the bytes read through it must still be the listed ones.
+    The scan, run first (`scan_package`), refuses every link. The import's
+    integrity pass reads every listed member through it before anything is
+    copied, acquired or published (`package_transfer._check_members`, lane
+    Q3).
 
     Raises:
         PackageRefused: ``unreadable`` with "<shown> is a link" or "<shown> is
@@ -1352,7 +1359,10 @@ def copy_member(source: Path, target: Path, *, within: Path, size: int, sha256: 
 
     The source is opened with `open_regular` inside `within` (already
     resolved): a link as its last part, a link leading outside `within`, a
-    FIFO, a socket or a device is refused, a FIFO without blocking. It is
+    FIFO, a socket or a device is refused, a FIFO without blocking. A link
+    inside `within`, as a middle part, is followed, and what is read through
+    it is held to `size` and `sha256` like any other read; the scan, run
+    first (`scan_package`), refuses every link. It is
     streamed through the piece generator `check_member` shares
     (`_member_pieces`) into `file_modes.publish_chunks` (``replace=False``:
     staged beside `target`, fsynced, placed without replacing anything,

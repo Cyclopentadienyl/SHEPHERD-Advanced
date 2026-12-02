@@ -322,10 +322,14 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   take (files[12].path is not on the allow-list)"). Four name none: "its record is not plain data" and "its record
   states a key twice", whose causes can quote a key from the package (review PK-P1-R1's words), and "made by a
   newer version of SHEPHERD" and "its record is larger than 1 MB", whose place is the whole record. An unknown key
-  is said "<where> has a key this format does not define", no longer with a count. A link or a non-file found by
-  `open_regular` in a read or a copy is said of the member opened ("runs/…/last.pt is a link"), also when the link
-  is a middle part: only the scan, which runs first, can name the deepest listed prefix ("workspace is a link").
-  The record's own name stands for the record ("shepherd-package.json is a link").
+  is said "<where> has a key this format does not define", no longer with a count. A non-file, a link as the
+  member's last part, or a link leading outside the package (also as a middle part), found by `open_regular` in a
+  read or a copy, is said of the member opened ("runs/…/last.pt is a link"). A link inside the package as a middle
+  part is followed there, not refused (`open_regular`'s rule), and the bytes read through it must still be the
+  listed size and digest. So I.3.2's "a link … is refused the same way" holds for the scan, which runs first,
+  refuses every link and alone names the deepest listed prefix ("workspace is a link"); corrected for review Q1-R3,
+  pinned by `test_a_link_inside_the_package_in_a_middle_part_is_followed_and_the_bytes_decide`. The record's own
+  name stands for the record ("shepherd-package.json is a link").
 - **2026-12-02, lane Q1 (I.7.1): `copy_member`'s `shown` defaults to the source's path within `within`.** Every
   import copy (`package_transfer._copy_in`, whose `within` is the package) so names the member's package path
   with no change to its caller, and P3's tests pinning "last.pt is not the file the package lists" now read
