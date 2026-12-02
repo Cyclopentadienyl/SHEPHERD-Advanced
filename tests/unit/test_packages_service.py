@@ -353,11 +353,13 @@ def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, mon
     size = plan.workspace_bytes + plan.run_bytes + plan.sources_bytes
     # Review P4-R5: the plan's total is the package the form makes, the source files with it
     # when they go, and its need adds the margin: the one need a form's line and the check say.
-    assert plan.sources_bytes > 0 and plan.total_bytes == size
-    assert plan.need_bytes == size + plan.margin()
+    # Review NF-1: the form's choice is passed in, so either choice's plan gives the same.
     without = packages.plan_export(_form(world, sources=False))
-    assert without.total_bytes == size - plan.sources_bytes
-    assert without.need_bytes == without.total_bytes + without.margin()
+    for made in (plan, without):
+        assert made.sources_bytes > 0 and made.total_bytes(True) == size
+        assert made.need_bytes(True) == size + made.margin()
+        assert made.total_bytes(False) == size - made.sources_bytes
+        assert made.need_bytes(False) == made.total_bytes(False) + made.margin()
     real = shutil.disk_usage
 
     for own, margin in ((False, packages.DRIVE_MARGIN), (True, MIN_FREE_BYTES)):
@@ -376,6 +378,35 @@ def test_the_room_a_package_needs_is_its_bytes_and_its_margin(at_a, manager, mon
     monkeypatch.setattr(packages.shutil, "disk_usage", lambda path: real(path)._replace(
         free=size - plan.sources_bytes + MIN_FREE_BYTES))
     assert packages.check_export(no_sources) == {}
+
+
+def test_a_plan_made_for_either_sources_choice_gives_the_form_s_need(at_a, manager,
+                                                                     monkeypatch):
+    """D.3 (review NF-1, 2026-12-02): the form's sources choice is the need's one input. A
+    plan made without the source files, reused for a form that sends them, needs what a fresh
+    plan needs, so the check refuses as the start (which plans again) does; a plan made with
+    them, reused for a form that does not send them, refuses nothing."""
+    from src.api.services import packages
+    from src.utils.file_modes import size_words
+
+    world = at_a
+    with_sources, without = _form(world), _form(world, sources=False)
+    sizes = packages.plan_export(with_sources)
+    assert sizes.sources_bytes > 0
+    free = sizes.workspace_bytes + sizes.run_bytes + packages.DRIVE_MARGIN
+    real = shutil.disk_usage
+    monkeypatch.setattr(packages, "own_disk", lambda folder, root: False)
+    monkeypatch.setattr(packages.shutil, "disk_usage",
+                        lambda path: real(path)._replace(free=free))
+    plan_without, plan_with = packages.plan_export(without), packages.plan_export(with_sources)
+    assert plan_without.folder.free_bytes == free == plan_with.folder.free_bytes
+
+    problems = {packages.SPACE: f"Needs {size_words(free + sizes.sources_bytes)} free there, "
+                                f"{size_words(free)} is free."}
+    assert packages.check_export(with_sources, plan_without) == problems
+    assert packages.check_export(with_sources) == problems
+    _refused_alike(packages.start_export, with_sources, problems)
+    assert packages.check_export(without, plan_with) == {} == packages.check_export(without)
 
 
 def test_an_export_starts_with_plain_inputs_and_owns_only_its_staging(at_a, drive, manager,
@@ -866,6 +897,12 @@ def test_check_import_says_each_problem_in_the_words_the_start_refuses_with(
 
     _serve(monkeypatch, root=root, sources=sources)
     problems = {packages.TRANSFER: server_settings.TRANSFER_DIR_NOT_SET}
+    assert packages.check_import(form) == problems
+    _refused_alike(packages.start_import, form, problems)
+    # Its drive unplugged: the setting's own neutral sentence, the one source of the words
+    # (review P2R-1; NF-2, 2026-12-02).
+    _serve(monkeypatch, root=root, sources=sources, transfer=tmp_path / "unplugged")
+    problems = {packages.TRANSFER: server_settings.TRANSFER_DIR_NOT_THERE}
     assert packages.check_import(form) == problems
     _refused_alike(packages.start_import, form, problems)
     _serve(monkeypatch, sources=sources, transfer=drive)

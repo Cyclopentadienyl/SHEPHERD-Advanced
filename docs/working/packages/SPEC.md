@@ -201,8 +201,9 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   does not show, as private fields (`_workspace_dir`, `_fingerprint`, `_model`, `_transfer`,
   `_sources_dir`, `_not_trainable`; `_package_dir`, `_root`, `_into_dir`, `_sources_dir`,
   `_device`, `_manifest`, `_root_cause`), so a start reads nothing twice; `ExportPlan` adds
-  `include_sources`, `total_bytes`, `margin()` and `need_bytes` (the last two since review P4-R5,
-  below). `ImportPreview.runs` states are `new`, `already_here`,
+  `total_bytes(include_sources)`, `margin()` and `need_bytes(include_sources)` (the last two since
+  review P4-R5, below; the form's choice passed in since review NF-1, 2026-12-02, the plan holding
+  none). `ImportPreview.runs` states are `new`, `already_here`,
   `conflict` and `fixture_differs`; `fixture` is `added` (it goes, with a new workspace too),
   `already_here`, `differs` or `none`; `sources` are `to_add`, `already_kept` or `not_added`;
   `need_bytes` is the bytes to copy, without `MIN_FREE_BYTES`, which the check adds.
@@ -286,13 +287,20 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   the items a list gives and those past its cap it only counts (`len(items) + Listing.more`;
   `more` is 0 for every list but the transfer folder's), so 55 packages read "Holds 55
   packages.", not 50. Screenshots before and after (1850x960, 1280x720) were taken.
-- **2026-12-01, review P4-R5 (F.1, D.3): the export's need is one rule.** `ExportPlan` carries
-  `include_sources` (the form's choice the plan was made for); `total_bytes` is the workspace,
-  the runs and, when they go, the source files; `need_bytes` adds the `margin()`. `check_export`
-  compares `need_bytes` with the folder's free bytes (so `start_export`, which refuses by
-  `check_export`, uses it too), and a form's need line (P5) says `need_bytes`. The private
-  `_export_needs` is gone. Before, `total_bytes` left the sources out, though its docstring said
-  otherwise.
+- **2026-12-01, review P4-R5 (F.1, D.3): the export's need is one rule.** `ExportPlan`'s
+  `total_bytes(include_sources)` is the workspace, the runs and, when the form sends them, the
+  source files; `need_bytes(include_sources)` adds the `margin()`. `check_export` compares
+  `need_bytes(form.include_sources)` with the folder's free bytes (so `start_export`, which
+  refuses by `check_export`, uses it too), and a form's need line (P5) says `need_bytes` for the
+  box as it is. The private `_export_needs` is gone. Before, `total_bytes` left the sources out,
+  though its docstring said otherwise. *Corrected 2026-12-02 (review NF-1):* this line first said
+  the plan carried `include_sources`, the choice it was made for, and `total_bytes` and
+  `need_bytes` were properties reading it. A plan made for the other choice, reused for a form
+  (as a page keeping one plan per pick does), then gave a check that said nothing where the
+  start, which plans again, refused for space. The plan now holds no sources choice: the form's
+  is the one input, passed to `need_bytes` by the check (and so by the start) and by a form's
+  need line alike, so a reused plan and a fresh one give the same need. Pinned by
+  `test_packages_service.py::test_a_plan_made_for_either_sources_choice_gives_the_form_s_need`.
 - **2026-12-01, reviews P4-R1, P4-R3, P4-R4: guards pinned by tests.** In
   `test_packages_service.py`: everything-here with the source files folder empty (the four
   sources to add, so `nothing_to_add` is False and the import can start); a three-level chain

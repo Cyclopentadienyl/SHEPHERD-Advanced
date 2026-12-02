@@ -273,8 +273,8 @@ class ExportPlan:
     and fixture) and of the runs; `fixture` whether the gene fixture goes;
     `sources` the digests the dataset record names by role, `sources_bytes`
     their size when all are kept here, `sources_cause` why they cannot go
-    (None: they can), `include_sources` whether the form sends them (which
-    `total_bytes` and `need_bytes` count); `default_name` (§B.4) and `taken`,
+    (None: they can), whether or not the form sends them (`total_bytes` and
+    `need_bytes` take the form's choice); `default_name` (§B.4) and `taken`,
     the names in the transfer folder; `folder` its facts, `folder_cause` why
     it cannot be used now; `live_run` whether a run that goes is being
     trained now; `record_cause` why the chosen file cannot go (its record,
@@ -290,7 +290,6 @@ class ExportPlan:
     sources: Mapping[str, str]
     sources_bytes: Optional[int]
     sources_cause: Optional[str]
-    include_sources: bool
     default_name: str
     taken: FrozenSet[str]
     folder: Optional[FolderFacts]
@@ -305,11 +304,11 @@ class ExportPlan:
     _sources_dir: Optional[Path] = field(default=None, repr=False, compare=False)
     _not_trainable: Optional[str] = field(default=None, repr=False, compare=False)
 
-    @property
-    def total_bytes(self) -> int:
-        """What the package would hold: the workspace, the runs, and the source
-        files when the form sends them (`include_sources`)."""
-        sources = (self.sources_bytes or 0) if self.include_sources else 0
+    def total_bytes(self, include_sources: bool) -> int:
+        """What the package would hold for a form's sources choice: the
+        workspace, the runs, and the source files when `include_sources` (the
+        form's box) sends them."""
+        sources = (self.sources_bytes or 0) if include_sources else 0
         return self.workspace_bytes + self.run_bytes + sources
 
     def margin(self) -> int:
@@ -318,14 +317,15 @@ class ExportPlan:
         return MIN_FREE_BYTES if self.folder is not None and self.folder.own_disk \
             else DRIVE_MARGIN
 
-    @property
-    def need_bytes(self) -> int:
-        """**The free space the transfer folder must have** for this package
-        (§D.3): `total_bytes` and the `margin`. The one need: `check_export`
-        compares it with the folder's free bytes (and so `start_export`
-        refuses by it), and a form's need line says it (review P4-R5,
-        2026-12-01)."""
-        return self.total_bytes + self.margin()
+    def need_bytes(self, include_sources: bool) -> int:
+        """**The free space the transfer folder must have** for the package a
+        form with this sources choice makes (§D.3): `total_bytes` and the
+        `margin`. The one need: `check_export` asks it with the form's
+        `include_sources` (and so `start_export` refuses by it), and a form's
+        need line says it for the box as it is (review P4-R5, 2026-12-01).
+        The plan holds no sources choice of its own, so a plan made for either
+        choice gives the form's need (review NF-1, 2026-12-02)."""
+        return self.total_bytes(include_sources) + self.margin()
 
 
 class _NotListed(ServerListRefused):
@@ -554,7 +554,6 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         runs=runs, run_files=run_files, log_files=log_files, base_elsewhere=elsewhere,
         workspace_bytes=workspace_bytes, run_bytes=run_bytes, fixture=fixture,
         sources=dict(named), sources_bytes=sources_bytes, sources_cause=sources_cause,
-        include_sources=bool(form.include_sources),
         default_name=default_package_name(form.workspace, task if form.model else None, taken,
                                           today),
         taken=taken, folder=facts, folder_cause=folder_cause, live_run=live,
@@ -573,8 +572,9 @@ def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
     ``sources`` (with the box ticked: none named, not all kept, no usable
     source files folder), ``transfer_dir`` (not set, not there now, refused,
     not writable) and ``space`` (the package and its margin, §D.3:
-    `ExportPlan.need_bytes`). `plan` is `plan_export(form)`'s, read again
-    when not given."""
+    `ExportPlan.need_bytes(form.include_sources)`). `plan` is
+    `plan_export`'s for the form's workspace and model (any name or sources
+    choice), read again when not given."""
     problems: Dict[str, str] = {}
     if plan is None:
         try:
@@ -608,7 +608,7 @@ def check_export(form: ExportForm, plan: Optional[ExportPlan] = None,
     elif plan.folder is not None and not plan.folder.writable:
         problems[TRANSFER] = NOT_WRITABLE
     if plan.folder is not None:
-        need = plan.need_bytes
+        need = plan.need_bytes(form.include_sources)
         if plan.folder.free_bytes < need:
             problems[SPACE] = (f"Needs {size_words(need)} free there, "
                                f"{size_words(plan.folder.free_bytes)} is free.")
