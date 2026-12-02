@@ -906,6 +906,17 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   the roomy cell drawing no `<wbr>`, `.shep-measured` and the package pieces (`.shep-pk*`); the page-specific rules
   the mockups' `mockup.css` proposes (Datasets' footers by id, the unmark keyed on `data-pkg`, Models' foot grid and
   aside) stay with their pages' `PAGE_CSS`.
+- **2026-12-02, lane P5-0: the checks as run.** `tests/unit/test_webui_package_panel.py`: 63 tests, one for each rule
+  (escaping and redaction included), with a browser check of the shared styles under the browser slot. 45 broken
+  variants, each applied in place, its test run and the file restored: 44 caught, 1 equivalent (the grey
+  generation's rule without its `:hover` selector: it follows `.shep-fam-node:hover` in `style.SHELL_CSS` at the same
+  specificity, so it holds the dotted look under the pointer either way; the static test pins the selector). Related
+  test files once (`test_webui_renderers.py`, `test_webui_sources.py`, `test_webui_datasets.py`,
+  `test_webui_help.py`, `test_webui_style.py`, `test_webui_button_contrast.py`, `test_webui_model_list.py`,
+  `test_webui_data_locations.py`, `test_job_progress.py` with the new file): 489 passed and 1 failed under load
+  (`test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows`, run beside the variants; it passes
+  alone); `test_package_export.py`, `test_package_import.py`, `test_job_slots.py`: 197 passed;
+  `test_webui_shell.py` (the six topics registered once): 165 passed. `lint-imports`: 5 kept, 0 broken.
 
 ---
 
