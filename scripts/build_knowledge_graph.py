@@ -412,7 +412,7 @@ def main():
         # file (it writes nothing and watches no parent): the publish is this
         # process's commit point either way, so a SIGINT from the last check
         # before it on is held and the build ends as published, never called
-        # cancelled (`workspace_build._hold_cancel`; review of wt/build,
+        # cancelled (`workspace_build.hold_cancel`; review of wt/build,
         # BUILD-R5, 2026-11-29).
         args.progress = JobProgress(Path(args.progress_file) if args.progress_file else None)
         logging.basicConfig(

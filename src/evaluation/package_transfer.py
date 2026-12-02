@@ -36,19 +36,23 @@ line.
    reader reads back first), the staging scanned whole (`scan_package`), and
    the folder renamed into place without replacing anything
    (`file_modes.publish_directory`), SIGINT held from the last parent check
-   on (`workspace_build._hold_cancel`, the build's own hold), so a cancel
+   on (`workspace_build.hold_cancel`, the build's own hold), so a cancel
    never lands between the rename and the stage ``published``.
 
 **Import** (`import_package`), in order, each step on copies the server owns:
 
 1. ``reading``: the drive's device, the record read and scanned
    (`scan_package`: no link, nothing that is not a file, every listed file at
-   its size) and bound to the digest the preview showed.
+   its size) and bound to the digest the preview showed; the import record
+   this job may write encoded once, so a value it cannot hold refuses the
+   import here (`_check_import_record`).
 2. The source files a store does not keep yet, through the one acquisition
    (`src.kg.acquire`: copied with the role's limit, checked against the
    digest the record lists before any reader parses them, verified by the
    build's own reader, published with a receipt of this server's facts). A
-   refused file is not kept, and the import goes on. *As built, this step
+   refused file is not kept, and the import goes on, as it does when the
+   source files folder cannot be written (each file not kept, with why,
+   by the acquisition's own refusal). *As built, this step
    runs once steps 3 and 4 have checked the workspace and the runs in their
    staging*, so a package refused there adds nothing at all; the publishes
    keep the spec's order (the source files, then the workspace and its
@@ -59,7 +63,9 @@ line.
    listed digest and then read by `read_split_manifest(expected_sha256)`,
    `verify_workspace` and `read_gene_fixture`. A workspace reused (the same
    dataset already here) is checked with `verify_workspace`, and a missing
-   gene fixture is staged in ``<ws>/.incoming/<job_id>`` and checked there.
+   gene fixture is staged in ``<ws>/.incoming/<job_id>`` and checked there;
+   one here is the package's only when its three digests are the package's
+   (else it is neither written nor said to be here).
 4. ``models``: each run's files are copied against their digests, every
    checkpoint read with `read_checkpoint(weights_only=True,
    expected_sha256=<the copy's digest>, within=<staging>)`, its record read
@@ -69,7 +75,9 @@ line.
    whole import before anything is published.
 5. ``publishing`` (a reused workspace): under the held SIGINT, the fixture
    and each run renamed into the workspace without replacing anything, then
-   the import record.
+   the import record, then the stage ``published``: one commit, with no
+   parent check from its last one on (`_reused_workspace`); each item is
+   said after it.
 
 **Nothing in a package is trusted, nothing is re-serialised**: every member
 is copied byte for byte against the digest its record lists, and only then
@@ -139,7 +147,7 @@ from src.kg.task_fixture import (
     fixture_dir,
     read_gene_fixture,
 )
-from src.kg.workspace_build import MIN_FREE_BYTES, BuildRefused, _hold_cancel, write_and_publish
+from src.kg.workspace_build import MIN_FREE_BYTES, BuildRefused, hold_cancel, write_and_publish
 from src.models.bundle.record import ModelRecordError, read_model_record
 from src.utils.checkpoint_io import read_checkpoint
 from src.utils.checkpoint_paths import (
@@ -582,16 +590,22 @@ def _checked_workspace(request: ExportRequest, copies: List[_Copy]
             # is then refused by name, below.
             logger.warning("The gene fixture is not exported: %s", _said(exc))
     if fixture is not None:
-        files = {FIXTURE_RECORD: fixture.identity.sha256,
-                 **{f"{split}_samples.json": fixture.samples[split].identity.sha256
-                    for split in ("train", "val")}}
-        for file_name, digest in files.items():
+        for file_name, digest in _fixture_files(fixture).items():
             source = fixture_dir(ws) / file_name
             copies.append(_Copy(f"{_WORKSPACE}/{FIXTURE_DIR.as_posix()}/{file_name}",
                                 source, ws, _size(source), digest, None,
                                 f"{file_name} changed while it was copied."))
     current = workspace_roles(bound, digests, fingerprint, fixture)
     return ws, current, built_at, fixture is not None, record
+
+
+def _fixture_files(fixture: Any) -> Dict[str, str]:
+    """The digest of each of a gene fixture's three files by its name, as
+    `read_gene_fixture` returned them (`fixture`): what an export carries and
+    lists, and what an import compares with the package's listed digests."""
+    return {FIXTURE_RECORD: fixture.identity.sha256,
+            **{f"{split}_samples.json": fixture.samples[split].identity.sha256
+               for split in ("train", "val")}}
 
 
 def _lstat(path: Path) -> Optional[os.stat_result]:
@@ -881,7 +895,7 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         if not _same_device(transfer, request.device):
             raise _export_refused("the drive was removed or replaced while it was written.",
                                   "drive_gone", "publishing")
-        release = _hold_cancel(progress)
+        release = hold_cancel(progress)
         if progress is not None:
             progress.check_parent()
         try:
@@ -902,7 +916,7 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         incoming.rmdir()
     except OSError:
         pass
-    _published(progress, final)
+    _published(progress)
     return ExportResult(path=final, size_bytes=manifest.size_bytes + len(data),
                         own_disk=own_disk)
 
@@ -956,18 +970,16 @@ def _copy_all(copies: Sequence[_Copy], staging: Path, transfer: Path, device: in
     return written
 
 
-def _published(progress: Any, where: Path) -> None:
-    """The stage `PUBLISHED`, after a publish: an orphaned job is complete
-    once it has published, so its `JobOrphaned` here is only said."""
+def _published(progress: Any) -> None:
+    """The stage `PUBLISHED`, once a commit is whole: written with no parent
+    check, and none after it (`JobProgress.stage`), since an orphaned job is
+    complete once it has published (C.5), so the items said after it are
+    written too, as `write_and_publish`'s are."""
     if progress is None:
         return
-    from src.utils.job_progress import PUBLISHED, JobOrphaned
+    from src.utils.job_progress import PUBLISHED
 
-    try:
-        progress.stage(PUBLISHED)
-    except JobOrphaned:
-        logger.warning("The service that started this job stopped just after it published "
-                       "%s.", where)
+    progress.stage(PUBLISHED)
 
 
 # =============================================================================
@@ -1214,6 +1226,29 @@ def _import_record(request: ImportRequest, package: Path, manifest: Manifest, *,
                     for role, sha256, state, _why in sources]})
 
 
+def _check_import_record(request: ImportRequest, package: Path, manifest: Manifest) -> None:
+    """Stage ``reading``: the import record this job may write, encoded once
+    before anything is acquired or copied, with every run and source of the
+    package in the longest state each can take (the record written at the
+    end holds the same values, or fewer runs, in states no longer). So a
+    value the record cannot hold (a package folder's name of more than 200
+    characters, which a drive allows) is a refusal in words, and nothing is
+    kept: encoded only at the end, its `ValueError` came after the source
+    files were kept (review P3-R4, 2026-12-01).
+
+    Raises:
+        TransferRefused: the record would not read back.
+    """
+    try:
+        _import_record(request, package, manifest, created=False, fixture="already_here",
+                       runs=[(run.layout, run.name, "already_here") for run in manifest.runs],
+                       sources=[(source.role, source.sha256, "already_kept", None)
+                                for source in manifest.sources])
+    except ValueError as exc:
+        raise _import_refused(f"the record of this import cannot be written ({_said(exc)}).",
+                              "usage", "reading") from None
+
+
 def _item(progress: Any, key: str, state: str, reason: Optional[str] = None) -> None:
     if progress is not None:
         progress.item(key, state, reason=reason)
@@ -1285,7 +1320,20 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
     missing fixture and the new runs staged and checked in
     ``<ws>/.incoming/<job_id>`` (steps 3 and 4), the source files added (step
     2, once nothing of the package is refused), then the rest published into
-    it under the held SIGINT: the fixture, each run, the import record."""
+    it under the held SIGINT: the fixture, each run, the import record.
+
+    **The commit is one unit**, as `write_and_publish`'s one rename is: from
+    the last parent check before the first publish to the stage `PUBLISHED`
+    nothing checks the parent (no progress item is said in between) and a
+    SIGINT stays held, so a service that dies or a cancel that lands
+    meanwhile never splits the publishes from one another, from the import
+    record or from `PUBLISHED`; each item is said after it (review P3-R1,
+    2026-12-01: an item said after each run's publish checked the parent).
+
+    **A fixture here is the package's only by its three digests** (C.2): one
+    that differs, or that cannot be read here, is neither written nor said to
+    be here (``none``); a gene or patients-like-me run is then refused by its
+    fixture roles, by name (review P3-R3)."""
     root = Path(request.workspaces_root)
     into = str(request.into)
     workspace = root / into
@@ -1315,8 +1363,7 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
     fixture_members = _members(manifest, f"{_WORKSPACE}/{FIXTURE_DIR.parent.as_posix()}/")
     has_fixture = os.path.lexists(fixture_dir(workspace))
     add_fixture = manifest.gene_fixture and not has_fixture
-    fixture_state = ("added" if add_fixture else
-                     "already_here" if manifest.gene_fixture else "none")
+    fixture_state = "added" if add_fixture else "none"
     need = sum(member.size for run in adding for member in _members(manifest, _run_prefix(run)))
     need += sum(member.size for member in fixture_members) if add_fixture else 0
     try:
@@ -1333,6 +1380,7 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
     staging.mkdir()
     release: Optional[Callable[[], None]] = None
     committed = False
+    why_not: Dict[Tuple[str, str], Optional[str]] = {}
     try:
         fixture = None
         if add_fixture:
@@ -1355,14 +1403,21 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                 # A gene or patients-like-me run is then refused by its
                 # fixture roles, by name; no other run reads the fixture.
                 logger.warning("The gene fixture of %s cannot be read: %s", into, _said(exc))
+            listed = {posixpath.basename(member.path): member.sha256 for member in
+                      _members(manifest, f"{_WORKSPACE}/{FIXTURE_DIR.as_posix()}/")}
+            if manifest.gene_fixture and fixture is not None \
+                    and _fixture_files(fixture) == listed:
+                fixture_state = "already_here"
         current = workspace_roles(bound, digests, manifest.fingerprint, fixture)
         _import_runs(manifest, adding, package, staging, staging, current, request.device,
                      progress, compared_with=f"the workspace {into} here")
         sources = _import_sources(manifest, package, request, progress)
         if adding or add_fixture:
             _stage(progress, "publishing")
-            release = _hold_cancel(progress)
+            release = hold_cancel(progress)
             if progress is not None:
+                # The last parent check: from here to `PUBLISHED` the commit
+                # is one unit (docstring), and nothing below reports progress.
                 progress.check_parent()
             if add_fixture:
                 fixture_dir(workspace).parent.mkdir(parents=True, exist_ok=True)
@@ -1378,7 +1433,7 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                                           manifest)
                 committed = committed or state == "added"
                 states[(run.layout, run.name)] = state
-                _item(progress, f"run:{run.layout}/{run.name}", state, why)
+                why_not[(run.layout, run.name)] = why
             if committed:
                 publish_bytes(workspace / f"{IMPORT_RECORD_PREFIX}{request.job_id}.json",
                               _import_record(request, package, manifest, created=False,
@@ -1397,13 +1452,12 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
             incoming.rmdir()
         except OSError:
             pass
+    _published(progress)
     _item(progress, "workspace", "already_here")
-    if manifest.gene_fixture:
+    if fixture_state != "none":
         _item(progress, "fixture", fixture_state)
     for (layout, run), state in states.items():
-        if (layout, run) not in {(r.layout, r.name) for r in adding}:
-            _item(progress, f"run:{layout}/{run}", state)
-    _published(progress, workspace)
+        _item(progress, f"run:{layout}/{run}", state, why_not.get((layout, run)))
     return ImportResult(workspace=into, created=False, fixture=fixture_state,
                         runs=_listed(states),
                         sources=tuple((role, state, why) for role, _s, state, why in sources))
@@ -1470,6 +1524,7 @@ def import_package(request: ImportRequest, *, progress: Optional[Any]) -> Import
                                   "was replaced.", "name_taken", "reading")
     _stage(progress, "reading")
     package, manifest = _read_package(request)
+    _check_import_record(request, package, manifest)
     if request.name is not None:
         return _new_workspace(request, package, manifest, progress)
     return _reused_workspace(request, package, manifest, progress)

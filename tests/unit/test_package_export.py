@@ -516,6 +516,24 @@ def test_a_run_trained_on_the_fixture_is_refused_when_the_fixture_does_not_go(mi
              "task_fixture")
 
 
+def test_a_run_continued_from_a_file_its_parent_run_does_not_hold_is_refused(mine):
+    """P3-R2 (C.3 step 4.4, B.2 step 1): a child whose record names a parent
+    file the carried parent run does not hold never travels; each reader
+    passes the file, and the run's agreement with itself refuses it."""
+    world, drive = mine
+    last = run_dir(world, "disease") / "checkpoints" / "last.pt"
+
+    def change(payload):
+        payload["parent"]["sha256"] = "ab" * 32
+
+    _rewritten(last, change)
+    error = _refused(export_request(world, drive), "not_exportable",
+                     f"the run {world.runs['disease']} does not agree with itself",
+                     f"last.pt was continued from a file its parent run {world.runs['base']} "
+                     "does not hold")
+    assert error.stage == "checking"
+
+
 # ---------------------------------------------------------------------------
 # The command, as the runner starts it
 # ---------------------------------------------------------------------------

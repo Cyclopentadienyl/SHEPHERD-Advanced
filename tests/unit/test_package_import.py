@@ -21,6 +21,7 @@ Module: tests/unit/test_package_import.py
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -124,6 +125,36 @@ def _untouched(b):
     root, sources = b
     assert os.listdir(root) == [], os.listdir(root)
     assert os.listdir(sources) == [], os.listdir(sources)
+
+
+class _Said:
+    """A job's progress that keeps what the import said: its stages, and
+    each item's last level."""
+
+    def __init__(self):
+        self.stages, self.items = [], {}
+
+    def stage(self, name, **_kwargs):
+        self.stages.append(name)
+
+    def advance(self, *_args, **_kwargs):
+        pass
+
+    def item(self, key, level, **_kwargs):
+        self.items[key] = level
+
+    def check_parent(self):
+        pass
+
+
+@pytest.fixture
+def sigint_kept():
+    """The process's SIGINT handler put back after a test whose import
+    committed with a progress: a commit's hold stays for the rest of a
+    child's life (`workspace_build.hold_cancel`), here the test process's."""
+    previous = signal.getsignal(signal.SIGINT)
+    yield
+    signal.signal(signal.SIGINT, previous)
 
 
 def _refused(package, b, reason, *words, **changes):
@@ -251,6 +282,41 @@ def test_a_record_changed_since_its_preview_is_refused(pkg, b):
     _untouched(b)
 
 
+def test_an_import_record_that_cannot_hold_a_value_refuses_before_anything_is_kept(
+        made, drive, b):
+    """P3-R4: a package in a folder whose name the import record cannot hold
+    (more than 200 characters; a drive allows 255) is refused in words at
+    ``reading``, before any source file is kept or anything is copied."""
+    package = Path(shutil.copytree(made["model"], drive / ("p" * 210), symlinks=True))
+    error = _refused(package, b, "usage", "the record of this import cannot be written",
+                     "package.name")
+    assert error.stage == "reading"
+    _untouched(b)
+
+
+def test_a_source_files_folder_that_cannot_be_written_keeps_no_source_and_imports(
+        pkg, b, monkeypatch):
+    """P3-R5 (decision 9, C.2): a source files folder that cannot be written
+    when the job runs (its staging cannot be made) marks each source not
+    kept, with why, and the workspace and its models are added."""
+    root, sources = b
+    real = Path.mkdir
+
+    def read_only(self, *args, **kwargs):
+        if sources / ".incoming" in (self, *self.parents):
+            raise OSError(errno.EROFS, "Read-only file system", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", read_only)
+    result = _import(pkg(), b)
+    assert result.created and {state for _l, _n, state in result.runs} == {"added"}
+    assert {state for _role, state, _why in result.sources} == {"not_kept"}
+    assert all("Read-only file system" in why for _role, _state, why in result.sources), \
+        result.sources
+    assert (root / "fixture" / "split_manifest.json").is_file()
+    assert os.listdir(sources) == []
+
+
 # ---------------------------------------------------------------------------
 # Into a workspace already here
 # ---------------------------------------------------------------------------
@@ -288,6 +354,7 @@ def test_an_identical_run_is_already_here_and_nothing_changes(pkg, b):
                      job_id="package_import-20261201-000000-f2f2f2")
     assert {state for _l, _n, state in result.runs} == {"already_here"}
     assert {state for _r, state, _w in result.sources} == {"already_kept"}
+    assert result.fixture == "already_here"  # the same three digests here
     assert tree(root) == before and tree(sources) == kept
 
 
@@ -321,6 +388,41 @@ def test_a_differing_fixture_here_refuses_the_gene_run_by_name(world, pkg, b):
                      name=None, into="fixture")
     assert error.stage == "models"
     assert tree(ws) == before
+
+
+@pytest.mark.parametrize("here", ["differs", "unreadable"])
+def test_a_fixture_here_that_is_not_the_packages_is_not_written_nor_said_as_here(
+        world, pkg, b, sigint_kept, here):
+    """P3-R3 (C.2): the package's fixture is compared with the one here by
+    its three digests. One that differs, or cannot be read here, is neither
+    written nor said to be here: with no gene or patients-like-me run, the
+    import goes on and says nothing of the fixture (its record: ``none``)."""
+    from src.kg.package_format import read_import_records
+    from src.kg.task_fixture import FIXTURE_DIR
+
+    job = "package_import-20261201-000000-f4f4f4"
+    _import(pkg("workspace"), b)
+    root, _sources = b
+    ws = root / "fixture"
+    record = ws / FIXTURE_DIR / "task_fixture.json"
+    if here == "differs":
+        data = json.loads(record.read_text())
+        data["note"] = "derived again here"
+        record.write_text(json.dumps(data))
+    else:
+        record.write_text("{")
+    fixture_before = {name: sha(ws / FIXTURE_DIR / name)
+                      for name in os.listdir(ws / FIXTURE_DIR)}
+    said = _Said()
+    result = _import(pkg(), b, progress=said, name=None, into="fixture", sources_dir=None,
+                     job_id=job)
+    assert {state for _l, _n, state in result.runs} == {"added"}
+    assert result.fixture == "none"
+    assert "fixture" not in said.items, said.items
+    (imported,) = [r for r in read_import_records(ws) if r["job_id"] == job]
+    assert imported["fixture"] == "none"
+    assert {name: sha(ws / FIXTURE_DIR / name)
+            for name in os.listdir(ws / FIXTURE_DIR)} == fixture_before
 
 
 # ---------------------------------------------------------------------------
@@ -362,6 +464,48 @@ def test_a_missing_best_k_sibling_is_refused(world, pkg, b):
     best = next(p.name for p in (run_dir(world, "disease") / "checkpoints").glob("model-*.pt"))
     drop(package, _member(package, world.runs["disease"], best))
     _refused(package, b, "run", f"names {best}, which the run does not hold")
+    _untouched(b)
+
+
+def _another_family(payload):
+    payload["family_id"] = "20261001-000000_base_zzzzzz"
+
+
+def _best_k_digest(payload):
+    payload["callbacks"]["model_checkpoint"]["best_k"][0]["sha256"] = "cd" * 32
+
+
+def _parent_digest(payload):
+    payload["parent"]["sha256"] = "ab" * 32
+
+
+#: (case, the checkpoint changed, how, the words of `_run_problem`'s guard)
+DISAGREEING = [
+    ("one family", "model-*.pt", _another_family, "its files belong to more than one family"),
+    ("a named best-k digest", "last.pt", _best_k_digest, "with another digest than the file's"),
+    ("the parent's digest", "last.pt", _parent_digest,
+     "last.pt was continued from a file its parent run {base} does not hold"),
+]
+
+
+@pytest.mark.parametrize("case, name, change, words", DISAGREEING,
+                         ids=[case for case, *_ in DISAGREEING])
+def test_a_run_whose_files_disagree_is_refused_by_its_guard(world, pkg, b, case, name, change,
+                                                           words):
+    """P3-R2 (C.3 step 4.4): each of `_run_problem`'s guards, a package whose
+    record agrees with its bytes (`restamp`) and whose checkpoint each reader
+    passes: one family across the run's files, a best-k file named with
+    another digest than the one held, a parent run carried that does not
+    hold the file its child names."""
+    package = pkg()
+    run = world.runs["disease"]
+    folder = package / "runs" / LAYOUT / run / "checkpoints"
+    target = sorted(folder.glob(name))[0]
+    path = _member(package, run, target.name)
+    restamp(package, path, _bump(target, change))
+    error = _refused(package, b, "run", f"the run {run} does not agree with itself",
+                     words.format(base=world.runs["base"]))
+    assert error.stage == "models"
     _untouched(b)
 
 
@@ -840,6 +984,88 @@ def test_an_orphaned_child_publishes_nothing(world, pkg, b, tmp_path):
     assert child.returncode == 130, err[-2000:]
     assert "Stopped:" in err
     _untouched(b)
+
+
+#: Where a reused workspace's commit is orphaned: at its last parent check,
+#: or just after its Nth publish (the fixture, the base run, the child run,
+#: the import record).
+ORPHANED_AT = ["the last check", "the fixture", "the first run", "the last run",
+               "the import record"]
+
+
+@pytest.mark.parametrize("at", range(len(ORPHANED_AT)), ids=ORPHANED_AT)
+def test_a_reuse_commit_orphaned_part_way_finishes_and_ends_published(
+        world, pkg, b, tmp_path, monkeypatch, sigint_kept, at):
+    """P3-R1 (C.5, §2.7): a reused workspace's commit is one unit. Orphaned
+    at its last parent check, it adds nothing; orphaned after any of its
+    publishes, the fixture, every run and the import record are published
+    all the same, and the job ends at the stage ``published`` with each
+    item said, a child past it reading complete."""
+    import src.evaluation.package_transfer as pt
+    import src.utils.job_progress as jp
+    from src.kg.package_format import read_import_records
+    from src.utils.job_progress import OWNER_ENV, PUBLISHED, JobOrphaned, JobProgress
+
+    job = "package_import-20261201-000000-f5f5f5"
+    _import(pkg("workspace"), b)
+    root, _sources = b
+    ws = root / "fixture"
+    shutil.rmtree(ws / "derived")
+    before = tree(ws)
+    monkeypatch.delenv(OWNER_ENV, raising=False)
+    path = tmp_path / f"{job}.progress.json"
+    progress = JobProgress(path)
+    parent = os.getppid()
+
+    def orphaned() -> None:
+        monkeypatch.setattr(jp.os, "getppid", lambda: parent + 1)
+
+    published = []
+
+    def counted(real):
+        def publish(*args, **kwargs):
+            done = real(*args, **kwargs)
+            published.append(str(args[0]))
+            if len(published) == at:
+                orphaned()
+            return done
+        return publish
+
+    real_hold = pt.hold_cancel
+
+    def held(given):
+        release = real_hold(given)
+        if at == 0:
+            orphaned()
+        return release
+
+    monkeypatch.setattr(pt, "hold_cancel", held)
+    monkeypatch.setattr(pt, "publish_directory", counted(pt.publish_directory))
+    monkeypatch.setattr(pt, "publish_bytes", counted(pt.publish_bytes))
+    request = {"progress": progress, "name": None, "into": "fixture", "sources_dir": None,
+               "job_id": job}
+    if at == 0:
+        with pytest.raises(JobOrphaned):
+            _import(pkg(), b, **request)
+        assert tree(ws) == before and published == []
+        assert jp.read_progress(path)["stage"] != PUBLISHED
+        return
+    result = _import(pkg(), b, **request)
+    assert len(published) == 4, published
+    assert result.fixture == "added"
+    assert {state for _l, _n, state in result.runs} == {"added"}
+    for task in ("base", "disease"):
+        assert (ws / "runs" / LAYOUT / world.runs[task] / "checkpoints" / "last.pt").is_file()
+    (imported,) = [r for r in read_import_records(ws) if r["job_id"] == job]
+    assert imported["fixture"] == "added"
+    assert {r["state"] for r in imported["runs"]} == {"added"} and len(imported["runs"]) == 2
+    written = jp.read_progress(path)
+    assert written["stage"] == PUBLISHED
+    assert {key: item["level"] for key, item in written["items"].items()
+            if key in ("workspace", "fixture") or key.startswith("run:")} == {
+        "workspace": "already_here", "fixture": "added",
+        **{f"run:{LAYOUT}/{world.runs[task]}": "added" for task in ("base", "disease")}}
+    assert not (ws / ".incoming").exists()
 
 
 # ---------------------------------------------------------------------------

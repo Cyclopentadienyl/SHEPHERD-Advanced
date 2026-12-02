@@ -96,6 +96,7 @@ __all__ = [
     "check_request",
     "check_values",
     "field_words",
+    "hold_cancel",
     "select_and_load",
     "verify_graph_only",
     "write_and_publish",
@@ -605,7 +606,7 @@ def _parse_annotations(parser: HPOAnnotationParser, role: str, path: Path,
     return parsed
 
 
-def _hold_cancel(progress: Optional["JobProgress"]) -> Optional[Callable[[], None]]:
+def hold_cancel(progress: Optional["JobProgress"]) -> Optional[Callable[[], None]]:
     """Hold SIGINT from the last check before a CLI build's publish on, and
     return what lets it go again if the publish does not happen; None where
     nothing is held (no progress: a build called as a function, by the probe
@@ -613,7 +614,7 @@ def _hold_cancel(progress: Optional["JobProgress"]) -> Optional[Callable[[], Non
     (2026-12-01)* the package jobs hold their own commits with it too
     (`src.evaluation.package_transfer`: an export's rename, an import's
     publishes into a workspace it reuses), so one rule holds every data job's
-    commit point.
+    commit point; it is public for them (it was ``_hold_cancel``).
 
     **Publishing is the commit point** (INTERFACE_SPEC §2.7) for every CLI
     build, by hand as for a job's child (`scripts/build_knowledge_graph.py`
@@ -727,7 +728,7 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
     (`staging_name`, else ``.build-<pid>-<8 hex>``) is made beside it with
     ``mkdir(exist_ok=False)`` and handed to `write`, which writes and checks
     the workspace there and returns what it wrote. Then, for a CLI build (one
-    given a progress), SIGINT is held from here on (`_hold_cancel`) and the
+    given a progress), SIGINT is held from here on (`hold_cancel`) and the
     parent checked once more, and `publish_directory` renames the staging to
     `target` without replacing anything; the stage `PUBLISHED` follows. Any
     exception before the publish, a cancel or an orphaned job's among them,
@@ -757,7 +758,7 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
     try:
         value = write(staging)
         _stage(progress, "publishing")
-        release = _hold_cancel(progress)
+        release = hold_cancel(progress)
         if progress is not None:
             progress.check_parent()
         try:
@@ -775,15 +776,12 @@ def write_and_publish(target: Path, write: Callable[[Path], T], *,
             release()
         raise
     if progress is not None:
-        from src.utils.job_progress import PUBLISHED, JobOrphaned
+        from src.utils.job_progress import PUBLISHED
 
-        try:
-            progress.stage(PUBLISHED)
-        except JobOrphaned:
-            # Published already: the workspace is whole and stays, whatever
-            # happened to the service in the moment since.
-            logger.warning("The service that started this build stopped just after it "
-                           "published %s.", target)
+        # Published already: the workspace is whole and stays, whatever
+        # happened to the service in the moment since, and the stage says so
+        # without a parent check (`JobProgress.stage`).
+        progress.stage(PUBLISHED)
     logger.info("Workspace published: %s", target)
     return value
 

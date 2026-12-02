@@ -982,3 +982,35 @@ class TestAStoreThatCannotBeWritten:
             ("mondo", False, "buildable"), ("hpo", True, "buildable")]
         assert "No space left" in results[0].reason
         assert not (root / ".incoming" / "sources-1").exists()
+
+    def test_a_staging_that_cannot_be_made_refuses_each_item_and_raises_nothing(
+            self, root, tmp_path, monkeypatch):
+        """A folder made read-only (or full) before the job's staging is
+        made: each item is not kept, with why, as at the publish, and the
+        caller goes on (a package import adds its workspace all the same,
+        decision 9; review P3-R5)."""
+        from src.kg.acquire import NOT_RECEIVED
+        from src.utils.job_progress import OWNER_ENV, JobProgress, read_progress
+
+        real = Path.mkdir
+
+        def read_only(self, *args, **kwargs):
+            if root / ".incoming" in (self, *self.parents):
+                raise OSError(errno.EROFS, "Read-only file system", str(self))
+            return real(self, *args, **kwargs)
+
+        monkeypatch.delenv(OWNER_ENV, raising=False)
+        path = tmp_path / "sources-1.progress.json"
+        progress = JobProgress(path)
+        monkeypatch.setattr(Path, "mkdir", read_only)
+        results = acquire(root, [AcquireItem(r, "server_file", path=FIXTURE / FILES[r])
+                                 for r in ("mondo", "hpo")], job_id="sources-1", policy=POLICY,
+                          progress=progress)
+        assert [(r.role, r.kept, r.level) for r in results] == [
+            ("mondo", False, NOT_RECEIVED), ("hpo", False, NOT_RECEIVED)]
+        assert all("Read-only file system" in r.reason for r in results), results
+        items = read_progress(path)["items"]
+        assert {role: item["level"] for role, item in items.items()} == {
+            "mondo": NOT_RECEIVED, "hpo": NOT_RECEIVED}
+        assert all("Read-only file system" in item["reason"] for item in items.values())
+        assert os.listdir(root) == []

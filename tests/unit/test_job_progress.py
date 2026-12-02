@@ -117,6 +117,26 @@ def test_a_changed_parent_raises_job_orphaned_at_every_tick(tmp_path, monkeypatc
     assert issubclass(JobOrphaned, BaseException) and not issubclass(JobOrphaned, Exception)
 
 
+def test_published_is_said_by_an_orphaned_child_and_nothing_after_it_is_checked(
+        tmp_path, monkeypatch):
+    """A child that has published has committed: the stage `PUBLISHED` is
+    written whatever became of its service, so the runner reads the job as
+    complete (``after_publish``), and the items said after it are written,
+    never stopped by `JobOrphaned` (package round, review P3-R1)."""
+    path = progress_file(tmp_path, JOB_ID)
+    progress = JobProgress(path)
+    progress.stage("publishing")
+    parent = os.getppid()
+    monkeypatch.setattr(os, "getppid", lambda: parent + 1)
+    progress.stage(PUBLISHED)
+    progress.item("run:gatv2/r", "added")
+    progress.advance(1, 1)
+    progress.check_parent()
+    written = read_progress(path)
+    assert written["stage"] == PUBLISHED
+    assert written["items"]["run:gatv2/r"]["level"] == "added"
+
+
 # --------------------------------------------------------------------------- a real orphan
 #: The parent: starts the child (its argv after its own) and sleeps until it
 #: is killed, printing the child's pid.

@@ -54,7 +54,14 @@ grace, after which SIGTERM ends it).
 
 **Publishing is the commit point.** After a successful publish the child
 writes the stage `PUBLISHED` and exits 0; a record the service finds
-interrupted after that stage is complete (`after_publish`).
+interrupted after that stage is complete (`after_publish`). *Since the
+package round (review P3-R1, 2026-12-01)* the stage `PUBLISHED` is written
+without a parent check, and from it on the parent is no longer watched: the
+check exists to stop a child before it publishes, and a child that has
+published has committed, so the service's death then never keeps the stage
+`PUBLISHED` or the items said after it from the file. (Checked first, an
+orphan landing during the publish lost the stage, and the job read as
+interrupted with its work published.)
 
 A progress file that cannot be written is logged, never raised: the file is
 for display and for that one fact, and a job must not fail because its
@@ -161,8 +168,9 @@ class JobProgress:
         """Raise `JobOrphaned` when this child's parent is not the runner
         that started it (the service died, and the child was adopted; also
         before this `JobProgress` was built). Nothing is checked for a CLI run
-        by hand (no progress file)."""
-        if self.path is None:
+        by hand (no progress file), nor once the stage `PUBLISHED` is written:
+        the child has committed (module docstring)."""
+        if self.path is None or self._state["stage"] == PUBLISHED:
             return
         now = os.getppid()
         if now != self._parent:
@@ -173,8 +181,10 @@ class JobProgress:
               unit: Optional[str] = None) -> None:
         """A new stage (``downloading``, ``checking``, ``building``,
         `PUBLISHED`, ...), its count started at 0 of `total` (None: not
-        known). Written at once, after the parent check."""
-        self.check_parent()
+        known). Written at once, after the parent check; `PUBLISHED`, said
+        after a publish, with none (module docstring)."""
+        if name != PUBLISHED:
+            self.check_parent()
         self._state.update(stage=name, role=role, done=0, total=total, unit=unit)
         self._write()
 

@@ -424,6 +424,10 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
     try:
         if progress is not None:
             progress.stage("receiving", role=role, unit="bytes")
+        # Made here, inside the item's own refusal: a folder that cannot be
+        # written (made read-only, full) refuses each item with why, as at
+        # the publish, never the batch (review P3-R5, 2026-12-01).
+        staging.mkdir(parents=True, exist_ok=True)
         if item.method == "download":
             staged, sha256, size, hops, locator = _download(item, staging, policy, progress)
         elif item.method == "upload":
@@ -503,7 +507,9 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
     after another in role order (the module docstring), and say what each
     came to. The job's staging, ``<root>/.incoming/<job_id>/`` (where the
     service put any sent files), is removed on every way out, published or
-    not.
+    not; one that cannot be made (a folder made read-only, a full disk) is
+    each item's refusal, "The file could not be kept (...)", as a store that
+    cannot be written at the publish is, and nothing is raised.
 
     Args:
         root: the source files folder (the store's root), resolved by the
@@ -529,7 +535,6 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
     if len(set(roles)) != len(roles):
         raise ValueError("a role is listed twice; a batch gets one file per role")
     staging = root / INCOMING / job_id
-    staging.mkdir(parents=True, exist_ok=True)
     ordered = sorted(items, key=lambda item: SOURCE_ROLES.index(item.role))
     results: List[ItemResult] = []
     try:
