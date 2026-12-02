@@ -492,10 +492,11 @@ def plain_name_problem(name: str) -> Optional[str]:
     place outside the folder, a hidden file or a device. Empty, ``.`` and
     ``..``, a leading dot, a path separator (``/`` or ``\\``), a character
     below 0x20 or 0x7F, more than 255 bytes in UTF-8 are not. The words say
-    why without the name; each caller names it its own way (the browser
-    receiver, `src.api.services.uploads`, with status 400; the acquisition
-    CLI, ``scripts/acquire_sources.py --name``, as a usage error). *A22 audit
-    (2026-11-30): the two kept a copy each.*"""
+    why without the name; each caller names it its own way. Its caller is
+    the drive rule (`fat_name_problem`, the package format). *A22 audit
+    (2026-11-30): the browser receiver and the acquisition CLI's ``--name``
+    kept a copy each; both were retired with the browser upload on
+    2026-12-02.*"""
     if not name:
         return "it is empty"
     if name in (".", "..") or name.startswith("."):
@@ -546,9 +547,10 @@ def size_words(size: Any) -> Optional[str]:
     """**A file's size in decimal units**, as every size limit and file is said (MB =
     10**6 bytes, the Datasets round's §4.2, so the words beside a limit are exact):
     "1.2 MB", "640 kB", "12 bytes", "1.3 GB"; None for no size. One decimal under 100
-    units, none from 100, **rounded half up on the exact count** (whole numbers only, so
-    the browser's control, `src.webui.components.file_intake`, says the same words for the
-    same size). **The one rule**: the GUI (`src.webui.components.renderers.size_words`)
+    units, none from 100, **rounded half up on the exact count** (whole numbers only, so a
+    script that says a size, as the retired browser control did until 2026-12-02, can say
+    the same words for the same size). **The one rule**: the GUI
+    (`src.webui.components.renderers.size_words`)
     and a download's or a copy's refusal (`src.kg.acquire`) say a limit alike. *A22 audit
     (2026-11-30): the refusal had its own rule, "250.0 MB" beside the page's "250 MB".*"""
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:

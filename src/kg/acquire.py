@@ -3,8 +3,10 @@ Getting source files into the store: one batch, each file checked as its role
 =============================================================================
 The Datasets round (T02; `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
 §2.5, §2.6). One acquisition takes a batch of roles, each from a download (a
-list of URLs tried in order), a file sent from the browser, a file in the
-import folder, or a stored file with no receipt (Check), and for each one:
+list of URLs tried in order), a file in the import folder, or a stored file
+with no receipt (Check), and for each one (a file sent from the browser, its
+own way in until the owner's rule of 2026-12-01 retired the browser upload,
+is refused as no way to acquire a file since 2026-12-02):
 
 1. **receives** it whole into the job's own staging,
    ``<sources_dir>/.incoming/<job_id>/``: a download through the one transfer
@@ -12,7 +14,7 @@ import folder, or a stored file with no receipt (Check), and for each one:
    `src.ontology.download.download_ontology`, with the role's size limit and
    the whole-transfer deadline), a local file copied and hashed as it is
    written (`src.utils.fingerprint.DigestingFile`; the user's file is never
-   moved or linked), a sent file where the service put it. A local file is
+   moved or linked). A local file is
    opened by `fingerprint.open_regular`, so a FIFO or a socket put where a
    file was named is refused at once instead of holding the data slot, and a
    file a package lists is opened inside its package and never through a
@@ -119,12 +121,13 @@ _TRANSFER_WORDS = {
 @dataclass(frozen=True)
 class AcquireItem:
     """One role of a batch: how its file is had. `method` is one of
-    `source_store.METHODS`: ``download`` takes `urls` (tried in order); the
-    others take `path` (``upload``: a sent file already in the job's staging;
-    ``server_file``: a file in the import folder, copied; ``adopted``: a stored
-    file with no receipt, re-verified against its digest). `locator` is what
-    its receipt says it came from when that is not the URL (a sent file's
-    original name, an import-folder name, a package's
+    `source_store.METHODS` this job still takes: ``download`` takes `urls`
+    (tried in order); the others take `path` (``server_file``: a file in the
+    import folder, copied; ``adopted``: a stored file with no receipt,
+    re-verified against its digest). ``upload``, a file sent from the browser,
+    is a receipt's method still read (an older receipt) but no way to acquire a
+    file since 2026-12-02. `locator` is what its receipt says it came from when
+    that is not the URL (an import-folder name, a package's
     ``<package>/sources/<file>``, `source_store.package_locator`).
 
     *Since the package round (2026-12-01; `docs/working/packages/SPEC.md`
@@ -309,8 +312,8 @@ def _require_space(directory: Path, size: int) -> None:
 
 
 #: What receiving an item gives: the staged path, the SHA-256 of the bytes
-#: written (None for a sent file, whose check takes it), the size, the redirect
-#: hops and the receipt's locator.
+#: written (None where the transfer gave none), the size, the redirect hops and
+#: the receipt's locator.
 _Obtained = Tuple[Path, Optional[str], int, Tuple[str, ...], Optional[str]]
 
 
@@ -430,16 +433,6 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
         staging.mkdir(parents=True, exist_ok=True)
         if item.method == "download":
             staged, sha256, size, hops, locator = _download(item, staging, policy, progress)
-        elif item.method == "upload":
-            # A sent file is the job's own already: the service put it into
-            # this staging before the job started. One anywhere else is not
-            # this job's to publish (a link to it would let its owner change a
-            # stored file).
-            staged, sha256, hops, locator = Path(item.path), None, (), item.locator
-            if staging not in staged.parents or staged.is_symlink():
-                staged = None
-                raise SourceRefused("Not received: a sent file must be in this job's own staging.")
-            size = staged.lstat().st_size if staged.exists() else None
         elif item.method in ("server_file", "adopted"):
             staged, sha256, size, hops, locator = _copy_in(item, staging, progress)
         else:
@@ -497,7 +490,7 @@ def _acquire_one(root: Path, staging: Path, item: AcquireItem, *, job_id: str, p
             progress.item(role, level, reason=reason, sha256=sha256, size_bytes=size)
         return ItemResult(role, item.method, False, level, reason, sha256, size)
     finally:
-        if staged is not None and staged.parent == staging and item.method != "upload":
+        if staged is not None and staged.parent == staging:
             staged.unlink(missing_ok=True)
 
 
@@ -505,8 +498,8 @@ def acquire(root: Path, items: Sequence[AcquireItem], *, job_id: str, policy: An
             progress: Optional[Any] = None) -> List[ItemResult]:
     """Receive, verify and publish each item into the store at `root`, one
     after another in role order (the module docstring), and say what each
-    came to. The job's staging, ``<root>/.incoming/<job_id>/`` (where the
-    service put any sent files), is removed on every way out, published or
+    came to. The job's staging, ``<root>/.incoming/<job_id>/``, is removed on
+    every way out, published or
     not; one that cannot be made (a folder made read-only, a full disk) is
     each item's refusal, "The file could not be kept (...)", as a store that
     cannot be written at the publish is, and nothing is raised.

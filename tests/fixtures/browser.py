@@ -1695,18 +1695,12 @@ UI_PAGES = ("clinical", "datasets", "training", "finetune", "test", "models", "s
 #: A stop with ``act`` (a list of steps: ``{"click": selector}``, ``{"fill":
 #: selector, "value": words}``, ``{"wait": selector}``, with ``"text"``: words
 #: it must come to hold, or ``{"top": true}``: every region scrolled back to its
-#: top, as the reader first sees it; and for a file sent from this computer,
-#: ``{"uploads": "hold" | answer | "pass"}``: the page's requests to the browser
-#: receiver (``…/api/v1/uploads/…``) held unanswered, answered with ``answer``
-#: (``{"status", "body"}``) or let through to the server, ``{"throttle": bytes a
-#: second | null}``: the page's uploads slowed so (Chromium's network
-#: conditions) or no longer, and ``{"send": a file input, "name": its name,
-#: "bytes": its size}``: a file of that many bytes chosen in it; ``{"reveal":
-#: selector}`` scrolls its region to show that element) takes them in
+#: top, as the reader first sees it; ``{"reveal": selector}`` scrolls its region
+#: to show that element) takes them in
 #: order once its page is shown and settled, each
 #: step's requests answered before the next, so a state reached by acting on
-#: the page (a view switched to, a row chosen, a form opened and filled, a file
-#: being sent) is measured as the reader sees it; what they leave stays for the
+#: the page (a view switched to, a row chosen, a form opened and filled) is
+#: measured as the reader sees it; what they leave stays for the
 #: stops after it. The walk's browser sends `walk_ui`'s ``headers`` with every request
 #: (`READ_ONLY_HEADERS`: a read-only viewer), at its ``device_scale``.
 UI_WALK_JS = r"""
@@ -1857,34 +1851,14 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
   // waits for its element to be drawn, acts, and waits for the page's own requests to be
   // answered (`idle`), so the next step sees what the one before it drew. A step that cannot
   // be taken names itself and the stop it was at.
-  let uploads = null, cdp = null;
   const act = async (steps) => {
     await idle(); await settle();
     for (const [n, step] of steps.entries()) {
       const was = at;
       at = `${was}, step ${n + 1} ${JSON.stringify(step)}`;
-      if (step.uploads) {
-        uploads = step.uploads === 'pass' ? null : step.uploads;
-        await page.unroute('**/api/v1/uploads/**');
-        if (uploads) {
-          const answer = uploads;
-          await page.route('**/api/v1/uploads/**', (route) => {
-            if (answer === 'hold') { return; }   // never answered: the file stays "being sent"
-            route.fulfill({ status: answer.status, contentType: 'application/json',
-                            body: JSON.stringify(answer.body) });
-          });
-        }
-      } else if (step.throttle !== undefined) {
-        cdp = cdp || await page.context().newCDPSession(page);
-        await cdp.send('Network.enable');
-        await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0,
-          downloadThroughput: -1, uploadThroughput: step.throttle === null ? -1 : step.throttle });
-      } else if (step.reveal) {
+      if (step.reveal) {
         await page.waitForSelector(step.reveal, { state: 'visible', timeout: 30000 });
         await page.$eval(step.reveal, (e) => e.scrollIntoView({ block: 'nearest' }));
-      } else if (step.send) {
-        await page.setInputFiles(step.send, { name: step.name, mimeType: 'application/octet-stream',
-                                              buffer: Buffer.alloc(step.bytes, 0x61) });
       } else if (step.click) {
         await page.waitForSelector(step.click, { state: 'visible', timeout: 30000 });
         await page.click(step.click, { force: true });

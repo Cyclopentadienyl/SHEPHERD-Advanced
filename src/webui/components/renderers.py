@@ -1529,7 +1529,8 @@ def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False
 #: build reads them, so every list of them on the Datasets page reads alike.
 SOURCE_ROLE_NAMES: Mapping[str, str] = ROLE_NAMES
 #: **How a kept source file was acquired**, by its newest receipt's ``method``
-#: (`source_store.Receipt`).
+#: (`source_store.Receipt`). ``upload`` is an older receipt's, a file sent from the
+#: browser before that way in was retired (2026-12-02): it keeps its words.
 ACQUIRED_WORDS = {"download": "Downloaded", "upload": "From this computer",
                   "server_file": "From the import folder", "adopted": "Checked where kept"}
 #: A file that names no release inside itself (§4.4: never "—").

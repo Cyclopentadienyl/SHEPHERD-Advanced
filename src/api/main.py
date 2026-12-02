@@ -1485,7 +1485,6 @@ async def readiness_check() -> Dict[str, Any]:
 # Import and Register Routes
 # =============================================================================
 from src.api.routes import diagnose, search, disease, training, system, pipeline, evaluations, lists
-from src.api.routes import uploads
 
 app.include_router(diagnose.router, prefix="/api/v1", tags=["Diagnosis"])
 app.include_router(pipeline.router, prefix="/api/v1", tags=["Pipeline"])
@@ -1499,7 +1498,6 @@ app.include_router(system.router, prefix="/api/v1", tags=["System"])
 # The server's lists (M5-1): workspaces and cohort versions, open; a workspace's
 # checkpoints, behind D8's dependency (SPEC_4 C3; routes/lists.py).
 app.include_router(lists.router, prefix="/api/v1", tags=["Lists"])
-app.include_router(uploads.router, prefix="/api/v1", tags=["Uploads"])
 
 
 # =============================================================================

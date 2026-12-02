@@ -445,23 +445,61 @@ def test_every_state_changing_route_takes_the_one_dependency():
         ("POST", "/api/v1/training/branch"), ("POST", "/api/v1/training/stop"),
         ("GET", "/api/v1/training/checkpoints"), ("GET", "/api/v1/workspaces/{name}/checkpoints"),
         ("GET", "/api/v1/workspaces/{name}/family"),
-        # The browser receiver (the Datasets round, INTERFACE_SPEC §2.3).
-        ("POST", "/api/v1/uploads/{kind}"),
     }
     assert {method for method, _ in open_routes} == {"GET", "POST"}
     assert [path for method, path in open_routes if method == "POST"] == ["/api/v1/diagnose"]
     # The UI configuration's route is retired (I10): its file was read by
     # nothing, and no route reads or writes it.
     assert not any(path == "/api/v1/pipeline/config" for _, path in gated | open_routes)
+    # So is the browser receiver (the owner's rule of 2026-12-01, retired 2026-12-02): no
+    # route takes a file from a browser.
+    assert not any("/uploads" in path for _, path in gated | open_routes)
+
+
+def test_no_route_of_the_service_takes_a_file_from_a_browser(monkeypatch):
+    """**The client sees only the web interface, and every dataset and model exists only on
+    the server** (the owner's rule of 2026-12-01). The browser receiver, ``POST
+    /api/v1/uploads/{kind}``, is retired (2026-12-02): an operator's POST there, a body with
+    it, is answered as no route at all (404). No route of the service reads a raw body, a
+    form or a file: no endpoint takes an ``UploadFile``, a ``File`` or a ``Form``, and no code
+    of the API streams or reads a request's body itself (the receiver's
+    ``request.stream()``). At 22c32ac the receiver answered 201 and staged the bytes."""
+    import re as re_
+
+    from fastapi import UploadFile
+    from fastapi.params import File, Form
+    from fastapi.routing import APIRoute
+
+    from src.api.main import app
+
+    operator_mode(monkeypatch)
+    with _app_client("http://127.0.0.1") as client:
+        for kind in ("mondo", "hpo", "phenotype_hpoa", "genes_to_phenotype", "cases"):
+            answer = client.post(f"/api/v1/uploads/{kind}", params={"name": "f.obo"},
+                                 content=b"format-version: 1.2\n",
+                                 headers={"content-type": "application/octet-stream"})
+            assert answer.status_code == 404, (kind, answer.status_code, answer.text)
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        assert "upload" not in route.path, route.path
+        for name, param in inspect.signature(route.endpoint).parameters.items():
+            assert param.annotation is not UploadFile, (route.path, name)
+            assert not isinstance(param.default, (File, Form)), (route.path, name)
+    api = Path(__file__).resolve().parents[2] / "src" / "api"
+    for source in sorted(api.rglob("*.py")):
+        text = source.read_text(encoding="utf-8")
+        found = re_.findall(r"\.stream\(\)|await [a-z_]+\.body\(\)|\.form\(\)|UploadFile", text)
+        assert not found, (source.name, found)
 
 
 def test_every_refusal_d8_makes_on_the_api_closes_its_connection(monkeypatch):
     """B-R3 (the Datasets round's phase B review): every route D8 gates answers a request
     it refuses 403, in the service's one error shape, with ``connection: close``. D8 runs
-    before the browser receiver reads its body, so a refused body is still on the wire;
-    kept open, the server went on reading and discarding all of it (40 MB measured on a
-    real server). Fails before: the service's error handler dropped the headers an
-    ``HTTPException`` carries, and D8's refusal set none."""
+    before a route reads its body, so a refused body may still be on the wire; kept open,
+    the server went on reading and discarding all of it (40 MB measured on a real server,
+    through the browser receiver retired on 2026-12-02). Fails before: the service's error
+    handler dropped the headers an ``HTTPException`` carries, and D8's refusal set none."""
     from fastapi.routing import APIRoute
 
     from src.api.main import app
@@ -474,13 +512,13 @@ def test_every_refusal_d8_makes_on_the_api_closes_its_connection(monkeypatch):
             if not (isinstance(route, APIRoute) and [d.dependency for d in route.dependencies]
                     == [require_operator_access]):
                 continue
-            path = route.path.replace("{name}", "demo").replace("{kind}", "cases")
+            path = route.path.replace("{name}", "demo")
             for method in route.methods:
                 answer = client.request(method, path, params={"name": "c.json"},
                                         content=b"{}" if method == "POST" else None)
                 seen[(method, route.path)] = (answer.status_code, answer.headers.get("connection"),
                                               answer.json()["status_code"])
-    assert len(seen) == 10 and ("POST", "/api/v1/uploads/{kind}") in seen
+    assert len(seen) == 9 and not any("/uploads" in path for _, path in seen), sorted(seen)
     assert set(seen.values()) == {(403, "close", 403)}, seen
 
 
@@ -955,19 +993,19 @@ GATED_HANDLERS = {
     # Datasets › Evaluation data (the Datasets round's T05): the import form opens over the
     # import folder (patient-level data), a KG edge set's checkpoints are listed (every
     # checkpoint opened, for a kind chosen and for a workspace chosen with the form open),
-    # a case file sent from this computer is taken by its id and removed when the form
-    # closes, and Preview and Import read and write the registry.
+    # and Preview and Import read and write the registry. (A case file sent from this
+    # computer, taken by `_on_sent` and removed by `_on_close`, left with the browser upload
+    # on 2026-12-02: Close acts on nothing on the server now.)
     "src.webui.components.evaluation_import": ("_on_import_open", "_on_kind",
-                                               "_on_form_workspace", "_on_run", "_on_sent",
-                                               "_on_preview", "_on_import", "_on_close"),
+                                               "_on_form_workspace", "_on_run",
+                                               "_on_preview", "_on_import"),
     # Datasets › Sources (the Datasets round's T06): a tick of the next batch, Get or Retry
     # (a data job), Cancel download (the exact job drawn), Check and Change source… (a
-    # details button), Add (an import-folder pick), a file sent from this computer (taken by
-    # its upload id, a file it replaces removed: stage G4), and Save (the source URLs, the one
-    # settings writer).
+    # details button), Add (an import-folder pick), and Save (the source URLs, the one
+    # settings writer). (A file sent from this computer, `_on_sent`, stage G4, left with the
+    # browser upload on 2026-12-02.)
     "src.webui.components.sources_view": ("_on_tick", "_on_get", "_on_cancel",
-                                          "_on_details_act", "_on_add", "_on_sent",
-                                          "_on_save_source"),
+                                          "_on_details_act", "_on_add", "_on_save_source"),
     # Datasets › Workspaces' build (stage G2): New workspace… (it reads the source store),
     # a field's check (the build service's one check), Build workspace or Build again (a
     # data job) and Cancel build (the exact job drawn).
@@ -1368,10 +1406,10 @@ def test_the_parent_cors_middleware_is_the_class_gradio_defers_to():
 @pytest.mark.parametrize("headers", [{"Origin": "https://evil.example"}, {}],
                          ids=["cross-origin", "same-origin"])
 def test_the_upload_route_is_refused_whoever_posts(dashboard_app, headers):
-    """The dashboard sends a file only to the service's own receiver (``POST
-    /api/v1/uploads/{kind}``, the Datasets round), never through Gradio's upload
-    route, and another site's page can post a multipart body there with no
-    preflight, up to 1000 files a request: the route
+    """The server takes no file from a browser (the owner's rule of 2026-12-01; its own
+    receiver, ``POST /api/v1/uploads/{kind}``, was retired on 2026-12-02), and another
+    site's page can post a multipart body to Gradio's upload route with no preflight, up
+    to 1000 files a request: the route
     and its progress stream are refused in front of the mount, whatever the
     origin (`test_dashboard_mount.py` checks nothing is written). The per-file
     limit stays as a second line of defence."""

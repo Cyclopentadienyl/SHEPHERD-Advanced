@@ -110,7 +110,6 @@ import gradio as gr
 
 from src.webui.components import build_form as bf
 from src.webui.components import evaluation_import as ev
-from src.webui.components import file_intake
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
 from src.webui.components.help import help_button
@@ -1039,8 +1038,9 @@ PAGE_CSS = f"""
    a field's note sits that gap under its control, and a group's title keeps its margin above
    (the skill's §2: 8 px inside a group, a heading closer to its content than to the group above).
    Gradio's 10 px over and under each field put a note 23 px under its field, nearly as far as the
-   next title, the import folder's pick 34 px under From against This computer's 19 px, and Add
-   11 px below the select's box it acts on (the fix stage's D5, D6 and D7, 2026-11-29). */
+   next title, the import folder's pick 34 px under the From choice above it (retired 2026-12-02
+   with the browser upload), and Add 11 px below the select's box it acts on (the fix stage's D5,
+   D6 and D7, 2026-11-29). */
 {_PAGE} .shep-ds-form .block.padded {{ padding-block: 0 !important; }}
 /* Gradio wraps a row's fields in one `.form` box: it takes the row and wraps them, each at its
    own width (the CP0 mockups draw the fields without it). */
@@ -1064,10 +1064,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-srctbl th .shep-i {{ margin-left: 4px; }}
 {_PAGE} .shep-ds-lead {{ margin: 0; font-size: var(--shep-body-size); }}
 /* The build's own rules, in the Workspaces view's details' place (`build_form.PAGE_CSS`). */
-{bf.PAGE_CSS}
-/* "This computer", the one control that sends a file (`file_intake.CSS`): Evaluation data's case
-   file and Sources' Add a file, one control a source role. */
-{file_intake.CSS}"""
+{bf.PAGE_CSS}"""
 
 
 __all__ = [

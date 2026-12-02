@@ -279,11 +279,10 @@ def create_gradio_app() -> gr.Blocks:
 
 
 #: The largest file Gradio's upload route accepts, per file (M5-1): a second
-#: line of defence only. The dashboard uses no Gradio upload control: its files
-#: go the other way (exports), and a file sent from "This computer" goes to the
-#: service's one receiver, ``POST /api/v1/uploads/{kind}`` (the Datasets round,
-#: `src.webui.components.file_intake`, `src.api.routes.uploads`), never through
-#: Gradio. Gradio still registers its route, and CORS
+#: line of defence only. The dashboard uses no upload control: its files go the
+#: other way (exports), and the server takes no file from a browser (the owner's
+#: rule of 2026-12-01; its own receiver, ``POST /api/v1/uploads/{kind}``, was
+#: retired on 2026-12-02). Gradio still registers its route, and CORS
 #: does not stop a cross-origin multipart POST from reaching it (a "simple"
 #: request needs no preflight), so the service refuses the route in front of
 #: the mount before its body is read (`RefuseUnusedGradioRoutes`). This limit

@@ -1060,8 +1060,9 @@ def test_every_name_comes_from_the_code_that_names_it():
 
 def test_the_module_imports_only_what_the_spec_names():
     """F.1: plain_data; file_modes, fingerprint and checkpoint_paths; artifacts, provenance,
-    task_fixture and source_store. Never the registry, the report stores, the ledger,
-    registration or uploads (F.5, which lint-imports also holds)."""
+    task_fixture and source_store. Never the registry, the report stores, the ledger or
+    registration (F.5, which lint-imports also holds; the browser uploads it also named
+    were retired on 2026-12-02)."""
     tree = ast.parse(Path(pf.__file__).read_text(encoding="utf-8"))
     imported = {node.module for node in ast.walk(tree)
                 if isinstance(node, ast.ImportFrom) and node.module.startswith("src")}

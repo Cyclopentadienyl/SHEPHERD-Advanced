@@ -86,7 +86,7 @@ def world(monkeypatch, tmp_path):
     root = tmp_path / "workspaces"
     root.mkdir()
     _staged(root / "demo")                               # a user's workspace
-    _staged(incoming / "up-0b1c")                        # a sent file waiting for its Get
+    _staged(incoming / "up-0b1c")                        # what the retired browser receiver left
     monkeypatch.setattr("subprocess.Popen",
                         lambda *a, **k: pytest.fail("a record was relaunched"))
     return records, incoming, root

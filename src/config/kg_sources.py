@@ -3,7 +3,8 @@ The knowledge graph's source roles and the rule for a source URL
 =================================================================
 The Datasets round (T01, `docs/working/datasets-pipeline/INTERFACE_SPEC.md`
 §2.1). A build reads four source files, one per **role**; Datasets gets each
-from a URL, a file sent from the browser or a file in the import folder. This
+from a URL or a file in the import folder (and, until the owner's rule of
+2026-12-01 retired it on 2026-12-02, a file sent from the browser). This
 module is the one definition of those roles and of what a source URL may be,
 at the lowest layer, so the settings, the ontology readers and the graph code
 import one answer:
