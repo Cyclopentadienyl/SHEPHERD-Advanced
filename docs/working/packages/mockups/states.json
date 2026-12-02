@@ -1,0 +1,165 @@
+[
+ {
+  "state": "W1_list_footer",
+  "page": "Workspaces",
+  "what": "Both openers: New workspace… and Import package… in the list's footer; Use for training › and Export… in the details' footer.",
+  "stacked": false
+ },
+ {
+  "state": "W2_transfer_unset",
+  "page": "Workspaces",
+  "what": "No transfer folder: Import package… and Export… dimmed, each with its phrase “Needs a transfer folder”.",
+  "stacked": false
+ },
+ {
+  "state": "I1_folder_not_there",
+  "page": "Workspaces",
+  "what": "Import package with the transfer folder not there now: the setting's own notice, its step in words, and Look again.",
+  "stacked": false
+ },
+ {
+  "state": "I2_empty",
+  "page": "Workspaces",
+  "what": "The transfer folder holds no package: what will appear and Look again.",
+  "stacked": false
+ },
+ {
+  "state": "I2b_empty_own_disk",
+  "page": "Workspaces",
+  "what": "The same on the server's own disk: the own-disk warning line (OWN_DISK).",
+  "stacked": false
+ },
+ {
+  "state": "I3_packages",
+  "page": "Workspaces",
+  "what": "Three packages (complete, incomplete, newer format), none chosen; Import package dimmed with its need line.",
+  "stacked": false
+ },
+ {
+  "state": "I4_chosen_new",
+  "page": "Workspaces",
+  "what": "A complete model package chosen, new to this server: What it adds here, the grey lineage row, the results box ticked with its duty line, the name field.",
+  "stacked": true
+ },
+ {
+  "state": "I4b_chosen_same",
+  "page": "Workspaces",
+  "what": "The only package in the folder, preselected: the same dataset as demo; a model already here and one new; sources and results partly here.",
+  "stacked": false
+ },
+ {
+  "state": "I5_incomplete",
+  "page": "Workspaces",
+  "what": "An incomplete package chosen: its lead, the next step, the missing files under Details ›.",
+  "stacked": false
+ },
+ {
+  "state": "I6_import_running",
+  "page": "Workspaces",
+  "what": "The import running: its stages, the bytes of the current one, Cancel import.",
+  "stacked": false
+ },
+ {
+  "state": "I7_import_done",
+  "page": "Workspaces",
+  "what": "The import done: the workspace's details with “● Imported from …”, the duty line and the Imported (UTC) row.",
+  "stacked": false
+ },
+ {
+  "state": "I8_import_failed",
+  "page": "Workspaces",
+  "what": "The import failed on a checksum: the file and the check named, the next step, the form refilled with Import again.",
+  "stacked": false
+ },
+ {
+  "state": "X1_details_footer",
+  "page": "Workspaces",
+  "what": "The details' footer: Use for training › and Export…, Use's line under them.",
+  "stacked": false
+ },
+ {
+  "state": "X2_export_form",
+  "page": "Workspaces",
+  "what": "Export workspace, the source files box unticked.",
+  "stacked": false
+ },
+ {
+  "state": "X3_export_sources",
+  "page": "Workspaces",
+  "what": "Export workspace with Include the source files ticked: the size says so.",
+  "stacked": false
+ },
+ {
+  "state": "X4_export_own_disk",
+  "page": "Workspaces",
+  "what": "The transfer folder on the server's own disk: warned under its row, never refused.",
+  "stacked": false
+ },
+ {
+  "state": "X5_export_running",
+  "page": "Workspaces",
+  "what": "The export running: four stages, the copy's bytes, Cancel export; the openers wait.",
+  "stacked": false
+ },
+ {
+  "state": "X6_export_done",
+  "page": "Workspaces",
+  "what": "The export done on a drive: what was checked and the eject step; Close.",
+  "stacked": false
+ },
+ {
+  "state": "X7_export_failed",
+  "page": "Workspaces",
+  "what": "The export failed at its read-back: the reason under Details ›, the form refilled with Export again.",
+  "stacked": false
+ },
+ {
+  "state": "M1_models_export",
+  "page": "Models",
+  "what": "Models, a fine-tune selected: Load this model and Export with its workspace…",
+  "stacked": false
+ },
+ {
+  "state": "M2_models_aside",
+  "page": "Models",
+  "what": "The export aside with both new boxes at their defaults (runs it was trained from ticked, test results unticked).",
+  "stacked": false
+ },
+ {
+  "state": "M3_models_aside_choices",
+  "page": "Models",
+  "what": "Ancestors unticked (▲ left-out and best-weights lines), test results ticked (counts and the ▲ duty line).",
+  "stacked": true
+ },
+ {
+  "state": "M4_models_done",
+  "page": "Models",
+  "what": "The model export done, with what stayed here.",
+  "stacked": false
+ },
+ {
+  "state": "G1_family_grey",
+  "page": "Models",
+  "what": "By family on the target: the lit model under two grey “Not on this server” generations.",
+  "stacked": true
+ },
+ {
+  "state": "G2_parent_details",
+  "page": "Models",
+  "what": "Its details: the Parent row “○ Not on this server: …” with Details › open.",
+  "stacked": false
+ },
+ {
+  "state": "T1_results_measured",
+  "page": "Models",
+  "what": "Models › Results: one result marked “Measured on another server”.",
+  "stacked": false,
+  "show": ".shep-pk-measured"
+ },
+ {
+  "state": "R1_readonly",
+  "page": "Workspaces",
+  "what": "A read-only viewer: Import package…, New workspace… and Export… locked, one shared line in the list's footer.",
+  "stacked": false
+ }
+]

@@ -1,0 +1,127 @@
+/* The package round's proposed additions to `datasets_page.PAGE_CSS` and `models_page.PAGE_CSS`
+   (GUI lane P5, mockup; self-checked, not owner-approved). Tokens only: every colour, size and
+   space is a `--shep-*` token of `style.SHELL_CSS`; no new hex. Everything else on the page is
+   the app's own CSS, captured or built by the code. */
+
+/* ---- Datasets: footers hold their buttons first, then each control's line on a row of its
+   own under them, from the footer's edge (E.0, E.1, E.4: the Models foot's precedent). ---- */
+#shep-page-datasets .shep-panel-ft.shep-pk-ft { flex-wrap: wrap !important; row-gap: var(--shep-space-2) !important; }
+#shep-page-datasets .shep-panel-ft.shep-pk-ft > .block.shep-pk-ftline,
+#shep-page-datasets #shep-ds-use-note.shep-pk-ftline {
+  flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important;
+}
+#shep-page-datasets .shep-pk-ftline + .shep-pk-ftline { margin-top: calc(-1 * var(--shep-space-1)) !important; }
+#shep-page-datasets .shep-pk-ftline .shep-reason { margin: 0; }
+
+/* ---- The package panel in the details' place: sized as the details panel, one scroll region
+   (`#shep-ds-pkg-body`, a column of Gradio blocks on the panel's one content edge). ---- */
+#shep-page-datasets .shep-ds-form.shep-pk-form { gap: var(--shep-space-2) !important; }
+#shep-page-datasets .shep-pk-form > .block { margin-inline: 0 !important; }
+#shep-page-datasets .shep-pk-form > .block.padded { padding-inline: 0 !important; padding-block: 0 !important; }
+#shep-page-datasets .shep-pk-form > .block.shep-w-name { max-width: 20rem; }
+#shep-page-datasets .shep-pk-form .shep-ds-gt { margin-top: var(--shep-space-3); }
+#shep-page-datasets .shep-pk-form .shep-reason { margin: 0; }
+/* While the import form or a package job is in the details' place, no row is marked as the one
+   beside its details (the build's rule, E.4); the export form keeps its row marked. */
+#shep-page-datasets .shep-pk-unmark #shep-ds-table tr.shep-on td { background: transparent; }
+#shep-page-datasets .shep-pk-unmark #shep-ds-table tr.shep-on td:first-child { box-shadow: none; }
+
+/* ---- The packages: a title with Look again at its row's end, then the single-select table
+   (the workspaces table's row pattern), then what the chosen one adds here. ---- */
+.shep-pk-listhd { display: flex; align-items: baseline; justify-content: space-between; gap: var(--shep-space-3); }
+.shep-pk-listhd > h3 { margin: 0; }
+.shep-pk-tbl td { padding-top: 7px; padding-bottom: 7px; vertical-align: top; }
+.shep-pk-tbl th .shep-i { margin-left: 4px; }
+/* A package's name and what it holds keep a readable width: where the four columns do not fit,
+   the shell's fit drops Size (`shep-col-opt`, E.9), whose bytes the chosen one's To copy says. */
+.shep-pk-tbl td.shep-w600 { min-width: 9em; }
+.shep-pk-tbl td:nth-child(2) { min-width: 12em; }
+.shep-pk-tbl tr[data-key] { cursor: pointer; }
+.shep-kv.shep-pk-kv { grid-template-columns: 10em minmax(0, 1fr); }
+.shep-pk-run + .shep-pk-run { margin-top: var(--shep-space-1); }
+:is(#shep-page-datasets, #shep-page-models) .shep-ds-what.shep-pk-note { margin: var(--shep-space-2) 0 0; }
+:is(#shep-page-datasets, #shep-page-models) .shep-pk-next { margin: var(--shep-space-1) 0 0; }
+.shep-pk-empty > p + p, .shep-pk-empty > .shep-reason + p, .shep-pk-empty > p + .shep-reason { margin-top: var(--shep-space-para); }
+.shep-pk-lead { margin-bottom: var(--shep-space-2); }
+.shep-pk-more { display: inline; }
+.shep-pk-more[open] { display: block; margin-top: var(--shep-space-1); }
+.shep-pk-more > summary { display: inline; color: var(--shep-accent-text); cursor: pointer; }
+.shep-pk-more > .shep-kv { margin-top: var(--shep-space-1); }
+:is(#shep-page-datasets, #shep-page-models) .shep-link {
+  border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+:is(#shep-page-datasets, #shep-page-models) .shep-link:hover { text-decoration: underline; }
+
+/* ---- A box (gr.Checkbox) on the form's edge: its label and ⓘ beside the box, its notes and its
+   ▲ lines under it, on the label's edge. ---- */
+.shep-pk-box .checkbox-container { display: inline-flex; align-items: center; gap: var(--shep-space-2); }
+.shep-pk-box .label-text { font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
+.shep-pk-box input[type="checkbox"] { order: -1; width: 18px; height: 18px; margin: 0; accent-color: var(--shep-accent); }
+.shep-pk-box input[type="checkbox"]:disabled { accent-color: var(--shep-grey-500); }
+/* Groups stand apart (8 px inside a group, 16 px between groups, the skill's §2): a box and a
+   summary list start a group; a box's notes and ▲ lines sit close under it. */
+:is(.shep-pk-form, .shep-mp-aside-bd) > .block.shep-pk-box:not(:first-child),
+:is(.shep-pk-form, .shep-mp-aside-bd) > .block.shep-pk-kvb:not(:first-child),
+:is(.shep-pk-form, .shep-mp-aside-bd) > .shep-pk-box ~ .block.shep-w-name { margin-top: var(--shep-space-2) !important; }
+:is(.shep-pk-form, .shep-mp-aside-bd) > .shep-pk-box + .shep-ds-words { margin-top: calc(-1 * var(--shep-space-1)) !important; }
+
+/* ---- A job's stages (the build's `.shep-ds-stages`), the current one's bytes under it. ---- */
+.shep-pk-prog { display: flex; align-items: center; gap: var(--shep-space-2); margin: 2px 0 0 20px; }
+.shep-pk-prog > .shep-ds-prog { margin-top: 0; flex: 0 1 12rem; }
+:is(#shep-page-datasets, #shep-page-models) .shep-pk-stages + .shep-ds-sub2 { margin-top: var(--shep-space-2); }
+#shep-page-models .shep-ds-prog {
+  display: block; width: 100%; max-width: 12rem; height: 4px; border-radius: 2px;
+  background: var(--shep-grey-200); overflow: hidden;
+}
+#shep-page-models .shep-ds-prog > span { display: block; height: 100%; background: var(--shep-accent); }
+
+/* ---- Models: Export with its workspace… beside Load; its line under Load's (E.7's grid). ---- */
+#shep-page-models #shep-models-research > .shep-model-foot {
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: "detail detail" "load export" "reason reason" "xreason xreason" "note note";
+}
+#shep-page-models #shep-models-research > .shep-model-foot > #shep-mp-export {
+  grid-area: export; justify-self: start; margin: 12px 0 0 12px;
+}
+#shep-page-models #shep-models-research > .shep-model-foot > #shep-mp-export-note { grid-area: xreason; padding: 8px 16px 0; }
+
+/* ---- The export aside: in the foot's place while shown (the confirmation's precedent), the
+   foot hidden (E.7); a header, one scroll region and a footer. ---- */
+#shep-page-models #shep-models-research:has(> .shep-model-aside) > .shep-model-foot { display: none !important; }
+#shep-page-models #shep-models-research > .shep-model-aside {
+  grid-area: foot; min-height: 0; display: flex !important; flex-direction: column; margin: 0 !important;
+  background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px; overflow: hidden;
+}
+#shep-page-models .shep-model-aside > .block { flex: none; }
+#shep-page-models .shep-mp-aside-bd {
+  flex: 1 1 auto !important; min-height: 0; overflow: auto !important; flex-wrap: nowrap !important;
+  padding: var(--shep-space-3) var(--shep-inset) var(--shep-space-4) !important; gap: var(--shep-space-2) !important;
+}
+#shep-page-models .shep-mp-aside-bd > * { flex: none !important; }
+#shep-page-models .shep-mp-aside-bd > .block { margin-inline: 0 !important; }
+#shep-page-models .shep-mp-aside-bd > .block.padded { padding-inline: 0 !important; padding-block: 0 !important; }
+#shep-page-models .shep-mp-aside-bd > .block.shep-w-name { max-width: 20rem; }
+#shep-page-models .shep-mp-aside-bd .shep-reason { margin: 0; }
+#shep-page-models .shep-mp-aside-ft { flex: none !important; padding: 12px 16px !important; border-top: 1px solid var(--shep-border); gap: 12px !important; flex-wrap: wrap !important; }
+#shep-page-models .shep-ds-sub2 {
+  display: block; margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2);
+  line-height: var(--shep-lh-prose); max-width: var(--shep-measure);
+}
+#shep-page-models .shep-ds-what { margin: 0; color: var(--shep-text-2); }
+#shep-page-models .shep-ds-words { min-width: 0 !important; }
+:where(html[data-shep-layout="stacked"]) #shep-page-models #shep-models-research > .shep-model-aside { grid-area: foot; }
+
+/* ---- Models › By family: a generation not on this server (I.4). Its own look: a dotted border
+   no other node draws, the panel's grey ground and the secondary text; no hover fill, pointer or
+   focus (it is no control). ---- */
+.shep-fam-node.shep-fam-gone, .shep-fam-node.shep-fam-gone:hover {
+  border: 1px dotted var(--shep-grey-600); background: var(--shep-panel-2); color: var(--shep-text-2);
+  display: flex; flex-direction: column; gap: 2px; padding: var(--shep-fam-pad); line-height: 1.35; cursor: default;
+}
+.shep-fam-gone .shep-fam-gone-name { font-size: 15px; color: var(--shep-text-2); }
+[data-fam-orient="h"] .shep-fam-node.shep-fam-gone { margin-right: var(--shep-fam-lane); }
+
+/* ---- Results: the plain "Measured on another server" line under the registration line. ---- */
+.shep-pk-measured { color: var(--shep-text); }
