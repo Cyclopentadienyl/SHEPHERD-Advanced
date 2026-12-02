@@ -149,6 +149,109 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   setting of `all_settings` (`test_both_guides_document_every_setting`,
   `test_the_m5_settings_cover_every_deployment_setting`). Both guides' Data locations paragraph and Apply-gate note
   also gain a dated sentence for the row and its gate.
+- **2026-12-01, lane P4 (B.1 step 3): the leftovers are swept before the export is planned.**
+  `start_export` calls `training_manager.remove_leftovers("package_export")` first, then plans
+  and checks the form. In B.1's order (check, then sweep) a drive whose free space only an
+  earlier export's leftover staging used up refused every export ("Needs …"), and the sweep,
+  which runs at the next export only, never came. The form's need line (`plan_export`) does
+  not count those bytes as free, since it never removes anything: open for P5 (the start says
+  what it found).
+- **2026-12-01, lane P4 (F.6): three of P3's rules made public in `package_transfer.py`, for
+  the service to share.** `run_here` (a run of the package here already, or another of its
+  name: the import's and the preview's one judgement), `fixture_files` (a gene fixture's
+  three digests by name) and `own_disk(transfer, workspaces_root)` (D.2's rule, which the
+  export says it by and `packages.folder_facts` calls), and the words `NO_SOURCES_FOLDER` and
+  `SOURCES_FOLDER_UNUSABLE` (a source not added, said by the job's item and the preview
+  alike). Each was private (`_run_here`, `_fixture_files`, `_own_disk(transfer, workspace)`);
+  nothing else in the file changed.
+- **2026-12-01, lane P4 (C.1): what the list considers, and its counts.** The 50-entry cap
+  counts the entries judged (folders holding a record, and link entries); a folder without a
+  record costs one `lstat` and is skipped and counted (`Listing.skipped`), and the packages past
+  the cap are counted and never read (`Listing.more`, a field C.1 does not name, so a page can
+  say there are more). Files in the transfer folder are never considered. `Listing` gains both
+  fields with 0 as their default; `as_dict` is unchanged. A folder name that is not text is
+  listed unreadable, "its folder name is not valid text", shown with backslash escapes and
+  never resolved; a record gone between the listing and the scan reads "its record is not there
+  now", and a drive that fails to read "it could not be read from the drive".
+- **2026-12-01, lane P4 (C.1, E.2's I5): `PackageItem`'s counts and one more field.** `runs`
+  is the runs the package carries (each a model with its saved files: E.2's "2 models"),
+  `models` the checkpoint files they hold, `sources` the source files, `missing` every listed
+  path not there or shorter than listed (A.6's `missing` and `short`, sorted), and `files`
+  (added) how many files the record lists, for I5's "3 of 14 files". The format string of a
+  newer record (P1's open item for E.2's "Format: shepherd-package/2") is not carried:
+  `PackageRefused` has none. P5 drops that Details line unless P1's refusal gains it.
+- **2026-12-01, lane P4 (C.1, C.2): one judgement of a package for the list and the preview.**
+  `server_lists.judge_package(entry)` (public, beside `list_packages` and `resolve_package`)
+  gives the item and its scan, so `preview_import` reads the record once. `resolve_package`
+  lists the folder again (no scan) and returns the listed entry; a link entry is refused by
+  name.
+- **2026-12-01, lane P4 (B.1 step 1): the ancestor chain is the family view's.** The runs that
+  go with a model are found from one `list_checkpoints` listing through
+  `server_lists.list_family` (each child under the exact file its record names, matched by
+  digest, the run its record names first). B.1 names the run first; the two differ only when
+  the parent's bytes are found in another run of the workspace and not in the one named, and
+  then the family view's run goes, the one Models shows as its parent. A parent no run of the
+  workspace holds stops the chain; `ExportPlan.base_elsewhere` names the listed workspace that
+  holds it (the family view's `parent_workspace`), else None.
+- **2026-12-01, lane P4 (F.1): the signatures as built.** `plan_export` raises
+  `ServerListRefused` for a workspace or a model not listed (or no workspaces folder), and
+  `check_export` turns that into the field's problem, with the name's and the transfer folder's.
+  `ExportPlan` and `ImportPreview` carry, beside F.1's fields, what a start needs and a form
+  does not show, as private fields (`_workspace_dir`, `_fingerprint`, `_model`, `_transfer`,
+  `_sources_dir`, `_not_trainable`; `_package_dir`, `_root`, `_into_dir`, `_sources_dir`,
+  `_device`, `_manifest`, `_root_cause`), so a start reads nothing twice; `ExportPlan` adds
+  `total_bytes` and `margin()`. `ImportPreview.runs` states are `new`, `already_here`,
+  `conflict` and `fixture_differs`; `fixture` is `added` (it goes, with a new workspace too),
+  `already_here`, `differs` or `none`; `sources` are `to_add`, `already_kept` or `not_added`;
+  `need_bytes` is the bytes to copy, without `MIN_FREE_BYTES`, which the check adds.
+  `FolderFacts.own_disk` comes from `package_transfer.own_disk` with the workspaces root in
+  effect.
+- **2026-12-01, lane P4 (B.1 step 2, C.3 step 2): the problems' keys and the words the spec
+  does not give.** Export: `workspace` (not listed; "Not trainable: …", E.4's shared cause),
+  `model` ("The model chosen is not listed in this workspace now.", "Its record cannot be read
+  here.", "Trained on another dataset than this workspace's.", B.3's live-run words), `name`
+  (A.5's words, or "A package named … is in the transfer folder. Choose a new name.", by
+  `casefold`), `sources` ("It names no source files.", "Not all 4 are kept here: HPO.", or the
+  source files folder's setting words), `transfer_dir` (the setting's words; not there now:
+  `TRANSFER_DIR_MISSING_NOTICE`'s summary and action; "The service cannot write to the transfer
+  folder.") and `space` ("Needs 738 MB free there, 512 MB is free.", the need with its margin,
+  since free must cover both). Import: `transfer_dir`, `package` (not listed; not complete, in
+  the job's words; a record, a mode or a target other than the ones previewed: C.3's words),
+  `workspaces_root`, `name` (the build's words for a name that is not one, "A workspace named …
+  holds another dataset here. Choose a new name.", "Something named … is in the workspaces
+  folder already. Choose a new name."), `runs` (the job's conflict words), `fixture` ("Its gene
+  fixture differs from …'s, so the run … cannot be added."), `here` (C.4's words) and `space`.
+  A start refuses with every problem's words joined, then "Nothing was started.", as the build
+  does.
+- **2026-12-01, lane P4 (B.1 step 4, C.3): inputs as recorded.** An export's `model` input is
+  `{"workspace", "key", "layout", "run", "file", "sha256"}` (null for a workspace package) and
+  its `runs` are ``layout/run`` texts; `ExportForm.from_inputs` refills the form from
+  `workspace`, `package`, `include_sources` and the model's `workspace` and `key`. An import's
+  `runs` and `sources` are the preview's states (`{"layout", "name", "state"}`, `{"role",
+  "sha256", "state"}`). The import passes `--sources-dir` only when the source files folder in
+  effect is usable and the package carries sources; it owns `<sources>/.incoming/<job_id>`
+  then.
+- **2026-12-01, lane P4 (C.2, open): the words for a source files folder set and refused.** The
+  preview says "the source files folder cannot be used" (`SOURCES_FOLDER_UNUSABLE`), but a
+  start passes no refused folder, so the job's items say "no source files folder is set".
+  Open for P5 and the integration: pass the state, or say one sentence for both.
+- **2026-12-01, lane P4 (D.2, E.11, E.12): the own-disk words live in Data locations.** `OWN_DISK`
+  ("On this server's own disk: no drive is mounted there.") is defined in
+  `src/webui/components/data_locations.py`, which says it under Check's Holds line
+  (`own_disk_words`, by `packages.folder_facts`); E.12 lists it among `package_panel.py`'s
+  constants, which P5 takes from there.
+- **2026-12-01, lane P4 (G.1, G.3): tests placed or narrowed.** The Holds line and the own-disk
+  line are tested in `test_webui_data_locations.py`, beside the other folders' Holds tests.
+  `test_package_round_trip.py` gets server A's sources by the acquisition in process (as
+  `tests/fixtures/package_world.py` does), builds its workspace with the real `build` job and
+  saves and applies every location as Settings does. "The Sources view reads From a package"
+  is checked on B's receipts (`server_file`, `source_store.is_package_locator`, the locator
+  `<package>/sources/<file>`), since `renderers.acquired_words`' package rule is P5's.
+  Serving's checks are `verify_workspace` and `verify_training_record` over the four graph
+  roles and the split manifest; Continue's parent check (`check_resume_parent`) reads the
+  inputs of each file's stage (a base: the graph alone). Each guard's test was run against a
+  broken variant of it (18 variants, each failing its test), and the D7 contract against an
+  import of `src.api.services.uploads` into the service (lint-imports: broken).
 
 ---
 
