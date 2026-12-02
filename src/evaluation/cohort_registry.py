@@ -2095,6 +2095,54 @@ def commit_import(
     return resolve_version(root, label)
 
 
+def publish_staged(staging: Path, registry: Any, label: str,
+                   run_id: Optional[str] = None) -> Path:
+    """**Rename a version, or one of its runs, from a package import's staging
+    into the registry, replacing nothing** (`docs/working/packages/SPEC.md`
+    I.3.6; the registry's one writer of what a package carried, beside
+    `commit_import`).
+
+    `staging` is a registry the import owns (``<registry>/.incoming/<job_id>``,
+    on the registry's own disk), whose ``versions/<label>`` the import copied
+    and checked through this module's readers. Without `run_id`, that whole
+    folder becomes ``versions/<label>``; with it, its ``reports/<run_id>``
+    becomes that run of the version here, which must be the one its caller
+    judged the same (`resolve_version`). ``versions/`` and ``reports/`` are
+    resolved first and refused when a link takes them outside the registry or
+    into the repository (`_registry_directory`, `report_store_directory` with
+    ``create=True``), as `commit_import` resolves them; the rename is
+    `file_modes.publish_directory`, which never replaces anything. Its caller
+    is `src.evaluation.package_results.commit`. Returns the published path.
+
+    Raises:
+        FileExistsError: something is at the target already; nothing changed,
+            and the staged folder is left for the caller to judge again.
+        RegistryRefused, CohortVersionRefused: the registry, the label or the
+            version here cannot be used; nothing changed.
+        ValueError: `run_id` is not a run id.
+        OSError: the rename failed otherwise; nothing changed.
+    """
+    from src.utils.file_modes import publish_directory
+
+    root = validate_registry(registry)
+    label = validate_label(label)
+    staged = Path(staging) / VERSIONS_DIR / label
+    if run_id is None:
+        versions = _registry_directory(root / VERSIONS_DIR, within=root,
+                                       done="Nothing was published.")
+        versions.mkdir(exist_ok=True)
+        target = versions / label
+        publish_directory(staged, target)
+        return target
+    if not is_run_id(run_id):
+        raise ValueError(f"{run_id!r} is not a run id (<UTC time>-<12 hex>-<8 hex>)")
+    reports = report_store_directory(resolve_version(root, label), create=True,
+                                     done="Nothing was published.")
+    target = reports / run_id
+    publish_directory(staged / REPORTS_DIR / run_id, target)
+    return target
+
+
 def _plan_data_files(plan: ImportPlan, label: str) -> List[Tuple[str, bytes]]:
     """The data files a commit publishes before the manifest, in order, by the
     plan's kind, once the plan's label and bytes are those its manifest binds
@@ -3841,6 +3889,7 @@ __all__ = [
     "prepare_kg_edges_import",
     "prepare_version",
     "preview_id",
+    "publish_staged",
     "read_generated_task_fixture",
     "read_kg_edge_pairs",
     "read_workspace_graph",
