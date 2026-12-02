@@ -1154,6 +1154,46 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   0 broken. Where a result was measured elsewhere, the Result column is as wide as "Measured on another server" (kept
   whole, I.12 item 13), wider than a name's longest part; the Results table's sideways scroll in its wrap is older
   (lane P5-M's open point).
+- **2026-12-02, lane P5-fix2 (E.3, E.6, E.7; review RC-N1, the rest of UX-7): what Close put away is kept per job.**
+  `PageContext.package_closed` stays the one record both pages read, now each job's id to the `shown_key` closed
+  (`package_panel.closing` writes it, `dismissed` reads it), where it held one key. Datasets settles the latest package
+  job of either kind and Models the latest export, so one key let a Close on one page, or the import Datasets published
+  (which records its end), bring back an end the reader had closed on the other: an export closed on Models came back
+  in the aside at the next pick, a failed import closed on Datasets came back after a Close on Models. A later phase of
+  a job replaces that job's entry only (a run closed still shows its end once); the record grows by one entry per job
+  closed in the tab. Amends lane P5-fix's "one record" entry above.
+- **2026-12-02, lane P5-fix2 (E.7; review RC-N2, older than lane P5-fix): an export that ends between two ticks reaches
+  the aside.** Every drawing of Models' aside writes the slow poll's last sight (`sources_view.signature` of the export
+  and the data slot it drew), as Datasets' redraw does; the sight was the tick's alone, so an export the start drew
+  running that ended before the first tick (the slot free at both ticks) was never handed over, and the aside stayed on
+  "Exporting …" with Cancel export enabled until a pick.
+- **2026-12-02, lane P5-fix2 (E.6, I.12 item 26; reviews RC-N3, RC-N4, RC-N5).** The finished export's lead keeps a
+  number with its unit: its time ("07:44 UTC") and its size ("(2.9 MB, checked).") are each one piece
+  (`renderers.bound_html`), on both pages; the Models aside read "(2.9" / "MB, checked).". The refilled import (Import
+  again) says why it cannot be pressed once, beside it, whatever the cause: the recorded package not listed, not
+  complete, or its preview refused (the service's words, ○); the ✕ line of a refused preview in the lead is the import
+  form's only (it said the refusal twice, with two marks). `read_import(keep=True)` chooses the recorded package only,
+  and none when the record names none: it fell back to the folder's only complete package and previewed it for a form
+  that cannot submit it (against lane P5-fix's "another package the folder holds is never previewed").
+- **2026-12-02, lane P5-fix2: the checks as run.** New and changed tests: `test_webui_package_panel.py` (the record per
+  job; the done lead's time and size each one piece), `test_webui_models_export.py` (the recheck's two cross-page
+  sequences through both pages' handlers; an export that ends at once, its end handed over at the next tick; the
+  settle and Close records; the hand-over's run unfolded and a hand-over of another workspace picking nothing, the
+  recheck's X14 and X13), `test_webui_datasets_packages.py` (settle with the records; Close and the publish keeping
+  another job's entry; a refused preview said once, after Look again too; a kept read choosing none, the recheck's X1).
+  Against 7371733's source, 11 of the 12 fail; the hand-over test passes, as it pins guards that were there. 16 broken
+  variants, each in a scratch copy with its files' unit tests run: all 16 caught (the one-slot record, any phase
+  dismissing, words that are no job's display recorded, each writer dropping the record on each page, the drawing
+  writing no sight or the slot free, the size and the time unbound, the refusal twice and never, the old keep guard
+  and keep ignored, X13 and X14). In the app, at 1850x960 and 1280x720 (after-shots in the lanes' `PK/p5fix2/shots`):
+  an export that ends 1.5 s after its start reaches "Exported at …" in the aside (at 7371733 the same walk waited 30 s
+  on "Exporting …"); an export closed on Models, an import published on Datasets, another model picked: the aside stays
+  closed (at 7371733 it came back over the details); the time and the size each one line box; the refusal once, beside
+  Import again. Related test files once (the three package files, `test_webui_models_page.py`,
+  `test_webui_datasets.py`, `test_webui_sources.py`, `test_answers_hold_plain_data.py`; two workers, the browser cases
+  under the lanes' slot): 399 passed, 1 failed, `test_webui_datasets.py`'s browser search test, which fails alone at
+  7371733 too (the build form's select, not changed here). `lint-imports`: 5 kept, 0 broken. `ruff` on the changed
+  files: one new finding, UP006 for `closing`'s `Dict`, written as the module writes every type.
 
 ---
 

@@ -194,7 +194,9 @@ def read_import(chosen: Optional[str], *, keep: bool = False) -> Dict[str, Any]:
     complete, I.12 item 2) and its preview (`packages.preview_import`, for a complete one),
     or why none could be read. `keep`: the package asked for is the only one this read may
     choose (a form refilled from a job's record names its package, review P5-R1): one not
-    listed now is chosen still, with no preview, never replaced by the folder's only one."""
+    listed now is chosen still, with no preview, never replaced by the folder's only one; a
+    record naming none chooses none (review RC-N5: the folder's only package was previewed
+    for a form that cannot submit it)."""
     setting = server_settings.transfer_directory()
     read: Dict[str, Any] = {"kind": IMPORT_FORM, "notice": None, "missing": False,
                             "listing": None, "facts": None, "chosen": None, "preview": None,
@@ -213,7 +215,7 @@ def read_import(chosen: Optional[str], *, keep: bool = False) -> Dict[str, Any]:
     read["facts"] = _folder_facts()
     items = list(listing.items)
     names = [item.name for item in items]
-    if chosen not in names and not (keep and chosen):
+    if chosen not in names and not keep:
         chosen = items[0].name if len(items) == 1 and items[0].state == "complete" else None
     read["chosen"] = chosen
     item = next((entry for entry in items if entry.name == chosen), None)
@@ -691,8 +693,8 @@ def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any,
     one that ended unpublished stays while shown, and comes back on an opening the day it
     ended (or when this tab started it) until closed, unless a build that ended later holds
     the place (the later-ended job wins, `build_job`). `closed` is the tab's one record of
-    what was closed, on this page or Models (`package_panel.dismissed`, review UX-7). The
-    forms and the build's places are left as they are otherwise."""
+    what was closed, on this page or Models, each job's own entry (`package_panel.dismissed`,
+    reviews UX-7 and RC-N1). The forms and the build's places are left as they are otherwise."""
     place = place if place in (bf.DETAILS, bf.FORM, bf.JOB, *PLACES) else bf.DETAILS
     if job is None:
         return (bf.DETAILS if place == PACKAGE_JOB else place), None
@@ -850,7 +852,10 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
                                 if x.name == read.get("chosen")), None)
             if chosen_item is not None and chosen_item.state != "complete":
                 lead += f'<div class="shep-pk-lead">{not_complete_html(chosen_item)}</div>'
-        if read.get("problem"):
+        # The import form says a refused preview under its list; the refilled form says it
+        # once, beside Import again, as it says the recorded package is not listed or not
+        # complete (review RC-N4).
+        if read.get("problem") and not again:
             lead += r.marked_line("error", read["problem"])
         listed = bool(read.get("listing") is not None and not read["listing"].problem
                       and read["listing"].items) or again
@@ -1156,7 +1161,7 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
         if published:
             done = {"name": published, "line": pp.import_done_html(job), "at": time.monotonic_ns(),
                     "models": models_pick(job)}
-            closed_ = pp.shown_key(job)
+            closed_ = pp.closing(closed_, pp.shown_key(job))
         # The list's mark follows the place whatever act moved it (Export package, Close):
         # the table is written again when the mark this place takes differs from the drawn one.
         was = (drawn_ or {}).get("marked")
@@ -1329,10 +1334,11 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
 
     def _on_pkg_close(drawn_, closed_, request: gr.Request):
         """**Close**: the selected workspace's details again; a job's outcome drawn is closed
-        for this tab (an opening does not bring it back). Navigation only: D8 is asked, and
-        a read-only viewer may close a job's outcome too."""
+        for this tab (an opening does not bring it back), the other jobs' Close kept
+        (`package_panel.closing`, review RC-N1). Navigation only: D8 is asked, and a read-only
+        viewer may close a job's outcome too."""
         operator_access(request)
-        return [bf.DETAILS, (drawn_ or {}).get("shown") or closed_, None]
+        return [bf.DETAILS, pp.closing(closed_, (drawn_ or {}).get("shown")), None]
 
     close.click(None, js=CLOSE_FROM_JS, queue=False) \
         .then(_on_pkg_close, inputs=[drawn, closed], outputs=[host.place, closed, said],

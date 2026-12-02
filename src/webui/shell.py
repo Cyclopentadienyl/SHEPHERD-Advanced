@@ -594,9 +594,10 @@ class PageContext:
     #: A model handed to Models by a cross-link (`gr.State`: ``{"workspace", "run"}``,
     #: Datasets' "Show it in Models ›"), taken and cleared by Models' next opening.
     models_pick: Any = None
-    #: The package job display the reader closed in this browser tab, on either page
-    #: (`gr.State`: `package_panel.shown_key`), so Close on Models or Datasets dismisses it on
-    #: both (review UX-7).
+    #: The package job displays the reader closed in this browser tab, on either page
+    #: (`gr.State`: each job's id to its `package_panel.shown_key`, `package_panel.closing`),
+    #: so Close on Models or Datasets dismisses it on both (review UX-7), and a Close of one job
+    #: never undoes another's (review RC-N1).
     package_closed: Any = None
     #: One `gr.State` per research page, bumped each time that page is shown.
     page_tokens: Dict[str, Any] = field(default_factory=dict)

@@ -469,7 +469,7 @@ def test_settle_shows_a_job_where_it_belongs(world):
     assert dp.settle(dp.PACKAGE_JOB, done, None, None, opening=False) == (bf.DETAILS, "lab-a")
     assert dp.settle(bf.DETAILS, done, ps.IMPORT_JOB, None, opening=False) == (bf.DETAILS, "lab-a")
     assert dp.settle(bf.DETAILS, done, None, None, opening=True) == (bf.DETAILS, None)
-    assert dp.settle(dp.PACKAGE_JOB, done, None, f"{ps.IMPORT_JOB}:ended",
+    assert dp.settle(dp.PACKAGE_JOB, done, None, pp.closing(None, f"{ps.IMPORT_JOB}:ended"),
                      opening=False) == (bf.DETAILS, None)
     exported = ps.export_job("completed", ended=ps.now_stamp())
     assert dp.settle(dp.PACKAGE_JOB, exported, None, None, opening=False) == (dp.PACKAGE_JOB, None)
@@ -477,20 +477,25 @@ def test_settle_shows_a_job_where_it_belongs(world):
     assert dp.settle(bf.DETAILS, exported, None, None, opening=True) == (bf.DETAILS, None)
     failed = ps.export_job("failed", ended=ps.now_stamp())
     assert dp.settle(bf.DETAILS, failed, None, None, opening=True) == (dp.PACKAGE_JOB, None)
-    assert dp.settle(bf.DETAILS, failed, None, f"{ps.EXPORT_JOB}:ended",
+    assert dp.settle(bf.DETAILS, failed, None, pp.closing(None, f"{ps.EXPORT_JOB}:ended"),
                      opening=True) == (bf.DETAILS, None)
     # Review UX-7 and P5-R3: what was closed, on this page or Models (one record, by the job and
     # its phase): a run closed holds on an opening, its end still comes back; Show it › (the
     # place the job's) brings a closed run back.
-    closed_run = f"{ps.EXPORT_JOB}:running"
+    closed_run = pp.closing(None, f"{ps.EXPORT_JOB}:running")
     assert dp.settle(bf.DETAILS, running, None, closed_run, opening=True) == (bf.DETAILS, None)
     assert dp.settle(dp.PACKAGE_JOB, running, None, closed_run,
                      opening=True) == (dp.PACKAGE_JOB, None)
     assert dp.settle(bf.DETAILS, failed, None, closed_run, opening=True) == (dp.PACKAGE_JOB, None)
-    assert dp.settle(dp.PACKAGE_JOB, exported, None, f"{ps.EXPORT_JOB}:ended",
+    assert dp.settle(dp.PACKAGE_JOB, exported, None, pp.closing(None, f"{ps.EXPORT_JOB}:ended"),
                      opening=False) == (bf.DETAILS, None)
-    assert dp.settle(dp.PACKAGE_JOB, exported, None, ps.EXPORT_JOB,
+    assert dp.settle(dp.PACKAGE_JOB, exported, None, {ps.EXPORT_JOB: ps.EXPORT_JOB},
                      opening=False) == (dp.PACKAGE_JOB, None)
+    # Review RC-N1: another job's Close, on Models or here, leaves this one's standing.
+    both = pp.closing(pp.closing(None, f"{ps.EXPORT_JOB}:ended"), f"{ps.IMPORT_JOB}:ended")
+    assert dp.settle(bf.DETAILS, failed, None, both, opening=True) == (bf.DETAILS, None)
+    assert dp.settle(bf.DETAILS, failed, None, pp.closing(None, "package_export-y:running"),
+                     opening=True) == (dp.PACKAGE_JOB, None)
     assert dp.settle(bf.FORM, failed, None, None, opening=True) == (bf.FORM, None)
     old = ps.export_job("failed", ended="2026-11-01T07:00:00Z")
     assert dp.settle(bf.DETAILS, old, None, None, opening=True) == (bf.DETAILS, None)
@@ -845,6 +850,46 @@ def test_a_refilled_import_names_and_submits_its_recorded_package_only(world, pa
     assert drawn["drawn"]["go"] is False and ps.SAME not in lead
 
 
+def test_a_refilled_import_says_a_refused_preview_once_and_a_kept_read_chooses_no_other(
+        world, page, monkeypatch):
+    """Review RC-N4: the recorded package listed and complete but its preview refused, the
+    refilled import says the refusal once, beside Import again as its need (where the form
+    says the recorded package is not listed or not complete), never again in the lead; after
+    Look again too. Review RC-N5 (X1): a read that keeps the recorded package chooses no other
+    when the record names none, so the folder's only complete package is never previewed for
+    a form that cannot submit it (an ordinary read still chooses it)."""
+    from tests.fixtures.operator_access import operator_request
+
+    cancelled = ps.import_job("cancelled", ended=ps.now_stamp(), name="lab-a",
+                              include_results=False)
+    listed = ps.item(ps.LAB_A)
+    request = operator_request(monkeypatch)
+    redraw, act = _fn(page, "_pkg_redraw"), _fn(page, "_on_pkg_act")
+    data = dsp.read_datasets()
+    with ps.answering(monkeypatch, packages_listed=ps.listing([listed]), previews={},
+                      facts=ps.folder(), jobs={"package_import": cancelled}) as asked:
+        out = redraw(bf.VIEW, data, dp.PACKAGE_JOB, None, None, [], OPERATOR, None, {}, {},
+                     "demo", None, "", False, False, "", request=request)
+        looked = act(bf.VIEW, data, dp.PACKAGE_JOB, OPERATOR, out[5], "demo",
+                     _Evt({"act": "look"}), request=request)
+        assert asked["previewed"] == [ps.LAB_A, ps.LAB_A]
+    refused = f"no package {ps.LAB_A} in the transfer folder"
+    for drawn in (dict(zip(DRAWN, out[7:], strict=True)), dict(zip(DRAWN, looked[3:],
+                                                                    strict=True))):
+        lead, foot = _text(drawn["lead"]), _text(drawn["foot"])
+        assert f"{lead} {foot}".lower().count(refused) == 1, (lead, foot)
+        assert foot.lower() == f"○ {refused}." and pp.LOOK_AGAIN in lead
+        assert drawn["go"]["interactive"] is False and drawn["drawn"]["package"] is None
+    preview = {ps.LAB_A: ps.preview(listed, root=world["root"])}
+    with ps.answering(monkeypatch, packages_listed=ps.listing([listed]), previews=preview,
+                      facts=ps.folder()) as asked:
+        for nothing in ("", None):
+            read = dp.read_import(nothing, keep=True)
+            assert not read["chosen"] and read["preview"] is None and read["problem"] is None
+        assert asked["previewed"] == []
+        assert dp.read_import(None)["chosen"] == ps.LAB_A and asked["previewed"] == [ps.LAB_A]
+
+
 def test_a_redraw_d8_refuses_reads_no_package_list_preview_or_plan(world, page, monkeypatch):
     """Review P5-R2 and P5-R5 (E.8): a read-only viewer's redraw over a package job, running,
     an export that wrote its package, a failed import or a failed export, reads no package
@@ -897,10 +942,13 @@ def test_a_dimmed_box_writes_no_tick_and_close_holds_the_job_it_closed(world, pa
     close = _fn(page, "_on_pkg_close")
     place, closed, said = close({"job_id": ps.EXPORT_JOB, "shown": pp.shown_key(failed)}, None,
                                 request=request)
-    assert (place, closed, said) == (bf.DETAILS, f"{ps.EXPORT_JOB}:ended", None)
+    assert (place, closed, said) == (bf.DETAILS, {ps.EXPORT_JOB: f"{ps.EXPORT_JOB}:ended"}, None)
     assert dp.settle(bf.DETAILS, failed, ps.EXPORT_JOB, closed, opening=True) == (bf.DETAILS,
                                                                                  None)
-    assert close({}, "kept", request=request)[1] == "kept"
+    kept = {"package_import-x": "package_import-x:ended"}
+    assert close({}, kept, request=request)[1] == kept
+    # Review RC-N1: a Close adds this job's entry and keeps the others'.
+    assert close({"shown": pp.shown_key(failed)}, kept, request=request)[1] == {**kept, **closed}
 
 
 def test_the_empty_list_names_both_ways_and_gives_way_to_the_slot_line(world):
@@ -968,14 +1016,18 @@ def test_a_published_import_hands_its_model_to_show_it_in_models(world, page, mo
     done = ps.import_job("completed", ended=ps.now_stamp(), name="demo", action="reuse",
                          progress={"items": {"run:gatv2/r1": {"level": "added"}}})
     redraw = _fn(page, "_pkg_redraw")
+    # An export's end closed on Models before (review RC-N1): the import's publish adds its own
+    # entry and leaves that one standing.
+    before = pp.closing(None, f"{ps.EXPORT_JOB}:ended")
     with ps.answering(monkeypatch, jobs={"package_import": done}):
-        out = redraw(bf.VIEW, dsp.read_datasets(), dp.PACKAGE_JOB, ps.IMPORT_JOB, None, [],
+        out = redraw(bf.VIEW, dsp.read_datasets(), dp.PACKAGE_JOB, ps.IMPORT_JOB, before, [],
                      OPERATOR, None, {}, {}, "demo", None, "", False, False, "",
                      request=operator_request(monkeypatch))
     built = out[4]
     assert built["name"] == "demo" and built["models"] == {"workspace": "demo",
                                                            "run": "gatv2/r1"}
-    assert out[1] == f"{ps.IMPORT_JOB}:ended"
+    assert out[1] == {**before, ps.IMPORT_JOB: f"{ps.IMPORT_JOB}:ended"}
+    assert before == {ps.EXPORT_JOB: f"{ps.EXPORT_JOB}:ended"}
     new = dsp.fresh_line("demo", built["line"], built["models"])
     assert new["models"] == built["models"]
 

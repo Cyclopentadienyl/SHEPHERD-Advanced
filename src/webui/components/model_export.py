@@ -188,7 +188,7 @@ def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any,
     P5-R3: Close holds, "Show it ›" brings it back); an ended one while shown, until
     Close, and on an opening when this tab started it; the form while it is open;
     else nothing. `closed` is the tab's one record of what was closed, here or on
-    Datasets (`package_panel.dismissed`, review UX-7)."""
+    Datasets, each job's own entry (`package_panel.dismissed`, reviews UX-7 and RC-N1)."""
     place = place if place in (CLOSED, FORM, JOB) else CLOSED
     if not allowed:
         return CLOSED
@@ -502,8 +502,10 @@ def build_aside() -> Dict[str, Any]:
 def _export_poll(location: Any, seen: Any, request: gr.Request) -> List[Any]:
     """**The slow tick** (E.7): nothing off Models, for a request D8 refuses (it is
     never shown the aside), nor while the data slot is free and was free at the last
-    tick (memory only); else the latest export and the slot compared with the last
-    sight (`sources_view.signature`), a change handed to the aside's redraw."""
+    sight (memory only); else the latest export and the slot compared with the last
+    sight (`sources_view.signature`), a change handed to the aside's redraw. The last
+    sight is the last tick's or the aside's last drawing's, whichever came later (review
+    RC-N2: an export the start drew running and that ended before this tick is a change)."""
     if location != PAGE or not operator_access(request).allowed:
         return [gr.update(), gr.update()]
     seen = seen if isinstance(seen, Mapping) else {}
@@ -543,7 +545,10 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
     panel = handle.aside
     boxes = [parts["anc"], parts["res"], parts["src"], parts["name"]]
 
-    outputs = [place, cache, drawn, *(panel if n == "panel" else parts[n] for n in PARTS),
+    # The poll's last sight is written by every drawing too (review RC-N2, as Datasets' redraw
+    # does): an export started and ended between two ticks is then a change the next tick hands
+    # over, where a sight written by the tick alone (the slot free at both) never was.
+    outputs = [place, cache, drawn, seen, *(panel if n == "panel" else parts[n] for n in PARTS),
                host.button, host.note]
 
     def _export_redraw(listing, selected, place_, mine_, closed_, cache_, touched_, said_,
@@ -559,7 +564,8 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
         button, note = foot_state(listing, ml.find_item(listing, selected), allowed=allowed,
                                   slot=slot, place=new_place)
         return [new_place, drawing.state["cache"], drawing.state["drawn"],
-                *(drawing.updates[n] for n in PARTS), gr.update(**button), note]
+                sv.signature(job, slot), *(drawing.updates[n] for n in PARTS),
+                gr.update(**button), note]
 
     def _export_opening(listing, selected, place_, mine_, closed_, cache_, touched_, said_,
                         drawn_, anc, res, src, name, request: gr.Request):
@@ -654,11 +660,12 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
     def _export_close(drawn_, closed_, request: gr.Request):
         """**Close** (D8 first): the foot again; the export shown is closed for this tab,
         here and on Datasets (`package_panel.shown_key`: its run while it runs, its end
-        after), so no opening and no pick brings it back. Navigation only."""
+        after), so no opening and no pick brings it back; the other jobs' Close is kept
+        (`package_panel.closing`, review RC-N1). Navigation only."""
         if not operator_access(request).allowed:
             return [gr.update()] * 3
         shown = (drawn_ or {}).get("shown") if isinstance(drawn_, Mapping) else None
-        return [CLOSED, shown or closed_, None]
+        return [CLOSED, pp.closing(closed_, shown), None]
 
     parts["close"].click(_export_close, inputs=[drawn, closed], outputs=[place, closed, said],
                          show_progress="hidden").then(**redraw) \

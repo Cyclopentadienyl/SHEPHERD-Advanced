@@ -430,21 +430,23 @@ def test_the_aside_settles_by_d8_the_job_and_close():
     done = {"job_id": "j1", "status": "completed"}
     failed = {"job_id": "j1", "status": "failed"}
     s = me.settle
+    # What Close put away, as the one record writes it (`package_panel.closing`).
+    ran, ended = pp.closing(None, "j1:running"), pp.closing(None, "j1:ended")
     assert pp.shown_key(running) == "j1:running" == pp.shown_key(stopping)
     assert pp.shown_key(done) == "j1:ended" == pp.shown_key(failed)
     assert s(me.FORM, running, None, None, allowed=False, opening=True) == me.CLOSED
     assert s(me.CLOSED, running, None, None, allowed=True, opening=True) == me.JOB
     assert s(me.FORM, running, None, None, allowed=True, opening=False) == me.FORM
-    assert s(me.CLOSED, running, None, "j1:running", allowed=True, opening=True) == me.CLOSED
-    assert s(me.CLOSED, stopping, None, "j1:running", allowed=True, opening=True) == me.CLOSED
-    assert s(me.JOB, running, None, "j1:running", allowed=True, opening=True) == me.JOB
-    assert s(me.CLOSED, running, None, "j1:ended", allowed=True, opening=True) == me.JOB
+    assert s(me.CLOSED, running, None, ran, allowed=True, opening=True) == me.CLOSED
+    assert s(me.CLOSED, stopping, None, ran, allowed=True, opening=True) == me.CLOSED
+    assert s(me.JOB, running, None, ran, allowed=True, opening=True) == me.JOB
+    assert s(me.CLOSED, running, None, ended, allowed=True, opening=True) == me.JOB
     assert s(me.JOB, done, None, None, allowed=True, opening=False) == me.JOB
-    assert s(me.JOB, done, None, "j1:ended", allowed=True, opening=False) == me.CLOSED
+    assert s(me.JOB, done, None, ended, allowed=True, opening=False) == me.CLOSED
     assert s(me.CLOSED, done, None, None, allowed=True, opening=True) == me.CLOSED
     assert s(me.CLOSED, failed, "j1", None, allowed=True, opening=True) == me.JOB
-    assert s(me.CLOSED, failed, "j1", "j1:running", allowed=True, opening=True) == me.JOB
-    assert s(me.CLOSED, failed, "j1", "j1:ended", allowed=True, opening=True) == me.CLOSED
+    assert s(me.CLOSED, failed, "j1", ran, allowed=True, opening=True) == me.JOB
+    assert s(me.CLOSED, failed, "j1", ended, allowed=True, opening=True) == me.CLOSED
     assert s(me.FORM, None, None, None, allowed=True, opening=True) == me.FORM
     assert s(me.JOB, None, None, None, allowed=True, opening=False) == me.CLOSED
 
@@ -727,7 +729,7 @@ def test_another_model_closes_the_form_and_close_holds_a_running_export(demo, mo
     drawn = me.draw(me.JOB, {}, None, running, None, FRESH, {}, allowed=True, touched=False,
                     said=None, drawn={}).state["drawn"]
     place, closed, _said = _fn(demo, "_export_close")(drawn, None, request)
-    assert (place, closed) == (me.CLOSED, "package_export-1:running")
+    assert (place, closed) == (me.CLOSED, {"package_export-1": "package_export-1:running"})
     listing = {"workspace": "lab-a", "items": [ITEM]}
     assert moved(place, drawn, "other", request) == gr.update()
     out = _fn(demo, "_export_opening")(listing, "other", place, None, closed, {}, False, None,
@@ -754,6 +756,120 @@ def test_close_on_either_page_writes_the_one_record_both_pages_read(demo):
     readers = fns("_pkg_redraw", dp) + fns("_pkg_opening", dp) + fns("_export_redraw", me) \
         + fns("_export_opening", me)
     assert readers and all(shared <= ids(f.inputs) for f in readers)
+
+
+def _page_fn(demo, name, module):
+    """The handler `name` of `module`, whichever page of the app wired it."""
+    found = {f.fn for f in demo.fns.values()
+             if f.name == name and getattr(f.fn, "__module__", "") == module.__name__}
+    assert len(found) == 1, (name, found)
+    return found.pop()
+
+
+def test_a_close_or_a_publish_on_one_page_leaves_the_other_pages_close_standing(
+        demo, idle, monkeypatch):
+    """Review RC-N1 (UX-7's rest): the two pages settle different jobs (Datasets the latest
+    package job of either kind, Models the latest export), and what Close put away is kept
+    per job, so neither page's Close, nor the import Datasets publishes, brings back an end
+    the reader closed on the other page. The recheck's two sequences, through the handlers:
+    (1) an export done and closed on Models, then an import published on Datasets, then a
+    model picked: the aside stays closed; (2) a failed import closed on Datasets, then an
+    older export's end closed on Models, then Datasets opened again: the details stay."""
+    from src.webui.components import build_form as bf
+    from src.webui.components import datasets_packages as dp
+    from src.webui.components import datasets_page as dsp
+    from tests.fixtures import package_states as ps
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    operator = {"allowed": True, "reason": None}
+    exported = ps.export_job("completed", ended=ps.now_stamp())
+    published = ps.import_job("completed", ended=ps.now_stamp(), name="demo", action="reuse")
+    failed = ps.import_job("failed", ended=ps.now_stamp())
+    listing = {"workspace": "lab-a", "items": [ITEM]}
+    ds_redraw, ds_opening = _page_fn(demo, "_pkg_redraw", dp), _page_fn(demo, "_pkg_opening", dp)
+    ds_close = _page_fn(demo, "_on_pkg_close", dp)
+    mp_close, mp_opening = _fn(demo, "_export_close"), _fn(demo, "_export_opening")
+
+    def models_aside(closed):
+        """Models' aside drawn for its latest export (this tab started it), then a pick."""
+        drawn = me.draw(me.JOB, listing, None, pp.read_export_job(), None, FRESH, {},
+                        allowed=True, touched=False, said=None, drawn={}).state["drawn"]
+        return drawn, lambda record: mp_opening(listing, "other", me.CLOSED, exported["job_id"],
+                                                record, {}, False, None, drawn, True, False,
+                                                False, "", request)[0]
+
+    def datasets(place, mine, closed, opening=False):
+        fn = ds_opening if opening else ds_redraw
+        return fn(bf.VIEW, dsp.read_datasets(), place, mine, closed, [], operator, None, {}, {},
+                  "demo", None, "", False, False, "", request=request)
+
+    # (1) Closed on Models; the import Datasets watched publishes; a model picked on Models.
+    with ps.answering(monkeypatch, jobs={"package_export": exported,
+                                         "package_import": published}):
+        drawn, pick = models_aside(None)
+        assert pick(None) == me.JOB
+        _place, closed, _said = mp_close(drawn, None, request)
+        assert pick(closed) == me.CLOSED
+        out = datasets(dp.PACKAGE_JOB, published["job_id"], closed)
+        assert out[0] == bf.DETAILS and out[4]["name"] == "demo"
+        assert pick(out[1]) == me.CLOSED
+    # (2) A failed import closed on Datasets; an older export's end closed on Models; then
+    # Datasets opened again.
+    with ps.answering(monkeypatch, jobs={"package_export": exported, "package_import": failed}):
+        assert datasets(bf.DETAILS, failed["job_id"], None, opening=True)[0] == dp.PACKAGE_JOB
+        out = datasets(dp.PACKAGE_JOB, failed["job_id"], None)
+        _place, closed, _said = ds_close(out[-1], None, request=request)
+        assert datasets(bf.DETAILS, failed["job_id"], closed, opening=True)[0] == bf.DETAILS
+        drawn, pick = models_aside(closed)
+        _place, closed, _said = mp_close(drawn, closed, request)
+        assert pick(closed) == me.CLOSED
+        assert datasets(bf.DETAILS, failed["job_id"], closed, opening=True)[0] == bf.DETAILS
+
+
+def test_an_export_that_ends_at_once_is_handed_to_the_aside_at_the_next_tick(
+        demo, monkeypatch, tmp_path):
+    """Review RC-N2: an export that starts and ends between two slow ticks reaches the aside.
+    The redraw writes what it drew (the slot held, the export running) as the poll's last
+    sight, as Datasets' redraw does, so the next tick, the slot free, reads the export's end
+    and hands it over; drawn again, the aside shows the end, and the tick after hands
+    nothing."""
+    from tests.fixtures import package_states as ps
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    monkeypatch.setenv("SHEPHERD_TRANSFER_DIR", str(tmp_path))
+    ticks = [f for f in demo.fns.values() if f.name == "_export_poll"]
+    assert len(ticks) == 1
+    seen = ticks[0].inputs[1]
+    redraws = [f for f in demo.fns.values() if f.name == "_export_redraw"
+               and getattr(f.fn, "__module__", "") == me.__name__]
+    assert redraws and all(seen in f.outputs for f in redraws)
+    at = redraws[0].outputs.index(seen)
+    lead = next(i for i, block in enumerate(redraws[0].outputs)
+                if getattr(block, "elem_id", None) == "shep-mp-export-lead")
+    redraw = redraws[0].fn
+    running = ps.export_job("running", progress={"stage": "copying", "unit": "bytes",
+                                                 "done": 1, "total": 2})
+    done = ps.export_job("completed", ended=ps.now_stamp(),
+                         progress={"stage": "published", "items": {}})
+    listing = {"workspace": "lab-a", "items": [ITEM]}
+
+    def drawn_now(place):
+        return redraw(listing, None, place, running["job_id"], None, {}, False, None, {}, True,
+                      False, False, "", request)
+
+    # Export package pressed: the start's redraw draws the running export, the slot held.
+    with ps.answering(monkeypatch, jobs={"package_export": running}, running=ps.slot_of(running)):
+        out = drawn_now(me.JOB)
+    assert out[0] == me.JOB and out[at]["busy"] is True
+    # It ends at once: at the next tick the slot is free, and the end is handed over.
+    with ps.answering(monkeypatch, jobs={"package_export": done}):
+        sight, handoff = me._export_poll("models", out[at], request)
+        assert sight["busy"] is False and "at" in handoff
+        out = drawn_now(me.JOB)
+        assert out[0] == me.JOB and "Exported" in str(out[lead])
+        assert me._export_poll("models", out[at], request) == [gr.update(), gr.update()]
 
 
 def test_show_it_in_models_hands_the_imported_model_over(demo, idle, monkeypatch, tmp_path):
@@ -789,11 +905,23 @@ def test_show_it_in_models_hands_the_imported_model_over(demo, idle, monkeypatch
     shutil.copytree(idle["demo"], both / "demo")
     shutil.copytree(idle["lab"], both / "lab-a")
     monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(both))
-    out = opening[0].fn("lab-a", False, None, None, None, "", {}, mp.NEWEST, mp.ALL_TASKS,
+    fold = {}
+    out = opening[0].fn("lab-a", False, None, None, None, "", fold, mp.NEWEST, mp.ALL_TASKS,
                         mp.RECORDS, "idle", operator_request(monkeypatch), handed=handed)
     assert out[0]["workspace"] == "demo"
     assert str(out[1]).startswith(f"gatv2/{FT2_RUN}/")
     assert out[-2] is None and out[-1]["key"] == out[1]
+    # Review RC-N5 (X14): the run handed over is unfolded with its pick, in the fold state the
+    # list draws from.
+    assert fold.get(ml.run_node(f"gatv2/{FT2_RUN}")) is True
+    # Review RC-N5 (X13): a hand-over whose workspace is not the listing read (no longer
+    # listed: the select's own is read instead, holding a run of the same name) picks nothing
+    # there and focuses nothing; the hand-over is cleared all the same.
+    gone = opening[0].fn("lab-a", False, None, None, None, "", {}, mp.NEWEST, mp.ALL_TASKS,
+                         mp.RECORDS, "idle", operator_request(monkeypatch),
+                         handed={**handed, "workspace": "gone"})
+    assert gone[0]["workspace"] != "gone" and gone[1] in (None, "")
+    assert gone[-2] is None and gone[-1] == gr.update()
     # Nothing handed: the opening reads the select's workspace, keeps its own selection and
     # touches neither.
     plain = opening[0].fn("lab-a", False, None, None, None, "", {}, mp.NEWEST, mp.ALL_TASKS,

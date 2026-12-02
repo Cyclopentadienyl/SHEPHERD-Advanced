@@ -356,12 +356,30 @@ def shown_key(job: Optional[Mapping[str, Any]]) -> Optional[str]:
     return f"{job_id}:{'running' if busy(job) else 'ended'}"
 
 
+def closing(closed: Any, shown: Any) -> Dict[str, str]:
+    """**The tab's Close record with `shown` put away** (a `shown_key`; review RC-N1): one
+    entry per job, its id to the phase closed, so a Close or a publish of one job leaves what
+    was closed of another standing. Datasets settles the latest package job of either kind and
+    Models the latest export: a record of one slot let a Close on one page bring back an end
+    the reader had closed on the other. A later phase of a job replaces that job's entry only;
+    anything that is no job's display leaves the record as it was. A new record each time (the
+    one given is never changed); it grows by one entry per job closed in the tab."""
+    record = ({str(key): str(value) for key, value in closed.items()}
+              if isinstance(closed, Mapping) else {})
+    job_id, colon, phase = shown.rpartition(":") if isinstance(shown, str) else ("", "", "")
+    if job_id and colon and phase:
+        record[job_id] = shown
+    return record
+
+
 def dismissed(job: Optional[Mapping[str, Any]], closed: Any) -> bool:
     """**Whether the reader closed `job` as it is now** in this browser tab, on either page:
-    `closed` is the session's one record of it (`PageContext.package_closed`, the
-    `shown_key` the last Close wrote), so Close on Models dismisses that end on Datasets too,
-    and an opening, a pick or the tick never brings it back."""
-    return bool(closed) and closed == shown_key(job)
+    `closed` is the session's one record of what Close put away (`PageContext.package_closed`,
+    written by `closing`: each job's id to its `shown_key`), so Close on Models dismisses that
+    end on Datasets too, and an opening, a pick or the tick never brings it back."""
+    key = shown_key(job)
+    return bool(key) and isinstance(closed, Mapping) \
+        and closed.get(str((job or {}).get("job_id"))) == key
 
 
 def job_foot(job: Mapping[str, Any], *, allowed: bool, control: str) -> Tuple[Dict[str, Any], str]:
@@ -681,9 +699,11 @@ def export_done_html(job: Mapping[str, Any], *, size_bytes: Optional[int] = None
     if job.get("status") == "interrupted":
         lead = r.e("Interrupted after the package was written: it is complete.")
     else:
+        # A number never parts from its unit (review RC-N3: "(2.9" / "MB, checked)." in the
+        # Models aside): the time and the size are each one piece (`renderers.bound_html`).
         when = r.job_time(job.get("ended"))
-        lead = (r.e(f"Exported at {when} as ") if when else r.e("Exported as ")) \
-            + r.name_pieces_html(name) + r.e(f" {checked}.")
+        lead = (r.bound_html(f"Exported at {when} as ") if when else r.e("Exported as ")) \
+            + r.name_pieces_html(name) + r.bound_html(f" {checked}.")
     if own_disk:
         lines = r.job_state_html("completed", lead, then=_place(f"{OWN_DISK_DONE} {NEXT_SERVER}"),
                                  words_html=True)
@@ -1191,7 +1211,7 @@ __all__ = [
     "RESULTS_NEXT", "RESULTS_OFF", "REUSED_WORKSPACE_STAGE", "SHOW_FOLDER_NAMES",
     "SHOW_IN_MODELS", "SHOW_THEM_IN_MODELS", "SOURCES_LABEL", "STATE_WORDS", "STAYING_WORDS",
     "TARGET_LABEL", "TOPIC_HELP", "added_runs", "ancestors_box", "busy", "cancel_words",
-    "dismissed",
+    "closing", "dismissed",
     "done_facts", "export_done_html",
     "export_ended_html", "export_holds", "export_need", "folder_names", "folder_words",
     "import_done_html", "import_side",

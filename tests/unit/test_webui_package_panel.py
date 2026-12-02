@@ -405,6 +405,10 @@ def test_an_exports_done_says_what_was_checked_the_eject_step_and_the_other_serv
     assert len(re.sub(r"<[^>]+>", " ", html.split('<ol class="shep-nb-steps">')[0]).split()) <= 20
     steps = re.findall(r"<li>(.*?)</li>", html.split('<ol class="shep-nb-steps">')[1])
     assert [_plain(step) for step in steps] == [pp.EJECT, pp.NEXT_SERVER_STEP]
+    # Review RC-N3: a number and its unit never part, the size ("(2.9" / "MB, checked)." in the
+    # Models aside) and the time (`renderers.bound_html`).
+    assert '<span class="shep-unit">(674 MB, checked).</span>' in html
+    assert '<span class="shep-unit">07:44 UTC</span>' in html
     assert r.name_pieces_html("demo-20261202") in html
     assert '<span class="shep-unit">Datasets › Import package…</span>' in html
     unknown = _plain(pp.export_done_html(job))
@@ -1019,10 +1023,36 @@ def test_a_close_names_the_job_and_its_phase_and_dismisses_only_that():
     key = running["job_id"]
     assert pp.shown_key(running) == pp.shown_key(stopping) == f"{key}:running"
     assert pp.shown_key(done) == pp.shown_key(failed) == f"{key}:ended"
-    assert pp.dismissed(running, f"{key}:running") and not pp.dismissed(done, f"{key}:running")
-    assert pp.dismissed(done, f"{key}:ended") and not pp.dismissed(running, f"{key}:ended")
-    assert not pp.dismissed(done, key) and not pp.dismissed(done, None)
-    assert not pp.dismissed({**done, "job_id": "other"}, f"{key}:ended")
+    ran, ended = pp.closing(None, f"{key}:running"), pp.closing(None, f"{key}:ended")
+    assert pp.dismissed(running, ran) and not pp.dismissed(done, ran)
+    assert pp.dismissed(done, ended) and not pp.dismissed(running, ended)
+    assert not pp.dismissed(done, {key: key}) and not pp.dismissed(done, None)
+    assert not pp.dismissed({**done, "job_id": "other"}, ended)
+    # The record is the one `closing` writes: a bare key is no record.
+    assert not pp.dismissed(done, f"{key}:ended")
+
+
+def test_the_close_record_keeps_each_jobs_close_apart():
+    """Review RC-N1: what Close put away is kept per job (its id → the phase shown), so a Close
+    or a publish of one job never undoes another's: Datasets settles the latest package job of
+    either kind, Models the latest export, and one slot shared by both lost the other page's
+    Close. A later phase of a job replaces only that job's entry; something that is no job's
+    display leaves the record as it is; the record given is never changed in place."""
+    export = _job(status="completed")
+    imported = _job(kind="package_import", status="completed")
+    record = pp.closing(None, pp.shown_key(export))
+    after = pp.closing(record, pp.shown_key(imported))
+    assert record == {export["job_id"]: pp.shown_key(export)}
+    assert pp.dismissed(export, after) and pp.dismissed(imported, after)
+    # The import's run closed, then its end: the end replaces the run, the export's stays.
+    running = {**imported, "status": "running"}
+    later = pp.closing(pp.closing(record, pp.shown_key(running)), pp.shown_key(imported))
+    assert later == {export["job_id"]: pp.shown_key(export),
+                     imported["job_id"]: pp.shown_key(imported)}
+    assert not pp.dismissed(running, later) and pp.dismissed(export, later)
+    for nothing in (None, "", "no-phase", 7):
+        assert pp.closing(after, nothing) == after
+    assert pp.closing("j:ended", None) == {} and pp.closing(["x"], "j:ended") == {"j": "j:ended"}
 
 
 def test_the_running_jobs_one_footer_on_both_pages():
