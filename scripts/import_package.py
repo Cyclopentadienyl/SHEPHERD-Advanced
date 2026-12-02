@@ -11,30 +11,43 @@ settings: the service resolved every path once::
     python scripts/import_package.py --package-dir /media/shepherd/STICK/demo-20261201 \\
         --manifest-sha256 <sha256 of its shepherd-package.json, as previewed> \\
         --device 2049 --workspaces-root /srv/shepherd/workspaces \\
-        (--name demo | --into demo) [--sources-dir /srv/shepherd/sources]
+        (--name demo | --into demo) [--sources-dir /srv/shepherd/sources] \\
+        [--registry /srv/shepherd/registry]
 
 ``--name`` makes a new workspace of that name; ``--into`` adds to the
 workspace of that name, which holds the same dataset. Without
 ``--sources-dir`` the package's source files are not added (the workspace and
-its models are). ``--device`` binds the drive the preview read; without it
-(by hand) the drive is not bound.
+its models are). Without ``--registry`` (Datasets' "Add its test results and
+test data" unticked, or no usable results registry) the package's test
+results are not added and nothing under a registry is opened; with it, each
+is checked by the registry's own readers, added or not, and one that fails
+its check fails the import (SPEC I.3.3, decision 6). ``--device`` binds the
+drive the preview read; without it (by hand) the drive is not bound. Every
+file the package lists is read and hashed against its record before anything
+is copied (I.3.2).
 
 **As a data job** the runner appends ``--job-id`` and ``--progress-file``;
 the command builds its `JobProgress` before anything else. What it owns:
 ``<root>/.build-<job_id>`` (a new workspace), ``<root>/<into>/.incoming/<job_id>``
-(a reused one) and ``<sources>/.incoming/<job_id>`` (the acquisition's),
-each removed on every way out but its publish. Run by hand, without
-``--job-id``, it takes an id of the runner's own form.
+(a reused one), ``<sources>/.incoming/<job_id>`` (the acquisition's) and
+``<registry>/.incoming/<job_id>`` (the test results' staging, with
+``--registry``), each removed on every way out but its publish; the last is
+removed by the import itself on every way out, a run by hand included
+(`package_results.owned_staging`). Run by hand, without ``--job-id``, it
+takes an id of the runner's own form.
 
 **What it prints.** What was added and what was here already, a line per
-source file not kept, or a refusal's words on stderr after "Not imported: "
-(§C.3), the last line.
+source file not kept, the test results added and here already with a line
+for each one not added or not registered, or a refusal's words on stderr
+after "Not imported: " (§C.3, I.3.7), the last line.
 
 Exit status: 0 the workspace and every run added or here already, even with a
-source file not kept; 1 the package, its workspace or a run refused (the
-workspace and the runs are checked before any source file is added, so
-nothing of such a package is added), or a run of its name that appeared at
-the publish, said by name, with what was added; 2 an argument this command
+source file or a test result not added; 1 the package, a file's bytes, its
+workspace, a run or its test results refused (all are checked before any
+source file is added, so nothing of such a package is added, but for the
+source files kept before a received file whose bytes were not the record's),
+or a run of its name that appeared at the publish, said by name, with what
+was added; 2 an argument this command
 cannot act on, nothing done; 130 cancelled (SIGINT) or stopped because the
 service that started it is gone (`JobOrphaned`): what was committed before
 stays, nothing more is.
@@ -85,6 +98,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--sources-dir", default=None, type=Path,
                         help="the source files folder (absolute); without it no source "
                              "file is added")
+    parser.add_argument("--registry", default=None, type=Path,
+                        help="the results registry (absolute); without it no test result "
+                             "is added and no registry is opened")
     parser.add_argument("--job-id", default=None,
                         help="names this job's staging (the runner gives it)")
     parser.add_argument("--progress-file", default=None, type=Path,
@@ -108,6 +124,8 @@ def _request(args: argparse.Namespace):
         raise UsageError(f"--workspaces-root {args.workspaces_root} is not a folder")
     if args.sources_dir is not None and not args.sources_dir.is_absolute():
         raise UsageError(f"--sources-dir {args.sources_dir} is not an absolute path")
+    if args.registry is not None and not args.registry.is_absolute():
+        raise UsageError(f"--registry {args.registry} is not an absolute path")
     if not _DIGEST.fullmatch(args.manifest_sha256):
         raise UsageError("--manifest-sha256 is not a SHA-256 (64 lowercase hex digits)")
     if args.job_id is None:
@@ -121,7 +139,7 @@ def _request(args: argparse.Namespace):
     return ImportRequest(package_dir=args.package_dir, manifest_sha256=args.manifest_sha256,
                          device=args.device, workspaces_root=args.workspaces_root,
                          name=args.name, into=args.into, sources_dir=args.sources_dir,
-                         job_id=job_id)
+                         job_id=job_id, registry=args.registry)
 
 
 def _said(result) -> list:
@@ -136,6 +154,15 @@ def _said(result) -> list:
     lines += [f"Run {name}: not added." for _layout, name, _state in not_added]
     lines += [f"{_WORDS.get(role, role)}: not kept. {why}" for role, state, why in result.sources
               if state == "not_kept"]
+    if result.results:
+        added = sum(1 for row in result.results if row[2] == "added")
+        here = sum(1 for row in result.results if row[2] == "already_here")
+        lines.append(f"Test results: {added} added, {here} here already.")
+        for label, run_id, state, why in result.results:
+            if state == "not_added":
+                lines.append(f"Test result {label}/{run_id}: not added. {why}")
+            elif why and "not registered" in why:
+                lines.append(f"Test result {label}/{run_id}: {why}.")
     return lines
 
 

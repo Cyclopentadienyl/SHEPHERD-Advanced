@@ -19,7 +19,10 @@ doing through `JobProgress`, and the runner reads it back with
 ``refused`` is written only by a build refused for its numbers (`refused`):
 which fields the refusal is about, so the page that started the job names
 each by its own label (T08, 2026-11-30); a reader of an older file finds no
-such key.
+such key. An item holds ``cause`` and ``counts`` only when it was given them
+(`item`): a package job's test results are said as one item per data version,
+with how many were added, here already, not added and not registered
+(docs/working/packages/SPEC.md I.3.6, lane Q3, 2026-12-02).
 
 `total` is null when it is not known: there are no made-up percentages and no
 time estimate. A CLI run by hand passes no file (`path=None`): nothing is
@@ -203,18 +206,23 @@ class JobProgress:
 
     def item(self, role: str, level: str, *, reason: Optional[str] = None,
              sha256: Optional[str] = None, size_bytes: Optional[int] = None,
-             cause: Optional[str] = None) -> None:
+             cause: Optional[str] = None, counts: Optional[Mapping[str, int]] = None) -> None:
         """How far one role's file got (its level), and why it stopped there
         (`reason`), with its digest and size once known, and, given one, what
         is in the way as a code a page chooses its way forward by (`cause`,
         `source_store.SourceRefused.cause`; review fix R12S-4, 2026-12-01: the
         item holds the key only then, so an item without one reads as
-        before). Written at once, after the parent check."""
+        before), and, given them, how many of each state it stands for
+        (`counts`, a package job's test results, held the same way). Written
+        at once, after the parent check."""
         self.check_parent()
         self._state["items"][role] = {"level": level, "reason": reason, "sha256": sha256,
                                       "size_bytes": size_bytes}
         if cause is not None:
             self._state["items"][role]["cause"] = cause
+        if counts is not None:
+            self._state["items"][role]["counts"] = {str(key): int(value)
+                                                    for key, value in counts.items()}
         self._write()
 
     def refused(self, fields: Mapping[str, str]) -> None:

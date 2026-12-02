@@ -20,7 +20,13 @@ line.
    this workspace; the run's files must agree with one another
    (`_run_problem`). A source file is the one the workspace's dataset record
    names, resolved in the store (`source_store.resolve_entry`). A log and the
-   build record have no reader here: their stat identity binds them.
+   build record have no reader here: their stat identity binds them. A
+   lineage given (the runs the model was trained from that do not travel,
+   I.2.4) must meet the carried runs as their checkpoints read here name
+   their parent (`_lineage_unmet`); with a results registry (Models' box
+   ticked), the carried checkpoints' kept test results are gathered by the
+   registry's own readers with this workspace's binding (`_export_results`,
+   `package_results.gather`), and join the copies after the sources.
    Everything the importer refuses is refused here, so it never travels.
 2. ``copying``: each member streamed onto the drive by
    `package_format.copy_member` into ``<transfer>/.incoming/<job_id>``,
@@ -33,60 +39,94 @@ line.
    (`file_modes.drop_cached`) and read back by digest (`_read_back`): a
    failing or counterfeit stick is caught here.
 4. ``publishing``: the record written last (`encode_manifest`, which its
-   reader reads back first), the staging scanned whole (`scan_package`), and
-   the folder renamed into place without replacing anything
+   reader reads back first), put on disk, dropped from the page cache and
+   read back from the drive with the staging scanned whole (`scan_package`:
+   the record's digest must be the one written, decision row 6), and the
+   folder renamed into place without replacing anything
    (`file_modes.publish_directory`), SIGINT held from the last parent check
    on (`workspace_build.hold_cancel`, the build's own hold), so a cancel
    never lands between the rename and the stage ``published``.
 
-**Import** (`import_package`), in order, each step on copies the server owns:
+**Import** (`import_package`), in order, each step on copies the server owns
+(SPEC I.3.1):
 
 1. ``reading``: the drive's device, the record read and scanned
    (`scan_package`: no link, nothing that is not a file, every listed file at
    its size) and bound to the digest the preview showed; the import record
    this job may write encoded once, so a value it cannot hold refuses the
-   import here (`_check_import_record`).
-2. The source files a store does not keep yet, through the one acquisition
+   import here (`_check_import_record`); then **every listed member read
+   once and hashed against its listed size and digest** (`_check_members`,
+   `package_format.check_member`, decision 6), whether this import adds it
+   or not: a source kept here already or with no folder to go to, a reused
+   workspace's files, a fixture or a run here already, and the test
+   results, with or without a registry. A member whose bytes are not the
+   ones listed fails the import, by its path, before anything is copied.
+2. ``workspace``: a new workspace is copied into
+   ``<root>/.build-<job_id>`` and published whole by
+   `workspace_build.write_and_publish`; every file is copied against its
+   listed digest and then read by `read_split_manifest(expected_sha256)`,
+   `verify_workspace` and `read_gene_fixture`. A workspace reused (the same
+   dataset already here) is checked with `verify_workspace`, each of the
+   package's files its split manifest binds against the digest this
+   server's read of it returned (`_check_bound_files`), and a missing gene
+   fixture is staged in ``<ws>/.incoming/<job_id>`` and checked there; one
+   here is the package's only when its three digests are the package's
+   (else it is neither written nor said to be here). Into either, each
+   source the package carries must be the one the workspace's verified
+   dataset record names for its role (`_check_sources_named`, the
+   exporter's own check, `_named_sources`).
+3. ``models``: each run's files are copied against their digests, every
+   checkpoint read with `read_checkpoint(weights_only=True,
+   expected_sha256=<the copy's digest>, within=<staging>)`, its record read
+   and its training digests compared with the workspace's over the strict
+   roles; logs are copied and never parsed. Each checkpoint's record words
+   (stage, task, operation, family, parent) must be the ones its package
+   record lists, and with a lineage the run that joins it must name
+   ``lineage[-1]`` by its bytes (`_checked_words`); a run already here (the
+   same names and digests) is not copied, and its files here are read for
+   the same two checks. Another run of the same name refuses the whole
+   import before anything is published.
+4. ``results`` (with a results registry, the import box ticked): the test
+   results copied into the job's own ``<registry>/.incoming/<job_id>``
+   (`package_results.owned_staging`, removed on every way out) and checked
+   there by the registry's own readers, every one of them, added or not
+   (`package_results.stage`); a check's refusal fails the import. Too
+   little room there, or a registry that cannot be used, leaves them ▲ not
+   added, and the import goes on (`_import_results`).
+5. The source files a store does not keep yet, through the one acquisition
    (`src.kg.acquire`: copied with the role's limit, checked against the
    digest the record lists before any reader parses them, verified by the
    build's own reader, published with a receipt of this server's facts). A
    refused file is not kept, and the import goes on, as it does when the
    source files folder cannot be written (each file not kept, with why,
-   by the acquisition's own refusal). *As built, this step
-   runs once steps 3 and 4 have checked the workspace and the runs in their
-   staging*, so a package refused there adds nothing at all; the publishes
-   keep the spec's order (the source files, then the workspace and its
-   runs).
-3. ``workspace``: a new workspace is copied into
-   ``<root>/.build-<job_id>`` and published whole by
-   `workspace_build.write_and_publish`; every file is copied against its
-   listed digest and then read by `read_split_manifest(expected_sha256)`,
-   `verify_workspace` and `read_gene_fixture`. A workspace reused (the same
-   dataset already here) is checked with `verify_workspace`, and a missing
-   gene fixture is staged in ``<ws>/.incoming/<job_id>`` and checked there;
-   one here is the package's only when its three digests are the package's
-   (else it is neither written nor said to be here).
-4. ``models``: each run's files are copied against their digests, every
-   checkpoint read with `read_checkpoint(weights_only=True,
-   expected_sha256=<the copy's digest>, within=<staging>)`, its record read
-   and its training digests compared with the workspace's over the strict
-   roles; logs are copied and never parsed. A run already here (the same
-   names and digests) is skipped; another run of the same name refuses the
-   whole import before anything is published.
-5. ``publishing`` (a reused workspace): under the held SIGINT, the fixture
+   by the acquisition's own refusal); a file whose received bytes are not
+   the record's fails the import (decision 6), the files added before it
+   staying kept. *As built, this step runs once steps 2 to 4 have checked
+   the workspace, the runs and the test results in their staging*, so a
+   package refused there adds nothing at all; the publishes keep the spec's
+   order (the source files, then the workspace and its runs).
+6. ``publishing`` (a reused workspace): under the held SIGINT, the fixture
    and each run renamed into the workspace without replacing anything, then
    the import record, then the stage ``published``: one commit, with no
    parent check from its last one on (`_reused_workspace`); each item is
    said after it.
+7. After ``published``, the test results committed into the registry
+   (`package_results.commit`: each run marked, renamed without replacing
+   anything, its usage entry kept, and registered when this import added it
+   and the exporter had registered it), each version said as an item
+   ``results:<label>``; none of it fails the import.
 
 **Nothing in a package is trusted, nothing is re-serialised**: every member
-is copied byte for byte against the digest its record lists, and only then
-read by the reader that already checks it; the record's other values are
-display words. No evaluation or patient-level file can be named: the
-allow-list is `package_format`'s, and the import contract
-``packages-carry-no-evaluation-data`` keeps this module from importing the
-registry, the report stores, the ledger or registration (and, until it was
-retired on 2026-12-02, the browser uploads).
+is hashed against the digest its record lists, then copied byte for byte
+against it, and only then read by the reader that already checks it; the
+record's checkpoint words are compared with the bytes read (the lineage
+hangs on them), and its other values are display words. Evaluation data
+enters or leaves only through `src.evaluation.package_results`, imported
+lazily by `_export_results` and `_import_results` alone, each called only
+when a box is ticked or the record holds results (SPEC I.7.2); the import
+contract ``packages-carry-no-evaluation-data`` keeps this module from
+importing the registry, the report stores, the ledger or registration
+directly (and, until it was retired on 2026-12-02, the browser uploads).
 
 **Refusals** are `TransferRefused`: its words are said after "Not
 exported: " or "Not imported: " (§B.5, §C.3; the scripts print them so, and
@@ -105,10 +145,23 @@ import os
 import posixpath
 import shutil
 import stat
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from src.config.kg_sources import SOURCE_ROLES
 from src.evaluation.workspace_check import verify_workspace
@@ -126,14 +179,19 @@ from src.kg.package_format import (
     IMPORT_RECORD_PREFIX,
     LOG_MAX_BYTES,
     MANIFEST_NAME,
+    MAX_MEMBERS,
     CheckpointEntry,
+    Generation,
     Manifest,
     Member,
     PackageRefused,
+    Results,
     RunEntry,
     SourceEntry,
+    check_member,
     copy_member,
     encode_import_record,
+    encode_lineage,
     encode_manifest,
     import_lineage,
     member_path_problem,
@@ -179,10 +237,11 @@ from src.utils.fingerprint import (
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "DRIVE_MARGIN", "EXPORT_STAGES", "IMPORT_STAGES", "NO_SOURCES_FOLDER", "REFUSAL_REASONS",
-    "SOURCES_FOLDER_UNUSABLE", "ExportRequest", "ExportResult", "ImportRequest", "ImportResult",
-    "TransferRefused", "export_package", "fixture_files", "import_package", "own_disk",
-    "run_here", "strict_roles", "workspace_roles",
+    "DRIVE_MARGIN", "EXPORT_STAGES", "IMPORT_STAGES", "LINEAGE_ARGUMENT_MAX", "NO_SOURCES_FOLDER",
+    "REFUSAL_REASONS", "SOURCES_FOLDER_UNUSABLE", "ExportRequest", "ExportResult",
+    "ImportRequest", "ImportResult", "TransferRefused", "export_package", "fixture_files",
+    "import_package", "lineage_argument", "own_disk", "run_here", "strict_roles",
+    "workspace_roles",
 ]
 
 #: The free space an export keeps on a drive beyond the package (§D.3); on the
@@ -194,10 +253,20 @@ DRIVE_MARGIN = 64 * MB
 NO_SOURCES_FOLDER = "no source files folder is set"
 SOURCES_FOLDER_UNUSABLE = "the source files folder cannot be used"
 #: An export's stages, in order, and an import's (the acquisition's own
-#: ``receiving`` and ``checking`` come between ``reading`` and ``workspace``
-#: when sources are added).
+#: ``receiving`` and ``checking`` come before ``publishing`` when sources are
+#: added; ``results`` only with a results registry).
 EXPORT_STAGES = ("checking", "copying", "verifying", "publishing")
-IMPORT_STAGES = ("reading", "workspace", "models", "publishing")
+IMPORT_STAGES = ("reading", "workspace", "models", "results", "publishing")
+#: The most bytes of lineage an export is given on its command line (I.2.4):
+#: one argument, below Linux's 128 kB for one (``MAX_ARG_STRLEN``), with room.
+#: The runs today's training names hold 32 generations of 16 files in about
+#: 67 kB (`test_package_format`); only names at every text limit pass it, and
+#: such a lineage is refused at the start, in words (`lineage_argument`), so
+#: the job's every input stays on the one command line the runner logs.
+LINEAGE_ARGUMENT_MAX = 100_000
+#: Why an import adds no test result, when the registry given cannot take them
+#: (an item's reason; with no registry given, `package_results.NO_REGISTRY`).
+_REGISTRY_UNUSABLE = "the results registry cannot be used"
 #: Why a package job was refused (`TransferRefused.reason`).
 REFUSAL_REASONS = (
     "usage",            # a request this job cannot act on
@@ -218,6 +287,7 @@ REFUSAL_REASONS = (
     "workspace",        # the workspace fails its own checks
     "run",              # a run fails its checks
     "run_conflict",     # another run of the same name is here
+    "results",          # the package's test results fail their own checks
 )
 #: The roles every model records, whatever its stage: the four graph roles and
 #: the split manifest (`check_resume_parent`'s roles, train_model.py).
@@ -230,6 +300,7 @@ _LAST = "last.pt"
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _WORKSPACE = "workspace"
 _SOURCES = "sources"
+_RESULTS = "results"
 _SAID_MAX = 300
 
 
@@ -402,14 +473,15 @@ def _run_problem(layout: str, run: str, facts: Sequence[_Facts],
 
 
 def _read_model(path: Path, name: str, run: str, layout: str, within: Path,
-                current: Mapping[str, str], compared_with: str, *,
+                current: Optional[Mapping[str, str]], compared_with: str, *,
                 expected_sha256: Optional[str] = None) -> Tuple[str, _Facts]:
     """One checkpoint read once by the consumers' readers, its digest and
     `_Facts`: `read_checkpoint` with ``weights_only=True`` inside `within`
     (with `expected_sha256` compared before anything is unpickled),
     `read_model_record`, its encoder kind against its layout directory, and
-    `verify_training_record` over `strict_roles` against `current`. Its
-    payload is let go before this returns.
+    `verify_training_record` over `strict_roles` against `current` (None: a
+    run already here, read for its facts alone, I.3.2). Its payload is let
+    go before this returns.
 
     Raises:
         ValueError: why the file cannot travel, as a clause after its run.
@@ -436,8 +508,9 @@ def _read_model(path: Path, name: str, run: str, layout: str, within: Path,
         if kind != layout:
             raise ValueError(f"holds {name}, whose model is not filed under its layout {layout}")
         try:
-            verify_training_record(checkpoint, current, strict_roles(checkpoint),
-                                   recorded_by=f"{run}/{name}", compared_with=compared_with)
+            if current is not None:
+                verify_training_record(checkpoint, current, strict_roles(checkpoint),
+                                       recorded_by=f"{run}/{name}", compared_with=compared_with)
         except TrainingRecordMismatch as exc:
             raise ValueError(f"holds {name}, which does not match {compared_with}: "
                              f"{_said(exc)}") from None
@@ -458,10 +531,13 @@ class ExportRequest:
     """What one export writes, resolved by the service once (§B.1): the
     transfer folder and its device number, the package's name and kind, the
     workspace (its folder, listed name and fingerprint), for a model package
-    its runs (``(layout, run)``, the chosen model's and its ancestors') and
-    the chosen file (``(layout, run, file, sha256)``), the source files
-    folder and the digests of the source files to carry by role, and the
-    job's id."""
+    its runs (``(layout, run)``, the chosen model's and the ancestors that
+    travel) and the chosen file (``(layout, run, file, sha256)``), the source
+    files folder and the digests of the source files to carry by role, the
+    job's id; for a model package, the runs it was trained from that do not
+    travel, base first (`lineage`, I.2.2), and the results registry whose
+    test results of the carried checkpoints go with it (`registry`, None
+    with Models' box unticked, I.2.4)."""
 
     transfer_dir: Path
     device: int
@@ -475,16 +551,23 @@ class ExportRequest:
     sources_dir: Optional[Path]
     sources: Mapping[str, str]
     job_id: str
+    lineage: Tuple[Generation, ...] = ()
+    registry: Optional[Path] = None
 
 
 @dataclass(frozen=True)
 class ExportResult:
-    """The package published: its folder, the bytes of its files, and whether
-    the transfer folder is on the server's own disk (§D.2)."""
+    """The package published: its folder, the bytes of its files, whether the
+    transfer folder is on the server's own disk (§D.2), and, with a results
+    registry, the test results it carries (None when none went) and what
+    stayed on this server by cause (`package_results.Gathered.staying`:
+    ``unchecked``, ``not_kept``), the child's final count (I.2.3)."""
 
     path: Path
     size_bytes: int
     own_disk: bool
+    results: Optional[Results] = None
+    staying: Mapping[str, int] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -537,6 +620,37 @@ def _export_refused(words: str, reason: str, stage: str) -> TransferRefused:
     return TransferRefused(words, reason=reason, stage=stage)
 
 
+def lineage_argument(lineage: Sequence[Generation]) -> str:
+    """**The lineage as the export's ``--lineage`` takes it** (I.2.4): compact
+    JSON by the record's own rules (`package_format.encode_lineage`), refused
+    in words when it is longer than `LINEAGE_ARGUMENT_MAX`, so it never meets
+    Linux's 128 kB limit for one argument, which a lineage with every text
+    at its 200-character limit passes (about 193 kB; SPEC Deviations, lane
+    Q1). Refused, not passed in a file: on the command line, every input of
+    the job is in the one command the runner logs. The one rule: the export
+    refuses such a request (`export_package`), and the service's start says
+    it before it starts the job (`src.api.services.packages`, lane Q5).
+
+    Raises:
+        TransferRefused: reason ``usage``, stage ``checking``: the lineage is
+            not one a record holds (its reader's words), or it is too long.
+    """
+    try:
+        text = encode_lineage(lineage)
+    except PackageRefused as exc:
+        raise _export_refused(f"the lineage given is not readable: {exc.words}.", "usage",
+                              "checking") from None
+    except ValueError as exc:
+        raise _export_refused(f"the lineage given is not readable: {_said(exc)}", "usage",
+                              "checking") from None
+    if len(text) > LINEAGE_ARGUMENT_MAX:
+        raise _export_refused(
+            f"the record of the runs it was trained from takes {size_words(len(text))}, more "
+            f"than the {size_words(LINEAGE_ARGUMENT_MAX)} an export is given. Include the runs "
+            "it was trained from, so they travel as runs.", "usage", "checking")
+    return text
+
+
 def _check_export_request(request: ExportRequest) -> None:
     """The request's own shape, before anything is read (exit 2's refusals
     of the script are its own; these are the library's)."""
@@ -558,13 +672,20 @@ def _check_export_request(request: ExportRequest) -> None:
         raise usage("source files are named without the source files folder")
     if not Path(request.transfer_dir).is_absolute() or not Path(request.workspace_dir).is_absolute():
         raise usage("the folders are named by their absolute paths")
+    if request.contents != "model" and (request.lineage or request.registry is not None):
+        raise usage("a workspace package carries no lineage and no test results")
+    if request.registry is not None and not Path(request.registry).is_absolute():
+        raise usage("the results registry is named by its absolute path")
+    lineage_argument(request.lineage)
 
 
 def _checked_workspace(request: ExportRequest, copies: List[_Copy]
-                       ) -> Tuple[Path, Dict[str, str], Optional[str], bool, Any]:
+                       ) -> Tuple[Path, Dict[str, str], Optional[str], bool, Any,
+                                  Mapping[str, str]]:
     """Stage ``checking`` for the workspace: its folder, the digests of its
-    training roles, its build time, whether its fixture goes too, and its
-    dataset record; each file's copy is appended to `copies`."""
+    training roles, its build time, whether its fixture goes too, its
+    dataset record and the four graph roles `verify_workspace` bound; each
+    file's copy is appended to `copies`."""
     ws = Path(request.workspace_dir).resolve()
     try:
         bound, _cohorts, digests, record = verify_workspace(ws)
@@ -608,7 +729,7 @@ def _checked_workspace(request: ExportRequest, copies: List[_Copy]
                                 source, ws, _size(source), digest, None,
                                 f"{file_name} changed while it was copied."))
     current = workspace_roles(bound, digests, fingerprint, fixture)
-    return ws, current, built_at, fixture is not None, record
+    return ws, current, built_at, fixture is not None, record, bound
 
 
 def fixture_files(fixture: Any) -> Dict[str, str]:
@@ -704,8 +825,7 @@ def _checked_sources(request: ExportRequest, record: Any, copies: List[_Copy]
     its copy appended to `copies`."""
     if not request.sources:
         return ()
-    named = {entry.get("role"): entry.get("digest")
-             for entry in (record.record.get("sources") or []) if isinstance(entry, Mapping)}
+    named = _named_sources(record)
     if set(request.sources) - set(SOURCE_ROLES):
         raise _export_refused("a source file is named by a role that is not one.", "usage",
                               "checking")
@@ -735,8 +855,98 @@ def _checked_sources(request: ExportRequest, record: Any, copies: List[_Copy]
     return tuple(out)
 
 
+def _named_sources(record: Any) -> Dict[Any, Any]:
+    """Each role's source digest as the workspace's dataset record names it,
+    from the record `verify_workspace` returned (verified against the split
+    manifest and the graph): the one rule by which the export carries a
+    source (`_checked_sources`) and the import takes one
+    (`_check_sources_named`, I.3.2)."""
+    return {entry.get("role"): entry.get("digest")
+            for entry in (record.record.get("sources") or []) if isinstance(entry, Mapping)}
+
+
 def _text_or_none(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and len(value) <= 200 else None
+
+
+def _lineage_unmet(runs: Sequence[RunEntry], model: Optional[Tuple[str, str, str, str]],
+                   lineage: Sequence[Generation]) -> Optional[str]:
+    """**The run a lineage given does not meet**, or None (I.2.4): the carried
+    runs' checkpoints, as this export read them (`_read_model`, so their
+    parents are their bytes'), against the record's junction rule (I.1.5,
+    checks 2 and 4): no generation is a carried run; exactly one carried run
+    names a parent the package does not carry; and each of that run's
+    checkpoints that names a parent names ``lineage[-1]``'s run and one of
+    its digests. Returns that run's name, else the lowest carried run on the
+    model's chain (the one the lineage would join)."""
+    if not lineage:
+        return None
+    carried = {(run.layout, run.name) for run in runs}
+    files = {(run.name, entry.sha256) for run in runs for entry in run.checkpoints}
+    joins = [run for run in runs if any(
+        entry.parent_run is not None and (entry.parent_run, entry.parent_sha256) not in files
+        for entry in run.checkpoints)]
+    parent = lineage[-1]
+    digests = {sha256 for _file, sha256 in parent.checkpoints}
+    if len(joins) == 1 and not any((g.layout, g.run) in carried for g in lineage) and all(
+            entry.parent_run is None
+            or (entry.parent_run == parent.run and entry.parent_sha256 in digests)
+            for entry in joins[0].checkpoints):
+        return None
+    if joins:
+        return joins[0].name
+    by_file = {(run.name, entry.sha256): (run, entry) for run in runs for entry in run.checkpoints}
+    layout, name, file, _sha256 = model if model is not None else (None, None, None, None)
+    run = next((run for run in runs if (run.layout, run.name) == (layout, name)), runs[0])
+    entry = next((entry for entry in run.checkpoints if entry.file == file), run.checkpoints[0])
+    seen = {run.name}
+    while entry.parent_run is not None:
+        found = by_file.get((entry.parent_run, entry.parent_sha256))
+        if found is None or found[0].name in seen:
+            break
+        run, entry = found
+        seen.add(run.name)
+    return run.name
+
+
+def _export_results(request: ExportRequest, copies: Sequence[_Copy],
+                    binding: Tuple[Mapping[str, str], str]
+                    ) -> Tuple[Optional[Results], List[_Copy], Mapping[str, int]]:
+    """Stage ``checking`` for the test results (I.2.4), called only with a
+    results registry (Models' box ticked): `package_results.gather` over the
+    carried checkpoints (each ``.pt`` among `copies`, by the digest its read
+    gave) with this workspace's `binding` (its bound graph digests and its
+    dataset record's digest, as `verify_workspace` returned them), so a
+    result the target's binding check would refuse stays here. Returns the
+    record's ``results`` block, a copy for each of their files (bound by the
+    digest its reader gave) and what stayed, by cause. **The one place the
+    export imports evaluation data's module** (I.7.2 item 4).
+
+    Raises:
+        TransferRefused: a version or a report that would travel cannot
+            (I.2.5's words, reason ``not_exportable``), or the registry is
+            refused (reason ``usage``).
+    """
+    from src.evaluation import package_results
+
+    carried = {str(copy.sha256): copy.source for copy in copies
+               if copy.path.startswith(f"{RUNS_DIRNAME}/") and copy.path.endswith(".pt")}
+    try:
+        gathered = package_results.gather(Path(str(request.registry)), carried, binding=binding)
+    except package_results.ResultsRefused as exc:
+        raise _export_refused(exc.words, "not_exportable", "checking") from None
+    except ValueError as exc:  # the registry, or its versions/, refused (`RegistryRefused`)
+        raise _export_refused(f"the results registry cannot be used: {_said(exc)}", "usage",
+                              "checking") from None
+    out = []
+    for copy in gathered.copies:
+        parts = copy.path.split("/")
+        changed = (f"the test results of {parts[2]} changed while they were copied."
+                   if copy.checkpoint_sha256 is not None else
+                   f"the data version {parts[1]} changed while it was copied.")
+        out.append(_Copy(copy.path, copy.source, copy.within, copy.size, copy.sha256, None,
+                         changed))
+    return gathered.results, out, dict(gathered.staying)
 
 
 def _copy_refusal(exc: OSError, copy: _Copy, written: int, total: int, transfer: Path,
@@ -820,7 +1030,7 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         raise _export_refused(f"a package named {request.name} is in the folder already. "
                               "Nothing was replaced.", "name_taken", "checking")
     copies: List[_Copy] = []
-    ws, current, built_at, fixture, record = _checked_workspace(request, copies)
+    ws, current, built_at, fixture, record, bound = _checked_workspace(request, copies)
     runs: List[RunEntry] = []
     facts_of: Dict[Tuple[str, str], List[_Facts]] = {}
     for layout, run in request.runs:
@@ -841,11 +1051,28 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         if held.get(f"{RUNS_DIRNAME}/{layout}/{run}/{RUN_CHECKPOINTS_DIRNAME}/{file}") != sha256:
             raise _export_refused(f"the chosen model {file} changed since it was chosen.",
                                   "changed", "checking")
+    unmet = _lineage_unmet(runs, request.model, request.lineage)
+    if unmet is not None:
+        raise _export_refused(f"the lineage given does not meet the run {unmet}.", "usage",
+                              "checking")
     sources = _checked_sources(request, record, copies)
+    results: Optional[Results] = None
+    staying: Mapping[str, int] = {}
+    if request.registry is not None:
+        results, result_copies, staying = _export_results(
+            request, copies, (bound, record.identity.sha256))
+        copies += result_copies
+        _item(progress, "results", "carried" if results is not None else "none",
+              counts={"reports": len(results.reports) if results is not None else 0,
+                      "versions": len(results.versions) if results is not None else 0,
+                      **staying})
     for copy in copies:
         if member_path_problem(copy.path) is not None:
             raise _export_refused(f"{posixpath.basename(copy.path)} has a name a drive cannot "
                                   "hold.", "not_exportable", "checking")
+    if len(copies) > MAX_MEMBERS:
+        raise _export_refused(f"the package would list more than {MAX_MEMBERS:,} files.",
+                              "not_exportable", "checking")
 
     total = sum(copy.size for copy in copies)
     on_own_disk = own_disk(transfer, ws.parent)
@@ -887,14 +1114,14 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
             runs=tuple(runs), sources=sources,
             members=tuple(sorted((Member(path, size, digest) for path, digest, size in written),
                                  key=lambda member: member.path)),
-            lineage=(), results=None)
+            lineage=tuple(request.lineage), results=results)
         try:
             data = encode_manifest(manifest)
         except ValueError as exc:
             raise _export_refused(f"its package record cannot be written: {_said(exc)}",
                                   "not_exportable", "publishing") from None
         try:
-            publish_bytes(staging / MANIFEST_NAME, data, replace=False)
+            record_sha256 = publish_bytes(staging / MANIFEST_NAME, data, replace=False)
         except OSError as exc:
             refusal = _copy_refusal(exc, _Copy(MANIFEST_NAME, staging / MANIFEST_NAME, staging,
                                                len(data), None, None, ""),
@@ -902,9 +1129,21 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
             if refusal is None:
                 raise
             raise refusal from None
-        sync_tree(staging)
-        scan = scan_package(staging)
-        if scan.state != "complete":
+        # The record's read-back (decision row 6, I.2.4): put on disk, dropped
+        # from the page cache, and read from the drive by the scan, whose
+        # digest of the bytes it read must be the one written.
+        try:
+            sync_tree(staging)
+            drop_cached(staging / MANIFEST_NAME)
+            scan = scan_package(staging)
+        except OSError as exc:
+            if not _same_device(transfer, request.device) or exc.errno in (
+                    errno.EIO, errno.ENODEV, errno.ENXIO, errno.ENOENT):
+                raise _export_refused("the drive was removed or replaced while it was written.",
+                                      "drive_gone", "publishing") from None
+            raise
+        if scan.state != "complete" or scan.manifest is None \
+                or scan.manifest.sha256 != record_sha256:
             raise _export_refused("the drive did not keep the package as written.",
                                   "read_back", "publishing")
         if not _same_device(transfer, request.device):
@@ -933,7 +1172,7 @@ def export_package(request: ExportRequest, *, progress: Optional[Any]) -> Export
         pass
     _published(progress)
     return ExportResult(path=final, size_bytes=manifest.size_bytes + len(data),
-                        own_disk=on_own_disk)
+                        own_disk=on_own_disk, results=results, staying=staying)
 
 
 def _revision() -> Dict[str, Any]:
@@ -1006,8 +1245,10 @@ class ImportRequest:
     (§C.3): the package's folder, the digest of the record its preview read,
     the transfer folder's device number (None by hand: not bound), the
     workspaces root, a new workspace's `name` or the workspace to reuse
-    (`into`), the source files folder (None: no source is added), and the
-    job's id."""
+    (`into`), the source files folder (None: no source is added), the job's
+    id, and the results registry its test results go into (None: the import
+    box unticked, or no usable registry; nothing under a registry is opened,
+    I.3.5)."""
 
     package_dir: Path
     manifest_sha256: str
@@ -1017,6 +1258,7 @@ class ImportRequest:
     into: Optional[str]
     sources_dir: Optional[Path]
     job_id: str
+    registry: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -1024,14 +1266,17 @@ class ImportResult:
     """What an import came to: the workspace's name, whether it was created,
     its fixture (``added``, ``already_here`` or ``none``), each run as
     ``(layout, name, state)`` (``added``, ``already_here``, or ``not_added``
-    when a run of its name appeared at the publish), and each source as
-    ``(role, state, reason)`` (``added``, ``already_kept`` or ``not_kept``)."""
+    when a run of its name appeared at the publish), each source as
+    ``(role, state, reason)`` (``added``, ``already_kept`` or ``not_kept``),
+    and each test result the record carries as ``(label, run_id, state,
+    why)`` (``added``, ``already_here`` or ``not_added``, I.3.6)."""
 
     workspace: str
     created: bool
     fixture: str
     runs: Tuple[Tuple[str, str, str], ...]
     sources: Tuple[Tuple[str, str, Optional[str]], ...]
+    results: Tuple[Tuple[str, str, str, Optional[str]], ...] = ()
 
 
 def _import_refused(words: str, reason: str, stage: str) -> TransferRefused:
@@ -1075,6 +1320,78 @@ def _read_package(request: ImportRequest) -> Tuple[Path, Manifest]:
                               f"{'is' if count == 1 else 'are'} missing or cut short.",
                               "incomplete", "reading")
     return root, scan.manifest
+
+
+def _check_members(manifest: Manifest, package: Path, device: Optional[int],
+                   progress: Any) -> None:
+    """**Decision 6's one integrity rule** (I.3.2), stage ``reading`` in
+    bytes: every member the record lists read once and hashed against its
+    listed size and SHA-256 (`package_format.check_member`, which writes
+    nothing), the drive's device checked before each, before anything is
+    copied, acquired or published. It covers the members this import does
+    not add (a source kept here or with no folder to go to, a reused
+    workspace's files, a fixture or a run here already, the test results with
+    or without a registry), so a damaged package is refused as damaged,
+    whatever it would have added; the copies after it hash again
+    (`copy_member`), so a drive that changes its bytes is still caught.
+
+    Raises:
+        TransferRefused: a member's bytes are not the listed ones
+            (``differs``, by its path and the check), it is a link or not a
+            file (``unreadable``), or the drive is gone or fails
+            (``drive_gone``, naming the member).
+    """
+    counter = _Counter(progress, manifest.size_bytes)
+    _stage(progress, "reading", total=counter.total, unit="bytes")
+    for member in manifest.members:
+        if not _same_device(package.parent, device):
+            raise _import_refused("the drive was removed or replaced.", "drive_gone", "reading")
+        try:
+            check_member(package / member.path, within=package, size=member.size,
+                         sha256=member.sha256, shown=member.path, advance=counter)
+        except PackageRefused as exc:
+            if exc.state == "differs":
+                raise _import_refused(f"{exc.words}.", "differs", "reading") from None
+            raise _import_refused(f"the package is not readable: {exc.words}.", "unreadable",
+                                  "reading") from None
+        except OSError:
+            raise _import_refused(f"the drive could not be read at {member.path}. Plug it in "
+                                  "and import again.", "drive_gone", "reading") from None
+
+
+def _check_sources_named(manifest: Manifest, record: Any) -> None:
+    """Stage ``workspace`` (I.3.2, S2): each source the package carries must
+    be the one the workspace's verified dataset record names for its role
+    (`_named_sources`, the exporter's own rule), before anything is
+    acquired. A source the record names that the package does not carry is
+    not judged: the sources box may have left it out.
+
+    Raises:
+        TransferRefused: reason ``differs``, naming the source's path.
+    """
+    named = _named_sources(record)
+    for source in manifest.sources:
+        if named.get(source.role) != source.sha256:
+            raise _import_refused(f"{_SOURCES}/{source.filename} is not the source its "
+                                  "workspace's dataset record names: its checksum (SHA-256) "
+                                  "differs.", "differs", "workspace")
+
+
+def _check_bound_files(manifest: Manifest, digests: Mapping[str, str]) -> None:
+    """Stage ``workspace`` of a reused workspace (I.3.2, S5): each of the
+    package's files its split manifest binds must carry the digest this
+    server's read of the workspace returned (`verify_workspace`'s, bound by
+    the same split-manifest bytes), as a new workspace's are held by its
+    readers on the staging.
+
+    Raises:
+        TransferRefused: reason ``differs``, naming the file's path.
+    """
+    listed = {member.path: member.sha256 for member in manifest.members}
+    for path in workspace_paths(build_record=False, fixture=False):
+        if listed.get(path) != digests.get(path.split("/", 1)[1]):
+            raise _import_refused(f"{path} is not the file its split manifest binds: its "
+                                  "checksum (SHA-256) differs.", "differs", "workspace")
 
 
 def _copy_in(member: Member, package: Path, target: Path, device: Optional[int],
@@ -1127,8 +1444,15 @@ def _run_prefix(run: RunEntry) -> str:
 
 def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
                     progress: Any) -> List[Tuple[str, str, str, Optional[str]]]:
-    """Step 2: the source files the store does not keep yet, through the one
-    acquisition; returns each source as ``(role, sha256, state, reason)``."""
+    """Step 5: the source files the store does not keep yet, through the one
+    acquisition; returns each source as ``(role, sha256, state, reason)``.
+    A source this server cannot keep is not kept, and the import goes on
+    (decision 4); one whose received bytes are not the record's (the drive
+    gave other bytes than step 1 hashed) fails the import (decision 6), the
+    files the acquisition kept before staying kept, said in the words.
+
+    Raises:
+        TransferRefused: reason ``differs``, naming the source's path."""
     out: List[Tuple[str, str, str, Optional[str]]] = []
     if not manifest.sources:
         return out
@@ -1165,24 +1489,93 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
                 (root / source_store.INCOMING).rmdir()
             except OSError:
                 pass
+        received = None
         for result in results:
             sha256 = next(item.expect_sha256 for item in items if item.role == result.role)
+            if not result.kept and result.sha256 not in (None, sha256) and received is None:
+                received = result.role
             out.append((result.role, str(sha256), "added" if result.kept else "not_kept",
                         None if result.kept else result.reason))
+        if received is not None:
+            filename = next(source.filename for source in manifest.sources
+                            if source.role == received)
+            kept = sum(1 for result in results if result.kept)
+            raise _import_refused(
+                f"{_SOURCES}/{filename} does not match the package: its checksum (SHA-256) "
+                "differs. " + (f"Added before it stopped: {kept} source "
+                               f"file{'' if kept == 1 else 's'}." if kept else
+                               "No source file was added."), "differs", "checking")
     out.sort(key=lambda entry: SOURCE_ROLES.index(entry[0]))
     return out
 
 
+#: The record's checkpoint words the bytes must say (I.3.2), each with the
+#: word a refusal names it by, the parent first.
+_WORD_FIELDS = (("parent", ("parent_run", "parent_sha256")), ("stage", ("stage",)),
+                ("task", ("task",)), ("operation", ("operation",)), ("family", ("family_id",)))
+
+
+def _junction_run(manifest: Manifest) -> Optional[Tuple[str, str]]:
+    """The carried run that joins the package's lineage, by the record's
+    words (I.1.5, check 4: the one whose checkpoints name a parent the
+    package does not carry), or None without a lineage."""
+    if not manifest.lineage:
+        return None
+    files = {(run.name, entry.sha256) for run in manifest.runs for entry in run.checkpoints}
+    for run in manifest.runs:
+        if any(entry.parent_run is not None
+               and (entry.parent_run, entry.parent_sha256) not in files
+               for entry in run.checkpoints):
+            return run.layout, run.name
+    return None
+
+
+def _checked_words(manifest: Manifest, run: RunEntry, fact: _Facts) -> None:
+    """**The record's words against the bytes** (I.3.2), for one checkpoint
+    read here: with a lineage, the run that joins it (`_junction_run`) must
+    name, by its bytes, ``lineage[-1]``'s run and one of its digests as its
+    parent (the one link of the uncarried lineage confirmed by bytes read
+    here, I.4); then its stage, task, operation, family and parent must be
+    the ones the record lists for that file, which the import record's
+    lineage is written from (`import_lineage`).
+
+    Raises:
+        TransferRefused: reason ``run``, naming the run, and the file and the
+            word that differs.
+    """
+    said = fact.entry
+    if said.parent_run is not None and _junction_run(manifest) == (run.layout, run.name):
+        parent = manifest.lineage[-1]
+        if said.parent_run != parent.run or said.parent_sha256 not in {
+                sha256 for _file, sha256 in parent.checkpoints}:
+            short = f" ({said.parent_sha256[:12]})" if said.parent_sha256 else ""
+            raise _import_refused(f"the run {run.name} names its parent {said.parent_run}{short}, "
+                                  "which the package's lineage does not hold.", "run", "models")
+    listed = next(entry for entry in run.checkpoints if entry.file == said.file)
+    for word, fields in _WORD_FIELDS:
+        if any(getattr(said, field) != getattr(listed, field) for field in fields):
+            raise _import_refused(f"the run {run.name} holds {said.file}, whose {word} is not the "
+                                  "one its package record lists.", "run", "models")
+
+
 def _import_runs(manifest: Manifest, runs: Sequence[RunEntry], package: Path, into: Path,
                  within: Path, current: Mapping[str, str], device: Optional[int],
-                 progress: Any, compared_with: str = "the package's workspace") -> None:
-    """Step 4 for `runs`: each run's files copied off the drive into
+                 progress: Any, compared_with: str = "the package's workspace", *,
+                 here: Sequence[RunEntry] = (), workspace: Optional[Path] = None) -> None:
+    """Step 3 for `runs`: each run's files copied off the drive into
     ``<into>/<layout>/<run>/`` against their digests, each checkpoint read
-    by the consumers' readers against its copy's digest (`_read_model`), the
-    run's files agreeing with one another (`_run_problem`); logs are copied
-    and never parsed. Every run is checked before anything is published."""
+    by the consumers' readers against its copy's digest (`_read_model`), its
+    words held to its bytes (`_checked_words`), the run's files agreeing
+    with one another (`_run_problem`); logs are copied and never parsed. The
+    runs already `here` (in `workspace`, the same names and digests) are
+    not copied: each of their checkpoints is read here, against the listed
+    digest, for its words alone (`_checked_words`; I.3.2: the import record's
+    lineage hangs on them). Every run is checked before anything is
+    published."""
     members = [member for run in runs for member in _members(manifest, _run_prefix(run))]
-    counter = _Counter(progress, sum(member.size for member in members))
+    counter = _Counter(progress, sum(member.size for member in members) + sum(
+        member.size for run in here
+        for member in _members(manifest, f"{_run_prefix(run)}{RUN_CHECKPOINTS_DIRNAME}/")))
     _stage(progress, "models", total=counter.total, unit="bytes")
     held = {member.path: member.sha256 for member in manifest.members
             if member.path.startswith(f"{RUNS_DIRNAME}/") and member.path.endswith(".pt")}
@@ -1200,11 +1593,163 @@ def _import_runs(manifest: Manifest, runs: Sequence[RunEntry], package: Path, in
                                          compared_with, expected_sha256=digest)
             except ValueError as exc:
                 raise _import_refused(f"the run {run.name} {exc}.", "run", "models") from None
+            _checked_words(manifest, run, fact)
             facts.append(fact)
         problem = _run_problem(run.layout, run.name, facts, held)
         if problem is not None:
             raise _import_refused(f"the run {run.name} does not agree with itself: {problem}.",
                                   "run", "models")
+    for run in here:
+        for member in _members(manifest, f"{_run_prefix(run)}{RUN_CHECKPOINTS_DIRNAME}/"):
+            name = posixpath.basename(member.path)
+            try:
+                _sha, fact = _read_model(Path(str(workspace)) / member.path, name, run.name,
+                                         run.layout, Path(str(workspace)), None, compared_with,
+                                         expected_sha256=member.sha256)
+            except ValueError as exc:
+                raise _import_refused(f"the run {run.name} here {exc}.", "run",
+                                      "models") from None
+            _checked_words(manifest, run, fact)
+            counter(member.size)
+
+
+class _Results:
+    """**An import's test results, from their staging to their commit**
+    (I.3.1 steps 4 and 7), made by `_import_results` only: `module` is
+    `src.evaluation.package_results`, which no other function of the import
+    imports; `staging` is the job's own ``<registry>/.incoming/<job_id>``
+    (`package_results.owned_staging`), None when no registry takes them,
+    `why` saying why (none given: `package_results.NO_REGISTRY`; one that
+    cannot be used: `_REGISTRY_UNUSABLE`, with its refusal)."""
+
+    def __init__(self, module: Any, request: ImportRequest, package: Path, manifest: Manifest,
+                 progress: Any, staging: Optional[Path], why: Optional[str]) -> None:
+        self.module, self.request, self.package = module, request, package
+        self.manifest, self.progress = manifest, progress
+        self.staging, self.why = staging, why
+        self.staged: Any = None
+
+    @property
+    def adds(self) -> bool:
+        """Whether a run of the test results is to be added (a commit to hold)."""
+        return self.staged is not None and "to_add" in self.staged.runs.values()
+
+    def stage(self, bound: Mapping[str, str], dataset_record_sha256: str,
+              checkpoints: Collection[str]) -> None:
+        """Step 4, stage ``results`` in bytes: every test result the record
+        carries copied into the staging and checked there by the registry's
+        own readers, with the binding of the workspace it goes into (`bound`,
+        `dataset_record_sha256`) and the checkpoints this import adds or
+        finds here (`package_results.stage`): a check's refusal fails the
+        import, nothing added. Nothing without a staging.
+
+        Raises:
+            TransferRefused: reason ``results`` (a check's words, I.3.7),
+                ``differs`` or ``unreadable`` (a member's copy),
+                ``drive_gone`` or ``no_space``.
+        """
+        if self.staging is None:
+            return
+        package, device = self.package, self.request.device
+        counter = _Counter(self.progress, sum(
+            member.size for member in self.manifest.members
+            if member.path.startswith(f"{_RESULTS}/")))
+        _stage(self.progress, "results", total=counter.total, unit="bytes")
+        try:
+            self.staged = self.module.stage(
+                self.manifest, package, self.staging, Path(str(self.request.registry)),
+                bound=bound, dataset_record_sha256=dataset_record_sha256,
+                checkpoints=checkpoints, device_ok=lambda: _same_device(package.parent, device),
+                advance=counter)
+        except self.module.ResultsRefused as exc:
+            raise _import_refused(exc.words, "results", "results") from None
+        except PackageRefused as exc:
+            if exc.state == "differs":
+                raise _import_refused(f"{exc.words}.", "differs", "results") from None
+            raise _import_refused(f"the package is not readable: {exc.words}.", "unreadable",
+                                  "results") from None
+        except ValueError as exc:
+            # The registry refused since its staging was made (`RegistryRefused`):
+            # an intact result this server cannot keep is not added (I.3.5).
+            self.staging, self.why = None, f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
+        except OSError as exc:
+            if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
+                raise _import_refused("the results registry's disk filled while the test "
+                                      "results were copied.", "no_space", "results") from None
+            if exc.errno in (errno.EIO, errno.ENOENT, errno.ENODEV, errno.ENXIO) or \
+                    not _same_device(package.parent, device):
+                raise _import_refused("the drive could not be read. Plug it in and import "
+                                      "again.", "drive_gone", "results") from None
+            raise
+
+    def commit(self, files: Mapping[str, Path]) -> Tuple[Tuple[str, str, str, Optional[str]], ...]:
+        """Step 7, after ``published``: the staged results committed
+        (`package_results.commit`, given this server's file of each
+        checkpoint by digest, `files`), each data version said as an item
+        ``results:<label>`` with its counts; without a staging, every result
+        not added, said as one item ``results``. Returns a row per result,
+        ``(label, run_id, state, why)``. Nothing here fails the import."""
+        reports = self.manifest.results.reports if self.manifest.results is not None else ()
+        if self.staged is None:
+            rows = tuple((r.label, r.run_id, "not_added", self.why) for r in reports)
+            _item(self.progress, "results", "not_added", self.why,
+                  counts={"not_added": len(rows)})
+            return rows
+        try:
+            rows = self.module.commit(self.staged, Path(str(self.request.registry)),
+                                      self.manifest, package=self.package.name, files=files)
+        except (ValueError, OSError) as exc:
+            why = f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
+            rows = tuple((r.label, r.run_id, "not_added", why) for r in reports)
+        by_label: Dict[str, List[Tuple[str, str, str, Optional[str]]]] = {}
+        for row in rows:
+            by_label.setdefault(row[0], []).append(row)
+        for label, its in by_label.items():
+            counts = {state: sum(1 for row in its if row[2] == state)
+                      for state in ("added", "already_here", "not_added")}
+            counts["not_registered"] = sum(1 for row in its
+                                           if row[3] and "kept, not registered" in row[3])
+            level = ("added" if counts["added"] else
+                     "already_here" if counts["already_here"] else "not_added")
+            whys = sorted({row[3] for row in its if row[3]})
+            _item(self.progress, f"results:{label}", level, "; ".join(whys) or None,
+                  counts=counts)
+        return rows
+
+
+@contextmanager
+def _import_results(request: ImportRequest, package: Path, manifest: Manifest,
+                    progress: Any) -> Iterator[_Results]:
+    """**The import's test results** (I.3.1, I.3.5), entered only when the
+    record holds results, around steps 4 to 7 (around `write_and_publish`
+    for a new workspace): with a registry, the job's own staging in it
+    (`package_results.owned_staging`), removed on every way out with its
+    ``.incoming`` when empty, as a runner job's owned path is; without one,
+    or with one whose staging cannot be made (refused, read-only), nothing
+    under it is touched and the results are not added (▲), the import going
+    on. **The one place the import imports evaluation data's module** (I.7.2
+    item 4).
+
+    Raises:
+        TransferRefused: this job's staging is in the registry already.
+    """
+    from src.evaluation import package_results
+
+    if request.registry is None:
+        yield _Results(package_results, request, package, manifest, progress, None,
+                       package_results.NO_REGISTRY)
+        return
+    with ExitStack() as stack:
+        try:
+            staging: Optional[Path] = stack.enter_context(
+                package_results.owned_staging(Path(request.registry), request.job_id))
+            why = None
+        except FileExistsError:
+            raise _import_refused("this job's staging is in the results registry already.",
+                                  "usage", "reading") from None
+        except (ValueError, OSError) as exc:
+            staging, why = None, f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
+        yield _Results(package_results, request, package, manifest, progress, staging, why)
 
 
 def run_here(workspace: Path, run: RunEntry, manifest: Manifest) -> str:
@@ -1265,17 +1810,34 @@ def _check_import_record(request: ImportRequest, package: Path, manifest: Manife
                               "usage", "reading") from None
 
 
-def _item(progress: Any, key: str, state: str, reason: Optional[str] = None) -> None:
-    if progress is not None:
+def _item(progress: Any, key: str, state: str, reason: Optional[str] = None, *,
+          counts: Optional[Mapping[str, int]] = None) -> None:
+    if progress is None:
+        return
+    if counts is None:
         progress.item(key, state, reason=reason)
+    else:
+        progress.item(key, state, reason=reason, counts=counts)
+
+
+def _checkpoint_files(workspace: Path, manifest: Manifest,
+                      runs: Collection[Tuple[str, str]]) -> Dict[str, Path]:
+    """This server's file of each checkpoint of the package's `runs` (``(layout,
+    run)``) in `workspace`, by its digest: where a test result it carries is
+    registered (`package_results.commit`)."""
+    return {entry.sha256: workspace / RUNS_DIRNAME / run.layout / run.name /
+            RUN_CHECKPOINTS_DIRNAME / entry.file
+            for run in manifest.runs if (run.layout, run.name) in runs
+            for entry in run.checkpoints}
 
 
 def _new_workspace(request: ImportRequest, package: Path, manifest: Manifest,
-                   progress: Any) -> ImportResult:
+                   progress: Any, results: Optional[_Results]) -> ImportResult:
     """A new workspace: everything copied and checked in
-    ``<root>/.build-<job_id>`` (steps 3 and 4), the source files added (step
-    2, once nothing of the package is refused), and the workspace published
-    whole by `write_and_publish`."""
+    ``<root>/.build-<job_id>`` (steps 2 and 3), the test results staged and
+    checked (step 4), the source files added (step 5, once nothing of the
+    package is refused), the workspace published whole by
+    `write_and_publish`, then the test results committed (step 7)."""
     root = Path(request.workspaces_root)
     name = str(request.name)
     workspace_members = _members(manifest, f"{_WORKSPACE}/")
@@ -1293,17 +1855,21 @@ def _new_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                      request.device, counter, "workspace")
         try:
             read_split_manifest(staging, expected_sha256=manifest.fingerprint)
-            bound, _cohorts, digests, _record = verify_workspace(staging)
+            bound, _cohorts, digests, record = verify_workspace(staging)
             fixture = (read_gene_fixture(staging, manifest_sha256=manifest.fingerprint)
                        if manifest.gene_fixture else None)
         except Exception as exc:  # noqa: BLE001 - the readers' refusals, whatever their type
             raise _import_refused(f"the package's workspace does not pass its own checks: "
                                   f"{_said(exc)}", "workspace", "workspace") from None
+        _check_sources_named(manifest, record)
         built = read_workspace_build(staging, manifest.fingerprint)
         logger.info("The package's build record is %s.", built.state)
         current = workspace_roles(bound, digests, manifest.fingerprint, fixture)
         _import_runs(manifest, manifest.runs, package, staging / RUNS_DIRNAME, staging, current,
                      request.device, progress)
+        if results is not None:
+            results.stage(bound, record.identity.sha256,
+                          {entry.sha256 for run in manifest.runs for entry in run.checkpoints})
         sources.extend(_import_sources(manifest, package, request, progress))
         publish_bytes(staging / f"{IMPORT_RECORD_PREFIX}{request.job_id}.json",
                       _import_record(request, package, manifest, created=True,
@@ -1326,17 +1892,24 @@ def _new_workspace(request: ImportRequest, package: Path, manifest: Manifest,
         _item(progress, "fixture", "added")
     for layout, run, state in states:
         _item(progress, f"run:{layout}/{run}", state)
+    rows = results.commit(_checkpoint_files(root / name, manifest, {
+        (layout, run) for layout, run, _state in states})) if results is not None else ()
     return ImportResult(workspace=name, created=True, fixture=fixture_state, runs=states,
-                        sources=tuple((role, state, why) for role, _s, state, why in sources))
+                        sources=tuple((role, state, why) for role, _s, state, why in sources),
+                        results=rows)
 
 
 def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
-                      progress: Any) -> ImportResult:
-    """A workspace already here with the same dataset: checked as it is, a
-    missing fixture and the new runs staged and checked in
-    ``<ws>/.incoming/<job_id>`` (steps 3 and 4), the source files added (step
-    2, once nothing of the package is refused), then the rest published into
-    it under the held SIGINT: the fixture, each run, the import record.
+                      progress: Any, results: Optional[_Results]) -> ImportResult:
+    """A workspace already here with the same dataset: checked as it is (its
+    files against the package's, its dataset record against the package's
+    sources), a missing fixture and the new runs staged and checked in
+    ``<ws>/.incoming/<job_id>`` and the runs already here read for their
+    words (steps 2 and 3), the test results staged and checked (step 4), the
+    source files added (step 5, once nothing of the package is refused),
+    then the rest published into it under the held SIGINT: the fixture, each
+    run, the import record; then the test results committed (step 7), the
+    SIGINT held for them too when they are the only thing added.
 
     **The commit is one unit**, as `write_and_publish`'s one rename is: from
     the last parent check before the first publish to the stage `PUBLISHED`
@@ -1361,13 +1934,15 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                               "workspace", "workspace")
     workspace = workspace.resolve()
     try:
-        bound, _cohorts, digests, _record = verify_workspace(workspace)
+        bound, _cohorts, digests, record = verify_workspace(workspace)
     except Exception as exc:  # noqa: BLE001 - the readers' refusals, whatever their type
         raise _import_refused(f"the workspace {into} here does not pass its own checks: "
                               f"{_said(exc)}", "workspace", "workspace") from None
     if digests.get(MANIFEST_FILENAME) != manifest.fingerprint:
         raise _import_refused(f"the workspace {into} here holds another dataset.", "workspace",
                               "workspace")
+    _check_bound_files(manifest, digests)
+    _check_sources_named(manifest, record)
     states: Dict[Tuple[str, str], str] = {}
     for run in manifest.runs:
         here = run_here(workspace, run, manifest)
@@ -1426,9 +2001,15 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                 fixture_state = "already_here"
         current = workspace_roles(bound, digests, manifest.fingerprint, fixture)
         _import_runs(manifest, adding, package, staging, staging, current, request.device,
-                     progress, compared_with=f"the workspace {into} here")
+                     progress, compared_with=f"the workspace {into} here",
+                     here=[run for run in manifest.runs
+                           if states[(run.layout, run.name)] == "already_here"],
+                     workspace=workspace)
+        if results is not None:
+            results.stage(bound, record.identity.sha256,
+                          {entry.sha256 for run in manifest.runs for entry in run.checkpoints})
         sources = _import_sources(manifest, package, request, progress)
-        if adding or add_fixture:
+        if adding or add_fixture or (results is not None and results.adds):
             _stage(progress, "publishing")
             release = hold_cancel(progress)
             if progress is not None:
@@ -1474,9 +2055,13 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
         _item(progress, "fixture", fixture_state)
     for (layout, run), state in states.items():
         _item(progress, f"run:{layout}/{run}", state, why_not.get((layout, run)))
+    rows = results.commit(_checkpoint_files(workspace, manifest, {
+        key for key, state in states.items() if state in ("added", "already_here")})) \
+        if results is not None else ()
     return ImportResult(workspace=into, created=False, fixture=fixture_state,
                         runs=_listed(states),
-                        sources=tuple((role, state, why) for role, _s, state, why in sources))
+                        sources=tuple((role, state, why) for role, _s, state, why in sources),
+                        results=rows)
 
 
 def _listed(states: Mapping[Tuple[str, str], str]) -> Tuple[Tuple[str, str, str], ...]:
@@ -1515,9 +2100,11 @@ def import_package(request: ImportRequest, *, progress: Optional[Any]) -> Import
         What was added or found here already.
 
     Raises:
-        TransferRefused: the package, its workspace or a run is refused;
-            what was published before (source files) stays, and nothing of
-            the workspace or its runs is.
+        TransferRefused: the package, a member's bytes, its workspace, a run
+            or its test results are refused; nothing of the workspace, its
+            runs or its test results is published, and the source files
+            acquired before a received file whose bytes were not the
+            record's stay (said in its words).
         OSError: a failure the words do not name, after the same cleanup.
         BaseException: a cancel (`KeyboardInterrupt`) or an orphaned job
             (`JobOrphaned`): the job's staging is removed, and what was
@@ -1541,6 +2128,9 @@ def import_package(request: ImportRequest, *, progress: Optional[Any]) -> Import
     _stage(progress, "reading")
     package, manifest = _read_package(request)
     _check_import_record(request, package, manifest)
-    if request.name is not None:
-        return _new_workspace(request, package, manifest, progress)
-    return _reused_workspace(request, package, manifest, progress)
+    _check_members(manifest, package, request.device, progress)
+    into = _new_workspace if request.name is not None else _reused_workspace
+    if manifest.results is None:
+        return into(request, package, manifest, progress, None)
+    with _import_results(request, package, manifest, progress) as results:
+        return into(request, package, manifest, progress, results)

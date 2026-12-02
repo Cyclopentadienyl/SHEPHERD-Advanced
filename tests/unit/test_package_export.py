@@ -9,10 +9,21 @@ the gene fixture derived. Every export here is the real
 as a child; what a test injects (a failing drive, a file replaced between its
 read and its copy) is put at the one call it stands for.
 
+**Lane Q3 (SPEC I.2, I.7.2, I.8, 2026-12-02).** A also keeps a results
+registry, the disease child measured on a data version by the real
+measurement and registered (`build_world(measured=True)`). The ancestors left
+out travel as lineage only, which must meet the carried run by its bytes and
+fit one argument (`lineage_argument`); with Models' box ticked the carried
+checkpoints' kept test results go, exactly I.1.3's files, checked with this
+workspace's binding; unticked, the registry is never opened; the record is
+read back from the drive; and `package_results` is imported only where a box
+is ticked (the import-site test, I.7.2 item 4).
+
 Module: tests/unit/test_package_export.py
 """
 from __future__ import annotations
 
+import ast
 import errno
 import json
 import os
@@ -30,10 +41,14 @@ pytest.importorskip("torch")
 pytest.importorskip("pronto")
 
 from tests.fixtures.package_world import (  # noqa: E402
+    LABEL,
     LAYOUT,
     build_world,
     copy_world,
+    export,
     export_request,
+    kept_reports,
+    lineage_of,
     run_dir,
     sha,
     tree,
@@ -62,7 +77,7 @@ PLANTED = ("runtime.json", "graph_view.json", "final_metrics.json", "config.yaml
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
-    return build_world(tmp_path_factory.mktemp("server-a"))
+    return build_world(tmp_path_factory.mktemp("server-a"), measured=True)
 
 
 @pytest.fixture
@@ -441,10 +456,24 @@ def test_every_file_and_folder_is_synced_and_dropped_from_the_cache_before_its_r
         events.append(("read", os.stat(path).st_ino))
         return real_sha(path)
 
+    real_scan = pt.scan_package
+
+    def scan(directory):
+        events.append(("scan", os.stat(Path(directory) / "shepherd-package.json").st_ino))
+        return real_scan(directory)
+
     monkeypatch.setattr(os, "fsync", fsync)
     monkeypatch.setattr(os, "posix_fadvise", advise)
     monkeypatch.setattr(pt, "file_sha256", read_back)
+    monkeypatch.setattr(pt, "scan_package", scan)
     package = _export(export_request(world, drive)).path
+    record = (package / "shepherd-package.json").stat().st_ino
+    # The record's own read-back (I.2.4): synced and dropped from the cache
+    # before the scan reads it from the drive.
+    scanned = next(i for i, e in enumerate(events) if e == ("scan", record))
+    assert any(e[0] == "advise" and e[1] == record and e[2] == os.POSIX_FADV_DONTNEED
+               for e in events[:scanned]), "the record was not dropped before its scan"
+    assert any(e[0] == "fsync" and e[1] == record for e in events[:scanned])
     synced_files = {event[1] for event in events if event[0] == "fsync"}
     synced_paths = {event[2] for event in events if event[0] == "fsync"}
     members = sorted(_members(package))
@@ -583,6 +612,12 @@ def _argv(request, progress: Path):
         args += ["--sources-dir", str(request.sources_dir)]
         for role, digest in request.sources.items():
             args += ["--source", f"{role}={digest}"]
+    if request.lineage:
+        from src.evaluation.package_transfer import lineage_argument
+
+        args += ["--lineage", lineage_argument(request.lineage)]
+    if request.registry is not None:
+        args += ["--results", "--registry", str(request.registry)]
     return args
 
 
@@ -670,3 +705,377 @@ def test_the_record_reads_back_as_the_package_record_of_its_export(mine):
     assert set(record["exporter"]) == {"revision", "dirty", "job_id"}
     assert all(not str(value).startswith("/") for value in record["workspace"].values())
     assert record["model"]["run"] == world.runs["disease"]
+
+
+# ---------------------------------------------------------------------------
+# The lineage (I.2.2, I.2.4)
+# ---------------------------------------------------------------------------
+def _child_alone(world, drive, **changes):
+    """The disease child's export with its base left out: the base as the
+    lineage the service would pass (`lineage_of` a whole package's record)."""
+    from src.kg.package_format import read_manifest
+
+    whole = export(world, drive, name="whole", job_id="package_export-20261201-000000-e9e9e9")
+    lineage = lineage_of(read_manifest(whole))
+    return export_request(world, drive, runs=((LAYOUT, world.runs["disease"]),),
+                          lineage=lineage, **changes), whole
+
+
+def test_ancestors_left_out_carry_only_the_model_s_run_with_its_lineage(mine):
+    from src.kg.package_format import read_manifest
+
+    world, drive = mine
+    request, whole = _child_alone(world, drive)
+    package = _export(request).path
+    manifest = read_manifest(package)
+    assert [(run.name, run.role) for run in manifest.runs] == [(world.runs["disease"], "model")]
+    assert manifest.lineage == request.lineage
+    assert [g.run for g in manifest.lineage] == [world.runs["base"]]
+    assert not [path for path in _members(package) if world.runs["base"] in path]
+    assert _members(package) < _members(whole)
+
+
+@pytest.mark.parametrize("case", ["another digest", "with its ancestors carried",
+                                  "a generation that is a carried run"])
+def test_a_lineage_that_does_not_meet_the_runs_is_refused(mine, case):
+    """I.2.4: the carried root's parent, as its checkpoints read here name it,
+    must be the lineage's last generation and one of its digests; a lineage
+    given with the base carried meets no run (it would join above the base);
+    and no generation may be a run the package carries (I.1.5, check 2)."""
+    world, drive = mine
+    request, whole = _child_alone(world, drive)
+    unmet = world.runs["disease"]
+    if case == "another digest":
+        top = request.lineage[-1]
+        request = replace(request, lineage=(replace(top, checkpoints=tuple(
+            (file, "0" * 63 + str(n)) for n, (file, _sha) in enumerate(top.checkpoints))),))
+    elif case == "with its ancestors carried":
+        base = replace(request.lineage[-1], run="20260901-000000_base_cccccc")
+        request = replace(request, runs=export_request(world, drive).runs, lineage=(base,))
+        unmet = world.runs["base"]
+    else:
+        # The child itself as a first generation, the base after it: a lineage
+        # that reads by its own rules and meets the child, yet states a run
+        # the package carries.
+        base = request.lineage[-1]
+        child = replace(base, run=world.runs["disease"], parent_run=None, parent_sha256=None,
+                        checkpoints=((("last.pt", request.model[3])),), files=2)
+        request = replace(request, lineage=(child, replace(
+            base, parent_run=child.run, parent_sha256=request.model[3])))
+    import shutil
+
+    shutil.rmtree(whole)
+    error = _refused(request, "usage", f"the lineage given does not meet the run {unmet}.")
+    assert error.stage == "checking"
+
+
+def _at_every_limit():
+    """32 generations of 16 files, every text at its 200-character limit:
+    about 193 kB once encoded (SPEC Deviations, lane Q1)."""
+    from src.kg.package_format import LINEAGE_FILES_MAX, LINEAGE_MAX, Generation
+
+    lineage = []
+    for n in range(LINEAGE_MAX):
+        run = f"{n:03d}" + "r" * 197
+        files = tuple((f"{k:02d}" + "f" * 195 + ".pt", f"{n:02x}{k:02x}" * 16)
+                      for k in range(LINEAGE_FILES_MAX))
+        parent = (lineage[-1].run, lineage[-1].checkpoints[0][1]) if lineage else (None, None)
+        lineage.append(Generation("gatv2", run, "t" * 200, "s" * 200, "o" * 200, "i" * 200,
+                                  "f" * 64, *parent, 99, files))
+    return tuple(lineage)
+
+
+def test_a_lineage_longer_than_an_argument_is_refused_in_words_and_today_s_names_pass(mine):
+    """Q1's open point (I.2.4): a lineage at every text limit passes Linux's
+    128 kB limit for one argument, so it cannot be passed on the command line
+    at all (the exec fails, E2BIG). It is refused before anything is read, in
+    words, by the one rule the export and the service's start share
+    (`lineage_argument`); a lineage of today's names, and an argument of the
+    bound's length, pass."""
+    from src.evaluation.package_transfer import (
+        LINEAGE_ARGUMENT_MAX,
+        TransferRefused,
+        lineage_argument,
+    )
+    from src.kg.package_format import encode_lineage
+
+    big = _at_every_limit()
+    text = encode_lineage(big)
+    assert len(text) > 128 * 1024 > LINEAGE_ARGUMENT_MAX
+    with pytest.raises(OSError) as caught:
+        subprocess.run([sys.executable, "-c", "pass", text], check=False)
+    assert caught.value.errno == errno.E2BIG
+    at_bound = subprocess.run([sys.executable, "-c", "import sys; print(len(sys.argv[1]))",
+                               "x" * LINEAGE_ARGUMENT_MAX], capture_output=True, text=True)
+    assert at_bound.stdout.strip() == str(LINEAGE_ARGUMENT_MAX)
+
+    with pytest.raises(TransferRefused) as refused:
+        lineage_argument(big)
+    assert (refused.value.reason, refused.value.stage) == ("usage", "checking")
+    assert refused.value.words.startswith("the record of the runs it was trained from takes ")
+    assert "Include the runs it was trained from" in refused.value.words
+
+    world, drive = mine
+    request, whole = _child_alone(world, drive)
+    assert len(lineage_argument(request.lineage)) <= LINEAGE_ARGUMENT_MAX
+    import shutil
+
+    shutil.rmtree(whole)
+    big_request = replace(request, lineage=big)
+    _refused(big_request, "usage", "the record of the runs it was trained from takes ")
+
+
+# ---------------------------------------------------------------------------
+# Test results (I.1.3, I.2.3, I.7.2 item 5)
+# ---------------------------------------------------------------------------
+def _registry_files(world):
+    (run_id, run), = kept_reports(world).items()
+    version = world.registry / "versions" / LABEL
+    return run_id, run, version
+
+
+def test_results_ticked_carry_exactly_the_carried_checkpoint_s_kept_results(mine):
+    from src.kg.package_format import read_manifest
+
+    world, drive = mine
+    run_id, run, version = _registry_files(world)
+    result = _export(export_request(world, drive, results=True))
+    package = result.path
+    results = {path for path in _members(package) if path.startswith("results/")}
+    assert results == {f"results/{LABEL}/cohort.json", f"results/{LABEL}/samples.json",
+                       f"results/{LABEL}/{run_id}/report.json",
+                       f"results/{LABEL}/{run_id}/ranks.json"}
+    for path in results:
+        source = (version / path.split("/", 2)[2]) if path.count("/") == 2 \
+            else run / path.rsplit("/", 1)[1]
+        assert sha(package / path) == sha(source), path
+    manifest = read_manifest(package)
+    (version_entry,) = manifest.results.versions
+    (report,) = manifest.results.reports
+    assert (version_entry.label, version_entry.kind) == (LABEL, "supplied")
+    assert (report.run_id, report.registered) == (run_id, True)
+    assert report.checkpoint_sha256 == sha(run_dir(world, "disease") / "checkpoints" / "last.pt")
+    assert result.results == manifest.results and result.staying == {"unchecked": 0,
+                                                                     "not_kept": 0}
+
+
+def test_results_unticked_never_open_the_registry(mine):
+    from tests.fixtures.opens import count_opens
+
+    world, drive = mine
+    with count_opens() as opens:
+        package = _export(export_request(world, drive)).path
+    registry = str(world.registry.resolve())
+    assert not [path for path in [*opens.counts, *opens.listings]
+                if path == registry or path.startswith(registry + os.sep)]
+    assert not [path for path in _members(package) if path.startswith("results/")]
+
+
+def test_results_ticked_open_only_what_a_result_is_checked_by(mine):
+    """I.7.2 item 5: the versions' ``cohort.json``, the runs named for a
+    carried checkpoint, the files of the version they were measured on, and
+    the ledger beside the carried checkpoint; never a usage history, notes, a
+    mark, a lock, ``sources/`` or a run named for another checkpoint."""
+    from tests.fixtures.opens import count_opens
+
+    world, drive = mine
+    run_id, run, version = _registry_files(world)
+    other = version / "reports" / f"20261201T000000Z-{'ab' * 6}-00000000"
+    other.mkdir()
+    (other / "report.json").write_text("{}")
+    (version / "reports" / "notes.jsonl").write_text("{}\n")
+    (run / "imported.json").write_text("{}")
+    never = [other / "report.json", version / "reports" / "notes.jsonl",
+             run / "imported.json", *sorted((version / "reports").glob("usage.jsonl*")),
+             *sorted((world.registry / "sources").iterdir())]
+    with count_opens() as opens:
+        _export(export_request(world, drive, results=True))
+    for path in never:
+        assert opens.opens(path) == 0, path
+    assert opens.listings.get(os.path.realpath(other), 0) == 0
+    allowed = {os.path.realpath(path) for path in (
+        version / "cohort.json", version / "samples.json", run / "report.json",
+        run / "ranks.json")}
+    registry = str(world.registry.resolve())
+    opened = {path for path in opens.counts if path.startswith(registry + os.sep)}
+    assert opened and opened <= allowed, sorted(opened - allowed)
+    ledger = run_dir(world, "disease") / "checkpoints" / "evaluations.json"
+    assert opens.opens(ledger) >= 1
+
+
+def test_results_are_checked_with_this_workspace_s_binding(mine, monkeypatch):
+    """S8: the child checks each result with the workspace's own binding
+    (I.2.3), so a result the target's binding check would refuse stays here,
+    counted, and the package carries none."""
+    import src.evaluation.package_results as pr
+    from src.evaluation.cohort_registry import CohortBindingMismatch
+    from src.evaluation.workspace_check import verify_workspace
+
+    world, drive = mine
+    bound, _cohorts, _digests, record = verify_workspace(world.workspace)
+    seen = []
+
+    def another_graph(manifest, graph, record_sha256):
+        seen.append((dict(graph), record_sha256))
+        raise CohortBindingMismatch("mapped against another graph", ["kg"])
+
+    monkeypatch.setattr(pr, "verify_cohort_binding", another_graph)
+    result = _export(export_request(world, drive, results=True))
+    assert seen == [(dict(bound), record.identity.sha256)]
+    assert result.results is None and result.staying == {"unchecked": 1, "not_kept": 0}
+    assert not [path for path in _members(result.path) if path.startswith("results/")]
+    assert json.loads((result.path / "shepherd-package.json").read_text())["results"] is None
+
+
+def test_a_record_the_drive_does_not_keep_is_refused_at_its_read_back(mine, monkeypatch):
+    """Decision row 6, I.2.4: the record is put on disk, dropped from the page
+    cache and read back from the drive; a record that reads back as other
+    bytes (still a valid record) is refused, and nothing is published."""
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    real = pt.publish_bytes
+
+    def kept_otherwise(target, data, **kwargs):
+        digest = real(target, data, **kwargs)
+        if Path(target).name == "shepherd-package.json":
+            Path(target).write_bytes(data + b" ")
+        return digest
+
+    monkeypatch.setattr(pt, "publish_bytes", kept_otherwise)
+    error = _refused(export_request(world, drive), "read_back",
+                     "the drive did not keep the package as written.")
+    assert error.stage == "publishing"
+
+
+def test_a_package_of_more_files_than_a_record_lists_is_refused(mine, monkeypatch):
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    monkeypatch.setattr(pt, "MAX_MEMBERS", 20)
+    _refused(export_request(world, drive, results=True), "not_exportable",
+             "the package would list more than 20 files.")
+
+
+def test_the_command_carries_a_lineage_and_test_results_and_says_what_went(mine, tmp_path):
+    from src.kg.package_format import read_manifest
+
+    world, drive = mine
+    request, whole = _child_alone(world, drive, results=True)
+    import shutil
+
+    shutil.rmtree(whole)
+    done = subprocess.run([sys.executable, str(SCRIPT), *_argv(request, tmp_path / "p.json")],
+                          capture_output=True, text=True, timeout=300, env=_env())
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "Test results: 1 carried, measured on 1 data version." in done.stdout
+    manifest = read_manifest(drive / request.name)
+    assert manifest.lineage == request.lineage and manifest.results is not None
+
+
+@pytest.mark.parametrize("extra, words", [
+    (["--results"], "--results and --registry go together"),
+    (["--registry", "/srv/registry"], "--results and --registry go together"),
+    (["--results", "--registry", "relative"], "--registry relative is not an absolute path"),
+    (["--lineage", "[{"], "--lineage is not a lineage: its record is not plain data"),
+    (["--lineage", "{}"], "--lineage is not a lineage: its record does not follow its format"),
+])
+def test_the_command_refuses_a_lineage_or_results_it_cannot_act_on(mine, tmp_path, extra,
+                                                                  words):
+    world, drive = mine
+    done = subprocess.run([sys.executable, str(SCRIPT),
+                           *_argv(export_request(world, drive), tmp_path / "p.json"), *extra],
+                          capture_output=True, text=True, timeout=300, env=_env())
+    assert done.returncode == 2 and words in done.stderr, done.stderr[-2000:]
+    assert not any(drive.iterdir())
+
+
+# ---------------------------------------------------------------------------
+# I.7.2 item 4: evaluation data's module, imported only where a box is ticked
+# ---------------------------------------------------------------------------
+#: The functions of each package module that may import `package_results`
+#: (each called only when a box is ticked or a record holds results).
+RESULTS_IMPORTERS = {
+    "src/evaluation/package_transfer.py": {"_export_results", "_import_results"},
+    "src/api/services/packages.py": {"_results_plan", "_results_preview"},
+}
+
+
+def _results_imports(path: Path):
+    """Each import of `src.evaluation.package_results` in `path`, by the
+    function it sits in (None at module level)."""
+    tree_ = ast.parse(path.read_text(encoding="utf-8"))
+    found = []
+
+    def visit(node, function):
+        for child in ast.iter_child_nodes(node):
+            inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                else function
+            if isinstance(child, ast.ImportFrom) and (
+                    child.module == "src.evaluation.package_results"
+                    or (child.module == "src.evaluation"
+                        and any(alias.name == "package_results" for alias in child.names))):
+                found.append(function)
+            elif isinstance(child, ast.Import) and any(
+                    alias.name.startswith("src.evaluation.package_results")
+                    for alias in child.names):
+                found.append(function)
+            visit(child, inner)
+
+    visit(tree_, None)
+    return found
+
+
+def test_package_results_is_imported_only_where_a_box_is_ticked():
+    for name, allowed in RESULTS_IMPORTERS.items():
+        found = _results_imports(REPO / name)
+        assert set(found) <= allowed, (name, found)
+    assert sorted(_results_imports(REPO / "src/evaluation/package_transfer.py")) == [
+        "_export_results", "_import_results"]
+
+
+def test_the_import_site_check_sees_a_module_level_import(tmp_path):
+    planted = tmp_path / "planted.py"
+    planted.write_text("from src.evaluation import package_results\n"
+                       "def _export_results():\n"
+                       "    import src.evaluation.package_results as pr\n")
+    assert _results_imports(planted) == [None, "_export_results"]
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"task": None, "lineage": "base"}, "a workspace package carries no lineage and no test"),
+    ({"task": None, "results": True}, "a workspace package carries no lineage and no test"),
+    ({"registry": Path("relative")}, "the results registry is named by its absolute path"),
+])
+def test_a_request_that_cannot_carry_a_lineage_or_results_is_refused_first(mine, changes,
+                                                                           words):
+    world, drive = mine
+    changes = dict(changes)
+    if changes.get("lineage") == "base":
+        request, whole = _child_alone(world, drive)
+        import shutil
+
+        shutil.rmtree(whole)
+        changes["lineage"] = request.lineage
+    _refused(export_request(world, drive, **changes), "usage", words)
+
+
+def test_a_test_result_changed_while_it_is_copied_is_refused(mine, monkeypatch):
+    """I.2.5: a kept report replaced between its check and its copy (at its
+    size, so only the digest its reader gave tells): refused by its run id."""
+    import src.evaluation.package_transfer as pt
+
+    world, drive = mine
+    run_id, run, _version = _registry_files(world)
+    real = pt.copy_member
+
+    def replaced(source, target, **kwargs):
+        if Path(source) == run / "ranks.json":
+            data = bytearray(Path(source).read_bytes())
+            data[len(data) // 2] ^= 1
+            Path(source).write_bytes(bytes(data))
+        return real(source, target, **kwargs)
+
+    monkeypatch.setattr(pt, "copy_member", replaced)
+    _refused(export_request(world, drive, results=True), "changed",
+             f"the test results of {run_id} changed while they were copied.")

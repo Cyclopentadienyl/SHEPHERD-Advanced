@@ -6,15 +6,21 @@ files (`tests/fixtures/sources/`) got into a source store by the real
 acquisition, a workspace built from them by `build_workspace` (so its dataset
 record names the four by digest), and a base with its children trained on it
 by `tests/fixtures/trained_children.py` (a gene child derives the gene
-fixture first). A test that changes A's files works on its own copy
+fixture first). With `measured`, A also keeps a results registry (lane Q3,
+2026-12-02): a supplied data version imported from the workspace's own graph
+by the registry's importer, and the disease child's ``last.pt`` measured on
+it by the real measurement (`scripts/measure_scorer.py --record`), its
+report kept in the version's store and registered in the ledger beside the
+checkpoint. A test that changes A's files works on its own copy
 (`copy_world`).
 
 **A package** is written by the real export (`export_request`,
 `src.evaluation.package_transfer.export_package`). A hostile one is made from
 a good one: `restamp` replaces a member's bytes and makes the record agree
-with them again (its digests, sizes, checkpoint entries, sources and
-fingerprint, re-encoded by `encode_manifest`), so a reader, not the record,
-must refuse it; `drop` takes a member out of the files and the record;
+with them again (its digests, sizes, sources, fingerprint, the test results'
+digests, and a checkpoint's entry as its own record says it, read as the
+import reads it, re-encoded by `encode_manifest`), so a reader, not the
+record, must refuse it; `drop` takes a member out of the files and the record;
 `write_record` writes a record's JSON as given, for one the record's own
 reader refuses.
 
@@ -36,6 +42,8 @@ FILES = {"mondo": "mondo.obo", "hpo": "hp.obo", "phenotype_hpoa": "phenotype.hpo
          "genes_to_phenotype": "genes_to_phenotype.txt"}
 LAYOUT = "gatv2"
 WORKSPACE = "fixture"
+#: The data version a measured server A keeps, and the role it was imported for.
+LABEL = "fixture-cohort"
 
 
 def sha(data_or_path: Any) -> str:
@@ -47,7 +55,8 @@ def sha(data_or_path: Any) -> str:
 class World:
     """One server's folders: its workspaces root and the workspace in it, its
     source store and the digests kept there by role, the workspace's
-    fingerprint and its runs by task (``base``, ``disease``, ``gene``)."""
+    fingerprint, its runs by task (``base``, ``disease``, ``gene``) and, once
+    measured, its results registry."""
 
     home: Path
     root: Path
@@ -56,14 +65,16 @@ class World:
     digests: Mapping[str, str]
     fingerprint: str
     runs: Mapping[str, str]
+    registry: Optional[Path] = None
 
 
 def build_world(home: Path, tasks: Tuple[str, ...] = ("disease",), *,
-                fixture: bool = True) -> World:
+                fixture: bool = True, measured: bool = False) -> World:
     """Server A in `home` (module docstring), CPU: a base and a child per
     task in `tasks` (5 s for a disease child; a gene child takes about 25 s
-    more), and, with `fixture`, the gene fixture derived for the workspace
-    (as a gene child derives it first)."""
+    more), with `fixture` the gene fixture derived for the workspace (as a
+    gene child derives it first), and with `measured` its results registry,
+    the disease child measured and registered there (`measure`)."""
     from src.evaluation.workspace_check import verify_workspace
     from src.kg import source_store
     from src.kg.acquire import AcquireItem, acquire
@@ -99,8 +110,50 @@ def build_world(home: Path, tasks: Tuple[str, ...] = ("disease",), *,
 
         derive(workspace, distractors=DEMO_FIXTURE_DISTRACTORS)
     runs = {"base": BASE_RUN, **{task: CHILD_RUNS[task] for task in tasks}}
-    return World(home, workspace.parent, workspace, sources, digests,
-                 sha(workspace / "split_manifest.json"), runs)
+    world = World(home, workspace.parent, workspace, sources, digests,
+                  sha(workspace / "split_manifest.json"), runs)
+    return measure(world) if measured else world
+
+
+def measure(world: World, task: str = "disease") -> World:
+    """`world` with its results registry (``<home>/registry``): the supplied
+    data version `LABEL` imported from the workspace's own graph by the
+    registry's importer (`tests/fixtures/registered_cohort.py`), and the
+    `task` child's ``last.pt`` measured on it by the real measurement
+    (`measure_scorer.main(... --record)`, CPU), which keeps its report in the
+    version's store and registers it beside the checkpoint, with the
+    registry as the deployment's (``SHEPHERD_REGISTRY``, put back after)."""
+    import sys
+
+    from src.config.server_settings import ENV_REGISTRY
+    from tests.fixtures.registered_cohort import (
+        graph_source_cases,
+        import_version,
+        write_source,
+    )
+
+    registry = world.home / "registry"
+    registry.mkdir()
+    import_version(registry, world.workspace,
+                   write_source(world.home / "cases.json", graph_source_cases(world.workspace)),
+                   label=LABEL, role="test")
+    sys.path.insert(0, str(REPO / "scripts"))
+    import measure_scorer
+
+    before = os.environ.get(ENV_REGISTRY)
+    os.environ[ENV_REGISTRY] = str(registry)
+    try:
+        code = measure_scorer.main([
+            "--mode", task, "--checkpoint", str(run_dir(world, task) / "checkpoints" / "last.pt"),
+            "--data-dir", str(world.workspace), "--cohort", LABEL, "--registry", str(registry),
+            "--device", "cpu", "--record"])
+    finally:
+        if before is None:
+            os.environ.pop(ENV_REGISTRY, None)
+        else:
+            os.environ[ENV_REGISTRY] = before
+    assert code == 0, code
+    return replace(world, registry=registry)
 
 
 def copy_world(world: World, home: Path) -> World:
@@ -109,7 +162,17 @@ def copy_world(world: World, home: Path) -> World:
     shutil.copytree(world.home, home, symlinks=True, dirs_exist_ok=True)
     return replace(world, home=home, root=home / world.root.relative_to(world.home),
                    workspace=home / world.workspace.relative_to(world.home),
-                   sources=home / world.sources.relative_to(world.home))
+                   sources=home / world.sources.relative_to(world.home),
+                   registry=None if world.registry is None
+                   else home / world.registry.relative_to(world.home))
+
+
+def kept_reports(world: World) -> Dict[str, Path]:
+    """Each kept report's run directory in `world`'s registry by its run id
+    (``versions/<label>/reports/<run_id>``, holding a ``report.json``)."""
+    assert world.registry is not None
+    return {path.name: path for path in sorted(
+        (world.registry / "versions").glob("*/reports/*")) if (path / "report.json").is_file()}
 
 
 def run_dir(world: World, task: str) -> Path:
@@ -118,9 +181,11 @@ def run_dir(world: World, task: str) -> Path:
 
 def export_request(world: World, transfer: Path, *, name: str = "fixture-20261201",
                    task: Optional[str] = "disease", sources: bool = True,
+                   results: bool = False,
                    job_id: str = "package_export-20261201-000000-e0e0e0", **changes: Any):
     """The export of `world`'s workspace (``task`` None) or of its `task`
-    child with the base, into `transfer`, with its source files or not."""
+    child with the base, into `transfer`, with its source files or not, and
+    with `results` its registry's test results of the carried checkpoints."""
     from src.evaluation.package_transfer import ExportRequest
 
     runs: Tuple[Tuple[str, str], ...] = ()
@@ -135,7 +200,8 @@ def export_request(world: World, transfer: Path, *, name: str = "fixture-2026120
         workspace_dir=world.workspace, workspace_name=WORKSPACE,
         fingerprint=world.fingerprint, runs=runs, model=model,
         sources_dir=world.sources if sources else None,
-        sources=dict(world.digests) if sources else {}, job_id=job_id)
+        sources=dict(world.digests) if sources else {}, job_id=job_id,
+        registry=world.registry if results else None)
     return replace(request, **changes)
 
 
@@ -146,10 +212,54 @@ def export(world: World, transfer: Path, **kwargs: Any) -> Path:
     return export_package(export_request(world, transfer, **kwargs), progress=None).path
 
 
+def lineage_of(manifest: Any) -> Tuple[Any, ...]:
+    """The generations of `manifest`'s ancestor runs as a package that leaves
+    them out states them (SPEC I.1.2), base first: each from its run entry's
+    words for its ``last.pt``, its checkpoints the files the run under it
+    names first, then ``last.pt``, then the rest by name; the dataset the
+    package's fingerprint. What the service's plan passes as ``--lineage``
+    when the ancestors box is unticked (lane Q5)."""
+    from src.kg.package_format import LINEAGE_FILES_MAX, Generation
+
+    named = {(entry.parent_run, entry.parent_sha256) for run in manifest.runs
+             for entry in run.checkpoints}
+    out = []
+    for run in manifest.runs:
+        if run.role != "ancestor":
+            continue
+        top = next((entry for entry in run.checkpoints if entry.file == "last.pt"),
+                   run.checkpoints[0])
+        files = sorted(run.checkpoints, key=lambda entry: (
+            (run.name, entry.sha256) not in named, entry.file != "last.pt", entry.file))
+        out.append(Generation(
+            run.layout, run.name, top.task, top.stage, top.operation, top.family_id,
+            manifest.fingerprint, top.parent_run, top.parent_sha256, len(run.checkpoints),
+            tuple((entry.file, entry.sha256) for entry in files[:LINEAGE_FILES_MAX])))
+    return tuple(out)
+
+
 def record_sha(package: Path) -> str:
     from src.kg.package_format import MANIFEST_NAME
 
     return sha(Path(package) / MANIFEST_NAME)
+
+
+def _entry_said(target: Path, listed: Any) -> Any:
+    """The checkpoint entry the file at `target` says by its own record, read
+    as the import reads it (`read_checkpoint`, `read_model_record`,
+    `package_transfer._facts`), since the import holds the record's words to
+    the bytes (SPEC I.3.2); None for a file whose record cannot be read (a
+    reader then refuses it)."""
+    from src.evaluation.package_transfer import _facts
+    from src.models.bundle.record import read_model_record
+    from src.utils.checkpoint_io import read_checkpoint
+
+    try:
+        read = read_checkpoint(target, map_location="cpu", weights_only=True)
+        record = read_model_record(read.checkpoint)
+        return _facts(listed.file, read.identity.sha256, read.checkpoint, record).entry
+    except Exception:  # noqa: BLE001 - any file its readers refuse keeps the listed words
+        return None
 
 
 def restamp(package: Path, path: str, data: bytes) -> str:
@@ -173,11 +283,23 @@ def restamp(package: Path, path: str, data: bytes) -> str:
 
     def entry(layout: str, run: str, checkpoint: CheckpointEntry) -> CheckpointEntry:
         here = f"runs/{layout}/{run}/checkpoints/{checkpoint.file}"
-        return replace(checkpoint, sha256=new) if here == path else checkpoint
+        if here != path:
+            return checkpoint
+        return _entry_said(target, checkpoint) or replace(checkpoint, sha256=new)
 
     model = manifest.model
     if model is not None and f"runs/{model[0]}/{model[1]}/checkpoints/{model[2]}" == path:
         model = (*model[:3], new)
+    results = manifest.results
+    if results is not None:
+        results = replace(
+            results,
+            versions=tuple(replace(version, manifest_sha256=new)
+                           if f"results/{version.label}/cohort.json" == path else version
+                           for version in results.versions),
+            reports=tuple(replace(report, report_sha256=new)
+                          if f"results/{report.label}/{report.run_id}/report.json" == path
+                          else report for report in results.reports))
     changed = replace(
         manifest, sha256="",
         members=tuple(Member(path, len(data), new) if member == old else member
@@ -188,7 +310,7 @@ def restamp(package: Path, path: str, data: bytes) -> str:
         sources=tuple(replace(source, sha256=new) if f"sources/{source.filename}" == path
                       else source for source in manifest.sources),
         fingerprint=new if path == "workspace/split_manifest.json" else manifest.fingerprint,
-        model=model)
+        model=model, results=results)
     record = encode_manifest(changed)
     (package / MANIFEST_NAME).write_bytes(record)
     return sha(record)
@@ -244,6 +366,7 @@ def tree(directory: Path) -> Dict[str, str]:
     return out
 
 
-__all__ = ["FILES", "LAYOUT", "SOURCES", "WORKSPACE", "World", "build_world", "copy_world",
-           "drop", "export", "export_request", "record_of", "record_sha", "restamp",
-           "run_dir", "sha", "tree", "write_record"]
+__all__ = ["FILES", "LABEL", "LAYOUT", "SOURCES", "WORKSPACE", "World", "build_world",
+           "copy_world", "drop", "export", "export_request", "kept_reports", "lineage_of",
+           "measure", "record_of", "record_sha", "restamp", "run_dir", "sha", "tree",
+           "write_record"]

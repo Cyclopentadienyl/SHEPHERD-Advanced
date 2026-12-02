@@ -17,6 +17,21 @@ driver that records every call to the readers the import makes
 refused with its words, exit 1, B's folders unchanged, and the readers called
 only where the table says a reader refuses.
 
+**Lane Q3 (SPEC I.3, I.8, 2026-12-02).** Server A keeps a results registry
+with the disease child measured on a data version and registered
+(`build_world(measured=True)`), and writes two more packages: the child with
+its test results (``results``), and the child alone with its base as lineage
+(``child``). Decision 6: a member whose bytes are not the listed ones fails
+the import before anything is copied, whether the import would add it or
+not; a source its dataset record does not name and a reused workspace's
+file its split manifest does not bind fail at ``workspace``; a source whose
+received bytes differ fails after the acquisition, saying what was kept; a
+checkpoint's record words other than its bytes, and a lineage its child's
+bytes do not name, fail at ``models``; test results are checked by the
+registry's own readers whether added or not, not added (▲) without a usable
+registry or one that holds other data under their label, and a result that
+fails its check fails the whole import, leaving no ``<registry>/.incoming``.
+
 Module: tests/unit/test_package_import.py
 """
 from __future__ import annotations
@@ -40,10 +55,12 @@ pytest.importorskip("torch")
 pytest.importorskip("pronto")
 
 from tests.fixtures.package_world import (  # noqa: E402
+    LABEL,
     LAYOUT,
     build_world,
     drop,
     export,
+    lineage_of,
     record_of,
     record_sha,
     restamp,
@@ -61,24 +78,36 @@ JOB = "package_import-20261201-000000-f0f0f0"
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
     """Server A with a base, a disease and a gene child (the gene child
-    derives the workspace's gene fixture)."""
+    derives the workspace's gene fixture), and a results registry with the
+    disease child measured and registered."""
     return build_world(tmp_path_factory.mktemp("server-a"), tasks=("disease", "gene"),
-                       fixture=False)
+                       fixture=False, measured=True)
 
 
 @pytest.fixture(scope="module")
 def made(world, tmp_path_factory):
     """A's packages, each written once by the real export: the disease child
-    with its sources (``model``), the gene child without (``gene``), and the
-    workspace alone (``workspace``)."""
+    with its sources (``model``), the gene child without (``gene``), the
+    workspace alone (``workspace``), the disease child with its sources and
+    its test results (``results``), and the disease child alone, its base left
+    out as lineage (``child``)."""
+    from src.kg.package_format import read_manifest
+
     drive = tmp_path_factory.mktemp("drive")
-    return {
+    made = {
         "model": export(world, drive, name="model", task="disease"),
         "gene": export(world, drive, name="gene", task="gene", sources=False,
                        job_id="package_export-20261201-000000-e1e1e1"),
         "workspace": export(world, drive, name="workspace", task=None, sources=False,
                             job_id="package_export-20261201-000000-e2e2e2"),
+        "results": export(world, drive, name="results", task="disease", results=True,
+                          job_id="package_export-20261201-000000-e3e3e3"),
     }
+    made["child"] = export(world, drive, name="child", task="disease", sources=False,
+                           runs=((LAYOUT, world.runs["disease"]),),
+                           lineage=lineage_of(read_manifest(made["model"])),
+                           job_id="package_export-20261201-000000-e4e4e4")
+    return made
 
 
 @pytest.fixture
@@ -103,6 +132,18 @@ def b(tmp_path):
     root.mkdir(parents=True)
     sources.mkdir()
     return root, sources
+
+
+@pytest.fixture
+def reg(tmp_path, monkeypatch):
+    """Server B's results registry, empty, and the deployment's
+    (``SHEPHERD_REGISTRY``), so a registration's own check takes it."""
+    from src.config.server_settings import ENV_REGISTRY
+
+    folder = tmp_path / "b" / "registry"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv(ENV_REGISTRY, str(folder))
+    return folder
 
 
 def _request(package: Path, b, **changes):
@@ -132,7 +173,7 @@ class _Said:
     each item's last level."""
 
     def __init__(self):
-        self.stages, self.items = [], {}
+        self.stages, self.items, self.said = [], {}, {}
 
     def stage(self, name, **_kwargs):
         self.stages.append(name)
@@ -140,8 +181,9 @@ class _Said:
     def advance(self, *_args, **_kwargs):
         pass
 
-    def item(self, key, level, **_kwargs):
+    def item(self, key, level, **kwargs):
         self.items[key] = level
+        self.said[key] = kwargs
 
     def check_parent(self):
         pass
@@ -249,12 +291,36 @@ def test_without_a_source_files_folder_the_workspace_and_models_are_added(pkg, b
         ("not_kept", "no source files folder is set")}
 
 
-def test_a_source_file_its_reader_refuses_is_not_kept_and_the_import_goes_on(pkg, b):
-    """hp.obo holding annotation rows: refused by the build's own reader,
-    not kept, and the workspace and its models are added (exit 0)."""
+#: The import command with this server's source reader refusing the HPO file
+#: (a reader of this revision stricter than the exporter's): decision 4's case.
+STRICTER = textwrap.dedent('''
+    import runpy, sys
+    sys.path.insert(0, {repo!r})
+    import src.kg.acquire as acquire
+    from src.kg.source_store import SourceRefused
+    real = acquire.verify_source
+    def stricter(role, path):
+        if role == "hpo":
+            raise SourceRefused("this server's reader refuses it.", level_reached="received")
+        return real(role, path)
+    acquire.verify_source = stricter
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+def test_a_source_file_its_reader_refuses_is_not_kept_and_the_import_goes_on(pkg, b,
+                                                                            tmp_path):
+    """Decision 4 kept (I.8): an intact source file (its bytes the record's and
+    the one its dataset record names) that this server's reader refuses is not
+    kept, and the workspace and its models are added (exit 0). *Until lane Q3
+    this test restamped hp.obo with annotation rows; that is now I.3.2's
+    source its dataset record does not name, which fails the import
+    (`test_a_source_its_dataset_record_does_not_name_fails_before_anything_is_acquired`).*"""
     package = pkg()
-    restamp(package, "sources/hp.obo", (package / "sources" / "phenotype.hpoa").read_bytes())
-    done = _run_command(_argv(_request(package, b)))
+    driver = tmp_path / "stricter.py"
+    driver.write_text(STRICTER.format(repo=str(REPO), script=str(SCRIPT)))
+    done = _run_command(_argv(_request(package, b)), script=driver)
     assert done.returncode == 0, done.stderr[-2000:]
     assert "HPO: not kept." in done.stdout
     root, sources = b
@@ -571,11 +637,28 @@ def test_no_checkpoint_is_unpickled_before_its_digest_and_only_weights_only(worl
                         lambda p, **k: read.append((str(p), k)) or real_read(p, **k))
     _refused(package, b, "differs", f"{path} does not match the package: its checksum "
                                     "(SHA-256) differs")
-    assert read, "the base's checkpoints were read before the child's"
-    assert not [path for path, _k in read if world.runs["disease"] in path]
+    # Decision 6 (I.3.2): every member is hashed before anything is copied, so
+    # no checkpoint of the package is read, not even the base's before it.
+    assert read == [] and loads == [], (read, loads)
+    _untouched(b)
+
+
+def test_every_checkpoint_read_is_weights_only_and_bound_to_its_digest(world, pkg, b,
+                                                                       monkeypatch):
+    import torch
+
+    import src.evaluation.package_transfer as pt
+
+    loads, read = [], []
+    real_load, real_read = torch.load, pt.read_checkpoint
+    monkeypatch.setattr(torch, "load", lambda *a, **k: loads.append(k) or real_load(*a, **k))
+    monkeypatch.setattr(pt, "read_checkpoint",
+                        lambda p, **k: read.append((str(p), k)) or real_read(p, **k))
+    _import(pkg(), b)
+    assert {Path(p).parent.parent.name for p, _k in read} == {
+        world.runs["base"], world.runs["disease"]}
     assert all(k["weights_only"] is True and k["expected_sha256"] for _p, k in read), read
     assert loads and all(call.get("weights_only") is True for call in loads), loads
-    _untouched(b)
 
 
 def test_the_import_record_is_written_and_never_read_by_a_check(pkg, b, monkeypatch):
@@ -668,6 +751,8 @@ def _argv(request, progress=None):
     args += ["--name", request.name] if request.name else ["--into", request.into]
     if request.sources_dir is not None:
         args += ["--sources-dir", str(request.sources_dir)]
+    if request.registry is not None:
+        args += ["--registry", str(request.registry)]
     if progress is not None:
         args += ["--progress-file", str(progress)]
     return args
@@ -1124,7 +1209,8 @@ def _digests(directory: Path, pattern: str):
             for path in sorted(directory.glob(pattern))}
 
 
-def _round_trip(tmp_path, a_workspace: Path, runs, model, *, a_sources=None, digests=None):
+def _round_trip(tmp_path, a_workspace: Path, runs, model, *, a_sources=None, digests=None,
+                a_registry=None, b_registry=None):
     import src.api.services.training_manager as tm
 
     manager = tm.TrainingManager()
@@ -1144,6 +1230,8 @@ def _round_trip(tmp_path, a_workspace: Path, runs, model, *, a_sources=None, dig
         args += ["--sources-dir", str(a_sources)]
         args += [arg for role, digest in digests.items()
                  for arg in ("--source", f"{role}={digest}")]
+    if a_registry is not None:
+        args += ["--results", "--registry", str(a_registry)]
     _ran(manager, "package_export", args,
          {"workspace": a_workspace.name, "package": "demo-20261201", "contents": "model",
           "model": None, "runs": list(runs), "include_sources": a_sources is not None,
@@ -1155,14 +1243,18 @@ def _round_trip(tmp_path, a_workspace: Path, runs, model, *, a_sources=None, dig
     root, sources = tmp_path / "b" / "workspaces", tmp_path / "b" / "sources"
     root.mkdir(parents=True)
     sources.mkdir()
-    _ran(manager, "package_import",
-         ["--package-dir", str(package), "--manifest-sha256", record_sha(package),
-          "--device", str(device), "--workspaces-root", str(root), "--name", "demo",
-          "--sources-dir", str(sources)],
-         {"package": "demo-20261201", "manifest_sha256": record_sha(package),
-          "workspaces_root": str(root), "sources_dir": str(sources),
-          "workspace": {"action": "new", "name": "demo"}, "runs": list(runs), "sources": []},
-         [root / ".build-{job_id}", sources / ".incoming" / "{job_id}"])
+    args = ["--package-dir", str(package), "--manifest-sha256", record_sha(package),
+            "--device", str(device), "--workspaces-root", str(root), "--name", "demo",
+            "--sources-dir", str(sources)]
+    owned = [root / ".build-{job_id}", sources / ".incoming" / "{job_id}"]
+    if b_registry is not None:
+        args += ["--registry", str(b_registry)]
+        owned.append(b_registry / ".incoming" / "{job_id}")
+    status = _ran(manager, "package_import", args,
+                  {"package": "demo-20261201", "manifest_sha256": record_sha(package),
+                   "workspaces_root": str(root), "sources_dir": str(sources),
+                   "workspace": {"action": "new", "name": "demo"}, "runs": list(runs),
+                   "sources": []}, owned)
     b_workspace = root / "demo"
     # 1. The dataset fingerprint, byte for byte.
     assert sha(b_workspace / "split_manifest.json") == fingerprint
@@ -1172,6 +1264,8 @@ def _round_trip(tmp_path, a_workspace: Path, runs, model, *, a_sources=None, dig
             _digests(a_workspace, f"runs/{LAYOUT}/{run}/checkpoints/*.pt")
     assert _digests(b_workspace, "runs/*/*/checkpoints/*.pt")
     assert sorted(p.name for p in (b_workspace / "runs" / LAYOUT).iterdir()) == sorted(runs)
+    if b_registry is not None:
+        return b_workspace, sources, status
     return b_workspace, sources
 
 
@@ -1207,3 +1301,451 @@ def test_a_built_workspace_its_models_and_its_source_files_move_through_the_runn
         assert sha(b_file) == sha(a_file) == digest
     assert ".incoming" not in os.listdir(sources)
     assert not [n for n in os.listdir(b_workspace.parent) if n.startswith(".")]
+
+
+# ---------------------------------------------------------------------------
+# Decision 6 (SPEC I.3.2): every listed member read and hashed once, before
+# anything is copied, acquired or published, whether this import adds it or not
+# ---------------------------------------------------------------------------
+def _flip(package: Path, path: str) -> None:
+    """One byte of the member `path` changed, at its listed size: only its
+    digest tells the two apart."""
+    target = package / path
+    data = bytearray(target.read_bytes())
+    data[len(data) // 2] ^= 1
+    target.unlink()
+    target.write_bytes(bytes(data))
+
+
+def _copy(made, drive: Path, kind: str, name: str) -> Path:
+    """`made[kind]` copied onto this test's drive as the package `name`."""
+    return Path(shutil.copytree(made[kind], drive / name, symlinks=True))
+
+
+def _state(*folders: Path):
+    return [tree(folder) if folder.exists() else None for folder in folders]
+
+
+def _member_of(package: Path, prefix: str, suffix: str = "") -> str:
+    return next(entry["path"] for entry in record_of(package)["files"]
+                if entry["path"].startswith(prefix) and entry["path"].endswith(suffix))
+
+
+def _base(world) -> str:
+    return f"runs/{LAYOUT}/{world.runs['base']}/"
+
+
+#: (case, the package, the member changed, B made ready first (a package to
+#: import before), how the import is asked). Each member is one this import
+#: would not copy, or would copy only later, so the pass alone refuses it.
+CHANGED = [
+    ("a source to add", "model", lambda w: "sources/hp.obo", None, {}),
+    ("a source already kept", "model", lambda w: "sources/hp.obo", "model",
+     {"name": "second"}),
+    ("a source with no folder set", "model", lambda w: "sources/hp.obo", None,
+     {"sources_dir": None}),
+    ("workspace/kg.json into an existing workspace", "gene", lambda w: "workspace/kg.json",
+     "workspace", {"name": None, "into": "fixture"}),
+    ("a checkpoint of a run already here", "model",
+     lambda w: f"{_base(w)}checkpoints/last.pt", "model", {"name": None, "into": "fixture"}),
+    ("a log of a run already here", "model", lambda w: ("log", f"{_base(w)}logs/"), "model",
+     {"name": None, "into": "fixture"}),
+    ("a fixture file when one is here", "gene",
+     lambda w: "workspace/derived/gene_fixture/train_samples.json", "workspace",
+     {"name": None, "into": "fixture"}),
+    ("a results member with a registry", "results",
+     lambda w: ("result", f"results/{LABEL}/", "ranks.json"), None, {"registry": "reg"}),
+    ("a results member without one (none set, or the import box unticked)", "results",
+     lambda w: ("result", f"results/{LABEL}/", "ranks.json"), None, {}),
+]
+
+
+@pytest.mark.parametrize("case, kind, member, before, changes", CHANGED,
+                         ids=[case for case, *_ in CHANGED])
+def test_a_member_whose_bytes_are_not_listed_fails_the_import_before_anything_is_added(
+        world, made, drive, b, reg, case, kind, member, before, changes):
+    """I.3.2, I.8: a wrong digest at the right size, for each member an import
+    would not copy (or not yet), fails at ``reading``, naming the path and the
+    check; B's workspaces, source files folder and registry are unchanged."""
+    if before is not None:
+        _import(_copy(made, drive, before, "first"), b,
+                job_id="package_import-20261201-000000-f6f6f6")
+    package = _copy(made, drive, kind, "changed")
+    path = member(world)
+    if isinstance(path, tuple):
+        path = _member_of(package, *path[1:])
+    _flip(package, path)
+    root, sources = b
+    was = _state(root, sources, reg)
+    changes = {key: reg if value == "reg" else value for key, value in changes.items()}
+    error = _refused(package, b, "differs",
+                     f"{path} does not match the package: its checksum (SHA-256) differs.",
+                     **changes)
+    assert error.stage == "reading"
+    assert _state(root, sources, reg) == was
+
+
+def test_a_changed_member_through_the_command_exits_1_and_says_so(world, made, drive, b, reg,
+                                                                tmp_path):
+    package = _copy(made, drive, "results", "changed")
+    path = _member_of(package, f"results/{LABEL}/", "report.json")
+    _flip(package, path)
+    done = _run_command(_argv(_request(package, b, registry=reg), tmp_path / "p.json"))
+    assert done.returncode == 1, done.stdout[-2000:]
+    assert done.stderr.strip().splitlines()[-1] == (
+        f"Not imported: {path} does not match the package: its checksum (SHA-256) differs.")
+    _untouched(b)
+    assert list(reg.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# The two fingerprint checks (I.3.2, S2 and S5), at ``workspace``
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("existing", [False, True], ids=["new workspace", "existing workspace"])
+def test_a_source_its_dataset_record_does_not_name_fails_before_anything_is_acquired(
+        made, drive, b, existing):
+    """An intact ``sources/hp.obo`` (restamped: its bytes are the listed ones)
+    that is not the source the workspace's dataset record names fails into a
+    new and an existing workspace alike, before any source is acquired."""
+    changes = {}
+    if existing:
+        _import(_copy(made, drive, "workspace", "first"), b)
+        changes = {"name": None, "into": "fixture",
+                   "job_id": "package_import-20261201-000000-f7f7f7"}
+    package = _copy(made, drive, "model", "unnamed")
+    restamp(package, "sources/hp.obo", (package / "sources" / "phenotype.hpoa").read_bytes())
+    root, sources = b
+    was = _state(root, sources)
+    error = _refused(package, b, "differs",
+                     "sources/hp.obo is not the source its workspace's dataset record names: "
+                     "its checksum (SHA-256) differs.", **changes)
+    assert error.stage == "workspace"
+    assert _state(root, sources) == was and os.listdir(sources) == []
+
+
+def test_a_workspace_file_its_split_manifest_does_not_bind_fails_into_either_workspace(
+        made, drive, b):
+    """An intact ``workspace/kg.json`` its split manifest does not bind fails
+    into an existing workspace by its digest here (S5), as into a new one by
+    the readers on its staging."""
+    _import(_copy(made, drive, "workspace", "first"), b)
+    package = _copy(made, drive, "gene", "unbound")
+    restamp(package, "workspace/kg.json", (package / "workspace" / "kg.json").read_bytes() + b" ")
+    root, sources = b
+    was = _state(root, sources)
+    error = _refused(package, b, "differs",
+                     "workspace/kg.json is not the file its split manifest binds: its checksum "
+                     "(SHA-256) differs.", name=None, into="fixture",
+                     job_id="package_import-20261201-000000-f8f8f8")
+    assert error.stage == "workspace"
+    _refused(package, b, "workspace", "the package's workspace does not pass its own checks",
+             name="other", job_id="package_import-20261201-000000-f9f9f9")
+    assert _state(root, sources) == was
+
+
+def test_other_bytes_received_after_the_pass_fail_the_import_and_say_what_was_kept(
+        made, drive, b, monkeypatch):
+    """The residual of I.3.2: the drive gives other bytes of a source at the
+    acquisition than the pass hashed. The import fails (``differs``), nothing
+    of the workspace is added, and the source files the acquisition kept stay,
+    said in the words."""
+    import src.evaluation.package_transfer as pt
+
+    package = _copy(made, drive, "model", "residual")
+    real = pt.acquire
+
+    def changed_on_the_drive(root, items, **kwargs):
+        _flip(package, "sources/phenotype.hpoa")
+        return real(root, items, **kwargs)
+
+    monkeypatch.setattr(pt, "acquire", changed_on_the_drive)
+    _refused(package, b, "differs",
+             "sources/phenotype.hpoa does not match the package: its checksum (SHA-256) "
+             "differs. Added before it stopped: 3 source files.")
+    root, sources = b
+    assert os.listdir(root) == []
+    assert sorted(os.listdir(sources)) == ["genes_to_phenotype", "hpo", "mondo"]
+
+
+# ---------------------------------------------------------------------------
+# The record's words against the bytes, and the lineage (I.3.2, I.4, I.1.7)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("field, value, word", [
+    ("parent_sha256", None, "parent"), ("task", "gene", "task"),
+    ("family_id", "20261001-000000_base_zzzzzz", "family")], ids=["parent", "task", "family"])
+@pytest.mark.parametrize("here", [False, True], ids=["added", "already here"])
+def test_a_checkpoint_entry_whose_words_are_not_its_bytes_is_refused_by_file_and_field(
+        world, made, drive, b, field, value, word, here):
+    """A record whose entry for the child's ``last.pt`` says another parent
+    (one the carried base holds), task or family than the file's own record:
+    refused at ``models`` by the run, the file and the word, for a run the
+    import adds and for one already here, whose files here are read for it."""
+    changes = {}
+    if here:
+        _import(_copy(made, drive, "model", "first"), b)
+        changes = {"name": None, "into": "fixture",
+                   "job_id": "package_import-20261201-000000-fafafa"}
+    package = _copy(made, drive, "model", "words")
+    record = record_of(package)
+    child = world.runs["disease"]
+    entry = next(c for r in record["runs"] if r["name"] == child for c in r["checkpoints"]
+                 if c["file"] == "last.pt")
+    if field == "parent_sha256":
+        value = next(c["sha256"] for r in record["runs"] if r["name"] == world.runs["base"]
+                     for c in r["checkpoints"] if c["sha256"] != entry["parent_sha256"])
+    entry[field] = value
+    write_record(package, record)
+    root, sources = b
+    was = _state(root, sources)
+    error = _refused(package, b, "run", f"the run {child} holds last.pt, whose {word} is not "
+                                        "the one its package record lists.", **changes)
+    assert error.stage == "models"
+    assert _state(root, sources) == was
+
+
+def test_the_import_record_keeps_every_generation_carried_ones_said_so(world, made, drive, b):
+    """I.1.7: the child alone keeps its base as the package's lineage
+    (``carried: false``) under the run it carried; the whole chain carried
+    keeps both as carried."""
+    from src.kg.package_format import read_import_records
+
+    base, child = world.runs["base"], world.runs["disease"]
+    _import(_copy(made, drive, "child", "child"), b)
+    root, _sources = b
+    (record,) = read_import_records(root / "fixture")
+    assert [(g["run"], g["carried"]) for g in record["lineage"]] == [(base, False), (child, True)]
+    _import(_copy(made, drive, "model", "whole"), b, name="whole",
+            job_id="package_import-20261201-000000-fbfbfb")
+    (record,) = read_import_records(root / "whole")
+    assert [(g["run"], g["carried"]) for g in record["lineage"]] == [(base, True), (child, True)]
+
+
+def test_a_lineage_the_child_s_bytes_do_not_name_is_refused(world, made, drive, b):
+    """A record restamped to agree with itself, its lineage's base renamed and
+    the child's entries naming it, over a child whose bytes name the real
+    base: the junction its bytes do not confirm is refused at ``models``."""
+    package = _copy(made, drive, "child", "junction")
+    record = record_of(package)
+    base, child, other = world.runs["base"], world.runs["disease"], "20261001-000000_base_cccccc"
+    record["lineage"][-1]["run"] = other
+    for run in record["runs"]:
+        for entry in run["checkpoints"]:
+            if entry["parent_run"] == base:
+                entry["parent_run"] = other
+    write_record(package, record)
+    error = _refused(package, b, "run", f"the run {child} names its parent {base} (",
+                     "), which the package's lineage does not hold.")
+    assert error.stage == "models"
+    _untouched(b)
+
+
+# ---------------------------------------------------------------------------
+# Test results (I.3.3 to I.3.6)
+# ---------------------------------------------------------------------------
+def test_without_a_registry_the_results_are_not_added_and_the_rest_is_imported(
+        made, drive, b, tmp_path):
+    from src.evaluation.package_results import NO_REGISTRY
+    from src.utils.job_progress import read_progress
+
+    package = _copy(made, drive, "results", "results")
+    progress = tmp_path / f"{JOB}.progress.json"
+    done = _run_command(_argv(_request(package, b), progress))
+    assert done.returncode == 0, done.stderr[-2000:]
+    run_id = _member_of(package, f"results/{LABEL}/", "report.json").split("/")[2]
+    assert "Test results: 0 added, 0 here already." in done.stdout
+    assert f"Test result {LABEL}/{run_id}: not added. {NO_REGISTRY}" in done.stdout
+    item = read_progress(progress)["items"]["results"]
+    assert (item["level"], item["reason"], item["counts"]) == (
+        "not_added", NO_REGISTRY, {"not_added": 1})
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+
+
+def test_with_a_registry_each_result_is_checked_added_marked_and_registered(
+        world, made, drive, b, reg, sigint_kept):
+    from src.evaluation.report_store import IMPORTED_FILE
+    from src.evaluation.sidecar import read_ledger
+
+    package = _copy(made, drive, "results", "results")
+    said = _Said()
+    result = _import(package, b, progress=said, registry=reg)
+    ((label, run_id, state, why),) = result.results
+    assert (label, state, why) == (LABEL, "added", None)
+    run = reg / "versions" / LABEL / "reports" / run_id
+    assert (run / IMPORTED_FILE).is_file()
+    for name in ("report.json", "ranks.json"):
+        assert sha(run / name) == sha(package / "results" / LABEL / run_id / name)
+    root, _sources = b
+    ledger, _ = read_ledger(root / "fixture" / "runs" / LAYOUT / world.runs["disease"]
+                            / "checkpoints" / "evaluations.json")
+    assert [record["run_id"] for record in ledger["records"]] == [run_id]
+    assert said.stages.index("models") < said.stages.index("results") < said.stages.index(
+        "published")
+    assert said.items[f"results:{LABEL}"] == "added"
+    assert said.said[f"results:{LABEL}"]["counts"] == {
+        "added": 1, "already_here": 0, "not_added": 0, "not_registered": 0}
+    assert not (reg / ".incoming").exists()
+
+
+def test_a_label_holding_other_data_here_is_not_added_and_the_rest_is_imported(
+        made, drive, b, reg):
+    (reg / "versions" / LABEL).mkdir(parents=True)
+    result = _import(_copy(made, drive, "results", "results"), b, registry=reg)
+    ((label, _run_id, state, why),) = result.results
+    assert (label, state) == (LABEL, "not_added")
+    assert why == f"{LABEL}: a data version of this name here holds other data."
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+    assert list((reg / "versions" / LABEL).iterdir()) == []
+    assert not (reg / ".incoming").exists()
+
+
+def test_a_registry_that_cannot_be_used_leaves_the_results_not_added(made, drive, b,
+                                                                    tmp_path):
+    result = _import(_copy(made, drive, "results", "results"), b,
+                     registry=tmp_path / "no-registry-here")
+    ((_label, _run_id, state, why),) = result.results
+    assert state == "not_added" and why.startswith("the results registry cannot be used (")
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+
+
+@pytest.mark.parametrize("here", ["nothing", "other data"])
+def test_a_tampered_report_restamped_fails_the_whole_import_at_step_4(made, drive, b, reg,
+                                                                      here):
+    """A report changed and restamped in the record passes the pass (its bytes
+    are the listed ones) and fails the registry's own check, whether it would
+    be added or its label here holds other data (the owner's decision 6;
+    review Q2-R4): the whole import fails, no source is kept, and run by hand
+    it leaves no ``<registry>/.incoming``."""
+    package = _copy(made, drive, "results", "tampered")
+    path = _member_of(package, f"results/{LABEL}/", "report.json")
+    report = json.loads((package / path).read_text())
+    report["manifest"]["cohort_version"]["label"] = "another"
+    restamp(package, path, json.dumps(report).encode())
+    if here == "other data":
+        (reg / "versions" / LABEL).mkdir(parents=True)
+    was = _state(reg)
+    done = _run_command(_argv(_request(package, b, registry=reg)))
+    assert done.returncode == 1, done.stdout[-2000:]
+    assert done.stderr.strip().splitlines()[-1].startswith(
+        f"Not imported: the package's test results do not pass their own checks: {path}: it "
+        "records another data version than the one it is kept under")
+    _untouched(b)
+    assert _state(reg) == was and not (reg / ".incoming").exists()
+
+
+def test_a_model_and_its_test_results_move_through_the_runner(world, tmp_path, monkeypatch):
+    """Through the real runner, with the results registry's staging among the
+    import's owned paths: B's registry holds the run, marked, its bytes A's,
+    and the job's item counts it added."""
+    from src.config.server_settings import ENV_REGISTRY
+    from src.evaluation.report_store import IMPORTED_FILE
+
+    b_registry = tmp_path / "b" / "registry"
+    b_registry.mkdir(parents=True)
+    monkeypatch.setenv(ENV_REGISTRY, str(b_registry))
+    _b_workspace, _sources, status = _round_trip(
+        tmp_path, world.workspace, (world.runs["base"], world.runs["disease"]),
+        world.runs["disease"], a_registry=world.registry, b_registry=b_registry)
+    (run,) = (b_registry / "versions" / LABEL / "reports").glob("*-*-*")
+    a_run = world.registry / "versions" / LABEL / "reports" / run.name
+    assert (run / IMPORTED_FILE).is_file()
+    assert {name: sha(run / name) for name in ("report.json", "ranks.json")} == {
+        name: sha(a_run / name) for name in ("report.json", "ranks.json")}
+    assert status["progress"]["items"][f"results:{LABEL}"]["counts"]["added"] == 1
+
+
+def test_a_drive_replaced_or_failing_during_the_pass_is_said_at_reading(made, drive, b,
+                                                                       monkeypatch):
+    """The pass binds the drive before each member (I.3.2): one replaced while
+    it is read stops the import at ``reading``, as one that fails to read a
+    member does, naming it."""
+    import src.evaluation.package_transfer as pt
+
+    package = _copy(made, drive, "model", "pulled")
+    real, calls = pt._same_device, []
+
+    def replaced_later(folder, device):
+        calls.append(folder)
+        return len(calls) < 4 and real(folder, device)
+
+    monkeypatch.setattr(pt, "_same_device", replaced_later)
+    error = _refused(package, b, "drive_gone", "the drive was removed or replaced.")
+    assert error.stage == "reading"
+    monkeypatch.setattr(pt, "_same_device", real)
+    real_check = pt.check_member
+
+    def failing(source, **kwargs):
+        if kwargs["shown"] == "workspace/kg.json":
+            raise OSError(errno.EIO, "Input/output error")
+        return real_check(source, **kwargs)
+
+    monkeypatch.setattr(pt, "check_member", failing)
+    error = _refused(package, b, "drive_gone", "the drive could not be read at "
+                                               "workspace/kg.json. Plug it in and import again.")
+    assert error.stage == "reading"
+    _untouched(b)
+
+
+def test_a_package_without_test_results_says_nothing_of_them(made, drive, b, reg, monkeypatch):
+    """`package_results` is reached only for a record that holds results
+    (I.7.2 item 4): an import of one that holds none makes no staging in the
+    registry, stages and commits nothing, says no ``results`` item and leaves
+    the registry untouched, given or not."""
+    import src.evaluation.package_results as pr
+
+    def never(*args, **kwargs):
+        raise AssertionError("package_results was reached for a record without results")
+
+    for name in ("owned_staging", "stage", "commit"):
+        monkeypatch.setattr(pr, name, never)
+    said = _Said()
+    result = _import(_copy(made, drive, "model", "plain"), b, progress=said, registry=reg)
+    assert result.results == ()
+    assert not [key for key in said.items if key.startswith("results")]
+    assert list(reg.iterdir()) == []
+
+
+def test_a_result_this_import_adds_outside_the_deployment_s_registry_is_kept_not_registered(
+        made, drive, b, reg, monkeypatch, sigint_kept):
+    from src.config.server_settings import ENV_REGISTRY
+
+    monkeypatch.delenv(ENV_REGISTRY)
+    said = _Said()
+    result = _import(_copy(made, drive, "results", "results"), b, progress=said, registry=reg)
+    ((_label, _run_id, state, why),) = result.results
+    assert (state, why) == ("added", "kept, not registered: not the deployment's registry")
+    assert said.items[f"results:{LABEL}"] == "added"
+    assert said.said[f"results:{LABEL}"]["counts"]["not_registered"] == 1
+
+
+def test_results_alone_added_to_a_workspace_here_are_committed_under_the_held_cancel(
+        world, made, drive, b, reg, monkeypatch, sigint_kept):
+    """Every run of the package already here, its test results new: the
+    results are checked against the checkpoints found here, committed with
+    SIGINT held as any first publish is (I.3.6 step 1), and registered beside
+    the checkpoint here."""
+    import src.evaluation.package_transfer as pt
+    from src.evaluation.sidecar import read_ledger
+
+    _import(_copy(made, drive, "model", "first"), b)
+    held = []
+    real = pt.hold_cancel
+    monkeypatch.setattr(pt, "hold_cancel", lambda progress: held.append(1) or real(progress))
+    result = _import(_copy(made, drive, "results", "results"), b, progress=_Said(),
+                     registry=reg, name=None, into="fixture",
+                     job_id="package_import-20261201-000000-fcfcfc")
+    assert {state for _l, _n, state in result.runs} == {"already_here"}
+    ((_label, run_id, state, why),) = result.results
+    assert (state, why) == ("added", None) and held == [1]
+    root, _sources = b
+    ledger, _ = read_ledger(root / "fixture" / "runs" / LAYOUT / world.runs["disease"]
+                            / "checkpoints" / "evaluations.json")
+    assert [record["run_id"] for record in ledger["records"]] == [run_id]
+
+
+def test_the_command_refuses_a_registry_named_by_a_relative_path(pkg, b):
+    done = _run_command(_argv(_request(pkg(), b)) + ["--registry", "relative"])
+    assert done.returncode == 2 and "--registry relative is not an absolute path" in done.stderr
+    _untouched(b)
