@@ -2445,11 +2445,12 @@ const QUEUE_JS = __QUEUE_JS__;
     return page.$$eval(`#${id} [role=option]`, (os) => os.map((o) => o.getAttribute('aria-label') || o.textContent.trim()))
       .catch(() => []); };
   // The options as the select draws them for the text in its box: Gradio's Dropdown filters
-  // in its keydown handler after `await tick()`, which in its async mode is the next frame, so
-  // the list for the last key typed is drawn after `keyboard.type` has resolved (the
-  // integration's FS-3, 2026-12-02: read at once, it was the unfiltered list in 4 of 8 runs).
-  // Read once what is drawn names the text (every option, or all `total` of them for none),
-  // or after 10 s whatever is drawn then.
+  // in its keydown handler after `await tick()`, which in Svelte's async mode resolves at the
+  // earlier of the next animation frame and a 0 ms timeout, so the list for the last key typed
+  // is drawn a task after `keyboard.type` has resolved (the integration's FS-3, 2026-12-02:
+  // read at once, it was the unfiltered list in 4 of 8 runs). Read once what is drawn names
+  // the text (every option, or all `total` of them for none), or after 10 s whatever is drawn
+  // then.
   const listFor = async (text, total) => {
     const id = await input.getAttribute('aria-controls');
     await page.waitForFunction(([id, text, total]) => {
@@ -2468,6 +2469,10 @@ const QUEUE_JS = __QUEUE_JS__;
   out.afterSearch = await input.inputValue();
   await input.click();
   await page.keyboard.press('Control+A');
+  // The list drawn for the whole choice selected (its one option), so the full list read next
+  // is the one drawn for the text cleared, never the one the focus drew before any key (the
+  // integration's review, N1, 2026-12-02).
+  out.selected = await listFor(out.afterSearch, 0);
   await page.keyboard.press('Backspace');
   out.whileCleared = await listFor('', Number(process.argv[5]));
   await page.keyboard.press('Tab');
@@ -2498,9 +2503,10 @@ def test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows(bui
     option's whole words pasted and Enter take that file; Build workspace then
     hands the service exactly the digest the select shows, never one typed or drawn before.
     The waits are the page's own requests answered (`QUEUE_JS`) and the list drawn for the
-    text typed, never a sleep: the list was read as soon as the keys were typed, one frame
+    text typed, never a sleep: the list was read as soon as the keys were typed, a task
     before the select filters for the last of them, and so was flaky (the integration's FS-3,
-    2026-12-02)."""
+    2026-12-02); the list read while the text is cleared follows the one drawn for the whole
+    choice selected, so it is the clear's, never the focus's (its review, N1)."""
     from src.api.services import workspace_builds
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.operator_access import operator_mode
@@ -2523,6 +2529,7 @@ def test_in_a_browser_search_clear_and_paste_in_a_select_build_what_it_shows(bui
                         timeout=300)
     assert seen["build"] is True, seen
     assert seen["searched"] == [labels[older]], seen
+    assert seen["selected"] == [labels[older]], seen
     assert sorted(seen["whileCleared"]) == sorted(labels.values()), seen
     assert seen["afterSearch"] == labels[older], seen
     assert seen["afterClear"] == labels[older], seen

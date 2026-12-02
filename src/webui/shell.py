@@ -1732,8 +1732,14 @@ _SHELL_JS = r"""
   // **Words beside a control only while they are one line** (style.py's ``shep-beside-row``):
   // the words of such a row (``shep-beside``) that stand beside its control on two lines or more
   // (a sentence capped at the measure in a wide row: Training's "Set by you" line at 2560 px) are
-  // marked OWN_LINE and take the row's next line, from its start. Each is measured with its mark
-  // off (put back before anything is painted), so the mark never changes what it measured.
+  // marked OWN_LINE and take the row's next line, from its start. **A grid's cell of words
+  // beside its controls** (``shep-beside-cell``: Models' foot, whose own line for Export's words
+  // is under Load's reason) is measured alike, and its words also take their own line where they
+  // run past the cell (a phrase, which never wraps, in less room than its words): a row wraps
+  // words that do not fit onto its next line, a cell cannot, and the page's grid says where its
+  // own line is (the package round's integration, FS-1 and its review's R1, 2026-12-02). Each
+  // is measured with its mark off (put back before anything is painted), so the mark never
+  // changes what it measured.
   var OWN_LINE = 'data-shep-own-line';
   // The lines an element's words are drawn on: its text's own boxes, top to bottom.
   function lines(el) {
@@ -1753,8 +1759,22 @@ _SHELL_JS = r"""
     }
     return n;
   }
+  // Whether an element's words run past its own box's inner edge (its text's own boxes).
+  function past(el) {
+    var b = el.getBoundingClientRect(), s = getComputedStyle(el);
+    var edge = b.right - (parseFloat(s.borderRightWidth) || 0) - (parseFloat(s.paddingRight) || 0) + 1;
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (var t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.data.trim()) { continue; }
+      var range = document.createRange();
+      range.selectNodeContents(t);
+      var rects = range.getClientRects();
+      for (var j = 0; j < rects.length; j++) { if (rects[j].width > 0.5 && rects[j].right > edge) { return true; } }
+    }
+    return false;
+  }
   function besides() {
-    var all = document.querySelectorAll('.shep-beside-row > .shep-beside');
+    var all = document.querySelectorAll('.shep-beside-row > .shep-beside, .shep-beside-cell');
     for (var i = 0; i < all.length; i++) {
       var box = all[i], own = false;
       if (drawn(box)) {
@@ -1766,7 +1786,7 @@ _SHELL_JS = r"""
           var q = k.getBoundingClientRect();
           if (q.height >= 1 && q.top < b.bottom - 1 && q.bottom > b.top + 1) { beside = true; }
         }
-        own = beside && lines(box) > 1;
+        own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));
         if (was) { box.setAttribute(OWN_LINE, ''); }
       }
       if (box.hasAttribute(OWN_LINE) !== own) { box.toggleAttribute(OWN_LINE, own); }

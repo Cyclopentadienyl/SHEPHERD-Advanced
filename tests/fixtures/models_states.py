@@ -19,10 +19,12 @@ transfer folder (on this server's own disk).
 
 **A state** (`STATES`, `use_state`) chooses the workspaces folder, whether the
 transfer folder is set (``no_transfer``: idle with none set, so Export with its
-workspace… is dimmed by its phrase "Needs a transfer folder"), and what the
-runner answers for the latest package export (none, running, done, failed):
-stand-ins of `TrainingManager.last_job`, `running_jobs` and `busy_reason`, as the
-Datasets states do; every state here is one a job's record produces.
+workspace… is dimmed by its phrase "Needs a transfer folder"), whether the last
+fine-tune's run is being trained now (``live_run``: idle, so Export is dimmed by
+its own longer line, `packages.LIVE_RUN`), and what the runner answers for the
+latest package export (none, running, done, failed): stand-ins of
+`TrainingManager.last_job`, `running_jobs`, `busy_reason` and `writing_run_dirs`,
+as the Datasets states do; every state here is one a job's record produces.
 
 Module: tests/fixtures/models_states.py
 """
@@ -41,7 +43,7 @@ FT2 = "20261130-142000_disease-tuned_ef56ab"
 PACKAGE = "demo-disease-20261202"
 EXPORT_JOB = "package_export-20261202-074000-ab12cd"
 #: The states walked: each the workspaces folder shown and the latest export.
-STATES = ("idle", "no_transfer", "running", "done", "failed", "grey")
+STATES = ("idle", "no_transfer", "live_run", "running", "done", "failed", "grey")
 
 
 def _put(ws: Path, run: str, name: str, payload: Dict[str, Any], stamp: float) -> str:
@@ -212,6 +214,9 @@ def use_state(state: str, world: Mapping[str, Any], after: Any = None) -> Iterat
                    lambda kind: jobs.get(kind) if kind == "package_export" else real(kind))
         mp.setattr(training_manager, "running_jobs", lambda: list(running))
         mp.setattr(training_manager, "busy_reason", lambda resource="gpu": None)
+        if state == "live_run":
+            live = (world["root"] / "demo" / "runs" / "gatv2" / FT2,)
+            mp.setattr(training_manager, "writing_run_dirs", lambda: live)
         yield
 
 
@@ -245,6 +250,8 @@ VIEWS: Tuple[Tuple[str, str, Any, List[Dict[str, Any]]], ...] = (
     ("M1_foot", "idle", None, [*BY_FAMILY, *FIND_FT2]),
     ("M0_no_transfer", "no_transfer", None, [*BY_FAMILY, *FIND_FT2,
                                              {"wait": "#shep-mp-export-note .shep-why-line"}]),
+    ("M0_live_run", "live_run", None, [*BY_FAMILY, *FIND_FT2,
+                                       {"wait": "#shep-mp-export-note .shep-reason"}]),
     ("M2_aside", "idle", None, [*BY_FAMILY, *FIND_FT2, *OPEN]),
     ("M3_choices", "idle", None, [*BY_FAMILY, *FIND_FT2, *OPEN, *CHOICES]),
     ("X5_running", "running", None, [{"wait": "#shep-mp-export-cancel"}]),

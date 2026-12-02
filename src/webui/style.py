@@ -823,7 +823,10 @@ span.shep-note { display: inline-block; }
 .shep-beside { flex: 1 1 max-content !important; min-width: 0 !important; }
 /* Words that would stand beside the control on two lines or more (their sentence longer than the
    measure that caps it, in a row wide enough to hold the measure and the control: 2560 px) take
-   the row's next line: the shell's layout pass marks them (``data-shep-own-line``). */
+   the row's next line: the shell's layout pass marks them (``data-shep-own-line``). A grid's
+   cell of words beside its controls (``shep-beside-cell``) is marked alike, and also where its
+   words run past it (a cell cannot wrap them under the controls); its page's grid places the
+   marked cell on its own line (Models' foot, `models_page.PAGE_CSS`). */
 .shep-beside-row > .shep-beside[data-shep-own-line] { flex-basis: 100% !important; }
 /* **R-WIDTH: a button is its words' width, full width only as the single action of an area no
    wider than its fields** (the owner's D12 of 2026-11-24: "whether a button is full width depends

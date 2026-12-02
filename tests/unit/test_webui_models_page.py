@@ -3923,10 +3923,13 @@ def test_the_load_note_is_a_row_under_load_and_results_actions_follow_their_fiel
     wide as their options, so the button follows them."""
     css = mp.PAGE_CSS
     # The package round's P5-M: Export with its workspace… stands beside Load (two buttons,
-    # no message between them); Load's reason is still a row of its own under them, Export's
-    # own line beside Export while their row holds it, else under it from Export's edge
-    # (review UX-9; the integration's FS-1: one ``shep-beside`` row in the ``export`` area).
-    assert 'grid-template-areas: "detail detail" "load export" "reason reason" "note note";' in css
+    # no message between them); Load's reason is still a row of its own right under them,
+    # Export's own phrase beside Export while the buttons' row holds it, else, as a longer line
+    # of its own always is, under Load's reason from Export's edge (review UX-9; the
+    # integration's FS-1 and its review, 2026-12-02: never between Load and Load's reason).
+    assert ('grid-template-areas: "detail detail detail" "load export xbeside" '
+            '"reason reason reason"\n                       ". xreason xreason" '
+            '"note note note";') in css
     assert "@media" not in css and "@container" not in css
     assert ".shep-rs-row > .form:has(> fieldset.block) { flex: 0 1 auto !important;" in css
     from src.webui.components import results_segment as rs

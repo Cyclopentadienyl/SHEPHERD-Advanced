@@ -1759,6 +1759,41 @@ def test_results_alone_added_to_a_workspace_here_are_committed_under_the_held_ca
     assert [record["run_id"] for record in ledger["records"]] == [run_id]
 
 
+def test_a_commit_that_publishes_nothing_gives_the_held_cancel_back(made, drive, b, monkeypatch):
+    """Into a workspace here, every run of the package meets a run of its name at the
+    publish (``not_added``), so nothing is published: SIGINT is held from the last check as
+    for any publish, then given back (`hold_cancel`'s release), the process's own handler
+    again, and a SIGINT that landed in that moment is a cancel, nothing added. *The
+    integration's review, P1 (2026-12-02): the hold was given back only on an error, so the
+    child kept SIGINT held to its end and a cancel in that moment ended as published.*"""
+    import src.evaluation.package_transfer as pt
+
+    _import(_copy(made, drive, "workspace", "first"), b)
+    root, _sources = b
+    ws = root / "fixture"
+    before, mine, held = tree(ws), signal.getsignal(signal.SIGINT), []
+    real = pt.hold_cancel
+    monkeypatch.setattr(pt, "hold_cancel", lambda progress: held.append(1) or real(progress))
+    monkeypatch.setattr(pt, "_publish_run", lambda workspace, staged, run, manifest: (
+        "not_added", "another run of this name appeared meanwhile"))
+    result = _import(_copy(made, drive, "model", "model"), b, progress=_Said(), name=None,
+                     into="fixture", job_id="package_import-20261201-000000-f1f1f1")
+    assert {state for _l, _n, state in result.runs} == {"not_added"} and held == [1]
+    assert signal.getsignal(signal.SIGINT) is mine
+    assert tree(ws) == before
+
+    def cancelled(workspace, staged, run, manifest):
+        signal.raise_signal(signal.SIGINT)  # the operator's Cancel, in the held moment
+        return "not_added", "another run of this name appeared meanwhile"
+
+    monkeypatch.setattr(pt, "_publish_run", cancelled)
+    with pytest.raises(KeyboardInterrupt):
+        _import(_copy(made, drive, "model", "again"), b, progress=_Said(), name=None,
+                into="fixture", job_id="package_import-20261201-000000-f2f2f2")
+    assert signal.getsignal(signal.SIGINT) is mine and held == [1, 1]
+    assert tree(ws) == before
+
+
 def test_the_command_refuses_a_registry_named_by_a_relative_path(pkg, b):
     done = _run_command(_argv(_request(pkg(), b)) + ["--registry", "relative"])
     assert done.returncode == 2 and "--registry relative is not an absolute path" in done.stderr

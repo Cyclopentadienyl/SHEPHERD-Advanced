@@ -2068,6 +2068,17 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
                                              fixture=fixture_state,
                                              runs=_listed(states), sources=sources),
                               replace=False)
+            elif not (results is not None and results.adds
+                      and "already_here" in states.values()):
+                # Nothing was published (each run's place taken meanwhile), and no test
+                # result will be (none of their models is here): the commit did not
+                # happen, so the hold is given back and a SIGINT held since the last
+                # check is a cancel (`hold_cancel`'s release). *The integration's review,
+                # P1 (2026-12-02): it was released only on an error, so such a child kept
+                # SIGINT held to its end and a cancel in that moment ended as published.*
+                undo, release = release, None
+                if undo is not None:
+                    undo()
     except BaseException:
         # Before the first publish, a SIGINT held since the last check is a
         # cancel; after it, the commit is this job's end and stays held.

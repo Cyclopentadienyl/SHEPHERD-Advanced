@@ -4490,7 +4490,13 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
     ``shep-beside-row`` that stand beside a control on two lines or more
     (``data-shep-own-line``), measured with the mark off (put back before anything is painted),
     and they take the row's next line. What the browser draws is the layout walk's
-    (`test_every_page_of_every_state_has_no_layout_finding` at 2560 x 1440)."""
+    (`test_every_page_of_every_state_has_no_layout_finding` at 2560 x 1440). **A grid's cell
+    of words beside its controls** (``shep-beside-cell``, Models' foot) is measured alike, and
+    its words also take their own line where they run past the cell (`past`), since a cell
+    cannot wrap them under the controls as a row does; only a cell is measured so (the package
+    round's integration, FS-1 and its review's R1, 2026-12-02: Export's phrase ran past the
+    page's edge in the cell beside the buttons). Its walk is
+    `test_webui_models_export.py::test_every_models_package_state_has_no_layout_finding`."""
     from src.webui.style import SHELL_CSS
 
     head = shell.SHELL_HEAD
@@ -4498,7 +4504,11 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
     off, measure, back = (besides.index("box.removeAttribute(OWN_LINE)"), besides.index("lines(box) > 1"),
                           besides.index("box.setAttribute(OWN_LINE, '')"))
     assert off < measure < back
-    assert "'.shep-beside-row > .shep-beside'" in besides
+    assert "'.shep-beside-row > .shep-beside, .shep-beside-cell'" in besides
+    assert ("own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));"
+            in besides)
+    past = head[head.index("function past(el)"):head.index("function besides()")]
+    assert "rects[j].right > edge" in past and "paddingRight" in past
     assert "    besides();" in head[head.index("function layout()"):]
     assert ".shep-beside-row > .shep-beside[data-shep-own-line] { flex-basis: 100% !important; }" in SHELL_CSS
 

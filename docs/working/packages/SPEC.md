@@ -1202,7 +1202,9 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   under Export, above Load's reason (amends lane P5-fix's "a longer line under Load's reason, from Export's edge"). The
   P5-fix grid's cell beside the buttons (`xbeside`) could not move the phrase under them: with no transfer folder set,
   "Needs a transfer folder" ran 56 to 76 px past the page's right edge at 1550, 1366 and 1280 wide
-  (`test_webui_shell.py`'s configured walk failed at 1280 x 720 since `7371733`).
+  (`test_webui_shell.py`'s configured walk failed at 1280 x 720 since `7371733`). *Superseded by "the review of the
+  integration's fixes" below: drawn under Export, a line of Export's pushed Load's reason away from Load, and the row
+  was 12 px wider than its cell.*
 - **2026-12-02, the integration's fixes (E.2; its two-server run's F5): the source files' bytes are said where they go.**
   The import preview's Source files row says the bytes it adds and where: "4 to add: 6.3 kB in the source files folder"
   (`ImportPreview.sources_bytes`, the sources to add, never those kept here), as the results box says its bytes in the
@@ -1216,13 +1218,53 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   only: every unit test now puts the process's SIGINT handler back (`tests/unit/conftest.py`; FS-2: an import with a
   progress in process left `hold_cancel`'s handler, and `test_probe_m5_acceptance` failed after it in the suite's order;
   the module's own `sigint_kept` fixture retired); the datasets search test reads the select's options once they are
-  drawn for the text typed (FS-3: Gradio 6.30's Dropdown filters one frame after the last key; with frames slowed to
-  400 ms while typing, the old read failed 3 of 3 and the new one passed 3 of 3). Each broken variant caught. From the
+  drawn for the text typed (FS-3: Gradio 6.30's Dropdown filters after `await tick()`, a task after the last key, not
+  a frame: Svelte's async tick resolves at the earlier of the next animation frame and a 0 ms timeout; with frames
+  slowed to 400 ms while typing, the old read failed 3 of 3 and the new one passed 3 of 3, *corrected after the
+  review's N2: its own reproduction slowed both callbacks, and the old read failed 2 of 2, the new one passed 2 of 2*).
+  Each broken variant caught. From the
   real launcher (an archive of the working tree, CPU): Models with no transfer folder, 0 px sideways at 1850 x 960 and
   1280 x 720; Import package… with a workspace package of 4 sources: "Source files 4 to add: 6.3 kB in the source files
   folder", "To copy 70.9 kB · 9.5 GB free here". The affected test files once: the five WebUI files (`test_webui_shell.py`,
   whose configured walk failed, among them) 447 passed; `test_package_import.py`, `test_probe_m5_acceptance.py` after it
   and `test_packages_service.py` 261 passed; `lint-imports` 5 kept, 0 broken.
+- **2026-12-02, the review of the integration's fixes (E.7; its R1 to R4): Export's line never stands between Load and
+  Load's reason.** The foot is E.7's grid again, lane P5-fix's (`"detail detail detail" "load export xbeside" "reason
+  reason reason" ". xreason xreason" "note note note"`): Export's phrase beside it on the buttons' row while that row
+  holds it on one line, else, as a longer line of Export's always is, under Load's reason, from Export's edge; Load's
+  reason starts right under Load in every state. Export's note is a cell of the shared measure of words beside a
+  control (`shell.py`'s `besides`, ``shep-beside-cell``): a cell whose words stand beside its controls on two lines or
+  more, or run past it (a phrase never wraps), is marked `data-shep-own-line`, measured with the mark off, and the
+  page's grid places the marked cell (only `#shep-mp-export-note:has(.shep-why-line):not([data-shep-own-line])` is
+  `xbeside`); a row wraps such words itself, so a row's are measured as before. The FS-1 row (`model_export.ROW_ID`) is
+  retired. Why: under Export, a line of Export's pushed Load's reason away from Load, 30 px for the phrase and 50 px
+  for "Its run is being trained now. Export it once training ends." on two lines at 1550, 1366 and 1280 wide, where
+  the walk's disabled-reason rule failed for Load (R1, R3); and the row, a `.row` as wide as its cell plus a 12 px
+  margin, made the foot 12 px wider than itself in every state (R2). The Models package walk gains the state
+  `live_run` (`models_states`: the last fine-tune's run trained now, `packages.LIVE_RUN`; R4) and measures the foot at
+  every stop: nothing past its right edge, Load's reason starting at Load's bottom, Export's phrase beside Export at
+  1850 x 960 and under Load's reason from Export's edge at 1280 x 720, its longer line there at both.
+- **2026-12-02, the review of the integration's fixes (I.3.6, `hold_cancel`; its P1): an import that publishes nothing
+  gives the held cancel back.** Into a workspace here, the commit holds SIGINT from its last check; it was given back
+  only on an error, so when every run met a run of its name at the publish (``not_added``) and no test result could
+  be added, the child kept SIGINT held to its end and a cancel in that moment ended as published. Now, with nothing
+  published and no test result to commit (none of their models here), the hold is given back and a held SIGINT is a
+  cancel, as `hold_cancel` says; the results' commit after ``published`` stays under the hold.
+- **2026-12-02, the review of the integration's fixes: the checks as run.** The regression tests: the Models package walk
+  (`test_every_models_package_state_has_no_layout_finding`, with `live_run` and the foot's measures) fails at `bc646f1`
+  ("1280x720 models M0_live_run: disabled-reason: #shep-models-research-load …"; its foot measured there: 12 px past
+  its edge at every stop, Load's reason 29.8 px under Load with the phrase and 49.6 px with the longer line at 1280 x
+  720) and passes now; its broken variants (the phrase kept in `xbeside` whatever its room, and the cell's run-past
+  measure taken out of `besides`) each fail on "sideways-scroll … 76 px … (first: \"Needs a transfer folder\")" at
+  1280 x 720. The foot's style-sheet and structure test pins E.7's grid and the cell, the shell's test the cell's
+  measure. `test_package_import.py::test_a_commit_that_publishes_nothing_gives_the_held_cancel_back` fails at `bc646f1`
+  (the handler left as `hold_cancel`'s `note`) and with the hold given back only where test results are carried, and
+  passes now. The search test (N1): without its clearing key it fails now (the cleared read one option); `bc646f1`'s
+  read failed that variant too in the one run made, so the race N1 describes was not shown here, and the new read
+  rules it out by its order. The affected test files once: `test_webui_shell.py`, `test_webui_models_export.py`,
+  `test_webui_models_page.py` and `test_webui_datasets.py` (the browser cases under the lanes' slot) 412 passed;
+  `test_package_import.py` 120 passed; the docs tests 137 passed; `lint-imports` 5 kept, 0 broken; `ruff` on the changed
+  files: no new finding.
 
 ---
 
