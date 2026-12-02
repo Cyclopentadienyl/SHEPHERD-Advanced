@@ -469,6 +469,102 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   related tests: the review's M1, M2, M3 and M5; its M9 and M10, whose code this fix changed; the
   five words of Q2-R5; the calendar and plain-name checks; and A.5's rule in place of the
   plain-name one).
+- **2026-12-02, lane Q3 (I.2.4, Q1's open point): a lineage longer than an argument is refused at the start, in
+  words; it is not passed in a file.** A lineage with every text at its 200-character limit encodes to about 193 kB,
+  past Linux's 128 kB for one argument (the exec fails with E2BIG, no words). `package_transfer.lineage_argument`
+  encodes it (`encode_lineage`) and refuses one longer than `LINEAGE_ARGUMENT_MAX` (100,000 bytes, I.2.4's bound):
+  "the record of the runs it was trained from takes 193 kB, more than the 100 kB an export is given. Include the
+  runs it was trained from, so they travel as runs." (reason `usage`, stage `checking`). Chosen over a file the job
+  owns because it keeps the job's inputs auditable: every input stays on the one command line the runner logs at
+  the start, where a lineage file would be a second input that the job must bind, own and remove, and that is gone
+  once it ends. Today's names take about 67 kB (Q1's pin). The export refuses such a request before it reads
+  anything (`_check_export_request`), the script's `--lineage` is read by the record's own rules
+  (`parse_lineage`), and the service's start must call `lineage_argument` before it starts the job: open for Q5.
+- **2026-12-02, lane Q3 (Q2-R4, decided by decision 6): every carried test result is checked, added or not.**
+  `package_results.stage` (lane Q2's file, changed minimally): `_to_stage` is every `results/` member the record
+  lists, so each version and report is copied into the staging and checked by I.3.3's checks 1 to 5 whether it
+  will be added, is here already, or this registry cannot keep it (another version of its label, a version here
+  that does not verify, another run of its id); a failure fails the import before anything is published, naming
+  the member and its check. Only a registry without room for that staging (every result's bytes plus
+  `MIN_FREE_BYTES`) leaves them not added, unchecked (▲), and the import goes on (I.3.5). `commit` publishes only
+  what is to be added, as before. Q2's line above "So a result that is not added is never checked" no longer
+  holds. `preview`'s `need_bytes` is the same staging (one rule for the preview's room and the job's): open for
+  Q5, whose `results_bytes` I.3.8 calls "what would be written in the registry". Q2's tests follow
+  (`tests/unit/test_package_results.py`, outside I.7.3's Q3 files): `test_a_result_not_added_is_never_checked`
+  is `test_every_result_is_checked_whether_it_is_added_or_not` (a restamped report fails into an empty registry,
+  beside another version of its label and with the same run here; a short disk leaves it unread),
+  `..._copies_only_what_it_adds` is `..._checks_every_result_it_carries`, and the conflict test's `need_bytes` is
+  every result's.
+- **2026-12-02, lane Q3 (I.8, decision 4 kept): the test at test_package_import.py:252 changes how it makes a
+  source this server cannot keep.** Its hp.obo restamped with annotation rows is exactly I.3.2's "intact source its
+  dataset record does not name", which now fails at step 2 (that test is the S2 one). Decision 4 stays pinned by
+  the same test, with this server's source reader refusing the named bytes (a driver patches
+  `acquire.verify_source`): "HPO: not kept.", exit 0. The test at :297 is unchanged. Likewise
+  `test_no_checkpoint_is_unpickled_before_its_digest_and_only_weights_only` now finds nothing read at all (step 1
+  refuses first), and its weights-only half is `test_every_checkpoint_read_is_weights_only_and_bound_to_its_digest`.
+- **2026-12-02, lane Q3 (I.3.2): the words of runs already here are read too, and the junction comes first.**
+  Each checkpoint's stage, task, operation, family and parent must be the record's, for a run this import adds
+  (read from its staged copy) and for one already here (its file here read against the listed digest, for its
+  facts alone, without comparing its training record again): the import record's lineage writes each carried
+  generation from the record's words as "confirmed by bytes read here" (I.1.7), which an unread run would not be.
+  The words: "the run X holds last.pt, whose parent is not the one its package record lists." (or stage, task,
+  operation, family; parent first). The junction is checked before the words, so a restamped lineage reads "…
+  which the package's lineage does not hold." and a restamped entry "… whose parent is not …" (I.8's two rows
+  apart). `tests/fixtures/package_world.restamp` now writes a checkpoint's entry as its bytes say it (the import's
+  own reading, `package_transfer._facts`), so a restamped package still reaches the reader that must refuse it
+  (P3-R2's `DISAGREEING` tests).
+- **2026-12-02, lane Q3 (I.3.1, I.3.5, I.3.6): the steps and words as built.** The stages are `reading` (the
+  import record encoded, then the pass in bytes, `_check_members`), `workspace` (with S2 and S5), `models`,
+  `results` (only with a registry and a record that holds results), the acquisition's `receiving` and `checking`,
+  `publishing`; the results commit follows `published`. The registry's staging (`owned_staging`) is made
+  as the workspace step begins, around both workspace flows (around `write_and_publish` for a new one), not at step
+  4, and removed on every way out all the same. Without `--registry` one item `results`, level `not_added`, reason
+  `NO_REGISTRY`, counts `{"not_added": n}`: the child is not told the service's reason, which a page takes from the
+  job's inputs (`results_cause`, I.3.5); with a registry whose staging cannot be made (refused, absent, read-only)
+  the same item with "the results registry cannot be used (<why>)" and the import goes on. With a registry, an item `results:<label>` per data version: level `added` when any was added, else
+  `already_here` when any is, else `not_added`; reason the distinct words joined by "; "; counts `{added,
+  already_here, not_added, not_registered}` (`not_registered`: added results whose words say "kept, not
+  registered"). For those counts `JobProgress.item` gains `counts` (`src/utils/job_progress.py`, outside I.7.3's
+  Q3 files), held only when given, as `cause` is: an item had no place for them. A reused workspace whose runs are
+  all here and whose results are new holds SIGINT for the results commit as for any first publish, and writes no
+  import record (test results are not listed in it, I.1.7). Words the section does not give: the pass "the drive
+  was removed or replaced." / "the drive could not be read at <path>. Plug it in and import again."
+  (`drive_gone`); a received source digest other than the record's "sources/<file> does not match the package: its
+  checksum (SHA-256) differs. Added before it stopped: 3 source files." (or "No source file was added.", reason
+  `differs`, stage `checking`), counting every file the acquisition kept, since it publishes item by item; "this
+  job's staging is in the results registry already." (`usage`); the results registry's disk filling while the
+  results were copied (`no_space`).
+- **2026-12-02, lane Q3 (I.2.3, I.2.4, I.2.5): the export as built.** The test results join the copies after the
+  sources; what went and what stayed is the export's item `results` (level `carried` or `none`, counts `reports`,
+  `versions`, `unchecked`, `not_kept`) and `ExportResult.results` and `.staying` (added), and the script prints
+  "Test results: 1 carried, measured on 1 data version." with a clause per cause that stayed (E.6's Done, I.6.1).
+  Words the section does not give: "the results registry cannot be used: <words>" (`usage`); "the data version
+  <label> changed while it was copied." (`changed`, beside I.2.5's report words); "a workspace package carries no
+  lineage and no test results" and "the results registry is named by its absolute path" (`usage`); the script's
+  "--results and --registry go together" and "--lineage is not a lineage: <the reader's words>" (exit 2). A lineage
+  that meets no run names the lowest carried run on the model's chain (the one it would join). The record's
+  read-back syncs the staging, drops the record from the page cache and scans it from the drive, its digest the one
+  `publish_bytes` returned.
+- **2026-12-02, lane Q3 (F.1, I.7.1, A22): names.** `ExportRequest.lineage` and `.registry`,
+  `ImportRequest.registry`, `ImportResult.results`, `ExportResult.results` and `.staying`, `"results"` in
+  `REFUSAL_REASONS` and `IMPORT_STAGES`, `LINEAGE_ARGUMENT_MAX` and `lineage_argument` are public; the last two
+  have their production caller here (`_check_export_request`), and the service's start (Q5) shares them. The words
+  of a registry that cannot be used stay private (`_REGISTRY_UNUSABLE`) until a page needs them. `_named_sources`,
+  `_check_members`, `_check_sources_named`, `_check_bound_files`, `_junction_run`, `_checked_words`,
+  `_lineage_unmet`, `_export_results`, `_import_results` and `_Results` are private; only the last two of the
+  export's and the import's functions import `package_results` (pinned by
+  `test_package_export.py::test_package_results_is_imported_only_where_a_box_is_ticked`, which also lists
+  `packages.py`'s `_results_plan` and `_results_preview` for Q5). `tests/fixtures/package_world.py` gains
+  `build_world(measured=True)` (`measure`: a supplied version imported from the workspace's own graph, the disease
+  child measured by the real `measure_scorer --record` on CPU and registered, the registry the deployment's),
+  `LABEL`, `kept_reports` and `lineage_of`. The runner admits `<registry>/.incoming/<job_id>` as an owned path
+  already (its parent is `.incoming`); a round trip through the runner owns it, and the service's start passing it
+  is Q5's.
+- **2026-12-02, lane Q3 (I.8, G): each new guard's test was run against a broken variant of it** (41 variants,
+  each failing its test: 13 of the export, 19 of the import, 4 of the scripts, 2 of Q2-R4's `stage`, 1 of the
+  item's `counts`, 2 of the import-site test). One, a record without results entering the results' staging, passed
+  every test at first and was caught once `test_a_package_without_test_results_says_nothing_of_them` held that
+  `package_results` is never reached for it.
 
 ---
 
