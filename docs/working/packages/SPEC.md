@@ -565,6 +565,54 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   item's `counts`, 2 of the import-site test). One, a record without results entering the results' staging, passed
   every test at first and was caught once `test_a_package_without_test_results_says_nothing_of_them` held that
   `package_results` is never reached for it.
+- **2026-12-02, lane Q3, review Q3-R1 (I.3.2's residual, I.9 risk 2): a received source of other bytes stops the
+  acquisition there.** `_import_sources` gives the one acquisition (`acquire`, unchanged) one file at a time, in
+  role order, and stops at the first whose received digest is not the record's: no later file is acquired, and
+  "Added before it stopped: 2 source files." counts the files added before it ("No source file was added." when
+  none; one kept here already is not counted). As first built, one batch acquired every later file too and the
+  words counted them as added before it stopped, wider than I.3.2's residual and not true; the Q3 line above
+  ("counting every file the acquisition kept, since it publishes item by item") no longer holds. Pinned by
+  `test_other_bytes_received_after_the_pass_stop_the_import_there_and_say_what_was_kept` (the first role and the
+  third, with the roles acquired).
+- **2026-12-02, lane Q3, review Q3-R2 (I.3.5): only the registry's own refusal at the results' stage is ▲.** The
+  stage takes `RegistryRefused` (read through `package_results`, which imports it; the D7 contract keeps
+  `cohort_registry` from `package_transfer`) as a registry that cannot be used; any other `ValueError` fails the
+  import (a traceback, exit 1). As first built, every `ValueError` but `ResultsRefused` and `PackageRefused` read as
+  ▲ and the import went on, and only the order of the clauses kept a member's copy that differs from reading so.
+- **2026-12-02, lane Q3, review Q3-R5 (I.3.5; outside I.7.3's Q3 files, minimal): a `<registry>/.incoming` that is
+  not a folder is a registry that cannot be used.** `package_results.owned_staging` raises `RegistryRefused`
+  ("<registry>/.incoming is not a folder. Replace it with a folder. Nothing was written.") when `.incoming` is a
+  file or a link leading nowhere: its `mkdir(exist_ok=True)` raised `FileExistsError`, which the function documents
+  for the job's staging alone, and the import refused every package with "this job's staging is in the results
+  registry already.". Now the results are not added (▲) with those words and the import goes on, as with a link to
+  a folder already. Changed where the error arose, not in its caller, so the words say what is there.
+- **2026-12-02, lane Q3, review Q3-R6 (I.3.3 check 5 at the commit; outside I.7.3's Q3 files, minimal): no result
+  is added without its model.** `package_results.commit` adds no run whose checkpoint has no file here (`files`):
+  before any mark it removes that run's staged copy, so a version to add is renamed without it (and not at all when
+  none of its runs stays), and the row says "<label>/<run_id>: its model was not added.". Into a workspace here
+  whose run is not added at the publish (a run of its name appeared, or the rename failed), its results were
+  committed, marked and said "kept, not registered: its checkpoint is not on this server" (Q2's words, now gone
+  with their unreachable branch), so the registry held results of a model this server does not hold. The rule is in
+  `commit`, not the import job, because a version to add is renamed whole with every run staged in it and only
+  `package_results` knows that layout. Q2's `test_a_checkpoint_not_named_here_is_kept_and_not_registered` becomes
+  `test_a_result_whose_model_is_not_here_is_not_added_nor_renamed_with_its_version`, and its mark test names a file
+  for both checkpoints so its second run still reaches the mark (`tests/unit/test_package_results.py`). Unchanged
+  and open: such an import says `PUBLISHED` although nothing of the workspace was published (P3's rule for a run
+  that appeared at the publish: said by name, exit 1).
+- **2026-12-02, lane Q3, reviews Q3-R3, Q3-R4, Q3-R7 (I.8): tests for the guards a broken variant passed.** The
+  tampered report, restamped, into a workspace here as into a new one (no source kept: step 4 comes before step 5);
+  a results commit that fails after `published` (the registry refusing, an I/O error): every result not added,
+  "the results registry cannot be used (…)", exit 0 through the command; the registry's disk filling while the
+  results are staged (`no_space` at `results`); this job's staging in the registry already (refused, `usage`, left
+  as it was); S5 for `workspace/train_samples.json` as for `workspace/kg.json`; a results member changed after the
+  pass (`differs` at `results`, naming it); a registry refusing at the stage (▲) and any other refusal there
+  (fails); `.incoming` a file, a link leading nowhere and a link to a folder (▲). The import-site test resolves a
+  relative import against its module's package (`from . import package_results`, `from .package_results import
+  …`, `from ..evaluation import package_results`). The new tests failed on the code before these fixes where it
+  changed (7: Q3-R1 twice, Q3-R2, Q3-R5 twice, Q3-R6 twice), and each guard's test was run against a broken variant
+  of it (14 variants, each failing its test: the review's U1 to U7, and seven of the fixes: the stop at the first
+  mismatch, twice; the stage's `RegistryRefused`, twice; `.incoming` not a folder; a result whose model is not
+  here, twice).
 
 ---
 
