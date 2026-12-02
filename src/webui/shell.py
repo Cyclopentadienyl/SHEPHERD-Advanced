@@ -804,8 +804,14 @@ def build_shell(blocks: Any, pages: Dict[str, Callable[[PageContext], None]],
     `pages` maps every page id (clinical, datasets, training, finetune, test,
     models, settings) to its builder; a missing one is a ``KeyError``. Returns the
     context the pages were given."""
+    # The package panel's topics (`package_panel.TOPIC_HELP`): drawn by both Datasets and
+    # Models, so registered once here, beside the shared renderers' own. Imported here: the
+    # panel's module reads the build's, which reads this one.
+    from src.webui.components.package_panel import TOPIC_HELP as PACKAGE_HELP
+
     registry = help_registry or HelpRegistry()
     registry.topics(RENDERER_HELP)
+    registry.topics(PACKAGE_HELP)
     served_model_changed = gr.State(None)
     training_workspace = gr.State(None)
     test_model = gr.State(None)

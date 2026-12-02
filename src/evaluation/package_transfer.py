@@ -239,10 +239,10 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "DRIVE_MARGIN", "EXPORT_STAGES", "IMPORT_STAGES", "LINEAGE_ARGUMENT_MAX", "NO_SOURCES_FOLDER",
-    "REFUSAL_REASONS", "REGISTRY_UNUSABLE", "SOURCES_FOLDER_UNUSABLE", "ExportRequest",
-    "ExportResult", "ImportRequest", "ImportResult", "TransferRefused", "export_package",
-    "fixture_files", "import_package", "lineage_argument", "own_disk", "run_here", "strict_roles",
-    "workspace_roles",
+    "REFUSAL_ITEM", "REFUSAL_REASONS", "REGISTRY_UNUSABLE", "SOURCES_FOLDER_UNUSABLE",
+    "ExportRequest", "ExportResult", "ImportRequest", "ImportResult", "TransferRefused",
+    "export_package", "fixture_files", "import_package", "lineage_argument", "own_disk",
+    "record_refusal", "run_here", "strict_roles", "workspace_roles",
 ]
 
 #: The free space an export keeps on a drive beyond the package (§D.3); on the
@@ -319,6 +319,28 @@ class TransferRefused(Exception):
         self.words = words
         self.reason = reason
         self.stage = stage
+
+
+#: **The progress item a package job's refusal is said under** (`record_refusal`): level
+#: ``refused``, its reason the refusal's words, its cause the refusal's `TransferRefused.reason`,
+#: so a page chooses the next step by that code, never by the words (SPEC I.3.7, I.12 item 20;
+#: lane P5-0, 2026-12-02: the job's record held the words alone, in its last output).
+REFUSAL_ITEM = "refusal"
+
+
+def record_refusal(progress: Any, exc: TransferRefused) -> None:
+    """**Say `exc` in the job's progress** (`REFUSAL_ITEM`, through `JobProgress.item`, whose
+    ``cause`` is a code a page chooses its way forward by), for the scripts' refusal branch.
+    Nothing with no progress (a run by hand); a parent gone meanwhile (`JobOrphaned`) leaves
+    it unsaid, so the script still ends as refused."""
+    if progress is None:
+        return
+    from src.utils.job_progress import JobOrphaned
+
+    try:
+        progress.item(REFUSAL_ITEM, "refused", reason=exc.words, cause=exc.reason)
+    except JobOrphaned:
+        return
 
 
 def _said(exc: BaseException) -> str:

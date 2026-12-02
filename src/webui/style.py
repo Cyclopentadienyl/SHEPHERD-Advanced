@@ -1262,6 +1262,11 @@ button.shep-row {
    as one line while their table has the room (``__CELL_ROOMY__``). */
 .shep-mtree td.shep-num .shep-muted { white-space: normal; }
 .__FIT_BOX__[__ROOMY__] .shep-tbl :is(td, th) .__CELL_ROOMY__ { white-space: nowrap; }
+/* A name drawn in its own pieces (`renderers.name_pieces_html`) breaks at its ``<wbr>``s even under
+   the roomy cell's nowrap (Chromium): while its table has the room, those breaks are not drawn,
+   so a package's name is one line (the package mockups' PKM-10, SPEC I.12 item 7); without the
+   room they break before the name's own separators again. */
+.__FIT_BOX__[__ROOMY__] .shep-tbl :is(td, th) .__CELL_ROOMY__ wbr { display: none; }
 /* A saved file's name, then its In-use chip, under it when the column is narrow. */
 .shep-mtree .shep-tree-leaf { flex-wrap: wrap; column-gap: 6px; }
 /* **The family graph** (Models' By family, `model_list._graph_html`; G1-G9, I1-I10): each
@@ -1329,6 +1334,18 @@ button.shep-row {
   display: flex; flex-direction: column; gap: 2px; padding: var(--shep-fam-pad); line-height: 1.35;
   border-style: dashed; background: var(--shep-panel-2); color: var(--shep-text-2);
 }
+/* **A generation not on this server** (SPEC I.4, I.6.4: a run the model was trained from that a
+   package recorded, drawn from its import record only): a look no usable node has, a dotted
+   border (no other node draws one: a context node and a boundary are dashed), the panel's grey
+   ground and the secondary text (each over 4.5:1 there), no name weight, and no hover fill,
+   pointer or focus: it is no control. It never inherits the boundary's look. */
+.shep-fam-node.shep-fam-gone, .shep-fam-node.shep-fam-gone:hover {
+  border: 1px dotted var(--shep-grey-600); background: var(--shep-panel-2); color: var(--shep-text-2);
+  display: flex; flex-direction: column; gap: 2px; padding: var(--shep-fam-pad); line-height: 1.35;
+  cursor: default;
+}
+.shep-fam-gone .shep-fam-gone-name { font-size: 15px; color: var(--shep-text-2); }
+[data-fam-orient="h"] .shep-fam-node.shep-fam-gone { margin-right: var(--shep-fam-lane); }
 /* The arrow area: of no size until shown, its button still a tab stop. */
 .shep-fam-act { display: flex; justify-content: center; height: 0; overflow: hidden; opacity: 0; }
 .shep-fam-node:is(:hover, :has(:focus-visible)) > .shep-fam-act { height: auto; overflow: visible; opacity: 1; }
@@ -1626,6 +1643,57 @@ __SIDE__ {
      Gradio's own `.gradio-container-… th` (10 px) comes later and outranks one. */
   .shep-tbl.shep-mtbl th, .shep-tbl.shep-mtbl td { padding-left: 7px; padding-right: 7px; }
 }
+/* **A data job's stages** (`renderers.stage_list_html`: the build's and the package jobs'): each a
+   status mark and its word, a stage not reached plain text on the marks' word edge, in the
+   secondary colour. */
+.shep-ds-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--shep-space-item); }
+.shep-ds-stages > li > .shep-ds-wait { padding-left: 20px; color: var(--shep-text-2); }
+/* **A quantity's bar beside its number** (`renderers.progress_bar_html`, the skill's §4): drawn only
+   where the total is declared. */
+.shep-ds-prog {
+  display: block; width: 100%; max-width: 12rem; height: 4px; margin-top: 6px; border-radius: 2px;
+  background: var(--shep-grey-200); overflow: hidden;
+}
+.shep-ds-prog > span { display: block; height: 100%; background: var(--shep-accent); }
+/* **The package panel's shared pieces** (`components/package_panel.py`, SPEC E, I.6, I.12: Datasets'
+   package panel and Models' export aside draw the same markup). Tokens only, no new colour. A
+   job's current stage holds its bytes and their bar under its words; a note in the secondary
+   text at the measure; a heading over a summary list a group apart; a box's notes and ▲ lines
+   close under it; a link-styled button. */
+.shep-pk-prog { display: flex; align-items: center; gap: var(--shep-space-2); margin: 2px 0 0 20px; }
+.shep-pk-prog > .shep-ds-prog { margin-top: 0; flex: 0 1 12rem; }
+.shep-pk .shep-pk-sub, .shep-pk-sub.shep-pk-note {
+  display: block; margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2);
+  line-height: var(--shep-lh-prose); max-width: var(--shep-measure); font-weight: 400;
+}
+.shep-pk .shep-ds-stages + .shep-pk-sub, .shep-pk-sub.shep-pk-note { margin-top: var(--shep-space-2); }
+.shep-pk .shep-pk-h { margin: var(--shep-space-head-above) 0 var(--shep-space-head-below); font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
+.shep-pk .shep-kv.shep-pk-kv, .shep-kv.shep-pk-kv { grid-template-columns: 10em minmax(0, 1fr); }
+.shep-pk .shep-nb + .shep-reason, .shep-pk .shep-reason + .shep-reason { margin-top: var(--shep-space-2); }
+.shep-pk .shep-reason { margin: 0; }
+.shep-pk .shep-pk-lead { margin: 0; font-size: var(--shep-body-size); }
+.shep-pk .shep-pk-run + .shep-pk-run { margin-top: var(--shep-space-1); }
+.shep-pk .shep-pk-next { margin: var(--shep-space-1) 0 0; }
+button.shep-pk-link {
+  border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+button.shep-pk-link:hover { text-decoration: underline; }
+button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: 2px; }
+/* A footer's dimmed control's phrase beside the buttons it names while their row holds it, else on
+   the first line under them; every other line a row of its own under the buttons (SPEC E.0, I.12
+   item 22). */
+.shep-panel-ft.shep-pk-ft { flex-wrap: wrap !important; row-gap: var(--shep-space-2) !important; }
+.shep-panel-ft.shep-pk-ft > .block.shep-pk-ftline { flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important; }
+.shep-panel-ft.shep-pk-ft > .block.shep-pk-beside { flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center; margin: 0 !important; }
+.shep-pk-ftline .shep-reason, .shep-pk-beside .shep-reason { margin: 0; }
+/* A box (`gr.Checkbox`) on a form's edge: its label and ⓘ beside the box, in the body's size and
+   the strong weight (a field's label, not a summary row's key). */
+.shep-pk-box .checkbox-container { display: inline-flex; align-items: center; gap: var(--shep-space-2); }
+.shep-pk-box .label-text { font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
+/* **Where a test result was measured** (`renderers.measured_html`): the plain line under a result's
+   registration, in the text colour (a normal fact, quiet: no mark). */
+.shep-measured { margin: 0; color: var(--shep-text); }
 /* Stacked: the regions stack, the page scrolls, nothing scrolls inside; a
    table wider than its panel scrolls sideways in its own box (it was cut by
    the panel, out of reach: Datasets at 760 x 1000). */

@@ -868,6 +868,44 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `test_checkpoint_paths*.py`, `test_server_settings.py`, `test_webui_data_locations.py`, `test_operator_access.py`,
   `test_entry_documents.py`, `test_pyg_install_identity.py`, the round trip): 630 passed; `lint-imports`: 5 kept, 0
   broken.
+- **2026-12-02, lane P5-0 (I.12, E.12, F.1, F.6): the shared pieces, so the two page lanes edit no shared file.**
+  §I.12 settles the mockups' 33 proposals and the open owner questions at their defaults; P5 builds to it where it
+  differs from E or I.6. `src/webui/components/package_panel.py` holds every word of E.12, I.6.6 and I.12, the six
+  help topics (`TOPIC_HELP`, registered once by `shell.build_shell` beside `RENDERER_HELP`, not by each page), the
+  job readers (`read_job`, `read_export_job`, `job_roots`), the stages (`stage_words`, `stage_name`) and the pure
+  HTML builders: the export form's rows and lines (`what_goes_html`, `size_row`, `sources_box`, `ancestors_box`,
+  `results_box`, `transfer_row`, `folder_words`, `name_note_html`, `export_need`), the jobs as they run
+  (`running_html`, `cancel_words`) and end (`export_done_html`, `export_ended_html`, `import_done_html`,
+  `import_ended_html`, `retry_primary`). F.1's Gradio pieces (`create_package_panel`, `create_model_export`, their
+  hosts and views, `settle`, `opening_place`) are the page lanes', in modules of their own, as are the import form's
+  own builders (Datasets only). The pieces have no production caller until those lanes wire them (A22's exception,
+  as for the Q lanes' names). Names and places the spec did not give: `NOT_HERE` and the grey generation's words are
+  in `package_panel` (I.6.6 put `NOT_HERE` in `model_list.py`, a page lane's file); the constants hold no status
+  mark, which the renderer draws; `package_panel` imports `src.evaluation.package_transfer` (`REFUSAL_ITEM`) and
+  `src.kg.package_format` (`package_name_problem`) beside F.5's two packages (`lint-imports`: 5 kept). E.12's
+  `OWN_DISK` is not restated: I.12 item 21's two lines replace it on the forms. The test file is
+  `tests/unit/test_webui_package_panel.py` (F.6's `test_webui_packages.py` stays the page lanes').
+- **2026-12-02, lane P5-0 (I.3.7, I.12 item 20): a package job records its refusal's reason.** I.3.7 and item 20
+  choose a failure's next step by `TransferRefused.reason`, and the job's record held only the words (its last
+  output). Both scripts now say it in the job's progress (`package_transfer.REFUSAL_ITEM`, level ``refused``, the
+  words as its reason and the code as its ``cause``, the item field a page chooses its way forward by) through
+  `package_transfer.record_refusal`, which a parent gone meanwhile leaves unsaid; a page reads it
+  (`package_panel.refusal`) and never searches the words. Files outside the lane, each a minimal change:
+  `src/evaluation/package_transfer.py`, `scripts/export_package.py`, `scripts/import_package.py`.
+- **2026-12-02, lane P5-0 (E.3, E.11, I.5, I.6.6): the shared renderers and styles.** `renderers.stage_list_html`
+  is the data jobs' one stage list (`build_form.stages_html` calls it; its classes `shep-ds-stages` and
+  `shep-ds-wait` kept, their CSS moved unscoped into `style.SHELL_CSS`), and `progress_bar_html` their one bar
+  (moved from the Sources view's `_bar`, its class `shep-ds-prog` kept, its CSS likewise). `run_words_html` keeps a
+  run's date and time one unit; `measured_html` is the one builder of where a result was measured
+  (`MEASURED_ELSEWHERE`, `WHERE_UNVERIFIED`, as a line or a row's value, from `record_states.record_measured` or a
+  row's ``measured``; anything not read is "cannot be verified", never "here"); `RecordedTests` gains `imported`
+  and `where_unknown`, said by `recorded_tests_text`; `acquired_words` reads a package's source file "From a
+  package" (`FROM_A_PACKAGE`, E.11); `marked_line` takes `rows` (its "Details ›") and `words_html`, and
+  `job_state_html` `words_html`, so a sentence keeps a package's name in its own pieces. `style.SHELL_CSS` gains
+  the grey generation (`.shep-fam-gone`: dotted, the only dotted border, 6.95:1 and its text 8.45:1 on its ground),
+  the roomy cell drawing no `<wbr>`, `.shep-measured` and the package pieces (`.shep-pk*`); the page-specific rules
+  the mockups' `mockup.css` proposes (Datasets' footers by id, the unmark keyed on `data-pkg`, Models' foot grid and
+  aside) stay with their pages' `PAGE_CSS`.
 
 ---
 
@@ -3669,3 +3707,67 @@ Each finding of the two reviews of 2026-12-02, and where it is answered.
 | PK2-UX-11 | Fixed by S11's durable mark: an unreadable or mismatched mark, or an unscanned store, reads "Where measured: cannot be verified" (I.5). Its third state "neither record found" is not taken: a local result has no mark by design, and inferring "here" from a `test_run` usage entry would make every local result unverifiable whenever its version's usage file cannot be read. |
 | PK2-UX-13 | Fixed: one format string, `shepherd-package/1`, with the new keys required; decision row 24 replaced (I.1.1, I.1.8). |
 | PK2-UX-14 | Fixed: a next step per reason, Import again secondary, "checksum (SHA-256)" in the lead (I.3.7). |
+
+### I.12 P5 as settled (2026-12-02)
+
+Lane P5-0 settles the mockups' "Changes to the spec this proposes" (`mockups/README.md`, items 1 to 33, with the
+design review's PKM-01 to PKM-23) and the owner questions still open, at their defaults. **P5 builds to this section
+where it differs from E or I.6.** The words are `src/webui/components/package_panel.py`'s constants (each pinned by
+`tests/unit/test_webui_package_panel.py`) and the shared ones of `renderers` (`MEASURED_ELSEWHERE`,
+`WHERE_UNVERIFIED`, `FROM_A_PACKAGE`); a status mark is drawn by the renderer (`marked_line`, `status_mark`), so no
+constant holds "▲" or "○" (I.6.6 wrote them into `ANCESTORS_LEFT_OUT` and its siblings). The help texts are
+`package_panel.TOPIC_HELP`, registered once by the shell beside `renderers.RENDERER_HELP`.
+
+| # | Verdict | What P5 builds, and why |
+|---|---|---|
+| 1 | Adopted | I3's preview place says nothing while none is chosen: the list's line and the need line already say it (skill §1.2). |
+| 2 | Adopted | A package is preselected only when the folder lists exactly one and it is complete: among several, a page never picks for the operator. |
+| 3 | Adopted | I1 draws the built `TRANSFER_DIR_MISSING_NOTICE` (`go=False`), then **Look again** on a line of its own; E.2's own I1 words are retired: one notice per cause, one action (skill §9). |
+| 4 | Adopted, words of item 21 | The own-disk warning is a ▲ line of its own (I2b under the empty line, the export under the Transfer folder row), never merged into a sentence. |
+| 5 | Adopted | The boxes are `gr.Checkbox` fields on the form's edge between summary lists, their info and lines under them (`package_panel.Box`): a box cannot sit in an HTML `dl`. |
+| 6 | Adopted | A newer or unreadable row: Holds "○ Not read" (`NOT_READ`), Size its folder's bytes (`PackageItem.size_bytes`, lane Q5), "○ Unknown" where none was measured. |
+| 7 | Adopted | Package and Holds keep 9em and 12em, Size is `shep-col-opt`, a name is `CELL_ROOMY`; a `<wbr>` is not drawn in a roomy cell (`style.SHELL_CSS`, the shared rule), so a name is one line while its table has room. |
+| 8 | Adopted | The import's stages as built (`IMPORT_STAGE_WORDS`): Read the package, Copy and check the workspace (into one here: Check the workspace), Copy and check the models, Check the test results, Add the source files, Publish; only those that apply (`stage_words`). |
+| 9 | Adopted, with a change | One rule for the counts: the models, source files and test results added, each said when not 0, joined "a, b and c"; a new workspace reads "● New: imported from X, with …" (`import_done_html`). E.3's cases are its instances. |
+| 10 | Adopted | **Imported (UTC)** is the details' first row, its value the time only: the lead names the package. |
+| 11 | Adopted | The job in Models' aside takes E.6's header (`EXPORT_JOB_TITLE`, `EXPORT_JOB_SIDE`): one job, one look. |
+| 12 | Adopted, with a change | A generation's task words for every task (`task_words`): "Base model", "Disease model", "Gene model", "Patients-like-me model", and "Task not recorded" when the record names none. |
+| 13 | Adopted | "Measured on another server" on one line (`renderers.measured_html`, ``shep-nowrap``). |
+| 14 | Adopted, with a change | The aside's title carries the ⓘ `datasets-package`, whose second item now reads "Test results go only from Models, when their box is ticked." (read on Models, the old item pointed at itself). |
+| 15 | Adopted | I2 by cause (`EMPTY_DRIVE`, `EMPTY_DRIVE_NEXT`, `EMPTY_OWN_DISK`, `EMPTY_OWN_DISK_NEXT`, `not_packages_words`, `NOT_PACKAGES_NEXT`); the names from `Listing.not_packages` (lane Q5, at most 5), each in code style, the rest counted. |
+| 16 | Adopted | The unmark is keyed on the panel's `data-pkg` (`:has`), `aria-current` dropped with it: Datasets' own `PAGE_CSS` and its browser assertion (that page's lane). |
+| 17 | Adopted | The preview in the order of its decisions, a complete package kept as its one table row under `CHOSEN` with `CHOOSE_ANOTHER`; refilled after a failed import, the package is one summary row. |
+| 18 | Adopted | `LIST_LINE` only while none is chosen; then `IMPORT_NOTE_CHOSEN` closes the form. |
+| 19 | Adopted | The grey generations are part of the graph's `data-shape` (Models' lane). |
+| 20 | Adopted, with a change | The next step is chosen by the refusal's reason (`EXPORT_NEXT`, `IMPORT_NEXT`), which the job now records (`package_transfer.REFUSAL_ITEM` through `record_refusal`; its words alone were in the record); a reason with none, or a job that recorded none, says the consequence alone. One retry rule (`retry_primary`): primary only for cancelled or interrupted. |
+| 21 | Adopted | `OWN_DISK_EXPORT`, `OWN_DISK_IMPORT`; E.12's `OWN_DISK` stays `data_locations.OWN_DISK`, Settings' words only. |
+| 22 | Adopted | A dimmed control's phrase beside the buttons it names, else on the first line under them (`.shep-pk-beside`, `.shep-pk-ftline`, the shared sheet); other lines rows of their own. |
+| 23 | Adopted, with a change | To copy is the preview's `need_bytes` (the workspaces' disk); "…, the rest already here" only where a run or the fixture of the package is here already. Where it differs from Size because sources and test results go to other disks, the results' bytes are said in their box's info. |
+| 24 | Adopted | `not_in_it_words` ("2 earlier runs are not in it: they cannot be trained from here.", one run in the singular) and `BEST_WEIGHTS_HERE`, from `ImportPreview.lineage_grey` and `best_weights_in`. |
+| 25 | Adopted | `SHOW_IN_MODELS`, `SHOW_THEM_IN_MODELS` (``data-act="show-models"``, the page's to answer). |
+| 26 | Adopted | `NEXT_SERVER` after the eject step, or after `OWN_DISK_DONE` on the server's own disk; its GUI place one unit. |
+| 27 | Adopted, with a change | "<path> was damaged on the way." for a checksum or a larger file, "<path> was cut short on the way." for a smaller one (a larger file is not short); the check under Why; one next step (`DAMAGED_NEXT`) for `differs`, `incomplete` and `unreadable`. |
+| 28 | Adopted | Cancel's note by what the import has added so far, counted from its source items (`cancel_words`). |
+| 29 | Adopted | I1, I2, I2b and I2c: the next step's sentence, then **Look again** on a line of its own. |
+| 30 | Adopted | The Workspace row "demo, always included" (with its fixture: "demo and its gene fixture, always included"), the model form's closing note dropped, `BEST_WEIGHTS_LEFT_OUT` "Continuing this model…", and the help item reworded. |
+| 31 | Adopted | A model export's Done: `RESULTS_DUTY` when test results went, and each that stayed by its cause (`STAYING_WORDS`). |
+| 32 | Adopted | `CHECKED_RECORDED` "○ Not checked: as the package recorded it" and `CHECKED_CARRIED` "● When it was imported"; the Family row of a root not on this server marked `NOT_HERE`. |
+| 33 | Adopted | A run's date and time one unit wherever run words sit in a line (`renderers.run_words_html`), a package's name in its own pieces in every row and sentence (`name_pieces_html`). |
+
+**The owner questions, at their defaults (each a one-line change):**
+
+- **Q3 (PKM-04), the import's box:** unticked by default (`packages.ImportForm.include_results = False`, lane Q5;
+  mockup I4c): "○ Left out: the model is imported without them." (`RESULTS_LEFT_OUT`).
+- **PKM-07, which drive:** the transfer folder is shown by the drive's name and the folder's name, never a path:
+  the Transfer folder row reads "Drive STICK, folder shepherd · 31.2 GB free" (the drive's own folder: "Drive STICK
+  · …"; on the server's own disk, or with no drive's name read: "Folder shepherd · …"), from
+  `FolderFacts.drive_name` and `folder_name` (`folder_words`). The change: `package_panel.SHOW_FOLDER_NAMES`.
+- **I.10 Q1, best weights in a left-out run:** allowed, with the ▲ line (`BEST_WEIGHTS_LEFT_OUT`, `ancestors_box`).
+- **I.10 Q2, a supplied version's case source:** not carried (lane Q5's `gather`); the forms say nothing of it.
+
+**The mockups' open points, settled:** both export forms put **Size** after the boxes it depends on, ", with the
+source files" while that box is ticked (`size_row`); the Model row says its files, its bytes being in Size (each fact
+once); the By family count line counts the runs listed here (a grey generation is no run here); a read-only viewer's
+two "Operator controls only" lines (the list's and the details') stand, as E.8 allows; the newer-format Details
+"Format" line is dropped (no data: P1, P4); "Exported by" reads `PackageItem.revision` and `dirty` (lane Q5). P4's
+open point on the sources' words for a folder set and refused stays open (not this lane's).

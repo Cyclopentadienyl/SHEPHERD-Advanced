@@ -1095,15 +1095,25 @@ def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
     return _marked(kind, f"{inner} {more}", classes, tag="div")
 
 
-def marked_line(kind: str, words: Any, *, after: str = "") -> str:
+def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = False,
+                rows: Sequence[Tuple[str, str]] = (), keep: str = "") -> str:
     """**A state said as a sentence** (more than a state's word: "Nothing is
     set yet. …"): a reason line (``shep-reason``, at the measure) led by the
     state's mark in a column of its own (`_marked`), so a long sentence wraps
     at the measure, its lines on its words' edge; `status_mark` is for a
-    state's word in a line of other words. `words` escaped; `after`, HTML these
-    renderers built (a link-styled button to where the state is shown), closes
-    the line's words."""
-    return _marked(kind, e(words) + (f" {after}" if after else ""), "shep-reason")
+    state's word in a line of other words. `words` escaped (with `words_html`,
+    HTML these renderers built and escaped: a sentence naming a run or a
+    package in its own unbreakable pieces); `after`, HTML these renderers
+    built (a link-styled button to where the state is shown), closes the
+    line's words. `rows` (term rows, HTML these renderers built): the line's
+    why, behind the "Details ›" that closes its last line (R-DETAILS, as a
+    notice's: "▲ 1 source file was not kept. Details ›"), kept open as the
+    reader left it while it shows the same thing (`keep`)."""
+    inner = (str(words) if words_html else e(words)) + (f" {after}" if after else "")
+    if rows:
+        return _with_details(kind, inner, "shep-reason",
+                             _details((), lead=summary_list(rows), keep=keep))
+    return _marked(kind, inner, "shep-reason")
 
 
 def _go(notice: Mapping[str, Any], go: bool) -> str:
@@ -1533,6 +1543,10 @@ SOURCE_ROLE_NAMES: Mapping[str, str] = ROLE_NAMES
 #: browser before that way in was retired (2026-12-02): it keeps its words.
 ACQUIRED_WORDS = {"download": "Downloaded", "upload": "From this computer",
                   "server_file": "From the import folder", "adopted": "Checked where kept"}
+#: **A source file a package import added** (a ``server_file`` receipt whose locator names a
+#: package's file, `source_store.is_package_locator`; SPEC E.11): its own words, never "From the
+#: import folder", where the operator put no file.
+FROM_A_PACKAGE = "From a package"
 #: A file that names no release inside itself (§4.4: never "—").
 NOT_DECLARED = "Not declared"
 #: **Where the import folder is**, said under a pick of its files: Evaluation data's case
@@ -1556,12 +1570,19 @@ def source_version_html(version: Any, *, known: bool = True) -> str:
 
 
 def acquired_words(receipts: Any) -> Optional[str]:
-    """How a kept source file was acquired, by its newest receipt (`ACQUIRED_WORDS`); None
-    with no receipt (INTERFACE_SPEC §3: a missing receipt reads as unknown)."""
+    """How a kept source file was acquired, by its newest receipt (`ACQUIRED_WORDS`); a
+    ``server_file`` receipt whose locator names a package's file (`is_package_locator`),
+    `FROM_A_PACKAGE` (SPEC E.11); None with no receipt (INTERFACE_SPEC §3: a missing receipt
+    reads as unknown)."""
+    from src.kg.source_store import is_package_locator
+
     receipts = [x for x in receipts or () if isinstance(x, Mapping)]
     if not receipts:
         return None
-    return ACQUIRED_WORDS.get(str(receipts[-1].get("method")), "Acquired")
+    newest = receipts[-1]
+    if newest.get("method") == "server_file" and is_package_locator(newest.get("locator")):
+        return FROM_A_PACKAGE
+    return ACQUIRED_WORDS.get(str(newest.get("method")), "Acquired")
 
 
 def source_row_html(role: Any, digest: Any, version_html: str, acquired: Optional[str]) -> str:
@@ -1607,7 +1628,8 @@ def job_mark(status: Any, *, after_publish: bool = False) -> str:
 
 
 def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then: str = "",
-                   rows: Sequence[Tuple[str, str]] = (), keep: str = "") -> str:
+                   rows: Sequence[Tuple[str, str]] = (), keep: str = "",
+                   words_html: bool = False) -> str:
     """**A data job's state, the one renderer** (the CP0 mockups' open point 6: a named
     renderer, not a setting's notice dressed as one), for both kinds of data job, where
     each is drawn (a download in Datasets › Sources, a build in Workspaces' details' place):
@@ -1617,16 +1639,59 @@ def job_state_html(status: Any, lead: Any, *, after_publish: bool = False, then:
     rows: HTML these renderers built and escaped), the message shape (the skill's §2): the
     mark in a column of its own, the lead, `then`, and "Details ›" closing the last line,
     its rows under it (R-DETAILS), kept open as the reader left it while it shows the same
-    job (`keep`). No ``data-notice`` key: it is no setting's notice."""
+    job (`keep`). With `words_html`, `lead` and `then` are HTML these renderers built and
+    escaped (a package's name in its own unbreakable pieces, `name_pieces_html`; a GUI place
+    kept whole). No ``data-notice`` key: it is no setting's notice."""
     kind = job_mark(status, after_publish=after_publish)
+    said = str(lead) if words_html else e(lead)
     if not then and not rows:
-        return f'<p class="shep-reason shep-ds-job">{status_mark(kind, lead)}</p>'
-    inner = f'<span class="shep-st-w shep-st-{STATUS_MARKS[kind][1]}">{e(lead)}</span>'
+        return (f'<p class="shep-reason shep-ds-job">'
+                f'{status_mark(kind, said, words_html=True)}</p>')
+    inner = f'<span class="shep-st-w shep-st-{STATUS_MARKS[kind][1]}">{said}</span>'
     if then:
-        inner += f' <span class="shep-nb-then">{e(then)}</span>'
+        inner += f' <span class="shep-nb-then">{str(then) if words_html else e(then)}</span>'
     more = _details((), lead=summary_list(rows), keep=keep) if rows else ""
     return (f'<div class="shep-nb shep-nb-{kind}">'
             f'{_with_details(kind, inner, "shep-nb-line", more)}</div>')
+
+
+#: **A data job's stage, as its list draws it** (`stage_list_html`): done, the current one
+#: running (its spinner) or stopping (a cancel under way: the stop square), and not reached yet.
+STAGE_STATES = ("done", "running", "stopping", "waiting")
+
+
+def stage_list_html(stages: Sequence[Tuple[str, str]], *, label: str = "Stages",
+                    under: str = "") -> str:
+    """**A data job's stages, the one renderer** (the build's, moved from
+    `build_form.stages_html`; the package export's and import's, SPEC E.3, E.6): each
+    ``(words, state)`` of `STAGE_STATES` a line, done ●, the current one's spinner (or the
+    stop square while it is cancelled), the rest plain on the marks' word edge
+    (``shep-ds-wait``); `under`, HTML these renderers built (the current stage's bytes and
+    their bar), under the current stage. `label` names the list for a screen reader. An
+    unknown state is drawn as not reached."""
+    items = []
+    for words, state in stages:
+        if state == "done":
+            line = status_mark("ok", words)
+        elif state in ("running", "stopping"):
+            line = status_mark(state, words) + under
+        else:
+            line = f'<span class="shep-ds-wait">{e(words)}</span>'
+        items.append(f"<li>{line}</li>")
+    return f'<ol class="shep-ds-stages" aria-label="{e(label)}">{"".join(items)}</ol>'
+
+
+def progress_bar_html(done: Any, total: Any) -> str:
+    """**A quantity's bar beside its number** (the skill's §4; moved from the Sources view's
+    download line so the package jobs draw the same one): drawn only for a declared total,
+    its share of `total` filled, "" otherwise. Decorative (``role="presentation"``): the number
+    beside it says the quantity."""
+    if not (isinstance(total, int) and not isinstance(total, bool) and total > 0
+            and isinstance(done, int) and not isinstance(done, bool)):
+        return ""
+    share = max(0.0, min(100.0, 100.0 * done / total))
+    return (f'<span class="shep-ds-prog" role="presentation"><span style="width: {share:.1f}%">'
+            f"</span></span>")
 
 
 #: Why a workspace without a readable manifest is not trainable, in short words:
@@ -1705,8 +1770,11 @@ class RecordedTests(NamedTuple):
     incomplete, counted apart, so a known difference is never hidden by a
     comparison that is incomplete (`contested` None: no comparison was read);
     `unreadable` how many records for these weights cannot be read as results
-    (K8-6e.1), never counted among them. Descriptions only: they hide, order
-    or refuse nothing (policy rev 16)."""
+    (K8-6e.1), never counted among them; `imported` how many of them were
+    measured on another server and `where_unknown` how many whose place of
+    measuring cannot be verified (SPEC I.5, `record_states.record_measured`),
+    each said apart, never merged into "here". Descriptions only: they hide,
+    order or refuse nothing (policy rev 16)."""
 
     state: str
     count: int = 0
@@ -1714,6 +1782,8 @@ class RecordedTests(NamedTuple):
     problem: Optional[str] = None
     unchecked: int = 0
     unreadable: int = 0
+    imported: int = 0
+    where_unknown: int = 0
 
 
 #: A checkpoint with no ledger beside it, as its recorded results say (R-27).
@@ -1724,7 +1794,9 @@ def recorded_tests_text(recorded: Optional[RecordedTests]) -> str:
     """"Recorded results: 3 · 1 not readable; runs differ for 1; comparison
     incomplete for 1": states, never a number of a result; a record that
     cannot be read is never counted as one (K8-6e.1) and a record whose
-    comparison is incomplete is never shown as agreeing. "none in ledger"
+    comparison is incomplete is never shown as agreeing. Where they were
+    measured (SPEC I.5) follows: "2 measured on another server", "where 1 was
+    measured cannot be verified". "none in ledger"
     only when the ledger holds neither; with no ledger beside the file, "none
     kept" (R-27: never the internal word "no ledger"). One " ·
     " (the skill's §5)."""
@@ -1746,7 +1818,80 @@ def recorded_tests_text(recorded: Optional[RecordedTests]) -> str:
     if unchecked:
         notes.append("comparison incomplete" if unchecked >= recorded.count
                      else f"comparison incomplete for {unchecked}")
+    if recorded.imported:
+        notes.append(f"{recorded.imported} measured on another server")
+    if recorded.where_unknown:
+        verb = "was" if recorded.where_unknown == 1 else "were"
+        notes.append(f"where {recorded.where_unknown} {verb} measured cannot be verified")
     return f"Recorded results: {recorded.count}" + (f" · {', '.join(notes)}" if notes else "")
+
+
+# ---------------------------------------------------------------------------
+# Where a test result was measured (SPEC I.5, I.6.6): one builder for every surface
+# ---------------------------------------------------------------------------
+#: **A result measured on another server**, and **one whose place of measuring cannot be
+#: verified** (`record_states.measured_where`'s ``another_server`` and
+#: ``cannot_be_verified``): the plain line under a result's registration (Models › Results'
+#: State cell, each record's block in Recorded results, the read-only view's), the line's
+#: words (I.6.6). A result measured here says nothing (a normal state is quiet, the skill's §6).
+MEASURED_ELSEWHERE = "Measured on another server"
+WHERE_UNVERIFIED = "Where measured: cannot be verified"
+#: The same three states as a row's value (the Test page's **Measured** row, Compare's
+#: **Measured** field): where, then the package and when, the unverifiable one its own grey word.
+ON_ANOTHER_SERVER = "On another server"
+ON_THIS_SERVER = "On this server"
+
+
+def _imported_when(stamp: Any) -> Optional[str]:
+    """A mark's ``imported_at`` ("2026-12-02T08:10:00Z") as "2026-12-02 08:10"; None for a
+    value that is not such a time."""
+    try:
+        moment = datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return None
+    return moment.strftime("%Y-%m-%d %H:%M")
+
+
+def measured_html(measured: Any, *, package: bool = False, row: bool = False) -> str:
+    """**Where one test result was measured, the one builder** (SPEC I.5, I.6.6) of every
+    surface that shows a result, from `record_states.record_measured` (a record),
+    `measured_where` (a run) or a results row's ``measured``: ``{"where", "package",
+    "imported_at"}``.
+
+    As a line (the default: Results' State cell, a record's block): ``another_server``, the
+    plain line `MEASURED_ELSEWHERE` on one line (``shep-measured``), with `package` its
+    package after one " · " ("Measured on another server · package demo-disease-20261202",
+    the name in its own unbreakable pieces); ``here``, nothing; anything else, the grey line
+    "○ Where measured: cannot be verified" (`WHERE_UNVERIFIED`): a missing read (None, a value
+    of no known state) is never said to be here (the skill's §6).
+
+    As a `row`'s value (the Test page's Measured row, Compare's field): "On another server:
+    package demo-disease-20261202, imported 2026-12-02 08:10 UTC", "On this server" (the Test
+    page draws no row for it), or "○ Cannot be verified". Every value read is escaped."""
+    found = measured if isinstance(measured, Mapping) else {}
+    where = found.get("where")
+    name = found.get("package")
+    when = _imported_when(found.get("imported_at"))
+    if row:
+        if where == "another_server":
+            said = e(ON_ANOTHER_SERVER)
+            facts = []
+            if isinstance(name, str) and name:
+                facts.append(f"package {name_pieces_html(name)}")
+            if when:
+                facts.append(f'imported <span class="shep-nowrap">{e(when)}</span> UTC')
+            return said + (": " + ", ".join(facts) if facts else "")
+        if where == "here":
+            return e(ON_THIS_SERVER)
+        return status_mark("neutral", CANNOT_BE_VERIFIED)
+    if where == "here":
+        return ""
+    if where == "another_server":
+        line = f'<span class="shep-nowrap">{e(MEASURED_ELSEWHERE)}</span>'
+        if package and isinstance(name, str) and name:
+            line += f'{SEP}package {name_pieces_html(name)}'
+        return f'<p class="shep-measured">{line}</p>'
+    return marked_line("neutral", WHERE_UNVERIFIED)
 
 
 #: Run layout keys whose name is not their upper case (a model bundle's
@@ -1848,6 +1993,20 @@ def run_words(architecture: Any, run: Any, *, fit: bool = True) -> str:
     if fit:
         return fit_option(what, rest)
     return f"{what} · {rest}" if rest else what
+
+
+#: A run's start time as `run_words` writes it ("2026-11-28 10:15").
+_WHEN = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+
+
+def run_words_html(architecture: Any, run: Any) -> str:
+    """**A run's words in a line of other words** (SPEC I.12 item 33, PKM-23): `run_words`
+    whole (`fit` off), escaped, its start date and time one unit that never breaks
+    (``shep-nowrap``): a line breaks before "2026-11-29 09:10" or after it, never inside it
+    ("GATv2 2026-" / "11-29 09:10" at the display floor). Every row and sentence that names a
+    run draws it so: Models' rows, the Parent row, a grey generation, the best-weights lines."""
+    words = e(run_words(architecture, run, fit=False))
+    return _WHEN.sub(lambda found: f'<span class="shep-nowrap">{found.group(0)}</span>', words)
 
 
 def run_names(runs: Mapping[Hashable, Tuple[Any, Any]]) -> Dict[Hashable, str]:
@@ -4079,6 +4238,16 @@ def model_facts_html(facts: ModelFacts, *, focus: Optional[str] = None,
 
 __all__ = [
     "ACQUIRED_WORDS",
+    "FROM_A_PACKAGE",
+    "MEASURED_ELSEWHERE",
+    "ON_ANOTHER_SERVER",
+    "ON_THIS_SERVER",
+    "STAGE_STATES",
+    "WHERE_UNVERIFIED",
+    "measured_html",
+    "progress_bar_html",
+    "run_words_html",
+    "stage_list_html",
     "ANNOTATION_ROLES",
     "IMPORT_FOLDER_WHERE",
     "JOB_MARKS",

@@ -39,7 +39,9 @@ takes an id of the runner's own form.
 **What it prints.** What was added and what was here already, a line per
 source file not kept, the test results added and here already with a line
 for each one not added or not registered, or a refusal's words on stderr
-after "Not imported: " (§C.3, I.3.7), the last line.
+after "Not imported: " (§C.3, I.3.7), the last line, its reason also said in
+the job's progress (`package_transfer.record_refusal`, so a page chooses the next
+step by it).
 
 Exit status: 0 the workspace and every run added or here already, even with a
 source file or a test result not added; 1 the package, a file's bytes, its
@@ -181,13 +183,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except UsageError as exc:
             print(f"import_package: {exc}. Nothing was done.", file=sys.stderr, flush=True)
             return EXIT_USAGE
-        from src.evaluation.package_transfer import TransferRefused, import_package
+        from src.evaluation.package_transfer import (
+            TransferRefused,
+            import_package,
+            record_refusal,
+        )
 
         print(f"Importing {request.package_dir.name} (job {request.job_id}).", flush=True)
         try:
             result = import_package(request, progress=progress)
         except TransferRefused as exc:
             print(f"Not imported: {exc.words}", file=sys.stderr, flush=True)
+            record_refusal(progress, exc)
             return EXIT_REFUSED
         except OSError as exc:
             print(f"Not imported: {exc.strerror or exc}.", file=sys.stderr, flush=True)

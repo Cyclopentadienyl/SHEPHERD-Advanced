@@ -125,6 +125,9 @@ the drive's transfer folder holds only a folder `shepherd`, with a package insid
 
 ## Changes to the spec this proposes (2026-12-02)
 
+*Settled the same day by lane P5-0 in `../SPEC.md` §I.12 (each adopted, adopted with a change, or rejected, with
+why), with the owner questions below at their defaults; P5 builds to §I.12.*
+
 Proposals for P5 or the owner to settle in SPEC.md; nothing here is decided. Items 1 to 14 come from the first round;
 15 to 33 from the design review of the same day (finding ids in brackets).
 

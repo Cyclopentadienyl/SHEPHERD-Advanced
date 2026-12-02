@@ -46,7 +46,9 @@ form (`TrainingManager.new_job_id`).
 **What it prints.** Published: one line naming the package and its size,
 and with ``--results`` one line of the test results carried and of those that
 stayed here, by cause. A refusal: its words on stderr after "Not exported: "
-(§B.5), the last line, so a page that shows the job's last output shows them.
+(§B.5), the last line, so a page that shows the job's last output shows them,
+its reason also said in the job's progress (`package_transfer.record_refusal`,
+so a page chooses the next step by it).
 
 Exit status: 0 published; 1 refused or failed (nothing published); 2 an
 argument this command cannot act on, nothing done; 130 cancelled (SIGINT) or
@@ -225,7 +227,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except UsageError as exc:
             print(f"export_package: {exc}. Nothing was done.", file=sys.stderr, flush=True)
             return EXIT_USAGE
-        from src.evaluation.package_transfer import TransferRefused, export_package
+        from src.evaluation.package_transfer import (
+            TransferRefused,
+            export_package,
+            record_refusal,
+        )
         from src.utils.file_modes import size_words
 
         print(f"Exporting {request.name} into {request.transfer_dir} (job {request.job_id}).",
@@ -234,6 +240,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             result = export_package(request, progress=progress)
         except TransferRefused as exc:
             print(f"Not exported: {exc.words}", file=sys.stderr, flush=True)
+            record_refusal(progress, exc)
             return EXIT_REFUSED
         except OSError as exc:
             print(f"Not exported: {exc.strerror or exc}.", file=sys.stderr, flush=True)

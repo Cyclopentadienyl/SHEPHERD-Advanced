@@ -390,12 +390,9 @@ def _files_word(n: int) -> str:
 
 
 def _bar(done: Any, total: Any) -> str:
-    """A quantity's bar beside its number (the skill's §4), drawn only for a declared total."""
-    if not (isinstance(total, int) and total > 0 and isinstance(done, int)):
-        return ""
-    share = max(0.0, min(100.0, 100.0 * done / total))
-    return (f'<span class="shep-ds-prog" role="presentation"><span style="width: {share:.1f}%">'
-            f"</span></span>")
+    """A quantity's bar beside its number (the skill's §4), drawn only for a declared total:
+    the data jobs' one bar (`renderers.progress_bar_html`)."""
+    return r.progress_bar_html(done, total)
 
 
 def _verb(choice: Any, stage: Any) -> str:
@@ -1730,12 +1727,8 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-file {{ font-size: var(--shep-key-size); font-weight: 400; }}
 {_PAGE} .shep-ds-cell + .shep-ds-cell {{ margin-top: 2px; }}
 {_PAGE} .shep-ds-roles th .shep-i, {_PAGE} .shep-ds-files th .shep-i {{ margin-left: 4px; }}
-/* A quantity with its number (the skill's §4): the bar only where the total is declared. */
-{_PAGE} .shep-ds-prog {{
-  display: block; width: 100%; max-width: 12rem; height: 4px; margin-top: 6px; border-radius: 2px;
-  background: var(--shep-grey-200); overflow: hidden;
-}}
-{_PAGE} .shep-ds-prog > span {{ display: block; height: 100%; background: var(--shep-accent); }}
+/* A quantity with its number (the skill's §4): the bar (`renderers.progress_bar_html`) is the
+   shared sheet's ``.shep-ds-prog``. */
 {_PAGE} .shep-ds-wait {{ color: var(--shep-text-2); }}
 {_PAGE} .shep-ds-job {{ font-size: var(--shep-body-size); }}
 {_PAGE} .shep-ds-ftline + .shep-ds-ftline {{ margin-top: var(--shep-space-1); }}

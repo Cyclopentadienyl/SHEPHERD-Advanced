@@ -454,20 +454,15 @@ def stage_words(job: Optional[Mapping[str, Any]]) -> str:
 
 
 def stages_html(job: Mapping[str, Any]) -> str:
-    """**The running build's stages** (B3): each done ●, the current one's spinner (or the
-    stop square while it is cancelled), the rest plain on the marks' word edge."""
+    """**The running build's stages** (B3), drawn by the data jobs' one stage list
+    (`renderers.stage_list_html`, the package jobs' too): each done ●, the current one's
+    spinner (or the stop square while it is cancelled), the rest plain on the marks' word
+    edge."""
     index = _stage_index(_progress(job))
     current = "stopping" if job.get("status") == "stopping" else "running"
-    items = []
-    for place, (_stage, _role, words) in enumerate(STAGES):
-        if place < index:
-            mark = r.status_mark("ok", words)
-        elif place == index:
-            mark = r.status_mark(current, words)
-        else:
-            mark = f'<span class="shep-ds-wait">{r.e(words)}</span>'
-        items.append(f"<li>{mark}</li>")
-    return f'<ol class="shep-ds-stages" aria-label="Build stages">{"".join(items)}</ol>'
+    return r.stage_list_html(
+        [(words, "done" if place < index else current if place == index else "waiting")
+         for place, (_stage, _role, words) in enumerate(STAGES)], label="Build stages")
 
 
 def _started(stamp: Any) -> str:
@@ -1008,13 +1003,8 @@ _PAGE = "#" + page_elem_id("datasets")
 #: sheet (`docs/working/datasets-pipeline/mockups/src/mockup.css`), the build's part. Tokens
 #: only, no new colour.
 PAGE_CSS = f"""
-/* The build's stages: each a status mark and its word; a stage not reached is plain text on
-   the marks' word edge. */
-{_PAGE} .shep-ds-stages {{
-  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-  gap: var(--shep-space-item);
-}}
-{_PAGE} .shep-ds-stages > li > .shep-ds-wait {{ padding-left: 20px; }}
+/* The build's stages (`renderers.stage_list_html`, the shared sheet's ``.shep-ds-stages``), then
+   that it runs on the server, a group apart. */
 {_PAGE} #shep-ds-build-lead .shep-ds-stages + .shep-ds-sub2 {{ margin-top: var(--shep-space-2); }}
 {_PAGE} #shep-ds-build-lead .shep-ds-job {{ margin: 0 0 var(--shep-space-2); }}
 /* The form's fields: a column of blocks on the panel's one content edge, the pick and the
