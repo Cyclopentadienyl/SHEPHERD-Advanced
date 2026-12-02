@@ -788,6 +788,24 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   source, keeps its default (not carried): `gather` carries only a version's own files.
   `tests/unit/test_webui_data_locations.py` built a `Manifest` without Q1's `lineage` and `results` and failed at
   a4f7ef9 already; its two arguments are added.
+- **2026-12-02, lane Q5: the checks as run.** Against a4f7ef9's source, 35 of the lane's new or changed tests fail
+  and pass after (the round trip's six steps among them; the other 619 tests of those ten files pass either way). 62
+  broken variants of the lane's guards, each applied in place, its test run and the file restored: 54 caught at once;
+  7 caught once their tests were made to reach them (a record of kind ``self`` naming a file, a grey chain past 32
+  generations held by two imports, a folder past the entries its size reads, the results by the ancestors box read
+  apart (`test_the_results_follow_the_ancestors_box`), one gather over the whole chain, ``--registry`` passed with
+  the box unticked, a grey generation left out of an export's lineage); 1 equivalent (the later of two mounts at one
+  place: they are one path), whose words were dropped from `_mount_point`. Caught among the 54: the best-weights read
+  (its own run, the listing's run), the recorded state's place and chain (run name, a listed digest, a cycle, the
+  newest record, `list_family`'s read), the run listing's ``measured`` (no contest, no bytes), `not_packages`' cap,
+  the folder size (links, unread packages), ``here`` for no run (`measured_where`, `record_measured`, the results
+  service, the route), the registry's gate, the forms' defaults and read-backs, the ancestors box (bytes, lineage,
+  ``--run``, files), the results box (NF-1, read only ticked, its cause only ticked, ``NEEDS_REGISTRY``, a version
+  counted once), the lineage check, ``--lineage``, `MAX_MEMBERS`, the walk past the workspace, the files named first,
+  `best_weights_in`, the preview's registry causes, room and adds-nothing rule, the import's ``--registry``, owned
+  staging and cause, the grey count, each gate of the preview's one read, and the mount reader (escapes, longest, own
+  disk). Related test files once (1,903 passed; the three that failed are the two registry-gate pins and the
+  `Manifest` fixture above); `lint-imports`: 5 kept, 0 broken.
 - **2026-12-02, lane Q5 (open):** P5 draws `FamilyRow.lineage` (passed through `model_list.family_views`), the export
   form's lines from `ancestor_runs`, `beyond`, `best_weights_in` and `results`, the import form's from `results*`,
   `lineage_grey` and `best_weights_in`, and the drive's and folder's names. P4's open point on the sources' words (a
