@@ -1001,24 +1001,35 @@ RESULTS_IMPORTERS = {
 }
 
 
-def _results_imports(path: Path):
-    """Each import of `src.evaluation.package_results` in `path`, by the
-    function it sits in (None at module level)."""
+_PACKAGE_RESULTS = "src.evaluation.package_results"
+
+
+def _results_imports(path: Path, package: str):
+    """Each import of `src.evaluation.package_results` in `path`, a module of
+    the package `package` (against which a relative import is resolved), by
+    the function it sits in (None at module level)."""
     tree_ = ast.parse(path.read_text(encoding="utf-8"))
     found = []
+
+    def imported(child) -> bool:
+        if isinstance(child, ast.Import):
+            return any(alias.name == _PACKAGE_RESULTS
+                       or alias.name.startswith(f"{_PACKAGE_RESULTS}.") for alias in child.names)
+        if not isinstance(child, ast.ImportFrom):
+            return False
+        base = child.module or ""
+        if child.level:
+            parts = package.split(".")
+            parts = parts[:len(parts) - (child.level - 1)]
+            base = ".".join([*parts, *([child.module] if child.module else [])])
+        return base == _PACKAGE_RESULTS or base.startswith(f"{_PACKAGE_RESULTS}.") or any(
+            f"{base}.{alias.name}" == _PACKAGE_RESULTS for alias in child.names)
 
     def visit(node, function):
         for child in ast.iter_child_nodes(node):
             inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) \
                 else function
-            if isinstance(child, ast.ImportFrom) and (
-                    child.module == "src.evaluation.package_results"
-                    or (child.module == "src.evaluation"
-                        and any(alias.name == "package_results" for alias in child.names))):
-                found.append(function)
-            elif isinstance(child, ast.Import) and any(
-                    alias.name.startswith("src.evaluation.package_results")
-                    for alias in child.names):
+            if imported(child):
                 found.append(function)
             visit(child, inner)
 
@@ -1026,20 +1037,38 @@ def _results_imports(path: Path):
     return found
 
 
+def _package_of(name: str) -> str:
+    return ".".join(Path(name).with_suffix("").parts[:-1])
+
+
 def test_package_results_is_imported_only_where_a_box_is_ticked():
     for name, allowed in RESULTS_IMPORTERS.items():
-        found = _results_imports(REPO / name)
+        found = _results_imports(REPO / name, _package_of(name))
         assert set(found) <= allowed, (name, found)
-    assert sorted(_results_imports(REPO / "src/evaluation/package_transfer.py")) == [
+    name = "src/evaluation/package_transfer.py"
+    assert sorted(_results_imports(REPO / name, _package_of(name))) == [
         "_export_results", "_import_results"]
 
 
-def test_the_import_site_check_sees_a_module_level_import(tmp_path):
+def test_the_import_site_check_sees_every_form_of_import(tmp_path):
+    """Absolute and relative, at module level and in a function (review
+    Q3-R7: ``from . import package_results`` was not seen); an import of a
+    sibling module is not one."""
     planted = tmp_path / "planted.py"
     planted.write_text("from src.evaluation import package_results\n"
                        "def _export_results():\n"
-                       "    import src.evaluation.package_results as pr\n")
-    assert _results_imports(planted) == [None, "_export_results"]
+                       "    import src.evaluation.package_results as pr\n"
+                       "def _a():\n"
+                       "    from . import package_results\n"
+                       "def _b():\n"
+                       "    from .package_results import stage\n"
+                       "def _c():\n"
+                       "    from ..evaluation import package_results\n"
+                       "def _d():\n"
+                       "    from . import package_format\n"
+                       "    from .. import evaluation\n")
+    assert _results_imports(planted, "src.evaluation") == [
+        None, "_export_results", "_a", "_b", "_c"]
 
 
 @pytest.mark.parametrize("changes, words", [

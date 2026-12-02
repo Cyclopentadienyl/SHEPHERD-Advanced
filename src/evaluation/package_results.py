@@ -162,10 +162,10 @@ _RUN_UNREAD = "{label}/{run_id}: the run of this id here cannot be read ({why}).
 _NO_SPACE = "needs {need} free in the results registry, {free} is free."
 _NOT_PLACED = "{label}: it could not be placed ({why})."
 _NO_MARK = "{label}/{run_id}: its mark could not be written ({why})."
+_MODEL_NOT_ADDED = "{label}/{run_id}: its model was not added."
 _USAGE_NOT_WRITTEN = "added, its usage history entry could not be written: {words}"
 _NOT_DEPLOYMENT = "kept, not registered: not the deployment's registry"
 _NOT_REGISTERED = "kept, not registered: {words}"
-_NO_CHECKPOINT = "kept, not registered: its checkpoint is not on this server"
 _REGISTERED_ELSEWHERE = "registered on the other server, not here"
 
 
@@ -717,15 +717,24 @@ def owned_staging(registry: Path, job_id: str) -> Iterator[Path]:
 
     Raises:
         ValueError: `job_id` is not a plain name.
-        RegistryRefused: the registry, or its ``.incoming``, is refused (a link).
-        FileExistsError: the staging is there already; it is not touched.
+        RegistryRefused: the registry, or its ``.incoming``, is refused (a link,
+            or something that is not a folder: a file, a link leading nowhere).
+        FileExistsError: the staging is there already (only then); it is not
+            touched.
     """
     problem = plain_name_problem(job_id) if isinstance(job_id, str) else "it is not text"
     if problem is not None:
         raise ValueError(f"the job id is not a plain name: {problem}")
     root = validate_registry(registry)
     incoming = root / INCOMING
-    incoming.mkdir(exist_ok=True)
+    try:
+        incoming.mkdir(exist_ok=True)
+    except FileExistsError:
+        # Its name is held by something that is not a folder: a registry this
+        # job cannot stage in, not a staging there already (review Q3-R5,
+        # lane Q3, 2026-12-02).
+        raise RegistryRefused(f"{incoming} is not a folder. Replace it with a folder. Nothing "
+                              "was written.") from None
     if incoming.resolve() != incoming:
         raise RegistryRefused(f"{incoming} is a link: a staging through it could lie outside "
                               "the registry. Replace it with a folder. Nothing was written.")
@@ -915,13 +924,12 @@ def _usage(version: CohortVersionRead, report: ResultReport, *, package: str,
     return None
 
 
-def _registration(root: Path, report: ResultReport, checkpoint: Optional[Path]) -> Optional[str]:
-    """Register one report this import added (I.3.6 step 5) by
-    `register_report`, unchanged, ``environ`` left None, so its own check
-    compares the report's registry with the deployment's; or the words of why
-    it is kept and not registered."""
-    if checkpoint is None:
-        return _NO_CHECKPOINT
+def _registration(root: Path, report: ResultReport, checkpoint: Path) -> Optional[str]:
+    """Register one report this import added (I.3.6 step 5) beside this
+    server's file of its checkpoint by `register_report`, unchanged,
+    ``environ`` left None, so its own check compares the report's registry
+    with the deployment's; or the words of why it is kept and not
+    registered."""
     path = root / VERSIONS_DIR / report.label / REPORTS_DIR / report.run_id / REPORT_FILE
     try:
         register_report(path, checkpoint=checkpoint)
@@ -951,7 +959,12 @@ def commit(staged: Staged, registry: Path, manifest: Manifest, *, package: str,
 
     1. each staged run gains its mark (`write_imported`: the package's name
        `package`, its record's digest, the exporting server's revision) before
-       any rename, so every published imported run arrives with it;
+       any rename, so every published imported run arrives with it; a run
+       whose checkpoint has no file here (`files`: its model was not added,
+       a run of its name having appeared at the model's publish) is not
+       added, its staged copy removed first, so no result is added without
+       its model (I.3.3 check 5; review Q3-R6, lane Q3, 2026-12-02: it was
+       added, "kept, not registered");
     2. each version to add: its staged usage history gains one ``imported``
        entry per report (`record_import`), then `publish_staged` renames it
        into place without replacing anything;
@@ -991,6 +1004,10 @@ def commit(staged: Staged, registry: Path, manifest: Manifest, *, package: str,
             continue
         report = reports[key]
         run_dir = staging / VERSIONS_DIR / key[0] / REPORTS_DIR / key[1]
+        if report.checkpoint_sha256 not in files:
+            shutil.rmtree(run_dir, ignore_errors=True)
+            outcome[key] = (_NOT_ADDED, _MODEL_NOT_ADDED.format(label=key[0], run_id=key[1]))
+            continue
         try:
             write_imported(run_dir, package=package, manifest_sha256=manifest.sha256,
                            report_sha256=report.report_sha256,
@@ -1061,8 +1078,9 @@ def commit(staged: Staged, registry: Path, manifest: Manifest, *, package: str,
         if not report.registered:
             continue
         checkpoint = files.get(report.checkpoint_sha256)
-        if state == "added":
-            outcome[key] = (state, _joined(why, _registration(root, report, checkpoint)))
+        if state == "added":  # only a run whose checkpoint has a file here is added
+            outcome[key] = (state, _joined(why, _registration(
+                root, report, files[report.checkpoint_sha256])))
         elif state == _ALREADY_HERE and not _held_here(report, sha_of[key[0]], checkpoint):
             outcome[key] = (state, _joined(why, _REGISTERED_ELSEWHERE))
     return tuple((r.label, r.run_id, *outcome[(r.label, r.run_id)]) for r in results.reports)

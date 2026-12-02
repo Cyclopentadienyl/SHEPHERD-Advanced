@@ -1078,7 +1078,7 @@ def test_a_mark_that_cannot_be_written_leaves_its_run_unpublished(world, target,
         staged = _stage(world, target, manifest, package, staging, checkpoints=(A, B))
         assert staged.versions[SUPPLIED] == "add"
         rows = pr.commit(staged, target.registry, manifest, package=PACKAGE,
-                         files={A: target.checkpoint})
+                         files={A: target.checkpoint, B: target.checkpoint.with_name("b.pt")})
 
     by_run = {row[1]: row for row in rows}
     assert by_run[S_A][2] == "added"
@@ -1183,10 +1183,39 @@ def test_a_busy_ledger_keeps_the_run_and_does_not_register_it(world, target, tmp
     assert "the ledger is busy" in rows[0][3]
 
 
-def test_a_checkpoint_not_named_here_is_kept_and_not_registered(world, target, tmp_path):
-    _, rows = _imported(world, target, tmp_path, files={})
-    assert rows[0] == (SUPPLIED, S_A, "added",
-                       "kept, not registered: its checkpoint is not on this server")
+def test_a_result_whose_model_is_not_here_is_not_added_nor_renamed_with_its_version(
+        world, target, tmp_path):
+    """A run whose checkpoint has no file here (`files`: its model was not
+    added, a run of its name having appeared at the model's publish) is not
+    added, in its words, and its staged copy is not renamed into place with
+    the version it is in; a version none of whose runs is added is not
+    renamed at all (I.3.3 check 5; review Q3-R6, lane Q3, 2026-12-02: each
+    was added, "kept, not registered: its checkpoint is not on this
+    server")."""
+    package = tmp_path / "package"
+    manifest = _package(world, package, pr.gather(world.registry, {A: world.a, B: world.b},
+                                                  binding=world.binding))
+    every = ((SUPPLIED, S_A), (SUPPLIED, S_B), (GENERATED, G_A), (KG, K_A))
+
+    def committed(files):
+        with pr.owned_staging(target.registry, "job-1") as staging:
+            staged = _stage(world, target, manifest, package, staging, checkpoints=(A, B))
+            return {row[1]: row for row in pr.commit(staged, target.registry, manifest,
+                                                     package=PACKAGE, files=files)}
+
+    rows = committed({})
+    assert rows == {run_id: (label, run_id, "not_added", f"{label}/{run_id}: its model was "
+                                                         "not added.")
+                    for label, run_id in every}
+    assert _tree(target.registry) == {}
+
+    rows = committed({A: target.checkpoint})
+    assert {run_id: row[2] for run_id, row in rows.items()} == {
+        S_A: "added", S_B: "not_added", G_A: "added", K_A: "added"}
+    assert rows[S_B][3] == f"{SUPPLIED}/{S_B}: its model was not added."
+    version = resolve_version(target.registry, SUPPLIED)
+    assert not (version.directory / "reports" / S_B).exists()
+    assert set(scan_report_store(version).digests) == {S_A}
 
 
 # =============================================================================

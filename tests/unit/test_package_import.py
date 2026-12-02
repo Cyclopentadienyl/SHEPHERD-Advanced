@@ -25,12 +25,14 @@ its test results (``results``), and the child alone with its base as lineage
 the import before anything is copied, whether the import would add it or
 not; a source its dataset record does not name and a reused workspace's
 file its split manifest does not bind fail at ``workspace``; a source whose
-received bytes differ fails after the acquisition, saying what was kept; a
-checkpoint's record words other than its bytes, and a lineage its child's
-bytes do not name, fail at ``models``; test results are checked by the
-registry's own readers whether added or not, not added (▲) without a usable
-registry or one that holds other data under their label, and a result that
-fails its check fails the whole import, leaving no ``<registry>/.incoming``.
+received bytes differ fails at its acquisition, no later source acquired,
+saying what was kept; a checkpoint's record words other than its bytes, and a
+lineage its child's bytes do not name, fail at ``models``; test results are
+checked by the registry's own readers whether added or not, not added (▲)
+without a usable registry or one that holds other data under their label, and
+a result that fails its check fails the whole import, leaving no
+``<registry>/.incoming``; a result whose model is not added is not added, and
+a commit that fails after ``published`` leaves them not added, exit 0.
 
 Module: tests/unit/test_package_import.py
 """
@@ -1423,18 +1425,20 @@ def test_a_source_its_dataset_record_does_not_name_fails_before_anything_is_acqu
     assert _state(root, sources) == was and os.listdir(sources) == []
 
 
+@pytest.mark.parametrize("path", ["workspace/kg.json", "workspace/train_samples.json"])
 def test_a_workspace_file_its_split_manifest_does_not_bind_fails_into_either_workspace(
-        made, drive, b):
-    """An intact ``workspace/kg.json`` its split manifest does not bind fails
-    into an existing workspace by its digest here (S5), as into a new one by
-    the readers on its staging."""
+        made, drive, b, path):
+    """An intact bound file (``kg.json``, or one of the samples: review Q3-R7
+    asked for each, not one) its split manifest does not bind fails into an
+    existing workspace by its digest here (S5), as into a new one by the
+    readers on its staging."""
     _import(_copy(made, drive, "workspace", "first"), b)
     package = _copy(made, drive, "gene", "unbound")
-    restamp(package, "workspace/kg.json", (package / "workspace" / "kg.json").read_bytes() + b" ")
+    restamp(package, path, (package / path).read_bytes() + b" ")
     root, sources = b
     was = _state(root, sources)
     error = _refused(package, b, "differs",
-                     "workspace/kg.json is not the file its split manifest binds: its checksum "
+                     f"{path} is not the file its split manifest binds: its checksum "
                      "(SHA-256) differs.", name=None, into="fixture",
                      job_id="package_import-20261201-000000-f8f8f8")
     assert error.stage == "workspace"
@@ -1443,28 +1447,39 @@ def test_a_workspace_file_its_split_manifest_does_not_bind_fails_into_either_wor
     assert _state(root, sources) == was
 
 
-def test_other_bytes_received_after_the_pass_fail_the_import_and_say_what_was_kept(
-        made, drive, b, monkeypatch):
-    """The residual of I.3.2: the drive gives other bytes of a source at the
-    acquisition than the pass hashed. The import fails (``differs``), nothing
-    of the workspace is added, and the source files the acquisition kept stay,
-    said in the words."""
+@pytest.mark.parametrize("role, path, words, kept", [
+    ("mondo", "sources/mondo.obo", "No source file was added.", []),
+    ("phenotype_hpoa", "sources/phenotype.hpoa", "Added before it stopped: 2 source files.",
+     ["hpo", "mondo"]),
+], ids=["the first role", "the third role"])
+def test_other_bytes_received_after_the_pass_stop_the_import_there_and_say_what_was_kept(
+        made, drive, b, monkeypatch, role, path, words, kept):
+    """The residual of I.3.2: the drive gives other bytes of a source at its
+    acquisition than the pass hashed. The import fails there (``differs``):
+    nothing of the workspace is added, no later source is acquired, and the
+    source files kept before it stay, counted in the words (review Q3-R1: one
+    batch acquired every later file too, and the words called them added
+    before it stopped)."""
     import src.evaluation.package_transfer as pt
 
     package = _copy(made, drive, "model", "residual")
-    real = pt.acquire
+    real, asked = pt.acquire, []
 
     def changed_on_the_drive(root, items, **kwargs):
-        _flip(package, "sources/phenotype.hpoa")
+        asked.extend(item.role for item in items)
+        if any(item.role == role for item in items):
+            _flip(package, path)
         return real(root, items, **kwargs)
 
     monkeypatch.setattr(pt, "acquire", changed_on_the_drive)
-    _refused(package, b, "differs",
-             "sources/phenotype.hpoa does not match the package: its checksum (SHA-256) "
-             "differs. Added before it stopped: 3 source files.")
+    error = _refused(package, b, "differs",
+                     f"{path} does not match the package: its checksum (SHA-256) differs. "
+                     f"{words}")
+    assert error.stage == "checking"
     root, sources = b
     assert os.listdir(root) == []
-    assert sorted(os.listdir(sources)) == ["genes_to_phenotype", "hpo", "mondo"]
+    assert sorted(os.listdir(sources)) == kept
+    assert asked == [*["mondo", "hpo", "phenotype_hpoa"][:len(kept)], role]
 
 
 # ---------------------------------------------------------------------------
@@ -1610,14 +1625,23 @@ def test_a_registry_that_cannot_be_used_leaves_the_results_not_added(made, drive
     assert (root / "fixture" / "split_manifest.json").is_file()
 
 
-@pytest.mark.parametrize("here", ["nothing", "other data"])
+@pytest.mark.parametrize("here, into", [("nothing", "new"), ("other data", "new"),
+                                        ("nothing", "existing")])
 def test_a_tampered_report_restamped_fails_the_whole_import_at_step_4(made, drive, b, reg,
-                                                                      here):
+                                                                      here, into):
     """A report changed and restamped in the record passes the pass (its bytes
     are the listed ones) and fails the registry's own check, whether it would
     be added or its label here holds other data (the owner's decision 6;
-    review Q2-R4): the whole import fails, no source is kept, and run by hand
-    it leaves no ``<registry>/.incoming``."""
+    review Q2-R4), into a new workspace and one here alike (review Q3-R3):
+    the whole import fails, no source is kept (step 4 comes before the
+    acquisition), and run by hand it leaves no ``<registry>/.incoming``."""
+    changes = {}
+    if into == "existing":
+        _import(_copy(made, drive, "workspace", "first"), b)
+        changes = {"name": None, "into": "fixture",
+                   "job_id": "package_import-20261201-000000-fdfdfd"}
+    root, sources = b
+    before = _state(root)
     package = _copy(made, drive, "results", "tampered")
     path = _member_of(package, f"results/{LABEL}/", "report.json")
     report = json.loads((package / path).read_text())
@@ -1626,12 +1650,12 @@ def test_a_tampered_report_restamped_fails_the_whole_import_at_step_4(made, driv
     if here == "other data":
         (reg / "versions" / LABEL).mkdir(parents=True)
     was = _state(reg)
-    done = _run_command(_argv(_request(package, b, registry=reg)))
+    done = _run_command(_argv(_request(package, b, registry=reg, **changes)))
     assert done.returncode == 1, done.stdout[-2000:]
     assert done.stderr.strip().splitlines()[-1].startswith(
         f"Not imported: the package's test results do not pass their own checks: {path}: it "
         "records another data version than the one it is kept under")
-    _untouched(b)
+    assert _state(root) == before and os.listdir(sources) == []
     assert _state(reg) == was and not (reg / ".incoming").exists()
 
 
@@ -1749,3 +1773,213 @@ def test_the_command_refuses_a_registry_named_by_a_relative_path(pkg, b):
     done = _run_command(_argv(_request(pkg(), b)) + ["--registry", "relative"])
     assert done.returncode == 2 and "--registry relative is not an absolute path" in done.stderr
     _untouched(b)
+
+
+# ---------------------------------------------------------------------------
+# Test results: each way out of the results' stage and commit (I.3.5, I.3.6;
+# review Q3-R2, Q3-R4 to Q3-R7)
+# ---------------------------------------------------------------------------
+def test_a_results_member_changed_after_the_pass_is_refused_as_it_is_staged(
+        made, drive, b, reg, monkeypatch):
+    """`copy_member` keeps its check as a defence (I.3.2): a results member
+    the drive changes after the pass is refused as it is copied into the
+    registry's staging (``differs`` at ``results``), naming it; nothing is
+    added and no ``<registry>/.incoming`` is left (review Q3-R2: only the
+    order of the clauses kept it from reading as a registry that cannot be
+    used, and the import from going on)."""
+    import src.evaluation.package_transfer as pt
+
+    package = _copy(made, drive, "results", "late")
+    path = _member_of(package, f"results/{LABEL}/", "ranks.json")
+    real = pt._check_members
+
+    def then_changed(manifest, root, device, progress):
+        real(manifest, root, device, progress)
+        _flip(package, path)
+
+    monkeypatch.setattr(pt, "_check_members", then_changed)
+    error = _refused(package, b, "differs",
+                     f"{path} does not match the package: its checksum (SHA-256) differs.",
+                     registry=reg)
+    assert error.stage == "results"
+    _untouched(b)
+    assert list(reg.iterdir()) == []
+
+
+def test_a_registry_refused_after_its_staging_was_made_leaves_the_results_not_added(
+        made, drive, b, reg, monkeypatch):
+    """I.3.5: a registry that refuses once the job's staging is in it is one
+    that cannot be used: the results are not added, in its words, and the
+    model is imported."""
+    import src.evaluation.package_results as pr
+    from src.evaluation.cohort_registry import RegistryRefused
+
+    def refused(*args, **kwargs):
+        raise RegistryRefused("the registry was replaced meanwhile.")
+
+    monkeypatch.setattr(pr, "stage", refused)
+    result = _import(_copy(made, drive, "results", "results"), b, registry=reg)
+    ((_label, _run_id, state, why),) = result.results
+    assert (state, why) == ("not_added", "the results registry cannot be used (the registry "
+                                         "was replaced meanwhile.)")
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+    assert list(reg.iterdir()) == []
+
+
+def test_any_other_refusal_of_the_results_stage_fails_the_import(made, drive, b, reg,
+                                                                 monkeypatch):
+    """Review Q3-R2: only the registry's own refusal (`RegistryRefused`) reads
+    as a registry that cannot be used; any other ``ValueError`` of the
+    results' stage fails the import, nothing added, no staging left."""
+    import src.evaluation.package_results as pr
+
+    def broken(*args, **kwargs):
+        raise ValueError("a reader here refuses what it was given")
+
+    monkeypatch.setattr(pr, "stage", broken)
+    with pytest.raises(ValueError, match="a reader here refuses"):
+        _import(_copy(made, drive, "results", "results"), b, registry=reg)
+    _untouched(b)
+    assert list(reg.iterdir()) == []
+
+
+def test_a_registry_disk_that_fills_while_the_results_are_staged_is_said(
+        made, drive, b, reg, monkeypatch):
+    """The registry's disk filling while the results are copied into its
+    staging (review Q3-R7): ``no_space`` at ``results``, in its words, nothing
+    added, no ``<registry>/.incoming`` left."""
+    import src.evaluation.package_results as pr
+
+    def full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(pr, "copy_member", full)
+    error = _refused(_copy(made, drive, "results", "results"), b, "no_space",
+                     "the results registry's disk filled while the test results were copied.",
+                     registry=reg)
+    assert error.stage == "results"
+    _untouched(b)
+    assert list(reg.iterdir()) == []
+
+
+def test_this_job_s_staging_in_the_registry_already_refuses_and_is_left_as_it_is(
+        made, drive, b, reg):
+    """`<registry>/.incoming/<job_id>` there before the job (review Q3-R7):
+    refused in its words (``usage``) before anything is staged, and that
+    folder is left as it was."""
+    staging = reg / ".incoming" / JOB
+    staging.mkdir(parents=True)
+    (staging / "left").write_text("not this job's to remove")
+    error = _refused(_copy(made, drive, "results", "results"), b, "usage",
+                     "this job's staging is in the results registry already.", registry=reg)
+    assert error.stage == "reading"
+    assert (staging / "left").read_text() == "not this job's to remove"
+    assert os.listdir(reg / ".incoming") == [JOB] and os.listdir(staging) == ["left"]
+    _untouched(b)
+
+
+@pytest.mark.parametrize("kind", ["a file", "a link leading nowhere", "a link to a folder"])
+def test_a_registry_whose_incoming_is_not_a_folder_leaves_the_results_not_added(
+        made, drive, b, reg, tmp_path, kind):
+    """``<registry>/.incoming`` that is not a folder here: a registry that
+    cannot be used (I.3.5), so the results are not added, saying what it is,
+    the model is imported, and it is left as it was (review Q3-R5: a file or a
+    link leading nowhere refused every import as "this job's staging is in
+    the results registry already")."""
+    incoming = reg / ".incoming"
+    if kind == "a file":
+        incoming.write_text("a file")
+    elif kind == "a link leading nowhere":
+        incoming.symlink_to(tmp_path / "nowhere")
+    else:
+        (tmp_path / "elsewhere").mkdir()
+        incoming.symlink_to(tmp_path / "elsewhere")
+    result = _import(_copy(made, drive, "results", "results"), b, registry=reg)
+    ((_label, _run_id, state, why),) = result.results
+    said = "is a link: " if kind == "a link to a folder" else "is not a folder. "
+    assert state == "not_added"
+    assert why.startswith(f"the results registry cannot be used "
+                          f"({reg.resolve() / '.incoming'} {said}"), why
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+    assert os.listdir(reg) == [".incoming"]
+    if kind == "a file":
+        assert incoming.read_text() == "a file"
+    else:
+        assert incoming.is_symlink()
+    assert not (tmp_path / "nowhere").exists()
+    assert kind != "a link to a folder" or os.listdir(tmp_path / "elsewhere") == []
+
+
+#: The import command with the test results' commit failing after
+#: ``published`` (PKG_FAIL: the registry refusing then, or its disk failing).
+FAILING_COMMIT = textwrap.dedent('''
+    import errno, os, runpy, sys
+    sys.path.insert(0, {repo!r})
+    import src.evaluation.package_results as pr
+    from src.evaluation.cohort_registry import RegistryRefused
+    def failing(*args, **kwargs):
+        if os.environ["PKG_FAIL"] == "refused":
+            raise RegistryRefused("the registry was replaced meanwhile.")
+        raise OSError(errno.EIO, "Input/output error")
+    pr.commit = failing
+    sys.argv = [{script!r}, *sys.argv[1:]]
+    runpy.run_path({script!r}, run_name="__main__")
+''')
+
+
+@pytest.mark.parametrize("fail, words", [
+    ("refused", "the registry was replaced meanwhile."),
+    ("disk", "[Errno 5] Input/output error")], ids=["refused", "disk"])
+def test_a_results_commit_failing_after_published_leaves_them_not_added_and_exits_0(
+        made, drive, b, reg, tmp_path, fail, words):
+    """I.3.6: test results never make exit 1 but through step 4's checks. A
+    commit that fails once the model is published leaves every result not
+    added, said by the job's item and the command, which exits 0 with the
+    model imported (review Q3-R4)."""
+    from src.utils.job_progress import PUBLISHED, read_progress
+
+    package = _copy(made, drive, "results", "results")
+    run_id = _member_of(package, f"results/{LABEL}/", "report.json").split("/")[2]
+    driver = tmp_path / "failing_commit.py"
+    driver.write_text(FAILING_COMMIT.format(repo=str(REPO), script=str(SCRIPT)))
+    progress = tmp_path / f"{JOB}.progress.json"
+    done = _run_command(_argv(_request(package, b, registry=reg), progress), script=driver,
+                        PKG_FAIL=fail)
+    assert done.returncode == 0, done.stderr[-2000:]
+    why = f"the results registry cannot be used ({words})"
+    assert "Test results: 0 added, 0 here already." in done.stdout
+    assert f"Test result {LABEL}/{run_id}: not added. {why}" in done.stdout
+    status = read_progress(progress)
+    assert status["stage"] == PUBLISHED
+    item = status["items"][f"results:{LABEL}"]
+    assert (item["level"], item["reason"], item["counts"]["not_added"]) == ("not_added", why, 1)
+    root, _sources = b
+    assert (root / "fixture" / "split_manifest.json").is_file()
+    assert not (reg / ".incoming").exists()
+
+
+def test_results_of_a_model_not_added_at_the_publish_are_not_added(
+        made, drive, b, reg, monkeypatch, sigint_kept):
+    """Into a workspace here, a run of the package's name appears at the
+    publish, so its model is not added: the test results it measured are not
+    added either (I.3.3 check 5 holds at the commit, not only at the stage),
+    and the registry gains nothing (review Q3-R6: they were added, "kept, not
+    registered")."""
+    import src.evaluation.package_transfer as pt
+
+    _import(_copy(made, drive, "workspace", "first"), b)
+    monkeypatch.setattr(pt, "_publish_run", lambda workspace, staged, run, manifest: (
+        "not_added", "another run of this name appeared meanwhile"))
+    said = _Said()
+    result = _import(_copy(made, drive, "results", "results"), b, progress=said, registry=reg,
+                     name=None, into="fixture", job_id="package_import-20261201-000000-fefefe")
+    assert {state for _layout, _name, state in result.runs} == {"not_added"}
+    ((label, run_id, state, why),) = result.results
+    assert (label, state, why) == (LABEL, "not_added", f"{LABEL}/{run_id}: its model was not "
+                                                       "added.")
+    assert said.items[f"results:{LABEL}"] == "not_added"
+    assert said.said[f"results:{LABEL}"]["counts"] == {
+        "added": 0, "already_here": 0, "not_added": 1, "not_registered": 0}
+    assert list(reg.iterdir()) == []

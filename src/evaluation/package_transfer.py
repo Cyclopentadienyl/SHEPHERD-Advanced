@@ -100,8 +100,9 @@ line.
    refused file is not kept, and the import goes on, as it does when the
    source files folder cannot be written (each file not kept, with why,
    by the acquisition's own refusal); a file whose received bytes are not
-   the record's fails the import (decision 6), the files added before it
-   staying kept. *As built, this step runs once steps 2 to 4 have checked
+   the record's fails the import there (decision 6): the files are acquired
+   one at a time, so none after it is, and those added before it stay kept.
+   *As built, this step runs once steps 2 to 4 have checked
    the workspace, the runs and the test results in their staging*, so a
    package refused there adds nothing at all; the publishes keep the spec's
    order (the source files, then the workspace and its runs).
@@ -1445,11 +1446,14 @@ def _run_prefix(run: RunEntry) -> str:
 def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
                     progress: Any) -> List[Tuple[str, str, str, Optional[str]]]:
     """Step 5: the source files the store does not keep yet, through the one
-    acquisition; returns each source as ``(role, sha256, state, reason)``.
-    A source this server cannot keep is not kept, and the import goes on
-    (decision 4); one whose received bytes are not the record's (the drive
-    gave other bytes than step 1 hashed) fails the import (decision 6), the
-    files the acquisition kept before staying kept, said in the words.
+    acquisition, one file at a time in role order; returns each source as
+    ``(role, sha256, state, reason)``. A source this server cannot keep is
+    not kept, and the import goes on (decision 4); one whose received bytes
+    are not the record's (the drive gave other bytes than step 1 hashed)
+    fails the import there (decision 6): no later file is acquired, and the
+    files kept before it stay kept (I.3.2's residual), counted in the words
+    (review Q3-R1, 2026-12-02: one batch acquired every later file too, and
+    the words called them added before it stopped).
 
     Raises:
         TransferRefused: reason ``differs``, naming the source's path."""
@@ -1478,33 +1482,30 @@ def _import_sources(manifest: Manifest, package: Path, request: ImportRequest,
         out.append((source.role, source.sha256, "already_kept", None))
         if progress is not None:
             progress.item(source.role, "already_kept", sha256=source.sha256)
-    if items:
-        try:
-            results = acquire(root, items, job_id=request.job_id, policy=None,
-                              progress=progress)
-        finally:
+    try:
+        for item in items:
+            (result,) = acquire(root, [item], job_id=request.job_id, policy=None,
+                                progress=progress)
+            if not result.kept and result.sha256 not in (None, item.expect_sha256):
+                filename = next(source.filename for source in manifest.sources
+                                if source.role == item.role)
+                kept = sum(1 for entry in out if entry[2] == "added")
+                raise _import_refused(
+                    f"{_SOURCES}/{filename} does not match the package: its checksum (SHA-256) "
+                    "differs. " + (f"Added before it stopped: {kept} source "
+                                   f"file{'' if kept == 1 else 's'}." if kept else
+                                   "No source file was added."), "differs", "checking")
+            out.append((result.role, str(item.expect_sha256),
+                        "added" if result.kept else "not_kept",
+                        None if result.kept else result.reason))
+    finally:
+        if items:
             try:
-                # The acquisition removes its own staging; its parent goes too
+                # Each acquisition removes its own staging; its parent goes too
                 # when no other job's staging is in it.
                 (root / source_store.INCOMING).rmdir()
             except OSError:
                 pass
-        received = None
-        for result in results:
-            sha256 = next(item.expect_sha256 for item in items if item.role == result.role)
-            if not result.kept and result.sha256 not in (None, sha256) and received is None:
-                received = result.role
-            out.append((result.role, str(sha256), "added" if result.kept else "not_kept",
-                        None if result.kept else result.reason))
-        if received is not None:
-            filename = next(source.filename for source in manifest.sources
-                            if source.role == received)
-            kept = sum(1 for result in results if result.kept)
-            raise _import_refused(
-                f"{_SOURCES}/{filename} does not match the package: its checksum (SHA-256) "
-                "differs. " + (f"Added before it stopped: {kept} source "
-                               f"file{'' if kept == 1 else 's'}." if kept else
-                               "No source file was added."), "differs", "checking")
     out.sort(key=lambda entry: SOURCE_ROLES.index(entry[0]))
     return out
 
@@ -1643,10 +1644,17 @@ class _Results:
         finds here (`package_results.stage`): a check's refusal fails the
         import, nothing added. Nothing without a staging.
 
+        Only a registry that refuses since its staging was made
+        (`RegistryRefused`) leaves the results not added (▲, I.3.5); every
+        other refusal fails the import (review Q3-R2, 2026-12-02: any
+        ``ValueError`` read as an unusable registry, and only the clauses'
+        order kept a member's copy that differs from reading so).
+
         Raises:
             TransferRefused: reason ``results`` (a check's words, I.3.7),
                 ``differs`` or ``unreadable`` (a member's copy),
                 ``drive_gone`` or ``no_space``.
+            ValueError: a refusal the words do not name, nothing added.
         """
         if self.staging is None:
             return
@@ -1668,9 +1676,9 @@ class _Results:
                 raise _import_refused(f"{exc.words}.", "differs", "results") from None
             raise _import_refused(f"the package is not readable: {exc.words}.", "unreadable",
                                   "results") from None
-        except ValueError as exc:
-            # The registry refused since its staging was made (`RegistryRefused`):
-            # an intact result this server cannot keep is not added (I.3.5).
+        except self.module.RegistryRefused as exc:
+            # The registry refused since its staging was made: an intact
+            # result this server cannot keep is not added (I.3.5).
             self.staging, self.why = None, f"{_REGISTRY_UNUSABLE} ({_said(exc)})"
         except OSError as exc:
             if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
