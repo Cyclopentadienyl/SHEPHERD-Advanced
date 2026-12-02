@@ -82,7 +82,7 @@ RECORD_VIEW_KEYS = {
     "environment_class",
     "deterministic_algorithms", "gpu", "native_identity", "components", "dataset_origin", "scoring_semantics_digest", "measurement_semantics_digest",
     "registration", "run_id", "historical_overlap", "n_corroborating", "source_artifact_digest",
-    "contest",
+    "contest", "where_measured",
 }
 
 
@@ -302,6 +302,8 @@ def test_the_loaded_checkpoints_records_are_shown(app, served, tmp_path, monkeyp
     # D5's state, read from the version's report store (BACKLOG 36): one report.
     assert view["contest"] == {"state": "uncontested", "differing": [], "runs": [],
                                "notes": [], "notes_readable": True}
+    # Where it was measured (packages SPEC I.5): its kept report has no mark.
+    assert view["where_measured"] == {"where": "here", "package": None, "imported_at": None}
 
 
 def test_kept_c_and_d_records_are_returned_as_recorded(tmp_path):
@@ -1537,6 +1539,83 @@ def test_a_contested_record_is_marked_with_what_differs_and_names_no_path(
     assert view["contest"]["notes"] == [] and view["contest"]["notes_readable"] is True
 
 
+PACKAGE = "demo-disease-20261202"
+
+
+def _mark(kept: Path, **overrides):
+    """The mark a package import writes beside a report it added (SPEC I.5)."""
+    from datetime import datetime, timezone
+
+    from src.evaluation.report_store import write_imported
+
+    fields = dict(package=PACKAGE, manifest_sha256="9" * 64, report_sha256=_sha(kept),
+                  checkpoint_sha256=json.loads(kept.read_bytes())["manifest"][
+                      "artifact_digests"]["checkpoint"],
+                  revision="ab" * 20, at=datetime(2026, 12, 2, 8, 10, tzinfo=timezone.utc))
+    fields.update(overrides)
+    return write_imported(kept.parent, **fields)
+
+
+def test_a_record_imported_in_a_package_says_where_it_was_measured_as_the_dashboard_does(
+    app, served, tmp_path, monkeypatch
+):
+    """Packages SPEC I.5: the record whose run holds a mark naming its report
+    reads ``another_server`` with the package and the time, from the one
+    implementation the dashboard shows (`contest_states`' ``measured``), and
+    no path. A mark that cannot be read is ``cannot_be_verified``."""
+    from src.evaluation.report_store import IMPORTED_FILE
+
+    registry, kept, record = _registered_with_registry(served, tmp_path, monkeypatch)
+    _mark(kept)
+
+    body = _get(app)
+
+    (view,) = body["records"]
+    assert view["where_measured"] == {"where": "another_server", "package": PACKAGE,
+                                "imported_at": "2026-12-02T08:10:00Z"}
+    operator = _operator_state(record)["measured"][kept.parent.name]
+    assert {k: operator[k] for k in view["where_measured"]} == view["where_measured"]
+    assert str(tmp_path) not in json.dumps(body)
+
+    (kept.parent / IMPORTED_FILE).write_bytes(b"{")
+    (view,) = _get(app)["records"]
+    assert view["where_measured"] == {"where": "cannot_be_verified", "package": None,
+                                "imported_at": None}
+
+
+def test_where_measured_that_cannot_be_shown_is_cannot_be_verified_never_a_500(
+    app, served, tmp_path, monkeypatch
+):
+    """A defect in the shared read's answer (here, a package beside "here")
+    is never shown as read and never takes the model status with it."""
+    import src.api.services.record_states as record_states
+
+    _registered_with_registry(served, tmp_path, monkeypatch)
+    monkeypatch.setattr(record_states, "measured_where", lambda *args: {
+        "where": "here", "package": PACKAGE, "imported_at": None, "revision": None})
+
+    (view,) = _get(app)["records"]
+    assert view["where_measured"] == {"where": "cannot_be_verified", "package": None,
+                                "imported_at": None}
+
+
+def test_where_measured_names_its_package_exactly_when_on_another_server():
+    from pydantic import ValidationError
+
+    from src.api.routes.evaluations import RecordMeasured
+
+    RecordMeasured(where="here")
+    RecordMeasured(where="cannot_be_verified")
+    RecordMeasured(where="another_server", package=PACKAGE, imported_at="2026-12-02T08:10:00Z")
+    for wrong in ({"where": "here", "package": PACKAGE},
+                  {"where": "cannot_be_verified", "imported_at": "2026-12-02T08:10:00Z"},
+                  {"where": "another_server", "package": PACKAGE},
+                  {"where": "another_server", "imported_at": "2026-12-02T08:10:00Z"},
+                  {"where": "elsewhere"}):
+        with pytest.raises(ValidationError):
+            RecordMeasured(**wrong)
+
+
 def test_a_contested_records_investigation_notes_are_in_the_answer_without_a_path(
     app, served, tmp_path, monkeypatch
 ):
@@ -1656,6 +1735,10 @@ def test_a_state_that_cannot_be_read_is_cannot_be_checked_never_uncontested(
     # The group's notes, or that they cannot be read where the store is not.
     assert view["contest"]["notes"] == []
     assert view["contest"]["notes_readable"] is (case == "unreadable_report")
+    # Where it was measured (packages SPEC I.5): a store that was not read
+    # cannot verify it, never "here".
+    assert view["where_measured"]["where"] == ("here" if case == "unreadable_report"
+                                         else "cannot_be_verified")
     assert str(tmp_path) not in json.dumps(body)
 
 
@@ -1701,6 +1784,9 @@ def test_reading_a_schema_3_ledger_shows_its_records_as_merged_and_leaves_its_by
 
     (view,) = body["records"]
     assert (view["run_id"], view["historical_overlap"], view["n_corroborating"]) == (None, [], 0)
+    # It names no run, beside whose report a mark could be: never "here".
+    assert view["where_measured"] == {"where": "cannot_be_verified", "package": None,
+                                "imported_at": None}
     assert path.read_bytes() == before
 
 
