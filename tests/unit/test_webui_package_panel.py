@@ -132,10 +132,10 @@ WORDS = {
                           "them.",
     "BEST_WEIGHTS_LEFT_OUT": "Continuing this model will be refused there: its best weights, "
                              "{file} in {run}, stay here.",
-    "BEST_WEIGHTS_OWN": "It is never continued from other weights. Branch and Fine-tune from it "
-                        "use its own weights.",
-    "BEST_WEIGHTS_HERE": "Continuing this model will be refused here: its best weights are in "
-                         "{run}.",
+    "BEST_WEIGHTS_CONTINUE": "Refused there: never run from other weights",
+    "BEST_WEIGHTS_OWN": "Not affected: it starts from the model's own weights",
+    "BEST_WEIGHTS_HERE": "Continuing this model will be refused here: its best weights, {file} in "
+                         "{run}, are not here.",
     "BASE_ELSEWHERE": "Its base is in workspace {workspace}: the other server cannot fine-tune, "
                       "continue or branch from it.",
     "BASE_MODEL": "Nothing: it is a base model",
@@ -619,15 +619,28 @@ def test_the_ancestors_box_says_their_cost_and_what_leaving_them_out_does():
 
 def test_the_best_weights_line_shows_only_while_their_run_does_not_go():
     """The owner's default (I.10 Q1), as the owner settled it on 2026-12-06 (D3): allowed, said
-    with the file (a token) and its run (its time one unit), that Continue of the model will be
-    refused there and is never run from other weights, and that Branch and Fine-tune from it
-    use its own weights; each name escaped, filled in once."""
-    plan = _plan(best_weights_in=BASE, best_weights_file="model-03.pt")
+    with the file (a token) and its run (its time one unit) and that Continue of the model will
+    be refused there, the lead closed by "Details ›" (the review of ce5406a, RV-4: the message
+    shape); under it each continuation of the other server: Continue refused, never run from
+    other weights; Branch, and Fine-tune only for a base (RV-1: a fine-tuned model is no
+    Fine-tune's parent on any server), not affected. Each name escaped, filled in once."""
+    plan = _plan(best_weights_in=BASE, best_weights_file="model-03.pt", stage="finetune")
     assert "best weights" not in pp.ancestors_box(plan, ticked=True).html
     html = pp.ancestors_box(plan, ticked=False).html
-    assert ("▲ Continuing this model will be refused there: its best weights, model-03.pt in base "
-            "· GATv2 2026-11-28 10:15, stay here. It is never continued from other weights. Branch "
-            "and Fine-tune from it use its own weights.") in _plain(html)
+    lead = ("▲ Continuing this model will be refused there: its best weights, model-03.pt in base "
+            "· GATv2 2026-11-28 10:15, stay here.")
+    assert (f"{lead} Details › Continue {pp.BEST_WEIGHTS_CONTINUE} "
+            f"Branch {pp.BEST_WEIGHTS_OWN}") in _plain(html)
+    assert "Fine-tune " + pp.BEST_WEIGHTS_OWN not in _plain(html)
+    # The lead within the skill's 20 words (the run's words count as written).
+    assert len(_plain(lead).split()) <= 20
+    # A base (an extended base) can be fine-tuned from: its rows name Fine-tune too.
+    base = pp.ancestors_box(_plan(best_weights_in=BASE, best_weights_file="model-03.pt",
+                                  stage="base"), ticked=False).html
+    assert _plain(base).endswith(f"Branch {pp.BEST_WEIGHTS_OWN} Fine-tune {pp.BEST_WEIGHTS_OWN}")
+    # Its stage not recorded: Fine-tune is not named.
+    assert "Fine-tune " + pp.BEST_WEIGHTS_OWN not in _plain(
+        pp.best_weights_line(BASE, "model-03.pt"))
     # The file one unit: moved to the next line whole, never "model" / "-03.pt" (the walk's
     # token-break).
     assert f'<span class="shep-unit">{r.token_html("model-03.pt")}</span>' in html

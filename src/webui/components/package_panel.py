@@ -157,16 +157,20 @@ NOT_PACKAGES_NEXT = ("A package may be inside it: set the transfer folder to tha
 #: 30). The status mark is drawn by `renderers.marked_line`, never written into the words.
 ANCESTORS_LEFT_OUT = "Left out: the other server cannot fine-tune, continue or branch from them."
 #: The chosen file's best weights in a run that does not go (the owner's D3 of 2026-12-06:
-#: allowed, said with the file and its run, what that costs there and what it does not): Continue
-#: (resume or extend) is refused there, never run from other weights
+#: allowed, said with the file and its run, and what that costs there): the lead, then each
+#: continuation of the other server behind its Details › (the review of ce5406a: the skill's
+#: message shape). Continue (resume or extend) is refused there, never run from other weights
 #: (`run_plan._locate_best_weights` and `train_model.plan_from_parent`, by the file's digest);
-#: Branch and Fine-tune read the model's own weights (`read_branch_parent`,
-#: `read_finetune_parent`).
+#: Branch, and Fine-tune from a base, start from the model's own weights (`read_branch_parent`,
+#: `read_finetune_parent`). A fine-tuned model is no Fine-tune's parent on any server
+#: (`record.finetune_parent_problem`), so Fine-tune is named for a base alone.
 BEST_WEIGHTS_LEFT_OUT = ("Continuing this model will be refused there: its best weights, {file} in "
                          "{run}, stay here.")
-BEST_WEIGHTS_OWN = ("It is never continued from other weights. Branch and Fine-tune from it use "
-                    "its own weights.")
-BEST_WEIGHTS_HERE = "Continuing this model will be refused here: its best weights are in {run}."
+BEST_WEIGHTS_CONTINUE = "Refused there: never run from other weights"
+BEST_WEIGHTS_OWN = "Not affected: it starts from the model's own weights"
+#: The import's line (Datasets' Trained from row), the file and its run named as the export's.
+BEST_WEIGHTS_HERE = ("Continuing this model will be refused here: its best weights, {file} in "
+                     "{run}, are not here.")
 BASE_ELSEWHERE = ("Its base is in workspace {workspace}: the other server cannot fine-tune, "
                   "continue or branch from it.")
 BASE_MODEL = "Nothing: it is a base model"
@@ -984,11 +988,16 @@ def _beyond_lines(plan: Any, *, skip: Optional[str], first: bool = False) -> str
     return out
 
 
-def best_weights_line(run: Tuple[str, str], file: Optional[str]) -> str:
-    """**The ▲ line of best weights that stay here** (I.6.1; the owner's D3 of 2026-12-06): the
-    file by its name (a token, one unit) and its run (`renderers.run_words_html`), that
-    Continue of the model will be refused there, then that it is never continued from other
-    weights and that Branch and Fine-tune from it use its own (`BEST_WEIGHTS_OWN`)."""
+def best_weights_line(run: Tuple[str, str], file: Optional[str], *, stage: Any = None,
+                      here: bool = False) -> str:
+    """**The ▲ line of best weights a model's Continue needs and does not get** (I.6.1; the
+    owner's D3 of 2026-12-06), Models' export and Datasets' import alike: the file by its name
+    (a token, one unit) and its run (`renderers.run_words_html`), and that Continue of the
+    model will be refused there (`BEST_WEIGHTS_LEFT_OUT`), or here (`here`,
+    `BEST_WEIGHTS_HERE`). The export's closes with "Details ›" (the review of ce5406a: the
+    message shape), each continuation of the other server a row: Continue refused, never run
+    from other weights; Branch, and Fine-tune where the model is a base (`stage`), not
+    affected."""
     # The file one unit (``shep-unit``, as `renderers.bound_html` draws what a line never
     # parts): moved to the next line whole, broken at its <wbr> only when wider than a line
     # (the walk's token-break: "last" / ".pt" at the display floor).
@@ -997,8 +1006,14 @@ def best_weights_line(run: Tuple[str, str], file: Optional[str]) -> str:
               "run": r.run_words_html(*run)}
     # One pass, so a name holding "{run}" or "{file}" is never filled in again.
     lead = re.sub(r"\{(file|run)\}", lambda found: pieces[found.group(1)],
-                  r.e(BEST_WEIGHTS_LEFT_OUT))
-    return r.marked_line("warn", f"{lead} {r.e(BEST_WEIGHTS_OWN)}", words_html=True)
+                  r.e(BEST_WEIGHTS_HERE if here else BEST_WEIGHTS_LEFT_OUT))
+    if here:
+        return r.marked_line("warn", lead, words_html=True)
+    rows = [("Continue", r.e(BEST_WEIGHTS_CONTINUE)), ("Branch", r.e(BEST_WEIGHTS_OWN))]
+    if stage == "base":
+        rows.append(("Fine-tune", r.e(BEST_WEIGHTS_OWN)))
+    return r.marked_line("warn", lead, words_html=True, rows=rows,
+                         keep=f"best-weights:{run[0]}/{run[1]}/{file or ''}")
 
 
 def ancestors_box(plan: Any, *, ticked: bool) -> Box:
@@ -1014,7 +1029,8 @@ def ancestors_box(plan: Any, *, ticked: bool) -> Box:
     best = getattr(plan, "best_weights_in", None)
     best = tuple(best) if best else None
     carried = set(plan.runs) - (set() if ticked else set(ancestors))
-    best_line = (best_weights_line(best, getattr(plan, "best_weights_file", None))
+    best_line = (best_weights_line(best, getattr(plan, "best_weights_file", None),
+                                   stage=getattr(plan, "stage", None))
                  if best and best not in carried else "")
     if not ancestors:
         elsewhere = getattr(plan, "base_elsewhere", None)
@@ -1219,7 +1235,8 @@ def export_need(problems: Mapping[str, str], *, access: Mapping[str, Any],
 
 __all__ = [
     "ADDS_HERE", "ANCESTORS_LABEL", "ANCESTORS_LEFT_OUT", "BASE_ELSEWHERE", "BASE_MODEL",
-    "BASE_TASK", "BEST_WEIGHTS_HERE", "BEST_WEIGHTS_LEFT_OUT", "BEST_WEIGHTS_OWN", "Box",
+    "BASE_TASK", "BEST_WEIGHTS_CONTINUE", "BEST_WEIGHTS_HERE", "BEST_WEIGHTS_LEFT_OUT",
+    "BEST_WEIGHTS_OWN", "Box",
     "CANCEL_EXPORT", "CANCEL_EXPORT_NOTE", "CANCEL_IMPORT", "CANCEL_IMPORT_NOTE", "CHECKED_CARRIED",
     "CHECKED_RECORDED", "CHOOSE_ANOTHER", "CHOSEN", "CLOSE", "DAMAGED_NEXT", "EJECT",
     "EMPTY_DRIVE", "EMPTY_DRIVE_NEXT", "EMPTY_OWN_DISK", "EMPTY_OWN_DISK_NEXT", "EXPORT",

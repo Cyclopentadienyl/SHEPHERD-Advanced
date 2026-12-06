@@ -969,9 +969,11 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .shep-nb-more[open] > summary { margin-bottom: var(--shep-space-item); }
 /* **R-DETAILS** (`renderers._with_details`): a notice's "Details ›" closes its last line, after
    the words where the line has room (one unit, moved to the next line whole where it has none);
-   opened, its rows go under the line on the words' edge. The summary reads at the line's size. */
-:is(.shep-nb-line, .shep-nb-next) .shep-nb-more { display: inline !important; margin: 0; }
-:is(.shep-nb-line, .shep-nb-next) .shep-nb-more > summary {
+   opened, its rows go under the line on the words' edge. The summary reads at the line's size.
+   A reason line's too (`renderers.marked_line` with rows, `more_line`; the review of ce5406a:
+   it stood alone on a line under the words). */
+:is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more { display: inline !important; margin: 0; }
+:is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more > summary {
   display: inline !important; white-space: nowrap; min-height: 0; line-height: inherit; font-size: inherit;
   margin: 0 0 0 0.25em;
 }
@@ -980,10 +982,10 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
    wide the run bar's notice drew "Details ›" alone on a second line). */
 .shep-nb:has(> :is(.shep-nb-line, .shep-nb-next) > .shep-nb-text > .shep-nb-more),
 .shep-nb:has(> .shep-nb-next > .shep-nb-more) { max-width: calc(var(--shep-measure) + 6em); }
-:is(.shep-nb-line, .shep-nb-next) .shep-nb-more::details-content { display: none; }
-:is(.shep-nb-line, .shep-nb-next) .shep-nb-more[open]::details-content { display: block; }
-:is(.shep-nb-line, .shep-nb-next) .shep-nb-more[open] > :not(summary):first-of-type,
-:is(.shep-nb-line, .shep-nb-next) .shep-nb-more[open] > summary + * { margin-top: var(--shep-space-item); }
+:is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more::details-content { display: none; }
+:is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more[open]::details-content { display: block; }
+:is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more[open] > :not(summary):first-of-type,
+:is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more[open] > summary + * { margin-top: var(--shep-space-item); }
 .shep-nb .shep-nb-kv { gap: var(--shep-space-item) 12px; font-size: 14px; }
 .shep-nb .shep-nb-kv > .shep-v { font-size: 14px; overflow-wrap: break-word; }
 .shep-nb .shep-nb-ref { margin: var(--shep-space-item) 0 0; font-size: 14px; color: var(--shep-muted); }

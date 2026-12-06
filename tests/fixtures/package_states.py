@@ -86,7 +86,7 @@ def preview(listed: Any, *, root: Optional[Path] = None, **kw: Any) -> Any:
         "sources_cause": None, "need_bytes": 1_470 * MB, "sources_bytes": 12 * MB,
         "free_bytes": 230 * GB,
         "nothing_to_add": False,
-        "lineage_grey": 2, "best_weights_in": ("gatv2", FT1_RUN),
+        "lineage_grey": 2, "best_weights_in": ("gatv2", FT1_RUN), "best_weights_file": "last.pt",
         "results": tuple(("lab-a-cohort" if i < 3 else "lab-a-val", measured_id(i), "to_add")
                          for i in range(4)),
         "results_versions": (("lab-a-cohort", "to_add"), ("lab-a-val", "to_add")),
@@ -265,6 +265,15 @@ def walk_states(world: Mapping[str, Any]) -> List[Dict[str, Any]]:
     three = listing([a, b, c])
     previews = {LAB_A: preview(a, root=world["workspaces"]),
                 SAME: same_preview(same, "demo", root=world["workspaces"])}
+    # More test results than the form names, one under a long version name: the rest behind
+    # "And 3 more" (the review of ce5406a, RV-5 and RV-7: no walked state drew that path).
+    long_name = "lab-a-cohort-with-a-rather-long-version-name"
+    many_results = tuple((long_name if i % 2 else "lab-a-val", measured_id(i), "to_add")
+                         for i in range(7))
+    many = preview(a, root=world["workspaces"], results=many_results,
+                   results_versions=((long_name, "to_add"), ("lab-a-val", "to_add")),
+                   results_models={f"{label}/{run_id}": ("gatv2", FT2_RUN, "last.pt")
+                                   for label, run_id, _state in many_results})
     built = _row("#shep-ds-table", BUILT)
     lab_a = _row("#shep-ds-pkg-table", LAB_A)
     running_import = import_job("running", progress={
@@ -290,6 +299,8 @@ def walk_states(world: Mapping[str, Any]) -> List[Dict[str, Any]]:
         {"tag": "import-packages", "steps": _IMPORT, "listing": three, "facts": drive},
         {"tag": "import-chosen", "steps": [*_IMPORT, *lab_a], "listing": three,
          "previews": previews, "facts": drive, "stacked": True},
+        {"tag": "import-many", "steps": [*_IMPORT, *lab_a], "listing": three,
+         "previews": {**previews, LAB_A: many}, "facts": drive},
         {"tag": "import-same", "steps": [*_IMPORT, {"wait": "#shep-ds-pkg-results"}],
          "listing": listing([same]), "previews": previews, "facts": drive},
         {"tag": "import-incomplete", "steps": [*_IMPORT, *_row("#shep-ds-pkg-table", INCOMPLETE)],

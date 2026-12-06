@@ -2100,7 +2100,29 @@ def test_a_notices_details_closes_its_lead_line():
     assert last and "Testing waits for both." in last.group(1) and "<details" in last.group(1)
     assert both.count("<details") == 1
     from src.webui.style import SHELL_CSS
-    assert ":is(.shep-nb-line, .shep-nb-next) .shep-nb-more { display: inline !important;" in SHELL_CSS
+    assert (":is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more "
+            "{ display: inline !important;") in SHELL_CSS
+
+
+def test_a_reason_lines_details_closes_its_line_too():
+    """R-DETAILS for a reason line (the review of ce5406a, RV-4 and RV-7): a reason line with
+    term rows (`marked_line`) and a list's "And 3 more" (`more_line`) hold their disclosure in
+    the line's words, so its summary closes the line where it has room and its rows open under
+    it, by the shared rule the notices' lines use (`.shep-reason` among its lines). Before, the
+    rule named the notices' lines alone and "Details ›" stood on a line of its own."""
+    line = r.marked_line("warn", "1 test result is not added here.", rows=[("a", "b")])
+    assert re.fullmatch(r'<div class="shep-reason">.*<span class="shep-nb-text">1 test result is '
+                        r'not added here\. <details class="shep-more shep-nb-more">.*</details>'
+                        r'</span></div>', line, re.S), line
+    more = r.more_line("And 3 more <x>", "<p>rest</p>", keep="k")
+    assert more == ('<div class="shep-reason">And 3 more &lt;x&gt; <details class="shep-more '
+                    f'shep-nb-more"{r.keep_as("k")}><summary>Details ›</summary><p>rest</p>'
+                    '</details></div>')
+    from src.webui.style import SHELL_CSS
+    for rule in (".shep-nb-more { display: inline !important;",
+                 ".shep-nb-more::details-content { display: none; }",
+                 ".shep-nb-more[open]::details-content { display: block; }"):
+        assert f":is(.shep-nb-line, .shep-nb-next, .shep-reason) {rule}" in SHELL_CSS, rule
 
 
 def _every_notice():

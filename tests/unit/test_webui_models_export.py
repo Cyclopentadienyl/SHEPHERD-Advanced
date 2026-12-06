@@ -746,18 +746,44 @@ KEY, OTHER_KEY = ml.item_key(ITEM), ml.item_key(OTHER)
 def test_the_list_clock_says_whether_an_answer_is_still_of_the_selection():
     """Review PK-R1, the shared rule: an answer computed for a selection is still of the list
     only while that selection is the one committed last, in the listing committed now
-    (`ListClock.still_selected`, judged as a commit is)."""
+    (`ListClock.still_selected`, judged as a commit is). The review of ce5406a: the listing's
+    half is judged too (the same key selected in another workspace's listing is not that
+    answer's), and with the mark taken as the answer's reads began, a change of the selection
+    since (A, B, then A again) or a page's act since (`acted`) makes it stale; a pick of the
+    key already selected is no change."""
     clock = ml.ListClock.seeded(PAIR, KEY)
     assert clock.still_selected(PAIR, KEY)
     assert not clock.still_selected(PAIR, OTHER_KEY)
     assert clock.commit_pick(PAIR, None, OTHER_KEY, {}, {})
     assert clock.still_selected(PAIR, OTHER_KEY) and not clock.still_selected(PAIR, KEY)
-    # Another workspace's listing committed since: no answer of the one before is.
+    # A, B, then A again: the selection is A's, but an answer begun at the first A is stale.
+    began = clock.mark()
+    assert clock.commit_pick(PAIR, None, KEY, {}, {})
+    assert clock.commit_pick(PAIR, None, OTHER_KEY, {}, {})
+    assert clock.still_selected(PAIR, OTHER_KEY)
+    assert not clock.still_selected(PAIR, OTHER_KEY, began)
+    began = clock.mark()
+    assert clock.commit_pick(PAIR, None, OTHER_KEY, {}, {})
+    assert clock.still_selected(PAIR, OTHER_KEY, began)
+    # An act of the page on what it draws (its form closed) since: stale too.
+    clock.acted()
+    assert clock.still_selected(PAIR, OTHER_KEY) and not clock.still_selected(PAIR, OTHER_KEY,
+                                                                                began)
+    # Another workspace's listing committed since, the same key preselected there (its lone
+    # candidate): no answer of the one before is, though the selection's key is the same.
     other = clock.commit_listing(clock.began(), {"workspace": "demo", "items": [ITEM]},
                                  view=None, preset=None, search="", fold={})
-    assert other is not None
+    assert other is not None and other.selected == KEY
+    assert not clock.still_selected(PAIR, KEY)
     assert not clock.still_selected(PAIR, OTHER_KEY)
     assert clock.still_selected(other.listing, other.selected)
+    # And back to the first workspace: its earlier listing is of a generation gone.
+    first = clock.commit_listing(clock.began(), PAIR, view=None, preset=None, search="", fold={})
+    assert clock.commit_pick(first.listing, None, KEY, {}, {})
+    assert clock.still_selected(first.listing, KEY)
+    assert not clock.still_selected(other.listing, KEY)
+    assert not clock.still_selected({**first.listing, ml.GENERATION: other.listing[ml.GENERATION]},
+                                    KEY)
 
 
 def _no_plan(monkeypatch):
@@ -785,6 +811,10 @@ def test_a_drawing_for_a_selection_no_longer_committed_draws_nothing(demo, monke
     assert all(part == gr.update() for part in redraw(*args, moved_on))
     assert all(part == gr.update() for part in opening(*args, moved_on))
     assert open_(PAIR, KEY, request, moved_on) == [gr.update()] * 8
+    # The same key selected in another workspace's listing committed since: not this one's.
+    elsewhere = ml.ListClock.seeded({"workspace": "demo", "items": [ITEM]}, KEY)
+    assert all(part == gr.update() for part in redraw(*args, elsewhere))
+    assert open_(PAIR, KEY, request, elsewhere) == [gr.update()] * 8
     here = ml.ListClock.seeded(PAIR, KEY)
     out = redraw(*args, here)
     assert out[0] == me.FORM and out[2]["model"] == {"workspace": "lab-a", "key": KEY}
@@ -802,7 +832,7 @@ def test_export_package_starts_only_the_model_the_form_shows_and_the_page_has_se
     """Review PK-R1: Export package's request carries the model the page shows the form for
     (`SHOWN_ID`); the start goes only when that is the model the aside drew and the one the
     list's clock has committed as the selection, in the listing's workspace. Otherwise
-    nothing is started and the refusal is said under the buttons (`NOT_THE_SELECTED`),
+    nothing is started and the refusal is said under the buttons (`FORM_CHANGED`),
     whatever the selection the request was asked with says."""
     from tests.fixtures.operator_access import operator_request
 
@@ -814,7 +844,7 @@ def test_export_package_starts_only_the_model_the_form_shows_and_the_page_has_se
     model = {"workspace": "lab-a", "key": KEY}
     here, moved_on = ml.ListClock.seeded(PAIR, KEY), ml.ListClock.seeded(PAIR, OTHER_KEY)
     boxes = (True, False, False, "lab-a-disease-20261206")
-    refused = [gr.update(), gr.update(), me.NOT_THE_SELECTED]
+    refused = [gr.update(), gr.update(), me.FORM_CHANGED]
     # The form drawn for the model selected before, the request asked while it was selected:
     # another one is committed now.
     assert go(PAIR, KEY, {"model": model}, *boxes, request, model, moved_on) == refused
@@ -830,6 +860,118 @@ def test_export_package_starts_only_the_model_the_form_shows_and_the_page_has_se
     assert go(PAIR, KEY, {"model": model}, *boxes, request, model, here) == [
         me.JOB, "package_export-1", None]
     assert calls == [KEY]
+
+
+def test_export_again_starts_the_model_its_ended_export_recorded_whatever_is_selected(
+        demo, monkeypatch):
+    """The review of ce5406a (RV-1): an ended export's form (Export again) is its job's, the
+    model its record names, drawn whatever the page has selected. Export again starts it with
+    nothing selected (Models opened or reloaded after the export failed), with another model
+    selected, and with another workspace listed; only a page showing another form than the one
+    the aside drew is refused (`FORM_CHANGED`). At ce5406a every one of those was refused
+    ("this form is not for the model selected now"), with nothing selected to choose."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    calls = []
+    monkeypatch.setattr(me.packages, "start_export", lambda form: calls.append(form.model.key)
+                        or {"success": True, "job_id": "package_export-2"})
+    go = _fn(demo, "_export_go")
+    model = {"workspace": "lab-a", "key": KEY}
+    ended = {"job_id": "package_export-1", "model": model, "ended": True}
+    boxes = (True, False, False, "lab-a-disease-20261206")
+    started = [me.JOB, "package_export-2", None]
+    assert go(PAIR, None, ended, *boxes, request, model, ml.ListClock.seeded(PAIR, None)) == started
+    assert go(PAIR, OTHER_KEY, ended, *boxes, request, model,
+              ml.ListClock.seeded(PAIR, OTHER_KEY)) == started
+    elsewhere = {"workspace": "demo", "items": [ITEM]}
+    assert go(elsewhere, None, ended, *boxes, request, model,
+              ml.ListClock.seeded(elsewhere, None)) == started
+    assert calls == [KEY] * 3
+    other = {"workspace": "lab-a", "key": OTHER_KEY}
+    assert go(PAIR, None, ended, *boxes, request, other, ml.ListClock.seeded(PAIR, None)) == [
+        gr.update(), gr.update(), me.FORM_CHANGED]
+    assert calls == [KEY] * 3
+
+
+def _reading(monkeypatch, during):
+    """`plan_for` answering without reading a workspace, `during` called while it reads (what
+    another handler commits meanwhile)."""
+    def read(model, values, cached):
+        during()
+        return {"model": [model.get("workspace"), model.get("key")]}, None, "No plan read here."
+    monkeypatch.setattr(me, "plan_for", read)
+
+
+def test_a_drawing_begun_before_a_change_or_an_act_draws_nothing(demo, monkeypatch):
+    """The review of ce5406a (RV-2, RV-3): a drawing of the aside takes the list's clock's mark
+    before its reads and is judged by it once they are done. One whose reads began before the
+    selection went to another model and back (A, B, then A again), or before an act on the
+    aside (Close; any handler that writes the aside's state), writes nothing: the late answer
+    reopened A's form with its old boxes, or drew the form again over Close. One with nothing
+    committed meanwhile draws as before."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    redraw, opening, open_ = (_fn(demo, "_export_redraw"), _fn(demo, "_export_opening"),
+                              _fn(demo, "_export_open"))
+    args = (PAIR, KEY, me.FORM, None, None, {}, False, None, {"model": None}, True, True, False,
+            "n", request)
+    clock = ml.ListClock.seeded(PAIR, KEY)
+
+    def away_and_back():
+        assert clock.commit_pick(PAIR, None, OTHER_KEY, {}, {})
+        assert clock.commit_pick(PAIR, None, KEY, {}, {})
+
+    for during in (away_and_back, clock.acted):
+        _reading(monkeypatch, during)
+        assert all(part == gr.update() for part in redraw(*args, clock))
+        assert all(part == gr.update() for part in opening(*args, clock))
+        assert open_(PAIR, KEY, request, clock) == [gr.update()] * 8
+    _reading(monkeypatch, lambda: None)
+    assert redraw(*args, clock)[0] == me.FORM
+    assert open_(PAIR, KEY, request, clock)[0] == me.FORM
+
+
+def test_every_act_that_writes_the_aside_is_counted_on_the_list_clock(demo, monkeypatch):
+    """The review of ce5406a (RV-3): every handler that writes the aside's state counts its act
+    on the session's list clock (`ListClock.acted`), so a drawing begun before it writes
+    nothing: Export with its workspace…, a box or the name changed, Export package, Cancel
+    export, Close, Show it › and Look again. A request D8 refuses changes nothing, so counts
+    nothing."""
+    from types import SimpleNamespace
+
+    from tests.fixtures.operator_access import gradio_request, operator_request
+
+    request = operator_request(monkeypatch)
+    _no_plan(monkeypatch)
+    monkeypatch.setattr(me.packages, "start_export",
+                        lambda form: {"success": False, "error": "Not here."})
+    monkeypatch.setattr(me.training_manager, "cancel_job", lambda job_id: {"success": True})
+    model = {"workspace": "lab-a", "key": KEY}
+    acts = {
+        "_export_open": lambda fn, c: fn(PAIR, KEY, request, c),
+        "_export_changed": lambda fn, c: fn(True, request, c),
+        "_export_named": lambda fn, c: fn(request, c),
+        "_export_go": lambda fn, c: fn(PAIR, KEY, {"model": model}, True, False, False, "n",
+                                       request, model, c),
+        "_export_cancel": lambda fn, c: fn({"job_id": "j"}, request, c),
+        "_export_close": lambda fn, c: fn({"job_id": "j"}, None, request, c),
+        "_export_show": lambda fn, c: fn(SimpleNamespace(_data={"act": me.SHOW_ACT}), request, c),
+        "_export_look": lambda fn, c: fn(SimpleNamespace(_data={"act": me.LOOK_ACT}), request, c),
+    }
+    for name, act in acts.items():
+        clock = ml.ListClock.seeded(PAIR, KEY)
+        began = clock.mark()
+        act(_fn(demo, name), clock)
+        assert clock.mark() != began, name
+    monkeypatch.setenv("SHEPHERD_DEPLOYMENT_MODE", "M1")
+    request = gradio_request(headers=[("x-forwarded-for", "203.0.113.7")])
+    for name, act in acts.items():
+        clock = ml.ListClock.seeded(PAIR, KEY)
+        began = clock.mark()
+        act(_fn(demo, name), clock)
+        assert clock.mark() == began, name
 
 
 def test_close_on_either_page_writes_the_one_record_both_pages_read(demo):
@@ -1334,15 +1476,17 @@ def test_in_a_browser_the_focus_follows_a_pick_a_hand_over_and_a_close(tmp_path)
 #: Review PK-R1 on the real page (Codex's `probe_export_race.py`, made a test): the export form
 #: of one model is open; its results box is ticked, and the redraw that follows is held on the
 #: server where it reads the plan's test results (a file handshake: ``arm`` before the tick,
-#: ``entered`` once held, ``release`` to let it go); another model is chosen meanwhile and its
-#: form closes; then the held answer is let go and every request answered. What the page shows
-#: then is read; Export package is pressed if it is offered, and then the form of the model
-#: selected now is opened and exported. ``start_export`` records each form it is given.
+#: ``entered`` once held, ``release`` to let it go); meanwhile, by the ``mode``, another model
+#: is chosen and its form closes (``another``), or then the first model is chosen again
+#: (``aba``, the review of ce5406a's RV-2), or Close is pressed (``close``, its RV-3); then the
+#: held answer is let go and every request answered. What the page shows then is read; Export
+#: package is pressed if it is offered, and then the form of the model selected now is opened
+#: and exported. ``start_export`` records each form it is given.
 _LATE_EXPORT_JS = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__;
-const [base, dir, ft1, ft2] = process.argv.slice(2);
+const [base, dir, ft1, ft2, mode] = process.argv.slice(2);
 const at = (name) => dir + '/' + name;
 const sent = () => (fs.existsSync(at('submitted.json'))
   ? JSON.parse(fs.readFileSync(at('submitted.json'), 'utf8')) : []);
@@ -1371,6 +1515,7 @@ const sent = () => (fs.existsSync(at('submitted.json'))
              selected: head ? head.getAttribute('data-key') : null,
              line: (document.querySelector('#shep-mp-export-line') || { innerText: '' }).innerText.trim() };
   });
+  const headIs = (run) => page.waitForFunction((r) => { const h = document.querySelector('#shep-mp-detail-hd h2[data-key]'); return !!h && h.getAttribute('data-key').includes(r + '/'); }, run);
   const out = {};
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.click('#shep-tab-research-button', { timeout: 60000 });
@@ -1391,10 +1536,21 @@ const sent = () => (fs.existsSync(at('submitted.json'))
   fs.writeFileSync(at('arm'), '1');
   await page.click('#shep-mp-export-results input');
   await until('entered', 'the plan with test results was never read');
-  // Another model chosen meanwhile: the form for the one before closes, drawn so.
-  await page.click(`tr[data-key*="${ft1}/last.pt"] td:first-child`);
-  await page.waitForSelector('#shep-mp-export-close', { state: 'hidden' });
-  await page.waitForFunction((r) => { const h = document.querySelector('#shep-mp-detail-hd h2[data-key]'); return !!h && h.getAttribute('data-key').includes(r + '/'); }, ft1);
+  if (mode === 'close') {
+    // Close pressed meanwhile: its own drawing waits behind the held one.
+    await page.click('#shep-mp-export-close');
+    await until('closed', 'Close was never handled');
+  } else {
+    // Another model chosen meanwhile: the form for the one before closes, drawn so.
+    await page.click(`tr[data-key*="${ft1}/last.pt"] td:first-child`);
+    await page.waitForSelector('#shep-mp-export-close', { state: 'hidden' });
+    await headIs(ft1);
+    if (mode === 'aba') {
+      // And the first one chosen again: its form stays closed.
+      await page.click(`tr[data-key*="${ft2}/last.pt"] td:first-child`);
+      await headIs(ft2);
+    }
+  }
   out.during = await shown();
   // The held answer let go, then everything answered.
   fs.writeFileSync(at('release'), '1');
@@ -1422,15 +1578,19 @@ const sent = () => (fs.existsSync(at('submitted.json'))
 """
 
 
+@pytest.mark.parametrize("mode", ["another", "aba", "close"])
 def test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_browser(
-        world, tmp_path):
+        world, tmp_path, mode):
     """Review PK-R1 (an answer that comes late never draws an older state, G07): with the
     export form of one model open, a redraw held where it reads the plan's test results and
-    another model chosen meanwhile, the held answer, once let go, draws nothing: the form
-    stays closed and no Export package is offered for the model no longer selected, so it is
-    never submitted; the form of the model selected now exports that model, the request
-    carrying the model the page shows (`SHOWN_ID`). At aadf4a8 the held answer reopened the
-    previous model's form and Export package submitted it."""
+    meanwhile another model chosen (``another``), or another and then the first again
+    (``aba``), or Close pressed (``close``), the held answer, once let go, draws nothing: the
+    form stays closed and no Export package is offered, so nothing is submitted with the old
+    boxes; the form of the model selected now exports that model, the request carrying the
+    model the page shows (`SHOWN_ID`). At aadf4a8 the held answer reopened the previous
+    model's form and Export package submitted it (``another``); at ce5406a it reopened the
+    first model's form with its results box ticked (``aba``) and drew the form again over
+    Close (``close``), and Export package submitted it with its test results."""
     import dataclasses
     import json
     import time
@@ -1463,21 +1623,31 @@ def test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_brows
         submitted.write_text(json.dumps(found + [dataclasses.asdict(form)]))
         return {"success": False, "error": "Recorded by the test: nothing was started."}
 
+    real_close = me.pp.closing
+
+    def closing(*args, **kwargs):
+        # Close's own handler has run (its drawing waits behind the held one).
+        (tmp_path / "closed").write_text("closed")
+        return real_close(*args, **kwargs)
+
     script = _LATE_EXPORT_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
     with use_state("idle", world), pytest.MonkeyPatch.context() as mp:
         mp.setattr(packages, "_results_plan", held)
         mp.setattr(packages, "start_export", start)
+        mp.setattr(me.pp, "closing", closing)
         with served(create_gradio_app(), **mount_options()) as base:
             try:
                 seen = run_node(script, tmp_path, base[:-len("gradio_api")], str(tmp_path), FT1,
-                                FT2)
+                                FT2, mode)
             finally:
                 release.write_text("release")
-    ft1_key = f"gatv2/{FT1}/last.pt"
-    assert seen["during"]["selected"] == ft1_key and not seen["during"]["aside"], seen
+    now = f"gatv2/{FT1 if mode == 'another' else FT2}/last.pt"
+    if mode != "close":
+        assert seen["during"]["selected"] == now and not seen["during"]["aside"], seen
     # Let go, the held answer drew nothing: the form stays closed, nothing is offered.
-    assert seen["after"]["selected"] == ft1_key, seen
+    assert seen["after"]["selected"] == now, seen
     assert not seen["after"]["aside"] and not seen["after"]["go"], seen
     assert seen["stale"] == [], seen
-    # The form of the model selected now exports that model, and only it.
-    assert [form["model"]["key"] for form in seen["exported"]] == [ft1_key], seen
+    # The form of the model selected now exports that model, and only it, with its boxes fresh.
+    assert [form["model"]["key"] for form in seen["exported"]] == [now], seen
+    assert [form["include_results"] for form in seen["exported"]] == [False], seen

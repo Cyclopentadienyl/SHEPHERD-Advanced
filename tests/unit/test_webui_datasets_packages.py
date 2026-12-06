@@ -280,7 +280,11 @@ def test_a_chosen_package_keeps_its_row_and_its_preview_follows_its_decisions(wo
     assert out["results"]["value"] is False and out["imp"]["visible"]
     rest = _text(out["rest"])
     order = ["Dataset", "● New", "Models", "Trained from",
-             "○ " + pp.not_in_it_words(2), "▲ Continuing this model will be refused here",
+             "○ " + pp.not_in_it_words(2),
+             # The file and its run named, as the export names them (the owner's D3; the review
+             # of ce5406a, RV-9: the run alone was named here).
+             "▲ Continuing this model will be refused here: its best weights, last.pt in "
+             "disease · GATv2 2026-11-29 09:10, are not here.",
              "Source files 4 to add: 12 MB in the source files folder",
              "To copy 1.5 GB · 230 GB free here", "Exported (UTC)",
              "2026-12-02 07:44", "Revision cfb5de0a1b2c", pp.IMPORT_NOTE_CHOSEN]
@@ -385,7 +389,10 @@ def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
     add under its model (its run's words and its file, one unit) as its test (its data version
     and when it was measured, from its run id), a result here already or not added not named;
     past `RESULTS_SHOWN`, the rest counted and named behind "Details ›"; every name escaped;
-    nothing named when nothing would be added. Fails before D1 (counts only)."""
+    nothing named when nothing would be added. Fails before D1 (counts only). The review of
+    ce5406a: a time measured is one unit (RV-6: it broke between its date and its time), and
+    the rest is drawn in the shape of the named ones, under "And 3 more" closed by its
+    "Details ›" (RV-7: rows keyed by version, under a "Details ›" on a line of its own)."""
     a = ps.item(ps.LAB_A)
     (tmp_path / "reg").mkdir()
     registry = _setting("SHEPHERD_REGISTRY", str(tmp_path / "reg"), monkeypatch)
@@ -400,6 +407,7 @@ def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
         "lab-a-val, measured 2026-12-01 08:03 UTC "
         f"{run}, best.pt lab-a-cohort, measured 2026-12-01 08:02 UTC")
     assert '<span class="shep-unit"><code class="shep-tok">' in off.html
+    assert ', measured <span class="shep-unit">2026-12-01 08:00 UTC</span>' in off.html
     on = dp.results_box(ps.preview(a), ticked=True, registry=registry)
     assert _text(on.html).startswith("4 test results and 2 data versions to add: 18 MB in the "
                                      f"results registry ▲ {pp.RESULTS_DUTY_HERE} Data versions "
@@ -416,11 +424,16 @@ def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
                  for i in range(7)) + (("lab-a-val", ps.measured_id(9), "not_added"),)
     html = dp.results_named_html(ps.preview(a, results=many))
     words = _text(html)
-    assert words.count(", measured ") == dp.RESULTS_SHOWN
+    shown, _sep, rest = html.partition("<details")
+    assert _text(shown).count(", measured ") == dp.RESULTS_SHOWN
     assert f"{ODD}, measured 2026-12-01 08:00 UTC" in words
-    assert f"And {7 - dp.RESULTS_SHOWN} more Details ›" in words and "<img" not in html
-    assert words.endswith(f"{ODD} Unknown (2026-12-01 08:06 UTC)")
-    assert "08:09" not in words
+    assert re.search(rf'<div class="shep-reason">And {7 - dp.RESULTS_SHOWN} more '
+                     r'<details class="shep-more shep-nb-more"[^>]*><summary>Details ›</summary>'
+                     r'<div class="shep-pk-res">', html), html
+    assert words.endswith(f"And {7 - dp.RESULTS_SHOWN} more Details › {r.UNKNOWN} "
+                          "lab-a-cohort, measured 2026-12-01 08:04 UTC lab-a-cohort, measured "
+                          f"2026-12-01 08:05 UTC {ODD}, measured 2026-12-01 08:06 UTC")
+    assert "<img" not in html and "08:09" not in words
     # Nothing to add: nothing named.
     here = ps.preview(a, results=(("c", ps.measured_id(1), "already_here"),),
                       results_versions=(("c", "here"),))
@@ -1115,8 +1128,11 @@ _PKG_JS = r"""() => {
            body: box(q('#shep-ds-pkg-body')), go: box(q('#shep-ds-pkg-go')),
            goEnabled: shown(q('#shep-ds-pkg-go')) && !q('#shep-ds-pkg-go').disabled,
            cancel: box(q('#shep-ds-pkg-cancel')), target: box(q('#shep-ds-pkg-target input')),
+           // The box's own state line (its ○ or ▲ line), never a line of the results it names
+           // under it (their "And 3 more", in its summary list).
            results: box(q('#shep-ds-pkg-results')), duty: box([...document.querySelectorAll(
-             '#shep-ds-pkg-results-note .shep-reason')].pop() || null),
+             '#shep-ds-pkg-results-note .shep-reason')].filter((e) => !e.closest('dl')).pop()
+             || null),
            current: document.querySelectorAll('#shep-ds-table tr[aria-current]').length,
            rowLook: row && shown(row) ? getComputedStyle(row).backgroundColor : null,
            plainLook: plain ? getComputedStyle(plain).backgroundColor : null,
@@ -1137,6 +1153,7 @@ _PKG_SAYS = {
     "import-not-packages": ("text", "1 folder in it is not a package: shepherd"),
     "import-packages": ("text", "Packages (3)"),
     "import-chosen": ("text", pp.CHOSEN),
+    "import-many": ("text", "And 3 more Details ›"),
     "import-same": ("text", "Same dataset as demo"),
     "import-incomplete": ("text", "Incomplete: 3 of 14 files"),
     "import-running": ("text", "Copy and check the models"),

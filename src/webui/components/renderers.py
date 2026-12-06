@@ -1116,6 +1116,16 @@ def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = Fa
     return _marked(kind, inner, "shep-reason")
 
 
+def more_line(words: Any, inner: str, *, keep: str = "") -> str:
+    """**A line saying how many more a list holds, closed by their "Details ›"** (R-DETAILS;
+    the skill's §2 and §4: past the few named, the rest one click away): `words` escaped ("And
+    3 more"), the disclosure's summary after them where the line has room, its `inner` (HTML
+    these renderers built and escaped: the rest, drawn as the named ones are) opening under
+    the line on the words' edge, kept as the reader left it while it shows the same (`keep`).
+    The review of ce5406a: "Details ›" stood alone on the line under "And 3 more"."""
+    return f'<div class="shep-reason">{e(words)} {_details((), lead=inner, keep=keep)}</div>'
+
+
 def _go(notice: Mapping[str, Any], go: bool) -> str:
     """A notice's next step: a link-styled button to its place in the GUI
     (``data-shep-go``: the page; ``data-shep-focus``: the element whose
@@ -4305,6 +4315,7 @@ __all__ = [
     "whole_words",
     "literal_html",
     "marked_line",
+    "more_line",
     "name_pieces_html",
     "notice_block",
     "notices_block",

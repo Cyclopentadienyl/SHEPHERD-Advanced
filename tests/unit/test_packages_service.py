@@ -1343,6 +1343,9 @@ def test_best_weights_in_the_parent_run_are_said_by_the_listing_and_the_plan(
     assert plan.best_weights_in == (LAYOUT, mine.runs["base"])
     assert plan.best_weights_file == "last.pt"
     assert plan.best_weights_in in plan.ancestor_runs
+    # The chosen file's stage, as its record says it: which continuations the form names (the
+    # review of ce5406a: a fine-tuned model is no Fine-tune's parent).
+    assert plain.stage == plan.stage == "finetune"
 
 
 def test_a_model_whose_best_weights_stay_here_is_never_continued_from_other_weights_there(
@@ -1795,10 +1798,12 @@ def test_the_preview_counts_the_generations_of_its_lineage_no_workspace_here_hol
 def test_the_preview_says_where_a_continued_model_s_best_weights_are(tmp_path, monkeypatch):
     """Mockup change 24 (PKM-14): for a model whose record says it continued
     a run, its one file is read from the drive, bound to its listed digest,
-    weights only, for where its best weights are; that run, when the package
-    neither carries it nor the workspace it goes into holds that file. Any
-    other model's file is never opened; one not as listed, or larger than a
-    preview reads, says nothing."""
+    weights only, for where its best weights are; that run and the file's
+    name in it (the owner's D3, the review of ce5406a: the import names the
+    file as the export does), when the package neither carries it nor the
+    workspace it goes into holds that file. Any other model's file is never
+    opened; one not as listed, or larger than a preview reads, says
+    nothing."""
     from src.api.services import packages
     from src.kg.package_format import CheckpointEntry, Manifest, Member, RunEntry
     from src.utils.checkpoint_io import write_checkpoint
@@ -1833,7 +1838,8 @@ def test_the_preview_says_where_a_continued_model_s_best_weights_are(tmp_path, m
     real = checkpoint_io.read_checkpoint
     monkeypatch.setattr(checkpoint_io, "read_checkpoint",
                         lambda *a, **k: read.append(a[0]) or real(*a, **k))
-    assert packages._best_weights_here(manifest(), package, None, None) == (LAYOUT, base)
+    assert packages._best_weights_here(manifest(), package, None, None) == (LAYOUT, base,
+                                                                             "model-01.pt")
     assert read == [model]
     carried = RunEntry(LAYOUT, base, "ancestor", (CheckpointEntry(
         "model-01.pt", weights_sha, "base", None, "new", "fam", None, None),))
@@ -1850,7 +1856,8 @@ def test_the_preview_says_where_a_continued_model_s_best_weights_are(tmp_path, m
     held = bundles._put(root / "here", LAYOUT, base, bundles._record_payload(), 100,
                         name="model-01.pt")
     environ = {"SHEPHERD_WORKSPACES_ROOT": str(root)}
-    assert packages._best_weights_here(manifest(), package, "here", environ) == (LAYOUT, base)
+    assert packages._best_weights_here(manifest(), package, "here", environ) == (
+        LAYOUT, base, "model-01.pt")
     held_sha = sha(held)
     write_checkpoint({"checkpoint_kind": "training_state", "callbacks": {
         "best_weights_source": {"kind": "file", "file": f"../../{base}/checkpoints/model-01.pt",

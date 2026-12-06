@@ -462,12 +462,6 @@ def _run_html(layout: str, run: str, state: str, into: Optional[str]) -> str:
             f'<span>{r.status_mark(kind, words.format(into=into or ""))}</span></div>')
 
 
-def _run_warn(template: str, run: Sequence[str]) -> str:
-    """A ▲ line naming a run (`template` holds "{run}"), its date and time one unit."""
-    head, _sep, tail = template.partition("{run}")
-    return r.marked_line("warn", r.e(head) + r.run_words_html(*run) + r.e(tail), words_html=True)
-
-
 def sources_words(preview: Any) -> str:
     """**Source files** (E.2): "4 to add: 6.3 kB in the source files folder", "3 to add, 1
     already kept here: …", "All 4 already kept here", "○ Not added: no source files folder is
@@ -526,9 +520,11 @@ def exported_html(preview: Any) -> str:
 
 def _measured(label: Any, run_id: Any) -> str:
     """A test result's test as the import form names it: its data version, then when it was
-    measured ("lab-a-cohort, measured 2026-12-01 08:00 UTC", its run id's time)."""
+    measured ("lab-a-cohort, measured 2026-12-01 08:00 UTC", its run id's time), the date and
+    time one unit that never breaks inside (`renderers.bound_html`, the review of ce5406a: as a
+    run's start time, SPEC I.12 item 33)."""
     when = r.run_time(run_id)
-    return r.name_pieces_html(label) + r.e(f", measured {when}" if when else "")
+    return r.name_pieces_html(label) + r.bound_html(f", measured {when}" if when else "")
 
 
 def _model_html(model: Optional[Tuple[str, str, str]]) -> str:
@@ -540,14 +536,27 @@ def _model_html(model: Optional[Tuple[str, str, str]]) -> str:
             f'<span class="shep-unit">{r.token_html(file)}</span>')
 
 
+def _results_groups(results: Sequence[Tuple[Any, Any]], models: Mapping[str, Any]) -> str:
+    """Test results drawn as the import form names them: under each model (its run's words and
+    its file) once, each result as its test (`_measured`)."""
+    groups: Dict[Any, List[str]] = {}
+    for label, run_id in results:
+        groups.setdefault(models.get(f"{label}/{run_id}"), []).append(
+            f'<p class="shep-pk-sub">{_measured(label, run_id)}</p>')
+    return "".join(f'<div class="shep-pk-res"><div>{_model_html(model)}</div>'
+                   f'{"".join(tests)}</div>' for model, tests in groups.items())
+
+
 def results_named_html(preview: Any) -> str:
     """**Which test results and data versions the import would add** (the owner's D1 of
     2026-12-06: the box stays unticked, and beside it the form names what ticking it adds, not
     only how many): a summary list, **Data versions** the names of those to add, **Test
     results** each result to add under its model (its run's words and file,
     `ImportPreview.results_models`) as its test (its data version and when it was measured);
-    the first `RESULTS_SHOWN` named, the rest counted and named behind "Details ›". "" when
-    none would be added."""
+    the first `RESULTS_SHOWN` named, then "And 3 more" closed by its "Details ›", the rest
+    drawn in the same shape under it (`renderers.more_line`; the review of ce5406a: the rest
+    were rows of another shape, under a "Details ›" of their own line). "" when none would be
+    added."""
     versions = [label for label, state in preview.results_versions if state == "to_add"]
     adding = [(label, run_id) for label, run_id, state in preview.results if state == "to_add"]
     rows: List[Tuple[str, str]] = []
@@ -555,19 +564,11 @@ def results_named_html(preview: Any) -> str:
         rows.append((VERSIONS_KEY, ", ".join(r.name_pieces_html(label) for label in versions)))
     if adding:
         models = dict(preview.results_models or {})
-        groups: Dict[Any, List[str]] = {}
-        for label, run_id in adding[:RESULTS_SHOWN]:
-            groups.setdefault(models.get(f"{label}/{run_id}"), []).append(
-                f'<p class="shep-pk-sub">{_measured(label, run_id)}</p>')
-        value = "".join(f'<div class="shep-pk-res"><div>{_model_html(model)}</div>'
-                        f'{"".join(tests)}</div>' for model, tests in groups.items())
+        value = _results_groups(adding[:RESULTS_SHOWN], models)
         rest = adding[RESULTS_SHOWN:]
         if rest:
-            value += f'<p class="shep-pk-sub">{r.e(f"And {len(rest)} more")}</p>' + \
-                r.details_list([(str(label), f"{_model_html(models.get(f'{label}/{run_id}'))}"
-                                             f" ({r.e(r.run_time(run_id) or r.UNKNOWN)})")
-                                for label, run_id in rest],
-                               of=f"pkg-results-{preview.item.name}", classes="shep-pk-kv")
+            value += r.more_line(f"And {len(rest)} more", _results_groups(rest, models),
+                                 keep=f"pkg-results-{preview.item.name}")
         rows.append((RESULTS_KEY, value))
     return r.summary_list(rows, classes="shep-pk-kv") if rows else ""
 
@@ -641,7 +642,8 @@ def carried_html(preview: Any) -> str:
     if preview.lineage_grey:
         trained += r.marked_line("neutral", pp.not_in_it_words(int(preview.lineage_grey)))
     if preview.best_weights_in:
-        trained += _run_warn(pp.BEST_WEIGHTS_HERE, preview.best_weights_in)
+        trained += pp.best_weights_line(preview.best_weights_in,
+                                        getattr(preview, "best_weights_file", None), here=True)
     if trained:
         rows.append(("Trained from", trained))
     return r.summary_list(rows, classes="shep-pk-kv") if rows else ""

@@ -3378,6 +3378,15 @@ class ListClock:
     what it read and what the commit returned only, with no read and no
     wait (a refresh's two steps, `ListRead`).
 
+    **A page's drawing from the selection** (the reviews of aadf4a8, PK-R1,
+    and of ce5406a): a page handler that draws from the selection (Models'
+    export aside, `model_export`) takes the clock's `mark` before its reads
+    and asks `still_selected` with it once they are done. The mark counts
+    each change of the selection committed (A, then B, then A again are two)
+    and each act the page counts on what it draws (`acted`: its form opened
+    or closed, a box changed), so a drawing whose reads began before either
+    writes nothing; the selection's or the act's own drawing follows it.
+
     **The limit**: the check runs once a handler's reads are done, and Gradio
     writes the handler's outputs to the session just after it returns. Two
     commits can still cross between a handler's commit and Gradio writing
@@ -3396,6 +3405,9 @@ class ListClock:
         self.workspace: Any = None
         #: The selection committed last.
         self.selected: Optional[str] = None
+        #: Counted at each change of the selection committed (`_select`) and each act a page
+        #: counts on what it draws from it (`acted`): what `mark` reads.
+        self.turns = 0
         #: "Show older runs" as committed last, and how many times it was asked.
         self.older = False
         self.older_asked = 0
@@ -3422,6 +3434,29 @@ class ListClock:
         with self.lock:
             return self.generation, self.older_asked
 
+    def _select(self, key: Optional[str]) -> None:
+        """Commit `key` as the selection, a change of it counted (`mark`)."""
+        if key != self.selected:
+            self.selected = key
+            self.turns += 1
+
+    def mark(self) -> Tuple[int, int]:
+        """What a page's drawing from the selection is judged against
+        (`still_selected`), taken before its reads: the generation and the
+        count of the selection's changes and the page's acts."""
+        with self.lock:
+            return self.generation, self.turns
+
+    def acted(self) -> None:
+        """Count an act of a page on what it draws from the selection (Models'
+        export aside: its form opened or closed, a box or the name changed,
+        Export package pressed, Show it ›): a drawing whose reads began before
+        it writes nothing (`still_selected` with its `mark`), the act's own
+        drawing following it (the review of ce5406a: Close, then the late
+        answer of a drawing held before it, drew the form again)."""
+        with self.lock:
+            self.turns += 1
+
     def _current(self, listing: Any, sent: Any) -> bool:
         own = listing.get(GENERATION) if isinstance(listing, Mapping) else None
         if own is not None and list_generation(own) != self.generation:
@@ -3438,16 +3473,21 @@ class ListClock:
         with self.lock:
             return self._current(listing, sent)
 
-    def still_selected(self, listing: Any, key: Any) -> bool:
+    def still_selected(self, listing: Any, key: Any, since: Any = None) -> bool:
         """Whether an answer computed for `key` selected in `listing` is still
-        of the list as committed now: the listing's generation (`current`)
-        and the selection committed last. A page's handler that draws from
-        the selection (Models' export aside, `model_export`) asks it once its
-        reads are done, as a commit is judged: an answer for a selection no
-        longer committed draws nothing (the review of aadf4a8, PK-R1), the
-        later selection's own drawing having followed or being on its way."""
+        of the list as committed now: the listing's generation and workspace
+        (`current`) and the selection committed last; with `since`, the
+        `mark` taken as its reads began, also that nothing turned since (no
+        change of the selection, A, B and A again included, and no act of the
+        page, `acted`). A page's handler that draws from the selection
+        (Models' export aside, `model_export`) asks it once its reads are
+        done, as a commit is judged: an answer for a selection no longer
+        committed, or begun before a later act, draws nothing (the reviews of
+        aadf4a8, PK-R1, and of ce5406a), the later one's own drawing having
+        followed or being on its way."""
         with self.lock:
-            return self._current(listing, None) and self.selected == key
+            return (self._current(listing, None) and self.selected == key
+                    and (since is None or tuple(since) == (self.generation, self.turns)))
 
     def commit_listing(self, began: Tuple[int, int], listing: Mapping[str, Any], *,
                        view: Any, preset: Optional[Preset], search: Any,
@@ -3482,7 +3522,8 @@ class ListClock:
                 older = False
                 key = kept_selection(None, listing, None, view, preset, search=search)
                 fold.clear()
-            self.selected, self.older = key, older
+            self._select(key)
+            self.older = older
             said = ({"key": None, "html": f'<div class="shep-reason shep-reason-grey">'
                                           f'{r.e(SELECTION_GONE)}</div>'} if gone else None)
             return Refreshed({**listing, GENERATION: self.generation}, key, older, said)
@@ -3494,7 +3535,7 @@ class ListClock:
         with self.lock:
             if not self._current(listing, sent):
                 return False
-            self.selected = key
+            self._select(key)
             fold.update(unfold)
             return True
 
@@ -3533,7 +3574,7 @@ class ListClock:
         with self.lock:
             if self.selected is not None or not self._current(listing, None):
                 return False
-            self.selected = key
+            self._select(key)
             return True
 
     def drop_search_folds(self, fold: Dict[str, Any]) -> None:
@@ -3573,8 +3614,9 @@ class ModelList:
     - ``clock``: `gr.State`, the session's `ListClock`, which no handler
       returns: a page handler that writes the list's selection commits it
       there (Models' selection again after a Load, `ListClock.reselect`),
-      and one that draws from the selection judges its answer there
-      (Models' export aside, `ListClock.still_selected`);
+      and one that draws from the selection judges its answer there by the
+      mark it took before its reads, counting its own acts there too
+      (Models' export aside, `ListClock.still_selected`, `ListClock.acted`);
     - ``phase``: `gr.State`, ``"idle"``, ``"confirming"`` or ``"loading"``
       (Diagnosis disables Run Diagnosis while it is not idle);
     - ``refresh``: keyword arguments for an event that (re)reads the list:

@@ -3974,9 +3974,12 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
     travel only as lineage: "Left out: the other server cannot fine-tune, continue or branch from
     them.", and when the model's best weights are in one of them, "Continuing this model will be
-    refused there: its best weights, <file> in <run>, stay here. It is never continued from other weights.
-    Branch and Fine-tune from it use its own weights." (allowed, the owner's D3 of 2026-12-06: Continue there
-    is refused by the file's name and digest, and nothing falls back to other weights).
+    refused there: its best weights, <file> in <run>, stay here." (allowed, the owner's D3 of 2026-12-06:
+    Continue there is refused by the file's name and digest, and nothing falls back to other weights).
+    Its "Details ›" names each continuation on the other server: Continue refused, never run from other
+    weights; Branch not affected, and Fine-tune not affected for a base model (a fine-tuned model is
+    never a Fine-tune's parent, on any server). The import's preview names the same file and run:
+    "Continuing this model will be refused here: its best weights, <file> in <run>, are not here."
   - **Include its test results and test data**, unticked by default ("They stay on this server.").
     Ticked, the kept test results of every checkpoint the package carries go, with the data
     versions they were measured on, and **its duty line** stands under the box: "▲ Its processed test

@@ -1280,7 +1280,8 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   (`NOT_THE_SELECTED`) stands under the buttons. Export again, an ended export's form refilled from its record, is
   judged alike: its model must be the one selected. The clock's stated limit stands (`ListClock`): a commit landing
   between a drawing's check and Gradio writing its outputs can still cross it, and Export package's own check covers
-  that moment.
+  that moment. (*Superseded in part the same day by the review of `ce5406a`, below: a drawing is judged by the clock's
+  mark, Export again by its own job, and the refusal reads `FORM_CHANGED`.*)
 - **2026-12-06, the owner's D3 (I.10 Q1, I.6.1): best weights left out are named by their file and their run, with what
   that costs on the other server.** Still allowed. The ▲ line under **Include the runs it was trained from** reads
   "Continuing this model will be refused there: its best weights, last.pt in disease · GATv2 2026-11-29 09:10, stay
@@ -1294,7 +1295,8 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   model's own weights and never look for the best weights. Nothing falls back, so nothing there changed; a test pins
   it (below). Datasets' import line (`BEST_WEIGHTS_HERE`) still names the run alone. The Models states
   (`tests/fixtures/models_states.py`) now have the last fine-tune name its parent run's `last.pt` as its best weights,
-  so the Models walk's `M3_choices` draws this line.
+  so the Models walk's `M3_choices` draws this line. (*Its words superseded the same day by the review of `ce5406a`,
+  below: the lead closed by "Details ›", Fine-tune named for a base alone, and the import's line naming the file.*)
 - **2026-12-06, the review of `aadf4a8` and the owner's D3: the checks as run.** The regression test
   `test_webui_models_export.py::test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_browser`
   (Codex's probe made a test: the plan with test results held on the server, another model chosen, then let go) fails
@@ -1396,6 +1398,70 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   under the lanes' slot): 465 passed. The docs tests 137 passed, the two tests that read both guides passed;
   `lint-imports` 5 kept, 0 broken; `ruff` on the changed files: no new finding but the files' own `typing`
   annotations (UP006, UP045).
+- **2026-12-06, the review of `ce5406a` (E.7; its RV-2 to RV-4, and the second reviewer's RV-1 and RV-2): a drawing of
+  Models' export aside is judged by what was committed since it began, and Export again by its own job.** The PK-R1
+  rule judged a held drawing by the selection's value alone. Held for A and let go after the reader chose B and then A
+  again, a drawing passed it and reopened A's form with its old boxes (its results box ticked), and Export package sent
+  them; held when Close was pressed, it passed too, and Close's own drawing, queued behind it in the redraw's
+  concurrency group, drew the form again. The list's clock now counts turns (`ListClock.turns`): each change of the
+  selection it commits (`_select`, through `commit_pick`, `commit_listing` and `reselect`; A, B, then A again are two)
+  and each act a page counts on what it draws from the selection (`ListClock.acted`). Every handler that writes the
+  aside's state counts its act (Export with its workspace…, a box or the name, Export package and Export again, Cancel
+  export, Close, Show it ›, Look again; never for a request D8 refuses). The aside's drawings and the opening take the
+  clock's `mark` before their reads and ask `still_selected(listing, key, since)` once they are done: one begun before a
+  later change or act writes nothing, and the later one's own drawing follows it. The listing's half of the rule (its
+  generation and workspace) is now pinned by a test where the same key is selected in another workspace's listing.
+  **Export again** (an ended export's form, refilled from its record) starts the model its job recorded, whatever is
+  selected; it needs only the page to show the form the aside drew. The PK-R1 check had refused it whenever its model
+  was not the committed selection, with nothing selected too (Models opened after the export failed), and Export again
+  was never dimmed for it. The refusal's words are true after the drawing that follows them: "Nothing was started: the
+  form changed as it was sent. Check it, then export again." (`FORM_CHANGED`, in place of `NOT_THE_SELECTED`, whose
+  "this form is not for the model selected now" stood under the selected model's form once it was drawn). Recorded,
+  not changed: every drawing of the aside runs in Gradio's default concurrency group of its function, one at a time
+  across every session (BACKLOG 97); the ended export's aside names no model (BACKLOG 98).
+- **2026-12-06, the review of `ce5406a` (the owner's D3; its RV-1, and the second reviewer's RV-3, RV-4 and RV-9): the
+  best-weights line names only what the other server offers, in the message shape, and the import names the file.**
+  "Branch and Fine-tune from it use its own weights." was said of every model, but a fine-tuned model is no Fine-tune's
+  parent on any server (`record.finetune_parent_problem`), and a continued fine-tune is the line's usual case; with "It
+  is never continued from other weights." the line had three sentences, its block 7 lines at 1280 x 720 (R-LOAD). The
+  ▲ line is now its lead, "Continuing this model will be refused there: its best weights, last.pt in disease · GATv2
+  2026-11-29 09:10, stay here.", closed by "Details ›", whose rows are the other server's continuations: **Continue**
+  "Refused there: never run from other weights", **Branch** "Not affected: it starts from the model's own weights",
+  and, for a base model alone, **Fine-tune** the same (`BEST_WEIGHTS_CONTINUE`, `BEST_WEIGHTS_OWN`,
+  `best_weights_line`; the plan carries the chosen file's stage as its record says it, `ExportPlan.stage`). A reason
+  line's "Details ›" now closes its line as a notice's does (R-DETAILS: the shared rule names `.shep-reason` lines
+  too; under the three package lines with rows and this one it had stood alone on the next line). Datasets' import
+  preview names the file as well: "Continuing this model will be refused here: its best weights, last.pt in disease ·
+  GATv2 2026-11-29 09:10, are not here." (`BEST_WEIGHTS_HERE`, the same builder; `ImportPreview.best_weights_file`,
+  which `_best_weights_here` reads with the run).
+- **2026-12-06, the review of `ce5406a` (the owner's D1; the second reviewer's RV-5 to RV-8): the named results in one
+  shape.** A time measured is one unit (`renderers.bound_html`: "measured 2026-12-01" / "08:01 UTC" broke inside it).
+  Past `RESULTS_SHOWN`, "And 3 more" is closed by its "Details ›", and the rest opens under it in the shape of the named
+  ones, each model once over its tests (`renderers.more_line`, `datasets_packages._results_groups`); they were rows
+  keyed by version, each repeating its run with a bare time, under a "Details ›" on a line of its own. The Datasets
+  package walk walks that path now (`import-many`: 7 results, one under a long version name), and its rule for the
+  box's state line reads the box's own lines, never a line of the list under it. RV-5 (the form's body cut with no cue
+  at 1850 x 960 on that path) was not seen on the changed list, in the reviewer's probe or the walk; the shared cue is
+  unchanged. RV-8 (at 1280 x 720 the named results lie under the region's edge while Import package is enabled) is kept
+  as the D1 entry above placed it: the box and its state line stay in view, and the list follows them in the one region
+  that scrolls, under its cue.
+- **2026-12-06, the review of `ce5406a`: the checks as run.** Against `ce5406a` with the new tests: the A-B-A and Close
+  browser cases of `test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_browser` fail (the first
+  model's form open again with its results box ticked, and Export package sending it), Export again's test fails
+  (refused with nothing selected), and the D3, D1, import-line and R-DETAILS tests fail; all pass now. Broken variants,
+  each caught: the drawing ignoring its mark (the handler test, the A-B-A and Close browser cases), a change of the
+  selection not counted (the clock's test, the handler test, A-B-A), Close not counted (the acts' test, Close), the
+  listing's half of `still_selected` dropped (the clock's test, the opening's handler test), Export again judged by
+  the selection again or not checked against the form shown (its test), Fine-tune named for every stage, the shared
+  R-DETAILS rule without reason lines, the measured time not one unit, the rest in its old shape, and the import's
+  line without its file (their tests). Reviewer B's own probes on the changed tree: Export again with nothing selected
+  reaches the start, and the `import-many` path has no finding. The Models and Datasets package walks pass (screenshots
+  at 1850 x 960 and 1280 x 720 taken from them and from the probes; not committed). The related test files once
+  (`test_webui_models_export.py`, `test_webui_model_list.py`, `test_webui_models_page.py`,
+  `test_webui_package_panel.py`, `test_webui_datasets_packages.py`, `test_webui_renderers.py`,
+  `test_packages_service.py`, `test_server_lists_packages.py`, `test_package_import.py` and the two docs tests; the
+  browser cases under the lanes' slot): 786 passed. `lint-imports` 5 kept, 0 broken; `ruff` on the changed files: no
+  new finding but the files' own `typing` annotations (UP006, UP045).
 
 ---
 
@@ -4271,6 +4337,6 @@ adopted. Each closes a point that I.10 or I.12 left at its default; the Deviatio
 |---|---|---|---|
 | D1 | I.10 Q3 and I.12's Q3 (PKM-04): the import's **Add its test results and test data** | Stays unticked by default: receiving a model is not receiving its test data. Beside the box the form says which test results and which data versions ticking it would add, not only how many. | Under the box's counts and its own line, a summary list (`datasets_packages.results_named_html`): **Data versions**, the names of those to add; **Test results**, each to add under its model (its run's words and its file) as its test (its data version and when it was measured, from its run id), the first four named and the rest behind "Details ›". The preview carries each result's model (`ImportPreview.results_models`, from the record). |
 | D2 | I.12's PKM-07 | The forms keep the transfer folder's short drive and folder names. An operator finds its full location in the existing Settings › Data locations; there is no second path setting. | Data locations already shows an operator the path in effect and a read-only viewer "Set (path hidden)" (D8). The package's ⓘ (`datasets-package`, on Datasets' panel and Models' aside alike) gains "Settings › Data locations shows the transfer folder's full path." |
-| D3 | I.10 Q1 | Allowed, with an explicit warning: which weights are missing (their file and run), which continuation on the other server is affected, and nothing silently uses other weights. | Built with PK-R1 (the Deviations of 2026-12-06). |
+| D3 | I.10 Q1 | Allowed, with an explicit warning: which weights are missing (their file and run), which continuation on the other server is affected, and nothing silently uses other weights. | Built with PK-R1 (the Deviations of 2026-12-06); its words settled by the review of `ce5406a`: the lead names the file and the run, and its Details › each continuation there (Fine-tune for a base alone); the import's line names the file too. |
 | D4 | I.10 Q2 | A supplied version's case source stays not carried. That is never called anonymisation or de-identification: the processed test data a package carries can still hold case-level information. | The duty lines and both results ⓘ say "processed test data" that "may hold case-level information"; no word of the panels, the guides or this spec calls what a package carries anonymised or de-identified. |
 | D5 | BACKLOG 91's note F6: a model package carries every saved file of its runs | A "chosen checkpoint only" export is worth doing, as a separate small task; the whole run stays the default. Deploying for inference needs only the chosen weights; reproducing research and continuing training need the whole run. | No code now: BACKLOG 96. |

@@ -3832,8 +3832,11 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
     一個 run 時，還有「Continuing this model will be refused there: its best weights, <file> in <run>, stay
-    here. It is never continued from other weights. Branch and Fine-tune from it use its own weights.」（允許，
-    擁有者 2026-12-06 的 D3：另一台伺服器上的 Continue 依該檔案的名稱與摘要被拒絕，絕不改用其他權重）。
+    here.」（允許，擁有者 2026-12-06 的 D3：另一台伺服器上的 Continue 依該檔案的名稱與摘要被拒絕，絕不改用其他
+    權重）。它的「Details ›」逐一列出另一台伺服器上的接續操作：Continue 被拒絕，絕不改用其他權重；Branch 不受
+    影響；模型是 base 時 Fine-tune 也不受影響（fine-tune 過的模型在任何伺服器上都不能當 Fine-tune 的父模型）。
+    匯入的預覽也說出同一個檔案與 run：「Continuing this model will be refused here: its best weights, <file>
+    in <run>, are not here.」
   - **Include its test results and test data**，預設不勾選（「They stay on this server.」）。勾選時，套件所帶
     每個 checkpoint 保留的測試結果，連同測量它們的資料版本一起帶走，且勾選框下方顯示**責任說明**：「▲ Its
     processed test data may hold case-level information. Keeping it safe is the hospital's and your

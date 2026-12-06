@@ -450,7 +450,10 @@ class ExportPlan:
     the file's own run (Continue of the model there needs it: the form says
     so when it does not go), and `best_weights_file` that file's name in it
     (`CheckpointItem.best_weights_file`; the owner's D3 of 2026-12-06: the
-    form names the file and the run). `results` the test results that would go, by
+    form names the file and the run), and `stage` the chosen file's learning
+    stage as its record says it (the review of ce5406a: which continuations
+    of the other server the form names, a fine-tuned model being no
+    Fine-tune's parent). `results` the test results that would go, by
     the ancestors box's value (`CarriedResults`), read only for a form whose
     results box is ticked (None otherwise; a value whose results cannot go
     is not a key), and `results_cause` why they cannot go whichever way the
@@ -481,6 +484,7 @@ class ExportPlan:
     beyond: Tuple[Tuple[Optional[str], Generation], ...] = ()
     best_weights_in: Optional[Tuple[str, str]] = None
     best_weights_file: Optional[str] = None
+    stage: Optional[str] = None
     results: Optional[Mapping[bool, CarriedResults]] = None
     results_cause: Optional[str] = None
     #: Internal: what a start needs and a form does not show.
@@ -1028,6 +1032,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         beyond=chain.beyond if chain is not None else (),
         best_weights_in=best_in,
         best_weights_file=chain.chosen.best_weights_file if best_in is not None else None,
+        stage=chain.chosen.learning_stage if chain is not None else None,
         results=results, results_cause=results_cause,
         _workspace_dir=ws, _fingerprint=fingerprint, _model=chosen_model, _transfer=transfer,
         _sources_dir=sources_dir, _not_trainable=not_trainable,
@@ -1264,7 +1269,9 @@ class ImportPreview:
     record's lineage no listed workspace here holds (Models draws them grey);
     `best_weights_in`, the run ``(layout, run)`` holding a continued model's
     best weights when the import neither carries it nor finds it in the
-    workspace it goes into (Continue of the model is then refused here).
+    workspace it goes into (Continue of the model is then refused here), and
+    `best_weights_file` that file's name in it (the owner's D3 of 2026-12-06,
+    as the export names it; the review of ce5406a).
 
     The test results the record carries (I.3.8, I.3.5), when it does:
     `results` each as ``(label, run_id, state)``, ``to_add``,
@@ -1297,6 +1304,7 @@ class ImportPreview:
     nothing_to_add: bool
     lineage_grey: int = 0
     best_weights_in: Optional[Tuple[str, str]] = None
+    best_weights_file: Optional[str] = None
     sources_bytes: int = 0
     results: Tuple[Tuple[str, str, str], ...] = ()
     results_versions: Tuple[Tuple[str, str], ...] = ()
@@ -1354,14 +1362,15 @@ def _lineage_grey(manifest: Manifest, environ: Optional[Mapping[str, str]]) -> i
 
 
 def _best_weights_here(manifest: Manifest, package: Path, into: Optional[str],
-                       environ: Optional[Mapping[str, str]]) -> Optional[Tuple[str, str]]:
+                       environ: Optional[Mapping[str, str]]) -> Optional[Tuple[str, str, str]]:
     """**The run holding a continued model's best weights, when this import
-    leaves it out** (mockup change 24, PKM-14): for a model whose record
+    leaves it out, and the file's name in it** (mockup change 24, PKM-14; the
+    owner's D3 of 2026-12-06): ``(layout, run, file)``, for a model whose record
     says it continued a run (`_CONTINUED`), its file is read from the drive,
     bound to its listed digest before it is parsed, weights only and inside
     the package (`read_checkpoint`), for the one fact the record does not
     hold: where early stopping's best weights are
-    (`checkpoint_paths.recorded_best_weights`). That run, when the package
+    (`checkpoint_paths.recorded_best_weights`). That run and file, when the package
     does not carry it and the workspace it goes into does not hold that
     file with that digest; None otherwise, and when the file is larger than
     `_PREVIEW_READ_MAX` or cannot be read as listed (the import's own checks
@@ -1401,13 +1410,13 @@ def _best_weights_here(manifest: Manifest, package: Path, into: Optional[str],
     found = (other.parts[1], other.parts[2])
     if found in {(entry_run.layout, entry_run.name) for entry_run in manifest.runs}:
         return None
+    name = PurePosixPath(named[0]).name
     if into is not None:
-        name = PurePosixPath(named[0]).name
         held = server_lists.list_checkpoints(into, found[0], run=found[1],
                                              environ=environ).items
         if any(item.filename == name and item.sha256 == named[1] for item in held):
             return None
-    return found
+    return (*found, name)
 
 
 def _results_preview(registry: Path, manifest: Manifest) -> Any:
@@ -1592,13 +1601,15 @@ def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) ->
     nothing = (into is not None and all(state == "already_here" for _l, _r, state in runs)
                and fixture != "added" and all(state != "to_add" for _r, state in sources))
     results = _results_part(manifest, environ) if manifest.results is not None else {}
+    best = _best_weights_here(manifest, path, into, environ)
     return ImportPreview(
         item=item, same_as=same_as, into=into, suggested=suggested,
         suggested_taken=suggested_taken, runs=tuple(runs), fixture=fixture,
         sources=tuple(sources), sources_cause=sources_cause, need_bytes=need, free_bytes=free,
         nothing_to_add=nothing, sources_bytes=sources_bytes,
         lineage_grey=_lineage_grey(manifest, environ),
-        best_weights_in=_best_weights_here(manifest, path, into, environ), **results,
+        best_weights_in=best[:2] if best else None, best_weights_file=best[2] if best else None,
+        **results,
         _package_dir=path, _root=root, _into_dir=into_dir,
         _sources_dir=sources_dir, _device=device, _manifest=manifest,
         _root_cause=None if root is not None else root_setting.problem)

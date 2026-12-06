@@ -52,12 +52,16 @@ poll their jobs: it works only while Models is shown and the data slot is busy o
 was busy at the last tick (memory only, `sources_view.data_slot`), and hands a
 change to the aside's one redraw through a hidden component.
 
-**An answer that comes late never draws an older selection** (G07; the review of
-aadf4a8, PK-R1): each drawing and the opening are judged by the list's clock once their
-reads are done (`model_list.ListClock.still_selected`), and one for a selection no longer
-committed writes nothing. Every drawing writes the model it shows where the page holds it
+**An answer that comes late never draws an older state** (G07; the reviews of aadf4a8,
+PK-R1, and of ce5406a): each drawing and the opening take the list's clock's mark before
+their reads and are judged by it once they are done (`model_list.ListClock.still_selected`);
+one for a selection no longer committed, or begun before a later change of the selection (A,
+B, then A again) or a later act on the aside (every handler that writes its state counts
+itself, `ListClock.acted`: Close, a box, Export package), writes nothing, the later one's own
+drawing following. Every drawing writes the model it shows where the page holds it
 (`SHOWN_ID`); **Export package** starts only that model, the one the aside drew and the
-selection committed now, else nothing starts (`NOT_THE_SELECTED`).
+selection committed now, and **Export again** the model its ended export recorded, the one
+the aside drew, whatever is selected; else nothing starts (`FORM_CHANGED`).
 
 **D8 first in every handler** (`operator_access`), drawn with `chips.gated`; a
 read-only viewer gets no aside (E.8: no list, the button locked beside Load's D8
@@ -104,10 +108,11 @@ SHOWN_ID = "shep-mp-export-model"
 CLOSED, FORM, JOB = "closed", "form", "job"
 #: Beside the dimmed button while an export runs and the aside shows something else.
 SHOW_IT = "Show it ›"
-#: Export package's refusal when the form it was pressed in is not for the model the page has
-#: selected now, or not the one the aside drew (review PK-R1): nothing is started.
-NOT_THE_SELECTED = ("Nothing was started: this form is not for the model selected now. Close it, "
-                    "then export the selected model.")
+#: Export package's or Export again's refusal when the form it was pressed in is not the one
+#: the aside drew, or, Export package's, not for the model the page has selected now (review
+#: PK-R1): nothing is started. True once the aside is drawn again after it (the review of
+#: ce5406a: "not for the model selected now" stood under the selected model's form).
+FORM_CHANGED = "Nothing was started: the form changed as it was sent. Check it, then export again."
 SHOW_ACT = "show"
 LOOK_ACT = "look"
 #: The page the slow tick works for (`shell`'s page id).
@@ -549,6 +554,13 @@ def _clock(clock: Any, listing: Any, selected: Any) -> ml.ListClock:
     return clock if isinstance(clock, ml.ListClock) else ml.ListClock.seeded(listing, selected)
 
 
+def _acted(clock: Any) -> None:
+    """An act that writes the aside's state, counted on the session's list clock
+    (`ListClock.acted`): a drawing begun before it writes nothing (the review of ce5406a)."""
+    if isinstance(clock, ml.ListClock):
+        clock.acted()
+
+
 def _the_model(shown: Any, model: Mapping[str, Any]) -> bool:
     """Whether `shown`, the model a request says the page shows the form for, is `model`
     (its workspace and key)."""
@@ -584,18 +596,22 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
     outputs = [place, cache, drawn, seen, *(panel if n == "panel" else parts[n] for n in PARTS),
                host.button, host.note]
 
-    # **Every answer that draws the aside is tied to the selection it was computed for**
-    # (review PK-R1): a drawing reads the plan, the job and the slot, which can wait (a plan
-    # with test results reads the registry), and meanwhile another model can be chosen, its
-    # form closed and that closing drawn. Its answer is then judged by the list's clock, as a
-    # commit of the list's is (`model_list.ListClock.still_selected`), once its reads are
-    # done and before anything is written: one for a selection no longer committed draws
-    # nothing, so a late answer never reopens the previous model's form; the later
-    # selection's own drawing (`_export_moved`'s opening) draws the aside as it is.
+    # **Every answer that draws the aside is tied to the state it was computed from**
+    # (reviews PK-R1 and of ce5406a): a drawing reads the plan, the job and the slot, which can
+    # wait (a plan with test results reads the registry), and meanwhile another model can be
+    # chosen (and the first again), or the form closed, and that drawn. Its answer is then
+    # judged by the list's clock, as a commit of the list's is
+    # (`model_list.ListClock.still_selected`, with the mark taken before its reads), once its
+    # reads are done and before anything is written: one for a selection no longer committed,
+    # or begun before a later change of it or a later act on the aside, draws nothing, so a
+    # late answer never reopens a form; the later one's own drawing (`_export_moved`'s opening,
+    # or the act's) draws the aside as it is.
     def _export_redraw(listing, selected, place_, mine_, closed_, cache_, touched_, said_,
                        drawn_, anc, res, src, name, request: gr.Request, clock=None,
                        opening=False):
         listing = listing if isinstance(listing, Mapping) else {}
+        clock = _clock(clock, listing, selected)
+        since = clock.mark()
         allowed = operator_access(request).allowed and not listing.get("refused")
         job = pp.read_export_job()
         slot = sv.data_slot()
@@ -605,7 +621,7 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
                        drawn=drawn_)
         button, note = foot_state(listing, ml.find_item(listing, selected), allowed=allowed,
                                   slot=slot, place=new_place)
-        if not _clock(clock, listing, selected).still_selected(listing, selected):
+        if not clock.still_selected(listing, selected, since):
             return [gr.update()] * len(outputs)
         return [new_place, drawing.state["cache"], drawing.state["drawn"],
                 sv.signature(job, slot), *(drawing.updates[n] for n in PARTS),
@@ -625,15 +641,18 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
         """**Export with its workspace…** (D8 first): the form for the selected model,
         its values fresh (the ancestors box ticked, the others not, the service's
         default name); nothing for a selection no longer committed once the plan is
-        read (review PK-R1)."""
+        read, or changed meanwhile (review PK-R1); an act on the aside, counted."""
         if not operator_access(request).allowed or not isinstance(listing, Mapping) \
                 or ml.find_item(listing, selected) is None:
             return [gr.update()] * 8
+        clock = _clock(clock, listing, selected)
+        since = clock.mark()
         model = {"workspace": listing.get("workspace"), "key": selected}
         values = {"ancestors": True, "results": False, "sources": False, "name": ""}
         state, plan, _why = plan_for(model, values, None)
-        if not _clock(clock, listing, selected).still_selected(listing, selected):
+        if not clock.still_selected(listing, selected, since):
             return [gr.update()] * 8
+        clock.acted()
         default = plan.default_name if plan is not None else ""
         return [FORM, state, False, None, gr.update(value=True), gr.update(value=False),
                 gr.update(value=False), gr.update(value=default)]
@@ -642,44 +661,55 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
                       outputs=[place, cache, touched, said, *boxes],
                       show_progress="hidden").then(**redraw)
 
-    def _export_changed(touched_, request: gr.Request):
+    def _export_changed(touched_, request: gr.Request, clock=None):
         """A box or the name changed (D8 first): the line and every row drawn again
-        from the service's one check; a start's refusal said before is gone."""
+        from the service's one check; a start's refusal said before is gone. Counted
+        (`ListClock.acted`)."""
         if not operator_access(request).allowed:
             return [gr.update(), gr.update()]
+        _acted(clock)
         return [touched_, None]
 
-    def _export_named(request: gr.Request):
+    def _export_named(request: gr.Request, clock=None):
         if not operator_access(request).allowed:
             return [gr.update(), gr.update()]
+        _acted(clock)
         return [True, None]
 
     for box in boxes[:3]:
-        box.input(_export_changed, inputs=[touched], outputs=[touched, said],
+        box.input(_export_changed, inputs=[touched, handle.clock], outputs=[touched, said],
                   show_progress="hidden", trigger_mode="always_last").then(**redraw)
-    parts["name"].input(_export_named, outputs=[touched, said], show_progress="hidden",
-                        trigger_mode="always_last").then(**redraw)
+    parts["name"].input(_export_named, inputs=[handle.clock], outputs=[touched, said],
+                        show_progress="hidden", trigger_mode="always_last").then(**redraw)
 
     def _export_go(listing, selected, drawn_, anc, res, src, name, request: gr.Request,
                    shown=None, clock=None):
         """**Export package** or **Export again** (D8 first): the form exactly as the
         aside holds it, for the model it drew (`packages.start_export`, which plans and
-        checks again). **Only for the model the form shows and the page has selected**
-        (review PK-R1): the request carries the model the page shows the form for
-        (`shown`, written by the drawing, `SHOWN_ID`); it must be the one the aside drew,
-        and that one the selection the list's clock has committed now, in the listing's
-        workspace. Otherwise nothing is started, said under the buttons
-        (`NOT_THE_SELECTED`). Started, this tab owns the job and the aside shows it;
-        refused, the service's words under the buttons, no server path in them."""
+        checks again). **Only for the model the form shows** (review PK-R1): the request
+        carries the model the page shows the form for (`shown`, written by the drawing,
+        `SHOWN_ID`); it must be the one the aside drew. Export package's must also be the
+        selection the list's clock has committed now, in the listing's workspace; Export
+        again's is the model its ended export recorded, whatever is selected (the review
+        of ce5406a: it was refused with no model selected). Otherwise nothing is started,
+        said under the buttons (`FORM_CHANGED`). Started, this tab owns the job and the
+        aside shows it; refused, the service's words under the buttons, no server path in
+        them. Either way an act on the aside, counted (`ListClock.acted`)."""
         if not operator_access(request).allowed:
             return [gr.update(), gr.update(), gr.update()]
-        model = (drawn_ or {}).get("model") if isinstance(drawn_, Mapping) else None
+        drawn_ = drawn_ if isinstance(drawn_, Mapping) else {}
+        model = drawn_.get("model")
         if not isinstance(model, Mapping) or not model.get("key"):
             return [gr.update(), gr.update(), gr.update()]
-        if not _the_model(shown, model) or not isinstance(listing, Mapping) \
-                or model.get("workspace") != listing.get("workspace") \
-                or not _clock(clock, listing, selected).still_selected(listing, model.get("key")):
-            return [gr.update(), gr.update(), NOT_THE_SELECTED]
+        clock = _clock(clock, listing, selected)
+        clock.acted()
+        # An ended export's form (Export again) is its job's, not the selection's.
+        again = drawn_.get("job_id") is not None
+        if not _the_model(shown, model) or (not again and (
+                not isinstance(listing, Mapping)
+                or model.get("workspace") != listing.get("workspace")
+                or not clock.still_selected(listing, model.get("key")))):
+            return [gr.update(), gr.update(), FORM_CHANGED]
         result = packages.start_export(form_of(model, _values(anc, res, src, name)))
         if not result.get("success"):
             return [gr.update(), gr.update(),
@@ -697,11 +727,12 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
             return gr.update()
         return gr.update(interactive=False)
 
-    def _export_cancel(drawn_, request: gr.Request):
+    def _export_cancel(drawn_, request: gr.Request, clock=None):
         """**Cancel export** (D8 first): exactly the job the aside drew (A08), never
-        "whatever runs now"; refused, the runner's words."""
+        "whatever runs now"; refused, the runner's words. Counted (`ListClock.acted`)."""
         if not operator_access(request).allowed:
             return gr.update()
+        _acted(clock)
         job_id = (drawn_ or {}).get("job_id") if isinstance(drawn_, Mapping) else None
         if not job_id:
             return None
@@ -712,41 +743,50 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
 
     parts["cancel"].click(_export_cancelling, outputs=[parts["cancel"]], show_progress="hidden",
                           queue=False) \
-        .then(_export_cancel, inputs=[drawn], outputs=[said], show_progress="minimal",
+        .then(_export_cancel, inputs=[drawn, handle.clock], outputs=[said],
+              show_progress="minimal",
               show_progress_on=[], concurrency_id=sv.ACT_CONCURRENCY, concurrency_limit=1) \
         .then(**redraw).then(**ctx.chip_refresh)
 
-    def _export_close(drawn_, closed_, request: gr.Request):
+    def _export_close(drawn_, closed_, request: gr.Request, clock=None):
         """**Close** (D8 first): the foot again; the export shown is closed for this tab,
         here and on Datasets (`package_panel.shown_key`: its run while it runs, its end
         after), so no opening and no pick brings it back; the other jobs' Close is kept
-        (`package_panel.closing`, review RC-N1). Navigation only."""
+        (`package_panel.closing`, review RC-N1). Navigation only. Counted
+        (`ListClock.acted`): a drawing begun before it, held where it read the plan, no
+        longer draws the form again over it (the review of ce5406a)."""
         if not operator_access(request).allowed:
             return [gr.update()] * 3
+        _acted(clock)
         shown = (drawn_ or {}).get("shown") if isinstance(drawn_, Mapping) else None
         return [CLOSED, pp.closing(closed_, shown), None]
 
-    parts["close"].click(_export_close, inputs=[drawn, closed], outputs=[place, closed, said],
+    parts["close"].click(_export_close, inputs=[drawn, closed, handle.clock],
+                         outputs=[place, closed, said],
                          show_progress="hidden").then(**redraw) \
         .then(None, js=CLOSE_TO_JS, queue=False)
 
-    def _export_show(evt: gr.EventData, request: gr.Request):
+    def _export_show(evt: gr.EventData, request: gr.Request, clock=None):
         """**Show it ›** beside the dimmed button (D8 first): the running export in the
-        aside."""
-        if not operator_access(request).allowed:
+        aside. Counted (`ListClock.acted`)."""
+        if not operator_access(request).allowed or r.event_act(evt) != SHOW_ACT:
             return gr.update()
-        return JOB if r.event_act(evt) == SHOW_ACT else gr.update()
+        _acted(clock)
+        return JOB
 
-    host.note.click(_export_show, outputs=[place], show_progress="hidden").then(**redraw)
+    host.note.click(_export_show, inputs=[handle.clock], outputs=[place],
+                    show_progress="hidden").then(**redraw)
 
-    def _export_look(evt: gr.EventData, request: gr.Request):
+    def _export_look(evt: gr.EventData, request: gr.Request, clock=None):
         """**Look again** under a transfer folder not there now (D8 first): the plan read
-        again."""
+        again. Counted (`ListClock.acted`)."""
         if r.event_act(evt) != LOOK_ACT or not operator_access(request).allowed:
             return gr.update()
+        _acted(clock)
         return {}
 
-    parts["transfer"].click(_export_look, outputs=[cache], show_progress="hidden").then(**redraw)
+    parts["transfer"].click(_export_look, inputs=[handle.clock], outputs=[cache],
+                            show_progress="hidden").then(**redraw)
 
     def _export_moved(place_, drawn_, selected, request: gr.Request):
         """Another model chosen, or another workspace (D8 first): the form for the model
@@ -769,9 +809,9 @@ def create_model_export(ctx: Any, host: ModelExportHost) -> ModelExportView:
 
 
 __all__ = [
-    "ANCESTORS_ID", "CANCEL_ID", "CLOSED", "CLOSE_ID", "EXPORT_ID", "FORM", "GO_ID",
-    "HANDOFF_ID", "JOB", "ModelExportHost", "ModelExportView", "NAME_ID", "NOTE_ID",
-    "NOT_THE_SELECTED", "PARTS", "RESULTS_ID", "SHOWN_ID", "SHOW_IT", "SOURCES_ID",
+    "ANCESTORS_ID", "CANCEL_ID", "CLOSED", "CLOSE_ID", "EXPORT_ID", "FORM", "FORM_CHANGED",
+    "GO_ID", "HANDOFF_ID", "JOB", "ModelExportHost", "ModelExportView", "NAME_ID",
+    "NOTE_ID", "PARTS", "RESULTS_ID", "SHOWN_ID", "SHOW_IT", "SOURCES_ID",
     "build_aside", "create_model_export", "draw",
     "foot_state", "form_of", "form_parts", "head_html", "job_model", "plan_for",
     "recorded_values", "settle",
