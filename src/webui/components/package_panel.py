@@ -45,6 +45,7 @@ Module: src/webui/components/package_panel.py
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
@@ -155,8 +156,16 @@ NOT_PACKAGES_NEXT = ("A package may be inside it: set the transfer folder to tha
 #: The lines of Models' two boxes and the import's box (I.6.1, I.6.3, I.6.6; I.12 items 24 and
 #: 30). The status mark is drawn by `renderers.marked_line`, never written into the words.
 ANCESTORS_LEFT_OUT = "Left out: the other server cannot fine-tune, continue or branch from them."
-BEST_WEIGHTS_LEFT_OUT = ("Continuing this model will be refused there: its best weights are in "
-                         "{run}.")
+#: The chosen file's best weights in a run that does not go (the owner's D3 of 2026-12-06:
+#: allowed, said with the file and its run, what that costs there and what it does not): Continue
+#: (resume or extend) is refused there, never run from other weights
+#: (`run_plan._locate_best_weights` and `train_model.plan_from_parent`, by the file's digest);
+#: Branch and Fine-tune read the model's own weights (`read_branch_parent`,
+#: `read_finetune_parent`).
+BEST_WEIGHTS_LEFT_OUT = ("Continuing this model will be refused there: its best weights, {file} in "
+                         "{run}, stay here.")
+BEST_WEIGHTS_OWN = ("It is never continued from other weights. Branch and Fine-tune from it use "
+                    "its own weights.")
 BEST_WEIGHTS_HERE = "Continuing this model will be refused here: its best weights are in {run}."
 BASE_ELSEWHERE = ("Its base is in workspace {workspace}: the other server cannot fine-tune, "
                   "continue or branch from it.")
@@ -953,12 +962,6 @@ def sources_box(plan: Any, *, control: str) -> Box:
     return Box(True, False, _wrap(line))
 
 
-def _run_line(template: str, run: Tuple[str, str]) -> str:
-    """A ▲ line naming a run (`template` holds "{run}"), the run's date and time one unit."""
-    head, _sep, tail = template.partition("{run}")
-    return r.marked_line("warn", r.e(head) + r.run_words_html(*run) + r.e(tail), words_html=True)
-
-
 def _beyond_lines(plan: Any, *, skip: Optional[str], first: bool = False) -> str:
     """The chain past the workspace, a plain line per place (I.6.1): "And 1 earlier run in
     workspace other-ws: recorded, not carried."; a generation not on this server, "And 2
@@ -977,19 +980,38 @@ def _beyond_lines(plan: Any, *, skip: Optional[str], first: bool = False) -> str
     return out
 
 
+def best_weights_line(run: Tuple[str, str], file: Optional[str]) -> str:
+    """**The ▲ line of best weights that stay here** (I.6.1; the owner's D3 of 2026-12-06): the
+    file by its name (a token, one unit) and its run (`renderers.run_words_html`), that
+    Continue of the model will be refused there, then that it is never continued from other
+    weights and that Branch and Fine-tune from it use its own (`BEST_WEIGHTS_OWN`)."""
+    # The file one unit (``shep-unit``, as `renderers.bound_html` draws what a line never
+    # parts): moved to the next line whole, broken at its <wbr> only when wider than a line
+    # (the walk's token-break: "last" / ".pt" at the display floor).
+    pieces = {"file": (f'<span class="shep-unit">{r.token_html(file)}</span>' if file
+                       else r.e("a file")),
+              "run": r.run_words_html(*run)}
+    # One pass, so a name holding "{run}" or "{file}" is never filled in again.
+    lead = re.sub(r"\{(file|run)\}", lambda found: pieces[found.group(1)],
+                  r.e(BEST_WEIGHTS_LEFT_OUT))
+    return r.marked_line("warn", f"{lead} {r.e(BEST_WEIGHTS_OWN)}", words_html=True)
+
+
 def ancestors_box(plan: Any, *, ticked: bool) -> Box:
     """**Include the runs it was trained from** (I.6.1; I.12 items 24 and 30): with runs it was
     trained from in the workspace, the box (ticked by default), its info ("Its base run: 3 saved
     files, 140 MB" / "2 earlier runs: 7 saved files, 320 MB"), unticked the ▲ left-out line,
     and the ▲ best-weights line when the chosen file's best weights are in a run that does not
-    go (the owner's default, I.10 Q1: allowed, said); without any, no box, and the row's value:
+    go (the owner's default, I.10 Q1, and D3 of 2026-12-06: allowed, said with the file and its
+    run, `best_weights_line`); without any, no box, and the row's value:
     "Nothing: it is a base model" or the ▲ line of a base in another workspace; then the chain
     past the workspace, a plain line per place."""
     ancestors = tuple(getattr(plan, "ancestor_runs", ()) or ())
     best = getattr(plan, "best_weights_in", None)
     best = tuple(best) if best else None
     carried = set(plan.runs) - (set() if ticked else set(ancestors))
-    best_line = _run_line(BEST_WEIGHTS_LEFT_OUT, best) if best and best not in carried else ""
+    best_line = (best_weights_line(best, getattr(plan, "best_weights_file", None))
+                 if best and best not in carried else "")
     if not ancestors:
         elsewhere = getattr(plan, "base_elsewhere", None)
         if elsewhere:
@@ -1193,8 +1215,8 @@ def export_need(problems: Mapping[str, str], *, access: Mapping[str, Any],
 
 __all__ = [
     "ADDS_HERE", "ANCESTORS_LABEL", "ANCESTORS_LEFT_OUT", "BASE_ELSEWHERE", "BASE_MODEL",
-    "BASE_TASK", "BEST_WEIGHTS_HERE", "BEST_WEIGHTS_LEFT_OUT", "Box", "CANCEL_EXPORT",
-    "CANCEL_EXPORT_NOTE", "CANCEL_IMPORT", "CANCEL_IMPORT_NOTE", "CHECKED_CARRIED",
+    "BASE_TASK", "BEST_WEIGHTS_HERE", "BEST_WEIGHTS_LEFT_OUT", "BEST_WEIGHTS_OWN", "Box",
+    "CANCEL_EXPORT", "CANCEL_EXPORT_NOTE", "CANCEL_IMPORT", "CANCEL_IMPORT_NOTE", "CHECKED_CARRIED",
     "CHECKED_RECORDED", "CHOOSE_ANOTHER", "CHOSEN", "CLOSE", "DAMAGED_NEXT", "EJECT",
     "EMPTY_DRIVE", "EMPTY_DRIVE_NEXT", "EMPTY_OWN_DISK", "EMPTY_OWN_DISK_NEXT", "EXPORT",
     "EXPORTING", "EXPORT_AGAIN", "EXPORT_GO", "EXPORT_JOB_SIDE", "EXPORT_JOB_TITLE",
@@ -1210,7 +1232,8 @@ __all__ = [
     "PACKAGES_TITLE", "RESULTS_DUTY", "RESULTS_DUTY_HERE", "RESULTS_LABEL", "RESULTS_LEFT_OUT",
     "RESULTS_NEXT", "RESULTS_OFF", "REUSED_WORKSPACE_STAGE", "SHOW_FOLDER_NAMES",
     "SHOW_IN_MODELS", "SHOW_THEM_IN_MODELS", "SOURCES_LABEL", "STATE_WORDS", "STAYING_WORDS",
-    "TARGET_LABEL", "TOPIC_HELP", "added_runs", "ancestors_box", "busy", "cancel_words",
+    "TARGET_LABEL", "TOPIC_HELP", "added_runs", "ancestors_box", "best_weights_line", "busy",
+    "cancel_words",
     "closing", "dismissed",
     "done_facts", "export_done_html",
     "export_ended_html", "export_holds", "export_need", "folder_names", "folder_words",

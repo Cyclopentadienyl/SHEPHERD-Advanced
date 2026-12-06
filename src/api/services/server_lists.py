@@ -102,7 +102,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from src.config import server_settings
@@ -311,7 +311,9 @@ class CheckpointItem:
     `None` where they are in the file's own run, in the file itself, or not
     recorded, and for a file not read. A package's export says by it that a
     run it leaves out holds them (`docs/working/packages/SPEC.md` I.2.1,
-    `packages.ExportPlan.best_weights_in`).
+    `packages.ExportPlan.best_weights_in`); `best_weights_file` is that
+    file's name in that run, set with it, so the export names the file too
+    (the owner's D3 of 2026-12-06).
 
     `architecture`, `run` and `filename` are text as every answer shows them,
     a name that is not text with backslash escapes; `key` is the entry's
@@ -361,6 +363,7 @@ class CheckpointItem:
     in_best_k: Optional[bool] = None
     split_seed: Optional[int] = None
     best_weights_run: Optional[str] = None
+    best_weights_file: Optional[str] = None
 
     def __post_init__(self) -> None:
         from src.utils.checkpoint_paths import listing_key
@@ -883,6 +886,7 @@ def list_checkpoints(
                        if entry.selection is not None else None),
             in_best_k=entry.in_best_k,
             best_weights_run=_best_weights_run(entry) if read else None,
+            best_weights_file=_best_weights_file(entry) if read else None,
             **summary,
         ))
     return Listing(tuple(item for item in items if record_matches(item, task, learning_stage)))
@@ -900,6 +904,16 @@ def _best_weights_run(entry: Any) -> Optional[str]:
         return None
     run_dir = recorded_file_run(entry.run_dir, entry.best_weights[0])
     return run_key(run_dir) if run_dir is not None else None
+
+
+def _best_weights_file(entry: Any) -> Optional[str]:
+    """The name of the file holding early stopping's best weights in the run
+    `_best_weights_run` names (its last part, text as the record gives it,
+    `checkpoint_paths.recorded_best_weights`), or None where that names
+    none. Reads nothing."""
+    if _best_weights_run(entry) is None:
+        return None
+    return PurePosixPath(entry.best_weights[0]).name or None
 
 
 def listed_runs(workspace: Any, *, environ: Optional[Mapping[str, str]] = None

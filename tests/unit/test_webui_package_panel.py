@@ -129,8 +129,10 @@ WORDS = {
                          "Settings › Data locations.",
     "ANCESTORS_LEFT_OUT": "Left out: the other server cannot fine-tune, continue or branch from "
                           "them.",
-    "BEST_WEIGHTS_LEFT_OUT": "Continuing this model will be refused there: its best weights are "
-                             "in {run}.",
+    "BEST_WEIGHTS_LEFT_OUT": "Continuing this model will be refused there: its best weights, "
+                             "{file} in {run}, stay here.",
+    "BEST_WEIGHTS_OWN": "It is never continued from other weights. Branch and Fine-tune from it "
+                        "use its own weights.",
     "BEST_WEIGHTS_HERE": "Continuing this model will be refused here: its best weights are in "
                          "{run}.",
     "BASE_ELSEWHERE": "Its base is in workspace {workspace}: the other server cannot fine-tune, "
@@ -578,16 +580,28 @@ def test_the_ancestors_box_says_their_cost_and_what_leaving_them_out_does():
 
 
 def test_the_best_weights_line_shows_only_while_their_run_does_not_go():
-    """The owner's default (I.10 Q1): allowed, said; the run's time one unit."""
-    plan = _plan(best_weights_in=BASE)
+    """The owner's default (I.10 Q1), as the owner settled it on 2026-12-06 (D3): allowed, said
+    with the file (a token) and its run (its time one unit), that Continue of the model will be
+    refused there and is never run from other weights, and that Branch and Fine-tune from it
+    use its own weights; each name escaped, filled in once."""
+    plan = _plan(best_weights_in=BASE, best_weights_file="model-03.pt")
     assert "best weights" not in pp.ancestors_box(plan, ticked=True).html
     html = pp.ancestors_box(plan, ticked=False).html
-    assert ("▲ Continuing this model will be refused there: its best weights are in base · GATv2 "
-            "2026-11-28 10:15.") in _plain(html)
+    assert ("▲ Continuing this model will be refused there: its best weights, model-03.pt in base "
+            "· GATv2 2026-11-28 10:15, stay here. It is never continued from other weights. Branch "
+            "and Fine-tune from it use its own weights.") in _plain(html)
+    # The file one unit: moved to the next line whole, never "model" / "-03.pt" (the walk's
+    # token-break).
+    assert f'<span class="shep-unit">{r.token_html("model-03.pt")}</span>' in html
     assert '<span class="shep-nowrap">2026-11-28 10:15</span>' in html
     elsewhere = _plan(runs=(TUNED,), ancestor_runs=(), ancestor_files=0, ancestor_bytes=0,
-                      best_weights_in=("gatv2", "20261101-000000_other_aaaaaa"))
-    assert "will be refused there" in _plain(pp.ancestors_box(elsewhere, ticked=True).html)
+                      best_weights_in=("gatv2", "20261101-000000_other_aaaaaa"),
+                      best_weights_file="last.pt")
+    assert "last.pt in other · GATv2" in _plain(pp.ancestors_box(elsewhere, ticked=True).html)
+    # A file name is literal text, and a name that reads as a placeholder is never filled in.
+    odd = pp.best_weights_line(BASE, f"{{run}}{HOSTILE}.pt")
+    assert HOSTILE not in odd and "{run}" in _plain(odd)
+    assert _plain(odd).count("base · GATv2") == 1
 
 
 def test_without_runs_to_carry_there_is_no_box_and_the_row_says_why():

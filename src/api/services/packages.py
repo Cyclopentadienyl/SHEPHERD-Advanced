@@ -448,7 +448,9 @@ class ExportPlan:
     grey), which travel as lineage only; `best_weights_in`, the run
     ``(layout, run)`` holding the chosen file's best weights when it is not
     the file's own run (Continue of the model there needs it: the form says
-    so when it does not go). `results` the test results that would go, by
+    so when it does not go), and `best_weights_file` that file's name in it
+    (`CheckpointItem.best_weights_file`; the owner's D3 of 2026-12-06: the
+    form names the file and the run). `results` the test results that would go, by
     the ancestors box's value (`CarriedResults`), read only for a form whose
     results box is ticked (None otherwise; a value whose results cannot go
     is not a key), and `results_cause` why they cannot go whichever way the
@@ -478,6 +480,7 @@ class ExportPlan:
     ancestor_bytes: int = 0
     beyond: Tuple[Tuple[Optional[str], Generation], ...] = ()
     best_weights_in: Optional[Tuple[str, str]] = None
+    best_weights_file: Optional[str] = None
     results: Optional[Mapping[bool, CarriedResults]] = None
     results_cause: Optional[str] = None
     #: Internal: what a start needs and a form does not show.
@@ -1012,6 +1015,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
     transfer, facts, folder_cause = _transfer(environ)
     taken = _taken(transfer)
     today = datetime.now(timezone.utc).date()
+    best_in = _best_weights_in(chain.chosen, chain.by_run) if chain is not None else None
     return ExportPlan(
         runs=runs, run_files=run_files, log_files=log_files, base_elsewhere=elsewhere,
         workspace_bytes=workspace_bytes, run_bytes=run_bytes, fixture=fixture,
@@ -1022,8 +1026,8 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
         record_cause=record_cause,
         ancestor_runs=runs[:-1], ancestor_files=ancestor_files, ancestor_bytes=ancestor_bytes,
         beyond=chain.beyond if chain is not None else (),
-        best_weights_in=(_best_weights_in(chain.chosen, chain.by_run)
-                         if chain is not None else None),
+        best_weights_in=best_in,
+        best_weights_file=chain.chosen.best_weights_file if best_in is not None else None,
         results=results, results_cause=results_cause,
         _workspace_dir=ws, _fingerprint=fingerprint, _model=chosen_model, _transfer=transfer,
         _sources_dir=sources_dir, _not_trainable=not_trainable,

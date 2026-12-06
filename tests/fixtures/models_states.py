@@ -9,7 +9,9 @@ from real folders on disk, so the shared layout walk measures each one.
 **The world** (`build_world`): the demo graph as a workspace (``demo``) with a
 base run and two disease fine-tunes, each of the exact parent file before it
 (the family graph's chain, written as `tests.unit.test_task_first_selection`
-writes checkpoints: model records, nothing trained); a second workspaces folder
+writes checkpoints: model records, nothing trained), the last fine-tune's
+``last.pt`` naming its parent run's ``last.pt`` as its best weights (so the
+export, its ancestors left out, names them); a second workspaces folder
 holding ``lab-a``, the same dataset with only the last fine-tune's run and the
 import record of the package it came in, which recorded the two runs above it
 (not carried: the grey lineage, I.4); a results registry with one disease result
@@ -93,6 +95,13 @@ def build_world(base: Path) -> Dict[str, Any]:
             payload["weight_transfer"] = {"parts": {
                 "input": "trainable", "encoder": "trainable",
                 "lp_head": "trainable", "task_head": "trainable"}}
+            if (run, name) == (FT2, "last.pt"):
+                # Its best weights are its parent run's file (a continued run whose best
+                # epoch came before it continued): the export names them while that run is
+                # left out (the owner's D3 of 2026-12-06).
+                payload["callbacks"] = {"best_weights_source": {
+                    "kind": "file", "file": f"../../{FT1}/checkpoints/last.pt",
+                    "sha256": shas[(FT1, "last.pt")]}}
             shas[(run, name)] = _put(ws, run, name, {**payload, **meta, "epoch": 4 + 2 * index},
                                      t0 + later + index * 600)
     # lab-a: the same dataset, the last fine-tune's run alone, and the import record of the

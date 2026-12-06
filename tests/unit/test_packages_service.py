@@ -1310,7 +1310,9 @@ def test_best_weights_in_the_parent_run_are_said_by_the_listing_and_the_plan(
     continued names its parent's file as its best weights; the listing reads
     the run that holds them (`CheckpointItem.best_weights_run`) and the plan
     says it (`best_weights_in`), the base, which the ancestors box can leave
-    out. A file whose best weights are its own run's names none."""
+    out, with the file's name in it (`best_weights_file`, the owner's D3 of
+    2026-12-06: the form names the file and the run). A file whose best
+    weights are its own run's names none."""
     import torch
 
     from src.api.services import packages, server_lists
@@ -1323,7 +1325,7 @@ def test_best_weights_in_the_parent_run_are_said_by_the_listing_and_the_plan(
     base_last = run_dir(mine, "base") / "checkpoints" / "last.pt"
     last = run_dir(mine, "disease") / "checkpoints" / "last.pt"
     plain = packages.plan_export(_form(mine))
-    assert plain.best_weights_in is None
+    assert (plain.best_weights_in, plain.best_weights_file) == (None, None)
     payload = torch.load(last, map_location="cpu", weights_only=True)
     payload["callbacks"]["best_weights_source"] = {
         "kind": "file", "file": f"../../{mine.runs['base']}/checkpoints/last.pt",
@@ -1334,10 +1336,78 @@ def test_best_weights_in_the_parent_run_are_said_by_the_listing_and_the_plan(
               for item in server_lists.list_checkpoints(WORKSPACE).items}
     assert listed[(mine.runs["disease"], "last.pt")].best_weights_run == \
         f"{LAYOUT}/{mine.runs['base']}"
-    assert listed[(mine.runs["base"], "last.pt")].best_weights_run is None
+    assert listed[(mine.runs["disease"], "last.pt")].best_weights_file == "last.pt"
+    assert (listed[(mine.runs["base"], "last.pt")].best_weights_run,
+            listed[(mine.runs["base"], "last.pt")].best_weights_file) == (None, None)
     plan = packages.plan_export(_form(mine))
     assert plan.best_weights_in == (LAYOUT, mine.runs["base"])
+    assert plan.best_weights_file == "last.pt"
     assert plan.best_weights_in in plan.ancestor_runs
+
+
+def test_a_model_whose_best_weights_stay_here_is_never_continued_from_other_weights_there(
+        world, tmp_path, monkeypatch, manager):
+    """The owner's D3 of 2026-12-06: a model whose best weights are in a run left out may go
+    (the form names the file and the run, `package_panel.best_weights_line`), and on the
+    server that imports it nothing takes their place. Written by the real export without
+    that run (its lineage only) and read by the real import into server B: there Continue of
+    the model is refused in the job runner's own preview (what the Training page's Check
+    shows, `run_plan._locate_best_weights`), naming the file its record names and where it is
+    not, never planned from the model's own weights or another file; Branch of it plans from
+    its own weights, the best weights never looked for. (Fine-tune reads its base's own
+    weights, `train_model.read_finetune_parent`; the one reader of best weights is
+    Continue's, `train_model.plan_from_parent`, bound to the recorded digest.)"""
+    import torch
+
+    import src.utils.run_plan as run_plan
+    from src.api.services import packages
+    from src.evaluation.package_transfer import ImportRequest, import_package
+    from src.utils.checkpoint_io import write_checkpoint
+    from tests.fixtures.package_world import record_sha
+
+    mine = copy_world(world, tmp_path / "a")
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=drive)
+    base_last = run_dir(mine, "base") / "checkpoints" / "last.pt"
+    last = run_dir(mine, "disease") / "checkpoints" / "last.pt"
+    named = f"../../{mine.runs['base']}/checkpoints/last.pt"
+    payload = torch.load(last, map_location="cpu", weights_only=True)
+    payload["callbacks"]["best_weights_source"] = {"kind": "file", "file": named,
+                                                   "sha256": sha(base_last)}
+    write_checkpoint(payload, last)
+    plan = packages.plan_export(_form(mine))
+    assert (plan.best_weights_in, plan.best_weights_file) == (
+        (LAYOUT, mine.runs["base"]), "last.pt")
+    package = export(mine, drive, name="fixture-disease-20261206", sources=False,
+                     runs=((LAYOUT, mine.runs["disease"]),),
+                     model=(LAYOUT, mine.runs["disease"], "last.pt", sha(last)),
+                     lineage=plan.lineage(False))
+
+    root = tmp_path / "b" / "workspaces"
+    root.mkdir(parents=True)
+    _serve(monkeypatch, root=root, transfer=drive)
+    import_package(ImportRequest(package_dir=package, manifest_sha256=record_sha(package),
+                                 device=os.stat(drive).st_dev, workspaces_root=root,
+                                 name=WORKSPACE, into=None, sources_dir=None,
+                                 job_id="package_import-20261206-000000-d3d3d3"), progress=None)
+    there = root / WORKSPACE / "runs" / LAYOUT
+    assert sorted(path.name for path in there.iterdir()) == [mine.runs["disease"]]
+    model = there / mine.runs["disease"] / "checkpoints" / "last.pt"
+    assert sha(model) == sha(last)
+
+    # Continue (a finished run, so Extra epochs): refused by the file it names, nothing planned.
+    preview = manager.preview_continuation(str(model), device="cpu", extend_epochs=1,
+                                           expected_sha256=sha(model))
+    assert preview["ok"] is False, preview
+    assert f"names {named} as early stopping's best weights, and it is not at" in \
+        preview["reason"], preview
+    # Branch: planned from the model's own weights; the best weights are never looked for.
+    with monkeypatch.context() as patched:
+        patched.setattr(run_plan, "_locate_best_weights",
+                        lambda *a, **k: pytest.fail("a branch looked for the best weights"))
+        branch = manager.preview_branch(str(model), device="cpu", expected_sha256=sha(model))
+    assert branch["ok"] is True and branch["mode"] == "branch", branch
 
 
 def test_folder_facts_name_the_drive_and_the_folder_never_by_path(drive, monkeypatch, tmp_path):

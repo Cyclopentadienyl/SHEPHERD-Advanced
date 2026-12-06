@@ -1281,6 +1281,44 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   judged alike: its model must be the one selected. The clock's stated limit stands (`ListClock`): a commit landing
   between a drawing's check and Gradio writing its outputs can still cross it, and Export package's own check covers
   that moment.
+- **2026-12-06, the owner's D3 (I.10 Q1, I.6.1): best weights left out are named by their file and their run, with what
+  that costs on the other server.** Still allowed. The ▲ line under **Include the runs it was trained from** reads
+  "Continuing this model will be refused there: its best weights, last.pt in disease · GATv2 2026-11-29 09:10, stay
+  here. It is never continued from other weights. Branch and Fine-tune from it use its own weights."
+  (`BEST_WEIGHTS_LEFT_OUT`, `BEST_WEIGHTS_OWN`, `package_panel.best_weights_line`: the file a token, the run as every
+  sentence names one, both filled in one pass). The file's name comes from the listing's one read of the record
+  (`CheckpointItem.best_weights_file`, beside `best_weights_run`) through the plan (`ExportPlan.best_weights_file`).
+  The receiving server, checked: Continue (resume or extend) is refused by the file its record names and that file's
+  digest (`run_plan._locate_best_weights`, `train_model.plan_from_parent`), never planned from the model's own weights
+  or another file; Branch (`plan_branch`, `read_branch_parent`) and Fine-tune (`read_finetune_parent`) read the
+  model's own weights and never look for the best weights. Nothing falls back, so nothing there changed; a test pins
+  it (below). Datasets' import line (`BEST_WEIGHTS_HERE`) still names the run alone. The Models states
+  (`tests/fixtures/models_states.py`) now have the last fine-tune name its parent run's `last.pt` as its best weights,
+  so the Models walk's `M3_choices` draws this line.
+- **2026-12-06, the review of `aadf4a8` and the owner's D3: the checks as run.** The regression test
+  `test_webui_models_export.py::test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_browser`
+  (Codex's probe made a test: the plan with test results held on the server, another model chosen, then let go) fails
+  at `aadf4a8` (the previous model's form open again and Export package submitting `disease-tuned`) and passes now; the
+  form of the model selected then exports that model alone, the hidden part carried by a real request. Broken
+  variants, each caught: the redraw's judgement taken out (the browser test: the form reopens, and Export package's own
+  check refuses it in its words, nothing submitted; and the handlers' test), the opening's
+  (`test_a_drawing_for_a_selection_no_longer_committed_draws_nothing`), Export package's check of the model shown and
+  of the clock's selection, each apart
+  (`test_export_package_starts_only_the_model_the_form_shows_and_the_page_has_selected`), and `still_selected`
+  ignoring the selection (the clock's own test and both handler tests). D3:
+  `test_packages_service.py::test_a_model_whose_best_weights_stay_here_is_never_continued_from_other_weights_there`
+  (a real export without the run, a real import into server B, the job runner's Continue and Branch previews there)
+  passes, and fails with Continue made to fall back to the model's own weights where the file is missing; the line's
+  test pins its words, the file one unit, the run and the one-pass filling. The Models walk with the line drawn
+  (`M3_choices`, and `X7_failed`, whose form refilled from its record leaves the runs out) found the file broken over
+  two lines at 1280 x 720 ("last" / ".pt", token-break) until the file was drawn as one unit, and passes now. Before
+  and after screenshots of the aside at 1850 x 960 and 1280 x 720 were taken (not committed). The related test files
+  once (`test_webui_models_export.py`, `test_webui_package_panel.py`, `test_packages_service.py`,
+  `test_server_lists_packages.py`, `test_webui_models_page.py` and `test_webui_model_list.py`, the browser cases under
+  the lanes' slot): 393 passed and 4 failed, the Models walk (fixed as above, then passed with the line's test) and the
+  three tests Codex's PK-T2 names (a day other than the fixture's adds " on 2026-12-02"; another lane's).
+  `lint-imports` 5 kept, 0 broken; the docs tests 137 passed; `ruff` on the changed files: no new finding but the
+  files' own `Optional` annotations.
 
 ---
 
