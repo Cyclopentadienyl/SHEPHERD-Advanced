@@ -3438,6 +3438,17 @@ class ListClock:
         with self.lock:
             return self._current(listing, sent)
 
+    def still_selected(self, listing: Any, key: Any) -> bool:
+        """Whether an answer computed for `key` selected in `listing` is still
+        of the list as committed now: the listing's generation (`current`)
+        and the selection committed last. A page's handler that draws from
+        the selection (Models' export aside, `model_export`) asks it once its
+        reads are done, as a commit is judged: an answer for a selection no
+        longer committed draws nothing (the review of aadf4a8, PK-R1), the
+        later selection's own drawing having followed or being on its way."""
+        with self.lock:
+            return self._current(listing, None) and self.selected == key
+
     def commit_listing(self, began: Tuple[int, int], listing: Mapping[str, Any], *,
                        view: Any, preset: Optional[Preset], search: Any,
                        fold: Dict[str, Any]) -> Optional[Refreshed]:
@@ -3561,7 +3572,9 @@ class ModelList:
       search listens to its change, never to the box's (`create_model_list`);
     - ``clock``: `gr.State`, the session's `ListClock`, which no handler
       returns: a page handler that writes the list's selection commits it
-      there (Models' selection again after a Load, `ListClock.reselect`);
+      there (Models' selection again after a Load, `ListClock.reselect`),
+      and one that draws from the selection judges its answer there
+      (Models' export aside, `ListClock.still_selected`);
     - ``phase``: `gr.State`, ``"idle"``, ``"confirming"`` or ``"loading"``
       (Diagnosis disables Run Diagnosis while it is not idle);
     - ``refresh``: keyword arguments for an event that (re)reads the list:

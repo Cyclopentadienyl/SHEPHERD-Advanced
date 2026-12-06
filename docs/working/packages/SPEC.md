@@ -1265,6 +1265,22 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   `test_webui_models_page.py` and `test_webui_datasets.py` (the browser cases under the lanes' slot) 412 passed;
   `test_package_import.py` 120 passed; the docs tests 137 passed; `lint-imports` 5 kept, 0 broken; `ruff` on the changed
   files: no new finding.
+- **2026-12-06, the review of `aadf4a8` (E.7; Codex's PK-R1): every answer that draws Models' export aside is tied to
+  the selection it was computed for, and Export package starts only the model the form shows and the page has
+  selected.** A redraw held where it read the plan's test results (the results box ticked), with another model chosen
+  meanwhile and its form closed, came back and drew the previous model's form again, and Export package submitted that
+  model (Codex's `export-race.json`: `disease` selected, `disease-tuned` submitted). The rule is the list's own (G07,
+  `model_list.ListClock`): the aside's redraw, its opening redraw and Export with its workspace…'s opening judge their
+  answer by the list's clock once their reads are done (`ListClock.still_selected`: the listing's generation and the
+  selection committed last); an answer for a selection no longer committed writes nothing, and the later selection's
+  own drawing draws the aside. Every drawing writes the model it shows to a hidden part the page holds
+  (`model_export.SHOWN_ID`), and Export package's request carries it: the start goes only when that is the model the
+  aside drew and the selection the clock has committed, in the listing's workspace; otherwise nothing is started and
+  "Nothing was started: this form is not for the model selected now. Close it, then export the selected model."
+  (`NOT_THE_SELECTED`) stands under the buttons. Export again, an ended export's form refilled from its record, is
+  judged alike: its model must be the one selected. The clock's stated limit stands (`ListClock`): a commit landing
+  between a drawing's check and Gradio writing its outputs can still cross it, and Export package's own check covers
+  that moment.
 
 ---
 

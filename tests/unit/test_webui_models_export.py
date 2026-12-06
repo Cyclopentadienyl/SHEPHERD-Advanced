@@ -737,6 +737,101 @@ def test_another_model_closes_the_form_and_close_holds_a_running_export(demo, mo
     assert out[0] == me.CLOSED
 
 
+#: Two models of one listing, for the handlers judged by the list's clock (review PK-R1).
+OTHER = {**ITEM, "run": FT1_RUN, "parent_run": BASE_RUN}
+PAIR = {"workspace": "lab-a", "items": [ITEM, OTHER]}
+KEY, OTHER_KEY = ml.item_key(ITEM), ml.item_key(OTHER)
+
+
+def test_the_list_clock_says_whether_an_answer_is_still_of_the_selection():
+    """Review PK-R1, the shared rule: an answer computed for a selection is still of the list
+    only while that selection is the one committed last, in the listing committed now
+    (`ListClock.still_selected`, judged as a commit is)."""
+    clock = ml.ListClock.seeded(PAIR, KEY)
+    assert clock.still_selected(PAIR, KEY)
+    assert not clock.still_selected(PAIR, OTHER_KEY)
+    assert clock.commit_pick(PAIR, None, OTHER_KEY, {}, {})
+    assert clock.still_selected(PAIR, OTHER_KEY) and not clock.still_selected(PAIR, KEY)
+    # Another workspace's listing committed since: no answer of the one before is.
+    other = clock.commit_listing(clock.began(), {"workspace": "demo", "items": [ITEM]},
+                                 view=None, preset=None, search="", fold={})
+    assert other is not None
+    assert not clock.still_selected(PAIR, OTHER_KEY)
+    assert clock.still_selected(other.listing, other.selected)
+
+
+def _no_plan(monkeypatch):
+    """`plan_for` answering without reading a workspace: the model's words, no plan."""
+    monkeypatch.setattr(me, "plan_for", lambda model, values, cached: (
+        {"model": [model.get("workspace"), model.get("key")]}, None, "No plan read here."))
+
+
+def test_a_drawing_for_a_selection_no_longer_committed_draws_nothing(demo, monkeypatch):
+    """Review PK-R1: the aside's redraw and Export with its workspace…'s opening are judged
+    by the list's clock once their reads are done. Computed for the model selected when they
+    were asked, they write nothing at all once another is committed (no place, no drawn
+    model, no form, no foot): a late answer never reopens the previous model's form. For
+    the selection committed now, they draw as before, the form's model written where the
+    page holds it for Export package (`SHOWN_ID`)."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    _no_plan(monkeypatch)
+    redraw, opening, open_ = (_fn(demo, "_export_redraw"), _fn(demo, "_export_opening"),
+                              _fn(demo, "_export_open"))
+    moved_on = ml.ListClock.seeded(PAIR, OTHER_KEY)
+    args = (PAIR, KEY, me.FORM, None, None, {}, False, None, {"model": None}, True, True, False,
+            "n", request)
+    assert all(part == gr.update() for part in redraw(*args, moved_on))
+    assert all(part == gr.update() for part in opening(*args, moved_on))
+    assert open_(PAIR, KEY, request, moved_on) == [gr.update()] * 8
+    here = ml.ListClock.seeded(PAIR, KEY)
+    out = redraw(*args, here)
+    assert out[0] == me.FORM and out[2]["model"] == {"workspace": "lab-a", "key": KEY}
+    shown = next(i for i, block in enumerate(
+        next(f for f in demo.fns.values() if f.name == "_export_redraw").outputs)
+        if getattr(block, "elem_id", None) == me.SHOWN_ID)
+    assert out[shown] == {"workspace": "lab-a", "key": KEY}
+    assert open_(PAIR, KEY, request, here)[0] == me.FORM
+    # Closed, the page holds no model for the form.
+    assert redraw(PAIR, KEY, me.CLOSED, *args[3:], here)[shown] is None
+
+
+def test_export_package_starts_only_the_model_the_form_shows_and_the_page_has_selected(
+        demo, monkeypatch):
+    """Review PK-R1: Export package's request carries the model the page shows the form for
+    (`SHOWN_ID`); the start goes only when that is the model the aside drew and the one the
+    list's clock has committed as the selection, in the listing's workspace. Otherwise
+    nothing is started and the refusal is said under the buttons (`NOT_THE_SELECTED`),
+    whatever the selection the request was asked with says."""
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    calls = []
+    monkeypatch.setattr(me.packages, "start_export", lambda form: calls.append(form.model.key)
+                        or {"success": True, "job_id": "package_export-1"})
+    go = _fn(demo, "_export_go")
+    model = {"workspace": "lab-a", "key": KEY}
+    here, moved_on = ml.ListClock.seeded(PAIR, KEY), ml.ListClock.seeded(PAIR, OTHER_KEY)
+    boxes = (True, False, False, "lab-a-disease-20261206")
+    refused = [gr.update(), gr.update(), me.NOT_THE_SELECTED]
+    # The form drawn for the model selected before, the request asked while it was selected:
+    # another one is committed now.
+    assert go(PAIR, KEY, {"model": model}, *boxes, request, model, moved_on) == refused
+    # The page shows another model's form, or none, than the aside drew.
+    other = {"workspace": "lab-a", "key": OTHER_KEY}
+    assert go(PAIR, KEY, {"model": model}, *boxes, request, other, here) == refused
+    assert go(PAIR, KEY, {"model": model}, *boxes, request, None, here) == refused
+    # The same key in another workspace's listing is another file.
+    elsewhere = {"workspace": "demo", "items": [ITEM]}
+    assert go(elsewhere, KEY, {"model": model}, *boxes, request, model,
+              ml.ListClock.seeded(elsewhere, KEY)) == refused
+    assert calls == []
+    assert go(PAIR, KEY, {"model": model}, *boxes, request, model, here) == [
+        me.JOB, "package_export-1", None]
+    assert calls == [KEY]
+
+
 def test_close_on_either_page_writes_the_one_record_both_pages_read(demo):
     """Review UX-7: Datasets' Close and Models' write the session's one record of what was
     closed (`PageContext.package_closed`), and each page's redraw reads that same record, so
@@ -1234,3 +1329,155 @@ def test_in_a_browser_the_focus_follows_a_pick_a_hand_over_and_a_close(tmp_path)
     assert seen["picked"] == ps.LAB_A, seen
     assert str(seen["handed"]).startswith(f"gatv2/{FT2}/") and seen["workspace"] == "demo", seen
     assert seen["modelsClose"] == me.EXPORT_ID and seen["datasetsClose"] == "shep-ds-export", seen
+
+
+#: Review PK-R1 on the real page (Codex's `probe_export_race.py`, made a test): the export form
+#: of one model is open; its results box is ticked, and the redraw that follows is held on the
+#: server where it reads the plan's test results (a file handshake: ``arm`` before the tick,
+#: ``entered`` once held, ``release`` to let it go); another model is chosen meanwhile and its
+#: form closes; then the held answer is let go and every request answered. What the page shows
+#: then is read; Export package is pressed if it is offered, and then the form of the model
+#: selected now is opened and exported. ``start_export`` records each form it is given.
+_LATE_EXPORT_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const QUEUE_JS = __QUEUE_JS__;
+const [base, dir, ft1, ft2] = process.argv.slice(2);
+const at = (name) => dir + '/' + name;
+const sent = () => (fs.existsSync(at('submitted.json'))
+  ? JSON.parse(fs.readFileSync(at('submitted.json'), 'utf8')) : []);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1850, height: 960 }, deviceScaleFactor: 1 });
+  page.setDefaultTimeout(30000);
+  await page.addInitScript(QUEUE_JS);
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const idle = async () => {
+    await page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 60000 });
+    await frames();
+    await page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 60000 });
+  };
+  const until = async (name, what) => {
+    const end = Date.now() + 60000;
+    while (!fs.existsSync(at(name))) {
+      if (Date.now() > end) { throw new Error(what); }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+  const shown = () => page.evaluate(() => {
+    const seen = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; };
+    const head = document.querySelector('#shep-mp-detail-hd h2[data-key]');
+    return { aside: seen('#shep-models-research-aside'), go: seen('#shep-mp-export-go'),
+             selected: head ? head.getAttribute('data-key') : null,
+             line: (document.querySelector('#shep-mp-export-line') || { innerText: '' }).innerText.trim() };
+  });
+  const out = {};
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.click('#shep-tab-research-button', { timeout: 60000 });
+  await page.click('#shep-page-models-button');
+  await page.waitForSelector('#shep-models-research-rows tr.shep-tree-run');
+  await idle();
+  for (const run of [ft2, ft1]) {
+    await page.click(`tr.shep-tree-run[data-fold*="${run}"] button.shep-fold`);
+    await page.waitForSelector(`tr[data-key*="${run}/last.pt"]`);
+  }
+  await page.click(`tr[data-key*="${ft2}/last.pt"] td:first-child`);
+  await page.waitForSelector('#shep-mp-export:not([disabled])');
+  await idle();
+  await page.click('#shep-mp-export');
+  await page.waitForSelector('#shep-mp-export-go:not([disabled])');
+  await idle();
+  // The results box ticked: its redraw reads the plan's test results, held there.
+  fs.writeFileSync(at('arm'), '1');
+  await page.click('#shep-mp-export-results input');
+  await until('entered', 'the plan with test results was never read');
+  // Another model chosen meanwhile: the form for the one before closes, drawn so.
+  await page.click(`tr[data-key*="${ft1}/last.pt"] td:first-child`);
+  await page.waitForSelector('#shep-mp-export-close', { state: 'hidden' });
+  await page.waitForFunction((r) => { const h = document.querySelector('#shep-mp-detail-hd h2[data-key]'); return !!h && h.getAttribute('data-key').includes(r + '/'); }, ft1);
+  out.during = await shown();
+  // The held answer let go, then everything answered.
+  fs.writeFileSync(at('release'), '1');
+  await idle();
+  out.after = await shown();
+  if (out.after.go) {
+    // Export package where it is offered now.
+    await page.click('#shep-mp-export-go');
+    await idle();
+    out.pressed = await shown();
+  }
+  out.stale = sent();
+  if (!out.after.aside) {
+    // The form of the model selected now, opened and exported.
+    await page.click('#shep-mp-export');
+    await page.waitForSelector('#shep-mp-export-go:not([disabled])');
+    await idle();
+    await page.click('#shep-mp-export-go');
+    await idle();
+    out.exported = sent();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_browser(
+        world, tmp_path):
+    """Review PK-R1 (an answer that comes late never draws an older state, G07): with the
+    export form of one model open, a redraw held where it reads the plan's test results and
+    another model chosen meanwhile, the held answer, once let go, draws nothing: the form
+    stays closed and no Export package is offered for the model no longer selected, so it is
+    never submitted; the form of the model selected now exports that model, the request
+    carrying the model the page shows (`SHOWN_ID`). At aadf4a8 the held answer reopened the
+    previous model's form and Export package submitted it."""
+    import dataclasses
+    import json
+    import time
+
+    from src.api.services import packages
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.models_states import FT1, FT2, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    arm, entered, release = (tmp_path / name for name in ("arm", "entered", "release"))
+    submitted = tmp_path / "submitted.json"
+    real = packages._results_plan
+
+    def held(*args, **kwargs):
+        # The redraw has read its inputs; it waits here once armed, until let go.
+        if arm.exists() and not entered.exists():
+            entered.write_text("in")
+            deadline = time.monotonic() + 90
+            while not release.exists():
+                if time.monotonic() > deadline:
+                    raise TimeoutError("the held plan was never let go")
+                time.sleep(0.01)
+        return real(*args, **kwargs)
+
+    def start(form):
+        found = json.loads(submitted.read_text()) if submitted.exists() else []
+        submitted.write_text(json.dumps(found + [dataclasses.asdict(form)]))
+        return {"success": False, "error": "Recorded by the test: nothing was started."}
+
+    script = _LATE_EXPORT_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    with use_state("idle", world), pytest.MonkeyPatch.context() as mp:
+        mp.setattr(packages, "_results_plan", held)
+        mp.setattr(packages, "start_export", start)
+        with served(create_gradio_app(), **mount_options()) as base:
+            try:
+                seen = run_node(script, tmp_path, base[:-len("gradio_api")], str(tmp_path), FT1,
+                                FT2)
+            finally:
+                release.write_text("release")
+    ft1_key = f"gatv2/{FT1}/last.pt"
+    assert seen["during"]["selected"] == ft1_key and not seen["during"]["aside"], seen
+    # Let go, the held answer drew nothing: the form stays closed, nothing is offered.
+    assert seen["after"]["selected"] == ft1_key, seen
+    assert not seen["after"]["aside"] and not seen["after"]["go"], seen
+    assert seen["stale"] == [], seen
+    # The form of the model selected now exports that model, and only it.
+    assert [form["model"]["key"] for form in seen["exported"]] == [ft1_key], seen
