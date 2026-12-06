@@ -65,6 +65,12 @@ def listing(items: Sequence[Any], **kw: Any) -> Any:
     return Listing(tuple(items), **kw)
 
 
+def measured_id(i: int) -> str:
+    """A test result's run id (`package_format.RUN_ID_PATTERN`): measured on 2026-12-01 at
+    08:0<i>, of the model ``ab``×6."""
+    return f"20261201T080{i}00Z-{'ab' * 6}-{i:08x}"
+
+
 def preview(listed: Any, *, root: Optional[Path] = None, **kw: Any) -> Any:
     """What `listed` adds here, as `packages.preview_import` answers: by default a new dataset
     under its suggested name, one new run, two earlier runs not in it, the best weights of
@@ -81,9 +87,14 @@ def preview(listed: Any, *, root: Optional[Path] = None, **kw: Any) -> Any:
         "free_bytes": 230 * GB,
         "nothing_to_add": False,
         "lineage_grey": 2, "best_weights_in": ("gatv2", FT1_RUN),
-        "results": tuple(("lab-a-cohort", f"run{i}", "to_add") for i in range(4)),
+        "results": tuple(("lab-a-cohort" if i < 3 else "lab-a-val", measured_id(i), "to_add")
+                         for i in range(4)),
         "results_versions": (("lab-a-cohort", "to_add"), ("lab-a-val", "to_add")),
-        "results_cause": None, "results_causes": {}, "results_bytes": 18 * MB}
+        "results_cause": None, "results_causes": {}, "results_bytes": 18 * MB,
+        "results_models": {f"{label}/{measured_id(i)}": ("gatv2", FT2_RUN, file)
+                           for i, (label, file) in enumerate((
+                               ("lab-a-cohort", "last.pt"), ("lab-a-cohort", "last.pt"),
+                               ("lab-a-cohort", "best.pt"), ("lab-a-val", "last.pt")))}}
     values.update(kw)
     return ImportPreview(item=listed, **values, _manifest=SimpleNamespace(
         sha256=listed.manifest_sha256), _root=root)
@@ -100,9 +111,13 @@ def same_preview(listed: Any, into: str, *, root: Optional[Path] = None, **kw: A
                     ("genes_to_phenotype", "to_add")),
         "need_bytes": 212 * MB, "sources_bytes": 9 * MB, "lineage_grey": 0,
         "best_weights_in": None,
-        "results": (("demo-cohort", "r1", "to_add"), ("demo-cohort", "r2", "to_add"),
-                    ("demo-cohort", "r3", "to_add"), ("demo-cohort", "r0", "already_here")),
-        "results_versions": (("demo-cohort", "here"),), "results_bytes": 6 * MB}
+        "results": (("demo-cohort", measured_id(1), "to_add"),
+                    ("demo-cohort", measured_id(2), "to_add"),
+                    ("demo-cohort", measured_id(3), "to_add"),
+                    ("demo-cohort", measured_id(0), "already_here")),
+        "results_versions": (("demo-cohort", "here"),), "results_bytes": 6 * MB,
+        "results_models": {f"demo-cohort/{measured_id(i)}": (
+            "gatv2", "20261201-160500_disease-long_aa77bb", "last.pt") for i in range(4)}}
     values.update(kw)
     return preview(listed, root=root, **values)
 
@@ -216,8 +231,8 @@ BOX_GAPS_JS = r"""(sel) => {
 
 __all__ = ["BOX_GAPS_JS", "EXPORT_JOB", "FP_LAB_A", "FT1_RUN", "FT2_RUN", "IMPORT_JOB",
            "INCOMPLETE", "LAB_A", "MANIFEST_A", "MANIFEST_SAME", "NEWER", "SAME", "answering",
-           "export_job", "folder", "import_job", "item", "listing", "now_stamp", "preview",
-           "same_preview", "slot_of"]
+           "export_job", "folder", "import_job", "item", "listing", "measured_id", "now_stamp",
+           "preview", "same_preview", "slot_of"]
 
 
 # ---------------------------------------------------------------------------

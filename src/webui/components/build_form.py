@@ -74,7 +74,6 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import asdict
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import gradio as gr
@@ -594,10 +593,6 @@ def _unbuilt(job: Optional[Mapping[str, Any]]) -> bool:
     return bool(job) and job.get("status") in _UNBUILT and not _published(job)
 
 
-def _today(job: Mapping[str, Any]) -> bool:
-    return str(job.get("ended") or "").startswith(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-
-
 def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any, *,
            opening: bool) -> Tuple[str, Optional[str]]:
     """**What the details' place shows now, and a workspace this tab's build published**
@@ -620,7 +615,7 @@ def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any,
     if _busy(job):
         return (JOB if opening or place == JOB else place), None
     if _unbuilt(job) and job_id != closed:
-        if place == JOB or (opening and place != FORM and (job_id == mine or _today(job))):
+        if place == JOB or (opening and place != FORM and (job_id == mine or r.ended_today(job))):
             return JOB, None
     return (DETAILS if place == JOB else place), None
 

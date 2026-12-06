@@ -65,7 +65,6 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
@@ -131,6 +130,12 @@ NEWER_NEXT = "Update this server, then import it."
 MISSING_SHOWN = 5
 #: A results box's line when no result can be added at all for want of room (I.6.3).
 RESULTS_NOT_ADDED = "Not added: {cause}."
+#: **Which test results and data versions the import would add** (the owner's D1 of 2026-12-06:
+#: named, not only counted): the rows' keys, and how many results are named before the rest
+#: are counted, each of them behind "Details ›".
+VERSIONS_KEY = "Data versions"
+RESULTS_KEY = "Test results"
+RESULTS_SHOWN = 4
 #: The package's row of a form refilled after a failed import (I.12 item 17), and the need
 #: when that package is not listed in the transfer folder now.
 PACKAGE_ROW = "Package"
@@ -519,14 +524,63 @@ def exported_html(preview: Any) -> str:
             f"{r.details_list(rows, of=f'pkg-{item.name}')}</span>")
 
 
+def _measured(label: Any, run_id: Any) -> str:
+    """A test result's test as the import form names it: its data version, then when it was
+    measured ("lab-a-cohort, measured 2026-12-01 08:00 UTC", its run id's time)."""
+    when = r.run_time(run_id)
+    return r.name_pieces_html(label) + r.e(f", measured {when}" if when else "")
+
+
+def _model_html(model: Optional[Tuple[str, str, str]]) -> str:
+    """A test result's model: its run's words and its file, the file one unit."""
+    if not model:
+        return r.e(r.UNKNOWN)
+    layout, run, file = model
+    return (f"{r.run_words_html(layout, run)}, "
+            f'<span class="shep-unit">{r.token_html(file)}</span>')
+
+
+def results_named_html(preview: Any) -> str:
+    """**Which test results and data versions the import would add** (the owner's D1 of
+    2026-12-06: the box stays unticked, and beside it the form names what ticking it adds, not
+    only how many): a summary list, **Data versions** the names of those to add, **Test
+    results** each result to add under its model (its run's words and file,
+    `ImportPreview.results_models`) as its test (its data version and when it was measured);
+    the first `RESULTS_SHOWN` named, the rest counted and named behind "Details ›". "" when
+    none would be added."""
+    versions = [label for label, state in preview.results_versions if state == "to_add"]
+    adding = [(label, run_id) for label, run_id, state in preview.results if state == "to_add"]
+    rows: List[Tuple[str, str]] = []
+    if versions:
+        rows.append((VERSIONS_KEY, ", ".join(r.name_pieces_html(label) for label in versions)))
+    if adding:
+        models = dict(preview.results_models or {})
+        groups: Dict[Any, List[str]] = {}
+        for label, run_id in adding[:RESULTS_SHOWN]:
+            groups.setdefault(models.get(f"{label}/{run_id}"), []).append(
+                f'<p class="shep-pk-sub">{_measured(label, run_id)}</p>')
+        value = "".join(f'<div class="shep-pk-res"><div>{_model_html(model)}</div>'
+                        f'{"".join(tests)}</div>' for model, tests in groups.items())
+        rest = adding[RESULTS_SHOWN:]
+        if rest:
+            value += f'<p class="shep-pk-sub">{r.e(f"And {len(rest)} more")}</p>' + \
+                r.details_list([(str(label), f"{_model_html(models.get(f'{label}/{run_id}'))}"
+                                             f" ({r.e(r.run_time(run_id) or r.UNKNOWN)})")
+                                for label, run_id in rest],
+                               of=f"pkg-results-{preview.item.name}", classes="shep-pk-kv")
+        rows.append((RESULTS_KEY, value))
+    return r.summary_list(rows, classes="shep-pk-kv") if rows else ""
+
+
 def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     """**Add its test results and test data** (I.6.3; owner question Q3: unticked by default):
     drawn only for a record that carries test results; with no usable results registry,
     unticked and dimmed, beside the registry notice's phrase; without the room its check
     needs, unticked and dimmed with the ▲ line saying so; otherwise its info (what it adds
-    and where), ticked with something to add the ▲ duty line, unticked "○ Left out: the
-    model is imported without them.", and a ▲ line for results that cannot be added, their
-    causes behind "Details ›"."""
+    and where), a ▲ line for results that cannot be added, their causes behind "Details ›",
+    ticked with something to add the ▲ duty line, unticked "○ Left out: the model is
+    imported without them.", and then which results and data versions it would add
+    (`results_named_html`, the owner's D1 of 2026-12-06)."""
     results = list(preview.results)
     if not results and not int(getattr(preview.item, "results", 0) or 0):
         return pp.Box(False, False, "")
@@ -562,7 +616,9 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
         lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
     elif not ticked and (add or off):
         lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
-    return pp.Box(True, True, lines)
+    # Which they are, after the box's own lines: its state stays in view under the counts at
+    # the display floor (the walk's rule while Import package is enabled), the names under it.
+    return pp.Box(True, True, lines + results_named_html(preview))
 
 
 def carried_html(preview: Any) -> str:
@@ -662,10 +718,6 @@ def import_need(preview: Any, problems: Mapping[str, str], values: Mapping[str, 
 # ---------------------------------------------------------------------------
 # Where the place is (`settle`) and what a published import selects
 # ---------------------------------------------------------------------------
-def _today(job: Mapping[str, Any]) -> bool:
-    return str(job.get("ended") or "").startswith(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-
-
 def _workspace_of(job: Mapping[str, Any]) -> Optional[str]:
     inputs = job.get("inputs") if isinstance(job.get("inputs"), Mapping) else {}
     workspace = inputs.get("workspace")
@@ -719,7 +771,7 @@ def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any,
                        and str(build_job.get("ended") or build_job.get("started") or "")
                        > str(job.get("ended") or ""))
         if place == PACKAGE_JOB or (opening and place not in forms and not later_build
-                                    and (job_id == mine or _today(job))):
+                                    and (job_id == mine or r.ended_today(job))):
             return PACKAGE_JOB, None
     return (bf.DETAILS if place == PACKAGE_JOB else place), None
 
@@ -1550,6 +1602,9 @@ PAGE_CSS = f"""
 .shep-pk-box input[type="checkbox"]:focus-visible {{ outline: 2px solid var(--shep-focus-ring); outline-offset: 2px; }}
 /* A run's words, then its state's mark, each a unit: the mark moves to the next line whole. */
 .shep-pk-run {{ display: flex; flex-wrap: wrap; column-gap: var(--shep-space-1); }}
+/* The test results the import would add (the owner's D1): each model's group, its tests under
+   it, a group apart from the next. */
+.shep-pk-res + .shep-pk-res {{ margin-top: var(--shep-space-1); }}
 """
 
 
@@ -1557,10 +1612,11 @@ __all__ = [
     "ACTS_JS", "CANCEL_ID", "CLOSE_ID", "DRAWN", "Drawn", "EXPORT_FORM", "EXPORT_ID",
     "EXPORT_NOTE_ID", "GO_ID", "HANDOFF_ID", "IMPORT_FORM", "IMPORT_ID", "IMPORT_NOTE_ID",
     "NAME_ID", "PACKAGE_JOB", "PAGE_CSS", "PANEL_ID", "PLACES", "PackageHost", "PackageView",
-    "RESULTS_ID", "RUN_WORDS", "SOURCES_ID", "TABLE_ID", "TARGET_ID", "carried_html",
-    "copy_words", "costs_html", "create_package_panel", "draw", "empty_html", "export_form",
-    "export_state", "exported_html", "fresh_values", "holds_words", "import_form", "import_need",
-    "import_state", "list_html", "models_pick", "not_complete_html", "read_export", "read_import",
-    "results_box", "settle", "sources_words", "table_html", "taken_words", "target_note_html",
-    "transfer_notice", "watch_poll",
+    "RESULTS_ID", "RESULTS_KEY", "RESULTS_SHOWN", "RUN_WORDS", "SOURCES_ID", "TABLE_ID",
+    "TARGET_ID", "VERSIONS_KEY", "carried_html", "copy_words", "costs_html",
+    "create_package_panel", "draw", "empty_html", "export_form", "export_state", "exported_html",
+    "fresh_values", "holds_words", "import_form", "import_need", "import_state", "list_html",
+    "models_pick", "not_complete_html", "read_export", "read_import", "results_box",
+    "results_named_html", "settle", "sources_words", "table_html", "taken_words",
+    "target_note_html", "transfer_notice", "watch_poll",
 ]

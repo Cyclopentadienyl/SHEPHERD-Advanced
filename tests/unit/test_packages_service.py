@@ -1410,6 +1410,15 @@ def test_a_model_whose_best_weights_stay_here_is_never_continued_from_other_weig
     assert branch["ok"] is True and branch["mode"] == "branch", branch
 
 
+def _mountinfo_field(path) -> str:
+    """`path` as the kernel writes it in a field of ``/proc/self/mountinfo`` (`show_mountinfo`,
+    `mangle` with " \\t\\n\\\\"): a space, a tab, a newline and a backslash each as a backslash
+    and three octal digits, every other character as it is. The synthetic mount lists below
+    write every path through it, so a test folder whose path holds a space reads as the
+    kernel's would (Codex's PK-T1, 2026-12-06: an unescaped ``tmp_path`` split its line)."""
+    return "".join(f"\\{ord(char):03o}" if char in " \t\n\\" else char for char in str(path))
+
+
 def test_folder_facts_name_the_drive_and_the_folder_never_by_path(drive, monkeypatch, tmp_path):
     """Owner question PKM-07, built to its recommendation: the drive's name
     is its mount point's last part (a desktop names an automount after its
@@ -1422,13 +1431,14 @@ def test_folder_facts_name_the_drive_and_the_folder_never_by_path(drive, monkeyp
     stick = tmp_path / "media" / "shep" / "MY STICK"
     folder = stick / "shepherd"
     folder.mkdir(parents=True)
-    escaped = str(stick).replace(" ", "\\040")
+    escaped = _mountinfo_field(stick)
+    assert "\\040" in escaped
     mounts = tmp_path / "mountinfo"
     mounts.write_text(
         "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n"
-        f"40 22 8:17 / {tmp_path} rw shared:2 - ext4 /dev/sdb1 rw\n"
+        f"40 22 8:17 / {_mountinfo_field(tmp_path)} rw shared:2 - ext4 /dev/sdb1 rw\n"
         f"41 40 8:33 / {escaped} rw,nosuid shared:3 - vfat /dev/sdc1 rw\n"
-        f"42 41 8:33 / {escaped}/shepherd/inner rw - vfat /dev/sdc1 rw\n"
+        f"42 41 8:33 / {_mountinfo_field(folder / 'inner')} rw - vfat /dev/sdc1 rw\n"
         "short line\n")
 
     assert packages._mount_point(folder, mounts) == stick
@@ -1459,10 +1469,35 @@ def test_folder_facts_name_the_drive_and_the_folder_never_by_path(drive, monkeyp
         odd = tmp_path / f"mountinfo-{ord(brk)}"
         odd.write_bytes(
             ("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
-             f"50 22 8:49 / {label} rw - vfat /dev/sdd1 rw\n"
-             f"51 22 0:60 / /mnt/x{brk}y rw - fuse.z {victim} rw\n").encode())
+             f"50 22 8:49 / {_mountinfo_field(label)} rw - vfat /dev/sdd1 rw\n"
+             f"51 22 0:60 / /mnt/x{brk}y rw - fuse.z {_mountinfo_field(victim)} rw\n").encode())
         assert packages._mount_point(label / "transfer", odd) == label
         assert packages._mount_point(victim / "transfer", odd) == Path("/")
+
+
+def test_the_preview_names_each_test_results_model_by_the_checkpoint_its_report_names(
+        measured, made_results, drive, b, monkeypatch, tmp_path):
+    """The owner's D1 of 2026-12-06: the import form names which test results it would add,
+    each by its model, so the preview carries each result's model (`results_models`, by
+    ``label/run_id``): the run and file of the carried checkpoint its report names by digest,
+    from the record alone, whether or not a registry here could add it."""
+    from src.api.services import packages
+    from src.kg.package_format import read_manifest
+    from tests.fixtures.package_world import LABEL
+
+    package = _on(drive, made_results)
+    (report,) = read_manifest(package).results.reports
+    model = run_dir(measured, "disease") / "checkpoints" / "last.pt"
+    assert report.checkpoint_sha256 == sha(model)
+    named = {f"{LABEL}/{report.run_id}": (LAYOUT, measured.runs["disease"], "last.pt")}
+    _registry(monkeypatch, None)
+    assert packages.preview_import(package.name).results_models == named
+    registry = tmp_path / "registry-d1"
+    registry.mkdir()
+    _registry(monkeypatch, registry)
+    preview = packages.preview_import(package.name)
+    assert preview.results == ((LABEL, report.run_id, "to_add"),)
+    assert preview.results_models == named
 
 
 def test_the_preview_says_what_this_registry_would_do_with_the_test_results(

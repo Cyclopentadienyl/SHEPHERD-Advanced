@@ -615,7 +615,7 @@ def test_a_name_the_folder_holds_is_refused_once_touched(idle):
         (idle["transfer"] / "demo-disease-20261202").rmdir()
 
 
-def test_the_job_is_drawn_in_the_aside_with_its_ends(idle):
+def test_the_job_is_drawn_in_the_aside_with_its_ends(idle, fixture_day):
     from tests.fixtures.models_states import runner_answers
 
     listing = {"workspace": "demo", "items": []}

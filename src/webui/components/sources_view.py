@@ -369,14 +369,6 @@ def _running(job: Optional[Mapping[str, Any]]) -> bool:
     return bool(job) and job.get("status") in _BUSY
 
 
-def _today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-
-def _ended_today(job: Optional[Mapping[str, Any]]) -> bool:
-    return bool(job) and str(job.get("ended") or "").startswith(_today())
-
-
 def _choice_kinds(items: Sequence[Mapping[str, Any]]) -> set:
     return {str(i.get("choice") or i.get("method")) for i in items}
 
@@ -560,7 +552,7 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
     broken = [f for f in files if f.get("problem")]
     if ready:
         first = r.status_mark("ok", _files_word(len(ready)))
-        if job and _kept(_reached(job, role)) and (_running(job) or _ended_today(job)):
+        if job and _kept(_reached(job, role)) and (_running(job) or r.ended_today(job)):
             when = _new_time(data, job, role)
             new = "new" if len(ready) == 1 else "1 new"
             first += (f' <span class="shep-muted shep-nowrap">{new}{", " + when if when else ""}'

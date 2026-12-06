@@ -32,6 +32,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -138,10 +139,10 @@ WORDS = {
     "BASE_ELSEWHERE": "Its base is in workspace {workspace}: the other server cannot fine-tune, "
                       "continue or branch from it.",
     "BASE_MODEL": "Nothing: it is a base model",
-    "RESULTS_DUTY": "Its test data may hold patient-level cases. Keeping it safe is the "
-                    "hospital's and your responsibility.",
-    "RESULTS_DUTY_HERE": "Its test data may hold patient-level cases. Keeping it safe here is the "
-                         "hospital's and your responsibility.",
+    "RESULTS_DUTY": "Its processed test data may hold case-level information. Keeping it safe "
+                    "is the hospital's and your responsibility.",
+    "RESULTS_DUTY_HERE": "Its processed test data may hold case-level information. Keeping it "
+                         "safe here is the hospital's and your responsibility.",
     "RESULTS_OFF": "They stay on this server.",
     "RESULTS_LEFT_OUT": "Left out: the model is imported without them.",
     "NO_RESULTS_HERE": "No test results are kept here for the models it carries.",
@@ -219,6 +220,42 @@ def test_the_six_topics_are_within_the_text_budget_and_say_what_i12_settles():
     # I.12 item 30.
     assert ("- Continuing this model is refused there if its best weights are in one."
             in pp.TOPIC_HELP["models-export-ancestors"][1])
+
+
+def test_the_package_help_says_where_an_operator_reads_the_transfer_folders_full_path():
+    """The owner's D2 of 2026-12-06: the forms keep naming the transfer folder by its drive's
+    and its own names (`folder_words`, never a path), and the package's ⓘ, on Datasets' panel
+    and Models' aside alike, says where its full path is read: Settings › Data locations, the
+    one setting of it (no second one). There an operator reads the path in effect and a
+    read-only viewer "Set (path hidden)" under D8
+    (`test_webui_data_locations.py::test_a_transfer_folder_not_there_now_reads_neutral_with_its_next_step`).
+    Fails before D2 (the help named no place)."""
+    package = pp.TOPIC_HELP["datasets-package"][1]
+    assert "- Settings › Data locations shows the transfer folder's full path." in package
+    assert h.budget_problems(package, h.TEXT_BUDGET) == ()
+    facts = SimpleNamespace(drive_name="STICK", folder_name="shepherd", free_bytes=31_200 * 10**6)
+    assert _plain(pp.folder_words(facts)) == "Drive STICK, folder shepherd · 31.2 GB free"
+
+
+#: Words that would call what a package carries anonymised (the owner's D4 of 2026-12-06).
+_ANONYMISED = re.compile(r"anonymi|de-?identif|pseudonymi", re.IGNORECASE)
+
+
+def test_the_test_data_is_said_to_hold_case_level_information_never_anonymised():
+    """The owner's D4 of 2026-12-06: a supplied version's case source never goes, but that is
+    not anonymisation: the processed test data that goes can still hold case-level
+    information. The duty lines (export and import) and the two results topics say so, and no
+    word of the package panel or its help calls the data anonymised or de-identified. Fails
+    before D4 (they said "patient-level cases" and never "processed")."""
+    for line in (pp.RESULTS_DUTY, pp.RESULTS_DUTY_HERE):
+        assert line.startswith("Its processed test data may hold case-level information. ")
+    assert "processed test data that may hold case-level information" in \
+        pp.TOPIC_HELP["models-export-results"][1]
+    assert "- Its processed test data may hold case-level information." in \
+        pp.TOPIC_HELP["datasets-import-results"][1]
+    words = [value for value in vars(pp).values() if isinstance(value, str)]
+    words += [text for _title, text in pp.TOPIC_HELP.values()]
+    assert not [word for word in words if _ANONYMISED.search(word)]
 
 
 def test_the_shell_registers_the_topics_once_for_both_pages(monkeypatch):
@@ -388,14 +425,15 @@ def test_an_end_names_no_server_path_and_escapes_its_words():
     assert HOSTILE not in html and "Settings › Data locations</span>" in html
 
 
-def test_an_export_cancelled_or_interrupted_says_no_package_was_written():
+def test_an_export_cancelled_or_interrupted_says_no_package_was_written(fixture_day):
     assert _plain(pp.export_ended_html(_job(status="cancelled", ended="2026-12-02T07:45:00Z")))\
         .startswith("○ Cancelled at 07:45 UTC")
     words = _plain(pp.export_ended_html(_job(status="interrupted")))
     assert words == "○ Interrupted when the service stopped. No package was written."
 
 
-def test_an_exports_done_says_what_was_checked_the_eject_step_and_the_other_servers():
+def test_an_exports_done_says_what_was_checked_the_eject_step_and_the_other_servers(
+        fixture_day):
     job = _job(status="completed", ended="2026-12-02T07:44:00Z",
                inputs={"package": "demo-20261202"})
     html = pp.export_done_html(job, size_bytes=674_000_000)
@@ -510,7 +548,7 @@ def test_an_import_failure_says_a_damaged_member_in_plain_words_and_its_one_next
         assert step not in other
 
 
-def test_an_import_failure_counts_what_it_added_once():
+def test_an_import_failure_counts_what_it_added_once(fixture_day):
     added = _job("package_import", "failed", progress={"stage": "publishing", "items": {
         pp.REFUSAL_ITEM: {"level": "refused", "reason": "x.", "cause": "drive_gone"},
         "mondo": {"level": "buildable"}, "hpo": {"level": "buildable"}}})

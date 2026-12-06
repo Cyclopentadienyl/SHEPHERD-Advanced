@@ -2204,3 +2204,36 @@ def test_each_chip_phrase_has_its_own_bubble_key_and_keeps_it_when_redrawn():
     assert key(r.reason_phrase("d8", control="shep-a shep-b")) == "why-d8-shep-a"
     assert key(r.reason_phrase(lock, control="shep-a")) == "why-gpu_problem-shep-a"
     assert not alone & {key(r.reason_phrase(c, control="shep-a")) for c in ("d8", "gpu_busy", lock)}
+
+
+def test_the_pages_today_is_read_in_one_place_and_one_fixture_holds_it(fixture_day):
+    """Codex's PK-T2 of 2026-12-06: the day a job's stamp is compared with is read in one place
+    (`renderers.utc_today`), so the shared fixture (`fixture_day`) holds it for every page:
+    `job_time` drops the date of a job that ended that day and keeps another's, and the one
+    rule of a job that ended today (`ended_today`) is what Build's place, the package panel's
+    and the Sources view's new marks ask. Fails with any of them reading the clock itself
+    (this test runs on any day but the fixtures')."""
+    from src.webui.components import build_form as bf
+    from src.webui.components import datasets_packages as dp
+    from src.webui.components import sources_view as sv
+
+    assert r.utc_today() == fixture_day == "2026-12-02"
+    assert r.job_time("2026-12-02T07:44:00Z") == "07:44 UTC"
+    assert r.job_time("2026-12-01T23:59:00Z") == "23:59 UTC on 2026-12-01"
+    assert r.ended_today({"ended": "2026-12-02T23:59:59Z"})
+    assert not r.ended_today({"ended": "2026-12-01T07:44:00Z"}) and not r.ended_today(None)
+    # Build's place: a build that failed today comes back on an opening, one of another day not.
+    failed = {"job_id": "workspace_build-x", "status": "failed", "ended": "2026-12-02T07:44:00Z"}
+    assert bf.settle(bf.DETAILS, failed, None, None, opening=True) == (bf.JOB, None)
+    assert bf.settle(bf.DETAILS, {**failed, "ended": "2026-12-01T07:44:00Z"}, None, None,
+                     opening=True) == (bf.DETAILS, None)
+    # The package panel's place alike.
+    export = {"job_id": "package_export-x", "kind": "package_export", "status": "failed",
+              "ended": "2026-12-02T07:44:00Z"}
+    assert dp.settle(bf.DETAILS, export, None, None, opening=True) == (dp.PACKAGE_JOB, None)
+    assert dp.settle(bf.DETAILS, {**export, "ended": "2026-12-01T07:44:00Z"}, None, None,
+                     opening=True) == (bf.DETAILS, None)
+    # Every page's today is this one reader: none reads the clock for it.
+    for module in (bf, dp, sv):
+        assert "_today" not in vars(module) and "datetime.now(timezone.utc).strftime(\"%Y-%m-%d\")" \
+            not in inspect.getsource(module)

@@ -79,3 +79,23 @@ def _sigint_handler_is_per_test():
     yield
     if before is not None and signal.getsignal(signal.SIGINT) is not before:
         signal.signal(signal.SIGINT, before)
+
+
+#: **The fixtures' day**: the date of the fixed stamps the package and Models states write
+#: (`tests/fixtures/package_states.py`, `tests/fixtures/models_states.py`:
+#: "2026-12-02T07:44:00Z" and the like).
+FIXTURE_DAY = "2026-12-02"
+
+
+@pytest.fixture
+def fixture_day(monkeypatch):
+    """**The pages' today held on the fixtures' day** (`FIXTURE_DAY`), for every test that
+    compares a drawn time with a fixture's fixed stamp: the one reader of the day
+    (`renderers.utc_today`) answers it, so a job's time is drawn as on the day the fixture
+    was written ("07:44 UTC", no " on 2026-12-02") and a job that ended that day is today's,
+    whatever day the test runs (Codex's PK-T2, 2026-12-06: three tests passed only on
+    2026-12-02). Returns the day."""
+    from src.webui.components import renderers
+
+    monkeypatch.setattr(renderers, "utc_today", lambda: FIXTURE_DAY)
+    return FIXTURE_DAY

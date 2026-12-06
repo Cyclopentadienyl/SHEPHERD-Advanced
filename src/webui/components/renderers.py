@@ -1613,16 +1613,30 @@ JOB_MARKS = {"starting": "running", "running": "running", "stopping": "stopping"
              "interrupted": "neutral"}
 
 
+def utc_today() -> str:
+    """**The pages' today**: the server clock's date in UTC ("2026-12-06"), the one reader of
+    the day a job's stamp is compared with (`job_time`'s date, `ended_today`; the Sources
+    view's files new today). A test that draws a fixture's fixed stamps holds it with one
+    fixture (`tests/unit/conftest.py`'s `fixture_day`; Codex's PK-T2, 2026-12-06)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def ended_today(job: Optional[Mapping[str, Any]]) -> bool:
+    """Whether a data job ended today (UTC, `utc_today`): a page that opens shows such a job's
+    end, and an older one only when this browser started it."""
+    return bool(job) and str(job.get("ended") or "").startswith(utc_today())
+
+
 def job_time(stamp: Any) -> Optional[str]:
     """**A data job's UTC stamp** ("…Z", `TrainingManager.job_status`) as its state says
-    it: "07:44 UTC", with its date when it is not today's (UTC); None for no stamp."""
+    it: "07:44 UTC", with its date when it is not today's (UTC, `utc_today`); None for no
+    stamp."""
     try:
         moment = datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         return None
     day = moment.strftime("%Y-%m-%d")
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    return moment.strftime("%H:%M UTC") + ("" if day == today else f" on {day}")
+    return moment.strftime("%H:%M UTC") + ("" if day == utc_today() else f" on {day}")
 
 
 def job_mark(status: Any, *, after_publish: bool = False) -> str:

@@ -356,9 +356,10 @@ def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_pat
     registry = _setting("SHEPHERD_REGISTRY", str(tmp_path / "reg"), monkeypatch)
     off = dp.results_box(ps.preview(a), ticked=False, registry=registry)
     assert _text(off.html) == ("4 test results and 2 data versions to add: 18 MB in the results "
-                               "registry ○ " + pp.RESULTS_LEFT_OUT)
+                               f"registry ○ {pp.RESULTS_LEFT_OUT} "
+                               + _text(dp.results_named_html(ps.preview(a))))
     on = dp.results_box(ps.preview(a), ticked=True, registry=registry)
-    assert _text(on.html).endswith("▲ " + pp.RESULTS_DUTY_HERE) and on.interactive
+    assert f"▲ {pp.RESULTS_DUTY_HERE} Data versions" in _text(on.html) and on.interactive
     here = dp.results_box(ps.preview(a, results=(("c", "r", "already_here"),) * 4,
                                      results_versions=(("c", "here"),)), ticked=True,
                           registry=registry)
@@ -374,6 +375,57 @@ def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_pat
     assert "▲ 1 test result is not added here." in _text(some.html) and "<img" not in some.html
     assert dp.results_box(ps.preview(ps.item(ps.LAB_A, results=0), results=()), ticked=False,
                           registry=registry).shown is False
+
+
+def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
+        monkeypatch, tmp_path):
+    """The owner's D1 of 2026-12-06: the box stays unticked by default, and beside it the row
+    names what ticking it would add, not only how many: **Data versions**, the names of the
+    versions to add (one here already is not added, so not named); **Test results**, each to
+    add under its model (its run's words and its file, one unit) as its test (its data version
+    and when it was measured, from its run id), a result here already or not added not named;
+    past `RESULTS_SHOWN`, the rest counted and named behind "Details ›"; every name escaped;
+    nothing named when nothing would be added. Fails before D1 (counts only)."""
+    a = ps.item(ps.LAB_A)
+    (tmp_path / "reg").mkdir()
+    registry = _setting("SHEPHERD_REGISTRY", str(tmp_path / "reg"), monkeypatch)
+    off = dp.results_box(ps.preview(a), ticked=False, registry=registry)
+    run = "disease-tuned · GATv2 2026-11-30 14:20"
+    assert _text(off.html) == (
+        "4 test results and 2 data versions to add: 18 MB in the results registry "
+        f"○ {pp.RESULTS_LEFT_OUT} "
+        "Data versions lab-a-cohort, lab-a-val "
+        f"Test results {run}, last.pt "
+        "lab-a-cohort, measured 2026-12-01 08:00 UTC lab-a-cohort, measured 2026-12-01 08:01 UTC "
+        "lab-a-val, measured 2026-12-01 08:03 UTC "
+        f"{run}, best.pt lab-a-cohort, measured 2026-12-01 08:02 UTC")
+    assert '<span class="shep-unit"><code class="shep-tok">' in off.html
+    on = dp.results_box(ps.preview(a), ticked=True, registry=registry)
+    assert _text(on.html).startswith("4 test results and 2 data versions to add: 18 MB in the "
+                                     f"results registry ▲ {pp.RESULTS_DUTY_HERE} Data versions "
+                                     "lab-a-cohort, lab-a-val Test results ")
+    # Into a workspace here: its version is here, so only the results to add are named; the
+    # one here already is not.
+    same = ps.same_preview(ps.item(ps.SAME), "demo")
+    words = _text(dp.results_box(same, ticked=False, registry=registry).html)
+    assert "Data versions" not in words and words.count("demo-cohort, measured") == 3
+    assert "08:00 UTC" not in words
+    # Past RESULTS_SHOWN: the rest counted, each behind "Details ›"; a label read from the
+    # record escaped; a result not added never named.
+    many = tuple((ODD if i in (0, 6) else "lab-a-cohort", ps.measured_id(i), "to_add")
+                 for i in range(7)) + (("lab-a-val", ps.measured_id(9), "not_added"),)
+    html = dp.results_named_html(ps.preview(a, results=many))
+    words = _text(html)
+    assert words.count(", measured ") == dp.RESULTS_SHOWN
+    assert f"{ODD}, measured 2026-12-01 08:00 UTC" in words
+    assert f"And {7 - dp.RESULTS_SHOWN} more Details ›" in words and "<img" not in html
+    assert words.endswith(f"{ODD} Unknown (2026-12-01 08:06 UTC)")
+    assert "08:09" not in words
+    # Nothing to add: nothing named.
+    here = ps.preview(a, results=(("c", ps.measured_id(1), "already_here"),),
+                      results_versions=(("c", "here"),))
+    assert dp.results_named_html(here) == ""
+    assert _text(dp.results_box(here, ticked=False, registry=registry).html) == "All 1 already here"
 
 
 def _setting(variable, value, monkeypatch):

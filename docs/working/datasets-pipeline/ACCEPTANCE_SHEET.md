@@ -338,8 +338,9 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
   box and read its lines; **Export package**. Watch the stages to the end ("Exported at …"), then follow its steps:
   **Eject the drive on the server's desktop before unplugging it.**, and unplug it.
 - **Look for.** The folder named by drive and folder, never a path; the ticked results box says what goes ("N test
-  results, measured on M data versions: …") and the duty line, ▲ "Its test data may hold patient-level cases. Keeping
-  it safe is the hospital's and your responsibility."; the job's progress and end are understandable; leaving the page
+  results, measured on M data versions: …") and the duty line, ▲ "Its processed test data may hold case-level
+  information. Keeping it safe is the hospital's and your responsibility." (*2026-12-06, the owner's D4: never called
+  anonymised*); the job's progress and end are understandable; leaving the page
   and coming back does not stop it; the drive ejects cleanly (no "device busy").
 - **Codex.** Before the eject: the package folder on the drive, its `shepherd-package.json` and every member's
   SHA-256 against it (`sha256sum`), no `.incoming/` left on the drive, the filesystem type; the job record and
@@ -380,10 +381,13 @@ is not rewritten as passed. The step's Codex evidence is collected while the own
 - **Do.** On the other server, with H12's package: H13 imported it with the box unticked (its default), so its test
   results were left out ("○ Left out: the model is imported without them."). **Import package…** again with the same
   package and **Add its test results and test data** ticked, and read its duty line: its runs are here already, and
-  only its test results are added. Then **Models › Results**, **Compare**, the **Test** page's result, and the
+  only its test results are added. (*2026-12-06, the owner's D1: beside the box, before ticking it, the form names
+  which test results, each under its model with its data version and when it was measured, and which data versions
+  it would add.*) Then **Models › Results**, **Compare**, the **Test** page's result, and the
   model's **Recorded results**.
-- **Look for.** Ticked, ▲ "Its test data may hold patient-level cases. Keeping it safe here is the hospital's and
-  your responsibility."; unticked, nothing is added to the results registry. Every carried result reads
+- **Look for.** The names beside the box match the results and versions the import then adds; ticked, ▲ "Its
+  processed test data may hold case-level information. Keeping it safe here is the hospital's and your
+  responsibility."; unticked, nothing is added to the results registry. Every carried result reads
   **"Measured on another server · package <name>"** wherever it is shown, never as measured here; a result
   measured on this server never reads so; the counts in the model list and the Diagnosis card count them apart.
 - **Codex.** The registry before and after (the versions and reports added only with the box ticked; each added

@@ -170,10 +170,13 @@ BEST_WEIGHTS_HERE = "Continuing this model will be refused here: its best weight
 BASE_ELSEWHERE = ("Its base is in workspace {workspace}: the other server cannot fine-tune, "
                   "continue or branch from it.")
 BASE_MODEL = "Nothing: it is a base model"
-RESULTS_DUTY = ("Its test data may hold patient-level cases. Keeping it safe is the hospital's and "
-                "your responsibility.")
-RESULTS_DUTY_HERE = ("Its test data may hold patient-level cases. Keeping it safe here is the "
-                     "hospital's and your responsibility.")
+#: The duty line (the owner's D4 of 2026-12-06): what goes is processed test data, which can hold
+#: case-level information although a supplied version's case source never goes. Never called
+#: anonymised or de-identified: leaving the case source out is not that.
+RESULTS_DUTY = ("Its processed test data may hold case-level information. Keeping it safe is the "
+                "hospital's and your responsibility.")
+RESULTS_DUTY_HERE = ("Its processed test data may hold case-level information. Keeping it safe here "
+                     "is the hospital's and your responsibility.")
 RESULTS_OFF = "They stay on this server."
 RESULTS_LEFT_OUT = "Left out: the model is imported without them."
 NO_RESULTS_HERE = "No test results are kept here for the models it carries."
@@ -232,6 +235,7 @@ TOPIC_HELP: Dict[str, Tuple[str, str]] = {
         "- Every file is checked again on the server that imports it.\n"
         "- Test results go only from Models, when their box is ticked.\n"
         "- Eject the drive on the server's desktop before unplugging it.\n"
+        "- Settings › Data locations shows the transfer folder's full path.\n"
         "Ref: shepherd-package/1, SHEPHERD_TRANSFER_DIR"),
     "datasets-package-state": (
         "State",
@@ -243,7 +247,7 @@ TOPIC_HELP: Dict[str, Tuple[str, str]] = {
     "datasets-import-results": (
         "Test results and test data",
         "Ticked, its test results and test data are added to the results registry here.\n"
-        "- Its test data may hold patient-level cases.\n"
+        "- Its processed test data may hold case-level information.\n"
         "- Keeping it safe here is the hospital's and your responsibility.\n"
         "- Unticked, the model is imported without them and they stay on the drive.\n"
         "Ref: SHEPHERD_REGISTRY"),
@@ -255,7 +259,7 @@ TOPIC_HELP: Dict[str, Tuple[str, str]] = {
         "- Ticked, each of those runs travels whole, and the package is larger."),
     "models-export-results": (
         "Test results and test data",
-        "Ticked, test data that may hold patient-level cases leaves this server.\n"
+        "Ticked, processed test data that may hold case-level information leaves here.\n"
         "- Once exported, keeping it safe is the hospital's and your responsibility.\n"
         "- Its test results go with it, with the rank of each case.\n"
         "- Its reports also name the folders on this server where they were measured.\n"

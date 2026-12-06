@@ -1273,8 +1273,12 @@ class ImportPreview:
     `results_cause`, why none can be added, one cause for all (no results
     registry set, one that cannot be used, or not the room the check needs),
     `results_causes` why a version or run is not added, by label or
-    ``label/run_id`` (I.3.4); and `results_bytes`, **the bytes the import
-    stages in the registry to check every result it carries**, added or not
+    ``label/run_id`` (I.3.4); `results_models` each result's model, by
+    ``label/run_id``, as ``(layout, run, file)``: the carried checkpoint
+    its report names by digest (I.1.5 check 6), so the form names which
+    results it adds (the owner's D1 of 2026-12-06); and `results_bytes`,
+    **the bytes the import stages in the registry to check every result it
+    carries**, added or not
     (the owner's decision 6, review Q2-R4: each is checked by the registry's
     own readers whether it is added, here already or cannot be kept), on the
     registry's disk: more than the results it adds."""
@@ -1298,6 +1302,7 @@ class ImportPreview:
     results_versions: Tuple[Tuple[str, str], ...] = ()
     results_cause: Optional[str] = None
     results_causes: Mapping[str, str] = field(default_factory=dict)
+    results_models: Mapping[str, Tuple[str, str, str]] = field(default_factory=dict)
     results_bytes: int = 0
     #: Internal: what a start needs and a form does not show.
     _package_dir: Optional[Path] = field(default=None, repr=False, compare=False)
@@ -1417,6 +1422,17 @@ def _results_preview(registry: Path, manifest: Manifest) -> Any:
                                    {member.path: member for member in manifest.members})
 
 
+def _result_models(manifest: Manifest) -> Dict[str, Tuple[str, str, str]]:
+    """**Each carried test result's model**, by ``label/run_id``: ``(layout,
+    run, file)`` of the carried checkpoint its report names by digest (a
+    record's cross-check makes it one, I.1.5 check 6). The record's words
+    alone: nothing is opened."""
+    files = {checkpoint.sha256: (run.layout, run.name, checkpoint.file)
+             for run in manifest.runs for checkpoint in run.checkpoints}
+    return {f"{report.label}/{report.run_id}": files[report.checkpoint_sha256]
+            for report in manifest.results.reports if report.checkpoint_sha256 in files}
+
+
 def _results_part(manifest: Manifest, environ: Optional[Mapping[str, str]]) -> Dict[str, Any]:
     """**What this server would do with the record's test results** (I.3.5,
     I.3.8): with a usable and writable results registry, its judgement
@@ -1450,13 +1466,14 @@ def _results_part(manifest: Manifest, environ: Optional[Mapping[str, str]]) -> D
                             for label, state in versions]
             return {"results": tuple(runs), "results_versions": tuple(versions),
                     "results_cause": cause, "results_causes": causes,
+                    "results_models": _result_models(manifest),
                     "results_bytes": found.need_bytes, "_registry": Path(setting.value)}
     return {"results": tuple((report.label, report.run_id, "not_added")
                              for report in results.reports),
             "results_versions": tuple((version.label, "not_added")
                                       for version in results.versions),
-            "results_cause": cause, "results_causes": {}, "results_bytes": 0,
-            "_registry": None}
+            "results_cause": cause, "results_causes": {},
+            "results_models": _result_models(manifest), "results_bytes": 0, "_registry": None}
 
 
 def preview_import(package: str, environ: Optional[Mapping[str, str]] = None) -> ImportPreview:

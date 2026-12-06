@@ -3814,10 +3814,14 @@ digest 在 source files folder 中找回（資料夾已不保存的檔案顯示�
 
 *建置於 `wt/pk-q`，尚未外部審查、驗收或合併；尚未在 GB10 上、也尚未在真正的 FAT 或 exFAT 隨身碟上執行。設計與其
 實作偏差：`docs/working/packages/SPEC.md`。*
+*2026-12-06：Codex 已在 `aadf4a8` 審查；其發現已修正，擁有者也已決定未決事項（D1 至 D5，SPEC I.13），如下。尚未
+再次審查、驗收或合併。*
 
 套件是伺服器寫入 **Transfer folder**、或從中讀取的一個資料夾（§4.12 的 `SHEPHERD_TRANSFER_DIR`，在 Settings ›
 Data locations 設定，通常是 USB 隨身碟的資料夾）。它永遠不經過瀏覽器。表單以隨身碟的名稱、資料夾自己的名稱與可用
-空間稱呼這個資料夾（「Drive STICK, folder shepherd · 31.2 GB free」），從不顯示路徑。每次匯出與匯入都是一個資料
+空間稱呼這個資料夾（「Drive STICK, folder shepherd · 31.2 GB free」），從不顯示路徑；操作者在 Settings › Data
+locations（這個資料夾唯一的設定處）讀到它的完整路徑，套件的 ⓘ 也這樣說明（唯讀檢視者在那裡看到「Set (path
+hidden)」；擁有者 2026-12-06 的 D2）。每次匯出與匯入都是一個資料
 工作（在 job runner 的資料槽位上，與 Get 或建置相同，一次一個資料工作，與 GPU 工作並行）：離開或重新整理頁面不會
 停止它，**Cancel export** 或 **Cancel import** 會移除它未完成的檔案，匯出結束時會說下一步（「Eject the drive on
 the server's desktop before unplugging it.」，然後「On the other server: Datasets › Import package…」）。
@@ -3827,16 +3831,21 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
 - **Models › Export with its workspace…**（所選模型）：模型的 run 一律連同它的 workspace，以及兩個勾選框：
   - **Include the runs it was trained from**，預設勾選。取消勾選時，那些 run 留在這裡，只以 lineage 的形式隨行：
     「Left out: the other server cannot fine-tune, continue or branch from them.」；模型的 best weights 在其中
-    一個 run 時，還有「Continuing this model will be refused there: its best weights are in <run>.」（依擁有者
-    未決事項的預設，允許）。
+    一個 run 時，還有「Continuing this model will be refused there: its best weights, <file> in <run>, stay
+    here. It is never continued from other weights. Branch and Fine-tune from it use its own weights.」（允許，
+    擁有者 2026-12-06 的 D3：另一台伺服器上的 Continue 依該檔案的名稱與摘要被拒絕，絕不改用其他權重）。
   - **Include its test results and test data**，預設不勾選（「They stay on this server.」）。勾選時，套件所帶
-    每個 checkpoint 保留的測試結果，連同測量它們的資料版本一起帶走，且勾選框下方顯示**責任說明**：「▲ Its test
-    data may hold patient-level cases. Keeping it safe is the hospital's and your responsibility.」。這裡沒有
-    可用的 results registry 時，勾選框變暗且不勾選。評估資料不會以其他任何方式進入套件。
+    每個 checkpoint 保留的測試結果，連同測量它們的資料版本一起帶走，且勾選框下方顯示**責任說明**：「▲ Its
+    processed test data may hold case-level information. Keeping it safe is the hospital's and your
+    responsibility.」。所提供資料版本的原始病例來源檔永遠不會帶走，但這不表示測試資料已匿名化或去識別化
+    （擁有者 2026-12-06 的 D4）。這裡沒有可用的 results registry 時，勾選框變暗且不勾選。評估資料不會以其他
+    任何方式進入套件。
 - **Datasets › Workspaces › Import package…**（清單的頁尾）列出 Transfer folder 中的套件及其狀態（Complete、
   Incomplete、Not readable、Newer format），判斷時不打開它們的檔案；選擇一個即可預覽它在這裡會加入什麼，按下
   **Import package** 之前不會複製任何東西。套件帶有測試結果時，勾選框 **Add its test results and test data** 預設
-  不勾選（擁有者未決事項的預設）：「○ Left out: the model is imported without them.」；勾選時，它們會加入這裡的
+  不勾選（擁有者 2026-12-06 的 D1：接收模型不等於接收它的測試資料），旁邊列出勾選後會加入什麼：**Data
+  versions**，要加入的資料版本名稱；**Test results**，每個結果列在它的模型（run 與檔案）之下，附上資料版本與測量
+  時間，前四個列出，其餘在「Details ›」後。不勾選時：「○ Left out: the model is imported without them.」；勾選時，它們會加入這裡的
   results registry，並顯示同樣的責任說明（「… Keeping it safe here is the hospital's and your
   responsibility.」）；這裡沒有可用的 registry 或空間不足時，它們會 ▲ 不被加入，其餘照常匯入。匯入在複製任何
   東西之前，先依套件記錄雜湊它列出的每個檔案，並以伺服器既有的讀取器檢查它要加入的內容（workspace 的指紋、每個

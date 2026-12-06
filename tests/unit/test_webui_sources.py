@@ -348,7 +348,7 @@ def test_a_running_download_fills_its_rows_with_real_bytes_and_one_job_line(stor
 
 
 def test_a_file_the_latest_job_kept_today_is_marked_new_in_its_row(store, monkeypatch):
-    today = sv._today()
+    today = r.utc_today()
     job = _job("completed", items=(("hpo", "configured"),),
                progress={"items": {"hpo": {"level": "buildable", "reason": None}}},
                ended=f"{today}T07:44:00Z")
@@ -386,7 +386,7 @@ def _balanced(markup: str) -> bool:
     return tags.ok and not tags.open
 
 
-def test_every_job_state_has_its_own_mark_and_words(store, monkeypatch):
+def test_every_job_state_has_its_own_mark_and_words(store, monkeypatch, fixture_day):
     """§4.4's data job states, each drawn by the one renderer of a data job's state
     (`renderers.job_state_html`) as well-formed markup: a download interrupted after every
     file was kept is complete (the ok mark). Fails at 7e703f6 (G1): the cancelled line

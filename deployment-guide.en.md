@@ -3952,11 +3952,15 @@ a version into it (§4.12).
 
 *Built on `wt/pk-q`, not reviewed externally, accepted or merged; no run on the GB10 or on a real
 FAT or exFAT drive yet. The design and its deviations as built: `docs/working/packages/SPEC.md`.*
+*2026-12-06: reviewed by Codex at `aadf4a8`; its findings fixed and the owner's open points settled (D1 to D5, SPEC
+I.13), as below. Not reviewed again, accepted or merged.*
 
 A package is a folder the server writes into, or reads from, the **Transfer folder** (§4.12's
 `SHEPHERD_TRANSFER_DIR`, set in Settings › Data locations, usually a USB drive's folder). It never
 passes through the browser. The forms name the folder by its drive's and its own names and its free
-space ("Drive STICK, folder shepherd · 31.2 GB free"), never by a path. Every export and import is
+space ("Drive STICK, folder shepherd · 31.2 GB free"), never by a path; an operator reads its full path in
+Settings › Data locations, the folder's one setting, as the package's ⓘ says (a read-only viewer sees "Set (path
+hidden)" there; the owner's D2 of 2026-12-06). Every export and import is
 a data job (on the runner's data slot, one data job at a time, as a Get or a build, beside the GPU
 jobs): leaving or refreshing the page does not stop it, **Cancel export** or **Cancel import**
 removes its unfinished files, and an export's end says the next steps ("Eject the drive on the
@@ -3970,18 +3974,24 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   - **Include the runs it was trained from**, ticked by default. Unticked, those runs stay here and
     travel only as lineage: "Left out: the other server cannot fine-tune, continue or branch from
     them.", and when the model's best weights are in one of them, "Continuing this model will be
-    refused there: its best weights are in <run>." (allowed, by the owner's open point's default).
+    refused there: its best weights, <file> in <run>, stay here. It is never continued from other weights.
+    Branch and Fine-tune from it use its own weights." (allowed, the owner's D3 of 2026-12-06: Continue there
+    is refused by the file's name and digest, and nothing falls back to other weights).
   - **Include its test results and test data**, unticked by default ("They stay on this server.").
     Ticked, the kept test results of every checkpoint the package carries go, with the data
-    versions they were measured on, and **its duty line** stands under the box: "▲ Its test data may
-    hold patient-level cases. Keeping it safe is the hospital's and your responsibility." The box is
-    dimmed, unticked, with no usable results registry here. Evaluation data enters a package in no
-    other way.
+    versions they were measured on, and **its duty line** stands under the box: "▲ Its processed test
+    data may hold case-level information. Keeping it safe is the hospital's and your responsibility."
+    A supplied data version's case source never goes, but that does not make the test data anonymised
+    or de-identified (the owner's D4 of 2026-12-06). The box is dimmed, unticked, with no usable results
+    registry here. Evaluation data enters a package in no other way.
 - **Datasets › Workspaces › Import package…** (the list's footer) lists the packages in the
   Transfer folder with their state (Complete, Incomplete, Not readable, Newer format), judged
   without opening their files; choosing one previews what it adds here, and nothing is copied until
   **Import package**. When the package carries test results, the box **Add its test results and test
-  data** is unticked by default (the owner's open point's default): "○ Left out: the model is
+  data** is unticked by default (the owner's D1 of 2026-12-06: receiving a model is not receiving its test
+  data), and beside it the form names what ticking it would add: **Data versions**, the names of those to
+  add, and **Test results**, each under its model (its run and file) with its data version and when it was
+  measured, the first four named and the rest behind "Details ›". Unticked: "○ Left out: the model is
   imported without them."; ticked, they are added to the results registry here, under the same duty
   line ("… Keeping it safe here is the hospital's and your responsibility."); with no usable
   registry here, or too little room in it, they are ▲ not added and the rest is imported. The import hashes every file the package lists against its record before

@@ -1319,6 +1319,83 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   three tests Codex's PK-T2 names (a day other than the fixture's adds " on 2026-12-02"; another lane's).
   `lint-imports` 5 kept, 0 broken; the docs tests 137 passed; `ruff` on the changed files: no new finding but the
   files' own `Optional` annotations.
+- **2026-12-06, the review of `aadf4a8` (Codex's PK-T1; test only): the mount list a test writes reads as the kernel's.**
+  `test_folder_facts_name_the_drive_and_the_folder_never_by_path` wrote its own temporary folder into a synthetic
+  ``mountinfo`` as it is, so a test folder whose path held a space split its line, and `_mount_point` (which undoes the
+  kernel's octal escapes, as it must) found `/`: the test failed under a path with a space and passed otherwise. Every
+  path the test writes there now goes through one helper, `_mountinfo_field`, which escapes as the kernel's
+  `show_mountinfo` does: a space, a tab, a newline and a backslash as a backslash and three octal digits. The product's
+  reader is unchanged.
+- **2026-12-06, the review of `aadf4a8` (Codex's PK-T2): the pages' today has one reader, and a test that compares a
+  drawn time with a fixture's fixed stamp holds it with one shared fixture.** A job's time reads "07:44 UTC" on the day
+  it ended and "07:44 UTC on 2026-12-02" on any other (`renderers.job_time`), so three tests passed only on 2026-12-02,
+  the day of their fixtures' stamps. The day was read in four places (`job_time`, and Build, the package panel and the
+  Sources view each judging a job that ended today); it is read in one now, `renderers.utc_today`, with
+  `renderers.ended_today` the one rule of a job that ended today, which those three call. `tests/unit/conftest.py`'s
+  `fixture_day` holds that reader on `FIXTURE_DAY` (2026-12-02), and every test that compares a drawn time with a fixed
+  stamp asks for it: Codex's three (`test_an_exports_done_says_what_was_checked_the_eject_step_and_the_other_servers`,
+  `test_an_import_failure_counts_what_it_added_once`, `test_the_job_is_drawn_in_the_aside_with_its_ends`) and two that
+  passed on any day only because they compare a part of the line (`test_an_export_cancelled_or_interrupted_says_no_package_was_written`,
+  `test_webui_sources.py::test_every_job_state_has_its_own_mark_and_words`). A test whose stamps are made from the
+  real clock (`now_stamp`, `_today_stamp`) keeps the real day; the layout walks keep it too, so on every day but the
+  fixtures' they draw the longer, dated form.
+- **2026-12-06, the owner's D1 (I.13; I.6.3, I.12's Q3): the import's results row names what ticking it would add.**
+  The box stays unticked by default. Under its counts ("4 test results and 2 data versions to add: 18 MB in the results
+  registry") and its own lines (any ▲ not-added line, then "○ Left out: …" or the ▲ duty line), a summary list says
+  which (`datasets_packages.results_named_html`): **Data versions**, the names of the
+  versions to add (one here already is not added and not named); **Test results**, each result to add under its model,
+  its run's words and its file as one unit ("disease-tuned · GATv2 2026-11-30 14:20, last.pt"), as its test, its data
+  version and when it was measured ("lab-a-cohort, measured 2026-12-01 08:00 UTC", from its run id); the first
+  `RESULTS_SHOWN` (4) named, then "And 3 more" and the rest behind "Details ›". A result here already, or one that
+  cannot be added (its ▲ line says why), is not named. The model comes from the record alone: `ImportPreview` gains
+  `results_models`, each result's ``(layout, run, file)`` by ``label/run_id``, the carried checkpoint its report names
+  by digest (I.1.5 check 6), filled whether or not a registry here could add it (`packages._result_models`). A run is
+  named again in this list after the Models row, as a result's own identity (the skill's rule 1.2). The list comes
+  after the box's own lines so that the box's state stays in view under its counts at the display floor while Import
+  package is enabled (the Datasets package walk's rule): placed first, it pushed "○ Left out: …" out of the form's view
+  at 1280 x 720 in `import-chosen`, `import-same` and `import-failed`.
+- **2026-12-06, the owner's D2 (I.13; PKM-07): the transfer folder's full path is read in Settings › Data locations.**
+  The forms keep "Drive STICK, folder shepherd". Settings › Data locations, the folder's one setting, already shows an
+  operator its path in effect (and a folder not there now, its path and its next step), and a read-only viewer "Set
+  (path hidden)" under D8 (`test_webui_data_locations.py`'s
+  `test_a_transfer_folder_not_there_now_reads_neutral_with_its_next_step`); no line or ⓘ of the package panels said
+  so. The package's ⓘ (`datasets-package`, drawn on Datasets' panel and Models' aside) gains "Settings › Data
+  locations shows the transfer folder's full path." (within `help.TEXT_BUDGET`).
+- **2026-12-06, the owner's D4 (I.13; I.10 Q2): the test data that goes is processed test data that may hold
+  case-level information, never called anonymised.** A supplied version's case source still never goes. The duty lines
+  read "Its processed test data may hold case-level information. Keeping it safe is the hospital's and your
+  responsibility." (`RESULTS_DUTY`; `RESULTS_DUTY_HERE` "… safe here …"), in place of I.6.1's, I.6.3's and I.6.6's
+  "Its test data may hold patient-level cases. …"; the import's ⓘ item reads "Its processed test data may hold
+  case-level information.", and the export's ⓘ lead "Ticked, processed test data that may hold case-level information
+  leaves here." No word of the package panel or its help calls the data anonymised or de-identified, which a test
+  pins.
+- **2026-12-06, PK-T1, PK-T2, D1, D2 and D4: the checks as run** (against `92a2594`, the head before them). PK-T1:
+  `test_folder_facts_name_the_drive_and_the_folder_never_by_path` under a base folder whose path holds a space and an
+  octal-looking backslash (`…/bt-t1 sp a\101ce`) fails at `92a2594` (`_mount_point` found `/`, as in Codex's log) and
+  passes now, and passes under the default one; `_mountinfo_field` with the space left unescaped and with the backslash
+  left unescaped each fail there. PK-T2: a probe outside the repository moved the clock of every `src` and `tests`
+  module to another day. On 2027-03-15 at `92a2594`, Codex's three tests fail and pass on 2026-12-02; now they pass on
+  both days and on the real one (2026-12-06, the related run below). Of the 18 test files of the pages that draw a
+  job's time, nothing else failed by the day but the probe's own artifacts, alike before and after: two Datasets tests
+  whose stamp a local import takes from the real clock, and two that mix file times or `time.time` with
+  `datetime.now`. Broken
+  variants, each caught: `fixture_day` holding nothing and `job_time` reading the clock itself (Codex's three and
+  `test_webui_renderers.py::test_the_pages_today_is_read_in_one_place_and_one_fixture_holds_it`), `ended_today` or
+  Build's place reading the clock itself (that test). D1:
+  `test_the_results_row_names_which_results_and_data_versions_ticking_it_adds` and
+  `test_packages_service.py::test_the_preview_names_each_test_results_model_by_the_checkpoint_its_report_names` fail
+  at `92a2594` and pass now; caught: results not to add named, versions here named, a label not escaped, no cap, the
+  list not drawn, `results_models` left empty. The Datasets package walk
+  (`test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is`) first failed with the list placed
+  before the box's lines (above) and passes now; before and after screenshots of the import preview at 1850 x 960 and
+  1280 x 720 were taken from that walk (not committed). D2 and D4: their tests fail at `92a2594` (no pointer; "patient-level
+  cases") and catch the item removed and a help text saying "anonymised". The related test files once
+  (`test_webui_package_panel.py`, `test_webui_models_export.py`, `test_packages_service.py`,
+  `test_webui_datasets_packages.py`, `test_webui_sources.py`, `test_webui_renderers.py`, `test_webui_datasets.py`,
+  `test_server_lists_packages.py`, `test_webui_help.py` and the Data locations transfer-folder test; the browser cases
+  under the lanes' slot): 465 passed. The docs tests 137 passed, the two tests that read both guides passed;
+  `lint-imports` 5 kept, 0 broken; `ruff` on the changed files: no new finding but the files' own `typing`
+  annotations (UP006, UP045).
 
 ---
 
@@ -4184,3 +4261,16 @@ once); the By family count line counts the runs listed here (a grey generation i
 two "Operator controls only" lines (the list's and the details') stand, as E.8 allows; the newer-format Details
 "Format" line is dropped (no data: P1, P4); "Exported by" reads `PackageItem.revision` and `dirty` (lane Q5). P4's
 open point on the sources' words for a folder set and refused stays open (not this lane's).
+
+### I.13 The owner's decisions of 2026-12-06 (the open points closed)
+
+*2026-12-06: taken after Codex's review of `aadf4a8` and its advice on the open points, which the owner read and
+adopted. Each closes a point that I.10 or I.12 left at its default; the Deviations above say what was built.*
+
+| # | The point | The decision | What it changes |
+|---|---|---|---|
+| D1 | I.10 Q3 and I.12's Q3 (PKM-04): the import's **Add its test results and test data** | Stays unticked by default: receiving a model is not receiving its test data. Beside the box the form says which test results and which data versions ticking it would add, not only how many. | Under the box's counts and its own line, a summary list (`datasets_packages.results_named_html`): **Data versions**, the names of those to add; **Test results**, each to add under its model (its run's words and its file) as its test (its data version and when it was measured, from its run id), the first four named and the rest behind "Details ›". The preview carries each result's model (`ImportPreview.results_models`, from the record). |
+| D2 | I.12's PKM-07 | The forms keep the transfer folder's short drive and folder names. An operator finds its full location in the existing Settings › Data locations; there is no second path setting. | Data locations already shows an operator the path in effect and a read-only viewer "Set (path hidden)" (D8). The package's ⓘ (`datasets-package`, on Datasets' panel and Models' aside alike) gains "Settings › Data locations shows the transfer folder's full path." |
+| D3 | I.10 Q1 | Allowed, with an explicit warning: which weights are missing (their file and run), which continuation on the other server is affected, and nothing silently uses other weights. | Built with PK-R1 (the Deviations of 2026-12-06). |
+| D4 | I.10 Q2 | A supplied version's case source stays not carried. That is never called anonymisation or de-identification: the processed test data a package carries can still hold case-level information. | The duty lines and both results ⓘ say "processed test data" that "may hold case-level information"; no word of the panels, the guides or this spec calls what a package carries anonymised or de-identified. |
+| D5 | BACKLOG 91's note F6: a model package carries every saved file of its runs | A "chosen checkpoint only" export is worth doing, as a separate small task; the whole run stays the default. Deploying for inference needs only the chosen weights; reproducing research and continuing training need the whole run. | No code now: BACKLOG 96. |
