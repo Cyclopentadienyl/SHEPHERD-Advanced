@@ -64,6 +64,7 @@ from src.config.server_settings import (
     GPU_LOCK_NOTICE,
     INTAKE_DIR_NOTICE,
     REGISTRY_NOTICE,
+    RESULTS_REGISTRY,
     SOURCES_DIR_NOTICE,
     TRANSFER_DIR_MISSING_NOTICE,
     TRANSFER_DIR_NOTICE,
@@ -260,22 +261,39 @@ LISTING_FAILED = "The server cannot list the workspaces folder."
 CHECK_FOLDER = f"Check the folder in {DATA_LOCATIONS}"
 #: The key of the listing's notice (a page's ``data-notice``).
 LISTING_KEY = "workspaces_listing"
+#: **The results registry set and usable, and its listing failed** (`registry_listing_notice`).
+REGISTRY_LISTING_FAILED = "The server cannot list the results registry."
+#: Where an operator checks the registry.
+CHECK_REGISTRY = f"Check the registry in {DATA_LOCATIONS}"
+#: The key of the registry listing's notice.
+REGISTRY_LISTING_KEY = "registry_listing"
 
 
-def listing_notice(problem: Optional[str]) -> Optional[Dict[str, Any]]:
-    """**The workspaces listing's problem in the message shape's parts** (the skill's §2;
-    LR2b: it was a plain sentence, `renderers.need_words` of the listing's own words, the
-    exception's text in its lead): what is so (`LISTING_FAILED`), the next step as a
-    link to where the folder is set (`CHECK_FOLDER`), and the listing's own words, already
-    without a server path (`read_workspaces`' ``problem``), as the Why row under
-    "Details ›". None for no problem. Drawn by `renderers.notice_block`."""
+def listing_notice(problem: Optional[str], *, summary: str = LISTING_FAILED,
+                   action: str = CHECK_FOLDER, key: str = LISTING_KEY,
+                   name: str = WORKSPACES_FOLDER) -> Optional[Dict[str, Any]]:
+    """**A listing's problem in the message shape's parts** (the skill's §2; LR2b: it was a
+    plain sentence, `renderers.need_words` of the listing's own words, the exception's text in
+    its lead): what is so (`summary`: the workspaces folder's, `LISTING_FAILED`, by default),
+    the next step as a link to where the setting is set (`action`), and the listing's own
+    words, already without a server path (`read_workspaces`' ``problem``), as the Why row under
+    "Details ›". None for no problem. Drawn by `renderers.notice_block`. One shape for every
+    listing a setting names (`registry_listing_notice`: the review of LR2b, R2-TR-5)."""
     if not problem:
         return None
-    return {"key": LISTING_KEY, "kind": "error", "summary": LISTING_FAILED,
-            "short": _short(LISTING_FAILED), "action": CHECK_FOLDER,
-            "target": DATA_LOCATIONS_TARGET,
+    return {"key": key, "kind": "error", "summary": summary, "short": _short(summary),
+            "action": action, "target": DATA_LOCATIONS_TARGET,
             "details": (f"Why: {' '.join(str(problem).split())}",), "ref": (), "cause": None,
-            "name": WORKSPACES_FOLDER}
+            "name": name}
+
+
+def registry_listing_notice(problem: Optional[str]) -> Optional[Dict[str, Any]]:
+    """**The results registry's listing problem in parts** (`listing_notice`): the registry
+    set and usable as a setting, and its listing failed (its words, without a server path,
+    under "Details ›"). Datasets, its Evaluation data import and Test drew it as a plain
+    sentence after a fixed prefix ("No registry is listed: …", "No version is listed: …")."""
+    return listing_notice(problem, summary=REGISTRY_LISTING_FAILED, action=CHECK_REGISTRY,
+                          key=REGISTRY_LISTING_KEY, name=RESULTS_REGISTRY)
 
 
 def setting_notice(setting: Any) -> Optional[Dict[str, Any]]:
@@ -526,8 +544,11 @@ __all__ = [
     "BOUND_ROLES",
     "CHANGED_CONTENTS",
     "CHECK_FOLDER",
+    "CHECK_REGISTRY",
     "LISTING_FAILED",
     "LISTING_KEY",
+    "REGISTRY_LISTING_FAILED",
+    "REGISTRY_LISTING_KEY",
     "LOCK_NOT_USABLE",
     "MISSING_NOTICES",
     "NOTICES",
@@ -538,6 +559,7 @@ __all__ = [
     "binding_state",
     "contents_reason",
     "listing_notice",
+    "registry_listing_notice",
     "lock_notice",
     "manifest_facts",
     "manifest_state",

@@ -1220,7 +1220,7 @@ button.shep-i:focus-visible { outline: 2px solid var(--shep-accent); outline-off
   border-bottom-width: 2px; border-radius: 5px; background: var(--shep-panel-2); color: var(--shep-text-2); line-height: 20px;
 }
 button.shep-copy {
-  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 6px;
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border-radius: 6px;
   border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text-2); font-size: var(--shep-key-size); cursor: pointer;
   vertical-align: middle; white-space: nowrap;
 }

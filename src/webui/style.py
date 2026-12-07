@@ -795,7 +795,7 @@ span.shep-note { display: inline-block; }
 .shep-field-row > .form > fieldset.block, .shep-field-row > fieldset.block { align-self: flex-end !important; }
 .shep-field-row > button {
   align-self: flex-end !important; flex: none !important; width: auto !important; min-width: max-content !important;
-  height: var(--shep-field-box-h) !important; min-height: 0 !important; margin: 0 0 var(--shep-field-pad-b) !important;
+  height: auto !important; min-height: var(--shep-field-box-h) !important; margin: 0 0 var(--shep-field-pad-b) !important;
   padding: 0 14px !important;
 }
 .shep-field-row > button.shep-icon-btn { min-width: var(--shep-field-box-h) !important; width: var(--shep-field-box-h) !important; padding: 0 !important; }
@@ -878,7 +878,7 @@ span.shep-note { display: inline-block; }
    its column's width (the sweep's L7, SW-LK3: Datasets' "Not admitted: Gene,
    Patients-like-me ›" made the Measurements column 280 px, the versions table scrolled
    sideways and the chevron was cut). */
-.shep-more > summary { cursor: pointer; color: var(--shep-accent-text); width: fit-content; max-width: 100%; min-height: 24px; line-height: 24px; list-style: none; }
+.shep-more > summary { cursor: pointer; color: var(--shep-accent-text); width: fit-content; max-width: 100%; min-height: 24px; line-height: 1.5rem; list-style: none; }
 .shep-more > summary::-webkit-details-marker { display: none; }
 .shep-more > summary:hover { text-decoration: underline; }
 /* Keyboard focus on every button, link and disclosure (Gradio's buttons, an
@@ -936,7 +936,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .shep-rec-tile-l, .shep-rec-tile-n { font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-rec-tile-v { font-size: var(--shep-title-size); font-weight: 600; font-variant-numeric: tabular-nums; }
 .shep-rec-fold { font-size: var(--shep-body-size); overflow-wrap: anywhere; }
-.shep-rec-fold > summary { cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; color: var(--shep-text-2); }
+.shep-rec-fold > summary { cursor: pointer; min-height: 24px; line-height: 1.5rem; width: max-content; max-width: 100%; color: var(--shep-text-2); }
 .shep-rec-fold[open] > summary { margin-bottom: 4px; }
 .shep-rec-ln { line-height: 1.45; }
 .shep-rec-notes ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--shep-body-size); }

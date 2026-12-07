@@ -123,6 +123,7 @@ from src.webui.components.workspaces import (
     manifest_facts,
     read_workspaces,
     redact,
+    registry_listing_notice,
     setting_notice,
     version_row,
     workspace_binding,
@@ -258,8 +259,12 @@ def _read_versions(root: Any) -> tuple:
 
     listing = list_cohort_versions(contents=True)
     problem = redact(listing.problem, root) if listing.problem else None
-    return ([version_row(item) for item in listing.items], problem,
-            setting_notice(cohort_registry()) if problem else None)
+    # The setting's own notice where the setting is the cause, else the listing's problem in
+    # parts (`registry_listing_notice`; the review of LR2b, R2-TR-5: "No registry is listed:
+    # …" and "No version is listed: …" were plain sentences after a fixed prefix).
+    notice = (setting_notice(cohort_registry()) or registry_listing_notice(problem)
+              if problem else None)
+    return [version_row(item) for item in listing.items], problem, notice
 
 
 def _bound_versions(row: Mapping[str, Any], versions: List[Mapping[str, Any]],
@@ -706,13 +711,9 @@ def versions_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     bound = [versions[label] for label in mine.get("bound") or [] if label in versions]
     title = (f'<div class="shep-ds-vt">Data versions <span class="shep-muted">'
              f'({len(bound)})</span></div>')
-    problem = data.get("registry_problem")
-    if problem and data.get("registry_notice"):
+    if data.get("registry_problem") and data.get("registry_notice"):
         said = r.notice_block(data["registry_notice"], go=not data.get("notice"))
         return f'<div class="shep-ds-versions">{title}{said}</div>'
-    if problem:
-        return (f'<div class="shep-ds-versions">{title}<div class="shep-reason">No registry is '
-                f"listed: {r.e(problem)}</div></div>")
     if mine.get("problem"):
         return (f'<div class="shep-ds-versions">{title}<div class="shep-reason">Not checked '
                 f"against the registry: {r.e(mine['problem'])}.</div></div>")

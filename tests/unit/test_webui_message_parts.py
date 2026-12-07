@@ -214,6 +214,45 @@ def test_the_listing_problem_reaches_training_in_its_parts():
     assert "PermissionError" not in drawn.text["lead"] + drawn.text["step"]
 
 
+def test_the_registry_listing_problem_reaches_each_page_in_its_parts(monkeypatch):
+    """**The regression** (the review of LR2b, R2-TR-5; fails on eff7330): with the results
+    registry set and usable and its listing failed, Datasets said "No registry is listed:
+    <its words>", Evaluation data import "✕ No version is listed: <its words>" and Test the
+    words as a reason line, each a plain sentence. Each draws the registry listing's notice
+    now (`workspaces.registry_listing_notice`, the one `listing_notice` shape): what is so,
+    where to check, the listing's own words under "Details ›", none of them in the lead."""
+    from types import SimpleNamespace
+
+    from src.api.services import server_lists
+    from src.config import server_settings
+    from src.webui.components import datasets_page as dsp
+    from src.webui.components import evaluation_import as ev
+    from src.webui.components import test_page as tp
+    from src.webui.components import workspaces as w
+
+    problem = "the registry <registry> cannot be listed (PermissionError: denied)"
+    monkeypatch.setattr(server_lists, "list_cohort_versions",
+                        lambda *a, **k: SimpleNamespace(items=[], problem=problem))
+    monkeypatch.setattr(server_settings, "cohort_registry",
+                        lambda: SimpleNamespace(available=True, unset=False, missing=False,
+                                                variable="SHEPHERD_REGISTRY"))
+    versions, said, notice = dsp._read_versions(None)
+    assert versions == [] and said == problem and notice == w.registry_listing_notice(problem)
+    data = {"registry_problem": said, "registry_notice": notice, "versions": [], "rows": [],
+            "notice": None}
+    drawn = {"datasets": dsp.versions_html(data, {"versions": {}}),
+             "import": ev.workspace_line_html(data, None),
+             "test": tp.version_html({"versions": [], "versions_problem": problem, "roots": []},
+                                     None, None)}
+    for page, html in drawn.items():
+        parts = _parts(html)
+        assert parts.notices == [w.REGISTRY_LISTING_KEY], (page, html)
+        assert " ".join(parts.text["lead"].split()) == w.REGISTRY_LISTING_FAILED, page
+        assert "PermissionError" in parts.text["details"], page
+        assert "PermissionError" not in parts.text["lead"] + parts.text["step"], page
+        assert "No registry is listed" not in html and "No version is listed" not in html
+
+
 # ---------------------------------------------------------------------------
 # Live roles
 # ---------------------------------------------------------------------------
@@ -235,3 +274,35 @@ def test_every_notice_carries_its_live_role():
     assert _parts(block).roles == ["status"]
     alert = refusal_notice(every_refusal()["not_loopback"])
     assert _parts(r.notices_block([notice_view(REGISTRY_NOTICE), alert])).roles == ["alert"]
+
+
+def test_a_handlers_own_notice_carries_the_same_live_role(monkeypatch):
+    """**The regression** (the review of LR2b, R2-TR-4; fails on eff7330): in the slot where
+    D8's refusal is an ``alert``, the handler's own outcome (`training_console.notice_html`:
+    Training's Start and Stop, the drawer's Start, Fine-tune's Start) had no role at all, so a
+    refusal was announced for one cause and silent for another. A refusal or failure of the
+    reader's act is an ``alert``, a plain state a ``status``."""
+    from src.webui.components import training_console as tc
+
+    class Allowed:
+        allowed, condition, refusal = True, None, None
+
+    def role(html):
+        return re.findall(r'role="(\w+)"', html)
+
+    # Start refused before anything runs, as `_on_start` draws it (and Fine-tune's Start).
+    assert role(tc.notice_html(tc._start({}, "", "cpu", [], []), mark="error")) == ["alert"]
+    monkeypatch.setattr(tc.training_manager, "get_status",
+                        lambda: {"status": "running", "job_id": "j1"})
+    monkeypatch.setattr(tc.training_manager, "stop_training",
+                        lambda job_id=None: {"success": True, "outcome": None})
+    stopped, _mode = tc.confirm_stop(Allowed(), {"confirm": "j1"})
+    assert role(stopped) == ["status"] and "Stopped." in stopped
+    monkeypatch.setattr(tc.training_manager, "stop_training",
+                        lambda job_id=None: {"success": False, "error": "busy"})
+    failed, _mode = tc.confirm_stop(Allowed(), {"confirm": "j1"})
+    assert role(failed) == ["alert"]
+    wrong, _mode = tc.confirm_stop(Allowed(), {"confirm": "another"})
+    assert role(wrong) == ["alert"]
+    assert role(tc.notice_html("Nothing to stop: no training job is running.", mark=None)) \
+        == ["status"]

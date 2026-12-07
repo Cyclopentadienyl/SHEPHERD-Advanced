@@ -302,8 +302,6 @@ def workspace_line_html(data: Mapping[str, Any], name: Any) -> str:
     cause = setting_cause(data)
     if cause:
         return r.notice_block(cause)
-    if data.get("registry_problem"):
-        return r.marked_line("error", f"No version is listed: {data['registry_problem']}")
     row = _row(data, name)
     if row is None:
         return (f'<p class="shep-ds-what">{e(NO_WORKSPACE if not data.get("rows") else CHOOSE_A_WORKSPACE)}'
@@ -438,9 +436,11 @@ def open_state(data: Mapping[str, Any], name: Any, access: Mapping[str, Any]
     update = gated(IMPORT_OPEN, allowed, interactive=can)
     if not allowed:
         return update, r.phrase_line("d8", control=OPEN_ID, lock=True)
-    if cause:
-        return update, r.phrase_line(cause, control=OPEN_ID)
+    said = r.phrase_line(cause, control=OPEN_ID) if cause else ""
+    if said:
+        return update, said
     if data.get("registry_problem"):
+        # The registry's listing failed (its notice has no setting's phrase): the need.
         return update, r.marked_line("neutral", r.need_words("a usable results registry"))
     if _row(data, name) is None:
         return update, r.marked_line("neutral", NO_WORKSPACE if not data.get("rows")
@@ -701,7 +701,8 @@ def preview_html(preview: Optional[Mapping[str, Any]], changed: Sequence[str] = 
         ("Workspace", e(binding.get("workspace")) + " "
          + r.fingerprint_value(binding.get("fingerprint"), what="dataset fingerprint",
                                copy=False)),
-        ("Kind and role", f"{r.kind_label(kind)}, {r.ident_html(preview.get('role'))}"),
+        ("Kind and role",
+         r.closed_html(r.kind_label(kind), ", ", r.ident_html(preview.get("role")))),
     ]
     if kind == SUPPLIED:
         source = preview.get("source") or {}

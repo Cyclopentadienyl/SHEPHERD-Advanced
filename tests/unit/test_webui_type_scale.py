@@ -87,6 +87,26 @@ def test_every_style_sheet_sizes_its_text_by_the_tokens():
     assert not re.search(r"(?:^|[},])\s*(?:html|:root)\s*\{[^}]*font-size", css)
 
 
+def test_no_shared_box_of_a_line_of_text_keeps_a_px_line_or_height():
+    """**The regression** (the review of LR2b, R2-TR-3; fails on eff7330): the shared rules for
+    a Details › summary, a record fold's summary and a version's units kept a 24 px line, and
+    Copy and a field row's button a px height, so text that follows the reader's setting stood
+    out of them or overlapped its own lines. Their lines are in rem (24 px at the default) and
+    their boxes grow with their words (a min-height). The Models page's own copies of the
+    summary rule go with the page in LR3b."""
+    from src.webui.components import help as help_module
+    from src.webui.components import renderers
+    from src.webui.style import SHELL_CSS
+
+    sheets = re.sub(r"/\*.*?\*/", "", SHELL_CSS + help_module.HELP_CSS
+                    + renderers.version_units_css(".page"), flags=re.S)
+    assert re.findall(r"summary\s*\{[^}]*line-height:\s*\d+px", sheets) == []
+    copy = re.search(r"button\.shep-copy\s*\{([^}]*)\}", sheets).group(1)
+    field = re.search(r"\.shep-field-row > button\s*\{([^}]*)\}", sheets).group(1)
+    assert "min-height: 28px" in copy and not re.search(r"(?<!-)height:\s*28px", copy)
+    assert "min-height: var(--shep-field-box-h)" in field and "height: auto" in field
+
+
 def test_no_markup_or_script_sets_a_size_of_its_own():
     """No inline style sizes text, and no script writes a font size or draws text at a px size
     (the head's scripts and the chart module: its axes take the key size from the plot's box)."""
@@ -189,6 +209,28 @@ const MEASURE = () => {
       await page.keyboard.press('Escape');
       break;
     }
+    // The shared boxes that hold a line of text (the review of LR2b, R2-TR-3): a Details ›
+    // summary, a record fold's summary, Copy and a field row's button, drawn in the page by the
+    // dashboard's own sheets: each line as tall as its text at least, each text inside its box.
+    m.boxes = await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.innerHTML = '<div style="width: 260px"><details class="shep-more"><summary>Details › of a summary '
+        + 'long enough to wrap</summary></details><details class="shep-rec-fold"><summary>Earlier records, '
+        + 'three of them</summary></details><button class="shep-copy"><span class="shep-copy-label">Copy'
+        + '</span></button></div><div class="shep-field-row"><button>Start</button></div>';
+      document.querySelector('.gradio-container').appendChild(host);
+      const read = (sel) => {
+        const e = host.querySelector(sel), cs = getComputedStyle(e), range = document.createRange();
+        range.selectNodeContents(e);
+        const box = e.getBoundingClientRect(), text = range.getBoundingClientRect();
+        return { font: parseFloat(cs.fontSize), line: parseFloat(cs.lineHeight) || null,
+                 height: Math.round(box.height), inside: text.top >= box.top - 0.5 && text.bottom <= box.bottom + 0.5 };
+      };
+      const out = { more: read('.shep-more > summary'), fold: read('.shep-rec-fold > summary'),
+                    copy: read('button.shep-copy'), field: read('.shep-field-row > button') };
+      host.remove();
+      return out;
+    });
     seen[size] = m;
     await ctx.close();
     fs.rmSync(profile, { recursive: true, force: true });
@@ -203,7 +245,8 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
     tokens 20, 15 and 14; a label and a key 14; a value, an input, a tab, a table cell and the
     bubble's text 15) and every one of them, and every text Models draws, exactly doubled at
     32 px, none under the 14 px floor read as 0.875rem of the setting. On 0d4d1a0 (px tokens
-    and theme) every size stayed put at 32 px."""
+    and theme) every size stayed put at 32 px. The shared boxes of a line of text (a Details ›
+    summary, a record fold, Copy, a field row's button) grow with it."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.models_states import build_world, use_state
@@ -237,4 +280,14 @@ def test_the_text_follows_the_browsers_default_font_size_in_a_browser(tmp_path):
     floor = 0.875 * 32
     small = [(k[-80:], v) for k, v in at32["texts"].items() if min(v) < floor]
     assert not small, small
+    # The shared boxes of a line of text (the review of LR2b, R2-TR-3; fails on eff7330, whose
+    # summaries kept a 24 px line under 30 px text and whose Copy and field-row buttons kept
+    # their px heights): today's at the default, growing with the setting.
+    assert (at16["boxes"]["more"]["line"], at16["boxes"]["fold"]["line"]) == (24, 24)
+    assert (at16["boxes"]["copy"]["height"], at16["boxes"]["field"]["height"]) == (28, 41)
+    for size, boxes in (("16", at16["boxes"]), ("32", at32["boxes"])):
+        for name in ("more", "fold"):
+            assert boxes[name]["line"] >= boxes[name]["font"], (size, name, boxes[name])
+        for name in ("copy", "field"):
+            assert boxes[name]["inside"], (size, name, boxes[name])
 

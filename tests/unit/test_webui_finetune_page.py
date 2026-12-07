@@ -554,7 +554,7 @@ def test_start_refuses_what_it_cannot_send_and_starts_nothing(root, operator, st
         assert "Start would refuse" not in beside
     else:
         assert beside == gr_update() and words in said and "Not started" in said
-        assert said.startswith('<span class="shep-notice-t"><span class="shep-st shep-st-error">')
+        assert said.startswith('<span class="shep-notice-t" role="alert"><span class="shep-st shep-st-error">')
 
 
 @pytest.mark.parametrize("name", ["task_loss_weight", "lp_loss_weight", "candidate_sample_size",

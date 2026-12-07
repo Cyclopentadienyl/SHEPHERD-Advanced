@@ -3333,8 +3333,9 @@ def field_path_words(path: Any) -> str:
 def _spec_value_html(path: str, value: Any) -> str:
     """A model spec field's value, escaped: in its words (`setting_words`),
     and a text recorded as it is (an identifier: "graph_layer_norm+batch_norm",
-    "reference/v1") kept whole in code style (`ident_html`), never broken
-    inside its name."""
+    "reference/v1") as one unit in code style (`ident_html`): it moves whole
+    where a line holds it, wraps before its own separators otherwise, and is
+    never cut."""
     words = setting_words(path, value)
     return ident_html(words) if isinstance(value, str) and words == value else e(words)
 
@@ -3762,14 +3763,18 @@ def version_kind_words(version: Mapping[str, Any]) -> Optional[str]:
     return label_words(version_words(kind, version.get("role")))
 
 
-def kind_label(kind: Any) -> str:
+def kind_label(kind: Any) -> Unit:
     """**A data kind as a label names it** (escaped HTML): "Supplied cohort
     version", "KG edge set", "Generated split" (`caveats.DATA_KIND_WORDS`, the
     one wording of a kind), or Unknown beside its recorded name for a kind this
-    build does not read."""
+    build does not read. A `Unit`, so in a line (`closed_html`) the punctuation
+    after it closes it: the recorded name ends in an identifier's unit, and a
+    comma drawn after that unit could start a line (BACKLOG 99's pattern; the
+    review of LR2b, R2-TR-7: the import preview's "Kind and role")."""
     if kind in DATA_KIND_WORDS:
-        return e(label_words(DATA_KIND_WORDS[kind]))
-    return f'{status_mark("neutral", UNKNOWN)} {ident_html(kind)}'
+        return Unit.wrapping(e(label_words(DATA_KIND_WORDS[kind])), "")
+    mark, name = status_mark("neutral", UNKNOWN), ident_html(kind)
+    return Unit(f"{mark} {name}", lambda marks: f"{mark} {name.closed(marks)}")
 
 
 def version_choices(versions: Sequence[Mapping[str, Any]]) -> List[Tuple[str, Any]]:
@@ -3846,10 +3851,11 @@ def version_units_css(scope: str) -> str:
     """**The style of `version_counts_html`'s units**, one rule for every page that draws
     them (Test's version, Datasets › Evaluation data's details), scoped to the page
     (`scope`, its page's selector): its key-and-meta size, and its disclosure's title a
-    24 px target as wide as its words."""
+    24 px target as wide as its words, its line the type's (1.5rem: 24 px at the browser's
+    default 16 px, and as the reader's setting grows, so a wrapped title never overlaps)."""
     return (f"{scope} .shep-version-units {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}\n"
             f"{scope} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; "
-            "line-height: 24px; width: max-content; max-width: 100%; }")
+            "line-height: 1.5rem; width: max-content; max-width: 100%; }")
 
 
 def admitted_measurements(version: Mapping[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:

@@ -195,6 +195,7 @@ from src.webui.components.workspaces import (
     contents_reason,
     path_roots,
     redact_server as redact,
+    registry_listing_notice,
     version_row,
     workspace_binding,
 )
@@ -1038,10 +1039,14 @@ def version_html(page: Mapping[str, Any], label: Optional[str],
         return ""
     version = find(page.get("versions") or [], "label", label)
     if version is None:
-        why = page.get("versions_problem") or (
-            "No data version is in the registry yet: import one with “Import a version…”."
-            if not page.get("versions") else "No data version is chosen.")
-        return _reason_html(redact(why, page.get("roots") or []))
+        if page.get("versions_problem"):
+            # The registry's listing failed: its notice in parts, its words under Details (the
+            # review of LR2b, R2-TR-5: they were the line itself).
+            return r.notice_block(registry_listing_notice(
+                redact(page["versions_problem"], page.get("roots") or [])))
+        why = ("No data version is in the registry yet: import one with “Import a version…”."
+               if not page.get("versions") else "No data version is chosen.")
+        return _reason_html(why)
     roots = page.get("roots") or []
     if version.get("problem"):
         return _reason_html("This version cannot be read: "

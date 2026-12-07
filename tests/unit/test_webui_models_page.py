@@ -4138,7 +4138,13 @@ def test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_bro
     smaller. The sweep's L7 check (D13): at 1850 x 960 every older run's
     "recorded epoch" words stood on two lines, doubling its row, while the
     Model column had room; they read as one line where the whole tree still
-    fits with them so (`style.CELL_ROOMY`), and wrap where it would not."""
+    fits with them so (`style.CELL_ROOMY`), and wrap where it would not.
+    LR2a (2026-12-07) and the review of LR2b (R2-TR-2), decided by LR-D2's order (wrap
+    first, fold optional columns when wrapping is not enough) and LR-S (no "this window
+    has so many columns" pin): a long run name now wraps at its pieces, so at 1366 x 768
+    the whole tree may fit with every column; the pin here is the invariant (Model, Task and
+    Operation drawn, optional columns all or none, nothing sideways), and which form a window
+    shows goes to LR1f's visual review."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -4167,7 +4173,8 @@ def test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_bro
         assert seen[size]["list"] >= seen[size]["detail"], (size, seen[size])
     assert laptop["optional"] == ["Epochs", "Files", "Fingerprint"] == column["optional"], seen
     assert laptop["layout"] == "side" and laptop["sideways"] <= 0, laptop
-    assert laptop["drawn"] == 0 and laptop["heads"] == ["Model", "Task", "Operation"], laptop
+    assert laptop["heads"][:3] == ["Model", "Task", "Operation"] and laptop["drawn"] in (0, 3), laptop
+    assert laptop["heads"][3:] == (laptop["optional"] if laptop["drawn"] else []), laptop
     assert column["layout"] == "stack" and column["drawn"] == 3 and column["sideways"] <= 0, column
     wide, mid = seen["chosen 1850x960"], seen["chosen 1550x830"]
     assert wide["fits"] and wide["drawn"] == 3 and wide["sideways"] <= 0, wide

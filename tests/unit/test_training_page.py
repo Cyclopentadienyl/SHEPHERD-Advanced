@@ -2497,7 +2497,8 @@ def test_each_notice_is_drawn_by_its_kind_a_refusal_with_its_mark_a_state_plain(
     monkeypatch.setattr(tc.training_manager, "stop_training",
                         lambda job_id=None: {"success": True, "outcome": None})
     stopped, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"})
-    assert stopped.startswith('<span class="shep-notice-t">Stopped.') and "shep-st" not in stopped
+    assert stopped.startswith('<span class="shep-notice-t" role="status">Stopped.') \
+        and "shep-st" not in stopped
     monkeypatch.setattr(tc.training_manager, "stop_training",
                         lambda job_id=None: {"success": False, "error": "<b>busy</b>"})
     failed, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"})
@@ -2593,7 +2594,8 @@ def test_the_notice_escapes_the_server_text_it_carries(root, monkeypatch, operat
     error in it is escaped (`notice_html`), for Start, Stop and Continue
     Training alike."""
     assert tc.notice_html("", mark=None) == "" and tc.notice_html(None, mark="error") == ""
-    assert tc.notice_html(TAG, mark=None) == f'<span class="shep-notice-t">{tc.r.e(TAG)}</span>'
+    assert tc.notice_html(TAG, mark=None) == \
+        f'<span class="shep-notice-t" role="status">{tc.r.e(TAG)}</span>'
     # Start: the runner's refusal, and a workspace that is not trainable.
     monkeypatch.setattr(tc.training_manager, "start_training",
                         lambda config, **k: {"success": False, "error": f"{TAG} refused"})
@@ -3483,7 +3485,7 @@ def test_the_drawers_notice_is_a_refusal_with_the_shared_mark():
     amber is drawn for it."""
     said = "Not started: the job runner refused it."
     assert tc.notice_html(said, mark="error") == (
-        f'<span class="shep-notice-t">{r.status_mark("error", said)}</span>')
+        f'<span class="shep-notice-t" role="alert">{r.status_mark("error", said)}</span>')
     assert tc.notice_html("", mark="error") == ""
     rule = [b for sel, b in _rules(tc.PAGE_CSS, "#shep-train-drawer-notice")
             if sel == f"{tc._PAGE} #shep-train-drawer-notice"]

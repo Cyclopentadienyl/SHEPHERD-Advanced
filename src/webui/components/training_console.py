@@ -317,8 +317,9 @@ def _save_training_config(data_dir: str, request: gr.Request) -> str:
         with open(TRAINING_CONFIG_FILE, "w") as f:
             json.dump({"data_dir": stripped}, f, indent=2)
         return "Training path config saved."
-    except Exception as e:
-        return f"Failed to save: {e}"
+    except Exception:  # noqa: BLE001 - the WebUI skill's §9b: its text (a path) to the log
+        logger.exception("The training path config could not be saved")
+        return "Not saved: the file could not be written. The error is in the service log."
 
 
 # =============================================================================
@@ -1236,7 +1237,9 @@ def spec_facts_html() -> str:
     skill's §4): the architecture, when this build implements one
     (`architecture_choices`; with more it is a choice), and each text field
     of the reference base spec (`spec_form_fields`), each by the form's name
-    of it (`spec_key_words`), its value kept whole in code style."""
+    of it (`spec_key_words`), its value one identifier unit in code style
+    (`renderers.ident_html`: it moves whole where a line holds it, wraps
+    before its own separators otherwise, and is never cut)."""
     choices = architecture_choices()
     rows = [(spec_key_words(ARCHITECTURE), r.e(choices[0][0]))] if len(choices) == 1 else []
     rows += [(spec_key_words(field.path), r.ident_html(r.setting_words(field.path,
@@ -3308,11 +3311,17 @@ def notice_html(text: Any, *, mark: Optional[str]) -> str:
     of a refusal; a warning ``"warn"``, ▲; a plain state (a stop done, a job
     already ended, nothing to stop) None, plain text with no mark or colour,
     since a normal state is quiet (`renderers.status_mark`, the skill's
-    §6)."""
+    §6). **Its live role is the shared notice's** (WCAG 4.1.3; the review of
+    LR2b, R2-TR-4: a refusal in parts was announced and the same slot's own
+    refusal was not): a refusal or failure of the reader's own act (``"error"``)
+    ``role="alert"``, any other ``role="status"``, as `renderers.notice_block`
+    gives them, until LR3a and LR4 move these notices onto it."""
     said = "" if text is None else str(text)
     if not said:
         return ""
-    return f'<span class="shep-notice-t">{r.status_mark(mark, said) if mark else r.e(said)}</span>'
+    role = r.ALERT if mark == "error" else r.STATUS
+    return (f'<span class="shep-notice-t" role="{role}">'
+            f'{r.status_mark(mark, said) if mark else r.e(said)}</span>')
 
 
 def _on_banner_click(dismissed, cache, evt: gr.EventData):

@@ -3738,7 +3738,10 @@ def test_the_field_rows_share_one_class_and_two_tokens(built):
 
     assert "--shep-field-box-h: 41px; --shep-field-pad-b: 10px;" in SHELL_CSS
     button = _rule(SHELL_CSS, ".shep-field-row > button")
-    assert "height: var(--shep-field-box-h) !important" in button
+    # A box as tall as the fields' at least, growing with its words (LR2h; the review of LR2b,
+    # R2-TR-3: a fixed height left a larger text standing out of it).
+    assert "min-height: var(--shep-field-box-h) !important" in button
+    assert "height: auto !important" in button
     assert "margin: 0 0 var(--shep-field-pad-b) !important" in button
     assert '"shep-ft-parent-row", "shep-field-row"' in Path(finetune_page.__file__).read_text()
     demo, _ctx = built
