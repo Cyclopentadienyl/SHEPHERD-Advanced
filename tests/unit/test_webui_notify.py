@@ -161,6 +161,20 @@ def test_gradios_toast_wrap_is_in_the_inventory_and_placed_by_the_shell():
     assert "#shep-help-bubble, .toast-wrap'" in shell.SHELL_HEAD    # a toast lays nothing out
 
 
+def test_the_shells_script_declares_each_of_its_constants_once():
+    """The toasts' place shares the shell's one script scope: its first version named its
+    selector ``WRAP``, the name of the layout pass's own attribute, and every pass then threw in
+    ``spans()`` before it measured the header (the header test at 1280 px found it unwrapped)."""
+    import re
+    from collections import Counter
+
+    from src.webui import shell
+
+    names = re.findall(r"(?:\bvar|,)\s+([A-Z][A-Z0-9_]*)\s*=", shell.SHELL_HEAD)
+    assert names and [n for n, c in Counter(names).items() if c > 1] == []
+    assert "TOAST_WRAP = '.toast-wrap'" in shell.SHELL_HEAD
+
+
 # ---------------------------------------------------------------------------
 # Unexpected errors (part 2)
 # ---------------------------------------------------------------------------

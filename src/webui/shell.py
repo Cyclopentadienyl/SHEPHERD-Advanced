@@ -1961,7 +1961,7 @@ _SHELL_JS = r"""
   // under the header when that control lies under it on the footer. A control under it both
   // ways keeps it where it is. A toast takes no focus, and its arrival lays nothing out
   // (`LAYS_NOTHING`): only this is measured again, then once more when its slide-in has ended.
-  var TOASTS = '__TOASTS__', WRAP = '.toast-wrap', pressed = null;
+  var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap', pressed = null;
   var IN_USE = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [tabindex]';
   function headBottom() {
     var parts = document.querySelectorAll('#shep-brand, #shep-chips, #shep-nav > .tab-wrapper, #shep-research-nav > .tab-wrapper');
@@ -1983,7 +1983,7 @@ _SHELL_JS = r"""
   function overlaps(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
   function inUse() {
     var found = [], focused = document.activeElement;
-    if (focused && focused !== document.body && focused !== document.documentElement && !focused.closest(WRAP)) { found.push(focused); }
+    if (focused && focused !== document.body && focused !== document.documentElement && !focused.closest(TOAST_WRAP)) { found.push(focused); }
     if (pressed && pressed.isConnected && found.indexOf(pressed) < 0) { found.push(pressed); }
     var boxes = [];
     for (var i = 0; i < found.length; i++) {
@@ -1996,7 +1996,7 @@ _SHELL_JS = r"""
     var root = document.documentElement, top = headBottom(), bottom = viewBottom(), room = footRoom(bottom);
     root.style.setProperty('__TOAST_TOP__', top + 'px');
     root.style.setProperty('__TOAST_BOTTOM__', room + 'px');
-    var wrap = document.querySelector(WRAP);
+    var wrap = document.querySelector(TOAST_WRAP);
     var items = wrap ? wrap.querySelectorAll('.toast-body') : [];
     if (!items.length) { return; }
     var box = null;
@@ -2022,7 +2022,7 @@ _SHELL_JS = r"""
   }
   document.addEventListener('pointerdown', function (e) {
     var c = e.target && e.target.closest ? e.target.closest(IN_USE) : null;
-    if (c && !c.closest(WRAP)) { pressed = c; }
+    if (c && !c.closest(TOAST_WRAP)) { pressed = c; }
   }, true);
   document.addEventListener('focusin', toastsSoon, true);
   var queued = false;
@@ -2054,7 +2054,7 @@ _SHELL_JS = r"""
     for (var i = 0; i < records.length; i++) {
       var t = records[i].target;
       var el = t && t.nodeType === 1 ? t : (t ? t.parentElement : null);
-      if (el && el.closest(WRAP)) { return true; }
+      if (el && el.closest(TOAST_WRAP)) { return true; }
     }
     return false;
   }
