@@ -326,7 +326,9 @@ def test_what_fails_in_starting_a_child_never_stops_the_monitor(base, popen, mon
     children = manager.get_status()["finetune"]["children"]
     assert [(c["task"], c["status"]) for c in children] == [("disease", "completed"),
                                                            ("gene", "refused")]
-    assert "could not be started (the run directory vanished)" in children[1]["error"]
+    # Said in the shared words, its text in the service log (the WebUI skill's §9b; NEW-2).
+    assert f"could not be started ({tm.UNEXPECTED_IN_LOG})" in children[1]["error"]
+    assert "the run directory vanished" not in children[1]["error"]
     assert manager.get_status()["status"] == "completed"
 
 

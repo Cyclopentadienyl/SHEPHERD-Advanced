@@ -302,41 +302,107 @@ def test_on_the_dashboard_the_guard_draws_only_in_a_line_a_listener_declares(mon
 
 
 def _formats_its_exception(handler: ast.ExceptHandler) -> list[int]:
-    """The lines of `handler`'s body that put its exception into a value (an f-string field, a
-    ``str()``/``repr()`` of it, ``format``), outside a call to a logger."""
+    """The lines of `handler`'s body that put its exception into a value, outside a call to a
+    logger: an f-string field, a ``str()``, ``repr()`` or ``format()`` of it, a ``.format()``
+    given it, or a ``%`` that formats it (the recheck of the LR2 roots lane, NEW-2: the first
+    version caught only the f-string field and ``str()``/``repr()``)."""
     found = []
     logged = set()
     for sub in ast.walk(ast.Module(body=handler.body, type_ignores=[])):
         if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) \
                 and isinstance(sub.func.value, ast.Name) and sub.func.value.id in {"logger", "logging", "log"}:
             logged.update(id(n) for n in ast.walk(sub))
+
+    def its(node: ast.AST) -> bool:
+        return isinstance(node, ast.Name) and node.id == handler.name
+
     for sub in ast.walk(ast.Module(body=handler.body, type_ignores=[])):
         if id(sub) in logged:
             continue
-        if isinstance(sub, ast.FormattedValue) and isinstance(sub.value, ast.Name) \
-                and sub.value.id == handler.name:
+        if isinstance(sub, ast.FormattedValue) and its(sub.value):
             found.append(sub.value.lineno)
-        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id in {"str", "repr"} \
-                and sub.args and isinstance(sub.args[0], ast.Name) and sub.args[0].id == handler.name:
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) \
+                and sub.func.id in {"str", "repr", "format"} and sub.args and its(sub.args[0]):
+            found.append(sub.lineno)
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "format" \
+                and any(its(arg) for arg in [*sub.args, *(k.value for k in sub.keywords)]):
+            found.append(sub.lineno)
+        if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.Mod) \
+                and isinstance(sub.left, (ast.Constant, ast.JoinedStr)) \
+                and (its(sub.right) or (isinstance(sub.right, (ast.Tuple, ast.List))
+                                        and any(its(x) for x in sub.right.elts))):
             found.append(sub.lineno)
     return found
 
 
+def test_the_scan_reads_every_way_an_exception_is_formatted():
+    """The scan's own check (the recheck of the LR2 roots lane, NEW-2): each form that puts the
+    exception into a value is found, a logger's use of it and its type's name are not."""
+    source = '''
+try:
+    pass
+except Exception as e:
+    logger.exception("failed: %s", e)
+    a = f"failed: {e}"
+    b = "failed: %s" % e
+    c = "failed: %s (%s)" % (1, e)
+    d = "failed: {}".format(e)
+    g = "failed: {x}".format(x=e)
+    h = str(e) + repr(e)
+    i = format(e)
+    j = f"failed ({type(e).__name__})"
+'''
+    (handler,) = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ExceptHandler)]
+    assert sorted(_formats_its_exception(handler)) == [6, 7, 8, 9, 10, 11, 11, 12]
+
+
+#: The broad handlers allowed to keep an exception's text, each a refused read of a checkpoint
+#: (an expected failure: a file that cannot be read as one), whose answer gives the loader's
+#: own line as the read's reason, as every page's list does for the same event
+#: (`checkpoint_paths.refusal_line`, the loader's line after a plain lead, the skill's §5).
+#: Whether LR-S retires that reference too is open (the recheck of the LR2 roots lane, fix2).
+_READ_REFUSALS = {"src/api/services/training_manager.py::start_finetune",
+                  "src/api/services/training_manager.py::_read_parent"}
+
+
+def _broad_handlers(path: Path):
+    """``(handler, the name of the function it is in)`` for every ``except Exception`` or
+    ``except BaseException`` with a name in `path`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ExceptHandler) or not node.name or node.type is None:
+            continue
+        kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
+        if not any(ast.unparse(kind) in {"Exception", "BaseException"} for kind in kinds):
+            continue
+        owner = node
+        while owner in parents and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            owner = parents[owner]
+        yield node, getattr(owner, "name", "<module>")
+
+
 def test_no_handler_puts_an_unexpected_exceptions_text_into_what_it_answers():
     """**The regression** (the review of LR2b, R1-TL-5: Diagnosis' catch-all answered
-    ``Unexpected error: {e}``, beyond the guard's reach because the handler caught it). No
-    broad ``except Exception as e`` in ``src/webui`` formats ``e`` into a value: an unexpected
-    exception goes to the service log, the reader gets the shared words (the skill's §9b)."""
-    found = []
-    for path in sorted(WEBUI.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ExceptHandler) or not node.name or node.type is None:
-                continue
-            kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
-            if any(ast.unparse(kind) in {"Exception", "BaseException"} for kind in kinds):
-                found += [f"{path.relative_to(ROOT)}:{line}" for line in _formats_its_exception(node)]
+    ``Unexpected error: {e}``, beyond the guard's reach because the handler caught it; the
+    recheck of the LR2 roots lane, NEW-2: the reload route's catch-alls answered Models' Load
+    with a crash's text, a device, an address and markup, the page replacing only the path). No
+    broad ``except Exception as e`` in ``src/webui`` or ``src/api`` (its routes and the services
+    whose answers they give) formats ``e`` into a value: an unexpected exception goes to the
+    service log, the reader gets what is known and where the error is (the skill's §9b;
+    `response_models.UNEXPECTED_IN_LOG`). The checkpoint reads in `_READ_REFUSALS` are
+    expected refusals, named, and each still there (a stale name fails)."""
+    found, kept = [], []
+    for path in sorted([*WEBUI.rglob("*.py"), *(ROOT / "src" / "api").rglob("*.py")]):
+        where = path.relative_to(ROOT).as_posix()
+        for handler, owner in _broad_handlers(path):
+            lines = _formats_its_exception(handler)
+            if lines and f"{where}::{owner}" in _READ_REFUSALS:
+                kept += [f"{where}::{owner}"] * len(lines)
+            else:
+                found += [f"{where}:{line}" for line in lines]
     assert found == []
+    assert sorted(kept) == sorted(_READ_REFUSALS), kept
 
 
 def test_a_gradio_error_and_an_answer_pass_the_guard_unchanged():

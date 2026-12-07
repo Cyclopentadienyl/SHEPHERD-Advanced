@@ -557,8 +557,9 @@ in-place "Copied" (a browser-only act raises no toast).
   page-worded line (Models' `failed_html` names what was not applied, never the exception's text); the API's
   `general_exception_handler` ("Internal server error", the cause logged). *(The shared entry point is
   `notify.guard_listeners`, above; each handler's own catch stays where it says more, and never says the exception's
-  text: Diagnosis' request and the diagnose route said it until the review of LR2b, and a test over `src/webui` reads
-  every broad `except Exception as e` for it.)*
+  text: Diagnosis' request and the diagnose route said it until the review of LR2b, the reload route's catch-alls,
+  which Models' Load shows, until its recheck (NEW-2); a test over `src/webui` and `src/api` reads every broad
+  `except Exception as e` for it, and an API answer says `response_models.UNEXPECTED_IN_LOG`.)*
 - **Say only what is known.** An exception does not mean the operation was rolled back: "Nothing changed" is said only
   where the operation guarantees no change. Otherwise the page says the state it knows, and where the outcome cannot
   be confirmed it may say: "Unexpected error while processing. Check the job state or refresh the page to confirm the

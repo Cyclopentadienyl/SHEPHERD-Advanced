@@ -100,11 +100,13 @@ Module: src/api/services/server_lists.py
 """
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
+from src.api.services.response_models import UNEXPECTED_IN_LOG
 from src.config import server_settings
 
 __all__ = [
@@ -153,6 +155,8 @@ __all__ = [
     "task_readiness",
     "version_item",
 ]
+
+logger = logging.getLogger(__name__)
 
 #: The import folder's kind of a case file (a ``shepherd-cases/1`` source for
 #: Evaluation data's import flow). Its home until 2026-12-02 was the retired
@@ -1428,9 +1432,11 @@ def _report_items(
         else:
             try:
                 state = dict(report_state(run.directory))
-            except Exception as exc:  # noqa: BLE001 — one unreadable run must not hide the rest
+            except Exception:  # noqa: BLE001 — one unreadable run must not hide the rest
+                # Its text in the log only (the WebUI skill's §9b): the problem is shown.
+                logger.exception("The report state of run %s could not be read", run.run_id)
                 items.append(ReportItem(run.run_id, None, (
-                    f"its state could not be read ({type(exc).__name__}: {exc})")))
+                    f"its state could not be read ({UNEXPECTED_IN_LOG})")))
                 continue
             contest = run_contest(store, run.run_id, state, operator=operator)
             items.append(ReportItem(

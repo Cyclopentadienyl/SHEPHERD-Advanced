@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field, RootModel, field_validator, model_validat
 
 from src.api.services.response_models import SHA256_PATTERN as _SHA256
 from src.api.services.response_models import StrictModel as _Strict
+from src.api.services.response_models import UNEXPECTED_IN_LOG
 
 logger = logging.getLogger(__name__)
 
@@ -663,7 +664,7 @@ def _summary(n_candidates: int, n_received: int, phenotype_input: Any,
 # Endpoints
 # =============================================================================
 #: An unexpected failure of a diagnosis as the caller reads it: no exception text (logged).
-DIAGNOSIS_FAILED = "Diagnosis failed: an unexpected error, written to the service log."
+DIAGNOSIS_FAILED = f"Diagnosis failed: {UNEXPECTED_IN_LOG}."
 
 
 @router.post("/diagnose", response_model=DiagnoseResponse)

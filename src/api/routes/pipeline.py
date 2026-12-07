@@ -48,6 +48,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.api.operator_access import OPERATOR_ONLY, answer_for
 from src.api.routes.diagnose import ServedIdentity
+from src.api.services.response_models import UNEXPECTED_IN_LOG
 from src.core.types import SCORING_MODE_TASKS, TASK_SCORING_MODES
 from src.utils.fingerprint import ReadOutside
 
@@ -408,12 +409,14 @@ def _refused(message: str, files: Dict[str, Any], **extra: Any) -> PipelineReloa
         )
         jsonable_encoder(response)
         return response
-    except Exception as exc:  # noqa: BLE001 — a refusal must still be deliverable
-        logger.error("The live pipeline's status could not be reported: %s", exc)
+    except Exception:  # noqa: BLE001 — a refusal must still be deliverable
+        # Its text, which may name a path, a device or markup, goes to the service log, never
+        # into the answer a page shows (the WebUI skill's §9b; the recheck of LR2, NEW-2).
+        logger.exception("The live pipeline's status could not be reported")
         return PipelineReloadResponse(
             success=False,
             message=f"{message} (the running pipeline's status could not be "
-            f"rendered: {exc})",
+            f"rendered: {UNEXPECTED_IN_LOG})",
             status=PipelineStatusResponse(initialized=app_state.pipeline is not None),
             files_found=files,
             **extra,
@@ -545,6 +548,19 @@ async def _to_its_end_in_a_thread(work: Callable[[], Any]) -> Any:
 
     threading.Thread(target=run, name="inference-stop", daemon=False).start()
     return await asyncio.shield(answer)
+
+
+def _out_of_memory_refused(exc: BaseException, files: Dict[str, Any]) -> PipelineReloadResponse:
+    """A candidate refused for memory (I5: **never by unloading first**; the model in use
+    keeps serving and its holding), in its own words; the allocator's text, which names
+    the device and its memory, goes to the service log."""
+    logger.warning("The candidate ran out of memory while it was built", exc_info=exc)
+    keeps = (" The model in use keeps serving; stop inference first to free its "
+             "memory, then load again." if _still_serving() else "")
+    return _refused(
+        f"Pipeline initialization failed: out of memory while the candidate was built "
+        f"(the allocator's message is written to the service log).{keeps} Nothing was "
+        "unloaded to make room.", files)
 
 
 def _out_of_memory(exc: BaseException) -> bool:
@@ -876,19 +892,25 @@ def _reload(request: PipelineReloadRequest, load: Any) -> PipelineReloadResponse
             "inside the workspace, so nothing was read from it or published."
             f"{_still_serving()}", files
         )
-    except Exception as e:
-        if _out_of_memory(e):
-            # **Never by unloading first** (I5): the candidate is refused, and
-            # the model in use keeps serving and its holding.
-            keeps = (" The model in use keeps serving; stop inference first to free its "
-                     "memory, then load again." if _still_serving() else "")
-            return _refused(
-                f"Pipeline initialization failed: out of memory while the candidate was "
-                f"built ({str(e).rstrip('.')}).{keeps} Nothing was unloaded to make room.",
-                files)
+    except (PipelineBuildError, ValueError) as refused:
+        # **The build's own refusals keep their words** (a model that cannot be built, a
+        # file that is not the graph's or the workspace's: `PipelineBuildError`, and the
+        # artifacts' `ValueError`s), which name what to put right; the page shows them with
+        # no server path (`model_list._said`).
+        if _out_of_memory(refused):
+            return _out_of_memory_refused(refused, files)
         return _refused(
-            f"Pipeline initialization failed: {str(e).rstrip('.')}."
+            f"Pipeline initialization failed: {str(refused).rstrip('.')}."
             f"{_still_serving()}", files
+        )
+    except Exception as e:  # noqa: BLE001 — refused, never a 500 after a build was tried
+        if _out_of_memory(e):
+            return _out_of_memory_refused(e, files)
+        # **Anything else is unexpected**: its text goes to the service log, the answer
+        # says what is known (the WebUI skill's §9b; the recheck of LR2, NEW-2).
+        logger.exception("Pipeline initialization failed unexpectedly")
+        return _refused(
+            f"Pipeline initialization failed: {UNEXPECTED_IN_LOG}.{_still_serving()}", files
         )
 
     if candidate is None:
@@ -982,13 +1004,15 @@ def _reload(request: PipelineReloadRequest, load: Any) -> PipelineReloadResponse
         # refusal rather than its output: the response object is what gets
         # returned, and the second encode costs one small object.
         jsonable_encoder(response)
-    except Exception as e:
+    except Exception:  # noqa: BLE001 — refused, never a 500 after a build was made
         # Reported as a refused reload rather than a 500, because that is what it
         # is: a candidate this service cannot describe is one it should not serve.
-        logger.error(f"Pipeline reload rejected while rendering its response: {e}")
+        # Its text goes to the service log, never into the answer (the WebUI skill's
+        # §9b; the recheck of LR2, NEW-2): it may name a device, a path or markup.
+        logger.exception("Pipeline reload rejected while rendering its response")
         return _refused(
             f"Pipeline built but its configuration cannot be reported: "
-            f"{str(e).rstrip('.')}.{_still_serving()}", files
+            f"{UNEXPECTED_IN_LOG}.{_still_serving()}", files
         )
 
     publish_pipeline(candidate)

@@ -158,6 +158,7 @@ from typing import (
 
 import yaml
 
+from src.api.services.response_models import UNEXPECTED_IN_LOG
 from src.config import deployment_settings
 from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
@@ -2150,9 +2151,11 @@ class TrainingManager:
         try:
             with os.fdopen(temp_fd, "w") as f:
                 yaml.dump(config, f, default_flow_style=False)
-        except Exception as exc:  # noqa: BLE001 - recorded on the child
+        except Exception:  # noqa: BLE001 - recorded on the child, its text in the log (§9b)
+            logger.exception("A finetune child's configuration could not be written")
             config_path.unlink(missing_ok=True)
-            child.status, child.error = "failed", f"Its configuration could not be written ({exc})."
+            child.status, child.error = ("failed", "Its configuration could not be written "
+                                         f"({UNEXPECTED_IN_LOG}).")
             return child.error
         cmd = [sys.executable, str(PROJECT_ROOT / kind.script), "--config", str(config_path),
                "--expect-parent-sha256", sequence.parent_sha256]
@@ -2996,10 +2999,11 @@ class TrainingManager:
             reader.join(timeout=OUTPUT_GRACE_SECONDS)
             if job.kind.name == "test":
                 outcome = self._test_outcome(job, returncode)
-        except Exception as exc:  # noqa: BLE001 - the slot must be freed whatever happened
+        except Exception:  # noqa: BLE001 - the slot must be freed whatever happened
+            # Its text in the log only (the WebUI skill's §9b): the summary is shown on Test.
             logger.exception("Monitoring %s job %s failed", job.kind.name, job.job_id)
             outcome = {"report_dir": None, "report": None, "kept": None, "registered": None,
-                       "summary": f"What this run left cannot be checked ({exc})."} \
+                       "summary": f"What this run left cannot be checked ({UNEXPECTED_IN_LOG})."} \
                 if job.kind.name == "test" else None
         finally:
             ended = datetime.now()
@@ -3026,11 +3030,12 @@ class TrainingManager:
                     # monitor's: this job's cleanup and ending still happen.
                     try:
                         self._child_ended_locked(job)
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 - its text in the log only (§9b)
                         logger.exception("Starting the next finetune child failed")
                         if self._finetune is not None:
                             self._finetune.end_queued(
-                                "refused", f"The next child could not be started ({exc}).")
+                                "refused",
+                                f"The next child could not be started ({UNEXPECTED_IN_LOG}).")
             for path in job.cleanup:
                 _remove(path)
             job.done.set()

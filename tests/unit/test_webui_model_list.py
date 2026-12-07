@@ -1835,6 +1835,71 @@ def test_a_refused_reload_leaves_the_model_in_use_and_says_so(root, serving, mon
     assert "Not reloaded" in raising.confirm_html and "RuntimeError" in raising.confirm_html
 
 
+#: An unexpected exception's text as a crash may carry it: a device, a server path, the
+#: service's address and markup (the recheck of the LR2 roots lane, NEW-2).
+_LEAKY = ("cannot serialise device cuda:0 for model at /srv/models/gb10/best.pt; "
+          "pool host 10.0.0.7:8264 <img src=x onerror=alert(1)>")
+
+
+@pytest.mark.parametrize("where", ["rendering", "rendering and status", "build"])
+def test_an_unexpected_reload_failure_reaches_load_without_its_text(buildable, monkeypatch,
+                                                                    caplog, where):
+    """**The regression** (the recheck of the LR2 roots lane, NEW-2; the WebUI skill's §9b):
+    through the real `run_reload`, an unexpected exception holding a device, a server path,
+    the service's address and markup, raised while the reload renders its response for a
+    built candidate, also while it renders the running pipeline's status for that refusal,
+    or while the candidate is built. Load's outcome says not reloaded, what is known and
+    where the error is, never its text; the service log has it whole; nothing is published.
+    Fails on 11554fa: the route answered with the text, and the page's redaction replaced
+    only the path."""
+    import logging
+
+    from src.api.routes import pipeline as pipeline_routes
+
+    api = buildable["api"]
+    listing = ml.list_models("data", operator_request(monkeypatch))
+    plan, html = ml.request_load(listing, buildable["key"], operator_request(monkeypatch))
+    assert plan is not None, html
+    broken = {"status": False}
+    if where == "build":
+        monkeypatch.setattr(api, "build_pipeline", lambda **_kw: (_ for _ in ()).throw(
+            RuntimeError(_LEAKY)))
+    else:
+        real_live = pipeline_routes._live_status
+
+        class Unrenderable(pipeline_routes.PipelineReloadResponse):
+            """The built candidate's answer cannot be rendered; a refusal still can."""
+
+            def __init__(self, **data):
+                if data.get("success"):
+                    broken["status"] = where == "rendering and status"
+                    raise RuntimeError(_LEAKY)
+                super().__init__(**data)
+
+        def live():
+            if broken["status"]:
+                raise RuntimeError(_LEAKY)
+            return real_live()
+
+        monkeypatch.setattr(pipeline_routes, "PipelineReloadResponse", Unrenderable)
+        monkeypatch.setattr(pipeline_routes, "_live_status", live)
+    with caplog.at_level(logging.ERROR):
+        step = ml.finish_load(plan, operator_request(monkeypatch))
+
+    said = step.confirm_html
+    assert "Not reloaded. The model in use is unchanged." in said, said
+    assert "written to the service log" in said, said
+    assert ("Pipeline initialization failed" if where == "build"
+            else "Pipeline built but its configuration cannot be reported") in said, said
+    if where == "rendering and status":
+        assert "the running pipeline&#x27;s status could not be rendered" in said, said
+    for leak in ("cuda:0", "10.0.0.7", "8264", "onerror", "&lt;img", "best.pt", "gb10",
+                 "outside the workspaces root"):
+        assert leak not in said, (leak, said)
+    assert _LEAKY in caplog.text
+    assert api.app_state.pipeline is None and step.changed is False
+
+
 def test_a_markup_workspace_name_is_escaped_in_the_confirmation(root, serving, monkeypatch):
     listing = _listing(root, monkeypatch)
     plan, _html = ml.request_load(listing, _key("model-12.pt"),
