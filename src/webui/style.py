@@ -210,6 +210,13 @@ FOLD_FLOOR = "--shep-fold-floor"
 FOLD_PART = "shep-fold-part"
 FOLDED_ATTR = "data-shep-folded"
 
+#: **Where Gradio's toasts sit** (LR2b; the WebUI skill's §9a; `shell.py`'s toast rule): the
+#: header's bottom and the runtime footer's height in view, written by the shell's pass, and the
+#: root's mark that moves the toasts onto the footer while the control in use lies under them.
+TOASTS_ATTR = "data-shep-toasts"
+TOAST_TOP_VAR = "--shep-toast-top"
+TOAST_BOTTOM_VAR = "--shep-toast-bottom"
+
 SHELL_CSS = """
 :root {
   --shep-bg: #f3f4f7; --shep-panel: #ffffff; --shep-panel-2: #f8f9fb;
@@ -1710,6 +1717,21 @@ button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); o
 /* **Where a test result was measured** (`renderers.measured_html`): the plain line under a result's
    registration, in the text colour (a normal fact, quiet: no mark). */
 .shep-measured { margin: 0; color: var(--shep-text); }
+/* **Toasts** (LR2b; the WebUI skill's §9a and §11): Gradio's one `.toast-wrap` (fixed, its toasts
+   stacked at the right edge, in Gradio's own width), placed once here. It sits under the header
+   (the shell's pass writes the header's bottom as `__TOAST_TOP__`, 0 once the header has scrolled
+   away), so it never covers the header's chips or ⚙ Settings; when the control in use (the focused
+   one, or the one last pressed) lies under a toast, the pass sets `__TOASTS__="low"` and the wrap
+   sits on the runtime footer's top instead (`__TOAST_BOTTOM__`, the footer's height in view), and
+   back under the header when that control lies under it there. */
+.toast-wrap {
+  top: calc(var(__TOAST_TOP__, 0px) + var(--shep-space-2)) !important;
+  bottom: auto !important;
+}
+html[__TOASTS__="low"] .toast-wrap {
+  top: auto !important;
+  bottom: calc(var(__TOAST_BOTTOM__, 0px) + var(--shep-space-2)) !important;
+}
 /* Stacked: the regions stack, the page scrolls, nothing scrolls inside; a
    table wider than its panel scrolls sideways in its own box (it was cut by
    the panel, out of reach: Datasets at 760 x 1000). */
@@ -1731,9 +1753,11 @@ __STACK__ {
     .replace("__RUNS_LINE__", RUNNING_LINE).replace("__RUNS__", RUNNING_MARK) \
     .replace("__CELL_WHOLE__", CELL_WHOLE).replace("__CELL_ROOMY__", CELL_ROOMY).replace("__ROOMY__", ROOMY_ATTR) \
     .replace("__FLOOR_W__", str(FLOOR_WIDTH)).replace("__FLOOR_H__", str(FLOOR_HEIGHT)) \
-    .replace("__FLOOR_VAR__", FLOOR_VAR).replace("__SAYS_NOTHING__", SAYS_NOTHING)
+    .replace("__FLOOR_VAR__", FLOOR_VAR).replace("__SAYS_NOTHING__", SAYS_NOTHING) \
+    .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR) \
+    .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
 
 
-__all__ = ["BRAND_WIDTH", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",
+__all__ = ["BRAND_WIDTH", "TOASTS_ATTR", "TOAST_BOTTOM_VAR", "TOAST_TOP_VAR", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",
            "FLOOR_HEIGHT", "FLOOR_VAR", "FLOOR_WIDTH", "FOLDED_ATTR", "LAYOUT_ATTR", "NARROW_ATTR", "RUNNING_LINE", "RUNNING_MARK", "SAYS_NOTHING", "SHELL_CSS", "SHORT",
            "SHORT_ATTR", "SHORT_BELOW", "SIDE", "SIDE_SHORT", "STACK", "STACK_FLOOR_WIDTH", "ROOMY_ATTR"]

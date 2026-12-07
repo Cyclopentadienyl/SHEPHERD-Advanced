@@ -2745,8 +2745,11 @@ def test_one_display_floor_is_read_by_the_layout_pass_and_the_frame_alone():
     assert "return side ? {side: true, w: Math.max(w, FLOOR_W), h: Math.max(h, FLOOR_H), floor: FLOOR_W}" in js
     assert ": {side: false, w: Math.max(w, STACK_FLOOR_W), h: h, floor: STACK_FLOOR_W};" in js
     assert "root.style.setProperty(FLOOR_VAR, a.floor + 'px')" in js
-    # The window's size is read in area() and, for the scrollbar's room, in sideFits only.
-    assert js.count("window.innerWidth") == 2 and js.count("window.innerHeight") == 1, js.count("window.inner")
+    # The window's size is read in area() and, for the scrollbar's room, in sideFits only; its
+    # height also by the toasts' place over the footer (`viewBottom`, LR2b: a fixed overlay's
+    # place, which marks no layout).
+    assert js.count("window.innerWidth") == 2 and js.count("window.innerHeight") == 2, js.count("window.inner")
+    assert "function viewBottom() { return window.innerHeight; }" in js
     assert "var root = document.documentElement, a = area(), want = a.side ? 'side' : 'stack';" in js
     assert f"gradio-app {{ min-width: calc(var({FLOOR_VAR}, {FLOOR_WIDTH}px) - (100vw - 100%)); }}" in SHELL_CSS
     assert STACK_FLOOR_WIDTH <= 1080 < FLOOR_WIDTH        # a 1080p screen turned upright needs no sideways scroll
