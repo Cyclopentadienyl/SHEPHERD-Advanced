@@ -1,17 +1,20 @@
 # Layout robustness: the rules and the programme (LR0 to LR4)
 
-*2026-12-07. LR0 was written on `wt/lr0`, branched from `c52db25` (the pushed head of `claude/datasets-pipeline`),
-with the fourteen confirmed findings of its first review answered, and reviewed by Codex. The owner's supplement of the
-same day, agreed with Codex (LR-S, §2), settles that review, LR-T and the open points O1 to O12 (§9). Status: **LR0b
+*2026-12-07. LR0 was written on `wt/lr0`, branched from `c52db25` (the pushed head of `claude/datasets-pipeline`), with
+the fourteen confirmed findings of its first review answered, and reviewed by Codex. The owner's supplement of the same
+day, agreed with Codex (LR-S, §2), settles that review, LR-T and the open points O1 to O12 (§9). Status: **LR0b
 written** (the skill, its references and this plan brought in line with LR-S, on `wt/lr` from `46d1e9c`); **LR1a and
 LR1b done** on `wt/lr` (the walk's rules and the wording tests in the skill's two classes, review findings written to a
 report; the walk's verdicts independent of the layout pass's marks, `tests/fixtures/review.py`,
-`tests/unit/test_webui_walk_independence.py`); **LR1c and LR1d done** on `wt/lr` (the relations and the new gate
-rules read from the browser, with the scroll relation, the folds and the reflow by real keys, wheel, clicks and
-resizes; BACKLOG 101 a gate finding, 99 in visual review with its root, 100 (a) no longer reported; §6's toast checks
-a named hook until LR2b); LR1e to LR4 not started, from start head `46d1e9c` on
+`tests/unit/test_webui_walk_independence.py`); **LR1c and LR1d done** on `wt/lr` (the relations and the new gate rules
+read from the browser, with the scroll relation, the folds and the reflow by real keys, wheel, clicks and resizes;
+BACKLOG 101 a gate finding, 99 in visual review with its root, 100 (a) no longer reported; §6's toast checks a named
+hook until LR2b); **LR1e done** on `wt/lr` (§5.1's conditions as walk stops, each named with how it was produced,
+`tests/fixtures/conditions.py`; 200 % text by the browser's own setting in Chromium's full build; the stood-in footer in
+the shared walk; the pilots walked once at base, the served font's coverage and O12 recorded in
+[`LR1_CONDITIONS.md`](LR1_CONDITIONS.md)); LR1f to LR4 not started, from start head `46d1e9c` on
 `claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing here is accepted by the owner; no product code changed in
-LR0, LR0b or LR1a to LR1d.*
+LR0, LR0b or LR1a to LR1e.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
 zoom, language or panel width, instead of being patched page by page. This plan records those decisions and the

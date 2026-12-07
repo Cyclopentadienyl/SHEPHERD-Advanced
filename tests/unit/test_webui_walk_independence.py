@@ -6,7 +6,8 @@ components' marks and the browser's basic primitives, but no gate verdict takes 
 own "no overflow" or "not covered" as evidence: it never calls the layout pass (``window.ShepShell``,
 ``cutOf``, ``fadeAt``, ``fadeOf``) and never reads the marks the pass sets (``data-shep-more-edge``,
 the cue, fold, narrow, roomy and fit marks, the fade's length). This reads the walk's own source
-(`browser.LOOK_JS`, `QUEUE_JS`, `UI_WALK_JS`, `SCROLL_WALK_JS`), its comments aside, and allows only the marks and
+(`browser.LOOK_JS`, `QUEUE_JS`, `UI_WALK_JS`, `SCROLL_WALK_JS`, and LR1e's `CONDITION_JS`, which applies a
+standard test condition and reads back what the browser did), its comments aside, and allows only the marks and
 parts it names (`browser.WALK_MARKS`, `browser.WALK_PARTS`).
 
 Module: tests/unit/test_webui_walk_independence.py
@@ -32,7 +33,7 @@ def _code(js: str) -> str:
 
 def _walk() -> str:
     return "\n".join(_code(js) for js in (browser.LOOK_JS, browser.QUEUE_JS, browser.UI_WALK_JS,
-                                           browser.SCROLL_WALK_JS))
+                                           browser.SCROLL_WALK_JS, browser.CONDITION_JS))
 
 
 def _pass_marks() -> set[str]:

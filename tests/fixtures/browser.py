@@ -129,6 +129,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -338,7 +339,7 @@ LOOK_JS = r"""
       if (!el || !shown(el) || el.closest('.sr-only, .shep-vh, script, style, [hidden]')) { continue; }
       const s = getComputedStyle(el);
       if (parseFloat(s.fontSize) < 14) { small.push(s.fontSize + ' ' + t.slice(0, 30)); }
-      if (!/[A-Za-z0-9]/.test(t)) { continue; }
+      if (!/[\p{L}\p{N}]/u.test(t)) { continue; }
       const k = parseFloat(s.fontSize) + '/' + s.fontWeight;
       const p = pairs[k] || (pairs[k] = { n: 0, ex: [] });
       p.n += 1;
@@ -959,7 +960,7 @@ LOOK_JS = r"""
     }
     // empty
     for (const p of panels) {
-      const said = textNodes(p).some((x) => !x.el.closest('.shep-panel-hd') && /[A-Za-z0-9]/.test(x.t));
+      const said = textNodes(p).some((x) => !x.el.closest('.shep-panel-hd') && /[\p{L}\p{N}]/u.test(x.t));
       const acts = [...p.querySelectorAll(INTERACTIVE)].some((e) => !e.closest(SKIP) && visible(e));
       if (!said && !acts) { out.empty.push(named(p)); }
     }
@@ -1371,7 +1372,7 @@ LOOK_JS = r"""
     // The shared reason forms: a reason line, a relation to the notice, a bar's note under its
     // group (the skill's §2), each drawn with words.
     const reasons = [...scope.querySelectorAll('.shep-reason, [data-notice-rel], .shep-bar-note, button.shep-why')]
-      .filter((e) => visible(e) && drawn(e) && !e.closest(SKIP) && /[A-Za-z0-9]/.test(e.innerText || ''));
+      .filter((e) => visible(e) && drawn(e) && !e.closest(SKIP) && /[\p{L}\p{N}]/u.test(e.innerText || ''));
     const outermost = (e, sel) => { let found = null;
       for (let b = e.closest(sel); b; b = b.parentElement && b.parentElement.closest(sel)) { found = b; } return found; };
     // On the button's line, or under it within its own height and across its width.
@@ -1403,7 +1404,7 @@ LOOK_JS = r"""
       if (said && !b.matches('.primary')) { continue; }
       // Words a page drew beside it in a form of its own (not the shared reason line, C11).
       const own = texts.find((x) => regionOf(x.el) === k && !b.contains(x.el) && !x.el.closest(INTERACTIVE)
-        && /[A-Za-z0-9]/.test(x.t) && x.rects.some((q) => besideOrUnder(q, r)));
+        && /[\p{L}\p{N}]/u.test(x.t) && x.rects.some((q) => besideOrUnder(q, r)));
       out.disabled.push(`${named(b)} "${say(b)}" disabled with `
         + (own ? `its reason in a page's own form, no shared reason line ("${clip(own.t, 30)}", ${named(own.el)})`
                : 'nothing said in its group, beside or under it')
@@ -1737,7 +1738,7 @@ LOOK_JS = r"""
     }
     return false;
   };
-  const hasWords = (e) => /[A-Za-z0-9]/.test(e.innerText || '');
+  const hasWords = (e) => /[\p{L}\p{N}]/u.test(e.innerText || '');
   const describers = (c) => (c.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
     .map((id) => [id, document.getElementById(id)]);
   /* Words drawn on the page (a hidden help text, kept for a screen reader, is not drawn). */
@@ -1781,7 +1782,7 @@ LOOK_JS = r"""
           .some((k) => keys.includes(k)) && drawn(n));
       return drawnNotice ? 'notice' : (p.getAttribute('data-why-go') ? 'place' : null);
     }
-    const help = describers(p).map(([, el]) => el).find((el) => el && /[A-Za-z0-9]/.test(el.textContent || ''));
+    const help = describers(p).map(([, el]) => el).find((el) => el && /[\p{L}\p{N}]/u.test(el.textContent || ''));
     return help ? 'help' : null;
   };
   const relations = () => {
@@ -1869,7 +1870,7 @@ LOOK_JS = r"""
     for (const d of scope.querySelectorAll('details:not([open])')) {
       if (d.closest(SKIP) || !drawn(d.parentElement || d)) { continue; }
       const body = [...d.childNodes].filter((n) => !(n.nodeType === 1 && n.tagName === 'SUMMARY'));
-      const says = body.some((n) => /[A-Za-z0-9]/.test(n.textContent || ''));
+      const says = body.some((n) => /[\p{L}\p{N}]/u.test(n.textContent || ''));
       if (!says) { continue; }
       const outer = d.parentElement && d.parentElement.closest('details:not([open])');
       if (outer && scope.contains(outer)) {
@@ -1885,7 +1886,7 @@ LOOK_JS = r"""
     for (const c of scope.querySelectorAll('[aria-expanded="false"][aria-controls]')) {
       if (c.closest(SKIP) || c.matches('.shep-i') || c.getAttribute('role') === 'combobox') { continue; }
       const part = document.getElementById(c.getAttribute('aria-controls'));
-      if (!part || !/[A-Za-z0-9]/.test(part.textContent || '')) { continue; }
+      if (!part || !/[\p{L}\p{N}]/u.test(part.textContent || '')) { continue; }
       if (!drawn(c) || !visible(c) || c.disabled) {
         out.reach.push(`${named(part)} folded and its toggle ${named(c)} is ${c.disabled ? 'dimmed' : 'not drawn'}`);
       }
@@ -2512,6 +2513,156 @@ const toggleWalk = async (page, wait, n) => {
 #: measured as the reader sees it; what they leave stays for the
 #: stops after it. The walk's browser sends `walk_ui`'s ``headers`` with every request
 #: (`READ_ONLY_HEADERS`: a read-only viewer), at its ``device_scale``.
+#: **What a walk does for its condition, and reads back** (LR1e; `conditions`, the PLAN's §5.1):
+#: ``window.__shepCondition``, an init script beside `LOOK_JS`. ``apply(cond)`` at each stop, after its
+#: steps and before it settles: the injected style kept last in the head (`conditions.SPACING_CSS`,
+#: `DEJAVU_CSS`), every declared font size doubled by a sheet made from the page's own (``doubleType``:
+#: each rule that sets one in px or by a custom property, its doubled value at its own priority, the
+#: root at 200 % for rem),
+#: and the Chinese stand-ins (``words``: one label, one phrase, one message of the page shown, each its
+#: first worded text replaced by 0.55 CJK characters a letter, about the room a translation takes). ``read(cond)``: what the browser did, never what was asked (`conditions.condition_problems`):
+#: the device scale and the viewport, the browser's default font size (``medium`` on a probe), the
+#: family, size and spacings of the shown page's first sans text, the served Plex's faces and their
+#: state, the injected style, the doubled type (a text's size with the sheet off and on), the runtime
+#: footer's words (``shep-rt``) and the stretched names found in the page's text.
+CONDITION_JS = r"""
+(() => {
+  const L = () => window.__shepLook;
+  const drawn = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const MONO = 'code, pre, .shep-mono, .shep-fpv, .shep-full';
+  const scope = () => (L().shownPage().tab || document.body);
+  // The first drawn text of `root` with a word in it (two letters: never a status mark alone),
+  // in the sans type where `sans` says so.
+  const firstText = (root, sans) => {
+    const wk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = wk.nextNode(); n; n = wk.nextNode()) {
+      const p = n.parentElement;
+      if (/\p{L}{2}/u.test(n.data) && p && drawn(p) && !(sans && p.closest(MONO))) { return n; }
+    }
+    return null;
+  };
+  const restyle = (css) => {
+    let s = document.getElementById('shep-condition-style');
+    if (!s) { s = document.createElement('style'); s.id = 'shep-condition-style'; }
+    s.textContent = css;
+    document.head.appendChild(s);
+  };
+  const typeSheet = () => {
+    const own = document.getElementById('shep-condition-type'), rules = [];
+    const visit = (list) => {
+      for (const r of list) {
+        if (r.type === CSSRule.MEDIA_RULE && !matchMedia(r.conditionText).matches) { continue; }
+        if (r.type === CSSRule.STYLE_RULE) {
+          // A size in px, or a custom property's (the type tokens, Gradio's theme sizes).
+          const v = r.style.getPropertyValue('font-size');
+          if (v && /px|var\(/.test(v)) {
+            rules.push(`${r.selectorText} { font-size: calc(2 * (${v}))${r.style.getPropertyPriority('font-size') ? ' !important' : ''}; }`);
+          }
+        }
+        if (r.cssRules) { visit(r.cssRules); }
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      if (own && sheet.ownerNode === own) { continue; }
+      try { visit(sheet.cssRules); } catch (e) { /* another origin's sheet: none is the page's */ }
+    }
+    rules.push('html:not(#shep-condition-none) { font-size: 200% !important; }');
+    return rules;
+  };
+  const inline = new WeakMap();
+  const doubleType = () => {
+    let s = document.getElementById('shep-condition-type');
+    if (!s) { s = document.createElement('style'); s.id = 'shep-condition-type'; }
+    s.disabled = false;
+    s.textContent = typeSheet().join('\n');
+    document.head.appendChild(s);
+    let styled = 0;
+    for (const e of document.querySelectorAll('[style*="font-size"]')) {
+      const v = e.style.getPropertyValue('font-size'), was = inline.get(e);
+      if (!/px|var\(/.test(v) || (was && was.to === v)) { continue; }
+      const to = `calc(2 * (${v}))`;
+      inline.set(e, { from: v, to });
+      e.style.setProperty('font-size', to, e.style.getPropertyPriority('font-size'));
+      styled += 1;
+    }
+    return styled;
+  };
+  const POOL = '训练运行名称需要先设置工作区文件夹然后选择数据集再开始模型结果比较导出导入检查状态';
+  const zh = (n, end) => { let t = ''; while (t.length < n) { t += POOL; } return t.slice(0, Math.max(2, n)) + end; };
+  const standIns = () => {
+    const root = scope(), put = [];
+    const pick = {
+      label: (ok) => [...root.querySelectorAll('[data-testid="block-info"]')]
+        .find((e) => ok(e) && drawn(e) && e.textContent.trim()),
+      phrase: (ok) => {
+        for (const c of root.querySelectorAll('button:disabled, [aria-disabled="true"]')) {
+          for (const id of (c.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)) {
+            const w = document.getElementById(id);
+            if (ok(w) && drawn(w) && w.textContent.trim()) { return w; }
+          }
+        }
+        return [...root.querySelectorAll('.shep-why')].find((e) => ok(e) && drawn(e) && e.textContent.trim());
+      },
+      // A notice's or a reason's words, a status line, an empty state; else the page's first
+      // sentence of a paragraph (a message every page has).
+      message: (ok) => [...root.querySelectorAll('.shep-nb-text, .shep-reason, [role="status"], .shep-empty, '
+                                                 + '.shep-bar-note')].find((e) => ok(e) && drawn(e) && e.textContent.trim())
+        || [...root.querySelectorAll('p')].find((e) => ok(e) && drawn(e) && /(\p{L}.*){20}/su.test(e.textContent)),
+    };
+    // Three places apart: none inside another (a phrase can hold its notice's words).
+    const taken = [], apart = (e) => !!e && !taken.some((t) => t.contains(e) || e.contains(t));
+    for (const [role, find] of Object.entries(pick)) {
+      const el = find(apart), n = el && firstText(el, false);
+      if (!n) { continue; }
+      taken.push(el);
+      const from = n.data.trim();
+      n.data = zh(Math.round(from.length * 0.55), role === 'message' ? '。' : '');
+      put.push({ role, at: el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + String(el.className).split(/\s+/)[0],
+                 from: from.slice(0, 60), to: n.data });
+    }
+    return put;
+  };
+  let words = [];
+  const apply = (cond) => {
+    if (!cond) { return; }
+    if (cond.css) { restyle(cond.css); }
+    if (cond.doubleType) { doubleType(); }
+    if (cond.words) { words = standIns(); }
+  };
+  const read = (cond) => {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font-size:medium';
+    document.body.appendChild(probe);
+    const medium = getComputedStyle(probe).fontSize;
+    probe.remove();
+    const n = firstText(scope(), true), el = n && n.parentElement, cs = el && getComputedStyle(el);
+    const out = { dpr: devicePixelRatio, inner: [innerWidth, innerHeight], medium,
+                  text: cs && { at: el.id ? '#' + el.id : el.tagName.toLowerCase(), family: cs.fontFamily,
+                                size: cs.fontSize, letter: cs.letterSpacing, word: cs.wordSpacing, line: cs.lineHeight },
+                  plex: [...document.fonts].filter((f) => f.family.replace(/["']/g, '') === 'IBM Plex Sans')
+                    .map((f) => `${f.weight} ${f.status}`),
+                  style: !!document.getElementById('shep-condition-style'), words };
+    const rt = document.querySelector('.shep-rt');
+    out.footer = rt ? rt.textContent.replace(/\s+/g, ' ').trim() : null;
+    const sheet = document.getElementById('shep-condition-type');
+    if (cond && cond.doubleType && sheet && el) {
+      sheet.disabled = true;
+      const before = getComputedStyle(el).fontSize;
+      sheet.disabled = false;
+      out.doubled = { rules: sheet.textContent.split('\n').length, at: out.text.at, before,
+                      after: getComputedStyle(el).fontSize };
+    }
+    if (cond && cond.names && cond.names.length) {
+      const all = document.body.textContent;
+      out.names = Object.fromEntries(cond.names.map((x) => [x, all.includes(x)]));
+    }
+    return out;
+  };
+  window.__shepCondition = { apply, read };
+})();
+"""
+
+
 UI_WALK_JS = r"""
 // The engine (`WALK_BROWSER_ENV`): Playwright's Chromium unless the caller names Firefox (or
 // WebKit); every verdict uses Playwright's cross-browser API and the page's DOM, no
@@ -2519,17 +2670,45 @@ UI_WALK_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEADERS = __HEADERS__,
-      SCALE = __SCALE__, PATHS = __PATHS__;
+      SCALE = __SCALE__, PATHS = __PATHS__, CONDITION_JS = __CONDITION_JS__, COND = __CONDITION__;
 __SCROLL_WALK__
 __TOGGLE_WALK__
 (async () => {
   const stops = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
-  const browser = await ENGINE.launch();
-  const page = await (await browser.newContext({ viewport: { width: stops[0].size[0], height: stops[0].size[1] },
-                                                 deviceScaleFactor: SCALE,
-                                                 ...(HEADERS ? { extraHTTPHeaders: HEADERS } : {}) })).newPage();
+  const contextOptions = { viewport: { width: stops[0].size[0], height: stops[0].size[1] }, deviceScaleFactor: SCALE,
+                    ...(HEADERS ? { extraHTTPHeaders: HEADERS } : {}) };
+  // A stop's condition (LR1e, `conditions`): the device scale is the context's (a zoom step's
+  // equivalent window); the browser's default font size is its profile's, so that walk runs in a
+  // persistent context of its own: Chromium's full build in headless mode reads
+  // ``webkit.webprefs.default_font_size`` from the profile's Preferences (its headless shell does
+  // not), its singleton socket in a temporary folder short enough for a socket's path
+  // (``COND.socketDir``); Firefox its ``font.size.*`` preferences.
+  let browser = null, context;
+  if (COND && COND.fontSize) {
+    const name = process.env.SHEP_WALK_BROWSER || 'chromium';
+    if (name === 'chromium') {
+      fs.mkdirSync(`${COND.profile}/Default`, { recursive: true });
+      fs.writeFileSync(`${COND.profile}/Default/Preferences`, JSON.stringify({ webkit: { webprefs: {
+        default_font_size: COND.fontSize, default_fixed_font_size: Math.round(COND.fontSize * 13 / 16) } } }));
+      context = await ENGINE.launchPersistentContext(COND.profile, { ...contextOptions, channel: 'chromium', headless: true,
+                                                                     env: { ...process.env, TMPDIR: COND.socketDir } });
+    } else {
+      context = await ENGINE.launchPersistentContext(COND.profile, { ...contextOptions, firefoxUserPrefs: {
+        'font.size.variable.x-western': COND.fontSize, 'font.size.monospace.x-western': Math.round(COND.fontSize * 13 / 16) } });
+    }
+  } else {
+    browser = await ENGINE.launch();
+    context = await browser.newContext(contextOptions);
+  }
+  const page = context.pages()[0] || await context.newPage();
   await page.addInitScript(QUEUE_JS);
   await page.addInitScript(LOOK_JS);
+  await page.addInitScript(CONDITION_JS);
+  if (COND && COND.css) {
+    await page.addInitScript((css) => { const put = () => { const s = document.createElement('style');
+      s.id = 'shep-condition-style'; s.textContent = css; document.head.appendChild(s); };
+      if (document.head) { put(); } else { document.addEventListener('DOMContentLoaded', put); } }, COND.css);
+  }
   // The service's own folders, for `LOOK_JS`' unsafe output (`walk_ui`'s ``server_paths``).
   if (PATHS) { await page.addInitScript((p) => { window.__shepServerPaths = p; }, PATHS); }
   // None of the page's own requests asked or answered over a window of frames (`QUEUE_JS`'
@@ -2747,11 +2926,18 @@ __TOGGLE_WALK__
     if (stop.act) { await act(stop.act); }
     if (stop.diagnose) { await diagnose(stop.diagnose); }
     if (stop.open) { await drawer(stop.open, true); }
+    // The condition applied once the stop's steps are taken (an injected style kept last, the
+    // doubled type, the Chinese stand-ins), and the served fonts loaded before it settles.
+    if (COND) { await page.evaluate((c) => window.__shepCondition.apply(c), COND); }
+    await page.evaluate(() => document.fonts.ready.then(() => true));
     const held = await settle();
     const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames };
     if (reflow) { seen.reflow = reflow; }
     if (stop.tag) { seen.tag = stop.tag; }
     if (stop.condition) { seen.condition = stop.condition; }
+    for (const key of ['window', 'zoom', 'produced']) { if (stop[key] !== undefined) { seen[key] = stop[key]; } }
+    // What the browser did for the stop's condition (`conditions.condition_problems`).
+    seen.read = await page.evaluate((c) => window.__shepCondition.read(c), COND);
     if (held.frames < 0) { seen.restless = { moved: held.moved, marks: held.marks }; }
     if (stop.open) { seen.open = stop.open.shown; }
     // A drawer opened with a row chosen (`stop.open.pick`): the chosen model whose facts it drew,
@@ -2796,7 +2982,7 @@ __TOGGLE_WALK__
     out.push(seen);
   }
   console.log(JSON.stringify(out));
-  await browser.close();
+  await (browser || context).close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
 
@@ -2830,7 +3016,8 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
             extra_js: str | None = None, shots: Path | None = None,
             timeout: int | None = None, headers: dict[str, str] | None = None,
             device_scale: float = 1, state: str | None = None,
-            server_paths: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
+            server_paths: dict[str, list[str]] | None = None,
+            condition: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Walk the dashboard at `page_url` through `stops` (each ``{"size":
     [w, h], "page": id}``, with ``"check": false``, ``"options": true`` or
     ``"open": {...}`` where wanted; in order, `UI_WALK_JS`) and return what
@@ -2849,7 +3036,19 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     (`review.record`; `review.walk_review` reads them back). `server_paths` (LR1d): the service's
     own folders (``server``) a page must never show, and those it may (``allowed``: the folders
     Settings shows and sets), for ``unsafe-output``; without them only an exception's text is
-    looked for."""
+    looked for. `condition` (LR1e): what a standard test condition applies (`conditions.walk_options`:
+    its device scale factor, the browser's default font size, an injected style, the doubled type,
+    the Chinese stand-ins), each stop naming it with how it was produced (`conditions.stops`) and
+    reading back what the browser did (``read``, `CONDITION_JS`; `conditions.condition_problems`)."""
+    if condition is not None:
+        device_scale = condition.get("deviceScale") or device_scale
+        condition = dict(condition)
+        if condition.get("fontSize"):
+            # The text setting's own browser profile, and a folder for its singleton socket whose
+            # path a socket can hold (about 100 bytes; the walk's own temporary folder may be longer).
+            condition["profile"] = str(Path(tmp_path) / "profile")
+            here = tempfile.gettempdir()
+            condition["socketDir"] = here if len(here) <= 48 else "/tmp"
     script = (UI_WALK_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
               .replace("__TOGGLE_WALK__", TOGGLE_WALK_JS)
               .replace("__PATHS__", json.dumps(server_paths) if server_paths else "null")
@@ -2857,7 +3056,9 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
               .replace("__EXTRA_JS__", extra_js or "null")
               .replace("__HEADERS__", json.dumps(headers) if headers else "null")
-              .replace("__SCALE__", json.dumps(device_scale)))
+              .replace("__SCALE__", json.dumps(device_scale))
+              .replace("__CONDITION_JS__", json.dumps(CONDITION_JS))
+              .replace("__CONDITION__", json.dumps(condition)))
     plan = tmp_path / "stops.json"
     plan.write_text(json.dumps(stops), encoding="utf-8")
     args = [page_url, str(plan)] + ([str(shots)] if shots else [])
@@ -3022,6 +3223,8 @@ WALK_PARTS = {
     "the renderer's units (R9, LR1d)": ("shep-unit", "shep-fact", "shep-nowrap"),
     "words in their own role": ("shep-stage", "shep-rs-cue", "shep-vh"),
     "the walk's steps": ("shep-chips", "shep-chip", "shep-dx-results-body", "shep-dx-run-btn"),
+    "the conditions (LR1e, `CONDITION_JS`)": ("shep-rt", "shep-condition-style", "shep-condition-type",
+                                              "shep-condition-none"),
 }
 
 
@@ -3376,11 +3579,16 @@ def layout_stops(pages: tuple[str, ...] = UI_PAGES, sizes: tuple[tuple[int, int]
 
 def walk_state(state: str, tmp_path: Path, stops: list[dict[str, Any]], *,
                shots: Path | None = None, extra_js: str | None = None,
-               timeout: int | None = None) -> list[dict[str, Any]]:
+               timeout: int | None = None, condition: dict[str, Any] | None = None,
+               footer: int | None = None) -> list[dict[str, Any]]:
     """**Serve the dashboard in a walk state and walk it** (`WALK_STATES`,
     `state_settings`; `served_page.served_service`, `walk_ui`): what each stop
     recorded. A page's lane measures its own pages at first use with
-    ``layout_problems(walk_state("first_use", tmp, layout_stops(("training",))))``."""
+    ``layout_problems(walk_state("first_use", tmp, layout_stops(("training",))))``.
+    Its runtime footer is the stood-in one (`conditions.footer_report`): `footer` issues, by
+    default the baseline's one (LR1e: never the host's own); `condition`, a standard test
+    condition's walk options (`conditions.walk_options`)."""
+    from tests.fixtures.conditions import BASELINE_FOOTER
     from tests.fixtures.served_page import served_service
 
     root = Path(tmp_path)
@@ -3389,9 +3597,10 @@ def walk_state(state: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     # the folders Settings shows it may show (LR1d's unsafe output).
     paths = {"server": [str(root.resolve()), str(Path(__file__).resolve().parents[2])],
              "allowed": [v for v in settings.values() if v.startswith("/")]}
-    with served_service(root / "service", settings) as page:
+    with served_service(root / "service", settings,
+                        footer=BASELINE_FOOTER if footer is None else footer) as page:
         return walk_ui(page, root, stops, shots=shots, extra_js=extra_js, timeout=timeout, state=state,
-                       server_paths=paths)
+                       server_paths=paths, condition=condition)
 
 
 #: **What the shared model list's tree shows, read where the browser draws it**

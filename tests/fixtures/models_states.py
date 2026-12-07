@@ -239,54 +239,75 @@ def use_state(state: str, world: Mapping[str, Any], after: Any = None) -> Iterat
         yield
 
 
-#: The steps that bring the walk to a state's view (`browser.UI_WALK_JS`' ``act``).
-BY_FAMILY = [{"click": '#shep-mp-order label:has-text("By family")'}, {"wait": ".shep-fam"}]
-PICK_FT2 = [{"click": f'button.shep-fam-body[data-run*="{FT2}"]'},
+def _steps(ft2: str) -> dict[str, list[dict[str, Any]]]:
+    """The steps that bring the walk to a state's view (`browser.UI_WALK_JS`' ``act``), for the
+    last fine-tune's run named `ft2`."""
+    pick = [{"click": f'button.shep-fam-body[data-run*="{ft2}"]'},
             {"wait": "#shep-mp-detail-hd h2[data-key]"}]
-#: In ``demo`` the last fine-tune is a grandchild, folded under its parent until a search
-#: finds it (`model_list.graph_shape`).
-FIND_FT2 = [{"fill": "#shep-models-research-search textarea, #shep-models-research-search input",
-             "value": "disease-tuned"}, {"wait": f'button.shep-fam-body[data-run*="{FT2}"]'},
-            *PICK_FT2]
-OPEN = [{"click": "#shep-mp-export"}, {"wait": "#shep-mp-export-go"}]
-CHOICES = [{"click": "#shep-mp-export-ancestors input"},
-           {"wait": "#shep-mp-export-ancestors-lines .shep-reason"},
-           {"click": "#shep-mp-export-results input"},
-           {"wait": "#shep-mp-export-results-lines .shep-pk-sub", "text": "kept here"}]
-RESULTS = [{"click": "#shep-mp-seg label:has(input[value='results'])"}, {"wait": ".shep-rs-tbl"},
-           {"reveal": ".shep-rs-tbl .shep-measured"}]
-#: Newest first (the default order): the last fine-tune's run unfolded and its latest save
-#: picked in the tree (review UX-6 measures Results in both orders).
-PICK_FT2_NEWEST = [{"click": f'tr.shep-tree-run[data-fold*="{FT2}"] button.shep-fold'},
-                   {"wait": f'tr[data-key*="{FT2}/last.pt"]'},
-                   {"click": f'tr[data-key*="{FT2}/last.pt"] td:first-child'},
-                   {"wait": "#shep-mp-detail-hd h2[data-key]"}]
-PARENT = [{"click": "#shep-mp-detail-top details[data-keep^='recorded:'] > summary"},
-          {"wait": "#shep-mp-detail-top details[data-keep^='recorded:'][open] dl"}]
+    return {
+        "BY_FAMILY": [{"click": '#shep-mp-order label:has-text("By family")'}, {"wait": ".shep-fam"}],
+        "PICK_FT2": pick,
+        # In ``demo`` the last fine-tune is a grandchild, folded under its parent until a search
+        # finds it (`model_list.graph_shape`).
+        "FIND_FT2": [{"fill": "#shep-models-research-search textarea, #shep-models-research-search input",
+                      "value": "disease-tuned"}, {"wait": f'button.shep-fam-body[data-run*="{ft2}"]'}, *pick],
+        "OPEN": [{"click": "#shep-mp-export"}, {"wait": "#shep-mp-export-go"}],
+        "CHOICES": [{"click": "#shep-mp-export-ancestors input"},
+                    {"wait": "#shep-mp-export-ancestors-lines .shep-reason"},
+                    {"click": "#shep-mp-export-results input"},
+                    {"wait": "#shep-mp-export-results-lines .shep-pk-sub", "text": "kept here"}],
+        "RESULTS": [{"click": "#shep-mp-seg label:has(input[value='results'])"}, {"wait": ".shep-rs-tbl"},
+                    {"reveal": ".shep-rs-tbl .shep-measured"}],
+        # Newest first (the default order): the last fine-tune's run unfolded and its latest save
+        # picked in the tree (review UX-6 measures Results in both orders).
+        "PICK_FT2_NEWEST": [{"click": f'tr.shep-tree-run[data-fold*="{ft2}"] button.shep-fold'},
+                            {"wait": f'tr[data-key*="{ft2}/last.pt"]'},
+                            {"click": f'tr[data-key*="{ft2}/last.pt"] td:first-child'},
+                            {"wait": "#shep-mp-detail-hd h2[data-key]"}],
+        "PARENT": [{"click": "#shep-mp-detail-top details[data-keep^='recorded:'] > summary"},
+                   {"wait": "#shep-mp-detail-top details[data-keep^='recorded:'][open] dl"}],
+    }
 
-#: Each view walked: ``(tag, state, after, steps)`` (`use_state`).
-VIEWS: Tuple[Tuple[str, str, Any, List[Dict[str, Any]]], ...] = (
-    ("M1_foot", "idle", None, [*BY_FAMILY, *FIND_FT2]),
-    ("M0_no_transfer", "no_transfer", None, [*BY_FAMILY, *FIND_FT2,
-                                             {"wait": "#shep-mp-export-note .shep-why-line"}]),
-    ("M0_live_run", "live_run", None, [*BY_FAMILY, *FIND_FT2,
-                                       {"wait": "#shep-mp-export-note .shep-reason"}]),
-    ("M2_aside", "idle", None, [*BY_FAMILY, *FIND_FT2, *OPEN]),
-    ("M3_choices", "idle", None, [*BY_FAMILY, *FIND_FT2, *OPEN, *CHOICES]),
-    ("X5_running", "running", None, [{"wait": "#shep-mp-export-cancel"}]),
-    ("M4_done", "running", "done", [{"click": "#shep-mp-export-cancel"},
-                                    {"wait": "#shep-mp-export-lead .shep-st-ok"}]),
-    ("X7_failed", "running", "failed", [{"click": "#shep-mp-export-cancel"},
-                                        {"wait": "#shep-mp-export-lead .shep-st-error"}]),
-    # Its recorded file gone: Export again dimmed, why under it (the review of 0b1ce7c, RV-2).
-    ("X8_gone", "running", "gone", [{"click": "#shep-mp-export-cancel"},
-                                    {"wait": "#shep-mp-export-line .shep-reason"}]),
-    ("G1_grey", "grey", None, [*BY_FAMILY, *PICK_FT2, {"wait": ".shep-fam-gone"}]),
-    ("G2_parent", "grey", None, [*BY_FAMILY, *PICK_FT2, *PARENT]),
-    ("T1_results", "grey", None, [*BY_FAMILY, *PICK_FT2, *RESULTS]),
-    ("T2_results_newest", "grey", None, [*PICK_FT2_NEWEST, *RESULTS]),
-)
+
+_S = _steps(FT2)
+BY_FAMILY, PICK_FT2, FIND_FT2, OPEN = _S["BY_FAMILY"], _S["PICK_FT2"], _S["FIND_FT2"], _S["OPEN"]
+CHOICES, RESULTS, PICK_FT2_NEWEST, PARENT = _S["CHOICES"], _S["RESULTS"], _S["PICK_FT2_NEWEST"], _S["PARENT"]
+
+View = tuple[str, str, Any, list[dict[str, Any]]]
+
+
+def views(ft2: str | None = None) -> tuple[View, ...]:
+    """**Each view walked**: ``(tag, state, after, steps)`` (`use_state`), for the last fine-tune's
+    run named `ft2` (the module's `FT2`, as it is when this is called: a long-names walk serves its
+    names stretched, `conditions.stretch`, and asks for the views again)."""
+    s = _steps(ft2 or FT2)
+    by_family, find, pick = s["BY_FAMILY"], s["FIND_FT2"], s["PICK_FT2"]
+    return (
+        ("M1_foot", "idle", None, [*by_family, *find]),
+        ("M0_no_transfer", "no_transfer", None, [*by_family, *find,
+                                                 {"wait": "#shep-mp-export-note .shep-why-line"}]),
+        ("M0_live_run", "live_run", None, [*by_family, *find,
+                                           {"wait": "#shep-mp-export-note .shep-reason"}]),
+        ("M2_aside", "idle", None, [*by_family, *find, *s["OPEN"]]),
+        ("M3_choices", "idle", None, [*by_family, *find, *s["OPEN"], *s["CHOICES"]]),
+        ("X5_running", "running", None, [{"wait": "#shep-mp-export-cancel"}]),
+        ("M4_done", "running", "done", [{"click": "#shep-mp-export-cancel"},
+                                        {"wait": "#shep-mp-export-lead .shep-st-ok"}]),
+        ("X7_failed", "running", "failed", [{"click": "#shep-mp-export-cancel"},
+                                            {"wait": "#shep-mp-export-lead .shep-st-error"}]),
+        # Its recorded file gone: Export again dimmed, why under it (the review of 0b1ce7c, RV-2).
+        ("X8_gone", "running", "gone", [{"click": "#shep-mp-export-cancel"},
+                                        {"wait": "#shep-mp-export-line .shep-reason"}]),
+        ("G1_grey", "grey", None, [*by_family, *pick, {"wait": ".shep-fam-gone"}]),
+        ("G2_parent", "grey", None, [*by_family, *pick, *s["PARENT"]]),
+        ("T1_results", "grey", None, [*by_family, *pick, *s["RESULTS"]]),
+        ("T2_results_newest", "grey", None, [*s["PICK_FT2_NEWEST"], *s["RESULTS"]]),
+    )
+
+
+#: Each view walked (`views`), under the module's own names.
+VIEWS: tuple[View, ...] = views()
 
 
 __all__ = ["BASE", "EXPORT_JOB", "FT1", "FT2", "PACKAGE", "STATES", "VIEWS", "build_world",
-           "runner_answers", "use_state"]
+           "runner_answers", "use_state", "views"]

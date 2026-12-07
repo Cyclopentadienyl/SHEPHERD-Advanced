@@ -159,7 +159,7 @@ def served(demo: Any, **mount: Any) -> Iterator[str]:
 
 
 @contextlib.contextmanager
-def served_service(root: Path, settings: dict[str, str]) -> Iterator[str]:
+def served_service(root: Path, settings: dict[str, str], *, footer: int | None = 1) -> Iterator[str]:
     """The service itself (``uvicorn src.api.main:app``: its lifespan, the API
     the Diagnosis page calls back, the dashboard at ``/ui``) in a process of its
     own on the loopback port it binds (``--port 0``, the port read from its
@@ -171,7 +171,12 @@ def served_service(root: Path, settings: dict[str, str]) -> Iterator[str]:
     variable removed and `settings` set, and a home, configuration, state and
     settings file of its own under `root` (never the account's); its output
     goes to ``root / "service.log"``, which the assertion that it did not start
-    quotes. Stopped (terminated, then killed) on exit."""
+    quotes. Stopped (terminated, then killed) on exit.
+
+    **Its runtime footer is stood in** (LR1e, the PLAN's §5.1): `footer` issues of the shared
+    stand-in (`conditions.footer_report`; one, the baseline's, by default), drawn by the service
+    started through `stood_in_service`, so the room the footer leaves is the walk's on every host;
+    ``footer=None`` serves the host's own."""
     import re
     import subprocess
     import sys
@@ -187,8 +192,9 @@ def served_service(root: Path, settings: dict[str, str]) -> Iterator[str]:
     env.update(settings)
     path = root / "service.log"
     log = open(path, "wb")
+    start = ["-m", "uvicorn"] if footer is None else ["-m", "tests.fixtures.stood_in_service", str(footer)]
     process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "src.api.main:app", "--host", "127.0.0.1", "--port", "0"],
+        [sys.executable, *start, "src.api.main:app", "--host", "127.0.0.1", "--port", "0"],
         cwd=Path(__file__).resolve().parents[2], env=env, stdout=log, stderr=subprocess.STDOUT)
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:

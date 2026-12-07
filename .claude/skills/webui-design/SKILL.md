@@ -672,7 +672,9 @@ checked as they are, LR-S O11); Chromium and Firefox, where Firefox is installed
 machine), otherwise "Firefox: not run", which blocks no other work. They are applied one at a time against a
 baseline, with the few crossings a known defect needs (the PLAN's §5.1). A delivery names the conditions it ran and
 those it did not, and how each was produced (LR-S O4): real browser zoom, the browser's text-size setting, an
-injected style or an equivalent narrow window; a simulation is never reported as a real operation.
+injected style or an equivalent narrow window; a simulation is never reported as a real operation. The shared walk
+produces them (`tests/fixtures/conditions.py`, LR1e: each stop names its condition and how it was produced, reads back
+what the browser did, and serves the stood-in runtime footer, one issue at the baseline, never the host's own).
 
 **Verified independently** (LR-E2): a check may share the components' marks and basic measuring primitives (line
 boxes, a box's own scroller), but every gate verdict comes from the browser itself: hit tests
