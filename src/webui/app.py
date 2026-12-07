@@ -36,11 +36,20 @@ Version: 1.0.0
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import logging
+from typing import TYPE_CHECKING, Any, List, Tuple
 
 import gradio as gr
 
-from src.utils.version_checker import DEGRADED, NOTICE, format_runtime_line, probe_runtime
+from src.utils.version_checker import (
+    DEGRADED,
+    NOTICE,
+    SLOWER,
+    Issue,
+    format_runtime_line,
+    issue_of,
+    probe_runtime,
+)
 from src.webui import exports, shell
 from src.webui.components import (
     datasets_page,
@@ -67,20 +76,61 @@ if TYPE_CHECKING:
 #: The runtime line's words when every checked module imports (a normal state:
 #: quiet, no mark; the WebUI skill's §6).
 RUNTIME_OK = "Runtime: every checked module imports."
+#: The footer's own failure (the probe raised): the consequence and where the error
+#: is, never its text (the WebUI skill's §9b; LR2e).
+RUNTIME_UNREAD = "Runtime status unavailable: the environment could not be probed."
+#: Where that error is (its Details row).
+RUNTIME_UNREAD_ROW = ("Error", "written to the service log")
+
+logger = logging.getLogger(__name__)
+
+
+def _and(names: List[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _summary_words(issues: List[Issue], *, also: bool) -> str:
+    """**The issues that limit nothing here, said as one summary naming their kinds**
+    (LR-D2; the WebUI skill's §6: slower, unavailable, never a bare count): "Also: slower
+    PyG kernels, the CPU vector index and the GPU vector backend unavailable." Each is
+    named, once, by what it is about (`Issue.name`); each is one row of the footer's
+    "Details ›"."""
+    slower = list(dict.fromkeys(i.name for i in issues if i.kind == SLOWER))
+    gone = list(dict.fromkeys(i.name for i in issues if i.kind != SLOWER))
+    groups = ([_and(slower)] if slower else []) + ([f"{_and(gone)} unavailable"] if gone else [])
+    return f"{'Also' if also else 'Runtime'}: {', '.join(groups)}."
+
+
+def _issue_row(issue: Issue) -> Tuple[str, str]:
+    """An issue's row under the footer's "Details ›": what it is about, then, for one that
+    limits (its lead already a line of the footer), its cause and technical rows; for one
+    merged into the summary, its whole words and rows. Escaped; never an exception's text
+    (the probe's issues hold none: `version_checker`)."""
+    words = ([issue.cause] if issue.limits else [issue.said()]) + list(issue.details)
+    term = issue.name[:1].upper() + issue.name[1:] if issue.name else "Runtime"
+    return term, "".join(f"<div>{r.e(w)}</div>" for w in words if w)
 
 
 def _runtime_footer() -> str:
     """The always-visible runtime line, as HTML every value of which is
-    escaped (the probe's words carry exception text).
+    escaped.
 
-    **The consequence first** (the WebUI skill's §6): a degraded runtime's
-    issues (a capability is gone: torch or PyG will not import, so GNN
-    scoring cannot run) lead with the shared mark of an error, a notice's (a
-    performance-only or optional gap, no CUDA device visible) with the mark of
-    a condition to watch, each issue in the probe's own consequence-first
-    words (`version_checker`); a runtime with no issue reads quietly. The
-    versions (`format_runtime_line`) are one click away ("Versions ›"). The
-    colours are the status tokens, never a raw hex.
+    **What limits the reader stays, the rest is one summary, the versions under
+    Details** (LR-D2, the WebUI skill's §6; LR2e): each issue that limits what a
+    reader can do here (`Issue.limits`: GNN scoring cannot run, GPU training is
+    unavailable, the runtime unknown) keeps its consequence line, led by the shared
+    mark of an error (a degraded runtime) or of a condition to watch, with its step;
+    the others merge into one summary line that names their kinds ("Also: slower
+    PyG kernels, the CPU vector index unavailable."), never a bare count; one
+    "Details ›" closes the last line, holding each issue's row and the versions
+    (`format_runtime_line`). A runtime with no issue reads quietly, its versions
+    under the same "Details ›". The colours are the status tokens, never a raw hex.
+
+    **No exception's text, Details included** (the WebUI skill's §9b): the probe's
+    issues carry none (`version_checker` logs them), and this footer's own failure
+    says its consequence and where the error is, the exception going to the service
+    log (`logger.exception`).
 
     Wrapped: this footer exists to report a broken environment, so it must not
     itself break in one. Its own failure is rendered rather than raised.
@@ -89,17 +139,26 @@ def _runtime_footer() -> str:
         report = probe_runtime()
         line = format_runtime_line(report)
         status = report.get("status")
-        issues = [str(issue) for issue in report.get("issues", [])]
-    except Exception as exc:  # noqa: BLE001 — a footer that raises reports nothing
-        return ('<div class="shep-rt">' + r.status_mark(
-            "error", f"Runtime status unavailable: could not probe the environment ({exc}).")
-            + "</div>")
-    if status in (DEGRADED, NOTICE) and issues:
-        lead = r.status_mark("error" if status == DEGRADED else "warn", " ".join(issues))
-    else:
-        lead = f"<span>{r.e(RUNTIME_OK)}</span>"
-    return (f'<div class="shep-rt">{lead}<details class="shep-more shep-rt-v">'
-            f"<summary>Versions ›</summary><span>{r.e(line)}</span></details></div>")
+        parts = report.get("issue_parts")
+        issues = [issue_of(x) for x in (parts if parts is not None else report.get("issues", []))]
+    except Exception:  # noqa: BLE001 — a footer that raises reports nothing
+        logger.exception("The runtime footer could not probe the environment")
+        return ('<div class="shep-rt">' + r.marked_line("error", RUNTIME_UNREAD,
+                                                         rows=[RUNTIME_UNREAD_ROW]) + "</div>")
+    versions = ("Versions", r.e(line))
+    if status not in (DEGRADED, NOTICE) or not issues:
+        return f'<div class="shep-rt">{r.more_line(RUNTIME_OK, r.summary_list([versions]))}</div>'
+    mark = "error" if status == DEGRADED else "warn"
+    limiting = [i for i in issues if i.limits]
+    others = [i for i in issues if not i.limits]
+    lines = [(mark, " ".join(w for w in (i.lead, i.step) if w)) for i in limiting]
+    if others:
+        lines.append(("warn", _summary_words(others, also=bool(limiting))))
+    rows = [_issue_row(i) for i in (*limiting, *others)]
+    rows = [row for row in rows if row[1]] + [versions]
+    drawn = [r.marked_line(kind, words) for kind, words in lines[:-1]]
+    drawn.append(r.marked_line(*lines[-1], rows=rows))
+    return f'<div class="shep-rt">{"".join(drawn)}</div>'
 
 
 #: The dashboard's CSS: the IBM Plex font files (served by the API at /static,

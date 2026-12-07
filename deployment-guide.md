@@ -4604,11 +4604,14 @@ rounded、Native no tuning；後端啟動時讀取一次）與 **Compile the mod
 in Settings.」）。再從桌面項目或 `launch_shepherd.sh` 啟動它。對唯讀的瀏覽器，這兩個欄位不能更改，
 每個按鈕都會顯示鎖，旁邊是短語「Operator controls only」，它會打開 D8 的原因。
 
-**執行環境那一行**在每個頁面的底部，先寫問題的後果，再寫原因：「▲ No CUDA device visible: GPU
-training is unavailable. torch is built for CUDA 13.0. Check the driver and CUDA libraries.」（失去某項
-能力時為紅色 ✕，例如「GNN scoring cannot run: torch is not importable (…)」）；沒有問題時寫
-「Runtime: every checked module imports.」。版本（torch、CUDA、PyG、原生擴充、Voyager）在
-**Versions ›** 下，點一下即可看到。`GET /api/v1/system/runtime` 也在其 `issues` 清單中回傳這些句子。
+**執行環境那一行**在每個頁面的底部，先寫問題的後果：會限制你在此能做之事的問題各自一行，例如
+「▲ No CUDA device visible: GPU training is unavailable. Check the driver and CUDA libraries.」（失去
+某項能力時為紅色 ✕，例如「GNN scoring cannot run: torch is not importable.」）；其他問題在同一行摘要中
+逐一點名，例如「▲ Also: slower PyG kernels, the CPU vector index unavailable.」；沒有問題時寫
+「Runtime: every checked module imports.」。最後一行結尾的 **Details ›** 內有每個問題的原因與版本
+（torch、CUDA、PyG、原生擴充、Voyager）。匯入失敗的錯誤文字不會顯示在頁面上，而是寫入服務日誌，
+Details 中該問題的那一列會說明這一點。`GET /api/v1/system/runtime` 在其 `issues` 清單中回傳這些句子，並在 `issue_parts`
+中回傳它們的各部分。
 
 ## 4.15 PyTorch Geometric 的版本（自 Batch 1 起，2026-10-26）
 

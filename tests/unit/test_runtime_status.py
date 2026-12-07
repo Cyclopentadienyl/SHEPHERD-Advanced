@@ -81,22 +81,28 @@ def test_probe_survives_an_unimportable_torch(monkeypatch):
     assert any("torch is not importable" in i for i in report["issues"])
 
 
-def test_probe_reports_its_own_failure_rather_than_raising(monkeypatch):
+def test_probe_reports_its_own_failure_rather_than_raising(monkeypatch, caplog):
     """Defence in depth for the unforeseen.
 
     Each individual probe already catches, so this covers the outer guard: if
     anything in the report builder fails in a way not anticipated, the caller
-    still receives a report saying so instead of an exception.
+    still receives a report saying so instead of an exception. It says the
+    consequence and where the error is, never the exception's text, which goes
+    to the service log with its traceback (LR2e; the WebUI skill's §9b).
     """
     def exploding(*a, **k):
         raise RuntimeError("unforeseen")
 
     monkeypatch.setattr(version_checker, "_build_report", exploding)
 
-    report = probe_runtime(force=True)  # must not raise
+    with caplog.at_level("WARNING", logger=version_checker.__name__):
+        report = probe_runtime(force=True)  # must not raise
 
     assert report["status"] == DEGRADED
-    assert any("unforeseen" in i for i in report["issues"])
+    assert report["issues"] == ["Runtime state unknown: the runtime probe failed."]
+    assert "unforeseen" not in repr(report)
+    (logged,) = [rec for rec in caplog.records if rec.exc_info]
+    assert "unforeseen" in str(logged.exc_info[1])
 
 
 def test_missing_torch_geometric_alone_is_degraded(monkeypatch):
@@ -291,47 +297,159 @@ def test_reading_the_card_raises_no_toast(monkeypatch):
     assert warnings == []
 
 
-def test_footer_renders_bad_news_instead_of_raising(monkeypatch):
-    """The footer reports a broken environment, so it must not break in one."""
+#: An exception's text as an unexpected failure can carry it: a server path and markup.
+SECRET = "/home/secret/path/libvoyager.so: cannot open <img src=x onerror=alert(1)>"
+
+
+def _runtime(monkeypatch, *, native=(), cuda=False, voyager=None, cuvs=None):
+    """The real probe (`version_checker._build_report`) over a stack faked at its
+    imports: the PyG native extensions `native` missing, a CUDA build with no device
+    (`cuda`), Voyager failing to import with `voyager`'s text, cuVS installed with its
+    neighbors failing with `cuvs`'s. Each failure is raised, as an import raises it."""
+    from types import SimpleNamespace
+
+    real = version_checker._probe_module
+
+    def probe(name):
+        failing = {"voyager": voyager, "cuvs.neighbors": cuvs}.get(name)
+        if failing is not None:
+            try:
+                raise ImportError(failing)
+            except ImportError as exc:
+                version_checker._failures[name] = exc
+                return {"available": False, "version": None, "error": str(exc)}
+        if name == "cuvs" and cuvs is not None:
+            return {"available": True, "version": "25.2", "error": None}
+        if name in ("cuvs", "cupy"):
+            return {"available": False, "version": None, "error": "not installed"}
+        return real(name) if name != "voyager" else {"available": True, "version": "2",
+                                                       "error": None}
+
+    monkeypatch.setattr(version_checker, "_probe_module", probe)
+    monkeypatch.setattr(version_checker, "_probe_torch", lambda: {
+        "available": True, "version": "2.10.0", "error": None,
+        "cuda_build": "13.0" if cuda else None, "cuda_available": False, "device_name": None})
+    monkeypatch.setattr(version_checker, "check_pyg_native_extensions", lambda force=False: {
+        name: SimpleNamespace(available=name not in native, version=None, error=None)
+        for name in ("pyg_lib", "torch_scatter", "torch_sparse")})
+    monkeypatch.setattr(version_checker, "_cached", None)
+
+
+def _footer_lines(html):
+    """The footer as a reader meets it: each line's words before its "Details ›", and
+    what is under it."""
+    lead, _sep, details = html.partition("<summary>Details ›</summary>")
+    lines = [re.sub(r"<[^>]+>", "", line) for line in
+             re.findall(r'<(?:p|div) class="shep-reason">(.*?)(?=<details|</p>|</div>)', lead)]
+    return [" ".join(line.replace("\u00a0", " ").split()) for line in lines], details
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 4])
+def test_the_footer_keeps_what_limits_the_reader_and_summarises_the_rest(monkeypatch, count):
+    """LR2e (LR-D2; the WebUI skill's §6): the footer joined every issue into one mark
+    (app.py's `" ".join(issues)`, one ▲ over four issues, exception text and all). An
+    issue that limits what the reader can do keeps its consequence line; the others merge
+    into one summary that names their kinds (slower, unavailable), never a bare count;
+    "Details ›" closes the last line, each issue's row and the versions under it."""
     pytest.importorskip("gradio")
+    import torch_geometric  # noqa: F401  (the probe's PyG import is real)
+
     from src.webui import app as webui_app
 
-    def exploding_probe(*a, **k):
-        raise RuntimeError("probe exploded")
+    stack = [dict(), dict(cuda=True), dict(cuda=True, native=("pyg_lib",)),
+             dict(cuda=True, native=("pyg_lib", "torch_scatter"), voyager="No module named 'voyager'",
+                  cuvs="libcuvs.so: cannot open shared object file")][[0, 1, 2, 4].index(count)]
+    _runtime(monkeypatch, **stack)
+    report = probe_runtime(force=True)
+    assert len(report["issues"]) == count == len(report["issue_parts"])
+    html = webui_app._runtime_footer()
+    lines, details = _footer_lines(html)
+    assert html.count("<summary>Details ›</summary>") == 1 and "torch 2.10.0" in details
+    assert "Warnings" not in html and not re.search(r"\b\d+ (?:warnings|issues)\b", html)
+    if count == 0:
+        assert lines == [webui_app.RUNTIME_OK] and "shep-st" not in html
+        return
+    cuda = "No CUDA device visible: GPU training is unavailable. Check the driver and CUDA libraries."
+    assert lines[0] == f"▲ {cuda}", lines
+    assert "torch is built for CUDA 13.0." in details
+    if count == 1:
+        assert len(lines) == 1
+        return
+    assert len(lines) == 2, lines
+    if count == 2:
+        assert lines[1] == "▲ Also: slower PyG kernels.", lines
+    else:
+        assert lines[1] == ("▲ Also: slower PyG kernels, the CPU vector index and the GPU vector "
+                            "backend unavailable."), lines
+        for name in ("Slower PyG kernels", "The CPU vector index", "The GPU vector backend"):
+            assert f">{name}</dt>" in details, name
+        assert "pyg_lib, torch_scatter" in details
 
-    monkeypatch.setattr(webui_app, "probe_runtime", exploding_probe)
 
-    footer = webui_app._runtime_footer()  # must not raise
+def test_no_exception_text_reaches_the_footer_and_each_is_logged(monkeypatch, caplog):
+    """LR2e (O10; the WebUI skill's §9b): an exception's text, a server path and markup in
+    it, reaches no part of the footer, its "Details ›" included, neither raw nor escaped;
+    the footer says the consequence and where the error is, and the exception goes to the
+    service log with its traceback. The same for the footer's own failure."""
+    pytest.importorskip("gradio")
+    import torch_geometric  # noqa: F401
 
-    assert "Runtime status unavailable" in footer
-    assert "probe exploded" in footer
+    from src.webui import app as webui_app
+
+    _runtime(monkeypatch, cuda=True, native=("pyg_lib",), voyager=SECRET, cuvs=f"{SECRET} (cuvs)")
+    with caplog.at_level("WARNING"):
+        html = webui_app._runtime_footer()
+    for said in ("/home/secret/path", "<img", "&lt;img", "onerror", "libvoyager"):
+        assert said not in html, said
+    lines, details = _footer_lines(html)
+    assert "Voyager is not importable" not in lines[-1]          # merged into the summary, named
+    assert details.count("Error: written to the service log") == 2  # where each error is
+    logged = [rec for rec in caplog.records if rec.exc_info and SECRET in str(rec.exc_info[1])]
+    assert len(logged) == 2, [rec.getMessage() for rec in caplog.records]
+
+    def exploding(*a, **k):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(webui_app, "probe_runtime", exploding)
+    caplog.clear()
+    with caplog.at_level("ERROR"):
+        failed = webui_app._runtime_footer()  # must not raise
+    for said in ("/home/secret/path", "<img", "&lt;img", "onerror"):
+        assert said not in failed, said
+    assert webui_app.RUNTIME_UNREAD in failed and "shep-st-error" in failed
+    assert any(rec.exc_info and SECRET in str(rec.exc_info[1]) for rec in caplog.records)
 
 
 def test_footer_is_red_when_a_capability_is_gone(monkeypatch):
     """A capability gone leads the line with the shared mark of an error, in
-    its status token's class, never a raw hex colour."""
+    its status token's class, never a raw hex colour; the versions after it,
+    under its "Details ›"."""
     pytest.importorskip("gradio")
     from src.webui import app as webui_app
 
+    issue = version_checker.Issue("torch", version_checker.UNAVAILABLE, True, "GNN scoring",
+                                  "GNN scoring cannot run: torch is not importable.",
+                                  details=(version_checker.IN_LOG,))
     monkeypatch.setattr(
         webui_app,
         "probe_runtime",
-        lambda *a, **k: {"status": DEGRADED,
-                         "issues": ["GNN scoring cannot run: torch is not importable (boom)."]},
+        lambda *a, **k: {"status": DEGRADED, "issues": [issue.said()],
+                         "issue_parts": [issue._asdict()]},
     )
     monkeypatch.setattr(webui_app, "format_runtime_line", lambda r: "torch MISSING")
 
     footer = webui_app._runtime_footer()
 
     assert "shep-st-error" in footer and "✕" in footer
-    assert footer.index("GNN scoring cannot run") < footer.index("torch MISSING")
+    assert footer.index("GNN scoring cannot run") < footer.index("Details ›") < footer.index(
+        "torch MISSING")
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", footer), "no raw hex colour"
 
 
 def test_footer_leads_with_the_consequence_and_keeps_versions_one_click_away(monkeypatch):
     """The skill's §6: an environment warning leads with what the operator
     loses ("No CUDA device visible: GPU training is unavailable"), marked as a
-    condition to watch; the versions sit behind "Versions ›"; a runtime with
+    condition to watch; the versions sit behind "Details ›"; a runtime with
     no issue reads quietly, with no mark."""
     pytest.importorskip("gradio")
     import torch
@@ -348,7 +466,7 @@ def test_footer_leads_with_the_consequence_and_keeps_versions_one_click_away(mon
     assert "; " not in issue and issue.endswith("Check the driver and CUDA libraries."), issue
     footer = webui_app._runtime_footer()
     assert "shep-st-warn" in footer and "▲" in footer
-    lead, versions = footer.split("<summary>Versions ›</summary>")
+    lead, versions = footer.split("<summary>Details ›</summary>")
     assert "No CUDA device visible: GPU training is unavailable." in lead
     assert torch.__version__ not in lead and f"torch {torch.__version__}" in versions
     monkeypatch.setattr(webui_app, "probe_runtime",
@@ -357,20 +475,13 @@ def test_footer_leads_with_the_consequence_and_keeps_versions_one_click_away(mon
     assert webui_app.RUNTIME_OK in quiet and "shep-st" not in quiet
 
 
-def test_footer_shows_markup_in_an_exception_as_literal_text(monkeypatch):
-    """Every value the footer shows is escaped: markup in an exception's text
-    (the probe's own failure, an issue, a version) reads as literal text."""
+def test_footer_shows_markup_in_a_callers_words_as_literal_text(monkeypatch):
+    """Every value the footer shows is escaped: markup in a report's words that come
+    whole (a caller's own report, ``issues`` only) or in a version reads as literal text."""
     pytest.importorskip("gradio")
     from src.webui import app as webui_app
 
     hostile = "<img src=x onerror=alert(1)>"
-
-    def exploding(*a, **k):
-        raise RuntimeError(hostile)
-
-    monkeypatch.setattr(webui_app, "probe_runtime", exploding)
-    footer = webui_app._runtime_footer()
-    assert hostile not in footer and "&lt;img src=x onerror=alert(1)&gt;" in footer
     monkeypatch.setattr(webui_app, "probe_runtime",
                         lambda *a, **k: {"status": NOTICE, "issues": [f"Slower kernels: {hostile}"]})
     monkeypatch.setattr(webui_app, "format_runtime_line", lambda r: f"torch {hostile}")

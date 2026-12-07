@@ -351,8 +351,10 @@ existing `shep-tag-ok/-grey/-amber/-red` classes carry the same colours.
   their kinds (slower, unavailable, a result needs attention), with a way to view each; never a bare count ("Warnings:
   3"). Environment warnings lead with the consequence ("No CUDA device visible: GPU training is unavailable"); the
   runtime footer draws its issues this way, versions under its Details and no exception's raw text anywhere (§9b).
-  *(LR2e; today it joins every issue into one mark, `app.py:96-99`, and its issue words and its own failure line
-  carry exception text.)*
+  *(LR2e, 2026-12-07: the probe gives each issue in parts, `version_checker.Issue` (what it does: slower,
+  unavailable; whether it limits the reader; lead, step, rows), its exception written to the service log with its
+  traceback; `app._runtime_footer` keeps each limiting issue's line, merges the rest into one summary naming them ("Also:
+  slower PyG kernels, the CPU vector index unavailable."), and one "Details ›" holds each issue's row and the versions.)*
 - **A header chip that names no holder has four states, never one** (R-STATE, the owner's "unread" of 2026-11-24;
   `chips.py`): not set up (a missing setting, "GPU jobs: not set up": grey ○), not read yet (before the first read,
   "… not read yet": grey, no mark), could not be read (cannot be verified: grey ○) and lock not usable (it refuses

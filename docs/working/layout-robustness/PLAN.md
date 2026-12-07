@@ -683,6 +683,11 @@ the item that finds it.
   text is shown anywhere in it, Details included: its own failure line (app.py:91-93) stops showing `({exc})`, and the
   probe's issue words that embed an exception's text (version_checker.py:116, 135, 170, 205, 210) give the consequence
   and a summary, the exception going to the service log.
+  *(Done 2026-12-07 on `wt/lr-roots`: `version_checker.Issue` in the report's `issue_parts`, `issues` built from it for
+  the API; no exception text in either, each import or probe failure logged with its traceback; the footer as above,
+  its own failure "Runtime status unavailable: the environment could not be probed." with `logger.exception`.
+  Regression: test_runtime_status.py's footer with 0, 1, 2 and 4 issues and a server path and markup in an exception
+  reaching neither the footer nor its Details, both logged.)*
 - **LR2f, cascade layers** (LR-E1). One explicit order for Gradio's unlayered CSS, the shared CSS and the page CSS,
   introduced on the pilots' pages only, with their behaviour compared under §5.1's conditions before and after; it is
   judged by that effect, never by a count of `!important` removed. If the order cannot be held, the step reports why

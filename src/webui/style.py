@@ -1502,10 +1502,12 @@ button.shep-row {
 
 /* ---------------------------------------------------------------- the runtime line */
 #runtime_footer { padding: 4px 16px !important; font-size: 14px; }
-/* The consequence first, then "Versions ›", whose line opens beside it. */
-.shep-rt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.shep-rt-v { display: inline-flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
-.shep-rt-v > span { color: var(--shep-text-2); }
+/* Each line that limits the reader, then the one summary of the rest, "Details ›" closing
+   the last (the issues' rows and the versions, `app._runtime_footer`, LR2e): lines sit side by
+   side where the row has room and wrap whole where it has not; a line spans the row, never
+   the prose measure. */
+.shep-rt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; }
+.shep-rt > .shep-reason { max-width: none; margin: 0; }
 
 /* **A text box that grows as it is typed in keeps its caret in view** (R-25: at 1536 x 760 the
    Diagnosis HPO box's caret went out of view from its sixth line on). The browser brings the caret

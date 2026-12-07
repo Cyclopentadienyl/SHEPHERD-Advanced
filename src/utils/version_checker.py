@@ -20,7 +20,14 @@ public entry point.
 
 Each issue leads with its consequence ("No CUDA device visible: GPU training
 is unavailable. …"), then the cause, so the one sentence a page shows first
-says what the operator loses (the WebUI skill's §6).
+says what the operator loses (the WebUI skill's §6). **Each issue comes in its
+parts** (`Issue`, the report's ``issue_parts``; LR2b, LR2e): what it does to the
+reader (`kind`, whether it `limits` what can be done here), its lead, the step
+and the technical rows, from which the whole sentence the API keeps (``issues``)
+is built, so the two never drift. **No exception's text is in an issue**: the
+import or probe failure goes to the service log (`logger`, with its traceback),
+and the issue says where it is (the WebUI skill's §9b). The per-module ``error``
+fields stay the probe's data for the API.
 
 Severity levels:
   ok        everything present
@@ -55,9 +62,10 @@ Module: src/utils/version_checker.py
 from __future__ import annotations
 
 import importlib
+import logging
 import platform
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from src.utils.pyg_native_check import check_pyg_native_extensions
 
@@ -79,6 +87,58 @@ DEGRADED = "degraded"
 
 _cached: Optional[Dict[str, Any]] = None
 
+logger = logging.getLogger(__name__)
+
+#: **What an issue does to the reader** (`Issue.kind`; the footer's summary names it, the
+#: WebUI skill's §6: slower, unavailable, never a bare count).
+UNAVAILABLE = "unavailable"
+SLOWER = "slower"
+UNKNOWN_STATE = "unknown"
+#: Where an issue's error is (a Details row): never its text, which only the log keeps.
+IN_LOG = "Error: written to the service log"
+
+#: The failures this probe caught, by import target, for the log (`_logged`): never in the
+#: report, which an open API returns.
+_failures: Dict[str, BaseException] = {}
+
+
+class Issue(NamedTuple):
+    """**One runtime issue in the message shape's parts** (the WebUI skill's §2 and §6;
+    LR2b, LR2e).
+
+    - `key`: what it is about (``torch``, ``torch_geometric``, ``pyg_native``, ``cuda``,
+      ``voyager``, ``cuvs``, ``cupy``, ``probe``);
+    - `kind`: what it does to the reader (`UNAVAILABLE`, `SLOWER`, `UNKNOWN_STATE`);
+    - `limits`: it limits what a reader can do in this dashboard (GNN scoring, GPU
+      training, the runtime unknown), so the footer keeps its consequence line; the
+      others merge into one summary naming their kinds;
+    - `name`: what it is about as that summary names it ("slower PyG kernels");
+    - `lead`: the consequence first, then the cause, one sentence;
+    - `cause`: a further sentence of fact ("" for none);
+    - `step`: what the operator can do ("" for none);
+    - `details`: term rows (``"Term: text"``), technical, never an exception's text.
+    """
+
+    key: str
+    kind: str
+    limits: bool
+    name: str
+    lead: str
+    cause: str = ""
+    step: str = ""
+    details: Tuple[str, ...] = ()
+
+    def said(self) -> str:
+        """The whole sentence the API keeps (``issues``): lead, cause, step."""
+        return " ".join(part for part in (self.lead, self.cause, self.step) if part)
+
+
+def _logged(issue: Issue, target: str) -> Issue:
+    """`issue`, its failure written to the service log with its traceback (the exception
+    this probe caught importing `target`), never into the issue's words."""
+    logger.warning("Runtime issue: %s", issue.lead, exc_info=_failures.get(target))
+    return issue
+
 
 def _probe_module(name: str) -> Dict[str, Any]:
     """Import a module and report the outcome. A broken build can raise things
@@ -87,6 +147,7 @@ def _probe_module(name: str) -> Dict[str, Any]:
     try:
         module = importlib.import_module(name)
     except Exception as exc:  # noqa: BLE001 — any failure means "not usable"
+        _failures[name] = exc
         return {"available": False, "version": None, "error": str(exc)}
     return {
         "available": True,
@@ -112,8 +173,10 @@ def _probe_torch() -> Dict[str, Any]:
         info["cuda_available"] = bool(torch.cuda.is_available())
         if info["cuda_available"]:
             info["device_name"] = torch.cuda.get_device_name(0)
-    except Exception as exc:  # noqa: BLE001 — reporting must survive a broken CUDA stack
-        info["error"] = f"torch imported but CUDA probe failed: {exc}"
+    except Exception:  # noqa: BLE001 — reporting must survive a broken CUDA stack
+        # The exception to the service log, never into the report's words (LR2e).
+        logger.warning("torch imported but its CUDA probe failed", exc_info=True)
+        info["error"] = "torch imported but its CUDA probe failed. The error is in the service log."
     return info
 
 
@@ -129,13 +192,20 @@ def probe_runtime(force: bool = False) -> Dict[str, Any]:
 
     try:
         report = _build_report(force=force)
-    except Exception as exc:  # noqa: BLE001 — a reporter that dies reports nothing
+    except Exception:  # noqa: BLE001 — a reporter that dies reports nothing
+        # The probe's own failure: its exception to the service log, the report says the
+        # consequence and where the error is, never its text (LR2e; the WebUI skill's §9b).
+        logger.exception("The runtime probe failed")
+        issue = Issue("probe", UNKNOWN_STATE, True, "the runtime state",
+                      "Runtime state unknown: the runtime probe failed.", details=(IN_LOG,))
         report = {
             "status": DEGRADED,
-            "issues": [f"Runtime state unknown: the runtime probe failed ({exc})."],
+            "issues": [issue.said()],
+            "issue_parts": [_as_data(issue)],
             "python": platform.python_version(),
             "platform": f"{platform.system()} {platform.machine()}",
-            "torch": {"available": False, "version": None, "error": str(exc)},
+            "torch": {"available": False, "version": None,
+                      "error": "the runtime probe failed (the error is in the service log)"},
             "torch_geometric": {"available": False, "version": None, "error": None},
             "pyg_native": {},
             "retrieval": {},
@@ -162,62 +232,72 @@ def _build_report(force: bool = False) -> Dict[str, Any]:
     # (worth saying, because the operator believes they have a GPU backend).
     cuvs_package = _probe_module("cuvs")
 
-    issues: List[str] = []
+    issues: List[Issue] = []
     status = OK
 
     if not torch_info["available"]:
         status = DEGRADED
-        issues.append(f"GNN scoring cannot run: torch is not importable ({torch_info['error']}).")
+        issues.append(_logged(Issue(
+            "torch", UNAVAILABLE, True, "GNN scoring",
+            "GNN scoring cannot run: torch is not importable.", details=(IN_LOG,)), "torch"))
     elif not pyg_info["available"]:
         status = DEGRADED
-        issues.append("GNN scoring cannot run: torch_geometric is not importable.")
+        issues.append(_logged(Issue(
+            "torch_geometric", UNAVAILABLE, True, "GNN scoring",
+            "GNN scoring cannot run: torch_geometric is not importable.", details=(IN_LOG,)),
+            "torch_geometric"))
     else:
         missing = [n for n, s in native.items() if not s["available"]]
         if missing:
             status = NOTICE
-            issues.append(
+            issues.append(Issue(
+                "pyg_native", SLOWER, False, "slower PyG kernels",
                 "Slower kernels: the PyG native extensions " + ", ".join(missing) + " are "
-                "missing, so the affected kernels fall back to slower implementations."
-            )
+                "missing, so the affected kernels fall back to slower implementations.",
+                details=(f"Missing: {', '.join(missing)}",)))
         if torch_info["cuda_build"] and not torch_info["cuda_available"]:
             status = NOTICE
-            issues.append(
-                "No CUDA device visible: GPU training is unavailable. torch is built for "
-                f"CUDA {torch_info['cuda_build']}. Check the driver and CUDA libraries."
-            )
+            issues.append(Issue(
+                "cuda", UNAVAILABLE, True, "GPU training",
+                "No CUDA device visible: GPU training is unavailable.",
+                f"torch is built for CUDA {torch_info['cuda_build']}.",
+                "Check the driver and CUDA libraries."))
 
     # Retrieval backends do not depend on torch, and the subsystem is detached
     # from diagnosis — so these never make the runtime DEGRADED, but they must
     # still be said. They are checked outside the torch branch above because a
     # broken torch tells you nothing about whether Voyager imports.
-    def _note(message: str) -> None:
+    def _note(issue: Issue) -> None:
         nonlocal status
         if status == OK:
             status = NOTICE
-        issues.append(message)
+        issues.append(issue)
 
+    # The retrieval backends limit nothing a reader does in the dashboard (detached from
+    # diagnosis): they merge into the footer's summary, each still named.
     if not retrieval["voyager"]["available"]:
         # A hard project dependency: validate_installation treats its absence as
         # an error. Detached from diagnosis, so a notice rather than degraded —
         # but never silence, which is what omitting it from the line amounted to.
-        _note(
-            "The CPU vector-index backend is unavailable: Voyager is not importable "
-            f"({retrieval['voyager']['error']})."
-        )
+        _note(_logged(Issue(
+            "voyager", UNAVAILABLE, False, "the CPU vector index",
+            "The CPU vector-index backend is unavailable: Voyager is not importable.",
+            details=(IN_LOG,)), "voyager"))
     if cuvs_package["available"] and not retrieval["cuvs"]["available"]:
-        _note(
+        _note(_logged(Issue(
+            "cuvs", UNAVAILABLE, False, "the GPU vector backend",
             "The GPU vector backend cannot be constructed: cuVS is installed but "
-            f"cuvs.neighbors is not importable ({retrieval['cuvs']['error']})."
-        )
+            "cuvs.neighbors is not importable.", details=(IN_LOG,)), "cuvs.neighbors"))
     elif retrieval["cuvs"]["available"] and not retrieval["cupy"]["available"]:
-        _note(
+        _note(Issue(
+            "cupy", UNAVAILABLE, False, "the GPU vector backend",
             "The GPU vector backend cannot be constructed: cuVS is installed but cupy is "
-            "missing (Voyager on the CPU is unaffected)."
-        )
+            "missing.", "Voyager on the CPU is unaffected."))
 
     return {
         "status": status,
-        "issues": issues,
+        "issues": [issue.said() for issue in issues],
+        "issue_parts": [_as_data(issue) for issue in issues],
         "python": platform.python_version(),
         "platform": f"{platform.system()} {platform.machine()}",
         "torch": torch_info,
@@ -225,6 +305,27 @@ def _build_report(force: bool = False) -> Dict[str, Any]:
         "pyg_native": native,
         "retrieval": retrieval,
     }
+
+
+def _as_data(issue: Issue) -> Dict[str, Any]:
+    """An issue as the report's JSON-ready data (``issue_parts``)."""
+    return {**issue._asdict(), "details": list(issue.details)}
+
+
+def issue_of(data: Any) -> Issue:
+    """An ``issue_parts`` entry as an `Issue` again (the footer's reader); a report that
+    holds only the whole sentences (``issues``, a caller's own report) gives each as an
+    issue that limits, so nothing is merged away unread."""
+    if isinstance(data, Issue):
+        return data
+    if isinstance(data, dict):
+        known = {key: data[key] for key in Issue._fields if key in data}
+        known["details"] = tuple(str(row) for row in known.get("details") or ())
+        try:
+            return Issue(**known)
+        except TypeError:
+            pass
+    return Issue("", UNAVAILABLE, True, "", str(data))
 
 
 def format_runtime_line(report: Optional[Dict[str, Any]] = None) -> str:
@@ -271,4 +372,5 @@ def format_runtime_line(report: Optional[Dict[str, Any]] = None) -> str:
     return " · ".join(parts)
 
 
-__all__ = ["probe_runtime", "format_runtime_line", "OK", "NOTICE", "DEGRADED"]
+__all__ = ["probe_runtime", "format_runtime_line", "issue_of", "Issue", "OK", "NOTICE",
+           "DEGRADED", "UNAVAILABLE", "SLOWER", "UNKNOWN_STATE", "IN_LOG"]
