@@ -1,8 +1,10 @@
 # Layout robustness: the rules and the programme (LR0 to LR4)
 
 *2026-12-07. Written on `wt/lr0`, branched from `c52db25` (the pushed head of `claude/datasets-pipeline`). Status:
-**LR0 written** (this plan, and the WebUI skill and its references rewritten to the decisions below), going to Codex's
-review; LR1 to LR4 not started. Nothing here is accepted, and no product code or test changed in LR0.*
+**LR0 written** (this plan, and the WebUI skill and its references rewritten to the decisions below), the fourteen
+confirmed findings of its first review (2026-12-07) answered (the table frame's two forms, the proposed gate items
+marked open, the toasts held for O8, LR1 split, how the test conditions combine), going to Codex's review; LR1 to LR4
+not started. Nothing here is accepted, and no product code or test changed in LR0.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
 zoom, language or panel width, instead of being patched page by page. This plan records those decisions (§2), says
@@ -161,7 +163,8 @@ Added by the owner and Codex to the author's two engineering choices:
 "Gradio supports pop-up toasts, timed or untimed; some warnings and notices suit a toast better. Make a
 classification rule too, so the messages that suit a toast are handled under one rule." The rule written for it is
 the skill's §9a (this plan's §6). It is the author's proposal for that request and has not yet been agreed with Codex;
-LR0's review settles it.
+LR0's review settles it (O8). Its answer to the owner's premise, that some warnings and notices suit a toast, is in
+§6: for today's warnings and notices it declines it, with the reasons.
 
 ## 3. Where each rule now lives
 
@@ -172,7 +175,7 @@ LR0's review settles it.
 | LR-D1 text roles | §2 Text roles, §5, §8 | `renderers.bound_html` (`_BOUND`), `token_html` (`_pieces`), `ident_html`, `fit_option`, `middle_cut` | LR2a |
 | LR-D2 giving way, warnings | §2 When room runs out, §6 | the shared layout pass (`shell.py`: FIT, FOLD, the cut), `notice_block`, the runtime footer | LR2c, LR2e |
 | LR-D3 scrolling | §2 scroll regions and sideways frame, §8 | `.shep-tbl-wrap` and the cue pass | LR2d |
-| LR-D4 test classes | §12 | the shared walk (`tests/fixtures/browser.py`) | LR1 |
+| LR-D4 test classes | §12 (gate, visual review, proposed items open) | the shared walk (`tests/fixtures/browser.py`) | LR1a to LR1f |
 | LR-D5 Details in drawers | §1.5 | `notice_block`'s Details; each drawer | LR3, LR4 |
 | LR-D6 WCAG 2.2 AA, conditions | §1.1, §10, §12 | the walk's conditions; the shell's frame | LR1, LR2g |
 | LR-D7 notices | §1.2, §9 | `server_settings.Notice`, `notice_block` | LR2b, LR3a |
@@ -180,7 +183,7 @@ LR0's review settles it.
 | LR-E2 independent tests | §12 | the walk | LR1 |
 | LR-E3 browser first | §2 | the shared pass | LR2c |
 | LR-E4 components enforce | the skill's opening | every step | LR3, LR4 |
-| LR-T toasts | §9a, §11 | one toast helper, `app.mount_options()` | LR2b; Away toasts LR4 |
+| LR-T toasts (open, O8) | §9a, §11 | one toast helper, `app.mount_options()` | once O8 is settled: the helper LR2b; Done toasts with their pages, LR3a, LR3b, LR4; Away toasts LR4 |
 
 ### 3.2 The rule conflicts R1 to R21
 
@@ -201,14 +204,14 @@ each, and the code and tests that still carry the old rule.
 | R10 | Relative pass conditions against line counts, page pins, R-38, columns per window, the header on one line | §12 | the pins of §5.2 become visual-review reports | LR1 |
 | R11 | "The skill adds no gate" against every rule held at zero | the skill's opening; §12 | the zero of test_webui_shell.py:6826 for gate rules only | LR1 |
 | R12 | No accordion inside a drawer | §1.5 | none | — |
-| R13 | R-CUE's "never a sliver" against `cutOf` moving only boxes and titles (shell.py:1471-1486) and the walk accepting any edge cue (browser.py:1101-1102) | §2 R-CUE; §12 gate | `cutOf`; browser.py:1101-1102 | LR1, LR2d |
+| R13 | R-CUE's "never a sliver" against `cutOf` moving only boxes and titles (shell.py:1502-1530, its box rule `boxTop` 1474-1486) and the walk accepting any edge cue (browser.py:1101-1102) | §2 R-CUE; §12 gate | `cutOf`; browser.py:1101-1102 | LR1, LR2d |
 | R14 | Each fact once, against the footer's "Slower kernels" and Training's PyG banner (training_console.py:2038-2047, 4848) | §1.2 softened | the banner's long text | LR3a |
 | R15 | The notice has no box (style.py:940-946) against `.shep-notice-amber/red`, `.shep-outcome`, `.shep-banner` (style.py:711-713, 1500-1503) | §9: every notice through `notice_block` | training_console.py:2001-2073, 5663-5679; the boxed variants once unused | LR3a, LR4 |
 | R16 | Nothing compressed to fit, against `.shep-form-dense` (style.py:1634-1643) | unchanged | none (open point O7) | — |
 | R17 | Message shape enforced only for help texts and `Notice`s | §2 message shape: every producer returns parts | operator_access.py:180-186 as drawn by training_console.py:3299-3357, finetune_page.py:1276-1286, diagnosis_panel.py:3323, 3425, 3474; version_checker.py:166-215; app.py:96-99; renderers.py:1059-1062; the 13 character cuts (`short_reason` renderers.py:945-951 and others) | LR2b, LR3, LR4 |
 | R18 | The ident contract (renderers.py:254-262) against local exceptions; six literal " · " | §2 text roles; §5 `SEP` | finetune_page.py:1874; datasets_page.py:1066; package_panel.py:683-689; datasets_packages.py:344-347; the literals | LR2a, LR3c, LR4 |
 | R19 | R-38 and tabs or header on one line, against `overflow_behavior="wrap"` | §3: one row while it holds them | test_webui_shell.py:3108-3111, 4810-4811; test_training_page.py:4292-4305; browser.py:2295-2297 | LR1 |
-| R20 | `.shep-tbl-wrap { overflow: auto }` with a sticky `th` (style.py:1207-1209) and four page `overflow: visible` overrides | §2 one table frame; §8 | the overrides; Compare's box | LR2d, LR3b |
+| R20 | `.shep-tbl-wrap { overflow: auto }` with a sticky `th` (style.py:1207-1209) and four page `overflow: visible` overrides; a sideways frame is its `th`'s scrollport (CSS Overflow 3), so its header cannot stick to the area's region | §2 one table frame, its two forms; §8 | the overrides; Compare's box | LR2d, LR3b |
 | R21 | The sticky header's room is set only by model_list.py:2783-2795 | §2, §8 | moved into the shared pass | LR2d |
 
 Other skill rules rewritten in LR0: the stacked width floor (`style.STACK_FLOOR_WIDTH`, 864 px, OWN-SW5 of
@@ -254,11 +257,23 @@ Verification widens only for a concrete reason; past about 30 to 45 minutes stuc
 | Chinese | stand-ins for one label, one phrase and one message per pilot | real CJK rendering depends on the host's fonts |
 | Long names | run and dataset names stretched about 40 %, with visible delimiters | a cut shows at a glance |
 | Fonts | the served IBM Plex, asserted loaded, and DejaVu Sans as the fallback | the served Plex is a Latin subset; symbols and the monospace come from system fonts |
-| Footer | one stood-in runtime footer of 0, 1, 2 and 4 issues for every walk | replaces the per-test stand-ins and the host's own footer |
+| Footer | one stood-in runtime footer: one issue in the baseline, 0, 2 and 4 issues as stops of their own | replaces the per-test stand-ins and the host's own footer |
 | Browsers | Chromium here; Firefox where Playwright's Firefox is installed | see LR1 |
 | Windows | the walk's `LAYOUT_SIZES` | unchanged |
 
-The pilots run the whole matrix; other pages run the conditions their change touches (skill §12).
+**How the conditions combine.** They are applied one at a time against a baseline, not crossed. The baseline is the
+served IBM Plex, the one-issue footer, page zoom 100 % and Chromium, at each of `LAYOUT_SIZES`. Each other condition
+changes that one factor at the windows it names: the zoom steps at 1850 × 960 and 1280 × 720; the reflow at
+320 × 180; 200 % text and the spacing set at 1850 × 960 and 1280 × 720; DejaVu Sans, long names and Chinese at
+`LAYOUT_SIZES`; the footer of 0, 2 and 4 issues at 1850 × 960 and 1280 × 720; Firefox at the baseline, where it
+runs. One crossing is added because the defects it must reproduce need it: DejaVu Sans with the four-issue footer at
+1850 × 960, 1550 × 830 and 1280 × 720 (BACKLOG 99 to 101 were found there). Each stop is walked in the states the
+step names (a pilot's, LR3), as a read-only viewer at the baseline only.
+
+**When it stops** (`AGENTS.md` rules 2 and 3): a pilot passes when every stop of that list passes once; a passed stop
+is not rerun for more confidence. A further crossing is added only for a concrete reason (a finding that needs two
+factors to appear), named in the delivery with that reason. Other pages run the conditions their change touches
+(skill §12).
 
 ### 5.2 Today's checks by class (LR-D4)
 
@@ -269,18 +284,22 @@ From the audit of `tests/fixtures/browser.py` and the page walks at `c52db25`.
   a plot or a row, `scroll-cue`'s "a region with more shows a cue" and "no line partly under the edge without one"
   (942-950, 1091-1137; its fade arithmetic and the chevron's look are visual review), a help bubble over the field it
   explains. Data reachable and intact: `overX` at every condition (2039-2040), `in-view` (937-941, 1068-1090) and the
-  new Reachability relation, `empty-region` (869), `edge-heading` (951-953, 1138-1169), `token-break` (964,
-  1294-1333), `sep-end` and its mirror (965, 1352-1365), the new line led by closing punctuation, `chain-break` read
-  from markup (966-969), an identifier cut with no full value, the sideways frame's conditions, no loss under 200 %
-  text, the spacing set or 320 px reflow. Operation: the same control under the pointer, `settle` (2224-2227,
-  2278-2281), the same after floor → wide, a fold or Details toggle keeping input, selection and focus, `narrow-box`
-  read from the role's floor (446, 751-756). Focus: visible at 3:1 (1568-1569), Tab reaching every enabled control,
-  kept after a resize, a fold or a toggle. A hint on the right target: `disabled-reason` as adjacency by data (959-963,
-  1252-1293), `reason-repeat` and `notice-repeat` counting whole statements (2282-2289), `pointer-words`,
-  `dimmed-words` (882-906), `help-on-page` (875), every `aria-describedby` target present and worded, `tab-groups`'
-  order and content (470-471, 912-930). Accessibility: 14 px (2053-2061), contrast, targets 24 × 24 everywhere, roles,
+  new Reachability relation, `empty-region` (869), `token-break` (964, 1294-1333), `sep-end` (965, 1352-1365),
+  `chain-break` read from markup (966-969), an identifier cut with no full value, the sideways frame's conditions, no
+  loss under 200 % text, the spacing set or 320 px reflow. Operation: the same control under the pointer, `settle`
+  (2224-2227, 2278-2281), the same after floor → wide, a fold or Details toggle keeping input, selection and focus,
+  `narrow-box` read from the role's floor (446, 751-756). Focus: visible at 3:1 (1568-1569), Tab reaching every enabled
+  control, kept after a resize, a fold or a toggle. A hint on the right target: `disabled-reason` as adjacency by data
+  (959-963, 1252-1293), `pointer-words`, `dimmed-words` (882-906), `help-on-page` (875), every `aria-describedby` target
+  present and worded, `tab-groups`' order and content (470-471, 912-930). Accessibility: 14 px (2053-2061), contrast,
+  target size by WCAG 2.5.8 with its exceptions (spacing, an equivalent control, inline, the browser's own), roles,
   status by colour, shape and word, live status, reading order, `floor` side by side (2252-2277; its stacked branch is
   replaced by the reflow).
+- **Proposed gate, open** (§9; the skill's §12 lists them so). Until each is decided the code holds it as today and a
+  delivery names a finding of one as provisional. O2: `edge-heading` (951-953, 1138-1169); the new rule for a line led
+  by closing punctuation (BACKLOG 99), the mirror of `sep-end`; the chart floor (`PLOT_MIN_HEIGHT`);
+  `reason-repeat` and `notice-repeat` counting whole statements (2282-2289). O1: the wording and token tests below.
+  O8: §6's toast checks.
 - **Visual review.** `beside` (440-445, 722-750), `orphan` (450-451, 823-835), `centred` (452-455, 791-822),
   `split-group` (456-457, 836-844), `edge` (458-464, 845-868), `wrap-end` (957-958, 1222-1251), `row-top`,
   `row-control-top` (970-975, 1419-1462), `row-height` (976-978, 1465-1482); tabs on one line (2295-2297) and the
@@ -292,13 +311,18 @@ From the audit of `tests/fixtures/browser.py` and the page walks at `c52db25`.
   window and epochs on one line (test_webui_models_page.py:4107-4172; "every fact reachable" stays gate); box gaps of
   15.5 to 24.5 px (test_webui_datasets_packages.py:1340-1343; test_webui_models_export.py:1843-1845); `_DRAWER_JS`'s
   same top, Load's unchanged box and the tree whole in the served font (test_webui_model_list.py:574-575, 588-589,
-  610-615); text-brief checks 1 to 5; R-LOAD clusters; the squint test; the charts' 2 × 2 or one column.
-- **Product judgement**, kept with the owner's decision at the owner's windows: "Test this model ›" in view with a
-  row chosen at 1850 × 960 and 1550 × 830 (the owner's D1 of 2026-11-24; test_webui_models_page.py:1588); Test's Start,
-  job state and Cancel in view at the owner's window (OPS-C10); `_PKG_JS`'s and `_BOX_JS`'s first views
-  (test_webui_datasets_packages.py:1321-1326, 1497-1500, waived at 1478-1483 and 1629), each for the owner to keep or
-  drop; Diagnosis' fold (OPS-FIX-N1 (b)); R-HELP's residual cover (F4); D9's fold preference.
-- **Wording and tokens**, gating as before (open point O1): options' length, uniqueness and separator;
+  610-615); text-brief checks 1 to 6, 9 and 10 (10's whole notice and reason statements are proposed gate, above); a
+  fingerprint, run id or name repeated with its reason (`repeat_problems`); R-LOAD clusters; the squint test; the
+  charts' 2 × 2 or one column.
+- **Product judgement** (the skill's §12), checked only at the windows its record names. Decided by the owner, so a
+  failure there blocks delivery until the owner revises it: "Test this model ›" in view with a row chosen at
+  1850 × 960 and 1550 × 830 (the owner's D1 of 2026-11-24; test_webui_models_page.py:1588); Diagnosis' fold
+  (OPS-FIX-N1 (b), adopted by the owner on 2026-11-20); R-HELP's residual cover (F4); D9's fold preference. Not decided
+  by the owner, so each keeps the class its test has today and is raised for the owner to keep or drop, a failure
+  delivered with its screenshot: Test's Start, job state and Cancel in view at the owner's window (OPS-C10, from an
+  internal review); `_PKG_JS`'s and `_BOX_JS`'s first views (test_webui_datasets_packages.py:1321-1326, 1497-1500,
+  waived at 1478-1483 and 1629; O9).
+- **Wording and tokens**, proposed gate that gates as before (open point O1): options' length, uniqueness and separator;
   `budget_problems`; text-brief checks 7, 8, 11, 12; the 20-word lead; the literal-text escape test; type scale,
   weights and label styles (2053-2070); toast wording and kinds once the helper exists.
 
@@ -321,12 +345,25 @@ at once. The app raises no toast of its own today; it shows two of Gradio's: "Co
 `gr.mount_gradio_app` defaults `show_error=True` and `app.mount_options()` does not change it, an uncaught handler
 exception as a red "Error" toast with `str(exc)` for 10 s; the probe's showed an unredacted server path.
 
-**Where today's messages go** (the author's proposal under LR-T, settled in LR0's review):
+**The owner's premise, and why this proposal declines it for today's warnings and notices.** The owner wrote that
+some warnings or notices suit a toast. Every warning and notice the WebUI draws today was checked against §9a's
+conditions, and none moves: each states something that stays true while its cause lasts (a missing setting, a chip's
+state, the runtime footer's "Slower kernels", a governed caveat), refuses or says why a control cannot act, or must
+be seen by a read-only viewer or another operator; a toast reaches only the session that raised it and then goes. So
+under this proposal only success confirmations move, and warning-level toasts exist only for events that have no
+inline record yet (an Away job that went badly, an unplanned failure). This is put to the O8 review as a question: if
+the owner or Codex names a warning or notice that should be a toast, it is classed by §9a's conditions and this list
+changes with it.
 
-- **Become Done toasts, their green or grey box removed:** Models Load's "Reloaded." (model_list.py:2679); Test's
-  "The test run started…" (test_page.py:3209; its explanation moves to the job line or a help ⓘ); Test's Register and
-  Note "ok" boxes (test_page.py:3320, 3334); the plain stop-done line on Training and Fine-tune; Data locations' bare
-  "Saved" (data_locations.py:744, 750). Their failures stay inline.
+**Where today's messages go** (the author's proposal under LR-T, settled in LR0's review, O8). Nothing here is built
+before O8 is settled. The helper is a shared root (LR2b) with no page call site; each Done toast is wired in the step
+that moves its page, after the pilots (LR-E4):
+
+- **Would become Done toasts, their green or grey box removed:** Models Load's "Reloaded." (model_list.py:2679;
+  LR3b); the plain stop-done line on Training (LR3a) and Fine-tune (LR4); Test's "The test run started…"
+  (test_page.py:3209; its explanation moves to the job line or a help ⓘ; LR4); Test's Register and Note "ok" boxes
+  (test_page.py:3320, 3334; LR4); Data locations' bare "Saved" (data_locations.py:744, 750; LR4). Their failures stay
+  inline.
 - **Stay inline:** every notice, the 15 reasons, every handler refusal, validation; "Saved and in effect" and "Saved,
   not applied yet: …" (a row's state); Sources' "Saved at … The next Get takes them." (a consequence); the footer,
   the chips, job state lines, empty states, governed caveats; Training's failure notice (the record) and the PyG
@@ -335,11 +372,12 @@ exception as a red "Error" toast with `str(exc)` for 10 s; the probe's showed an
   that finished after the page stopped waiting (model_list.py:2558). They need one queued shell tick, because every
   poll today is `queue=False`; its queue cost is measured first (LR4).
 
-**Checks** (LR-D4): gate: no `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` outside the helper; the level-to-time
-map (`None` for Warning and Error, never 0); escaping (`<img src=x onerror=…>` comes out literal); the unplanned
-failure carries no exception text and `show_error` is off; after each toast-raising act neither the raising control
-nor the focused control is under `.toast-wrap` (`elementsFromPoint`); a walk that ignores toasts still finds every
-must-know fact as a read-only viewer. Visual review: wording, position and look.
+**Checks** (LR-D4), proposed gate items until O8 is settled (the skill's §12): no `gr.Info`, `gr.Warning`, `gr.Success`
+or `gr.Error` outside the helper; the level-to-time map (`None` for Warning and Error, never 0); escaping
+(`<img src=x onerror=…>` comes out literal); the unplanned failure carries no exception text and `show_error` is off;
+after each toast-raising act neither the raising control nor the focused control is under `.toast-wrap`
+(`elementsFromPoint`); a walk that ignores toasts still finds every must-know fact as a read-only viewer. Visual
+review: wording, position and look.
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -364,34 +402,49 @@ inventory except where LR2b touches them.
 
 ### LR1: the test layer
 
-- **Scope:**
-  1. The shared walk's rules split into the skill §12 gate list and visual-review list (§5.2). A visual-review finding
-     writes a report entry (stop, screenshot, a diff against the base revision's screenshot, the rule) that goes with
-     the delivery; nothing is dropped.
-  2. Relation checks for the shape rules: **adjacency** (a dimmed control's `aria-describedby` target drawn, worded,
-     next in reading order, and in view with it or brought into view by its phrase), **reachability** (every fact
-     visible or one activation away), **scroll** (each region reachable, cued in its own axes, keyboard operable, never
-     trapping focus, no same-axis nesting), **next step** (the primary action and its line seen together when either
-     is brought into view).
-  3. New gate rules: a line led by closing punctuation; reading order of a control and its hint; 24 × 24 targets for
-     every control; a fold or Details toggle keeping input, selection and focus; nothing sticky or fixed, a toast
-     included, over the focused control; units read from the renderer's markup (R9); slivers judged by geometry under
-     the fade and the edge cue alike (browser.py:1101-1102 removed).
-  4. Independent verdicts (LR-E2): the walk may share marks and primitives (line boxes, a box's own scroller), but
-     its verdicts come from hit tests, real Tab, real wheel and key scrolling and real clicks; it never calls `cutOf`
-     or `fadeAt` for a verdict. The harness's missing `__FADE_VAR__` substitution (test_webui_shell.py:3861-3872) is
-     fixed.
-  5. §5.1's conditions as walk stops, on the three pilots' pages and states first.
-  6. The pins of §5.2 restated by class: shape pins become visual-review reports, never deleted silently; product
-     judgements stay at the owner's windows.
-- **Pass condition:** on `c52db25`'s product code, unchanged, the new layer reports as gate findings BACKLOG 99 (a
-  header line led by a comma), 101 (the import body's sliver, in IBM Plex) and 100 (b) (the Results table's sideways
-  scroll with no cue the walk reads, and Compare's nested region, in IBM Plex); it no longer reports as gate findings
-  the documented false failures, 100 (a) (a sentence's tail counted as a run's fact), a reason moved under its button
-  (UI-SW-ER3 C), a usable drawer arrangement (Codex's 36c4f4d item 3) and Order wrapping whole under wider type
-  (`_TOOLBAR_JS`), which appear in the visual-review report where their shape differs; every new rule has a
-  self-test with a broken variant that fails it and a usable one that passes; the walk's findings at `c52db25` are
-  listed before and after, each change of class explained.
+Six small steps, each its own fix under `AGENTS.md` with its own scope, pass condition and review, in this order; the
+last one's pass condition is LR1's.
+
+- **LR1a, the classes.** The shared walk's rules split into the skill §12's gate list, visual-review list and proposed
+  items (§5.2). A visual-review finding writes a report entry (stop, screenshot, a diff against the base revision's
+  screenshot, the rule) that goes with the delivery; nothing is dropped. *Pass:* every rule of the walk is in exactly
+  one of the skill's three lists; a self-test shows a visual-review finding written to the report and not failing, a
+  gate finding failing, and a proposed item failing as today with its finding named provisional.
+- **LR1b, independent verdicts** (LR-E2). The walk may share marks and primitives (line boxes, a box's own scroller),
+  but its verdicts come from hit tests, real Tab, real wheel and key scrolling and real clicks; it never calls `cutOf`
+  or `fadeAt` for a verdict. The harness's missing `__FADE_VAR__` substitution (test_webui_shell.py:3861-3872) is fixed.
+  *Pass:* no verdict reads a product mark or measure (a test over the walk's source allows only the marks and primitives
+  it names); each rewritten rule has a broken variant that fails and a usable one that passes.
+- **LR1c, the relations.** Relation checks for the shape rules: **adjacency** (a dimmed control's `aria-describedby`
+  target drawn, worded, next in reading order, and in view with it or brought into view by its phrase),
+  **reachability** (every fact visible or one activation away), **scroll** (each region reachable, cued in its own
+  axes, keyboard operable, never trapping focus, no same-axis nesting), **next step** (the primary action and its line
+  seen together when either is brought into view). *Pass:* each relation has a broken variant that fails and a usable
+  one that passes; at `c52db25` the documented false failures, a reason moved under its button (UI-SW-ER3 C), a usable
+  drawer arrangement (Codex's 36c4f4d item 3) and Order wrapping whole under wider type (`_TOOLBAR_JS`), no longer
+  gate and appear in the visual-review report where their shape differs.
+- **LR1d, the new gate rules.** Reading order of a control and its hint; WCAG 2.5.8's target size with its exceptions
+  (a target spaced clear of others, an equivalent control, an inline link in a sentence, the browser's own); a fold or
+  Details toggle keeping input, selection and focus; nothing sticky or fixed over the focused control; units read from
+  the renderer's markup (R9); slivers judged by geometry under the fade and the edge cue alike (browser.py:1101-1102
+  removed). As proposed items, held as §5.2 says until decided: a line led by closing punctuation (O2) and §6's toast
+  checks (O8). *Pass:* each rule has a broken variant that fails and a usable one that passes; at `c52db25` it reports
+  BACKLOG 101 (the import body's sliver, in IBM Plex) as a gate finding, BACKLOG 99 (a header line led by a comma) in
+  the class O2 settles, and no longer reports 100 (a) (a sentence's tail counted as a run's fact).
+- **LR1e, the conditions.** §5.1's conditions as walk stops, one factor at a time with its one crossing, on the three
+  pilots' pages and states first. *Pass:* each condition is produced as §5.1 says and named in its stop; how 200 % text
+  is produced in Chromium (O4) is answered or reported as not produced.
+- **LR1f, the pins.** The pins of §5.2 restated by class, file by file: shape pins become visual-review reports, never
+  deleted silently; product judgements stay at the windows their records name, in the class the skill's §12 gives.
+  *Pass:* each moved pin is named with its file and its class; none is removed without its report entry.
+- **LR1's pass condition** (after LR1f): on `c52db25`'s product code, unchanged, the new layer reports BACKLOG 99 and
+  101 as LR1d says, and for 100 (b) it reports Compare's region nested in `#shep-mp-detail-bd` (in IBM Plex and DejaVu
+  Sans alike) and judges the Results table's sideways frame by the skill's §2 conditions from the browser (its cue as
+  drawn, keyboard reach, the row's identity when scrolled), whatever that verdict is; the documented false failures
+  are gone from the gate; the walk's findings at `c52db25` are listed before and after, each change of class
+  explained, among them those the same Models stops hold today (`sep-end`, 14 to 17 a walk; `help-on-page`, 1 to 3 a
+  stop; and, in IBM Plex, `chain-break`, 3 to 5 a walk), each either a gate finding with the step that fixes it or
+  reclassed with its reason.
 - **Verified:** Chromium (Playwright's bundled build). **Not verified here: Firefox**, which is not installed in the
   author's environment, where nothing may be installed. The gate's verdicts use only Playwright's cross-browser API
   (no Chromium-only protocol calls), and LR1's delivery gives the command that runs the Firefox stops; they run where
@@ -404,26 +457,28 @@ inventory except where LR2b touches them.
 
 Each item is a small fix of its own, judged by LR1's gate on the pages and states it touches.
 
-- **LR2a, text roles in `renderers`** (LR-D1). `_BOUND`'s date-time branch closes with the trailing `[.,:;)]` and lets
-  a date and its time part between them (renderers.py:317-325); `package_html(after=)` (1893-1907) and `_place_bound`
+- **LR2a, text roles in `renderers`** (LR-D1). `_BOUND`'s date-time branch closes with the trailing `[.,:;)]` and lets a
+  date and its time part between them (renderers.py:317-325); `package_html(after=)` (1893-1907) and `_place_bound`
   (1148-1157) close the same way and `after` retires; `run_words_html`'s `nowrap` last fact (2059-2072) and
-  `whole_words` (363-370) become units with token pieces, and the page copies go (models_page.py:1082-1087;
-  model_list.py:1431-1434, 1797-1813); `ident_html` (254-262; `.shep-ident`, style.py:725-728) wraps outside lists,
-  options and chips; a token piece wider than its box breaks inside it as a last resort (`code.shep-tok`,
-  style.py:1015-1016); Compare's `_TOKEN_BREAKS`, `_run_id_html` and `_breakable` (results_segment.py:1218-1240) fold
-  into `_pieces`. The same comma pattern at model_list.py:2147, 2275, 2310, test_page.py:1210 and diagnosis_card.py:980
-  goes with the shared closing. *Regression:* BACKLOG 99's header swept from 200 to 700 px wide in Plex and DejaVu
-  (the audit's repro: 104 and 142 comma-led widths as shipped, none with the comma inside the unit);
-  test_webui_renderers.py:1912-1939 and test_webui_models_export.py:373-385 rewritten to "date and time together where
-  they fit; no line led by punctuation".
+  `whole_words` (363-370) become units with token pieces; `ident_html` (254-262; `.shep-ident`, style.py:725-728) wraps
+  outside lists, options and chips; a token piece wider than its box breaks inside it as a last resort (`code.shep-tok`,
+  style.py:1015-1016). The page copies of these (models_page.py:1082-1087; model_list.py:1431-1434, 1797-1813) and
+  Compare's `_TOKEN_BREAKS`, `_run_id_html` and `_breakable` (results_segment.py:1218-1240) are left to LR3b, which
+  deletes them as Models moves onto `_pieces` (LR-E4). The same comma pattern at model_list.py:2147, 2275, 2310,
+  test_page.py:1210 and diagnosis_card.py:980 goes with the shared closing. *Regression:* BACKLOG 99's header swept from
+  200 to 700 px wide in Plex and DejaVu (the audit's repro: 104 and 142 comma-led widths as shipped, none with the comma
+  inside the unit); test_webui_renderers.py:1912-1939 and test_webui_models_export.py:373-385 rewritten to "date and
+  time together where they fit; no line led by punctuation".
 - **LR2b, notices and toasts** (LR-D2, LR-D7, LR-T). Producers return parts: handler refusals (operator_access.py:180-186,
   as Training, Fine-tune and Diagnosis draw them), footer issues (version_checker.py:166-215), the listing problem
   passed as a plain string (training_console.py:1442-1443, through `_as_notice`'s plain-string path,
-  renderers.py:1059-1062), registry problems; the 13 per-call character cuts retire. One toast helper (kinds, levels,
-  times, words, escaping) and the Done toasts of §6; `show_error=False` in `app.mount_options()` with a wrapper that
-  turns an unplanned exception of a queued handler into the fixed-words error toast and logs the cause; a
-  `queue=False` handler catches and draws inline. `.toast-wrap` placed once by the shell, measured on the pilots, and
-  added to the Gradio-internal inventory with its test. Notices and toasts carry their live role (4.1.3).
+  renderers.py:1059-1062), registry problems; the 13 per-call character cuts retire. Notices carry their live role
+  (4.1.3). *The toast part, only once O8 is settled:* one toast helper (kinds, levels, times, words, escaping) with no
+  page call site, each Done toast of §6 being wired in the step that moves its page (LR3a, LR3b, LR4);
+  `show_error=False` in `app.mount_options()` with a wrapper that turns an unplanned exception of a queued handler
+  into the fixed-words error toast and logs the cause; a `queue=False` handler catches and draws inline;
+  `.toast-wrap` placed once by the shell, measured on the pilots, and added to the Gradio-internal inventory with its
+  test; toasts carry their live role.
 - **LR2c, the overflow strategy** (LR-D2, LR-E3). Words beside a control drop whole under its group by CSS first (a
   wrapping row whose last item is the words); the shared `besides()` (shell.py:1732-1796) stays only where CSS cannot
   express the choice and then covers every container, so the flex bases, the `:has(.shep-why-line)` predicates,
@@ -433,13 +488,17 @@ Each item is a small fix of its own, judged by LR1's gate on the pages and state
   Clear on the box's line; actions one a line, primary first), by flex-wrap where it can, else by the pass's mark as
   `CHOICE` is set. Height folds secondary content (`style.FOLD`, `FOLD_PART`): a foot's and the footer's technical
   layers, each consequence line kept; an action foot may scroll with its content under the Next-step relation.
-- **LR2d, scroll and cue** (LR-D3, R13, R20, R21). `cutOf` gains the text-line cut (shell.py:1471-1486, with
-  `shows()`, 1319-1358) and the "control and its state line" unit tied by `aria-describedby` or `data-for` (BACKLOG
-  101; Codex's 36c4f4d item 1). One table frame (`.shep-tbl-wrap`, style.py:1207-1212): a vertical table lives in its
-  area's region with its header sticky to it; a sideways table scrolls on x only, focusable, its cue set by the pass,
-  its row identity kept, its name column pinned only under §2's terms; the sticky header's room moves into the pass
-  from model_list.py:2783-2795; `NOT_REGION`'s `.shep-rs-*` go (shell.py:1294-1295). The pass also observes `toggle`
-  events.
+- **LR2d, scroll and cue** (LR-D3, R13, R20, R21). `cutOf` gains the text-line cut (shell.py:1502-1530, beside its box
+  rule `boxTop`, 1474-1486, with `shows()` and `lastLine`, 1319-1358) and the "control and its state line" unit tied by
+  `aria-describedby` or `data-for` (BACKLOG 101; Codex's 36c4f4d item 1). One table frame (`.shep-tbl-wrap`,
+  style.py:1207-1212) in the skill's two forms (§2), because a frame that scrolls sideways is its sticky header's
+  scrollport (CSS Overflow 3), so that header can never stick to a region outside it: a table that fits its width lies
+  in its area's region, its frame scrolling neither way, its header sticky to that region; a sideways table scrolls
+  sideways in a frame with no height cap and a header that is not sticky, or, side by side where its headers must stay
+  in view as it is read down, its frame is its area's one vertical region with the header sticky in it. Either way the
+  frame is focusable, its cue set by the pass, its row identity kept, its name column pinned only under §2's terms; the
+  sticky header's room moves into the pass from model_list.py:2783-2795; `NOT_REGION`'s `.shep-rs-*` go
+  (shell.py:1294-1295). The pass also observes `toggle` events.
 - **LR2e, the footer summary** (LR-D2). `app._runtime_footer` (app.py:72-102) joins every issue into one mark
   (96-99): instead, an issue that limits what the reader can do keeps its consequence line, the others merge into
   one summary naming their kinds with a way to view each, and versions and exception text go under its Details.
@@ -460,34 +519,38 @@ Each item is a small fix of its own, judged by LR1's gate on the pages and state
 
 ### LR3: the three pilots
 
-Each pilot is judged under every condition of §5.1 by LR1's gate only, its visual-review report delivered with
-screenshots and diffs, and the special cases it replaces deleted in the same step. **LR4 starts only after the owner
-has looked at the three pilots' screenshots** and accepted them or said what to change.
+Each pilot is judged at §5.1's stops (one condition at a time against the baseline, with its one crossing) by LR1's gate
+only, its visual-review report delivered with screenshots and diffs, and the special cases it replaces deleted in the
+same step. **LR4 starts only after the owner has looked at the three pilots' screenshots** and accepted them or said
+what to change.
 
 - **LR3a, first-run, unconfigured Training.** Exercises: the workspaces notice in the facts slot
   (training_console.py:1433-1477, 5533-5537); the listing problem (1442-1443); the failure and PyG-fallback banners
-  (2001-2073, 2038-2047, 4848, 5663-5679) moved to `notice_block` with their severity kept, and a short in-place line
-  at Start allowed ("This training will run slower"); handler refusals with the Ref inline (3299-3357); the run bar's
+  (2001-2073, 2038-2047, 4848, 5663-5679) moved to `notice_block` with their severity kept, and a short in-place line at
+  Start allowed ("This training will run slower"); handler refusals with the Ref inline (3299-3357); the run bar's
   groups (5522-5527) and its actions with their phrase (`.shep-grp-wrap`, 4819-4833, 5617-5622), R-38's one-line form
   (5552-5566) as visual review; the Continue drawer's `nowrap` row (5744-5745); the base form's grid (339, 5778-5789);
-  the check row (5756-5767); D8's read-only phrase. *Pass:* Start, Continue… and Stop reachable and uncovered, each
-  with its reason adjacent by data; the cause said once with its next step visible and its technical part under
-  Details; the failure notice red at body size; the backend's allow and refuse tests unchanged and passing;
-  Parameters and the run view keep their floors. *Deleted:* training_console.py:5522-5527, 5597 (copied group and
-  button rules), 5619-5621, 5641-5643, 5714-5715 (its own reason forms), 3299-3313 (`notice_html`) once refusals come
-  in parts, 5778-5789 and `NUMBER_GRID_LABEL` (replaced by `.shep-field-grid`), 5760-5767, the banners' markup and CSS;
-  test_training_page.py:4292-4305 and test_webui_shell.py:3108-3111, 4849-4854 to visual review.
+  the check row (5756-5767); D8's read-only phrase; the stop-done line as a Done toast, if O8 settles it so (§6).
+  *Pass:* Start, Continue… and Stop reachable and uncovered, each with its reason adjacent by data; the cause said once
+  with its next step visible and its technical part under Details; the failure notice red at body size; the backend's
+  allow and refuse tests unchanged and passing; Parameters and the run view keep their floors. *Deleted:*
+  training_console.py:5522-5527, 5597 (copied group and button rules), 5619-5621, 5641-5643, 5714-5715 (its own reason
+  forms), 3299-3313 (`notice_html`) once refusals come in parts, 5778-5789 and `NUMBER_GRID_LABEL` (replaced by
+  `.shep-field-grid`), 5760-5767, the banners' markup and CSS; test_training_page.py:4292-4305 and
+  test_webui_shell.py:3108-3111, 4849-4854 to visual review.
 - **LR3b, Models search and detail, Results and Compare.** Exercises: the tools bar's search group
   (models_page.py:2332-2342; model_list.py:3792-3816) with Order wrapping whole and the declared stack; the detail
-  header built by `model_name_html` (BACKLOG 99); the export aside's best-weights line (package_panel.py:1050-1076;
-  100 (a)); the E.7 foot with Load's reason and Export's phrase (models_page.py:2356-2401); Results and Compare through
-  the one table frame, Compare added to `models_states.VIEWS` (tests/fixtures/models_states.py:268-289), its value
-  folds re-cued by the pass (BACKLOG 100 (b)); the optional columns. *Pass:* as LR3a's relations, with every column's
-  fact reachable, the row identity known when scrolled sideways, one vertical region in the detail. *Deleted:*
-  models_page.py:2342, 2444-2445, 2362-2396, 2426, 1082-1087, 2499-2502 (the shade cue), 2544-2557 and 2628-2629
-  (Compare's bounded box), 2443 after review; results_segment.py:1435-1476 and 1218-1240; model_list.py:1431-1434,
-  1797-1813; shell.py:1294-1295; browser.py:1171, 1187; test_webui_model_list.py:809-814,
-  test_webui_models_page.py:3768-3770, 4151, 4155, 4160 to visual review; test_webui_shell.py:3931-3935 rewritten.
+  header built by `model_name_html` (BACKLOG 99); the export aside's best-weights line (package_panel.py:1050-1076; 100
+  (a)); the E.7 foot with Load's reason and Export's phrase (models_page.py:2356-2401); Results and Compare through the
+  one table frame, Compare added to `models_states.VIEWS` (tests/fixtures/models_states.py:268-289), its value folds
+  re-cued by the pass (BACKLOG 100 (b)), each table in the one of §2's two sideways forms it needs (the frame with no
+  sticky header, or the frame as the detail's one region); the optional columns; Load's "Reloaded." as a Done toast, if
+  O8 settles it so (§6). *Pass:* as LR3a's relations, with every column's fact reachable, the row identity known when
+  scrolled sideways, one vertical region in the detail. *Deleted:* models_page.py:2342, 2444-2445, 2362-2396, 2426,
+  1082-1087, 2499-2502 (the shade cue), 2544-2557 and 2628-2629 (Compare's bounded box), 2443 after review;
+  results_segment.py:1435-1476 and 1218-1240; model_list.py:1431-1434, 1797-1813; shell.py:1294-1295; browser.py:1171,
+  1187; test_webui_model_list.py:809-814, test_webui_models_page.py:3768-3770, 4151, 4155, 4160 to visual review;
+  test_webui_shell.py:3931-3935 rewritten.
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and
@@ -512,9 +575,10 @@ has looked at the three pilots' screenshots** and accepted them or said what to 
   (diagnosis_panel.py:4642-4644); right-aligned reasons (diagnosis_panel.py:4455-4460; finetune_page.py:1786-1789); the
   Test note form's second region (test_page.py:3430); the help bubble's own cue (help.py:867-870) onto the shared one;
   the six literal " · "; about 15 page `nowrap` dates; four hand-built lock lines; the remaining character cuts; the
-  boxed notice variants once unused; one Run → Checkpoint arrangement for Training, Fine-tune and Test.
-  Then: the Away toasts on one queued shell tick, its queue cost measured first; the inventory of the AA criteria this
-  round did not verify; `STACK_FLOOR_WIDTH` retired as a draw floor everywhere.
+  boxed notice variants once unused; one Run → Checkpoint arrangement for Training, Fine-tune and Test. Then, if O8
+  settles them so: the Done toasts of Fine-tune, Test and Data locations (§6), each with its page, and the Away toasts
+  on one queued shell tick, its queue cost measured first; the inventory of the AA criteria this round did not verify;
+  `STACK_FLOOR_WIDTH` retired as a draw floor everywhere.
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
@@ -540,7 +604,8 @@ The audit proposed a fix before the decisions; these change it.
    verdicts.
 7. Its "drop `_BOX_JS`'s first view" and "restate `_PKG_JS`'s" are product judgements for the owner, not decided.
 8. Its new gate items add focus, input and selection kept on a fold or toggle; no loss under reflow, zoom or text
-   spacing; reading order; target size; a toast over a focused control.
+   spacing; reading order; target size by WCAG 2.5.8 with its exceptions; and, proposed with LR-T (O8), a toast over a
+   focused control.
 9. Its pilot variants use §5.1's conditions (the full spacing set, not +0.04em alone); no AA claim.
 10. Training's banners move to `notice_block` (decided), severity kept and backend rules unchanged, with a short
     in-place line at Start allowed.
@@ -551,10 +616,14 @@ The audit proposed a fix before the decisions; these change it.
 
 Decision-related points the decisions do not settle; each is raised with Codex's review of LR0 or at the step named.
 
-- **O1, wording and token tests.** LR-D4 names two classes; the existing wording, budget and escape tests are kept
-  gating as the skill's §12 says. To confirm.
-- **O2, three proposed gate items:** a line led by closing punctuation (the owner reported BACKLOG 99), `edge-heading`
-  and the chart floor (`PLOT_MIN_HEIGHT`). Written as gate; to confirm.
+- **O1, wording and token tests.** LR-D4 names two classes; the existing wording, budget and escape tests keep gating
+  as they do today, listed in the skill's §12 as proposed gate items, not settled ones. To confirm.
+- **O2, four proposed gate items:** a line led by closing punctuation (the owner reported BACKLOG 99); `edge-heading`;
+  the chart floor (`PLOT_MIN_HEIGHT`; the skill calls its other chart numbers guidance and its 2 × 2 or one-column
+  arrangement visual review); and a notice's or reason's whole statement drawn twice on one screen (`notice-repeat`,
+  `reason-repeat`), since LR-D4's six gate kinds name no repeat and LR-D7 softens "once". The skill's §12 lists them as
+  proposed: until decided the code holds them at zero and a finding of one is named provisional. Every other repeated
+  fact is visual review, delivered with its reason. To confirm.
 - **O3, the size of the 320 px reflow.** It supersedes the stacked 864 px floor (OWN-SW5) on every stacked page, not
   only the pilots. This plan carries it in LR2g (the shell), LR3 (the pilots) and LR4 (the rest); until a page moves,
   its code keeps the old floor.
@@ -562,12 +631,17 @@ Decision-related points the decisions do not settle; each is raised with Codex's
   default-font-size setting does not scale them; only page zoom and Firefox's text-only zoom do. Whether text
   enlargement must follow that setting (rem) is open, and so is how LR1 produces 200 % text in Chromium.
 - **O5, two scroll layers under 720 px tall.** A side-by-side window under 720 px tall is drawn as at the floor and the
-  page scrolls around its areas' regions: two layers. Check against LR-D3's "no ambiguous layers" at the zoom stops.
+  page scrolls around its areas' regions: two layers. Check against LR-D3's "no ambiguous layers" at LR1's stops under
+  720 px tall (1280 × 640 among them); the skill marks the case as open (§1.1, §2). The stacked arrangement, the
+  320 × 180 reflow included, has one layer: the page scrolls and no area's region scrolls inside (`style.py`'s stacked
+  rules), Compare's box excepted until LR3b.
 - **O6, rarely changed fields in a drawer.** LR-D5 keeps the main fields people change in view; it does not say
   whether rarely changed fields may fold behind the drawer's one Details.
 - **O7, dense forms (R16).** `.shep-form-dense` stays a fixed style of the forms that declare it; no decision.
 - **O8, LR-T.** The toast rule and §6's list of Done toasts are the author's proposal for the owner's request, not yet
-  agreed with Codex; the position of `.toast-wrap` is unmeasured.
+  agreed with Codex; nothing of it is built before it is (LR2b's toast part, the pilots' and LR4's Done toasts). The
+  review is asked to confirm or answer §6's reply to the owner's premise: no warning or notice drawn today becomes a
+  toast. The position of `.toast-wrap` is unmeasured.
 - **O9, first views.** `_PKG_JS`'s and `_BOX_JS`'s first-view requirements: the owner keeps or drops each (§5.2).
 - **O10, the footer's exception text.** The runtime footer applies no redaction, including its own failure line
   (`f"… ({exc})"`, app.py), and read-only viewers see it; whether a server path can appear there is not determined.

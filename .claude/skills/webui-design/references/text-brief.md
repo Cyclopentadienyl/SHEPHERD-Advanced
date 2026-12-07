@@ -35,7 +35,7 @@ guidance, except the 14 px floor and the WCAG values.
   led by the need (R-WHY), and only while one line holds the group and the words; otherwise the words go whole to a
   line of their own under the group, start-aligned. Anything longer takes the full width under the group it explains,
   from the group's left edge, capped by the measure. Never a narrow text column between fields, never a right-aligned
-  reason that wraps. The control's `aria-describedby` names the words.
+  reason, one line or more (skill §2). The control's `aria-describedby` names the words.
 
 ## 2. Paragraphs and sentences
 - One idea per paragraph, at most 3 sentences (skill §5). Running prose past 2 rendered lines at its measure gets
@@ -173,8 +173,9 @@ their description. On Fine-tune the notice stands at the top of the form, away f
 "Needs a workspaces folder", which brings the notice into view with the focus on its link.
 
 ## 13. Do not
-- First-line indents, `<br><br>` spacing, justified text, centred or right-aligned text that wraps, fixed text heights;
-  all caps beyond codes, italics, bold mid-sentence, underlined non-links, colour as emphasis.
+- First-line indents, `<br><br>` spacing, justified text, centred or right-aligned text that wraps, a right-aligned
+  reason, fixed text heights; all caps beyond codes, italics, bold mid-sentence, underlined non-links, colour as
+  emphasis.
 - Walls of text (over 3 sentences, or prose past 2 lines); a message over one line beside a button; the same message
   in several columns or panels of one screen (skill §1.2); env vars, paths or codes in sentences; U+200B; `break-all`;
   `nowrap` on a sentence; a line led by a comma or full stop; a character count that cuts a message.
@@ -184,10 +185,11 @@ their description. On Fine-tune the notice stands at the top of the form, away f
 ## 14. Checks (judgement first, then the scan; folded into `ui_problems`, `layout_problems`, `repeat_problems`, `budget_problems`)
 Reviewer, before any script: blur a screenshot, then read only the leads of each panel and bubble; if the leads alone do
 not say what is true and what to do next, the text is not done. Then the scan, each check in the class the last column
-gives (the skill's §12, the owner's LR-D4 of 2026-12-07): a wording check (W) gates as before; a visual-review check
-(V) never fails the suite but is delivered with its screenshot and diff for the owner; a gate check (G) blocks
-delivery; a listed check (L) is a finding for the delivery. Findings outside the task are recorded, not fixed. This
-brief adds no gate and drops none: the gate list is the skill's §12.
+gives (the skill's §12, the owner's LR-D4 of 2026-12-07), which has two classes and the items still open: a gate check
+(G) blocks delivery; a visual-review check (V) never fails the suite but is delivered with its stop, screenshot and diff
+for the owner to accept or not, and is never dropped; a wording check (W) is a proposed gate item that gates as it does
+today until the PLAN's O1 settles it. Findings outside the task are recorded, not fixed. This brief adds no gate and
+drops none: the gate list is the skill's §12.
 
 | # | Check | Measured by | Pass | Class |
 |---|---|---|---|---|
@@ -196,11 +198,11 @@ brief adds no gate and drops none: the gate list is the skill's §12.
 | 3 | Alignment | computed `text-align`, `text-indent`, line count | no `justify`; `center`/`right`/`end` only on one-line text and numeric cells; indent 0 | V |
 | 4 | Line height | `line-height / font-size` of elements of 3+ lines | ≥ 1.4; no px line height on wrapping text | V |
 | 5 | Spacing order | gaps of items, paragraphs, headings | item < paragraph < above heading; below < above | V |
-| 6 | Paragraph size | sentences and rendered lines per paragraph or reason | ≤ 3 sentences; prose ≤ 2 lines, else structured (skill §4); sentences ≤ 25 words | L |
+| 6 | Paragraph size | sentences and rendered lines per paragraph or reason | ≤ 3 sentences; prose ≤ 2 lines, else structured (skill §4); sentences ≤ 25 words | V |
 | 7 | Tokens in prose | prose outside Ref, Details, `code`, key-value rows: `SHEPHERD_\w+`, `§\d`, `[\w.-]+\.(lock\|json\|pt)\b`, `/\w+/`; mono size; `word-break` | none; mono ≥ 14 px; no `break-all` on mixed text | W |
 | 8 | Bubble strings | `help_lines` over every registered text (`budget_problems`) | lead ≤ 90 (note > 78); 0 or 2–4 items, each ≤ 76; ≤ 80 words; one item form; Ref last | W |
-| 9 | Bubble render | every registered text and every header chip's bubble at 320 px (`test_webui_help.py`, since 2026-11-23; a note since 2026-11-24, R-HELP) | listed, not asserted: the lead, each paragraph, the Ref line and each item ≤ 2 lines, parts kept verbatim from a source or governed named as exempt; nothing clipped | L |
-| 10 | Repeats | normalised sentences of 6+ words in one screen's visible text; a short in-place line at an action (skill §1.2) is not a repeat | each once | L (notices and reasons: G, by the walk's `notice-repeat` and `reason-repeat`) |
+| 9 | Bubble render | every registered text and every header chip's bubble at 320 px (`test_webui_help.py`, since 2026-11-23; a note since 2026-11-24, R-HELP) | reported, not asserted: the lead, each paragraph, the Ref line and each item ≤ 2 lines, parts kept verbatim from a source or governed named as exempt; nothing clipped (a clipped line is a gate finding, skill §12) | V |
+| 10 | Repeats | normalised sentences of 6+ words in one screen's visible text; a short in-place line at an action (skill §1.2) is not a repeat | each once, or delivered with its reason | V (a notice's or reason's whole statement, by the walk's `notice-repeat` and `reason-repeat`: a proposed gate item, the PLAN's O2) |
 | 11 | Words | regex over UI strings | no `please\|sorry\|oops\|invalid\|an error occurred\|\bwe\b`; no `;` | W |
 | 12 | Figures | computed `font-variant-numeric` of numeric cells, tiles, counters | includes `tabular-nums` | W |
 | 13 | Text spacing (the three pilots, then every layout change once LR1 adds it to the walk's standard conditions) | the full WCAG 1.4.12 style sheet injected (line height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) | no text or control clipped, covered or lost outside scroll regions; no overlap | G |

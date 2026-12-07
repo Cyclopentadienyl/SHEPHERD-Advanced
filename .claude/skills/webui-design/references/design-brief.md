@@ -42,7 +42,7 @@ window included. Apply it as judgement, not decoration.
   front of the reader, then the next step; its technical cause is one click away; reminders that do not touch the
   task are one meaningful summary, never a bare count (skill §6, LR-D2).
 - Messages that stay true, refuse something or must be seen by others are in the page; a toast only announces an
-  event whose result is already on the page (skill §9a).
+  event whose result is already on the page (skill §9a, proposed and open until Codex's review settles it).
 - First use (nothing configured): each cause is said once per screen by the one notice, its GUI path as the link
   ("Choose one in Settings › Data locations"), the rest under Details ›; a control it dims has the notice's short
   phrase beside it ("Needs a workspaces folder", skill §9). Never the same paragraph repeated in every column.

@@ -16,12 +16,15 @@ The design brief and the text brief are `references/design-brief.md` and `refere
 
 **How this skill applies.** `AGENTS.md`'s rules on the scale of a fix and when verification stops come first. The
 skill says how to do the UI work a task asks for; it never widens a task's scope, and a finding outside the task is
-recorded for later, not fixed in passing. A task neither adds nor drops a gate: the one gate list and the one
-visual-review list are §12's (LR-D4). Its numbers are guidance, except the owner's 14 px text floor, the WCAG values
-(4.5:1 text, 3:1 non-text, 24 × 24 px targets) and §12's standard test conditions, which are conditions to test
-under, never a size a panel must have (LR-D6). **The skill records each rule; a shared component enforces it**
-(LR-E4): a page uses that component, and once the component holds the rule the page's special case for it is
-deleted, with no second presentation path or flag for the old look.
+recorded for later, not fixed in passing. A task neither adds nor drops a gate: the one gate list, the one
+visual-review list and the proposed gate items still open are §12's (LR-D4). Its numbers are guidance, except the
+owner's 14 px text floor, the WCAG values (4.5:1 text, 3:1 non-text, 2.5.8's 24 × 24 px target size with its
+exceptions, §10) and §12's standard test conditions, which are conditions to test under, never a size a panel must
+have (LR-D6); the chart floor (§2) is a proposed gate item, open. **The skill records each rule; a shared component
+enforces it** (LR-E4): a page uses that component, and once the component holds the rule the page's special case
+for it is deleted, with no second presentation path or flag for the old look. Where a sentence describes code that
+does not hold its rule yet, an italic note names the PLAN step that builds it and what stands until then; the code
+that still carries a superseded rule is listed in the PLAN's §3.2.
 
 ## 1. The owner's principles
 
@@ -35,12 +38,16 @@ deleted, with no second presentation path or flag for the old look.
    usable browser area of 1280 × 720 CSS px (`style.FLOOR_WIDTH`, `FLOOR_HEIGHT`). At or above it the interface is
    whole and tidy, the frame never scrolls (each area's region scrolls inside, with its cue), the page never scrolls
    sideways and nothing is compressed to fit; a side-by-side window under 720 px tall is drawn as at the floor,
-   shrinks no further, and the browser scrolls the page as a whole. **The stacked arrangement reflows down to 320 CSS
-   px wide** (LR-D6, WCAG 1.4.10: a 1280 px window at 400 %): one column, more vertical scrolling and less density are
-   fine; nothing overlaps, covers or is cut; the page never scrolls sideways (only §2's sideways content scrolls, in its
-   own frame); and at that size nothing sticky or fixed takes most of the window. *(The code still draws a stacked
-   window under `style.STACK_FLOOR_WIDTH`, 864 px, at that width with a sideways page scroll, OWN-SW5 of 2026-11-23;
-   that floor is superseded for width and retired by the PLAN's LR2 to LR4, never a size to build to.)*
+   shrinks no further, and the browser scrolls the page as a whole. *(Open, the PLAN's O5: there the page and each
+   area's region both scroll vertically, two layers against §2's "never nest"; it is settled at LR1's stops under
+   720 px tall, 1280 × 640 among them.)* **The stacked arrangement reflows down to 320 CSS px wide** (LR-D6, WCAG
+   1.4.10: a 1280 px window at 400 %): the page is its one vertical scroller (its areas flow one under another and no
+   area's region scrolls inside, `style.py`'s stacked rules), so a 320 × 180 window has one layer; one column, more
+   vertical scrolling and less density are fine; nothing overlaps, covers or is cut; the page never scrolls sideways
+   (only §2's sideways content scrolls, in its own frame); and at that size nothing sticky or fixed takes most of the
+   window. *(The code still draws a stacked window under `style.STACK_FLOOR_WIDTH`, 864 px, at that width with a
+   sideways page scroll, OWN-SW5 of 2026-11-23; that floor is superseded for width and retired by the PLAN's LR2 to
+   LR4, never a size to build to. Compare's box still scrolls inside, stacked too, until LR3b.)*
 2. **A fact's full statement once on a screen** (softened by LR-D7). A fingerprint, a name, a state, a number or a
    message appears in full in one place, where it reads naturally and stands out. Elsewhere it is referred to by a
    short relation ("same dataset as the run bar"). Repeat it only where the two places can differ (a result's own
@@ -51,10 +58,10 @@ deleted, with no second presentation path or flag for the old look.
 4. **Status is colour, shape and word together** (section 6): the owner's traffic lights, readable without colour.
 5. **Low-priority detail is one click away** behind a control with a specific label ("Details ›"), never two levels
    deep: no popover inside a popover, no Details inside a Details. A drawer or aside is a container, not a level
-   (LR-D5): one Details in it may fold secondary explanation and technical detail, while what is selected, what this
-   action will do, why it cannot act with the next step, and the main fields people change stay in view. Details
-   holds what only some readers need, never what most need. Opening or closing it never resets a form, a selection or
-   focus.
+   (LR-D5): Details in it may fold secondary explanation and technical detail, one level deep (a simple "view the
+   technical details", and each notice in it keeps its own `Details ›`), while what is selected, what this action
+   will do, why it cannot act with the next step, and the main fields people change stay in view. Details holds what
+   only some readers need, never what most need. Opening or closing it never resets a form, a selection or focus.
 
 ## 2. Layout, hierarchy and spacing
 
@@ -65,22 +72,38 @@ deleted, with no second presentation path or flag for the old look.
   closer to its content than to the group above. One container level per region: no bordered box inside a box.
 - **One vertical scroll region per area** (LR-D3). Header and status rows are in flow, the content row takes
   `minmax(0, 1fr)` and is what scrolls. A list and its detail are two areas and may each scroll; two vertical regions
-  never nest, and the reader can always tell which one scrolls (its cue). Nothing sticky or fixed, a toast included,
+  never nest, and the reader can always tell which one scrolls (its cue). *(One case stands open, the PLAN's O5: a
+  side-by-side window under 720 px tall, where the page scrolls too, §1.1.)* Nothing sticky or fixed, a toast included,
   may cover a chart's plot or axes, a table row or a focused control; a status line is a row of its own (the run view:
   header, charts, resources).
 - **Sideways scrolling only in its own frame** (LR-D3, WCAG 1.4.10's two-dimensional exception). The page never
   scrolls sideways. A table whose meaning is in comparing its columns (Results, Compare), or content that truly needs
   two dimensions (a chart, a map, the family graph when its room requires it), may scroll sideways inside its own
-  frame, within its area's vertical region, when all of these hold:
-  - the frame scrolls on that axis only, never vertically as well;
+  frame when all of these hold:
+  - the frame adds no vertical region inside another one: it has no height cap of its own, or it is its area's one
+    vertical region itself (the table frame's second form, below);
   - an edge cue on each side shows where more lies;
   - the keyboard reaches and scrolls it;
   - the row's identity (which model or result) stays known at every scroll position;
   - a pinned column covers no data and takes less than half the frame, or it is not pinned.
 
-  Forms, prose and other tables reflow instead. One shared table frame (`.shep-tbl-wrap`, its header sticky to the
-  area's region, the room under the header kept by the shared pass) serves every table; a page keeps no frame, cue,
-  observer or height cap of its own.
+  Forms, prose and other tables reflow instead.
+- **One shared table frame** (`.shep-tbl-wrap`) serves every table, in one of two forms. A box that scrolls sideways
+  is a scroll container on both axes (CSS Overflow 3: `overflow-x: auto` turns `overflow-y: visible` into `auto`),
+  and a sticky header sticks to its nearest scroll container, so a sideways table's header can never stick to a
+  region outside its frame:
+  - **a table that fits its width** lies in its area's vertical region, its frame scrolling neither way, its header
+    sticky to that region (the room under the header kept by the shared pass);
+  - **a sideways table** has, by default, a frame with no height cap, which adds no vertical region, and a header
+    that is not sticky (stacked, every table takes this form: `style.py`'s stacked rules). Side by side, where its
+    column headers must stay in view as it is read down, the frame is instead its area's one vertical region:
+    nothing else in that area scrolls, what heads the table sits in the area's header row, and its header is sticky
+    in the frame.
+
+  A page keeps no frame, cue, observer or height cap of its own. *(LR2d builds the shared forms and LR3b moves
+  Results and Compare onto them; until then Compare's box is height-capped inside the detail's region
+  (`models_page.py:2557, 2628`) with a cue and observers of its own (`results_segment.py:1435-1476`), Results' cue
+  is its page's shade (`models_page.py:2499-2502`), and the header's room is set by `model_list.py` alone.)*
 - **A region that scrolls ends in a cue over words** (R-CUE, the owner's D4 of 2026-11-24; `shell.py` `fadeAt()`,
   `recut`): its fade, at most about one and a half of the region's lines, is drawn only where it draws the last text
   or value line out (the edge cuts the line, or the line's foot lies in the fade's lower half), a line shown by half
@@ -116,7 +139,8 @@ deleted, with no second presentation path or flag for the old look.
   group moves to the next line whole, and a text box keeps its floor (`--shep-input-floor`): its group wraps
   first, never a squeezed box. A group wider than a whole line stacks inside itself, in reading order, the primary
   action first and one action a line; "a phrase under its actions" and "a group stacked inside itself" are declared
-  group forms that the shared pass sets, never an overflow. Choice groups are whole too: one line, or one option per
+  group forms that the shared pass sets, never an overflow *(LR2c; until then buttons and groups are `nowrap`, the
+  PLAN's R1)*. Choice groups are whole too: one line, or one option per
   line when a whole line cannot hold them (the layout pass's mark), never one option alone. In a row of fields a
   choice group takes its one-line width; in a column it keeps the column's width, on its edge. A segmented control
   whose labels must stay whole (`style.SEG_WHOLE`) is a choice group too: one row, or one label a line.
@@ -135,10 +159,11 @@ deleted, with no second presentation path or flag for the old look.
   beside it (`shell.spans()`), and a column that only wraps one action is that action's width.
 - **Charts are never squeezed.** Each plot keeps a floor (`PLOT_MIN_HEIGHT`, 170 px of plot area; about 200 px
   at the owner's window, where the four plots measure 198 px each, the shared epoch axis labelled once under them),
-  judged by the chart's container, never the window: stacked, 2 × 2 from a figure of `charts.TWO_COLUMNS_FROM`,
-  one column below; side by side, always 2 × 2, each plot at its floor, or the chart region scrolls. Lines
-  meet 3:1 against the plot; series differ by more than colour, and the legend and tooltip swatches draw each
-  series' own dash pattern.
+  judged by the chart's container, never the window; where the plots cannot all keep it, the chart region scrolls.
+  The floor is a proposed gate item, open (§12; the PLAN's O2). The arrangement is the default, and its check is
+  visual review (§12): stacked, 2 × 2 from a figure of `charts.TWO_COLUMNS_FROM`, one column below; side by side,
+  2 × 2. Lines meet 3:1 against the plot; series differ by more than colour, and the legend and tooltip swatches
+  draw each series' own dash pattern.
 
 ### When room runs out (LR-D2)
 
@@ -157,11 +182,13 @@ lacks.
 
 At every step: the consequence and next step of a warning about the current operation stay visible; the primary
 action and the line that says what it will do are seen together when either is brought into view; folded facts stay
-one activation away; and a change driven by room never folds or moves what the reader is reading or operating (what
-holds focus, the pointer or an edit), and never loses input, selection or focus. **The browser lays out first**
-(LR-E3): wrap and reflow come from CSS (flex-wrap, intrinsic sizes, grid `minmax`, container queries); the shared layout
-pass (FIT, FOLD, the cut) measures only what CSS cannot express, never text glyph by glyph and never by moving things
-back and forth in a loop, and no page has a measuring script of its own.
+one activation away; and a change driven by room never suddenly folds what the reader is reading or operating (what
+holds focus, the pointer or an edit), and never loses input, selection or focus (a reflow may move it, never take it
+away). **The browser lays out first** (LR-E3): wrap and reflow come from CSS (flex-wrap, intrinsic sizes, grid
+`minmax`, container queries); the shared layout pass (FIT, FOLD, the cut) measures only what CSS cannot express, never
+text glyph by glyph and never by moving things back and forth in a loop, and no page has a measuring script of its
+own. *(LR2c to LR4 remove the page placement mechanisms that remain, Data locations' measuring script among them; the
+PLAN's R5 lists them.)*
 
 ### Text layout
 
@@ -184,13 +211,17 @@ back and forth in a loop, and no page has a measuring script of its own.
   or `)` (BACKLOG 99). Layout never changes an identifier's or a value's characters, so what is copied is the value
   itself: a break inside one is `<wbr>` or CSS only, never U+200B, U+2011, a soft hyphen or any other inserted
   character. Compare follows these same rules; no view has a break system of its own. `text-wrap: balance` and `pretty` are progressive enhancement: no unit depends on them.
+  *(LR2a makes the renderers close a unit with its punctuation and let a date and its time part; until then `_BOUND`
+  leaves the comma after it outside, BACKLOG 99. Compare's own breaks go in LR3b.)*
 - **Message shape** (reasons, refusals, notices, warnings, empty states, toasts), in this order: what happened or is
   true and what it means for the reader, one lead of 20 words or fewer; then what the reader can do or who can act,
   as a sentence or one link; then the technical layer (why and how, codes, paths, versions, exception text) as term rows
   under `Details ›`, which closes the lead's last line where the line has room and opens its rows under it, on the
   words' edge (R-DETAILS, `renderers.notice_block`); environment variables, lock files, guide sections and codes only
   there or in Ref. Every producer returns these parts (a handler refusal, a footer issue, a listing or registry
-  problem, a notice, a toast) and one renderer draws them; no message is cut mid-sentence by a character count. No
+  problem, a notice, a toast) and one renderer draws them; no message is cut mid-sentence by a character count.
+  *(LR2b for the shared producers, each page's own as the page moves, LR3 and LR4; the PLAN's R17 lists those that do
+  not yet.)* No
   semicolons, "please", "sorry", "oops", "invalid", "an error occurred" or "we".
 - **Literal tokens** (paths, variables, flags) in the monospace token (`code`, `.shep-mono`), at least 14 px,
   breaking as their role says (`renderers.token_html`), never `break-all` on words, never U+200B.
@@ -284,7 +315,8 @@ existing `shep-tag-ok/-grey/-amber/-red` classes carry the same colours.
   under its `Details ›`. Reminders unrelated to the current operation merge into one meaningful summary that names
   their kinds (slower, unavailable, a result needs attention), with a way to view each; never a bare count ("Warnings:
   3"). Environment warnings lead with the consequence ("No CUDA device visible: GPU training is unavailable"); the
-  runtime footer draws its issues this way, versions and exception text under its Details.
+  runtime footer draws its issues this way, versions and exception text under its Details. *(LR2e; today it joins
+  every issue into one mark, `app.py:96-99`.)*
 - **A header chip that names no holder has four states, never one** (R-STATE, the owner's "unread" of 2026-11-24;
   `chips.py`): not set up (a missing setting, "GPU jobs: not set up": grey ○), not read yet (before the first read,
   "… not read yet": grey, no mark), could not be read (cannot be verified: grey ○) and lock not usable (it refuses
@@ -362,7 +394,8 @@ the page.
 banners included: what happened and what it means for me, then what I can do, then the technical details under a
 closed `Details ›`. It has no box, no scroll of its own and no page-only kind; its severity (§6's colour, shape and
 word) stays clear at body size, so a notice that was a banner keeps how serious it is. Drawing a message as a notice
-never changes what the backend allows or refuses.
+never changes what the backend allows or refuses. *(LR3a moves Training's two banners; until then they are its own,
+`training_console.py:2001-2073`.)*
 
 **Why a control is dimmed** (R-WHY, the owner's D6 of 2026-11-24, and SW-C11): one reason source per cause
 (`renderers.REASONS`: a setting's notice, a header chip's hidden text, or, since 2026-12-01, a registered help
@@ -377,6 +410,11 @@ control's `aria-describedby` names its phrase or notice. Two causes are never on
 "disabled", "see above", "see below" or "(see <place>)": the dimmed look says the control cannot be used.
 
 ## 9a. Toasts (LR-T, the owner's request of 2026-12-07)
+
+*Proposed, open until Codex's review settles it (the PLAN's O8): nothing of this section is built before then
+(LR2b), and its checks are proposed gate items (§12). Under it no warning or notice drawn today becomes a toast, each
+of them being true for as long as its cause lasts, a refusal or its reason, or something a read-only viewer must see
+(conditions 1 to 3 below); only success confirmations move. The PLAN's §6 gives the reasons for that review.*
 
 A toast (Gradio's `gr.Success`, `gr.Info`, `gr.Warning`, `gr.Error`) announces an **event** whose lasting result is
 already shown or recorded on the page; it is never the record of what happened. **A message stays inline** (in the
@@ -405,12 +443,14 @@ Otherwise one toast may announce the event, of one of three kinds:
   fewer), then where to look ("Open Research › Training to see it."). No technical layer, codes, paths or versions: they
   stay in the inline record under its Details. The lead is in the text, because the toast's header shows only the
   level's word; every value is escaped; long identifiers are left out.
-- **Placement:** a toast covers neither the header chips, nor the control that raised it, nor the focused control
-  (the shell places `.toast-wrap` once).
+- **Placement:** a toast covers neither the header chips, nor the control that raised it, nor the focused control,
+  the shell placing `.toast-wrap` once. *(LR2b; today it is Gradio's own, fixed at the top right, where row 1's
+  chips and ⚙ Settings are drawn.)*
 - **One shared helper** raises every toast and holds the kinds, levels, times, words and escaping; no page calls
-  `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` itself. Toasts come only from queued events, so a `queue=False`
-  handler (every timer poll) draws its failure inline. `show_error` is off: an uncaught exception never shows its raw
-  text; the helper's unplanned-failure toast does the telling.
+  `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` itself. *(LR2b builds the helper; none exists yet, and the app
+  raises no toast of its own today.)* Toasts come only from queued events, so a `queue=False` handler (every timer
+  poll) draws its failure inline. `show_error` is off: an uncaught exception never shows its raw text; the helper's
+  unplanned-failure toast does the telling. *(LR2b; today `app.mount_options()` leaves Gradio's default, on, §11.)*
 - **Kept as they are:** Gradio's own "Connection Lost" (a lost connection is an emergency, WCAG 2.2.4), and Copy's
   in-place "Copied" (a browser-only act raises no toast).
 
@@ -425,8 +465,12 @@ whole pages and flows are verified.
 
 The floor, today: text contrast 4.5:1 (placeholders and `info=` included; never use a placeholder for information);
 borders, focus rings, selected indicators and chart lines 3:1; every interactive element shows focus; targets at least
-24 × 24 px everywhere (the ⓘ and Copy buttons included); correct roles (tablist/tab, listbox/option, dialog for a
-pinned bubble); a control and its hint in the same reading order as they are drawn; a status message announced
+24 × 24 px by 2.5.8 with its exceptions: an undersized target passes when a 24 px circle centred on it meets no other
+target or its circle (spacing), when another control on the page does the same thing and meets the size
+(equivalent), when it sits in a sentence or a block of text, as a notice's GUI-path link does (inline), or when it is
+the browser's own; the ⓘ and Copy buttons are not inline and meet the size; correct roles (tablist/tab,
+listbox/option, dialog for a pinned bubble); a control and its hint in the same reading order as they are drawn; a
+status message announced
 without moving focus (`role=status`, `alert` only for an important error); text survives the 1.4.12 overrides (line
 height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing clipped, covered or lost.
 
@@ -479,36 +523,53 @@ checks that already passed for the same code.
 | A widget or renderer (HTML, JS) | a unit or Node test of what it renders, escaping included; one look in the real app |
 | Layout or scrolling | geometry measured in the browser at the owner's window (about 1850 × 960) and the display floor (1280 × 720), judged by the gate below (no horizontal page scroll, no ambiguous or nested region, nothing sticky over a chart axis or a focused control by `document.elementsFromPoint`, the same after floor → wide); a screenshot of each. Pass conditions are relations to what is drawn (inside its row, off its neighbours, the same control under the pointer), never a line count, a column count, a named window or a fixed pixel figure |
 | A broad layout change across pages | the above at the check sizes (1850 × 960, 1550 × 830, 1366 × 768, 1280 × 720, 2560 × 1440, one window below the floor, drawn as at the floor, a landscape window too narrow for side by side (1100 × 1050) and the same window turned (1050 × 1100), stacked, and the portrait windows 1080 × 1920 and 1440 × 2560, stacked) and under the standard conditions below that the change touches, a read-only browser, and axe-core offline (e.g. `axe-playwright-python`) |
-| A repeated fact (rule 1.2) | count the fingerprint, run id or name in one screen's visible text; more than one needs a reason |
+| A repeated fact (rule 1.2) | count the fingerprint, run id or name in one screen's visible text; each repeat is delivered with its reason (two places that can differ, or a short in-place line at an action), as visual review; a notice's or reason's whole statement drawn twice is a proposed gate item (below) |
 
-**Two classes of finding** (LR-D4):
+**Two classes of finding** (LR-D4), and the items still open:
 
-- **Gate: blocks delivery.** Text or a control covered or clipped, a sliver of a line at a region's edge included,
-  under a fade or the edge cue alike. Data that cannot be reached or is not intact: the
-  page scrolling sideways, a fact neither visible nor one activation away, a unit or token broken against §2's text
-  roles, a line led by closing punctuation, an identifier cut with no full value to see and copy, options that cannot
-  be told apart. An operation that goes wrong: the control under the pointer changes, a stop never settles, a fold or
-  a Details toggle loses input, selection or focus or folds what is being read or used. Focus lost: not reachable by
-  Tab, not visible at 3:1, covered by anything sticky or fixed (a toast included). A hint on the wrong target: a
-  dimmed control's `aria-describedby` missing, empty or not next in reading order, a fact's full statement said
-  twice. A required accessibility value missed (§10). A refusal or state sent only as a toast, or an exception's text
-  in one.
+- **Gate: blocks delivery.** LR-D4's six kinds, and nothing else:
+  - *text or a control covered or clipped*, a sliver of a line at a region's edge included, under a fade or the
+    edge cue alike;
+  - *data that cannot be reached or is not whole*: the page scrolling sideways, a fact neither visible nor one
+    activation away, a unit or token broken against §2's text roles, an identifier cut with no full value to see and
+    copy, options that cannot be told apart;
+  - *an operation that goes wrong*: the control under the pointer changes, a stop never settles, a fold or a Details
+    toggle loses input, selection or focus or suddenly folds what is being read or used;
+  - *focus lost*: not reachable by Tab, not visible at 3:1, covered by anything sticky or fixed;
+  - *a hint on the wrong target*: a dimmed control's `aria-describedby` missing, empty or not next in reading order;
+    words that point at a reason drawn elsewhere ("see above") or name a dimmed control's state ("disabled") instead
+    of its cause; a help text drawn on the page instead of in its bubble;
+  - *a required accessibility value missed* (§10).
+- **Proposed gate items, open** (the PLAN's §9). Each is a candidate, not a settled gate: until it is decided the code
+  holds it as it does today, a delivery names a finding of one as provisional, and the decision moves it into the
+  gate or the visual-review list here.
+  - O2: a line led by closing punctuation (BACKLOG 99); `edge-heading`; the chart floor (`PLOT_MIN_HEIGHT`, §2); a
+    notice's or reason's whole statement drawn twice on one screen (`notice-repeat`, `reason-repeat`; rule 1.2 as
+    LR-D7 softened it).
+  - O1: the wording and token tests (options short, unique, one separator; `budget_problems`; the banned words; the
+    literal-text escape test; the type scale), which gate today.
+  - O8: §9a's checks (a refusal or state sent only as a toast, an exception's text in one, the raising or the focused
+    control under `.toast-wrap`).
 - **Visual review: never fails the suite, never dropped.** Preferences of shape: how many columns, exactly how many
   lines, side by side rather than stacked, edges exactly flush, one row for facts, tabs or the header, gaps of a given
-  size, a toast's wording and position. Each finding is delivered with its stop (page, state, condition), a
-  screenshot, a diff against the base and the rule, for the owner to accept or not. A screen the owner called ugly,
-  cluttered or hard to find is not done because its controls work: it closes on the owner's acceptance.
-- **Product judgement stays the owner's.** Whether an entry is easy to find at first sight ("Test this model ›" with
-  a row chosen; Test's Start and its job state) is kept with the owner's decision and checked at the windows the owner
-  named; under the stress conditions only the relations apply.
-- Wording and token tests (options short, unique, one separator; `budget_problems`; the banned words; the literal-text
-  escape test; the type scale) gate as before.
+  size, a repeated fact with its reason, a toast's wording and position. Each finding is delivered with its stop
+  (page, state, condition), a screenshot, a diff against the base and the rule, for the owner to accept or not. A
+  screen the owner called ugly, cluttered or hard to find is not done because its controls work: it closes on the
+  owner's acceptance.
+- **Product judgement stays the owner's.** Whether an entry is easy to find at first sight is checked only at the
+  windows its record names. One the owner decided ("Test this model ›" in view with a row chosen at 1850 × 960 and
+  1550 × 830, the owner's D1 of 2026-11-24) blocks delivery there when it fails, until the owner revises it. One the
+  owner has not decided (Test's Start, job state and Cancel at the owner's window, UI_LEDGER OPS-C10, from an internal
+  review; `_PKG_JS`'s and `_BOX_JS`'s first views, the PLAN's O9) keeps the class its test has today and is raised
+  for the owner to keep or drop, a failure of it delivered with its screenshot. Under the stress conditions only the
+  relations apply.
 
 **Standard test conditions** (LR-D6) are conditions to test under, never sizes a panel must have: page zoom from 100
 % to 200 % of the owner's window and of the floor, with the common steps between (110, 125, 150, 175 %); 320 CSS px
 wide, the reflow (1280 × 720 at 400 %: 320 × 180); 200 % text enlargement, a pass of its own; the full 1.4.12
 spacing set (letters +0.04em alone is only an extra stress); Chinese stand-ins and long names; Chromium and Firefox.
-A delivery names the conditions it ran and those it did not.
+They are applied one at a time against a baseline, with the few crossings a known defect needs (the PLAN's §5.1). A
+delivery names the conditions it ran and those it did not.
 
 **Verified independently** (LR-E2): a check may share the components' marks and basic measuring primitives (line
 boxes, a box's own scroller), but every gate verdict comes from the browser itself: hit tests
@@ -526,19 +587,20 @@ rules (`layout_problems`) are measured in the same walk and, with the **first-us
 1050 × 1100 the same window turned, 1080 × 1920, 1440 × 2560 and 1850 × 960 again) in all three states, first use,
 empty and configured, and configured as a read-only viewer (`test_every_page_of_every_state_has_no_layout_finding`);
 a page's change runs them on its own pages at first use and configured. **Gate rules**, held at zero: narrow-box,
-overlap, clipped, empty-region, help-on-page, notice-repeat, reason-repeat, pointer-words, dimmed-words, tab-groups'
-order and content, in-view, scroll-cue, edge-heading, disabled-reason (adjacency by data, §2), token-break,
-sep-end, chain-break (units read from the renderer's markup, not inferred from " · "), the sideways rule restated by
-§2, floor (side by side), and settle (a stop is measured once three frames in a row are the
-same, read at every frame, and one that never holds still is a finding). **Visual-review rules**, reported: beside,
-orphan, centred, split-group, edge, wrap-end, row-top, row-control-top, row-height, and tabs on one line. *Until LR1
-splits the walk, the code still holds every rule at zero: a visual-review finding on a usable layout is delivered with
-its screenshot and raised for the owner, never met by bending the page or by a test special case.* The same walk
-counts each fingerprint drawn in a screen's visible text (`repeat_problems`), and walks PLAN_TEST_RESULTS §6's other
-sizes with Diagnosis' largest Top-K answered on long disease names, and every page as a read-only viewer
-(`acceptance_walk`). axe-core is not installed here: those rows' accessibility checks are the walk's own measurements
-until it is. Firefox is not installed here either: a delivery says so, and the Firefox stops run where Playwright's
-Firefox is (the PLAN, LR1).
+overlap, clipped, empty-region, help-on-page, pointer-words, dimmed-words, tab-groups' order and content, in-view,
+scroll-cue, disabled-reason (adjacency by data, §2), token-break, sep-end, chain-break (units read from the
+renderer's markup, not inferred from " · "), the sideways rule restated by §2, floor (side by side), and settle (a
+stop is measured once three frames in a row are the same, read at every frame, and one that never holds still is a
+finding). **Proposed gate rules** (open, above): edge-heading, notice-repeat, reason-repeat, and LR1's rule for a
+line led by closing punctuation. **Visual-review rules**, reported: beside, orphan, centred, split-group, edge,
+wrap-end, row-top, row-control-top, row-height, tabs on one line, and `repeat_problems`' repeats with their
+reasons. *Until LR1 splits the walk, the code still holds every rule at zero: a visual-review finding on a usable
+layout is delivered with its screenshot and raised for the owner, never met by bending the page or by a test special
+case.* The same walk counts each fingerprint drawn in a screen's visible text (`repeat_problems`), and walks
+PLAN_TEST_RESULTS §6's other sizes with Diagnosis' largest Top-K answered on long disease names, and every page as a
+read-only viewer (`acceptance_walk`). axe-core is not installed here: those rows' accessibility checks are the walk's
+own measurements until it is. Firefox is not installed here either: a delivery says so, and the Firefox stops run where
+Playwright's Firefox is (the PLAN, LR1).
 
 ## 13. Decided
 
