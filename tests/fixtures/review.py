@@ -102,6 +102,22 @@ RULES: dict[str, tuple[str, str]] = {
                               "misleads (LR-S O2)"),
     "reason-repeat": (VISUAL, "shape: a cause's whole reason said twice on a screen (2282-2285); a gate finding "
                               "only where it misleads (LR-S O2)"),
+    "sliver": (GATE, "covered or clipped: a sliver of a line at a region's edge, under the fade or the edge cue "
+                     "alike (LR1d; BACKLOG 101; the edge cue's exemption at browser.py:1101-1102 removed)"),
+    "punct-split": (GATE, "data misread: a number parted at its own punctuation, a digit each side (LR1d; the "
+                          "line led by closing punctuation where it misleads, LR-S O2)"),
+    "target-size": (GATE, "accessibility: a pointer target under 24 x 24 CSS px with none of WCAG 2.5.8's "
+                          "exceptions (spacing, an equivalent control, inline, the browser's own) (LR1d)"),
+    "hint-order": (GATE, "a hint on the wrong target: a control's drawn hint not next to it in reading order (LR1d)"),
+    "unsafe-output": (GATE, "unsafe output: an unexpected exception's text or a server path shown, in a toast, the "
+                            "footer, Details or anywhere else (LR1d; the skill's §9b)"),
+    "toggle-keeps": (GATE, "an operation: a fold or Details toggle that changes input or a selection or loses focus "
+                           "(LR1d)"),
+    "reflow-keeps": (GATE, "an operation: a reflow (the window's change) that changes input or a selection or loses "
+                           "focus (LR1d)"),
+    "focus-sticky": (GATE, "focus lost: anything sticky or fixed over a focused control (LR1d)"),
+    "lead-punct": (VISUAL, "shape: a line led by closing punctuation, named with its shared root (BACKLOG 99, LR2a; "
+                           "the mirror of sep-end; LR-S O2: the gate's only where it misleads, punct-split)"),
     "reason-place": (VISUAL, "shape: a dimmed control's reason not on its line or within its height under it "
                              "(disabled-reason's reading by place, LR1c: a reason moved under its button is usable, "
                              "UI-SW-ER3 C)"),

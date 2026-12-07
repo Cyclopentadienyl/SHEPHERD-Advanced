@@ -39,12 +39,17 @@ _GATE = {"narrow-box", "overlap", "clipped", "empty-region", "help-on-page", "po
          "regions-per-area", "focus-covered", "focus-cue", "text-floor", "field-border", "label-cut",
          "stage-hint", "option-unique", "verbatim-source", "literal-escape",
          # LR1c's relations (the PLAN's §7): adjacency replaces disabled-reason's verdict.
-         "adjacency", "reach", "next-step", "scroll-relation"}
+         "adjacency", "reach", "next-step", "scroll-relation",
+         # LR1d's new gate rules.
+         "sliver", "punct-split", "target-size", "hint-order", "unsafe-output", "toggle-keeps",
+         "reflow-keeps", "focus-sticky"}
 _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "row-top",
            "row-control-top", "row-height", "tab-lines", "edge-heading", "notice-repeat",
            "reason-repeat", "sep-end", "fingerprint-repeat",
            # LR1c: disabled-reason's reading by place, and the page tests' pinned shapes.
-           "reason-place", "shape-pin"}
+           "reason-place", "shape-pin",
+           # LR1d: a line led by closing punctuation (BACKLOG 99), the gate's where it misleads.
+           "lead-punct"}
 _COPY = {"type-scale", "upper-case", "label-styles", "option-separators", "help-budget", "semicolons",
          "banned-words", "lengths", "option-length"}
 

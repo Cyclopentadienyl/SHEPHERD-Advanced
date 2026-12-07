@@ -699,7 +699,13 @@ adjacency (a dimmed control's `aria-describedby` words exist, are drawn and word
 control between, seen with it when either is brought into view, its phrase pointing at a reason that is there), reach
 (a folded fact one activation away, its toggle drawn), next-step (a primary action and its line seen together when either
 is brought into view), scroll-relation (each region scrolled by real keys and the wheel, Tab leaving it, no sideways
-frame in another), token-break, chain-break (units read from the renderer's markup, not inferred
+frame in another), LR1d's (hint-order: any control's drawn hint next to it in reading order; target-size: WCAG 2.5.8
+with its exceptions, spacing, an equivalent control, inline, the browser's own; toggle-keeps and reflow-keeps: a fold,
+a Details toggle or a window's change keeps input, selection and focus, by real clicks and resizes; sliver: no line
+shown by less than half above a region's edge with its ink, under the fade or the edge cue alike; unsafe-output: no
+exception's text or server path in the page's text, folded or not; punct-split: no number parted at its own
+punctuation; focus-sticky: nothing sticky or fixed over any part of a focused control), token-break, chain-break (units
+read from the renderer's markup, `shep-unit`, `shep-fact`, `shep-nowrap` and the chips, never inferred
 from " · "), the sideways rule restated by §2 (a table's rows keep their identity at the frame's far end), floor (at or above the floor the page never scrolls sideways and, side by
 side, the frame never scrolls; its old branch below the floor is retired, and "no window drawn larger than itself", §1.1,
 is LR2g's), and settle (a stop is measured once three frames in a row are the same, read at every frame, and one that
@@ -709,8 +715,10 @@ focus covered or under 3:1, text under the floor, field borders under 3:1, a lab
 row-height, tab-lines (the tabs on one line, a separator at a line's start), reason-place (a dimmed control's reason
 not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
 pinned arrangement, LR1c and LR1f), edge-heading, notice-repeat,
-reason-repeat, sep-end and LR1's rule for a line led by closing punctuation, its mirror (each a gate finding where it
-misleads, above), and `repeat_problems`' repeats with their reasons; **copy review**: the type scale's sizes and
+reason-repeat, sep-end and lead-punct (LR1d: a line led by closing punctuation, named with its shared root where the
+markup shows it), its mirror (each a gate finding where it misleads, above: punct-split), and `repeat_problems`'
+repeats with their reasons; §6's toast checks wait for LR2b's shared entry point (`LOOK_JS`' `toastFacts`, a named
+hook); **copy review**: the type scale's sizes and
 weights, upper case, label styles, an option's length and separators, and the wording tests' budgets, semicolons and
 banned words. `tests/fixtures/review.py` holds every rule's class (`RULES`): `layout_problems`, `ui_problems` and
 `repeat_problems` return the gate's lines, which a test holds at zero, and write each review finding to the walk's

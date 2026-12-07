@@ -6,9 +6,12 @@ same day, agreed with Codex (LR-S, §2), settles that review, LR-T and the open 
 written** (the skill, its references and this plan brought in line with LR-S, on `wt/lr` from `46d1e9c`); **LR1a and
 LR1b done** on `wt/lr` (the walk's rules and the wording tests in the skill's two classes, review findings written to a
 report; the walk's verdicts independent of the layout pass's marks, `tests/fixtures/review.py`,
-`tests/unit/test_webui_walk_independence.py`); LR1c to LR4 not started, from start head `46d1e9c` on
+`tests/unit/test_webui_walk_independence.py`); **LR1c and LR1d done** on `wt/lr` (the relations and the new gate
+rules read from the browser, with the scroll relation, the folds and the reflow by real keys, wheel, clicks and
+resizes; BACKLOG 101 a gate finding, 99 in visual review with its root, 100 (a) no longer reported; §6's toast checks
+a named hook until LR2b); LR1e to LR4 not started, from start head `46d1e9c` on
 `claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing here is accepted by the owner; no product code changed in
-LR0, LR0b, LR1a or LR1b.*
+LR0, LR0b or LR1a to LR1d.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
 zoom, language or panel width, instead of being patched page by page. This plan records those decisions and the

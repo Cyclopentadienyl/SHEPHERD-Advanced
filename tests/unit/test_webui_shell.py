@@ -6166,8 +6166,8 @@ const LOOK_JS = __LOOK_JS__;
         <p class="mono" style="width: 30ch"><code id="tok-fp">3f563f74bb04</code></p>
         <p class="mono" id="sep-bad" style="width: 14ch; font-size: 15px">alpha&nbsp;· beta&nbsp;· gamma delta</p>
         <p class="mono" id="sep-good" style="width: 40ch; font-size: 15px">alpha&nbsp;· beta&nbsp;· gamma delta</p>
-        <p class="mono" id="chain-bad" style="width: 26ch; font-size: 15px">trained on demo&nbsp;· dataset fingerprint</p>
-        <p class="mono" id="chain-long" style="width: 12ch; font-size: 15px">a&nbsp;· a fact much longer than its box</p>
+        <p class="mono" id="chain-bad" style="width: 26ch; font-size: 15px"><span class="shep-fact">trained on demo</span>&nbsp;· <span class="shep-fact">dataset fingerprint</span></p>
+        <p class="mono" id="chain-long" style="width: 12ch; font-size: 15px"><span class="shep-fact">a</span>&nbsp;· <span class="shep-fact">a fact much longer than its box</span></p>
         <p style="width: 9ch; font-size: 14px"><span class="shep-mark" id="chip-two" style="white-space: normal">serving reads this workspace</span> <span class="shep-mark" id="chip-one">in use</span></p>
       </div>
       <div class="shep-panel" id="p4" style="left: 0; top: 500px; height: 260px">
@@ -6393,7 +6393,9 @@ def test_the_token_separator_and_chain_rules_find_what_reads_broken(l7_rules_see
     ``sep-end`` finds a line ending at " · " and passes the chain on one line; ``chain-break``
     finds a fact of a chain broken though it fits a line of its own and passes a fact longer than
     its box, and a chip (a mark or a tag: one unit in its border) drawn over two lines inside its
-    border (the sweep's L7 check, D5), passing one on a line."""
+    border (the sweep's L7 check, D5), passing one on a line. Since LR1d (R9) a fact is the unit
+    the renderer marks (`renderers.chain_html`'s ``shep-fact``, here drawn inline, as no style
+    keeps it whole), never the words between two separators."""
     found = l7_rules_seen
     assert _hits(found, "token", "#tok-flag"), found["token"]
     assert [t for t in _hits(found, "token", "#tok-hyphen") if "hyphen" in t], found["token"]
@@ -7057,6 +7059,209 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
             and f["class"] == VISUAL], [f["text"] for f in found if f["rule"] == "reason-place"]
     assert not [f for f in found if f["class"] == GATE and ("#ag-btn" in f["text"] or "#au-btn" in f["text"])], \
         [f["line"] for f in found if f["class"] == GATE]
+
+
+#: **A static page for LR1d's gate rules** (the PLAN's §7; `browser.LOOK_JS`), shown as the shell
+#: shows one: each rule's broken arrangement beside a usable one, named in the test. Its last two
+#: parts are acted on by the Node script: the folds (`TOGGLE_WALK_JS`) and a window's change (the
+#: reflow, as `UI_WALK_JS` runs it between two stops of a page).
+_LR1D_PAGE_JS = r"""
+const { chromium } = require('playwright');
+const LOOK_JS = __LOOK_JS__;
+__TOGGLE_WALK__
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  await page.setContent(`<!doctype html><html><head><style>
+    html { overflow: hidden; }
+    body { margin: 0; font: 15px sans-serif; background: #fff; }
+    p { margin: 0 0 4px; }
+    button, input { font: inherit; }
+    .shep-panel { position: absolute; width: 330px; border: 1px solid #ccc; padding: 4px; }
+    .rg { overflow: auto; height: 64px; width: 300px; margin-bottom: 8px; }
+    .rg p { margin: 0; line-height: 18px; }
+    .fade { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+    .edge { box-shadow: inset 0 -1px 0 #ccd, inset 0 -16px 12px -12px rgba(20, 24, 40, .16); }
+    .ib { display: inline-block; }
+    .shep-unit.broken { display: inline; }
+    .shep-unit { display: inline-block; }
+    .shep-nowrap { white-space: nowrap; }
+    .tiny { width: 16px; height: 16px; padding: 0; border: 1px solid #666; }
+  </style></head><body>
+    <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
+    <div id="shep-tab-x"><div class="shep-page">
+      <div class="shep-panel" id="pa" style="left: 0; top: 40px; height: 420px">
+        <input type="text" id="rf-input" value="kept" style="width: 200px; height: 28px">
+        <div><input type="text" id="ho-good" aria-describedby="ho-good-hint" style="height: 28px"><p id="ho-good-hint">Words that say what it takes.</p></div>
+        <div><input type="text" id="ho-bad" aria-describedby="ho-bad-hint" style="height: 28px"><button type="button" id="ho-between" style="height: 28px">Clear</button>
+          <p id="ho-bad-hint">A hint after another control.</p></div>
+        <div style="margin-top: 8px"><button type="button" class="tiny" id="ts-small" aria-label="Copy"></button><button type="button" class="tiny" id="ts-next" aria-label="Paste" style="margin-left: 2px"></button></div>
+        <div style="margin-top: 24px"><button type="button" class="tiny" id="ts-spaced" aria-label="Refresh"></button></div>
+        <p style="margin-top: 24px">Read <a href="#x" id="ts-inline" style="font-size: 14px">the guide</a> before you start.</p>
+        <div style="margin-top: 24px"><button type="button" class="tiny" id="ts-equiv" aria-label="Close"></button>
+          <button type="button" id="ts-equiv-big" aria-label="Close" style="margin-left: 8px; height: 32px">Close</button></div>
+        <button type="button" id="ts-big" style="margin-top: 24px; height: 32px">Start</button>
+      </div>
+      <div class="shep-panel" id="pb" style="left: 350px; top: 40px; height: 420px">
+        <div class="rg edge" id="sl-edge"><p>First line of words</p><p>Second line of words</p><div style="height: 23px"></div><p>Third line, a sliver</p><p>More</p></div>
+        <div class="rg fade" id="sl-fade"><p>First line of words</p><p>Second line of words</p><div style="height: 23px"></div><p>Third line, a sliver</p><p>More</p></div>
+        <div class="rg edge" id="sl-half"><p>First line of words</p><p>Second line of words</p><div style="height: 19px"></div><p>Third line, half</p><p>More</p></div>
+        <div class="rg edge" id="sl-none"><p>First line of words</p><p>Second line of words</p><div style="height: 30px"></div><p>Under the edge whole</p></div>
+      </div>
+      <div class="shep-panel" id="pc" style="left: 700px; top: 40px; height: 420px">
+        <p id="u-broken-p" style="width: 180px">Run <span class="shep-unit broken" id="u-broken">GATv2 2026-11-29 09:10</span> ended</p>
+        <p id="u-whole-p" style="width: 180px">Run <span class="shep-unit" id="u-whole">GATv2 2026-11-29 09:10</span> ended</p>
+        <p id="u-tail-p" style="width: 230px">disease-tuned<span>&nbsp;· </span><span class="shep-nowrap" id="u-tail">GATv2 2026-11-29 09:10</span>, stay here. <button type="button" class="shep-link">Details ›</button></p>
+        <p id="lp-unit-p" style="text-wrap: balance">disease-tuned <span class="shep-unit" id="lp-unit">GATv2 2026-11-30 14:20</span>, recorded epoch 6</p>
+        <p id="lp-good-p">disease-tuned <span class="shep-unit" id="lp-good">GATv2 2026-11-30 14:20,</span> recorded epoch 6</p>
+        <p id="lp-split-p">rows <span class="ib" id="lp-split">1</span>,234 in all</p>
+      </div>
+      <div class="shep-panel" id="pd" style="left: 1050px; top: 40px; height: 420px">
+        <p id="us-trace">Traceback (most recent call last): File "/srv/app/x.py", line 3</p>
+        <details id="us-det"><summary>Details ›</summary><p id="us-exc">ValueError: the value is bad</p></details>
+        <p id="us-path">Saved to /fake/service/home/data/run-1/report.json.</p>
+        <p id="us-allowed">Workspaces folder: /fake/service/home/workspaces</p>
+        <p id="us-word">Error: the file is missing. Choose another file.</p>
+        <details id="tg-good"><summary>Good fold</summary><p>Inside.</p></details>
+        <details id="tg-bad"><summary>Fold that clears a field</summary><p>Inside.</p></details>
+        <button type="button" id="tg-blur" aria-expanded="false" aria-controls="tg-part">Show the part</button>
+        <div id="tg-part" hidden><p>The part.</p></div>
+        <button type="button" id="sk-ok" style="margin-top: 16px">Not under the bar</button>
+      </div>
+      <button type="button" id="sk-btn" style="position: absolute; left: 20px; top: 960px; height: 32px">Under the bar</button>
+      <div id="sk-bar" style="position: fixed; left: 0; right: 0; bottom: 0; height: 28px; background: #eee">A fixed bar</div>
+    </div></div></body></html>`);
+  await page.addScriptTag({ content: LOOK_JS });
+  await page.evaluate(() => {
+    // The service's own folder, and one the reader may see (`walk_ui`'s ``server_paths``).
+    window.__shepServerPaths = { server: ['/fake/service'], allowed: ['/fake/service/home/workspaces'] };
+    // The broken variants that act: a fold that clears a field, a toggle that throws the focus
+    // away, and a window's change that does both.
+    const f = document.getElementById('rf-input');
+    document.getElementById('tg-bad').addEventListener('toggle', () => { f.value = ''; });
+    document.getElementById('tg-blur').addEventListener('click', (e) => {
+      const b = e.currentTarget, open = b.getAttribute('aria-expanded') === 'true';
+      b.setAttribute('aria-expanded', String(!open)); document.getElementById('tg-part').hidden = open; b.blur(); });
+    // The punctuation cases' widths, from what is drawn: the unit's own line ends before its comma.
+    const fit = (p, u, extra) => { p.style.width = Math.ceil(u.getBoundingClientRect().right - p.getBoundingClientRect().left + extra) + 'px'; };
+    fit(document.getElementById('lp-unit-p'), document.getElementById('lp-unit'), 2);
+    fit(document.getElementById('lp-good-p'), document.getElementById('lp-good'), 2);
+    fit(document.getElementById('lp-split-p'), document.getElementById('lp-split'), 2);
+  });
+  const out = await page.evaluate(() => { const c = window.__shepLook.check();
+    return { layout: c.layout, unsafe: c.unsafe, relations: window.__shepLook.relations() }; });
+  await page.keyboard.press('Tab');
+  out.focus = await page.evaluate(() => window.__shepLook.focusWalk());
+  out.toggles = await toggleWalk(page, () => page.waitForTimeout(50), 10);
+  const window_ = async (listen) => {
+    if (listen) {
+      await page.evaluate(() => window.addEventListener('resize', () => {
+        const f = document.getElementById('rf-input'); f.value = 'changed'; f.blur(); }, { once: true }));
+    }
+    const pre = await page.evaluate(() => window.__shepLook.reflowPrep());
+    await page.setViewportSize({ width: listen ? 1300 : 1350, height: 1000 });
+    await page.waitForTimeout(100);
+    return page.evaluate((p) => window.__shepLook.reflowRead(p), pre);
+  };
+  await page.evaluate(() => { document.getElementById('rf-input').value = 'kept'; });
+  out.reflowKept = await window_(false);
+  out.reflowLost = await window_(true);
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+@pytest.fixture(scope="module")
+def lr1d_seen(tmp_path_factory):
+    """`_LR1D_PAGE_JS`' findings, once for the module."""
+    from tests.fixtures.browser import LOOK_JS, TOGGLE_WALK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    script = (_LR1D_PAGE_JS.replace("__TOGGLE_WALK__", TOGGLE_WALK_JS)
+              .replace("__LOOK_JS__", json.dumps(LOOK_JS)))
+    return run_node(script, tmp_path_factory.mktemp("lr1d"), timeout=180)
+
+
+def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen):
+    """LR1d (the PLAN's §7): each new gate rule with a broken arrangement that fails and a usable
+    one that passes, read from the browser:
+
+    - ``hint-order``: a field's hint right after it passes (``#ho-good``); one with another control
+      between them is found (``#ho-bad``);
+    - ``target-size`` (WCAG 2.2 2.5.8): a 16 px button whose 24 px circle meets its neighbour is
+      found (``#ts-small``); one spaced clear (``#ts-spaced``), a link in a sentence
+      (``#ts-inline``), one with a full-size twin of the same name (``#ts-equiv``) and a 32 px
+      one pass;
+    - ``sliver`` (BACKLOG 101): a line whose top 5 of its 18 px show over the edge, its ink with
+      them, is found under the edge cue (``#sl-edge``: the exemption the cue had is gone) and
+      under the fade (``#sl-fade``); a line half above the edge (``#sl-half``) and one under the
+      edge whole (``#sl-none``) pass;
+    - ``chain-break`` read from the renderer's units (R9): a unit drawn inline, broken though it
+      fits a line (``#u-broken``), is found; one kept whole passes (``#u-whole``), and so does a
+      sentence's tail after a separator wrapping (``#u-tail``: BACKLOG 100 (a), no longer read as
+      a run's fact);
+    - ``lead-punct`` (visual review) finds a line led by the comma after a unit, naming the unit and
+      the block's ``text-wrap: balance`` (``#lp-unit``: BACKLOG 99's shape), and not one whose
+      comma closes its unit (``#lp-good``); ``punct-split`` (the gate's) finds "1" / ",234";
+    - ``unsafe-output``: a traceback, an exception's class in a folded Details and a server path
+      are found; a folder the reader may see (``allowed``) and the plain word "Error:" are not;
+    - ``focus-sticky``: a focused button under a fixed bar is found, one clear of it is not;
+    - ``toggle-keeps``: a fold that clears a field and a toggle that throws the focus away are
+      found; a plain fold passes;
+    - ``reflow-keeps``: a window's change that keeps the field and its focus passes; one that
+      changes the field and blurs it is found."""
+    from tests.fixtures.browser import layout_findings, ui_findings
+    from tests.fixtures.review import GATE, VISUAL
+
+    seen = lr1d_seen
+    rel, layout = seen["relations"], seen["layout"]
+
+    def hits(found, element):
+        return [line for line in found if element in line]
+
+    assert hits(rel["hintOrder"], "#ho-bad") and not hits(rel["hintOrder"], "#ho-good"), rel["hintOrder"]
+    assert hits(rel["targets"], "#ts-small"), rel["targets"]
+    for ok in ("#ts-spaced", "#ts-inline", "#ts-equiv ", "#ts-big", "#ts-equiv-big"):
+        assert not [t for t in rel["targets"] if t.startswith(ok)], (ok, rel["targets"])
+    assert [s for s in hits(layout["sliver"], "#sl-edge") if "the edge cue" in s], layout["sliver"]
+    assert [s for s in hits(layout["sliver"], "#sl-fade") if "the fade" in s], layout["sliver"]
+    assert not hits(layout["sliver"], "#sl-half") and not hits(layout["sliver"], "#sl-none"), layout["sliver"]
+    assert hits(layout["chain"], "#u-broken"), layout["chain"]
+    assert not hits(layout["chain"], "#u-whole") and not hits(layout["chain"], "#u-tail"), layout["chain"]
+    lead = hits(layout["leadPunct"], "#lp-unit-p")
+    assert lead and "#lp-unit" in lead[0] and "BACKLOG 99" in lead[0] and "balance" in lead[0], layout["leadPunct"]
+    assert not hits(layout["leadPunct"], "#lp-good-p"), layout["leadPunct"]
+    assert hits(layout["punctSplit"], "#lp-split-p"), (layout["punctSplit"], layout["leadPunct"])
+    unsafe = seen["unsafe"]
+    assert hits(unsafe, "#us-trace") and hits(unsafe, "#us-exc") and hits(unsafe, "#us-path"), unsafe
+    assert not hits(unsafe, "#us-allowed") and not hits(unsafe, "#us-word"), unsafe
+    sticky = seen["focus"]["sticky"]
+    assert hits(sticky, "#sk-btn") and not hits(sticky, "#sk-ok"), sticky
+    toggles = {t["name"].split(" ")[0]: t for t in seen["toggles"]}
+    bad = [t for name, t in toggles.items() if "#tg-bad" in name]
+    assert bad and [c for c in bad[0]["changed"] if "#rf-input" in c], seen["toggles"]
+    blur = [t for name, t in toggles.items() if "#tg-blur" in name]
+    assert blur and blur[0]["focus"], seen["toggles"]
+    good = [t for name, t in toggles.items() if "#tg-good" in name]
+    assert good and not good[0]["changed"] and not good[0]["focus"], seen["toggles"]
+    assert seen["reflowKept"]["kept"] and not seen["reflowKept"]["changed"], seen["reflowKept"]
+    assert not seen["reflowLost"]["kept"] and seen["reflowLost"]["changed"], seen["reflowLost"]
+    # Their classes: every one the gate's but the closing punctuation's shape (visual review).
+    stop = {"size": "1400x1000", "page": "x", "check": {"layout": layout, "unsafe": unsafe},
+            "relations": rel, "toggles": seen["toggles"], "reflow": {**seen["reflowLost"], "from": "1350x1000"},
+            "focus": seen["focus"]}
+    found = layout_findings([stop])
+    by = {(f["rule"], f["class"]) for f in found}
+    for rule in ("hint-order", "target-size", "sliver", "chain-break", "punct-split", "unsafe-output",
+                 "toggle-keeps", "reflow-keeps"):
+        assert (rule, GATE) in by, (rule, by)
+    assert ("lead-punct", VISUAL) in by, by
+    stop["check"].update(overX=0, regions=[], type={"pairs": {}, "upper": [], "small": []}, fields=[],
+                         labels=[], stage=None, choices=[])
+    assert [f for f in ui_findings([stop]) if f["rule"] == "focus-sticky" and f["class"] == GATE], \
+        ui_findings([stop])
 
 
 #: R-ARR's windows and what each takes (the owner's D11 of 2026-11-24, the spec's table): the

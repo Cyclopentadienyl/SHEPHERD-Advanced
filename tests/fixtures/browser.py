@@ -794,7 +794,8 @@ LOOK_JS = r"""
     const scope = tab || document.body, out = { beside: [], narrow: [], overlap: [], orphan: [], centred: [],
       split: [], edge: [], clipped: [], empty: [], help: [], notices: {}, tabs: null, inview: [], cue: [],
       wrapEnd: [], disabled: [], token: [], sepEnd: [], chain: [], rowTop: [], rowCtl: [], rowHeight: [],
-      sideways: [], edgeHead: [], reasons: {}, pointer: [], dimmed: [] };
+      sideways: [], edgeHead: [], reasons: {}, pointer: [], dimmed: [], sliver: [], leadPunct: [],
+      punctSplit: [] };
     const panelOf = (e) => panels.findIndex((p) => p.contains(e));
     /* A text's region for `beside`: its panel, else the outermost bar it is in (Training's run
        bar is no panel), else none (-1 on a page with no panels). */
@@ -1107,9 +1108,21 @@ LOOK_JS = r"""
       const above = parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth), under = parseFloat(s.paddingBottom) + parseFloat(s.borderBottomWidth);
       return { left: r.left, right: r.right, width: r.width, top: r.top + above, bottom: r.bottom - under, height: r.height - above - under };
     };
-    const lines = [...texts.flatMap((x) => x.rects.map((r) => ({ el: x.el, r, t: x.t }))),
+    const lines = [...texts.flatMap((x) => x.rects.map((r) => ({ el: x.el, r, t: x.t, text: true }))),
                    ...ctl.map((c) => ({ el: c, r: valueLine(c), t: say(c) })).filter((it) => it.r)]
       .filter((it) => it.r.width > 0.5 && it.r.height > 0.5 && !unseen(it.el));
+    // Where a line's ink starts (LR1d, `sliver`): a text line's box is its font's ascent over the
+    // baseline, so its glyphs' tops lie the font's ascent less its text's own ascent below the
+    // box's top (canvas `measureText` in the element's font); a field's value line by its box.
+    const inkTop = (it) => {
+      if (!it.text) { return it.r.top; }
+      const st = getComputedStyle(it.el);
+      const c = (inkTop.c || (inkTop.c = document.createElement('canvas'))).getContext('2d');
+      c.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+      const m = c.measureText(it.t);
+      const gap = (m.fontBoundingBoxAscent || 0) - (m.actualBoundingBoxAscent || 0);
+      return it.r.top + Math.max(0, gap);
+    };
     // The edge cue where a region's edge falls in a gap (R-CUE), as drawn (LR1b, LR-E2): an inset
     // shadow at the region's foot (a negative vertical offset) in a colour that shows, read from
     // its computed box-shadow, never from the mark the layout pass sets (the pass may set its mark
@@ -1190,8 +1203,30 @@ LOOK_JS = r"""
       const box = pad(g), mine = items.filter((it) => g.contains(it.el));
       const below = sy ? mine.filter((it) => scroller(it.el, 'y') === g && it.r.bottom > box.bottom + past(it.r))
         .sort((a, b) => a.r.top - b.r.top) : [];
+      // sliver (LR1d; BACKLOG 101; R-CUE: "no sliver of a line is drawn under either cue"): a
+      // line of the region's own (its words, or a field's value line) that its edge cuts while
+      // less than half of it shows above the edge and some of its ink does (where its glyphs'
+      // tops are, from its font's metrics: `inkTop`), judged by this geometry under the fade, the
+      // edge cue or none alike. The edge cue no longer exempts the region from it (it did,
+      // browser.py:1101-1102 at c52db25: a crisp sliver over the edge cue was accepted outright).
+      if (sy) {
+        const cueName = edgeCue(g) ? 'the edge cue' : masked(g) ? 'the fade' : 'no cue';
+        const cut = new Set();
+        for (const it of lines) {
+          if (!g.contains(it.el) || scroller(it.el, 'y') !== g || cut.has(it.el)) { continue; }
+          const r = it.r;
+          if (!(r.top < box.bottom - 0.5 && r.bottom > box.bottom + 0.5) || box.bottom - r.top >= r.height / 2) { continue; }
+          const ink = inkTop(it);
+          if (ink >= box.bottom - 0.5) { continue; }
+          cut.add(it.el);
+          out.sliver.push(`${named(g)} cuts "${clip(it.t, 30)}" (${named(it.el)}) at its edge under ${cueName}: `
+            + `${Math.round(box.bottom - r.top)} of its ${Math.round(r.height)} px above the edge, `
+            + `${Math.round(box.bottom - ink)} px of its ink`);
+        }
+      }
       if (sy && below.length && edgeCue(g)) {
-        // R-CUE's gap case: the region's foot draws the one content-independent edge cue.
+        // R-CUE's gap case: the region's foot draws the one content-independent edge cue (the
+        // cue rule's; a sliver under it is `sliver`'s, above).
       } else if (sy && !masked(g)) {
         if (below.length) {
           out.cue.push(`${named(g)} holds ${Math.round(Math.max(...below.map((it) => it.r.bottom)) - box.bottom)} px `
@@ -1460,45 +1495,87 @@ LOOK_JS = r"""
         out.chain.push(`${named(chip)} draws the chip "${clip(chip.textContent.trim(), 40)}" over ${lines} lines inside its border`);
       }
     }
-    // chain: each fact of a " · " chain (its block's words between two separators) drawn over
-    // two lines though it fits the block on a line of its own
-    const chains = new Set(texts.filter((x) => x.node.data.includes('·')).map((x) => blockOf(x.el)));
-    for (const blk of chains) {
-      if (!blk || linesOf(blk) < 2 || layered(blk)) { continue; }
-      const bs = getComputedStyle(blk), room = blk.clientWidth - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight);
-      // A separator not drawn (the shell hides one its line breaks after) still parts two facts.
-      const chars = [], byNode = new Map(texts.map((x) => [x.node, x]));
-      const wk = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT);
+    // chain (R9, LR1d): a unit the renderer marks as one (`renderers.bound_html`'s ``shep-unit``,
+    // `chain_html`'s ``shep-fact``, `run_words_html`'s and `whole_words`' ``shep-nowrap``), drawn
+    // over two lines though it fits its block on a line of its own. Units are read from the
+    // markup, never inferred from " · " (BACKLOG 100 (a): the text from the last separator to
+    // the block's end, a sentence's tail "stay here." and "Details ›" with it, was counted as a
+    // run's fact). A unit holding a broken unit is not named again.
+    const UNITS = '.shep-unit, .shep-fact, .shep-nowrap';
+    const brokenUnits = [];
+    for (const u of scope.querySelectorAll(UNITS)) {
+      if (!drawn(u) || !visible(u) || layered(u) || unseen(u) || u.closest(SKIP) || folded(u)) { continue; }
+      const rg = document.createRange(); rg.selectNodeContents(u);
+      const rs = [...rg.getClientRects()].filter((q) => q.width > 0.5 && q.height > 0.5).sort((a, b) => a.top - b.top);
+      let lines = 0, low = -Infinity;
+      for (const q of rs) { if (q.top >= low - q.height / 2) { lines += 1; low = q.bottom; } else { low = Math.max(low, q.bottom); } }
+      if (lines < 2) { continue; }
+      // Its width on one line: its glyphs' advance, read character by character.
+      let width = 0;
+      const wk = document.createTreeWalker(u, NodeFilter.SHOW_TEXT);
       for (let n = wk.nextNode(); n; n = wk.nextNode()) {
-        const x = byNode.get(n);
-        if (!x) {
-          if (n.data.includes('·') && n.parentElement && n.parentElement.closest('.shep-sep')) { chars.push({ c: '·', r: null }); }
+        for (let i = 0; i < n.data.length; i++) {
+          const c = document.createRange(); c.setStart(n, i); c.setEnd(n, i + 1);
+          const q = [...c.getClientRects()].find((x) => x.width > 0.1);
+          if (q) { width += q.width; } else if (/\s/.test(n.data[i])) { width += zeroOf(u.parentElement || u) * 0.5; }
+        }
+      }
+      const blk = blockOf(u.parentElement || u), bs = getComputedStyle(blk);
+      const room = blk.clientWidth - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight);
+      if (width <= room - 1) { brokenUnits.push([u, width, room, lines]); }
+    }
+    for (const [u, width, room, lines] of brokenUnits) {
+      if (brokenUnits.some(([o]) => o !== u && u.contains(o))) { continue; }
+      out.chain.push(`${named(u)} draws the unit "${clip(u.textContent, 40)}" over ${lines} lines though it fits `
+        + `on a line of its own (${Math.round(width)} of ${Math.round(room)} px)`);
+    }
+    // leadPunct (BACKLOG 99, the mirror of `sepEnd`; visual review, LR-S O2): a line led by
+    // closing punctuation (``, . : ; ! ? ) ] } %`` and closing quotes), the character before it
+    // drawn on the line above; a literal token's own break before its separators aside (its
+    // role, `renderers.token_html`). Named with what makes it, where the markup says: the unit
+    // before it (``shep-unit``, ``shep-nowrap``, ``shep-fact``) ending before its punctuation,
+    // and its block's ``text-wrap: balance``. punctSplit (the gate's, where it misleads): a
+    // number parted at its own punctuation, a digit each side ("1" / ",234", "0" / ".75"), read
+    // as two numbers.
+    const CLOSING = /[,.:;!?)\]}%»”’]/;
+    const lastDrawn = (node, to) => {
+      for (let j = to; j >= 0; j--) {
+        if (/\s/.test(node.data[j])) { continue; }
+        const q = document.createRange(); q.setStart(node, j); q.setEnd(node, j + 1);
+        const r = [...q.getClientRects()].find((x) => x.width > 0.1);
+        if (r) { return { r, c: node.data[j], node }; }
+      }
+      return null;
+    };
+    texts.forEach((x, k) => {
+      if (x.el.closest(TOKEN) || unseen(x.el) || layered(x.el)) { return; }
+      const blk = blockOf(x.el);
+      for (let at = 0; at < x.node.data.length; at++) {
+        if (!CLOSING.test(x.node.data[at])) { continue; }
+        const rg = document.createRange(); rg.setStart(x.node, at); rg.setEnd(x.node, at + 1);
+        const mark = [...rg.getClientRects()].find((q) => q.width > 0.1);
+        if (!mark) { continue; }
+        let prev = lastDrawn(x.node, at - 1);
+        for (let i = k - 1; !prev && i >= 0 && blk.contains(texts[i].node); i--) {
+          prev = lastDrawn(texts[i].node, texts[i].node.data.length - 1);
+        }
+        if (!prev || mark.top < prev.r.bottom - prev.r.height / 2) { continue; }
+        const after = x.node.data.slice(at + 1).trimStart()[0] || '';
+        const words = `"${clip(prev.c + ' / ' + x.node.data.slice(at), 28)}"`;
+        if (/\d/.test(prev.c) && /\d/.test(after)) {
+          out.punctSplit.push(`${named(blk)} parts a number at its "${x.node.data[at]}": ${words}, read as two numbers`);
           continue;
         }
-        if (unseen(x.el)) { continue; }
-        for (let i = 0; i < x.node.data.length; i++) {
-          const rg = document.createRange(); rg.setStart(x.node, i); rg.setEnd(x.node, i + 1);
-          chars.push({ c: x.node.data[i], r: [...rg.getClientRects()].find((q) => q.width > 0.1) || null });
-        }
+        const unit = prev.node.parentElement && prev.node.parentElement.closest('.shep-unit, .shep-nowrap, .shep-fact');
+        const ts = getComputedStyle(blk), wrap = `${ts.textWrap || ''} ${ts.textWrapStyle || ''}`;
+        const root = [unit && !unit.contains(x.node) ? `the unit before it (${named(unit)}, its renderer's `
+          + `${[...unit.classList].filter((c) => ['shep-unit', 'shep-nowrap', 'shep-fact'].includes(c)).join(' ')}) ends before its `
+          + 'punctuation, a break opportunity in between (renderers.bound_html, BACKLOG 99, LR2a)' : '',
+                      /balance/.test(wrap) ? 'its block\'s text-wrap: balance prefers that break' : '']
+          .filter(Boolean).join('; ');
+        out.leadPunct.push(`${named(blk)} starts a line with "${x.node.data[at]}": ${words}${root ? ` (${root})` : ''}`);
       }
-      let line = -1, bottom = -Infinity, fact = [];
-      for (const ch of chars) {
-        if (!ch.r || /\s/.test(ch.c)) { continue; }
-        if (ch.r.top > bottom - ch.r.height / 2) { line += 1; bottom = ch.r.bottom; } else { bottom = Math.max(bottom, ch.r.bottom); }
-        ch.line = line;
-      }
-      const judge = () => {
-        const inked = fact.filter((ch) => ch.r && !/\s/.test(ch.c));
-        const width = fact.reduce((a, ch) => a + (ch.r ? ch.r.width : 0), 0);
-        if (new Set(inked.map((ch) => ch.line)).size > 1 && width <= room - 1) {
-          out.chain.push(`${named(blk)} draws the fact "${clip(fact.map((ch) => ch.c).join(''), 40)}" over two lines `
-            + `though it fits on a line of its own (${Math.round(width)} of ${Math.round(room)} px)`);
-        }
-        fact = [];
-      };
-      for (const ch of chars) { if (ch.c === '·') { judge(); } else { fact.push(ch); } }
-      judge();
-    }
+    });
     // rowTop
     const fieldsDrawn = [...scope.querySelectorAll('.block')].filter((f) => visible(f) && drawn(f) && !f.closest(SKIP))
       .map((f) => [f, [...f.querySelectorAll('span[data-testid="block-info"]')]
@@ -1709,7 +1786,8 @@ LOOK_JS = r"""
   };
   const relations = () => {
     const { tab } = shownPage(), scope = tab || document.body;
-    const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], nestX: [] };
+    const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], nestX: [], hintOrder: [],
+                  targets: [] };
     // adjacency
     for (const b of dimmedOf(scope)) {
       const what = `${named(b)} "${clip(b.innerText || b.getAttribute('aria-label') || '', 24)}"`;
@@ -1735,6 +1813,56 @@ LOOK_JS = r"""
       const phrase = t.matches('button.shep-why') ? t : t.querySelector('button.shep-why');
       if (phrase && !phraseTo(phrase)) {
         out.adjacency.push(`${what}: its phrase "${clip(phrase.innerText, 30)}" points at no reason drawn, place or help text`);
+      }
+    }
+    // hintOrder (LR1d): any control whose aria-describedby names drawn words (a dimmed one is
+    // adjacency's) has them next in reading order, no other control between.
+    for (const c of [...scope.querySelectorAll(INTERACTIVE)]) {
+      if (c.closest(SKIP) || !visible(c) || !drawn(c) || c.disabled || c.getAttribute('aria-disabled') === 'true'
+          || c.matches('.shep-i, .shep-i-cover, button.shep-why') || underLayer(c)) { continue; }
+      for (const t of describers(c).map(([, el]) => el).filter(drawnWords)) {
+        if (t.contains(c)) { continue; }
+        const order = readOrder(c, t);
+        if (order) { out.hintOrder.push(`${named(c)} and its hint ${named(t)} "${clip(t.innerText, 30)}": ${order}`); }
+      }
+    }
+    // targets (LR1d; WCAG 2.2 2.5.8, target size minimum): each enabled pointer target (a box in
+    // its label is its label) at least 24 x 24 CSS px, or one of its exceptions: spacing (a
+    // 24 px circle on its box's centre meets no other target, nor another small target's
+    // circle), an equivalent control (another target of the same name that meets the size),
+    // inline (a link in a line of words), the browser's own (a native control drawn as the
+    // browser draws it, ``appearance`` not ``none``).
+    const TARGETS = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], '
+      + '[role=radio], [role=checkbox], [role=switch], [role=link]';
+    const tset = new Set();
+    for (const t of scope.querySelectorAll(TARGETS)) {
+      if (t.closest(SKIP) || !visible(t) || !drawn(t) || t.disabled || underLayer(t)) { continue; }
+      const lab = t.matches('input[type=checkbox], input[type=radio]') ? t.closest('label') : null;
+      tset.add(lab || t);
+    }
+    const tlist = [...tset].filter((t) => !t.parentElement || ![...tset].some((o) => o !== t && o.contains(t)))
+      .map((t) => ({ t, r: t.getBoundingClientRect(), name: clip(t.getAttribute('aria-label') || t.innerText || t.value || '', 30) }))
+      .filter(({ r }) => r.width >= 1 && r.height >= 1);
+    const small = ({ r }) => r.width < 23.95 || r.height < 23.95;
+    const centre = ({ r }) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    const toRect = ([x, y], r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    for (const a of tlist.filter(small)) {
+      const { t, r } = a;
+      // Inline: a link-like target in a line of words (its size set by the line's height).
+      if (t.matches('a, [role=link], summary, button.shep-link, button.shep-why, button.shep-nb-go')) {
+        const blk = blockOf(t.parentElement || t);
+        const words = textNodes(blk).filter((x) => !t.contains(x.node))
+          .some((x) => x.rects.some((q) => q.top < r.bottom && q.bottom > r.top));
+        if (words) { continue; }
+      }
+      if (t.matches('input, select') && getComputedStyle(t).appearance !== 'none') { continue; }
+      if (a.name && tlist.some((o) => o !== a && !small(o) && o.name === a.name)) { continue; }
+      const c = centre(a);
+      const meets = tlist.find((o) => o !== a && (small(o) ? Math.hypot(c[0] - centre(o)[0], c[1] - centre(o)[1]) < 24
+                                                         : toRect(c, o.r) < 12));
+      if (meets) {
+        out.targets.push(`${named(t)} "${a.name}" is ${Math.round(r.width)} x ${Math.round(r.height)} px, under 24 x 24, `
+          + `and its 24 px circle meets ${named(meets.t)} "${meets.name}"`);
       }
     }
     // reach
@@ -1823,8 +1951,10 @@ LOOK_JS = r"""
   const FOCUS_STOP = 'a[href], button, input, textarea, select, summary, [tabindex]';
   const stopsIn = (e) => [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !c.disabled
     && drawn(c) && visible(c) && !c.closest('[inert], #shep-help-texts, #shep-help-bubble'));
+  // Controls a key acts on (a field's caret, a choice's arrows) or whose focus opens something (a
+  // ⓘ's or a phrase's bubble preview, which takes the wheel over it): never the keys' stop.
   const KEYS_ACT = 'input:not([type=button]):not([type=submit]), textarea, select, [role=combobox], [role=radio], '
-    + '[role=tab], [role=slider], .shep-i';
+    + '[role=tab], [role=slider], .shep-i, button.shep-why, [data-help]';
   const scrollRegions = () => {
     const se = document.scrollingElement, found = [];
     walkRegions = [];
@@ -1903,6 +2033,118 @@ LOOK_JS = r"""
     if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
     if (walkKept) { walkKept(); }
   };
+  /* **Unsafe output** (LR1d; the skill's §9b and §12, LR-S): an unexpected exception's text or a
+     server path anywhere in the page's text, drawn or folded (a toast, the footer, a Details
+     body): a Python traceback or one of its frames, a Python exception's class name as it
+     prints (``ValueError:``, ``KeyError(``, ``FileNotFoundError: [Errno 2]``), and an absolute
+     path under a folder of the service's own that the walk names (`walk_ui`'s
+     ``server_paths``: its home, data and state, and the code's own folder), unless it is one
+     the reader may view and set (``server_paths``' ``allowed``: the folders Settings shows). */
+  const UNSAFE = [[/Traceback \(most recent call last\)/, 'a Python traceback'],
+                  [/File "[^"]+", line \d+/, 'a traceback frame'],
+                  [/\b[A-Z][A-Za-z]*(?:Error|Exception)\b(?=: |\(|:$| \[Errno)/, 'a Python exception\'s class name']];
+  const unsafe = () => {
+    const out = [], P = window.__shepServerPaths || { server: [], allowed: [] };
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n && out.length < 12; n = w.nextNode()) {
+      const el = n.parentElement, t = n.data;
+      if (!el || el.closest('script, style, noscript, template') || !t.trim()) { continue; }
+      for (const [re, what] of UNSAFE) {
+        const m = re.exec(t);
+        if (m) { out.push(`${named(el)} shows ${what}: "${clip(t.slice(Math.max(0, m.index - 20), m.index + 60), 80)}"`); }
+      }
+      // Settings shows and sets the service's folders (Data locations, its suggested folder).
+      if (el.closest('#shep-tab-settings')) { continue; }
+      for (const root of P.server || []) {
+        for (let at = t.indexOf(root); at >= 0; at = t.indexOf(root, at + 1)) {
+          const path = t.slice(at).split(/[\s"'<>`]/)[0].replace(/[.,:;)]+$/, '');
+          if ((P.allowed || []).includes(path)) { continue; }
+          out.push(`${named(el)} shows a server path: "${clip(path, 80)}"`);
+          break;
+        }
+      }
+    }
+    return out;
+  };
+  /* **What a reader entered and chose** (LR1d; ``toggle-keeps``, ``reflow-keeps``): every field's
+     value and every box's tick, by its place in the page, and what is selected (a row or an
+     item marked current, selected or checked); a fold's own open state aside. `stateDiff` names
+     what changed between two, the keys both hold (a part a fold draws is new, not changed). */
+  // Each element's own key for the page's life (a part drawn anew is a new key, never another's).
+  const keys = new WeakMap();
+  let keyCount = 0;
+  const keyOf = (e) => { if (!keys.has(e)) { keys.set(e, `${e.id ? '#' + e.id : named(e)}@${keyCount += 1}`); } return keys.get(e); };
+  const formState = () => {
+    const values = {}, sel = {};
+    for (const e of document.querySelectorAll('input:not([type=hidden]), textarea, select')) {
+      values[keyOf(e)] = e.type === 'checkbox' || e.type === 'radio' ? String(e.checked) : String(e.value);
+    }
+    for (const e of document.querySelectorAll('[aria-selected], [aria-current], [aria-checked]')) {
+      if (e.matches('[role=tab]')) { continue; }
+      const on = e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-checked') === 'true'
+        || !['false', null].includes(e.getAttribute('aria-current'));
+      sel[keyOf(e)] = String(on);
+    }
+    return { values, sel };
+  };
+  const stateDiff = (a, b) => {
+    const out = [];
+    for (const what of ['values', 'sel']) {
+      for (const k of Object.keys(a[what])) {
+        if (k in b[what] && a[what][k] !== b[what][k]) {
+          out.push(`${what === 'sel' ? 'the selection of ' : ''}${k.split('@')[0]} from "${clip(a[what][k], 20)}" to "${clip(b[what][k], 20)}"`);
+        }
+      }
+    }
+    return out;
+  };
+  /* The folds and Details a reader can toggle in view (`TOGGLE_WALK_JS`): a disclosure's
+     summary, Gradio's accordion, a control that unfolds a part (``aria-expanded`` with
+     ``aria-controls``), seen at the stop, a ⓘ, a select and a phrase aside; at most `n`. */
+  let walkToggles = [];
+  const toggles = (n) => {
+    const { tab } = shownPage(), scope = tab || document.body;
+    walkToggles = [...scope.querySelectorAll('details > summary, button.label-wrap, button[aria-expanded][aria-controls]')]
+      .filter((t) => !t.closest(SKIP) && !t.matches('.shep-i, [role=combobox], button.shep-why') && visible(t) && drawn(t)
+        && !t.disabled && !underLayer(t) && seenNow(t)).slice(0, n);
+    return walkToggles.map((t, i) => ({ i, name: `${named(t)} "${clip(t.innerText, 24)}"` }));
+  };
+  const toggleAt = (i) => { const t = walkToggles[i];
+    if (!t || !drawn(t)) { return null; }
+    t.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const r = t.getBoundingClientRect(), v = viewPart(t, r);
+    return v.width > 1 && v.height > 1 ? { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 } : null; };
+  const toggleFocus = (i) => { const t = walkToggles[i], a = document.activeElement;
+    const on = !!a && a !== document.body && a !== document.documentElement;
+    return { kept: !!t && on && (a === t || t.contains(a) || a.contains(t)), now: on ? named(a) : 'nothing' }; };
+  /* A reflow (LR1d, ``reflow-keeps``): `reflowPrep` puts the focus on a field in view (else a
+     button), as a reader's would be, and keeps what was entered; `reflowRead` says whether the
+     window's change kept the focus there and changed nothing entered or chosen. */
+  let reflowEl = null;
+  const reflowPrep = () => {
+    const { tab } = shownPage(), scope = tab || document.body;
+    const pick = (sel) => [...scope.querySelectorAll(sel)].find((e) => !e.closest(SKIP) && visible(e) && drawn(e)
+      && !e.disabled && !underLayer(e) && seenNow(e));
+    reflowEl = pick('input[type=text]:not([role=combobox]), input:not([type]):not([role=combobox]), input[type=number], '
+      + 'textarea') || pick('button:not(.shep-i):not(.shep-why):not([aria-expanded])');
+    if (!reflowEl) { return null; }
+    reflowEl.focus({ preventScroll: true });
+    return document.activeElement === reflowEl ? { focus: named(reflowEl), state: formState() } : null;
+  };
+  const reflowRead = (pre) => {
+    const a = document.activeElement, out = { focus: pre.focus, kept: a === reflowEl,
+      now: a && a !== document.body ? named(a) : 'nothing', changed: stateDiff(pre.state, formState()) };
+    if (a && a !== document.body) { a.blur(); }
+    reflowEl = null;
+    return out;
+  };
+  /* **Toasts** (§6 of the PLAN; the skill's §9a): their checks (a must-know fact only in a toast,
+     a toast taking focus or covering what is in use, an old event raised again by a poll, a
+     refresh or the first read, a toast's text unsafe) wait for LR2b's one shared toast entry
+     point, which does not exist at this head. TODO(LR2b): read the entry point's toasts here and
+     give each check its class (`review.RULES`). Until then the page's toasts are read only by
+     `unsafe` (their words) and the focus walk (what they cover). */
+  const toastFacts = () => null;
   /* What one window of the page shows: no sideways page scroll, its scroll
      regions, its text, its fields, its labels, its stage hint, its choices, and
      the layout rules' findings (`layout`). */
@@ -1923,7 +2165,8 @@ LOOK_JS = r"""
   const check = () => {
     const se = document.scrollingElement;
     return { overX: se.scrollWidth - se.clientWidth, regions: regions(), type: typeScale(), fields: fields(),
-             labels: labels(), stage: stageHint(), choices: choices(), layout: layout(), floor: floorFacts() };
+             labels: labels(), stage: stageHint(), choices: choices(), layout: layout(), floor: floorFacts(),
+             unsafe: unsafe(), toasts: toastFacts() };
   };
   /* Each control drawn, focused as a keyboard focuses it (the caller pressed
      a key first, so a script's focus is :focus-visible): is anything but an
@@ -1958,7 +2201,7 @@ LOOK_JS = r"""
     const root = (scope && document.querySelector(scope)) || document;
     const controls = [...root.querySelectorAll(FOCUSABLE)].filter((c) => c.tabIndex >= 0 && !c.disabled
       && drawn(c) && c.offsetWidth > 2 && c.offsetHeight > 2 && shown(c) && !c.closest('#shep-help-texts'));
-    const covered = [], cues = [];
+    const covered = [], cues = [], sticky = [];
     const settled = (c, box) => Promise.all([...c.getAnimations(), ...(box === c ? [] : box.getAnimations())]
       .map((a) => a.finished.catch(() => null)));
     for (const c of controls) {
@@ -1977,6 +2220,18 @@ LOOK_JS = r"""
       }
       const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((e) => !passing(e, c));
       if (top && !c.contains(top) && !top.contains(c)) { covered.push(what + ' under ' + named(top)); }
+      // Anything sticky or fixed over any part of it in view (LR1d; the skill's §2), read at nine
+      // points of that part: the box drawn there first, or a box it is in, is sticky or fixed
+      // and does not hold the control.
+      const v = viewPart(c, r);
+      for (const [fx, fy] of [[0.1, 0.15], [0.5, 0.15], [0.9, 0.15], [0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.1, 0.85], [0.5, 0.85], [0.9, 0.85]]) {
+        if (v.width < 1 || v.height < 1) { break; }
+        const t = document.elementsFromPoint(v.left + fx * v.width, v.top + fy * v.height).find((e) => !passing(e, c));
+        if (!t || c.contains(t) || t.contains(c)) { continue; }
+        let k = t;
+        while (k && k !== document.body && !(/^(sticky|fixed)$/.test(getComputedStyle(k).position) && !k.contains(c))) { k = k.parentElement; }
+        if (k && k !== document.body) { sticky.push(`${what} under the ${getComputedStyle(k).position} ${named(k)}`); break; }
+      }
       const ratios = [...cue(before[0], look(c), c), ...(box === c ? [] : cue(before[1], look(box), box))];
       if (!ratios.length || Math.max(...ratios) < 3) { cues.push(what + ' ' + (ratios.length ? Math.max(...ratios) : 'none')); }
     }
@@ -1987,7 +2242,7 @@ LOOK_JS = r"""
       if ((!bubble || bubble.hidden) && !document.querySelector('ul.option-list')) { break; }
       await frame();
     }
-    return { n: controls.length, covered, cues };
+    return { n: controls.length, covered, cues, sticky };
   };
   /* A repeated fact (the skill's §12, INT-AUDIT): each fingerprint drawn on
      the page shown (the shared digest value's 12 hex digits,
@@ -2046,7 +2301,8 @@ LOOK_JS = r"""
                         shownPage, regions, stageHint, choices, check, focusWalk, repeats, tops, textBox,
                         words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide, relations,
                         cueX, scrollRegions, scrollPos, scrollKeyPrep, wheelPoint, trapPrep, trapRead,
-                        scrollBack };
+                        scrollBack, unsafe, formState, stateDiff, toggles, toggleAt, toggleFocus, reflowPrep,
+                        reflowRead };
 })();
 """
 
@@ -2124,7 +2380,12 @@ const scrollWalk = async (page) => {
   };
   // Every scroll put back and the focus taken away, then what the page does about it settled
   // (a region's layout pass measures again at its top) before the next probe.
-  const back = async () => { await L('scrollBack'); await frames(6); };
+  const back = async () => {
+    await L('scrollBack');
+    await page.waitForFunction(() => { const b = document.getElementById('shep-help-bubble');
+      return !b || b.hidden || getComputedStyle(b).visibility === 'hidden'; }, null, { timeout: 3000 }).catch(() => {});
+    await frames(6);
+  };
   const regions = await L('scrollRegions');
   const out = [];
   for (const r of regions) {
@@ -2141,10 +2402,23 @@ const scrollWalk = async (page) => {
     const pt = await L('wheelPoint', r.i);
     if (pt && pt.covered) { seen.wheel = `covered (${pt.covered})`; } else if (pt) {
       const s0 = await L('scrollPos', r.i), d = s0.at >= s0.end - 1 ? -120 : 120;
-      await page.mouse.move(pt.x, pt.y);
+      // The pointer brought over it first, a frame or two before the wheel (as a hand moves, then
+      // turns the wheel): a wheel sent at once after a move from afar was lost at a first stop.
+      await page.mouse.move(pt.x, pt.y, { steps: 4 });
+      await frames(2);
       await page.mouse.wheel(r.axis === 'x' ? d : 0, r.axis === 'y' ? d : 0);
-      const now = await still(r.i);
+      let now = await still(r.i);
       seen.wheel = Math.abs(now.at - s0.at) > 1 ? 'moved' : 'still';
+      if (seen.wheel === 'still') {
+        // A second turn, after the first gesture has ended: Chromium latches a gesture to the
+        // first box under the pointer that can scroll at all (one with a pixel or less to give
+        // takes the whole turn), and the next gesture goes on to the region. A reader's second
+        // turn moves it, so the region is reached; the lost first turn is kept as a fact.
+        await page.waitForTimeout(400);
+        await page.mouse.wheel(r.axis === 'x' ? d : 0, r.axis === 'y' ? d : 0);
+        now = await still(r.i);
+        if (Math.abs(now.at - s0.at) > 1) { seen.wheel = 'moved'; seen.wheelFirstLost = true; }
+      }
       seen.wheelAt = { x: Math.round(pt.x), y: Math.round(pt.y), over: pt.over, from: s0.at, to: now.at, end: s0.end };
       await back();
     }
@@ -2169,6 +2443,40 @@ const scrollWalk = async (page) => {
   // The overlays a focus opened close on their own (the help bubble's hide).
   await page.waitForFunction(() => { const b = document.getElementById('shep-help-bubble');
     return (!b || b.hidden) && !document.querySelector('ul.option-list'); }, null, { timeout: 3000 }).catch(() => {});
+  return out;
+};
+"""
+
+
+#: **A fold or a Details toggle keeps what the reader entered, chose and focused** (LR1d; the
+#: skill's §2 and §12, an operation that goes wrong): a Node function, ``toggleWalk(page, wait,
+#: n)``, the walk runs after a stop's screenshot: each of the first `n` toggles seen in view
+#: (`LOOK_JS`' ``toggles``) clicked where it is drawn with Playwright's mouse, the page's answer
+#: awaited (`wait`), then clicked again; after each click every field's value and tick and what
+#: is selected must be as before (``stateDiff``) and the focus on the toggle (``toggleFocus``).
+#: What it returns is the stop's ``toggles``; `layout_findings`' ``toggle-keeps`` reads it.
+TOGGLE_WALK_JS = r"""
+const toggleWalk = async (page, wait, n) => {
+  const L = (fn, ...a) => page.evaluate(([f, args]) => window.__shepLook[f](...args), [fn, a]);
+  const found = await L('toggles', n || 3);
+  const out = [];
+  for (const t of found) {
+    const before = await L('formState'), seen = { name: t.name, changed: [], focus: [] };
+    for (const step of ['opened', 'closed again']) {
+      const at = await L('toggleAt', t.i);
+      if (!at) { seen.gone = step; break; }
+      await page.mouse.click(at.x, at.y);
+      await wait();
+      const now = await L('formState');
+      const changed = await page.evaluate(([a, b]) => window.__shepLook.stateDiff(a, b), [before, now]);
+      seen.changed.push(...changed.map((c) => `${step}: ${c}`));
+      const f = await L('toggleFocus', t.i);
+      if (!f.kept) { seen.focus.push(`${step}: the focus went to ${f.now}`); }
+    }
+    out.push(seen);
+  }
+  await page.evaluate(() => { const a = document.activeElement;
+    if (a && a !== document.body) { a.blur(); } window.scrollTo(0, 0); });
   return out;
 };
 """
@@ -2211,8 +2519,9 @@ UI_WALK_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEADERS = __HEADERS__,
-      SCALE = __SCALE__;
+      SCALE = __SCALE__, PATHS = __PATHS__;
 __SCROLL_WALK__
+__TOGGLE_WALK__
 (async () => {
   const stops = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
   const browser = await ENGINE.launch();
@@ -2221,6 +2530,8 @@ __SCROLL_WALK__
                                                  ...(HEADERS ? { extraHTTPHeaders: HEADERS } : {}) })).newPage();
   await page.addInitScript(QUEUE_JS);
   await page.addInitScript(LOOK_JS);
+  // The service's own folders, for `LOOK_JS`' unsafe output (`walk_ui`'s ``server_paths``).
+  if (PATHS) { await page.addInitScript((p) => { window.__shepServerPaths = p; }, PATHS); }
   // None of the page's own requests asked or answered over a window of frames (`QUEUE_JS`'
   // `hold` and `held`: ten in a row, and as long as ten take at 60 a second): a page's opening
   // chain (`.then` after `.then`, each joined a moment after the one before is answered) is
@@ -2413,13 +2724,24 @@ __SCROLL_WALK__
   await idle();
   const shots = process.argv[4] || null;
   const out = [], taken = {};
-  let shown = null;
+  let shown = null, lastSize = null;
   for (const [i, stop] of stops.entries()) {
     const [w, h] = stop.size;
     at = `stop ${i + 1} of ${stops.length} (${stop.page} at ${w}x${h}${stop.open ? ', ' + stop.open.shown + ' open' : ''})`;
     // Where the walk is, as it goes: a walk stopped at its time limit names the stop it was at.
     process.stderr.write(`walk: ${at}\n`);
+    // A reflow keeps what was entered and the focus (LR1d, ``reflow-keeps``): on the same page,
+    // the focus put on a field in view before the window changes, read once the page settles.
+    let pre = null, reflow = null;
+    if (stop.page === shown && lastSize && (lastSize[0] !== w || lastSize[1] !== h) && stop.reflow !== false) {
+      pre = await page.evaluate(() => window.__shepLook.reflowPrep());
+    }
     await page.setViewportSize({ width: w, height: h });
+    if (pre) {
+      await idle(); await settle();
+      reflow = { from: `${lastSize[0]}x${lastSize[1]}`, ...(await page.evaluate((p) => window.__shepLook.reflowRead(p), pre)) };
+    }
+    lastSize = [w, h];
     if (stop.page !== shown) { await open(stop.page); shown = stop.page; }
     await page.evaluate(() => window.scrollTo(0, 0));
     if (stop.act) { await act(stop.act); }
@@ -2427,6 +2749,7 @@ __SCROLL_WALK__
     if (stop.open) { await drawer(stop.open, true); }
     const held = await settle();
     const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames };
+    if (reflow) { seen.reflow = reflow; }
     if (stop.tag) { seen.tag = stop.tag; }
     if (stop.condition) { seen.condition = stop.condition; }
     if (held.frames < 0) { seen.restless = { moved: held.moved, marks: held.marks }; }
@@ -2461,6 +2784,10 @@ __SCROLL_WALK__
         seen.relations = await page.evaluate(() => window.__shepLook.relations());
         seen.scroll = await scrollWalk(page);
         await page.evaluate(() => window.scrollTo(0, 0));
+      }
+      // A fold or a Details toggle keeps input, selection and focus (LR1d, `TOGGLE_WALK_JS`).
+      if (stop.toggles !== false) {
+        seen.toggles = await toggleWalk(page, async () => { await idle(); await settle(); }, stop.toggles || 3);
       }
     }
     if (stop.options) { seen.options = await options(); }
@@ -2502,7 +2829,8 @@ def walk_limit(stops: list[dict[str, Any]]) -> int:
 def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
             extra_js: str | None = None, shots: Path | None = None,
             timeout: int | None = None, headers: dict[str, str] | None = None,
-            device_scale: float = 1, state: str | None = None) -> list[dict[str, Any]]:
+            device_scale: float = 1, state: str | None = None,
+            server_paths: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
     """Walk the dashboard at `page_url` through `stops` (each ``{"size":
     [w, h], "page": id}``, with ``"check": false``, ``"options": true`` or
     ``"open": {...}`` where wanted; in order, `UI_WALK_JS`) and return what
@@ -2518,8 +2846,13 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     (``report``, ``review.jsonl`` in `tmp_path`), the screenshot it took
     (``shot``), its `state` and its condition (``condition``, a stop's own or
     the baseline), so a review finding of its rules is written there with them
-    (`review.record`; `review.walk_review` reads them back)."""
+    (`review.record`; `review.walk_review` reads them back). `server_paths` (LR1d): the service's
+    own folders (``server``) a page must never show, and those it may (``allowed``: the folders
+    Settings shows and sets), for ``unsafe-output``; without them only an exception's text is
+    looked for."""
     script = (UI_WALK_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
+              .replace("__TOGGLE_WALK__", TOGGLE_WALK_JS)
+              .replace("__PATHS__", json.dumps(server_paths) if server_paths else "null")
               .replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
               .replace("__EXTRA_JS__", extra_js or "null")
@@ -2553,7 +2886,7 @@ TYPE_SIZES, TYPE_WEIGHTS = {"14", "15", "20"}, {"400", "600"}
 #: ``label-styles`` and ``option-separators``.
 UI_RULES = ("page-sideways", "region-nested", "regions-per-area", "focus-covered", "focus-cue",
             "text-floor", "type-scale", "upper-case", "field-border", "label-styles", "label-cut",
-            "stage-hint", "option-separators")
+            "stage-hint", "option-separators", "focus-sticky")
 
 
 def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2567,6 +2900,8 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
       ``shep-area``): one scroll region per area;
     - ``focus-covered``: a focused control out of view, or with anything but another control's
       own overlay over its centre (`document.elementsFromPoint`);
+    - ``focus-sticky`` (LR1d): anything sticky or fixed over any part of a focused control in
+      view, read at nine points of it;
     - ``text-floor``: text under 14 px; ``type-scale`` (copy review): a size or weight outside
       the type scale; ``upper-case`` (copy review): text drawn upper case;
     - ``field-border``, ``focus-cue``: an enabled field's border, or a control's focus cue,
@@ -2603,6 +2938,8 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
             found("focus-covered", f"focused {what}")
         for what in stop["focus"]["cues"]:
             found("focus-cue", f"focus cue under 3:1: {what}")
+        for what in stop["focus"].get("sticky", ()):
+            found("focus-sticky", f"focused {what}")
         type_ = check["type"]
         for text in type_["small"]:
             found("text-floor", f"text under 14 px: {text}")
@@ -2664,13 +3001,15 @@ WALK_MARKS = {
     "data-key": "a Diagnosis result's row (the walk's diagnosis step waits for them)",
     "data-why-notice": "the notices a dimmed control's phrase points at (adjacency: a reason that is there)",
     "data-why-go": "the place a phrase opens where its notice is not drawn (adjacency)",
+    "data-help": "a control whose focus opens a help bubble's preview: never the scroll walk's keys' stop",
     "data-shep-layout": "the arrangement the layout pass claims: side by side, the frame must never scroll "
                         "(the floor rule holds the claim, with the panels as drawn); settle counts its change",
 }
 #: **The components' parts the walk reads** (LR1b): the classes and ids that say what a part of
 #: the page is, by role. None is a verdict of the layout pass.
 WALK_PARTS = {
-    "regions and areas": ("shep-page", "shep-page-", "shep-tab-", "shep-tab-research-button", "shep-nav",
+    "regions and areas": ("shep-page", "shep-page-", "shep-tab-", "shep-tab-research-button", "shep-tab-settings",
+                          "shep-nav",
                           "shep-research-nav", "shep-panel", "shep-panel-hd", "shep-panel-right",
                           "shep-area", "shep-bar", "shep-grp", "shep-seg"),
     "reasons and notices": ("shep-reason", "shep-bar-note", "shep-why", "shep-nb", "shep-nb-mark", "shep-nb-text",
@@ -2679,7 +3018,8 @@ WALK_PARTS = {
                             "shep-i-cover", "shep-bubble"),
     "labels and controls": ("shep-kv", "shep-kv-field", "shep-k", "shep-rb-k", "shep-ft-k", "shep-dx-card-title",
                             "shep-dx-opt", "shep-copy", "shep-link"),
-    "tokens and chips": ("shep-mono", "shep-fpv", "shep-full", "shep-sep", "shep-mark", "shep-tag"),
+    "tokens and chips": ("shep-mono", "shep-fpv", "shep-full", "shep-mark", "shep-tag"),
+    "the renderer's units (R9, LR1d)": ("shep-unit", "shep-fact", "shep-nowrap"),
     "words in their own role": ("shep-stage", "shep-rs-cue", "shep-vh"),
     "the walk's steps": ("shep-chips", "shep-chip", "shep-dx-results-body", "shep-dx-run-btn"),
 }
@@ -2695,21 +3035,23 @@ LAYOUT_RULES = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-g
                 "in-view", "scroll-cue", "wrap-end", "adjacency", "reason-place", "token-break", "sep-end",
                 "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "floor",
                 "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle", "reach",
-                "next-step", "scroll-relation")
+                "next-step", "scroll-relation", "sliver", "lead-punct", "punct-split", "target-size",
+                "hint-order", "unsafe-output", "toggle-keeps", "reflow-keeps")
 _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap", "orphan": "orphan",
                 "centred": "centred", "split-group": "split", "edge": "edge", "clipped": "clipped",
                 "empty-region": "empty", "help-on-page": "help", "scroll-cue": "cue",
                 "wrap-end": "wrapEnd", "reason-place": "disabled", "token-break": "token",
                 "sep-end": "sepEnd", "chain-break": "chain", "row-top": "rowTop",
                 "row-control-top": "rowCtl", "row-height": "rowHeight", "edge-heading": "edgeHead",
-                "pointer-words": "pointer", "dimmed-words": "dimmed"}
+                "pointer-words": "pointer", "dimmed-words": "dimmed", "sliver": "sliver",
+                "lead-punct": "leadPunct", "punct-split": "punctSplit"}
 #: The rules held only at or above the display floor (`at_floor`): below it the layout is the
 #: floor's and the document scrolls, so what lies past the window is reached by that scroll.
 _AT_FLOOR_KEYS = {"in-view": "inview"}
 #: **The relations** (LR1c; `LOOK_JS`' ``relations``, a stop's ``relations``), each a gate rule,
 #: at every window: the key of each, as `layout_problems` names it.
 _RELATION_KEYS = {"adjacency": "adjacency", "reach": "reach", "next-step": "nextStep",
-                  "sideways-scroll": "sideways"}
+                  "sideways-scroll": "sideways", "hint-order": "hintOrder", "target-size": "targets"}
 
 
 def scroll_lines(stop: dict[str, Any]) -> list[str]:
@@ -2798,6 +3140,19 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``sideways-scroll`` (the skill's §2 sideways frame, restated): a table in a frame that
       scrolls sideways that loses its rows' identity at the frame's far end (its cue is
       ``scroll-cue``'s, as drawn; its keys ``scroll-relation``'s).
+
+    **LR1d's rules** (the PLAN's §7): ``hint-order``, any control's drawn hint not next to it in
+    reading order; ``target-size``, a pointer target under 24 x 24 CSS px with none of WCAG
+    2.5.8's exceptions; ``toggle-keeps``, a fold or Details toggle that changed what was entered
+    or chosen or took the focus away (`TOGGLE_WALK_JS`); ``reflow-keeps``, a window's change that
+    did so (the walk's stop on the same page at another size); ``sliver``, a line its region's
+    edge cuts with less than half of it shown and some of its ink above, under the fade, the edge
+    cue or none; ``unsafe-output``, an exception's text or a server path in the page's text;
+    ``punct-split``, a number parted at its own punctuation; and, visual review, ``lead-punct``,
+    a line led by closing punctuation, named with its shared root where the markup shows it
+    (BACKLOG 99: the renderer's unit ending before its comma, LR2a). The focus walk's
+    ``focus-sticky`` is `ui_findings`'. §6's toast checks wait for LR2b's entry point
+    (`LOOK_JS`' ``toastFacts``).
 
     The shape rules:
 
@@ -2909,6 +3264,21 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
         if "reason-place" in rules:
             for what in relations.get("readBefore", ()):
                 found("reason-place", what)
+        if "unsafe-output" in rules:
+            for what in stop["check"].get("unsafe") or ():
+                found("unsafe-output", what)
+        if "toggle-keeps" in rules:
+            for toggle in stop.get("toggles") or ():
+                for what in (*toggle.get("changed", ()), *toggle.get("focus", ())):
+                    found("toggle-keeps", f"{toggle['name']} {what}")
+        reflow = stop.get("reflow")
+        if "reflow-keeps" in rules and reflow:
+            if not reflow.get("kept"):
+                found("reflow-keeps", f"from {reflow['from']}, the focus on {reflow['focus']} went to {reflow['now']}")
+            for what in reflow.get("changed", ()):
+                found("reflow-keeps", f"from {reflow['from']}, {what}")
+        # TODO(LR2b): §6's toast checks, once the shared toast entry point exists
+        # (`LOOK_JS`' ``toastFacts``, the stop's ``check.toasts``).
         facts = stop["check"].get("floor")
         if "floor" in rules and facts is not None and at_floor(stop["size"]):
             if facts["scroll"][0] > 0:
@@ -3015,8 +3385,13 @@ def walk_state(state: str, tmp_path: Path, stops: list[dict[str, Any]], *,
 
     root = Path(tmp_path)
     settings = state_settings(state, root / "data")
+    # The service's own folders (its home, data and state are all under `root`) and the code's;
+    # the folders Settings shows it may show (LR1d's unsafe output).
+    paths = {"server": [str(root.resolve()), str(Path(__file__).resolve().parents[2])],
+             "allowed": [v for v in settings.values() if v.startswith("/")]}
     with served_service(root / "service", settings) as page:
-        return walk_ui(page, root, stops, shots=shots, extra_js=extra_js, timeout=timeout, state=state)
+        return walk_ui(page, root, stops, shots=shots, extra_js=extra_js, timeout=timeout, state=state,
+                       server_paths=paths)
 
 
 #: **What the shared model list's tree shows, read where the browser draws it**
