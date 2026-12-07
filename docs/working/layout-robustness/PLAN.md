@@ -570,7 +570,10 @@ evidence.
 
 - **LR1a, the classes.** The shared walk's rules and the wording tests split into the skill §12's gate list and
   visual-review list, copy review included (§5.2). A visual-review finding writes a report entry (stop, screenshot, a
-  diff against the base revision's screenshot, the rule) that goes with the delivery; nothing is dropped;
+  diff against the base revision's screenshot, the rule) that goes with the delivery; nothing is dropped; the base's
+  screenshots are a base run's own shots folder, which the walk lays out by state and condition
+  (`<state>/<condition>/<page>…_<w>x<h>.png`, where the report looks each stop's up), named by `SHEP_REVIEW_BASE` as
+  it is;
   `test_webui_help.py`'s budget becomes a report. *Pass:* every rule of the walk and every wording test is in exactly
   one of the skill's two lists; a self-test shows a visual-review finding written to the report and not failing, and a
   gate finding failing.

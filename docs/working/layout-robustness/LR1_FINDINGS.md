@@ -68,7 +68,7 @@ Under the conditions (new only): Training 50 stops, gate 113, visual 102, copy 1
 | `regions-per-area` | 6 (6) | gate | 6 (6) | unchanged |
 | `scroll-cue` | 46 (34) | gate | 13 (7) | a classification decision of LR1b, corrected in its words by the review of LR1: the old rule read the cue as drawn too (a mask, Compare's words), and LR1b counted the frame's scroll-attached shade (a 14 px gradient at 0.12 alpha) as the sideways cue, so the 33 old "no sideways cue" lines on the Results table left; since the review the shade counts only where it is seen (no opaque cell painted over it) and its contrast is reported (`cue-contrast`); a cue on each side where more lies is held at the frame's middle (new findings, X2); the 13 under-edge findings stay |
 | `scroll-relation` | none | gate | 5 (5) | new (LR1c), real keys and wheel |
-| `sideways-scroll` | 31 (31) | gate | 0, then every Results frame (X1) | restated by §2 (LR-D3): a table may scroll sideways in its own frame; what gates is a frame with no cue, out of keyboard reach, rows losing their names or a pinned column of half the frame. The 0 was the walk's misreading (the review of LR1, VH-1): the Results frame loses its rows' names; re-walked, every Results and Compare stop holds it (2 lines a stop: its middle and far end) |
+| `sideways-scroll` | 31 (31) | gate | 0, then every Results frame (X1) | restated by §2 (LR-D3): a table may scroll sideways in its own frame; what gates is a frame with no cue, out of keyboard reach, rows losing their names or a pinned column of half the frame. The 0 was the walk's misreading (the review of LR1, VH-1): the Results frame loses its rows' names; the Results and Compare stops walked again hold it (2 lines a stop: its middle and far end), the others are inferred to (X1) |
 | `sliver` | none | gate | 66 (25) | new (LR1d), under the fade and the edge cue alike (BACKLOG 101) |
 | `target-size` | none | gate | 20 (20) | new (LR1d), WCAG 2.5.8 |
 | `fingerprint-repeat` | 160 (160) | visual review | 160 (160) | a repeat is reported with its reason (LR-S O2); each is a run id embedding its checkpoint's 12 hex |
@@ -125,11 +125,13 @@ they fit is LR2a's rule and LR3b's move (Compare's own helpers go then).
 | T3 | `target-size` | 0 | 1 | spacing: Import package…'s results box label meets Close | LR3c |
 | P2 | `page-sideways` | 0 | 16 | below 864 CSS px (zoom 150 % to 200 %, reflow 320) the page is drawn wider than its window | LR2g |
 | K1 | `chain-break` | 0 | 4 | doubled type: a fingerprint and its Copy in one nowrap cell over two lines | LR2a |
-| X1 | `sideways-scroll` | every Results/Compare stop | likewise | the Results table's rows lose their names at the frame's middle and far end: its name column is not pinned (the review of LR1, VH-1) | LR2d (the shared frame) and LR3b |
-| X2 | `scroll-cue` | every Results/Compare stop | likewise | the Results frame shows no cue on its left at its middle (its shade on its far side only) | LR2d and LR3b |
+| X1 | `sideways-scroll` | walked: T1_results (1850 × 960, 1280 × 720), C1_compare (1280 × 720), and the Models page test's T1_results and T2_results_newest; **inferred** for the other Results/Compare stops (the same frame) | likewise inferred | the Results table's rows lose their names at the frame's middle and far end: its name column is not pinned (the review of LR1, VH-1) | LR2d (the shared frame) and LR3b |
+| X2 | `scroll-cue` | walked and inferred as X1 | likewise inferred | the Results frame shows no cue on its left at its middle (its shade on its far side only) | LR2d and LR3b |
 | S4 | `scroll-relation` | 2 | 3 | the wheel's first turn over a region taken by a Gradio checkbox block that scrolls 1 px: the Models export aside over its Results or Ancestors box (M3_choices 1366 × 768, X7_failed 1550 × 830), the import body over its results box (import-many ticked, 1850 × 960, DejaVu, long names, Chinese); kept as a raw fact before the review (CF-2) | LR2d with LR3b and LR3c (S1's root) |
 | F1 | `text-floor` | 0 | 10 stops (about 1,850 texts) | under the browser's 200 % text setting every px size stays put, under the floor read relative to the reader's setting (28 px there); a fixed 14 px passed it (CF-1) | LR2h |
 | O1 | `overlap` | 0 | 1 | doubled type at 1280 × 720: the header's brand drawn over the area switch ("Diagnosis (clinical)", 130 × 36 px); no rule judged words over a control before (CF-3) | LR2g (the shell's header) |
+| G1 | `left-open` | every checked stop of a page with a Gradio select (the recheck's walks, below) | not walked | a select's option list the real Tab opens stays drawn after Tab leaves the select, over what lies under it (Fine-tune's Run list over the Checkpoint ⓘ, Training's Dataset list over its Copy); a click elsewhere does not close it, only the select focused and left again. Gradio 6.30's own Dropdown does the same in a bare app (the recheck's probe) | LR2 (proposed, not in the PLAN's list: one shared fix in the shell that closes a select's list when the focus leaves it, beside LR2g's shell work) |
+| G2 | `tab-reach` | 2 (the shared UI walk's Continue drawer stops, 1850 × 960 and 1440 × 1600) | not walked | Training with its Continue drawer open: Tab leaving the Dataset select, with nothing chosen, re-runs its choice (a Dropdown's choice is its blur, `shell.picked`), which draws the run view anew and dims the drawer's "▸ Continue Training" (the recheck's `probe_resume.py`) | LR3a (Training), its root `shell.picked` shared (LR2, proposed) |
 
 A6, A7, A3, A10: they hang on reading "next in reading order" as "no other control between" (LR1c's open question for
 checkpoint A). Training's notice is the owner's D6 same-bar notice; if checkpoint A reads D6's notice as next to every
@@ -193,6 +195,15 @@ on the walk before the commit); no product code changed.
   X2; BACKLOG 100 (b)).
 - A region's first wheel turn taken by a Gradio box that scrolls 1 px (S4).
 - Under the browser's 200 % text setting no text follows it (F1, LR2h).
+- A select's option list stays drawn after the real Tab leaves the select, over the controls under it, on every page
+  with a Gradio select (G1; reproduced in a bare Gradio 6.30 app: Gradio's own behaviour, the product's to work round).
+- Tab leaving Training's Dataset select with nothing chosen re-runs its choice and dims the Continue drawer's
+  "▸ Continue Training" (G2).
+- Pages outside LR1's pass-condition walk, found by the recheck's layout walk (T-A, S-A, T4, L5, S5 below): Test's
+  ↻, Register this report and Start test dimmed with nothing tied; Settings' locked Check and Save with a control
+  between them and their phrase; targets under 24 px meeting another on Diagnosis' Options, Settings' torch.compile
+  row and the Start phrases of Fine-tune and Test; Settings' Data locations body cutting a line at its edge; Test's
+  read-only body scrolling with no focus stop in it.
 
 ## After the review of LR1
 
@@ -206,7 +217,7 @@ before the fix: `review-fix/logs/before-old-browser.log`), no product code chang
 | `sideways-scroll` | a row's identity from its own cells, its first line whole in the frame and drawn on top, at its middle and far end; a pinned column under half the frame | X1 at every Results/Compare stop |
 | `scroll-cue` | a cue on each side where more lies at a frame's middle; a shade counts where it is seen | X2 |
 | `cue-contrast` (new, visual review) | a shade under 3:1 against its frame, measured | 1.28:1 at every Results frame |
-| `in-view` | held at every window (it was dropped below the floor's constants); what lies past the right edge is the document's sideways scroll's to reach unless a box that hides its overflow cuts it | from the stored records: no new finding (the 116 dropped entries were all past the right edge where the page scrolls sideways, which `page-sideways` holds: P2) |
+| `in-view` | held at every window (it was dropped below the floor's constants); what lies past the right edge is the document's sideways scroll's to reach unless a box that hides its overflow cuts it | **inferred, not walked again** (the recheck of LR1, R2-DOC-1): read from the stored records the old `LOOK_JS` made, no new finding (the 116 entries it dropped were all past the right edge where the page scrolls sideways, which `page-sideways` holds: P2); no stop under the floor (reflow 320, zoom 150 % to 200 %) was walked with the new rule |
 | `scroll-relation` | the wheel's first turn lost to a box, with the box named | S4: 5 stops |
 | `text-floor` | 0.875 of the reader's default size | F1: every text-200 stop |
 | `overlap` | words drawn over a control, the header included | O1 |
@@ -224,8 +235,11 @@ walk before the review; the next full walk (checkpoint A) counts again.
 
 The tests this round touched, run once: every rule self-test passes (`test_webui_shell`'s rule and walk tests,
 `test_webui_conditions`, `test_webui_review_report` with a `-n 2` run, `test_webui_walk_independence` and the docs
-tests). The four page tests whose exemptions the review removed now record what they find before they assert it,
-and three fail at the base on product defects, as they should:
+tests). **Not run in that round** (corrected by the recheck of LR1, R2-DOC-1): the shared UI walks
+(`test_every_page_at_every_size_passes_the_ui_measurement_check`, the acceptance and the read-only walk) and the shared
+layout walk (`test_every_page_of_every_state_has_no_layout_finding`), for their length; run by the recheck, they failed
+on what the new Tab walk left behind (R2-TAB-1, below). The four page tests whose exemptions the review removed now
+record what they find before they assert it, and three fail at the base on product defects, as they should:
 
 - `test_webui_finetune_page`'s first use: `hint-order` on `#ft_run` at 1850 × 960 (LR1d's A6, now held instead of
   filtered out).
@@ -234,6 +248,78 @@ and three fail at the base on product defects, as they should:
   (X8_gone, M0_live_run), `scroll-relation` (M2_aside's PageDown) and `sideways-scroll`/`scroll-cue` at T1_results
   and T2_results_newest (X1, X2).
 - `test_webui_data_locations`' beside test passes.
+
+## After the recheck of LR1 (fix2)
+
+The recheck's seven findings were each reproduced (or read) first, then fixed in the test layer with a
+self-test whose broken variant fails and usable variant passes; no product code changed. Evidence:
+`evidence/lr1/fix2/` (`probes/` with their scripts and outputs, `logs/` with every run below).
+
+| Finding | Reproduced | Fixed in the walk | Self-test |
+|---|---|---|---|
+| R2-TAB-1 (P1) | yes: Training then Fine-tune in the shared walk's order (`probe_tab_state.py`) gave the same 9 Fine-tune lines; the cause, read press by press: **Gradio 6.30's Dropdown keeps its option list drawn when the real Tab leaves the select** (a click elsewhere does not close it; a bare Gradio app does the same, `probe_bare_gradio.py`), so each stop's Tab walk left its lists open and the next stops' focus walk found a ⓘ under them; and the press budget (stops counted + 12) ended a walk short | the walk presses Tab until the focus has gone round the page (back on its start's stop or its first stop, out of the page twice, or kept on one control), else says "not measured"; it closes every list it left (the select focused and blurred by script, waited for) and says one it cannot (`stuck`); each stop's one Tab before the focus walk starts from the page's start (`homeFrom`); a list left drawn is the gate's `left-open` at the stop where it happens; a control drawn anew meanwhile is matched by its place, words and rank; one dimmed by the focus alone is said as that | `test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_could_not_measure` (a Gradio-like select that keeps its list on Tab and one that closes it, two walks of one page, the starting point, a redrawn block, a dimmed button, a list that never closes, a page that never goes round) |
+| R2-OVL-1 (P1) | yes: the review's `probe_fix.py` and `probe_fix_lh16.py` ("Read" drawn over a wrapping link, 40 × 17 px) | words are tested against each box the control is drawn in (`getClientRects`, each clipped), an inline box read as its share of its line (its line-height), for pairs of controls too | `#ov-link`, `#ov-link-tight` (line-height 1) pass, `#ov-over` over `#ov-link-bad`'s second box is found |
+| R2-CUE-1 (P1) | yes: the new self-test on the walk before the fix (`#sw-jscue`: "no cue on its left side") | `relations()` is asynchronous; the sideways frame is read two frames after each scroll, as a reader sees it | `#sw-jscue` (a listener draws each side) passes, `#sw-jsone` (its right only) is found on its left |
+| R2-TAB-2 (P3) | yes: the review's probe (`#fs-btn` "never reached") | one shared `off()` (`:disabled`) wherever the walk reads "enabled" | `#kb-fs` passes |
+| R2-PROBE-1 (P3) | yes, by reading: nothing read `measured` | `ui_findings` raises when a rule of `FOCUS_RULES` is asked of a stop walked without its focus walk; `scroll-cue` (its `cueSides`) and `reflow-keeps` (a window change the stop said not to measure) joined `_PROBES`; the Models, Datasets and conditions tests that walk no focus ask `UI_RULES_UNFOCUSED` | `test_a_rule_asked_of_a_probe_the_stop_turned_off_is_an_error_never_a_pass` |
+| R2-DOC-1 (P3) | yes | the in-view row, X1 and X2 marked as inferred where they are; the walks not run named (above) | — |
+| R2-DOC-2 (P3) | yes: `base_shot` looked under `<state>/<condition>/`, the walk wrote flat | the walk writes each shot there itself (`review.stop_folder`, `browser.shot_dirs`), so a base run's shots folder is a base folder as it is; the skill's §12 and the PLAN's LR1a say so | `test_a_base_runs_shots_folder_is_a_base_folder_as_it_is` |
+
+**The walks, run once after the fixes** (`logs/shared-walks.log`, `logs/shared-ui-walk-keys.log`; every gate line
+in `logs/*-lines.json`). Before them, `probe_tab_state_after.py` walked Training and Fine-tune in the shared order
+and reversed: the Fine-tune `focus-covered`/`focus-sticky` lines are gone, every Tab walk went round, and both
+orders give the same 25 `left-open` lines. Two more test misjudgements the walks showed were fixed at their root,
+each with its self-test, and the walk that showed them was checked again: the shared UI walk (its 4 drawer-stop
+`tab-reach` lines) once more, the drawer's overlap lines by a targeted walk (`probe_drawer_overlap.py`: 0 left).
+
+| Test | Gate lines | Classified |
+|---|---|---|
+| shared UI walk | 93, then 91 | 89 `left-open` (G1, below); 2 `tab-reach`: Training's Continue drawer's "▸ Continue Training" dimmed once Tab passed the Dataset select (G2, below); the first run's other 4 lines, at the same two stops: "Details ›" never reached (2), the walk's misjudgement (the run view drawn anew as Tab passed the select; matched by its place, words and rank now, reached), and "▸ Continue Training" never reached (2), G2 said as "never reached" before the walk told a control the focus dimmed apart |
+| acceptance walk | 55 | 55 `left-open` (G1) |
+| read-only walk | 49 | 49 `left-open` (G1) |
+| layout walk, first use | 101 | 14 `overlap` under the Load drawer (misjudgement, fixed); A1 11, A6 22, Diagnosis' Run Diagnosis 17 (known list), `hint-order` on `#ft_run` 11 (known, above), L3 1; new: T-A 11, L5 1, T4 13 |
+| layout walk, empty | 158 | 11 `overlap` under the drawer (fixed); A1 11, A2 17 (11 on Models, 6 in Diagnosis' Load drawer: the same list), A6 22, A7 22, Datasets' Export… and Use for training › 22 (known list), Diagnosis' Run 17, L3 1; new: T-A 33, T4 2 |
+| layout walk, configured | 97 | 16 `overlap` under the drawer (fixed); A1 11, A2 17 (likewise), A7 22, A11 6, L3 1; new: T-A 22, T4 2 |
+| layout walk, read-only | 37 | A3 11, L3 1; new: T-A 11, S-A 8, S5 3, T4 3 |
+
+The roots the walks found that this record did not list (pages outside LR1's pass-condition walk, or a behaviour
+only the real Tab shows), each a product defect at the base:
+
+| Root | Rule | What the page does | Fixed by |
+|---|---|---|---|
+| G1 | `left-open` | every Gradio select: its option list stays drawn after the real Tab leaves it (row G1 above) | LR2 (proposed) |
+| G2 | `tab-reach` | Training with its Continue drawer open: the Dataset select's blur re-reads its choice even when nothing was chosen (`shell.picked`: a Dropdown's choice is its blur), which draws the run view anew and dims the drawer's "▸ Continue Training" (`probe_resume.py`: enabled for 12 s with no input, dimmed as Tab left the select) | LR3a (Training), its root `shell.picked` shared (LR2, proposed) |
+| T-A | `adjacency` | Test: "↻", "Register this report" and "▶ Start test" dimmed with nothing tied; read-only, the locked "↻" with a control between it and its phrase | LR4 |
+| S-A | `adjacency` | Settings' Data locations, read-only: the locked Check and Save with a control between them and their phrase | LR4 |
+| T4 | `target-size` | Diagnosis' Options (Explanations' label, 20 px tall, and "Details ›" meet each other or a notice's link at 1280 × 720 and under), Settings' torch.compile row, the Start phrases of Fine-tune and Test, Settings' Apply phrase read-only | LR4 (the phrases' style with LR2c) |
+| L5 | `sliver` | Settings' Data locations body cuts "Advanced: source ›" at its edge at first use | LR2d and LR4 |
+| S5 | `scroll-relation` | Test read-only at 1366 × 768 and under: its body scrolls with no focus stop in it, so the keyboard cannot scroll it | LR2d and LR4 |
+
+**Test misjudgements fixed in this round** besides the seven: words of the page under an open drawer read as drawn
+over the drawer's select, search and links (`overlap`'s words over a control, from the review of LR1: 41 lines at the
+Load drawer's stops; now a layer that holds the control and is drawn over the words exempts them, as it does for two
+controls; `#ov-under-drawer`), and a control drawn anew while the Tab walk ran read as never reached (above).
+
+**Tests run once in this round**: the rule self-tests and static tests of `test_webui_shell` (every test that
+serves no world), `test_webui_review_report`, `test_webui_conditions` and `test_webui_walk_independence`
+(`logs/unit-selftests.log`: 106 passed, 20 failed, below); after the walk's last two fixes (a redrawn control's key,
+the drawer's layer) the self-tests they touch (`logs/selftests-tab-keys.log`, `logs/selftests-overlap-layer.log`),
+`test_webui_conditions` and `test_webui_walk_independence` once more (`logs/final-conditions-independence.log`);
+and the walks above. The 20 failures: the four layout walks, run a second time by a slip in the deselection list
+(the same 101, 158, 97 and 37 lines), and the Datasets states test's 16 cases, 481 lines: 52 `left-open` (G1: the
+sources' intake select, the build form's four, the evaluation's workspace select) and 429 of the Datasets roots
+known at the base (Add, Get, Cancel download, New workspace…, Use for training ›, Export…, Build workspace, Import
+version…, Open in Test ›, Import dimmed with nothing tied; Build again with Close between; the bar's words; Import
+package… and its phrase not in view together at 1280 × 640; the evaluation fields, build body and sources side body
+cut at their edge), each line of them in the base run's log (`baseline/logs/unit.log`). It ran before the walk's
+last two fixes; neither rule's lines appear in it.
+
+**Not run, and why**: the page tests whose call sites now ask `UI_RULES_UNFOCUSED` or split their stops by focus
+(`test_webui_models_export`'s grey views and package states, `test_webui_datasets`' focus-less views test,
+`test_webui_datasets_packages`' package states), and the page tests whose pages draw a Gradio select under the real
+Tab (`test_diagnosis_panel`'s three walks, `test_webui_sources`, `test_webui_datasets`' build test): each is long and
+walks the rules the shared walks walked. Inferred, not walked: those that walk the focus on a page with a select
+will report G1 as the shared walks and the Datasets states test do.
 
 ## Not run, limits
 
@@ -245,8 +331,9 @@ and three fail at the base on product defects, as they should:
 - **The focus rules were measured at 37 of 618 stops** (Datasets' 21 and the first window of each Training
   condition, 16): every other walk ran with `focus=False`, so `focus-covered`, `focus-cue`, `focus-sticky` and,
   since the review, `tab-reach` read zero there because they were not measured, never as a pass (a stop walked
-  without its focus walk now says `measured: false`). The review's first-use re-walk ran it on every page at two
-  windows.
+  without its focus walk says `measured: false`, and since the recheck of LR1 a focus rule asked of it is an error,
+  `ui_findings`: a walk of such stops asks `UI_RULES_UNFOCUSED`, as the Models, Datasets and conditions tests now do).
+  The review's first-use re-walk ran it on every page at two windows.
 - **Not built**: anything sticky or fixed over a plot or a table row (the skill's §2; only over a focused control,
   `focus-sticky`); it comes with LR2d's shared table frame and its sticky header.
 - **A condition not produced**, 11 stops: the Chinese stand-ins at import-many, where the state shows no phrase

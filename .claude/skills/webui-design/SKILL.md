@@ -715,8 +715,13 @@ a picture scrolled sideways), floor (at or above the floor the page never scroll
 side, the frame never scrolls; its old branch below the floor is retired, and "no window drawn larger than itself", §1.1,
 is LR2g's), and settle (a stop is measured once three frames in a row are the same, read at every frame, and one that
 never holds still is a finding); and of the shared UI check, the page's sideways scroll, nested or doubled regions,
-focus covered or under 3:1, a control the real Tab never reaches (tab-reach, where the focus walk runs), text under
-the floor (0.875 of the reader's default size), field borders under 3:1, a label its field cuts and the stage hint.
+focus covered or under 3:1, a control the real Tab never reaches once the focus has gone round the page from its
+start (tab-reach, where the focus walk runs; a walk whose focus never goes round says it was not measured, never
+"never reached"), a select's option list the real Tab leaves drawn after the focus left it (left-open, at the stop
+where it happens; the walk closes it again so no later stop is measured with it), text under
+the floor (0.875 of the reader's default size), field borders under 3:1, a label its field cuts and the stage hint. A
+rule asked of a stop walked without what it reads (its focus walk, its relations, its toggles, a window's change it
+said not to measure) is an error, never a pass: a walk of such stops asks the rules it measured (`UI_RULES_UNFOCUSED`).
 **Visual-review rules**, reported: beside, orphan, centred, split-group, edge, wrap-end, row-top, row-control-top,
 row-height, tab-lines (the tabs on one line, a separator at a line's start), reason-place (a dimmed control's reason
 not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
@@ -732,7 +737,9 @@ pinned (`separators`, LR1f), and the wording tests' budgets, semicolons and bann
 `repeat_problems` return the gate's lines, which a test holds at zero, and write each review finding to the walk's
 report and the run's (`SHEP_REVIEW_REPORT`; the run's summary names it and counts its entries) with its stop (page,
 state, size, condition), rule, words, screenshot and the base revision's screenshot diff where a folder of them is
-named (`SHEP_REVIEW_BASE`), else "no base shot"; a wording test reports with `copy_review`. A review finding on a
+named (`SHEP_REVIEW_BASE`: a base run's own shots folder as the walk lays it out,
+`<state>/<condition>/<page>…_<w>x<h>.png`, so it is named as it is), else "no base shot"; a wording test reports
+with `copy_review`. A review finding on a
 usable layout is delivered and raised for the owner, never met by bending the page or by a test special case. The
 same walk counts each fingerprint drawn in a screen's
 visible text (`repeat_problems`), and walks PLAN_TEST_RESULTS §6's other sizes with Diagnosis' largest Top-K answered on
