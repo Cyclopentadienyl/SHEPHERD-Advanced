@@ -7500,6 +7500,11 @@ __TAB_WALK__
     .shep-panel { position: absolute; width: 460px; border: 1px solid #ccc; padding: 4px; }
     .tiny { width: 16px; height: 16px; padding: 0; border: 1px solid #666; }
     .shep-tok span { white-space: nowrap; }
+    .ov-hd { position: relative; height: 40px; border-bottom: 1px solid #ccc; }
+    .ov-chips { position: absolute; top: 0; left: 60px; height: 40px; display: flex; align-items: center; z-index: 4; }
+    .ov-chips button { height: 28px; }
+    .ov-brand { position: absolute; top: 0; left: 16px; height: 40px; display: flex; align-items: center; z-index: 4; pointer-events: none; }
+    .ov-brand span { white-space: nowrap; font-size: 20px; font-weight: 600; }
   </style></head><body>
     <div id="shep-nav"><div class="tab-wrapper" role="tablist"><button role="tab" aria-selected="true" data-tab-id="y">Y</button><button role="tab" aria-selected="false" tabindex="-1">Z</button></div></div>
     <div id="shep-tab-y"><div class="shep-page">
@@ -7531,6 +7536,17 @@ __TAB_WALK__
         <div style="position: relative; width: 300px; margin-top: 8px"><p id="ov-wrap-bad" style="line-height: 1.5; margin: 0">Read <a href="#w3" id="ov-link-bad">the measurement guide for this model and its runs</a> before you go on.</p>
           <span id="ov-over" style="position: absolute; left: 2px; top: 25px; white-space: nowrap; pointer-events: none; font-weight: 600">OVER</span></div>
         <p id="ov-under-drawer" style="margin-top: 16px">Words of the page that an open drawer is drawn over.</p>
+        <div style="margin-top: 64px">
+          <div class="ov-hd" id="ov-hd-a"><div class="ov-chips" id="ov-chips-a"><button type="button" id="ov-chip-a">GPU jobs: none</button></div>
+            <div class="ov-brand"><span id="ov-brand-a">SHEPHERD-Advanced</span></div></div>
+          <div class="ov-hd" id="ov-hd-d"><div class="ov-brand"><span id="ov-brand-d">SHEPHERD-Advanced</span></div>
+            <div class="ov-chips" id="ov-chips-d"><button type="button" id="ov-chip-d">GPU jobs: none</button></div></div>
+          <div class="ov-hd" id="ov-hd-p"><button type="button" id="ov-switch-p" style="margin-left: 16px">Diagnosis (clinical)</button>
+            <div class="ov-chips" id="ov-chips-p"><button type="button" id="ov-chip-p">GPU jobs: none</button></div></div>
+          <div class="ov-hd" id="ov-hd-l"><div id="ov-layer" style="position: absolute; left: 40px; top: 2px; width: 280px; height: 36px; background: #fff; border: 1px solid #888; z-index: 5">
+              <button type="button" id="ov-layer-btn" style="height: 28px; width: 240px; margin: 3px">A drawer's control</button></div>
+            <span id="ov-over-layer" style="position: absolute; left: 60px; top: 10px; z-index: 6; white-space: nowrap; pointer-events: none; font-weight: 600">OVER THE DRAWER</span></div>
+        </div>
       </div>
       <div id="ov-drawer" style="position: fixed; left: 480px; top: 560px; width: 300px; height: 80px; background: #fff; border: 1px solid #888; z-index: 5">
         <button type="button" id="ov-drawer-btn" style="height: 32px; width: 260px">A drawer's control</button></div>
@@ -7545,6 +7561,18 @@ __TAB_WALK__
              drawerOverWords: (() => { const w = document.getElementById('ov-under-drawer').getBoundingClientRect(),
                d = document.getElementById('ov-drawer-btn').getBoundingClientRect();
                return Math.min(w.bottom, d.bottom) - Math.max(w.top, d.top) > 2 && Math.min(w.right, d.right) - Math.max(w.left, d.left) > 2; })(),
+             // Each header variant's pair meets, and which is drawn on top where they meet (read with
+             // the words taking the pointer, as a reader sees them).
+             meets: Object.fromEntries([['ov-brand-a', 'ov-chip-a'], ['ov-brand-d', 'ov-chip-d'], ['ov-switch-p', 'ov-chip-p'],
+               ['ov-over-layer', 'ov-layer-btn']].map(([w, c]) => {
+               const p = document.getElementById(w).getBoundingClientRect(), q = document.getElementById(c).getBoundingClientRect();
+               const x = (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, y = (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2;
+               const e = document.getElementById(w), had = e.style.pointerEvents;
+               e.style.pointerEvents = 'auto';
+               const top = document.elementFromPoint(x, y);
+               e.style.pointerEvents = had;
+               return [w, { w: Math.round(Math.min(p.right, q.right) - Math.max(p.left, q.left)),
+                            h: Math.round(Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top)), top: top ? top.id : null }]; })),
              wraps: Object.fromEntries(['ov-link', 'ov-link-tight', 'ov-link-bad'].map((id) => {
                const r = [...document.getElementById(id).getClientRects()], p = document.getElementById(id).parentElement.getBoundingClientRect();
                return [id, { lines: r.length, secondAtStart: r.length > 1 && Math.abs(r[1].left - p.left) < 1 }]; })) }; });
@@ -7597,12 +7625,15 @@ __TAB_WALK__
   await rd.setContent(`<!doctype html><html><head><style>body { margin: 8px; font: 15px sans-serif; background: #fff; } ${selects}</style></head><body>
     <button type="button" id="rd-first">First</button>${select('cb-rd')}
     <div id="rd-view"><button type="button" class="rd-det">Details ›</button></div><button type="button" id="rd-go">Go</button>
+    <button type="button" id="rd-gone">Gone</button>
     </body></html>`);
   await rd.addScriptTag({ content: LOOK_JS });
   await wire(rd, [['cb-rd', 'closes']]);
   await rd.evaluate(() => document.getElementById('cb-rd-in').addEventListener('blur', () => {
     document.getElementById('rd-view').innerHTML = '<button type="button" class="rd-det">Details ›</button>';
-    document.getElementById('rd-go').disabled = true; }));
+    document.getElementById('rd-go').disabled = true;
+    const gone = document.getElementById('rd-gone');
+    if (gone) { gone.remove(); } }));
   out.rd = await tabWalk(rd);
   const st = await browser.newPage({ viewport: { width: 900, height: 600 } });
   await st.setContent(`<!doctype html><html><head><style>body { margin: 8px; font: 15px sans-serif; background: #fff; } ${selects}</style></head><body>
@@ -7775,7 +7806,17 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
     last, which its bounding box, the union of its two boxes, held; words drawn over its second
     line's box are found (``#ov-over`` over ``#ov-link-bad``); and the page's words an open drawer is
     drawn over lie under its control, not over it (``#ov-under-drawer`` under ``#ov-drawer-btn``: the
-    Diagnosis Load drawer's select and links read as covered by the page's words under it)."""
+    Diagnosis Load drawer's select and links read as covered by the page's words under it).
+
+    Only a layer meant to cover what lies under it so exempts (the recheck after LR1's second round,
+    N-OVL-LAYER: any absolute box was a layer, and a hit test that passed through words taking no
+    pointer decided the order): in a header drawn as the shell's, brand words that take no pointer
+    and a chip in an absolutely placed box that draws no surface meet, and are found whichever is
+    drawn on top (``#ov-brand-a`` over ``#ov-chip-a``; ``#ov-chip-d`` over ``#ov-brand-d``, the
+    product's order); a control in such a box over another control is found (``#ov-chip-p`` over
+    ``#ov-switch-p``); and words taking no pointer drawn over a drawer's control are found
+    (``#ov-over-layer`` over ``#ov-layer-btn``), while the drawer drawn over the page's words stays
+    exempt (``#ov-under-drawer``)."""
     from tests.fixtures.browser import layout_findings, ui_findings
     from tests.fixtures.review import GATE
 
@@ -7820,6 +7861,14 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
     assert not [o for o in ids if o & {"#ov-link", "#ov-link-tight", "#ov-wrap", "#ov-wrap-tight"}], layout["overlap"]
     bad = [o for o in ids if "#ov-link-bad" in o]
     assert bad and all(o == {"#ov-link-bad", "#ov-over"} for o in bad), layout["overlap"]
+    # A positioned box that draws no surface is no layer: each pair meets, drawn in the order named.
+    meets = second["meets"]
+    assert all(m["w"] > 2 and m["h"] > 2 for m in meets.values()), meets
+    assert meets["ov-brand-a"]["top"] == "ov-brand-a" and meets["ov-brand-d"]["top"] == "ov-chip-d", meets
+    assert meets["ov-switch-p"]["top"] == "ov-chip-p" and meets["ov-over-layer"]["top"] == "ov-over-layer", meets
+    for pair in ({"#ov-brand-a", "#ov-chip-a"}, {"#ov-brand-d", "#ov-chip-d"}, {"#ov-switch-p", "#ov-chip-p"},
+                 {"#ov-over-layer", "#ov-layer-btn"}):
+        assert [o for o in ids if pair <= o], (pair, layout["overlap"])
     # Their classes: each the gate's, tab-reach the shared UI check's.
     stop = {"size": "1000x800", "page": "y", "check": {"layout": layout, "unsafe": unsafe, "overX": 0, "regions": [],
             "type": second["type"], "fields": [], "labels": [], "stage": None, "choices": []},
@@ -7848,7 +7897,9 @@ def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_co
     - a control the page draws anew as the walk goes (a select's blur redraws a block, as Training's
       run view is redrawn when Tab passes its Dataset select) is the one drawn in its place, reached
       (``#rd-view``'s "Details ›"; it read "never reached"), and one dimmed by the walk's focus alone
-      is said as that, never as "never reached" (``#rd-go``);
+      is said as that, never as "never reached" (``#rd-go``), and so is one the focus alone took away
+      with none drawn in its place (``#rd-gone``: the recheck after LR1's second round, N-TAB-REMOVED,
+      it was dropped, and said nothing);
     - a list that will not close again is said (``stuck``: the stops after it measured with it open,
       ``#cb-stuck``), never left to a silent wait;
     - a page whose focus never goes round within the walk's bound is not measured, and says so, never
@@ -7867,7 +7918,7 @@ def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_co
     assert tw["noHome"] == "tw-after" and tw["home"] == "#tw-first" and tw["spans"] == 0, tw
     redrawn = lr1d_seen["rd"]
     assert redrawn["cycled"] and redrawn["unreached"] == [] and not redrawn["more"], redrawn
-    assert redrawn["changed"] == ['#rd-go "Go" dimmed'], redrawn
+    assert redrawn["changed"] == ['#rd-go "Go" dimmed', '#rd-gone "Gone" removed'], redrawn
     stuck = lr1d_seen["st"]
     assert [x for x in stuck["leftOpen"] if x.startswith("#cb-stuck")] and stuck["stuck"] == ["#cb-stuck's option list"], stuck
     grow = lr1d_seen["gr"]
@@ -7884,8 +7935,9 @@ def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_co
     assert [t for r, c, t in found if r == "tab-reach" and c == GATE and "#cb-stuck" in t
             and "measured with it open" in t], found
     assert [t for r, c, t in found if r == "tab-reach" and t.startswith("not measured")], found
-    assert [t for r, c, t in found if r == "tab-reach" and c == GATE and t.startswith('#rd-go "Go" dimmed')
-            and "moving the focus alone changed it" in t], found
+    for changed in ('#rd-go "Go" dimmed', '#rd-gone "Gone" removed'):
+        assert [t for r, c, t in found if r == "tab-reach" and c == GATE and t.startswith(changed)
+                and "moving the focus alone changed it" in t], (changed, found)
     assert not [t for r, c, t in found if "never reached" in t], found
 
 

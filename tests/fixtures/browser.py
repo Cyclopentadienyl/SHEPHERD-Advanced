@@ -730,17 +730,53 @@ LOOK_JS = r"""
     return { left: L, top: T, right: R, bottom: B, width: Math.max(0, R - L), height: Math.max(0, B - T),
              whole: r.width * r.height };
   };
-  /* **A control drawn in an open drawer, over another** (`overlap`): `a` lies in a layer that
-     does not hold `b` (a box drawn absolute or fixed that is no control, below the first box
-     they share), and at the point (x, y) that layer, not `b`, is drawn. A control drawn over
-     another in their own box (a Clear over a switch) is an overlap. */
+  /* **What is drawn at a point**, the topmost first, whether or not it takes the pointer: one hit
+     test (`document.elementsFromPoint`) under a sheet of the walk's own that gives every element
+     the pointer, adopted for that test and taken away again (no element's style or attribute
+     changes, so no observer of the page's runs). A hit test alone never returns words that take
+     no pointer (the header's brand) and reads what lies under them as drawn on top. */
+  let everyPointer = null;
+  const paintedAt = (x, y) => {
+    if (!everyPointer) {
+      everyPointer = new CSSStyleSheet();
+      everyPointer.replaceSync('* { pointer-events: auto !important; }');
+    }
+    // A copy: the page's list is live, and set back as itself it would keep the walk's sheet.
+    const had = [...document.adoptedStyleSheets];
+    document.adoptedStyleSheets = [...had, everyPointer];
+    try { return document.elementsFromPoint(x, y); } finally { document.adoptedStyleSheets = had; }
+  };
+  /* A box whose background hides what lies under it: a colour of full alpha. */
+  const opaqueBg = (e) => {
+    const c = getComputedStyle(e).backgroundColor;
+    if (!c || c === 'transparent') { return false; }
+    const m = c.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/) || c.match(/\/\s*([\d.]+)(%?)\s*\)$/);
+    return !m || parseFloat(m[1]) >= (m[2] === '%' ? 100 : 1);
+  };
+  /* **A control drawn in an open drawer, over another** (`overlap`): `a` lies in a layer meant to
+     cover what lies under it, one that does not hold `b`: a box drawn absolute or fixed that is no
+     control, below the first box they share, and draws its own opaque surface (a drawer's panel,
+     a popover, the help bubble); and at the point (x, y) that surface is drawn over `b`, the order
+     read with every element taking the pointer (`paintedAt`). A control drawn over another in their
+     own box (a Clear over a switch) is an overlap, and so is one in a positioned box that draws no
+     surface (the header's chips box, `#shep-chips`: its chips meet the brand whichever of the two
+     is drawn on top), and words that take no pointer drawn over a drawer's control (the recheck
+     after LR1's second round, N-OVL-LAYER: any positioned box was a layer, and a hit test that
+     passed through the brand's words landed on the chip or its box, so both orders were
+     exempt). */
   const drawnOver = (a, b, x, y) => {
     let layer = null;
     for (let p = a.parentElement; p && p !== document.body && !p.contains(b); p = p.parentElement) {
-      if (/^(absolute|fixed)$/.test(getComputedStyle(p).position) && !p.matches(INTERACTIVE)) { layer = p; break; }
+      if (!/^(absolute|fixed)$/.test(getComputedStyle(p).position) || p.matches(INTERACTIVE) || !opaqueBg(p)) { continue; }
+      const r = p.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { layer = p; break; }
     }
-    const top = layer && document.elementFromPoint(x, y);
-    return !!top && layer.contains(top);
+    if (!layer) { return false; }
+    // `b` as drawn: words are drawn by the nearest box that holds them (one drawn as no box aside).
+    let under = b;
+    while (under && getComputedStyle(under).display === 'contents') { under = under.parentElement; }
+    const at = paintedAt(x, y), over = at.indexOf(layer), them = at.indexOf(under);
+    return over >= 0 && them >= 0 && over < them;
   };
   /* What a text draws, as client rects: its visible text nodes (`Range`), an icon in its line
      (an ``svg`` or an ``img``) and a box drawn inside it (a tag or a chip, with a background or
@@ -1016,10 +1052,11 @@ LOOK_JS = r"""
         const over = x.rects.map((q) => viewPart(x.el, ownPart(x.el, inlineBox(x.el, q)))).find((q) => {
           part = parts.find((b) => meet(q, b)) || null;
           if (!part) { return false; }
-          // Where they meet, a layer holding the control and not the words (an open drawer) is drawn
-          // over the words: they lie under it, not over the control (the recheck of LR1: the page's
-          // words under the Diagnosis Load drawer read as drawn over its select and links), as the
-          // pairs of controls above.
+          // Where they meet, a layer holding the control and not the words (an open drawer, its own
+          // opaque surface) is drawn over the words: they lie under it, not over the control (the
+          // recheck of LR1: the page's words under the Diagnosis Load drawer read as drawn over its
+          // select and links), as the pairs of controls above. Only such a layer (`drawnOver`): the
+          // brand over or under a chip in the header's positioned chips box is an overlap.
           const mx = (Math.max(q.left, part.left) + Math.min(q.right, part.right)) / 2;
           const my = (Math.max(q.top, part.top) + Math.min(q.bottom, part.bottom)) / 2;
           if (drawnOver(c, x.el, mx, my)) { part = null; return false; }
@@ -2528,7 +2565,7 @@ LOOK_JS = r"""
      draws a block anew, Training's run view as the Tab walk passed its Dataset select, and its
      "Details ›" read as never reached though Tab reached the one drawn in its place): where it is
      (`named`), its words and its place among its namesakes, read while it is drawn. */
-  let tabWantKeys = new Map(), tabSeenKeys = new Set();
+  let tabWantKeys = new Map(), tabSeenKeys = new Set(), tabWantWhat = new Map();
   const keysNow = () => {
     const m = new Map(), seen = new Map();
     for (const e of document.body.querySelectorAll(INTERACTIVE)) {
@@ -2580,6 +2617,7 @@ LOOK_JS = r"""
     tabBefore = new Set(listsDrawn());
     const keys = keysNow();
     tabWantKeys = new Map(tabWant.map((c) => [c, keys.get(c)]));
+    tabWantWhat = new Map(tabWant.map((c) => [c, `${named(c)} "${clip(c.innerText || c.value || c.getAttribute('aria-label') || '', 24)}"`]));
     tabSeenKeys = new Set();
     tabSeen = new Set();
     tabTrail = { first: null, cycled: false, exits: 0, last: null, still: 0, by: null };
@@ -2614,13 +2652,15 @@ LOOK_JS = r"""
   const tabReached = (c) => tabSeen.has(c) || [...tabSeen].some((e) => c.contains(e))
     || tabSeenKeys.has(tabWantKeys.get(c));
   /* Each control the walk set out to reach that focus never landed on, as it is now: drawn in its
-     place by the page meanwhile (the same key), or gone (no longer one to reach). */
+     place by the page meanwhile (the same key), or taken away with none drawn in its place (left
+     disconnected: said as removed, as one dimmed or hidden is, never dropped; the recheck after
+     LR1's second round, N-TAB-REMOVED). */
   const tabMissing = () => {
     const now = new Map([...keysNow()].map(([e, k]) => [k, e]));
     const done = new Set(tabWant.filter((c) => tabReached(c)
       || (!c.isConnected && now.get(tabWantKeys.get(c)) && tabReached(now.get(tabWantKeys.get(c))))).map(tabGroup));
     return tabWant.filter((c) => !done.has(tabGroup(c)))
-      .map((c) => (c.isConnected ? c : now.get(tabWantKeys.get(c)) || null)).filter(Boolean);
+      .map((c) => (c.isConnected ? c : now.get(tabWantKeys.get(c)) || c));
   };
   /* What a list left open lies over: the controls under it, its own field's ⓘ included (each hit
      at its centre by the list; its own select aside), else the words. */
@@ -2643,10 +2683,13 @@ LOOK_JS = r"""
       const g = tabGroup(c);
       if (groups.has(g)) { continue; }
       groups.add(g);
-      const what = `${named(c)} "${clip(c.innerText || c.value || c.getAttribute('aria-label') || '', 24)}"`;
-      // Enabled and drawn when the walk set out, dimmed or hidden once the focus went round: moving
-      // the focus changed the page (a select's blur re-reads its choice, `shell.picked`), so Tab
-      // came to it dimmed. Said as that, never as "never reached".
+      // A control taken away is named as the walk found it, where it was and with its words then.
+      const what = c.isConnected ? `${named(c)} "${clip(c.innerText || c.value || c.getAttribute('aria-label') || '', 24)}"`
+        : tabWantWhat.get(c);
+      // Enabled and drawn when the walk set out, dimmed, hidden or removed once the focus went round:
+      // moving the focus changed the page (a select's blur re-reads its choice, `shell.picked`), so
+      // Tab never met it as it was. Said as that, never as "never reached", nor left out.
+      if (!c.isConnected) { changed.push(`${what} removed`); continue; }
       if (off(c) || c.getAttribute('aria-disabled') === 'true' || !drawn(c) || !visible(c)) {
         changed.push(`${what} ${drawn(c) && visible(c) ? 'dimmed' : 'hidden'}`);
         continue;
@@ -3810,8 +3853,9 @@ def ui_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = UI_RULES) -
       (`TAB_WALK_JS`; a radio group and a tablist one stop each); a walk whose focus never went
       round within its bound is a finding that says it was not measured, never "never reached";
       a control drawn anew meanwhile is the one drawn in its place (the same place, words and
-      rank), and one enabled when the walk set out and dimmed once it went round is said as that
-      (moving the focus alone changed it); and a list the walk could not close again (``stuck``:
+      rank), and one enabled when the walk set out and dimmed, hidden or taken away with none drawn
+      in its place once it went round is said as that (moving the focus alone changed it); and a
+      list the walk could not close again (``stuck``:
       the stops after it measured with it open) is one too;
     - ``left-open`` (the recheck of LR1, R2-TAB-1): a select's option list the real Tab opened and
       left drawn after the focus left the select, with what it lies over (Gradio 6.30's lists);
@@ -3873,8 +3917,8 @@ def ui_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = UI_RULES) -
         if tab.get("more"):
             found("tab-reach", f"and {tab['more']} more controls never reached by Tab")
         for what in tab.get("changed", ()):
-            found("tab-reach", f"{what} once the focus went round the page, enabled when the Tab walk set out: moving "
-                               "the focus alone changed it, so Tab came to it dimmed")
+            found("tab-reach", f"{what} once the focus went round the page, enabled and drawn when the Tab walk set "
+                               "out: moving the focus alone changed it, so Tab never met it as it was")
         for what in tab.get("stuck", ()):
             found("tab-reach", f"{what} stays drawn after the walk closed it as a script's focus does: "
                                "the stops after this one are measured with it open (a fault of the walk's state)")
