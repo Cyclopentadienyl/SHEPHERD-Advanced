@@ -164,7 +164,7 @@ def test_the_manifest_shown_that_cannot_be_read_is_refused_as_unreadable(workspa
                                                   expected_dataset_fingerprint=shown)
     assert result["success"] is False
     assert result["error"] == ("The dataset's split_manifest.json cannot be read now "
-                               "(ValueError). Nothing was started.")
+                               "(ArtifactRefused). Nothing was started.")
     assert str(workspace) not in result["error"]
     popen.assert_not_called()
 

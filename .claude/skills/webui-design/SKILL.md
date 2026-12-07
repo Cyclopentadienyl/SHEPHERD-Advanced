@@ -559,7 +559,10 @@ in-place "Copied" (a browser-only act raises no toast).
   `notify.guard_listeners`, above; each handler's own catch stays where it says more, and never says the exception's
   text: Diagnosis' request and the diagnose route said it until the review of LR2b, the reload route's catch-alls,
   which Models' Load shows, until its recheck (NEW-2); a test over `src/webui` and `src/api` reads every broad
-  `except Exception as e` for it, and an API answer says `response_models.UNEXPECTED_IN_LOG`.)*
+  `except Exception as e` for any use of `e` it does not allow (a logger's call, its type, `isinstance`, a raise, a
+  named helper that reads only its type), and an API answer says `response_models.UNEXPECTED_IN_LOG`. A caller that
+  keeps a refusal's words catches it by name, never by a built-in class such as `ValueError` that a fault raises
+  too: the reload keeps the build's `BUILD_REFUSALS`.)*
 - **Say only what is known.** An exception does not mean the operation was rolled back: "Nothing changed" is said only
   where the operation guarantees no change. Otherwise the page says the state it knows, and where the outcome cannot
   be confirmed it may say: "Unexpected error while processing. Check the job state or refresh the page to confirm the

@@ -563,17 +563,29 @@ or postprocessing (an answer it cannot draw) lies outside the listener's functio
 and goes to the service log only (R1-TL-9). A handler's own catch that put an exception's text in its answer
 (Diagnosis' `_call_diagnose`, "Unexpected error: {e}", out of the guard's reach, and the diagnose route's "Diagnosis
 failed: {e}", R0-RV-SE-3 and R1-TL-5) logs it now and says the shared lead and what is known; `test_webui_notify` reads
-`src/webui` and `src/api` for any broad `except Exception as e` that formats `e` into a value (an f-string field,
-`str`, `repr` or `format` of it, `.format(e)`, `% e`). *(The recheck of the LR2 roots lane, NEW-2, 2026-12-07: the
-reload route's catch-alls, "Pipeline built but its configuration cannot be reported: {e}", "Pipeline initialization
+`src/webui` and `src/api` for any broad `except Exception as e` that uses `e` other than in a logger's call, as
+`type(e)` or `isinstance(e, …)`, in a raise, or handed to a named helper that reads only its type or its chain of
+causes (an allow-list since the recheck's NEW-5, so an attribute, an alias, `__str__`, a dictionary for `%` or a
+`detail=e` is found too, not only the formats a list foresaw). *(The recheck of the LR2 roots lane, NEW-2, 2026-12-07:
+the reload route's catch-alls, "Pipeline built but its configuration cannot be reported: {e}", "Pipeline initialization
 failed: {e}" for a failure other than the build's own refusals, and "(the running pipeline's status could not be
 rendered: {exc})", reached Models' Load as its outcome's reason with a device, an address and markup, the page's
 redaction replacing only the path; four service catch-alls did the same (a Test run's monitor, a finetune child's
 start and configuration, a report state's read). Each logs it now (`logger.exception`) and says what is known with
-`response_models.UNEXPECTED_IN_LOG` ("an unexpected error, written to the service log"); the build's refusals
-(`PipelineBuildError`, the artifacts' `ValueError`) and out of memory keep their own words, the allocator's text in
-the log. Kept, and named in the scan: the Fine-tune parent's checkpoint reads, an expected refusal that gives the
-loader's line as the read's reason, as every list's `refusal_line` does; whether LR-S retires that reference is open.)*
+`response_models.UNEXPECTED_IN_LOG` ("an unexpected error, written to the service log"); out of memory keeps its own
+words, the allocator's text in the log. **The build's refusals keep their words by name only**
+(`inference.pipeline.BUILD_REFUSALS`: `PipelineBuildError`, the artifacts' `ArtifactRefused`, `UnparseableFile`): at
+1125efe the reload kept every `ValueError`'s, so a fault's text, the late configuration read's among them, still
+reached Load; the readers' refusals in `src/kg/artifacts.py` and the graph file's parse are `ArtifactRefused` now, and
+a plain `ValueError` is unexpected (fix3). **A checkpoint the build cannot read** is refused as every list refuses
+one (`refusal_line`: the plain words, then the loader's first line, escaped and bounded, as a trailing Ref; its whole
+text in the service log), no longer with the loader's whole text inside the sentence (NEW-4). Kept, and named in the
+scan: the checkpoint reads whose reason ends in that Ref (the Fine-tune parent's two, the training status's; its
+`_READ_REFUSALS`), and the inference stop's worker, which hands its exception whole to where it is raised again
+(`_HANDS_ON`). **Open, the owner's:** whether LR-S drops the loader's Ref from a refused checkpoint read altogether
+(`refusal_line`/`exception_line`, the build's read and training_manager's reads; supplement §3 keeps an expected
+failure's specific, safe guidance); until then it stays. The scan reads `src/webui` and `src/api`; the build in
+`src/inference` reaches an answer through `BUILD_REFUSALS` only.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -801,7 +813,16 @@ the item that finds it.
   shell's height runs the footer-dependent walks (datasets_packages' "under any footer" walks, the package walk, and
   Diagnosis' three short-window walks: `test_diagnosis_panel.py::test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable`,
   `::test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_view` and
-  `::test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_usable`).
+  `::test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_usable`, and `test_webui_shell.py`'s
+  two sweeps that grow the footer: `::test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_changes`
+  and `::test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll`).
+  **Two shell sweeps stand in a footer LR2e no longer draws (the recheck of the LR2 roots lane, NEW-6), recorded as
+  found:** they replace the footer's lead with `status_mark('warn', '')` (their comment calls it the product's own
+  warning mark) and grow its `.shep-st-w`, where LR2e draws each line as a `marked_line` (the mark in its own column).
+  They read the lead they drew, so they pass, but sweep the room under a footer shape the product no longer has. Left
+  to LR1's lane, which owns `test_webui_shell.py`'s walks: stand the lead in with `marked_line('warn', …)` or with the
+  footer `app._runtime_footer` draws from an `issue_parts` report, read its words through the footer box, and correct
+  the two comments.
   **Three Diagnosis walks red since 85828a3 (the recheck of the LR2 roots lane, NEW-1), recorded as found:** not the
   product's: they counted the footer's lines through `.shep-rt .shep-st-w`, which LR2e's footer no longer draws (its
   lines are `marked_line`s), so they read 0 lines, and their stand-in report held only `issues`, the shape before

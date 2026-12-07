@@ -852,6 +852,7 @@ def _reload(request: PipelineReloadRequest, load: Any) -> PipelineReloadResponse
     # the served pipeline exactly as it was, whereas freeing first buys headroom
     # by making every later failure unrecoverable.
     from src.api.main import build_pipeline, publish_pipeline
+    from src.inference.pipeline import BUILD_REFUSALS
     from src.utils.checkpoint_io import CheckpointChanged
 
     # **The model the caller was shown is a precondition of this reload**,
@@ -892,11 +893,12 @@ def _reload(request: PipelineReloadRequest, load: Any) -> PipelineReloadResponse
             "inside the workspace, so nothing was read from it or published."
             f"{_still_serving()}", files
         )
-    except (PipelineBuildError, ValueError) as refused:
-        # **The build's own refusals keep their words** (a model that cannot be built, a
-        # file that is not the graph's or the workspace's: `PipelineBuildError`, and the
-        # artifacts' `ValueError`s), which name what to put right; the page shows them with
-        # no server path (`model_list._said`).
+    except BUILD_REFUSALS as refused:
+        # **The build's own refusals keep their words**, by name (`BUILD_REFUSALS`: a model
+        # that cannot be built, a file that is not the graph's or the workspace's, a file
+        # that does not parse), which name what to put right; the page shows them with no
+        # server path (`model_list._said`). Never every `ValueError`: one raised by a fault
+        # is unexpected, below (the recheck of the LR2 roots lane, NEW-2).
         if _out_of_memory(refused):
             return _out_of_memory_refused(refused, files)
         return _refused(

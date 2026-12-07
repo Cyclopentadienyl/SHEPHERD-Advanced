@@ -119,7 +119,7 @@ class TestARequestedModelIsBuiltOrRefused:
         corrupt = tmp_path / "corrupt.pt"
         corrupt.write_bytes(b"not a checkpoint")
 
-        with pytest.raises(PipelineBuildError, match="could not be read") as refused:
+        with pytest.raises(PipelineBuildError, match="cannot be read as a checkpoint") as refused:
             DiagnosisPipeline(
                 graph=KnowledgeGraph.read_json(data_dir / "kg.json"), data_dir=str(data_dir),
                 checkpoint_path=str(corrupt), device="cpu",
@@ -411,7 +411,7 @@ class TestAReloadKeepsWhatIsServing:
         result = _reload(data_dir=str(data_dir), checkpoint_path=str(corrupt))
 
         assert result.success is False
-        assert "could not be read" in result.message
+        assert "cannot be read as a checkpoint" in result.message
         assert "still being served" in result.message
         assert ".." not in result.message
         self._assert_still_serving(api, before)

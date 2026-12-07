@@ -141,9 +141,16 @@ def service(tmp_path, monkeypatch):
         built.append(path)
         payload = torch.load(path, map_location="cpu", weights_only=True)
         if "model_spec" not in payload:
-            from src.models.bundle.record import read_model_record
+            from src.inference.pipeline import PipelineBuildError
+            from src.models.bundle.record import ModelRecordError, read_model_record
 
-            read_model_record(payload)       # refuses it: WRITTEN_BEFORE_SPEC (SG1)
+            # Refused by its model record (WRITTEN_BEFORE_SPEC, SG1) as the real build
+            # refuses it: `_load_task_bundle` raises the record's words as the build's
+            # `PipelineBuildError`, never the record's own error.
+            try:
+                read_model_record(payload)
+            except ModelRecordError as exc:
+                raise PipelineBuildError(f"Checkpoint {path}: {exc}.") from exc
         if payload.get("task") is None:
             raise RuntimeError("a base model is not served")
         else:

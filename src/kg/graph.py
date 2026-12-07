@@ -40,7 +40,7 @@ from src.core.types import (
     NodeType,
 )
 from src.core.schema import KnowledgeGraphSchema, get_kg_schema
-from src.kg.artifacts import GRAPH_ARTIFACTS
+from src.kg.artifacts import GRAPH_ARTIFACTS, ArtifactRefused
 from src.utils.fingerprint import ReadIdentity, write_digested
 
 if TYPE_CHECKING:
@@ -803,8 +803,8 @@ class KnowledgeGraph:
 
         Raises:
             FileNotFoundError: if there is no file at `filepath`.
-            ValueError: naming `filepath`, if its bytes are not UTF-8 JSON
-                describing a graph.
+            ArtifactRefused: naming `filepath`, if its bytes are not UTF-8 JSON
+                describing a graph (a ``ValueError``).
         """
         from src.utils.fingerprint import read_once
 
@@ -817,7 +817,7 @@ class KnowledgeGraph:
             del text
             kg = cls._from_json_data(data, filepath)
         except (UnicodeDecodeError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise ValueError(
+            raise ArtifactRefused(
                 f"{filepath} could not be parsed as a knowledge graph "
                 f"({type(exc).__name__}: {exc})"
             ) from exc
