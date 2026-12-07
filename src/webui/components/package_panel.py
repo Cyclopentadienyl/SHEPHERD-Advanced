@@ -141,6 +141,11 @@ NOTHING_ADDED = "Nothing was added."
 DAMAGED_NEXT = "Export it again onto the drive on the server it came from."
 RESULTS_NEXT = "Import it again with its test results left out, or update this server."
 LEFT_ON_DRIVE = "A hidden unfinished folder, removed at the next export."
+#: Export again's form names the model the ended export recorded, never the selection (BACKLOG
+#: 98; Codex's recheck of 36c4f4d, item 4): its heading, and the Model row's second line where
+#: that model's plan cannot be read here now (its workspace or its file not listed).
+RETRYING = "Retrying the previous export"
+RETRY_UNVERIFIED = "Cannot be verified here now: as the export recorded it"
 #: The own-disk warnings, led by their consequence (I.12 item 21; `data_locations.OWN_DISK`
 #: stays Settings' words).
 OWN_DISK_EXPORT = "Not on a drive: the package stays on this server's own disk."
@@ -929,16 +934,60 @@ class Box(NamedTuple):
     html: str
 
 
-def what_goes_html(plan: Any, workspace: str, *, model: bool) -> str:
+def recorded_model_html(model: Optional[Mapping[str, Any]]) -> str:
+    """**The model an ended export recorded, by its words** (BACKLOG 98; Codex's recheck of
+    36c4f4d, item 4): its run's words (`renderers.run_words_html`, whole) and its file (a token,
+    one unit), as the import form names a test result's model and the best-weights line names a
+    file, from the job's record (``inputs.model``'s ``layout``, ``run`` and ``file``, as
+    `model_export.job_model` reads it), never from the page's selection. A record that names
+    no run or file says its listed key as recorded; one that names neither, "Not recorded"."""
+    model = model if isinstance(model, Mapping) else {}
+    layout, run, file = (model.get(part) for part in ("layout", "run", "file"))
+    if all(isinstance(part, str) and part for part in (layout, run, file)):
+        return (f"{r.run_words_html(layout, run)}, "
+                f'<span class="shep-unit">{r.token_html(file)}</span>')
+    key = model.get("key")
+    if isinstance(key, str) and key:
+        return r.token_html(key)
+    return r.status_mark("neutral", r.NOT_RECORDED)
+
+
+def retry_html(model: Mapping[str, Any], *, goes: Optional[str] = None,
+               fixture: bool = False) -> str:
+    """**What Export again exports, after an export that ended without its package** (BACKLOG
+    98; Codex's recheck of 36c4f4d, item 4): "Retrying the previous export" (`RETRYING`), then
+    the summary list of the export's own model, never the selection: **Model**, the model as its
+    record names it (`recorded_model_html`) and, under it, what goes (`goes`: its whole run, so
+    no reader takes the file for all that goes), and **Workspace**, the record's. Where the plan
+    could not be read (`goes` None: its workspace or its model not listed here now), what the
+    record says and that it cannot be verified here now (`RETRY_UNVERIFIED`); the page says why
+    under it."""
+    workspace = str(model.get("workspace") or "")
+    scope = r.e(goes) if goes is not None else r.status_mark("neutral", RETRY_UNVERIFIED)
+    where = (f"{workspace} and its gene fixture, always included" if fixture
+             else f"{workspace}, always included") if goes is not None else workspace
+    rows = [("Model", f"<div>{recorded_model_html(model)}</div><div>{scope}</div>"),
+            ("Workspace", r.e(where) if workspace else r.status_mark("neutral", r.NOT_RECORDED))]
+    return _wrap(f'<h3 class="shep-pk-h">{r.e(RETRYING)}</h3>'
+                 + r.summary_list(rows, classes="shep-pk-kv"))
+
+
+def what_goes_html(plan: Any, workspace: str, *, model: bool,
+                   retry: Optional[Mapping[str, Any]] = None) -> str:
     """**What always goes** (E.5, I.6.1; I.12 item 30), a summary list: the workspace form's
     **Holds** ("The workspace, with its gene fixture"); the model form's **Model** ("Its whole
-    run: 5 saved files and its training logs") and **Workspace** ("demo, always included")."""
+    run: 5 saved files and its training logs") and **Workspace** ("demo, always included").
+    With `retry`, the model an ended export recorded (Export again's form): the same rows
+    under "Retrying the previous export", the Model row naming that model (`retry_html`)."""
     fixture = bool(getattr(plan, "fixture", False))
     if not model:
         holds = "The workspace, with its gene fixture" if fixture else "The workspace"
         return _wrap(r.summary_list([("Holds", r.e(holds))], classes="shep-pk-kv"))
     files = max(0, int(plan.run_files) - int(plan.ancestor_files))
-    rows = [("Model", r.e(f"Its whole run: {_plural(files, 'saved file')} and its training logs")),
+    goes = f"Its whole run: {_plural(files, 'saved file')} and its training logs"
+    if retry is not None:
+        return retry_html({**retry, "workspace": workspace}, goes=goes, fixture=fixture)
+    rows = [("Model", r.e(goes)),
             ("Workspace", r.e(f"{workspace} and its gene fixture, always included" if fixture
                               else f"{workspace}, always included"))]
     return _wrap(r.summary_list(rows, classes="shep-pk-kv"))
@@ -1251,7 +1300,8 @@ __all__ = [
     "NOTHING_ADDED", "NOT_HERE", "NOT_PACKAGES_NEXT", "NOT_READ", "NO_PACKAGE_WRITTEN",
     "NO_RESULTS_HERE", "NO_TASK", "OWN_DISK_DONE", "OWN_DISK_EXPORT", "OWN_DISK_IMPORT",
     "PACKAGES_TITLE", "RESULTS_DUTY", "RESULTS_DUTY_HERE", "RESULTS_LABEL", "RESULTS_LEFT_OUT",
-    "RESULTS_NEXT", "RESULTS_OFF", "REUSED_WORKSPACE_STAGE", "SHOW_FOLDER_NAMES",
+    "RESULTS_NEXT", "RESULTS_OFF", "RETRYING", "RETRY_UNVERIFIED", "REUSED_WORKSPACE_STAGE",
+    "SHOW_FOLDER_NAMES",
     "SHOW_IN_MODELS", "SHOW_THEM_IN_MODELS", "SOURCES_LABEL", "STATE_WORDS", "STAYING_WORDS",
     "TARGET_LABEL", "TOPIC_HELP", "added_runs", "ancestors_box", "best_weights_line", "busy",
     "cancel_words",
@@ -1262,7 +1312,8 @@ __all__ = [
     "import_ended_html", "import_into", "job_foot", "job_roots", "name_note_html",
     "not_in_it_words",
     "not_packages_words", "published", "read_export_job", "read_job", "refusal",
-    "results_box", "retry_primary", "running_html", "shown_key", "size_row", "slot_need",
+    "recorded_model_html", "results_box", "retry_html", "retry_primary", "running_html",
+    "shown_key", "size_row", "slot_need",
     "sources_box",
     "stage_name", "stage_words", "task_words", "transfer_notice", "transfer_row", "unfinished",
     "what_goes_html",

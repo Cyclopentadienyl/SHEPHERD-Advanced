@@ -1130,11 +1130,13 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
         rows.append(("Earlier", "".join(earlier)))
     package = nearest.get("package")
     when = _utc_text(nearest.get("imported_at"))
+    imported = when.endswith(" UTC")
     rows.append(("Recorded by",
-                 (f"package {r.name_pieces_html(package)}" if isinstance(package, str) and package
-                  else r.e("a package"))
-                 + (f', imported <span class="shep-nowrap">{r.e(when[:-4])}</span> UTC'
-                    if when.endswith(" UTC") else "")))
+                 (r.package_html(package, after="," if imported else "")
+                  if isinstance(package, str) and package
+                  else r.e("a package," if imported else "a package"))
+                 + (f' imported <span class="shep-nowrap">{r.e(when[:-4])}</span> UTC'
+                    if imported else "")))
     # Its record one "Details ›" away, on a line of its own under the state (the mockups' G2):
     # the state's line ends with its ⓘ, so the run's words stay one fact.
     more = (f'<details class="shep-more"{r.keep_as("recorded:" + str(item.get("sha256")))}>'

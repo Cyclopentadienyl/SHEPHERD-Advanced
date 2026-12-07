@@ -35,7 +35,11 @@ each that stayed by its cause (`package_panel.export_done_html`), until **Close*
 Ended without its package, its lead and next step by the refusal's recorded
 reason (`package_panel.export_ended_html`), then the form refilled from the job's
 record once, with **Export again** (primary only for a passing cause,
-`package_panel.retry_primary`). The aside is read from the runner's latest export
+`package_panel.retry_primary`), the form naming the model that record names under
+"Retrying the previous export": its run's words and its file, its workspace, and its
+whole run as what goes, or, where its plan cannot be read here now, the record's words
+and "cannot be verified here now" above why (`package_panel.retry_html`, BACKLOG 98),
+never the selection beside it. The aside is read from the runner's latest export
 at every drawing (`package_panel.read_export_job`): a refresh, another page and
 back or a restart reattach to the same job (A08), a running export taking the
 aside's place on an opening.
@@ -287,10 +291,15 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
     whether it can be ticked and its value when it cannot; the HTML of each row and
     line), and Export package's with the line beside or under it. `again`: an
     ended export's job, whose retry the button is (Export again, primary only for a
-    passing cause)."""
+    passing cause); `model` is then the model that job recorded (`job_model`), which the form
+    names under "Retrying the previous export" (`package_panel.retry_html`, BACKLOG 98),
+    whatever the page has selected."""
     out: Dict[str, Any] = {}
     if plan is None:
-        out["goes"] = r.marked_line("error", why or r.UNKNOWN)
+        # Export again's form still names the model its export recorded, and that it cannot
+        # be verified here now, above why (BACKLOG 98).
+        out["goes"] = ((pp.retry_html(model) if again is not None else "")
+                       + r.marked_line("error", why or r.UNKNOWN))
         for name in ("anc", "res", "src"):
             out[name] = {"visible": False}
         for name in ("anc_lines", "res_lines", "src_lines", "size", "name_note", "transfer"):
@@ -302,7 +311,8 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
         return out
     workspace = str(model.get("workspace") or "")
     ancestors = values.get("ancestors") is not False
-    out["goes"] = pp.what_goes_html(plan, workspace, model=True)
+    out["goes"] = pp.what_goes_html(plan, workspace, model=True,
+                                    retry=model if again is not None else None)
     box = pp.ancestors_box(plan, ticked=ancestors)
     out["anc"] = _box(box.shown, box.interactive)
     out["anc_lines"] = (box.html if box.shown else
@@ -343,12 +353,16 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
 
 
 def job_model(job: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """The model an export job recorded (``inputs.model``): its workspace and key."""
+    """The model an export job recorded (``inputs.model``): its workspace and key, what Export
+    again sends, and its layout, run and file as the record names them, by which the form
+    names it (`package_panel.recorded_model_html`, BACKLOG 98): one read of the job's record,
+    never the page's selection."""
     model = (job.get("inputs") or {}).get("model") if isinstance(job.get("inputs"), Mapping) \
         else None
     if not isinstance(model, Mapping):
         return None
-    return {"workspace": model.get("workspace"), "key": model.get("key")}
+    return {"workspace": model.get("workspace"), "key": model.get("key"),
+            **{part: model.get(part) for part in ("layout", "run", "file")}}
 
 
 def recorded_values(job: Mapping[str, Any]) -> Dict[str, Any]:

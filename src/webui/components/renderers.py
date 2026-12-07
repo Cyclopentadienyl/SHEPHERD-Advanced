@@ -1890,6 +1890,20 @@ def _imported_when(stamp: Any) -> Optional[str]:
     return moment.strftime("%Y-%m-%d %H:%M")
 
 
+def package_html(name: Any, after: str = "") -> str:
+    """**A package named in a line of other words, "package demo-disease-20261202"**: the word
+    and the name one unit (``shep-unit``, as `bound_html` draws what a line never parts), so a
+    line breaks before it or after it wherever a line holds it whole, and inside it only where
+    it is wider than a line: then after "package" or before the name's own separators
+    (`name_pieces_html`), never a sliver of the name drawn past the line. `after`, the
+    punctuation that follows it (escaped), closes the unit, so no line starts with it (a line
+    may break after an inline block, before a comma). Every line that says which package a
+    result or a run came in draws it so: `measured_html`'s line and row, the Parent row's
+    **Recorded by** on Models (Codex's recheck of 36c4f4d, item 2: under wider type, Models'
+    grey views drew "package demo" / "-disease-20261202" at 1280 x 720)."""
+    return f'<span class="shep-unit">package {name_pieces_html(name)}{e(after)}</span>'
+
+
 def measured_html(measured: Any, *, package: bool = False, row: bool = False) -> str:
     """**Where one test result was measured, the one builder** (SPEC I.5, I.6.6) of every
     surface that shows a result, from `record_states.record_measured` (a record),
@@ -1900,7 +1914,7 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
     block): ``another_server``, the
     plain line `MEASURED_ELSEWHERE` on one line (``shep-measured``), with `package` its
     package after one " · " ("Measured on another server · package demo-disease-20261202",
-    the name in its own unbreakable pieces); ``here``, nothing; anything else, the grey line
+    "package" and the name one unit, `package_html`); ``here``, nothing; anything else, the grey line
     "○ Where measured: cannot be verified" (`WHERE_UNVERIFIED`): a missing read (None, a value
     of no known state) is never said to be here (the skill's §6).
 
@@ -1916,10 +1930,10 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
             said = e(ON_ANOTHER_SERVER)
             facts = []
             if isinstance(name, str) and name:
-                facts.append(f"package {name_pieces_html(name)}")
+                facts.append(package_html(name, after="," if when else ""))
             if when:
                 facts.append(f'imported <span class="shep-nowrap">{e(when)}</span> UTC')
-            return said + (": " + ", ".join(facts) if facts else "")
+            return said + (": " + " ".join(facts) if facts else "")
         if where == "here":
             return e(ON_THIS_SERVER)
         return status_mark("neutral", CANNOT_BE_VERIFIED)
@@ -1928,7 +1942,7 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
     if where == "another_server":
         line = f'<span class="shep-nowrap">{e(MEASURED_ELSEWHERE)}</span>'
         if package and isinstance(name, str) and name:
-            line += f'{SEP}package {name_pieces_html(name)}'
+            line += SEP + package_html(name)
         return f'<p class="shep-measured">{line}</p>'
     return marked_line("neutral", WHERE_UNVERIFIED)
 
@@ -4317,6 +4331,7 @@ __all__ = [
     "marked_line",
     "more_line",
     "name_pieces_html",
+    "package_html",
     "notice_block",
     "notices_block",
     "NO_GPU_HELP",

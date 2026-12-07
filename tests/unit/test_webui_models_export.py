@@ -30,6 +30,7 @@ Module: tests/unit/test_webui_models_export.py
 from __future__ import annotations
 
 import html as html_lib
+import json
 import os
 import re
 import shutil
@@ -363,6 +364,302 @@ def test_the_usage_history_names_an_import():
     assert "Imported" in _text(row) and "run r1" in _text(row) and "<img" not in row
 
 
+def test_a_package_is_named_as_one_unit_closed_by_what_follows_it():
+    """Codex's recheck of 36c4f4d, item 2, the markup: "package" and its name are one unit
+    (``shep-unit``, `renderers.package_html`), the comma after it inside it (a line never starts
+    with it), escaped; the record's line, the row's value and the Parent row's Recorded by all
+    draw it so."""
+    unit = r.package_html("demo-disease-20261202", after=",")
+    assert unit.startswith('<span class="shep-unit">package <span class="shep-brk">'), unit
+    assert unit.endswith(",</span>") and _text(unit) == "package demo-disease-20261202,"
+    assert "<img" not in r.package_html(EVIL, after=EVIL)
+    line = r.measured_html(ELSEWHERE, package=True)
+    assert line.count('class="shep-unit"') == 1
+    assert _text(line) == "Measured on another server · package demo-disease-20261202"
+    row = r.measured_html(ELSEWHERE, row=True)
+    assert '<span class="shep-unit">package ' in row and "</span>,</span> imported" in row, row
+    recorded = mp.parent_html(ITEM, ROW)
+    assert '<span class="shep-unit">package ' in recorded
+    assert "</span>,</span> imported" in recorded
+
+
+#: **Where a result was measured, read whole in any box** (Codex's recheck of 36c4f4d, item 2):
+#: each box of the page holds one drawing of a renderer's user, with the words it must read
+#: (``data-text``) and the fact a line never parts where it fits (``data-unit``: "package" and its
+#: name). For each condition (a font the page is drawn in, a zoom), each box is swept from narrow
+#: to wide; a box whose block is narrower than a piece it may never break (a ``shep-nowrap`` span
+#: with the separator its no-break space glues to it, a name's own piece) is out of any
+#: renderer's reach and is not judged. Judged: the words read in full; nothing drawn past the
+#: box's edges nor over the line under it; no line starting with a comma, a stop or a colon; the
+#: unit (with the comma that closes it) on one line wherever it fits a line of its block, and,
+#: wider than that, broken only after "package" or before its name's own separators. Relative to
+#: what is drawn, never a line count.
+_PACKAGE_UNIT_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url, conditions] = [process.argv[2], JSON.parse(process.argv[3])];
+  const browser = await chromium.launch();
+  const out = [];
+  for (const c of conditions) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: c.zoom });
+    await page.goto(url);
+    await page.evaluate((font) => { document.documentElement.dataset.font = font; }, c.font);
+    await page.evaluate(() => document.fonts.ready);
+    const found = await page.evaluate(() => {
+      const problems = [];
+      let judged = 0;
+      const natural = (el, text) => {
+        const m = document.createElement('span');
+        m.textContent = text;
+        m.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+        el.appendChild(m);
+        const w = m.getBoundingClientRect().width;
+        m.remove();
+        return w;
+      };
+      const block = (el) => {
+        for (let a = el; a; a = a.parentElement) {
+          const d = getComputedStyle(a).display;
+          if (!d.startsWith('inline') && d !== 'contents') { return a; }
+        }
+        return null;
+      };
+      const roomOf = (el) => {
+        const h = block(el), hs = getComputedStyle(h);
+        return h.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight);
+      };
+      const chars = (el) => {
+        const cs = [], wk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = wk.nextNode(); n; n = wk.nextNode()) {
+          for (let i = 0; i < n.data.length; i++) {
+            const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1);
+            cs.push({ c: n.data[i], el: n.parentElement, n, i,
+                      r: [...rg.getClientRects()].find((q) => q.width > 0.1) || null });
+          }
+        }
+        return cs;
+      };
+      const fonts = new Set();
+      for (let w = 200; w <= 640; w += 4) {
+        for (const box of document.querySelectorAll('.box')) {
+          box.style.width = w + 'px';
+          // A box whose block is narrower than a piece it may never break is not judged: a
+          // nowrap span (with the separator its no-break space glues to it), a name's piece.
+          const glued = (s) => s.textContent + (s.nextSibling && s.nextSibling.nodeType === 1
+            && s.nextSibling.classList.contains('shep-sep') ? s.nextSibling.textContent.trimEnd() : '');
+          if ([...box.querySelectorAll('.shep-nowrap, .shep-brk > span')]
+            .some((s) => natural(s.parentElement, glued(s)) > roomOf(s) + 0.5)) { continue; }
+          judged += 1;
+          const at = `${box.id} at ${w} px`;
+          const said = box.innerText.replace(/\s+/g, ' ').trim();
+          if (said !== box.dataset.text) { problems.push(`${at}: reads "${said}"`); }
+          const cs = chars(box), b = box.getBoundingClientRect();
+          let line = -1, bottom = -Infinity;
+          for (const ch of cs) {
+            if (!ch.r || /\s/.test(ch.c)) { continue; }
+            fonts.add(getComputedStyle(ch.el).fontFamily.split(',')[0]);
+            if (ch.r.top > bottom - ch.r.height / 2) {
+              line += 1; bottom = ch.r.bottom;
+              if (line > 0 && ',.;:)'.includes(ch.c)) { problems.push(`${at}: a line starts with "${ch.c}"`); }
+            } else { bottom = Math.max(bottom, ch.r.bottom); }
+            ch.line = line;
+            if (ch.r.left < b.left - 0.5 || ch.r.right > b.right + 0.5 || ch.r.bottom > b.bottom + 0.5) {
+              problems.push(`${at}: "${ch.c}" is drawn past the box`);
+              break;
+            }
+          }
+          const next = box.nextElementSibling;
+          if (next && b.bottom > next.getBoundingClientRect().top + 0.5) {
+            problems.push(`${at}: lies over the line under it`);
+          }
+          const unit = box.dataset.unit;
+          if (!unit) { continue; }
+          const start = cs.map((ch) => ch.c).join('').replace(/ /g, ' ').indexOf(unit);
+          if (start < 0) { problems.push(`${at}: "${unit}" is not drawn`); continue; }
+          const part = cs.slice(start, start + unit.length);
+          // Its width on one line: its own nodes, as drawn, cloned into a line that never breaks
+          // (its pieces shaped apart, as on the page).
+          const room = roomOf(part[0].el), last = part[part.length - 1];
+          const span = document.createRange();
+          span.setStart(part[0].n, part[0].i); span.setEnd(last.n, last.i + 1);
+          const line1 = document.createElement('span');
+          line1.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+          line1.appendChild(span.cloneContents());
+          block(part[0].el).appendChild(line1);
+          const width = line1.getBoundingClientRect().width;
+          line1.remove();
+          const inked = part.map((ch, k) => [ch, k]).filter(([ch]) => ch.r && !/\s/.test(ch.c));
+          if (new Set(inked.map(([ch]) => ch.line)).size < 2) { continue; }
+          if (width <= room - 1) {
+            problems.push(`${at}: "${unit}" over two lines though it fits a line (${Math.round(width)} of ${Math.round(room)} px)`);
+            continue;
+          }
+          const name = unit.indexOf(' ') + 1;
+          for (let i = 1; i < inked.length; i++) {
+            const [ch, k] = inked[i];
+            if (ch.line !== inked[i - 1][0].line && k !== name && !'/._-'.includes(ch.c)) {
+              problems.push(`${at}: "${unit}" breaks before "${unit.slice(k, k + 8)}"`);
+            }
+          }
+        }
+      }
+      return { problems, judged, fonts: [...fonts] };
+    });
+    out.push({ ...c, ...found });
+    await page.close();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_where_a_result_was_measured_reads_whole_in_any_box_type_and_zoom_in_a_browser(tmp_path):
+    """Codex's recheck of 36c4f4d, item 2: under wider type than this host's (Codex's host, and
+    here with the letters spaced 0.02em), Models' grey views drew "package demo" /
+    "-disease-20261202" though "package demo-disease-20261202" fit a line of its own. Every
+    direct user of the one builder (`renderers.measured_html`: Models' records block, the Test
+    page's Measured row and Compare's Measured field; Results' Result cell; and the Parent row's
+    Recorded by, `renderers.package_html`), with a short package name and one longer than the
+    boxes, under the shell's style sheet, in IBM Plex Sans as served and in DejaVu Sans (the
+    fallback a host without Plex draws), each at 100 % and 125 % zoom, from 200 to 640 px wide:
+    every box reads its words in full, nothing is drawn past it or over the line under it, and
+    "package <name>" is one line wherever it fits one, else broken only after "package" or
+    before its name's own separators. The markup of 36c4f4d (the word and the name not one
+    unit) fails the same judgement under each font and zoom."""
+    from src import webui
+    from src.webui.components import results_segment as rs
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    fonts = Path(webui.__file__).parent / "static" / "fonts"
+    faces = "".join(
+        f"@font-face {{ font-family: 'IBM Plex Sans'; font-weight: {weight}; "
+        f"src: url('{(fonts / f'ibm-plex-sans-{weight}.woff2').as_uri()}') format('woff2'); }}"
+        for weight in (400, 600))
+    # The dashboard's own face rule (`app.DASHBOARD_CSS`), and the fallback face in its place.
+    type_css = (".gradio-container, .gradio-container * { font-family: 'IBM Plex Sans', system-ui,"
+                " sans-serif !important; } html[data-font='dejavu'] .gradio-container, "
+                "html[data-font='dejavu'] .gradio-container * { font-family: 'DejaVu Sans', "
+                "sans-serif !important; } .gradio-container { font-size: 15px; } "
+                ".box { margin-bottom: 8px; } .box + p { margin: 0; }")
+    long_name = "lab-a-disease-finetune-of-a-much-longer-run-name-20261202"
+    when = "2026-12-02 08:10 UTC"
+    row = {"report": "kept", "registered": "registered", "group": {}}
+    boxes = []
+
+    def box(key, markup, text, unit=""):
+        boxes.append(f'<div class="box" id="{key}" data-text="{html_lib.escape(text)}" '
+                     f'data-unit="{html_lib.escape(unit)}">{markup}</div><p>Next line.</p>')
+
+    def old_line(name):  # the markup of 36c4f4d: the word and the name apart
+        return (f'<p class="shep-measured"><span class="shep-nowrap">{r.MEASURED_ELSEWHERE}</span>'
+                f'{r.SEP}package {r.name_pieces_html(name)}</p>')
+
+    def old_row(name):
+        return (f"{r.ON_ANOTHER_SERVER}: package {r.name_pieces_html(name)}, imported "
+                f'<span class="shep-nowrap">{when[:-4]}</span> UTC')
+
+    for size, name in (("short", ELSEWHERE["package"]), ("long", long_name)):
+        measured = {**ELSEWHERE, "package": name}
+        unit = f"package {name}"
+        line_text = f"{r.MEASURED_ELSEWHERE} · {unit}"
+        row_text = f"{r.ON_ANOTHER_SERVER}: {unit}, imported {when}"
+        box(f"new-line-{size}", r.measured_html(measured, package=True), line_text, unit)
+        # Its comma closes it (`renderers.package_html`'s ``after``): no line starts with it.
+        box(f"new-row-{size}", r.measured_html(measured, row=True), row_text, unit + ",")
+        recorded = dict(re.findall(r'<dt class="shep-k">(.*?)</dt><dd class="shep-v">(.*?)</dd>',
+                                   mp.parent_html(ITEM, {**ROW, "lineage": [
+                                       {**g, "package": name} for g in LINEAGE]})))["Recorded by"]
+        box(f"new-recorded-{size}", r.summary_list([("Recorded by", recorded)]),
+            f"Recorded by {unit}, imported {when}", unit + ",")
+        box(f"new-cell-{size}", rs._result_cell(
+            {**row, "measured": "another_server",
+             "imported": {"package": name, "imported_at": ELSEWHERE["imported_at"]}}, name),
+            f"{name} {r.MEASURED_ELSEWHERE}")
+        box(f"old-line-{size}", old_line(name), line_text, unit)
+        box(f"old-row-{size}", old_row(name), row_text, unit + ",")
+    page = tmp_path / "measured.html"
+    page.write_text(f'<!doctype html><html><head><meta charset="utf-8"><style>{faces}{SHELL_CSS}'
+                    f'{type_css}</style></head><body><div class="gradio-container">'
+                    f'{"".join(boxes)}</div></body></html>', encoding="utf-8")
+    conditions = [{"font": font, "zoom": zoom} for font in ("plex", "dejavu") for zoom in (1, 1.25)]
+    seen = run_node(_PACKAGE_UNIT_JS, tmp_path, page.as_uri(), json.dumps(conditions))
+    assert [s["fonts"] for s in seen] == [['"IBM Plex Sans"']] * 2 + [['"DejaVu Sans"']] * 2, seen
+    for found in seen:
+        new = [p for p in found["problems"] if p.startswith("new-")]
+        old = [p for p in found["problems"] if p.startswith("old-")]
+        assert found["judged"] > 1000 and new == [], (found["font"], found["zoom"], new[:5])
+        # The broken variant: the markup of 36c4f4d parts the word from the name, or the name
+        # itself, though "package <name>" fits a line, under each font and zoom.
+        assert any("fits a line" in p for p in old), (found["font"], found["zoom"], old[:5])
+
+
+#: The type the walk below draws the page in: as served, its letters spaced 0.02em wider (a host
+#: whose type runs wider than this one's; Codex's drew the fact 243 of 446 px wide and the line
+#: past its room, where this host's line held 435 of 446 px).
+WIDER_TYPE = "<style>html body .gradio-container { letter-spacing: 0.02em; }</style>"
+
+
+def test_the_grey_views_keep_the_package_fact_whole_under_wider_type_and_zoom_in_a_browser(
+        tmp_path):
+    """Codex's recheck of 36c4f4d, item 2, on the real page: Models' grey views (G1_grey,
+    G2_parent), the record's line "Measured on another server · package demo-disease-20261202"
+    brought into view, walked in wider type (`WIDER_TYPE`) at 1850 x 960 and 1280 x 720, and at
+    125 % zoom of 1850 x 960 (1480 x 768 CSS px, 1.25 device pixels each): the shared walk's
+    layout and UI rules find nothing (its ``chain-break`` named "package demo-disease-20261202"
+    drawn over two lines though it fits a line of its own at 1280 x 720, as on Codex's host;
+    36c4f4d fails here so), and the line reads its words in full. Screenshots under
+    ``SHEP_SHOTS`` when set."""
+    pytest.importorskip("torch")
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_problems, walk_ui
+    from tests.fixtures.models_states import VIEWS, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    shots = Path(os.environ.get("SHEP_SHOTS") or tmp_path / "shots")
+    shots.mkdir(parents=True, exist_ok=True)
+    world = build_world(tmp_path / "world")
+    mount = mount_options()
+    mount = {**mount, "head": mount["head"] + WIDER_TYPE}
+    # Each line's words as drawn: a separator its line breaks after is not drawn (the shell's
+    # layout pass), so the words are read apart from it.
+    lines = ("() => [...document.querySelectorAll('#shep-mp-detail .shep-measured')]"
+             ".filter((m) => m.getClientRects().length)"
+             ".map((m) => [m.textContent.replace(/\\s+/g, ' ').trim(), m.innerText])")
+    seen = []
+    with served(create_gradio_app(), **mount) as base:
+        page = base[:-len("gradio_api")]
+        for tag, state, after, steps in VIEWS:
+            if tag not in ("G1_grey", "G2_parent"):
+                continue
+            for scale, sizes in ((1, ((1850, 960), (1280, 720))), (1.25, ((1480, 768),))):
+                stops = [{"size": [w, h], "page": "models", "tag": tag, "focus": False,
+                          "act": [{"top": True}, *(steps if n == 0 else ()),
+                                  {"reveal": "#shep-mp-detail .shep-measured"}]}
+                         for n, (w, h) in enumerate(sizes)]
+                folder = tmp_path / f"{tag}-{scale}"
+                folder.mkdir()
+                with use_state(state, world, after):
+                    seen += walk_ui(page, folder, stops, shots=shots, extra_js=lines,
+                                    device_scale=scale)
+    # Older than this item, exempt as in `test_every_models_package_state_has_no_layout_finding`:
+    # Recorded results' mode note is the measurement's help text drawn on the page.
+    found = [p for p in layout_problems(seen, pages=("models",)) + ui_problems(seen)
+             if not ("help-on-page" in p and "A score from the finetuned model's disea" in p)]
+    (shots / "findings-wider-type.txt").write_text("\n".join(found), encoding="utf-8")
+    assert found == [], "\n".join(found)
+    whole = "Measured on another server · package demo-disease-20261202"
+    assert len(seen) == 6 and all(
+        [text for text, _shown in s["extra"]] == [whole]
+        and all(words in shown for words in whole.split(" · ") for _text, shown in s["extra"])
+        for s in seen), [(s["tag"], s["size"], s.get("extra")) for s in seen]
+
+
 # =============================================================================
 # The export (E.6, E.7, I.6.1, I.12)
 # =============================================================================
@@ -457,7 +754,11 @@ def test_an_ended_exports_form_is_its_record_as_submitted():
                       "model": {"workspace": "demo", "key": "gatv2/r/last.pt"}}}
     assert me.recorded_values(job) == {"name": "p-1", "ancestors": False, "results": True,
                                        "sources": True}
-    assert me.job_model(job) == {"workspace": "demo", "key": "gatv2/r/last.pt"}
+    assert me.job_model(job) == {"workspace": "demo", "key": "gatv2/r/last.pt", "layout": None,
+                                 "run": None, "file": None}
+    # BACKLOG 98: the record's layout, run and file come with it, by which the form names it.
+    named = {**job["inputs"]["model"], "layout": "gatv2", "run": "r", "file": "last.pt"}
+    assert me.job_model({"inputs": {**job["inputs"], "model": named}}) == named
     form = me.form_of(me.job_model(job), me.recorded_values(job))
     assert (form.workspace, form.model.key, form.include_ancestors, form.include_results) == (
         "demo", "gatv2/r/last.pt", False, True)
@@ -892,6 +1193,140 @@ def test_export_again_starts_the_model_its_ended_export_recorded_whatever_is_sel
     assert go(PAIR, None, ended, *boxes, request, other, ml.ListClock.seeded(PAIR, None)) == [
         gr.update(), gr.update(), me.FORM_CHANGED]
     assert calls == [KEY] * 3
+
+
+def _retry_problems(demo, request, job, pages, calls, *, before=None):
+    """**What Export again's form says against what it retries** (BACKLOG 98), for each page
+    state in `pages` (``name -> (listing, selected)``): the aside redrawn with `job` ended
+    (the page's own redraw, its list clock seeded with the page's selection), then Export
+    again pressed once with the boxes the form was refilled with. A finding when the form does
+    not open "Retrying the previous export", does not name the job's model by its run's words
+    and its file, names the selected model instead, drops its whole run as what goes or the
+    job's workspace, when the press starts anything but the job's model or asks anything first,
+    or when the run and file the form names are not the submitted key's. `before(listing,
+    selected)` runs before each redraw (a broken variant's hook)."""
+    redraw, go = _fn(demo, "_export_redraw"), _fn(demo, "_export_go")
+    goes_at, shown_at = 4 + me.PARTS.index("goes"), 4 + me.PARTS.index("shown")
+    recorded = job["inputs"]["model"]
+    words = f"{r.run_words(recorded['layout'], recorded['run'], fit=False)}, {recorded['file']}"
+    found = []
+    for page, (listing, selected) in pages.items():
+        if before is not None:
+            before(listing, selected)
+        clock = ml.ListClock.seeded(listing, selected)
+        values = me.recorded_values(job)
+        out = redraw(listing, selected, me.JOB, job["job_id"], None, {}, False, None, {},
+                     values["ancestors"], values["results"], values["sources"], values["name"],
+                     request, clock)
+        said = _text(out[goes_at])
+        chosen = ml.find_item(listing, selected)
+        other = (r.run_words(chosen["architecture"], chosen["run"], fit=False)
+                 if chosen is not None and chosen["run"] != recorded["run"] else None)
+        if not said.startswith(pp.RETRYING):
+            found.append(f"{page}: the form opens {said[:40]!r}")
+        if words not in said or (other and other in said):
+            found.append(f"{page}: the form names {said!r}")
+        if ("Its whole run: 2 saved files and its training logs" not in said
+                or f"{recorded['workspace']}, always included" not in said):
+            found.append(f"{page}: what goes is {said!r}")
+        calls.clear()
+        started = go(listing, selected, out[2], values["ancestors"], values["results"],
+                     values["sources"], values["name"], request, out[shown_at], clock)
+        sent = [(f.model.workspace, f.model.key) for f in calls]
+        if started[0] != me.JOB or sent != [(recorded["workspace"], recorded["key"])]:
+            found.append(f"{page}: Export again answered {started[0]!r} and started {sent}")
+        for _workspace, key in sent:
+            layout, run, file = key.split("/")
+            if f"{r.run_words(layout, run, fit=False)}, {file}" not in said:
+                found.append(f"{page}: the form names another model than the submitted {key}")
+    return found
+
+
+def test_export_again_names_the_model_its_ended_export_recorded_never_the_selection(
+        demo, idle, monkeypatch):
+    """BACKLOG 98 (Codex's recheck of 36c4f4d, item 4): after an export of A failed, the form
+    with Export again opens "Retrying the previous export" and names A, the model its job
+    recorded (its run's words and its file, `package_panel.recorded_model_html`), with its
+    whole run as what goes and its workspace, whatever the page has selected: B in A's
+    workspace, nothing (selection cleared), or a model of another workspace listed; Export
+    again, pressed once with no question first, starts A; the run and file the form names are
+    the submitted key's. At 36c4f4d the form read only "Its whole run: 2 saved files and its
+    training logs", beside B selected in the list. The broken variant, the form drawn for the
+    page's selection (`job_model` read from it), fails the same check."""
+    from tests.fixtures.models_states import FT1, FT2, runner_answers
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    job = runner_answers("failed", idle)[0]["package_export"]
+    monkeypatch.setattr(pp, "read_export_job", lambda: dict(job))
+    monkeypatch.setattr(me.training_manager, "running_jobs", lambda: [])
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: [])
+    calls = []
+    monkeypatch.setattr(me.packages, "start_export", lambda form: calls.append(form)
+                        or {"success": True, "job_id": "package_export-2"})
+    a = {**ITEM, "workspace": "demo", "run": FT2}
+    b = {**ITEM, "workspace": "demo", "run": FT1, "parent_run": BASE_RUN}
+    pages = {"B selected": ({"workspace": "demo", "items": [a, b]}, ml.item_key(b)),
+             "nothing selected": ({"workspace": "demo", "items": [a, b]}, None),
+             "another workspace": ({"workspace": "lab-a", "items": [ITEM]}, ml.item_key(ITEM))}
+    assert job["inputs"]["model"]["key"] == ml.item_key(a)
+    assert _retry_problems(demo, request, job, pages, calls) == []
+
+    # The broken variant: the form drawn for the model the page has selected.
+    def selection(listing, selected):
+        item = ml.find_item(listing, selected)
+        monkeypatch.setattr(me, "job_model", lambda _job: None if item is None else {
+            "workspace": listing["workspace"], "key": selected, "layout": item["architecture"],
+            "run": item["run"], "file": item["filename"]})
+
+    broken = _retry_problems(demo, request, job, pages, calls, before=selection)
+    assert {line.split(":")[0] for line in broken} == set(pages), broken
+
+
+def test_export_again_says_what_its_record_names_when_its_model_or_workspace_is_gone(
+        demo, idle, monkeypatch):
+    """BACKLOG 98, the record outliving its file (Codex's recheck of 36c4f4d, item 4): the
+    model the failed export recorded no longer listed in its workspace, or its workspace not
+    listed: the form still opens "Retrying the previous export" and names the model as the
+    record names it, with "Cannot be verified here now: as the export recorded it" in place of
+    what goes and the service's words of why under it, never the model selected; Export again
+    stays dimmed, so nothing is started. A record naming no run or file says its key."""
+    from tests.fixtures.models_states import FT1, FT2, runner_answers
+    from tests.fixtures.operator_access import operator_request
+
+    request = operator_request(monkeypatch)
+    failed = runner_answers("failed", idle)[0]["package_export"]
+    monkeypatch.setattr(me.training_manager, "running_jobs", lambda: [])
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: [])
+    redraw = _fn(demo, "_export_redraw")
+    goes_at, go_at = 4 + me.PARTS.index("goes"), 4 + me.PARTS.index("go")
+    b = {**ITEM, "workspace": "demo", "run": FT1, "parent_run": BASE_RUN}
+    listing = {"workspace": "demo", "items": [b]}
+    gone_file = {**failed["inputs"]["model"], "key": f"gatv2/{FT2}/model-99.pt",
+                 "file": "model-99.pt"}
+    gone_workspace = {**failed["inputs"]["model"], "workspace": "lab-z",
+                      "key": f"gatv2/{FT2}/last.pt"}
+    for model, said_why in ((gone_file, "The model chosen is not listed in this workspace now."),
+                            (gone_workspace, None)):
+        job = {**failed, "inputs": {**failed["inputs"], "workspace": model["workspace"],
+                                    "model": model}}
+        monkeypatch.setattr(pp, "read_export_job", lambda job=job: dict(job))
+        out = redraw(listing, ml.item_key(b), me.JOB, job["job_id"], None, {}, False, None, {},
+                     False, True, False, "demo-disease-20261202", request,
+                     ml.ListClock.seeded(listing, ml.item_key(b)))
+        said = _text(out[goes_at])
+        assert said.startswith(pp.RETRYING), said
+        assert f"{r.run_words('gatv2', FT2, fit=False)}, {model['file']}" in said, said
+        assert pp.RETRY_UNVERIFIED in said and "Its whole run" not in said, said
+        assert f"Workspace {model['workspace']}" in said, said
+        assert r.run_words("gatv2", FT1, fit=False) not in said, said
+        assert said_why is None or said.endswith(said_why), said
+        assert out[go_at]["interactive"] is False and out[go_at]["value"] == pp.EXPORT_AGAIN
+    # A record that names no run or file: its key as recorded, a token.
+    bare = {"workspace": "demo", "key": f"gatv2/{FT2}/last.pt"}
+    assert _text(pp.recorded_model_html(bare)) == f"gatv2/{FT2}/last.pt"
+    assert _text(pp.recorded_model_html({})) == "○ Not recorded"
+    assert "<img" not in pp.recorded_model_html({**bare, "key": EVIL})
 
 
 def _reading(monkeypatch, during):
@@ -1651,3 +2086,206 @@ def test_a_late_drawing_never_reopens_the_previous_models_export_form_in_a_brows
     # The form of the model selected now exports that model, and only it, with its boxes fresh.
     assert [form["model"]["key"] for form in seen["exported"]] == [now], seen
     assert [form["include_results"] for form in seen["exported"]] == [False], seen
+
+
+#: BACKLOG 98 on the real page (Codex's recheck of 36c4f4d, item 4): A (the last fine-tune's latest
+#: save) chosen, its export running in the aside, then failing (the runner's answer once Cancel
+#: export is pressed); B (its parent run's latest save) chosen in the list; another workspace
+#: listed (nothing of A there, nothing selected); Export again pressed once. At each step the
+#: selection in the list, the aside's lead, what goes, the footer's line and Export again are
+#: read; ``start_export`` records the forms it is given; a dialog, had one opened, is recorded
+#: and dismissed. With a ``shots`` folder, each step at 1850 x 960 and 1280 x 720; with a
+#: ``video`` folder, the run recorded, paced for a person.
+_RETRY_EXPORT_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const QUEUE_JS = __QUEUE_JS__;
+const [base, dir, ft1, ft2, other, shots, video] = process.argv.slice(2);
+const at = (name) => dir + '/' + name;
+const sent = () => (fs.existsSync(at('submitted.json'))
+  ? JSON.parse(fs.readFileSync(at('submitted.json'), 'utf8')) : []);
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({
+    viewport: { width: 1850, height: 960 }, deviceScaleFactor: 1,
+    ...(video ? { recordVideo: { dir: video, size: { width: 1850, height: 960 } } } : {}) });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  const dialogs = [];
+  page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
+  await page.addInitScript(QUEUE_JS);
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const idle = async () => {
+    await page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 60000 });
+    await frames();
+    await page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 60000 });
+  };
+  const pause = (ms) => (video ? page.waitForTimeout(ms) : Promise.resolve());
+  const panel = () => page.evaluate(() => {
+    const seen = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; };
+    const text = (s) => { const e = document.querySelector(s);
+      return e && e.getClientRects().length ? e.innerText.replace(/\s+/g, ' ').trim() : ''; };
+    const row = document.querySelector('#shep-models-research-rows tr.shep-on[data-key]');
+    const go = document.querySelector('#shep-mp-export-go');
+    const ws = document.querySelector('#shep-models-research-workspace input');
+    return { selected: row ? row.getAttribute('data-key') : null,
+             workspace: ws ? ws.value : null, lead: text('#shep-mp-export-lead'),
+             goes: text('#shep-mp-export-goes'), line: text('#shep-mp-export-line'),
+             go: go && seen('#shep-mp-export-go') ? go.innerText.trim() : null,
+             goEnabled: !!go && !go.disabled };
+  });
+  const shot = async (name) => {
+    if (!shots) { return; }
+    for (const [w, h] of [[1850, 960], [1280, 720]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await idle();
+      await page.screenshot({ path: `${shots}/${name}_${w}x${h}.png` });
+    }
+    await page.setViewportSize({ width: 1850, height: 960 });
+    await idle();
+  };
+  const pick = async (run) => {
+    const row = `tr[data-key*="${run}/last.pt"]`;
+    if (!(await page.isVisible(row))) {
+      await page.click(`tr.shep-tree-run[data-fold*="${run}"] button.shep-fold`);
+      await page.waitForSelector(row);
+    }
+    await page.click(`${row} td:first-child`);
+    await page.waitForFunction((r) => { const h = document.querySelector('#shep-models-research-rows tr.shep-on[data-key]');
+      return !!h && h.getAttribute('data-key').includes(r + '/'); }, run);
+    await idle();
+  };
+  const out = {};
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.click('#shep-tab-research-button', { timeout: 60000 });
+  await page.click('#shep-page-models-button');
+  await page.waitForSelector('#shep-models-research-rows tr.shep-tree-run');
+  await idle();
+  // A (the last fine-tune's latest save) chosen; its export runs, shown in the aside.
+  await pick(ft2);
+  await page.waitForSelector('#shep-mp-export-cancel', { state: 'visible' });
+  await pause(800);
+  // The export fails (the runner's answer once Cancel export is pressed: a failed end).
+  await page.click('#shep-mp-export-cancel');
+  await page.waitForSelector('#shep-mp-export-lead .shep-st-error', { state: 'visible' });
+  await idle();
+  out.failed = await panel();
+  await pause(1200);
+  // B chosen in the list: the aside still shows A's ended export.
+  await pick(ft1);
+  out.other = await panel();
+  await shot('item4_B_selected');
+  await pause(1500);
+  if (other) {
+    // Another workspace listed: nothing of A is selected there.
+    const input = '#shep-models-research-workspace input';
+    await page.click(input);
+    const list = await page.getAttribute(input, 'aria-controls');
+    await page.locator(`#${list} [role=option]`, { hasText: other }).first().click();
+    await page.waitForFunction((w) => { const e = document.querySelector('#shep-models-research-workspace input');
+      return !!e && e.value === w; }, other);
+    await idle();
+    out.elsewhere = await panel();
+    await shot('item4_other_workspace');
+    await pause(1500);
+  }
+  // Export again: pressed once, no question asked.
+  await page.click('#shep-mp-export-go');
+  await idle();
+  await pause(1500);
+  out.after = await panel();
+  out.submitted = sent();
+  out.dialogs = dialogs;
+  await shot('item4_after_export_again');
+  console.log(JSON.stringify(out));
+  await context.close();
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def retry_in_a_browser(world: dict, folder: Path, *, shots: str = "", video: str = "") -> dict:
+    """**Run `_RETRY_EXPORT_JS` against the real dashboard** in `world`
+    (`models_states.build_world`, a second workspace ``demo-b`` added beside ``demo`` with its
+    base run only), the runner's answers stood in: the latest export running, failed once
+    Cancel export is pressed, and running again for the form Export again sends (each form
+    recorded in ``submitted.json``)."""
+    import dataclasses
+
+    from src.api.services import packages
+    from src.api.services.training_manager import training_manager
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, run_node
+    from tests.fixtures.models_states import BASE, FT1, FT2, runner_answers, use_state
+    from tests.fixtures.served_page import served
+
+    other = world["root"] / "demo-b"
+    if not other.exists():
+        shutil.copytree(world["demo"], other, ignore=shutil.ignore_patterns("runs"))
+        shutil.copytree(world["demo"] / "runs" / "gatv2" / BASE, other / "runs" / "gatv2" / BASE)
+    submitted = folder / "submitted.json"
+    jobs, slots = runner_answers("running", world)
+    box = {"jobs": dict(jobs), "slots": list(slots)}
+
+    def cancel(job_id):
+        ended, _slots = runner_answers("failed", world)
+        box["jobs"], box["slots"] = dict(ended), []
+        return {"success": True, "job_id": job_id}
+
+    def start(form):
+        found = json.loads(submitted.read_text()) if submitted.exists() else []
+        submitted.write_text(json.dumps(found + [dataclasses.asdict(form)]))
+        running, slot = runner_answers("running", world)
+        job = {**running["package_export"], "job_id": "package_export-20261207-090000-cd34ef"}
+        job["inputs"] = {**job["inputs"], "workspace": form.workspace, "package": form.name,
+                         "model": {**job["inputs"]["model"], "workspace": form.model.workspace,
+                                   "key": form.model.key}}
+        box["jobs"], box["slots"] = {"package_export": job}, [{**slot[0], "job_id": job["job_id"]}]
+        return {"success": True, "job_id": job["job_id"]}
+
+    script = _RETRY_EXPORT_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    with use_state("idle", world), pytest.MonkeyPatch.context() as mp:
+        real = training_manager.last_job
+        mp.setattr(training_manager, "last_job",
+                   lambda kind: box["jobs"].get(kind) if kind == "package_export" else real(kind))
+        mp.setattr(training_manager, "running_jobs", lambda: list(box["slots"]))
+        mp.setattr(training_manager, "cancel_job", cancel)
+        mp.setattr(packages, "start_export", start)
+        with served(create_gradio_app(), **mount_options()) as base:
+            return run_node(script, folder, base[:-len("gradio_api")], str(folder), FT1, FT2,
+                            other.name, shots, video, timeout=600)
+
+
+def test_export_again_names_and_retries_the_failed_exports_model_in_a_browser(tmp_path):
+    """BACKLOG 98 on the real page (Codex's recheck of 36c4f4d, item 4): A's export fails; with B
+    chosen in the list, and then with another workspace listed and nothing selected, the aside
+    opens "Retrying the previous export" and names A by its run's words and its file, with its
+    whole run as what goes and A's workspace, never B; Export again, pressed once, with no
+    dialog, starts A's export as recorded (its workspace, its key, its boxes and name), and the
+    aside then shows that export running. Screenshots under ``SHEP_SHOTS`` when set."""
+    pytest.importorskip("torch")
+    from tests.fixtures.browser import node_with_playwright
+    from tests.fixtures.models_states import FT1, FT2, build_world
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    shots = os.environ.get("SHEP_SHOTS") or ""
+    seen = retry_in_a_browser(build_world(tmp_path / "world"), tmp_path, shots=shots)
+    a = r.run_words("gatv2", FT2, fit=False)
+    b = r.run_words("gatv2", FT1, fit=False)
+    assert seen["failed"]["lead"].startswith("✕ Not exported:"), seen
+    assert seen["other"]["selected"] == f"gatv2/{FT1}/last.pt", seen
+    assert seen["elsewhere"]["workspace"] == "demo-b" and seen["elsewhere"]["selected"] is None, seen
+    for step in ("failed", "other", "elsewhere"):
+        goes = seen[step]["goes"]
+        assert goes.startswith(pp.RETRYING) and f"{a}, last.pt" in goes, (step, goes)
+        assert b not in goes, (step, goes)
+        assert "Its whole run: 2 saved files and its training logs" in goes, (step, goes)
+        assert "demo, always included" in goes, (step, goes)
+        assert seen[step]["go"] == pp.EXPORT_AGAIN and seen[step]["goEnabled"], (step, seen[step])
+    assert seen["dialogs"] == [], seen
+    assert seen["submitted"] == [{
+        "workspace": "demo", "name": "demo-disease-20261202", "include_sources": False,
+        "model": {"workspace": "demo", "key": f"gatv2/{FT2}/last.pt"},
+        "include_ancestors": False, "include_results": True}], seen
+    assert "Exporting" in seen["after"]["lead"] and seen["after"]["go"] is None, seen
