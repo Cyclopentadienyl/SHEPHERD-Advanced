@@ -61,6 +61,7 @@ from src.webui.components import (
     test_page,
     training_console,
 )
+from src.webui.components import notify
 from src.webui.components import renderers as r
 from src.webui.components.datasets_page import create_datasets_page
 from src.webui.components.diagnosis_panel import create_diagnosis_tab
@@ -381,6 +382,13 @@ def mount_options() -> dict[str, Any]:
       Gradio" and its own "Settings" (a theme switch with a dark mode the
       dashboard's colours do not have, and screen recording), beside the
       dashboard's ⚙ Settings; it also takes height from the one-screen layout.
+    - ``show_error``: off (the WebUI skill's §9b, LR2b). Left on (the mount's
+      default), Gradio showed an uncaught listener exception's own text, a
+      server path included, to the session in a red toast. An unexpected
+      exception is the shared guard's (`mount_dashboard`,
+      `notify.guard_listeners`): its text goes to the service log, the page
+      draws what it knows and a queued event raises an Error toast in the
+      page's words.
 
     And one route of the dashboard's own, ``app_kwargs`` (the mounted app's
     first): ``<mount>/download/<id>``, which serves each download file by an
@@ -399,13 +407,21 @@ def mount_options() -> dict[str, Any]:
         "ssr_mode": False,
         "max_file_size": MAX_UPLOAD_SIZE,
         "footer_links": [],
+        "show_error": False,
         "app_kwargs": {"routes": list(exports.ROUTES)},
     }
 
 
 def mount_dashboard(app: FastAPI, path: str = "/ui") -> gr.Blocks:
-    """Build the dashboard and mount it on ``app`` at ``path``; return the Blocks."""
+    """Build the dashboard and mount it on ``app`` at ``path``; return the Blocks.
+
+    Every listener is guarded before the mount (`notify.guard_listeners`, the WebUI
+    skill's §9b): an unexpected exception goes to the service log with its traceback, never
+    its text to the page, and the event answers with what the page knows (its own line, where
+    it has one, and an Error toast from a queued event). With ``show_error`` off
+    (`mount_options`), Gradio shows no exception text of its own either."""
     blocks = create_gradio_app()
+    notify.guard_listeners(blocks)
     gr.mount_gradio_app(app, blocks, path=path, **mount_options())
     return blocks
 

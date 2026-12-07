@@ -48,7 +48,9 @@ Module: src/webui/components/notify.py
 """
 from __future__ import annotations
 
+import functools
 import html
+import inspect
 import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
@@ -168,6 +170,155 @@ def announce(event: Event) -> str:
     return said
 
 
-__all__ = ["DURATIONS", "ENDED_EARLY", "ERROR", "ERROR_CHANNEL", "FAILED", "FINISHED", "INFO",
-           "KINDS", "LEVELS", "SAVED", "SENT", "STARTED", "STOPPED", "SUCCESS", "TIMED_SECONDS",
-           "TITLES", "WARNING", "Event", "Kind", "announce", "toast", "value_text", "words"]
+# ---------------------------------------------------------------------------
+# Unexpected errors (the WebUI skill's §9b; PLAN §6, "Unexpected errors")
+# ---------------------------------------------------------------------------
+#: **What the page says where an unexpected error left the outcome unknown** (the owner's words
+#: of 2026-12-07, in the author's English): the state it knows, how to check, no retry and no
+#: unconditional "try again", and never "Nothing changed" (an exception is no rollback).
+UNEXPECTED_LEAD = "Unexpected error while processing."
+UNEXPECTED_STEP = "Check the job state or refresh the page to confirm the result"
+#: The Error toast's words where the page draws that line beside the act (the event, where to
+#: look); where the page has no line for it, the toast says the line's own words.
+UNEXPECTED_SEE_PAGE = "The page shows what is known."
+
+#: Marks a listener's function the guard has wrapped (`guard_listeners` wraps each once).
+GUARDED = "__shep_guarded__"
+
+
+def unexpected_notice() -> Dict[str, Any]:
+    """**An unexpected error as the shared notice draws it** (`renderers.notice_block`): the red
+    ✕ of an error, its lead and how to check, "Error: written to the service log" under
+    "Details ›", and the live role of the reader's own act failed (``alert``)."""
+    from src.utils.version_checker import IN_LOG
+
+    return {"key": "unexpected", "kind": "error", "summary": UNEXPECTED_LEAD,
+            "short": UNEXPECTED_LEAD.rstrip(".").lower(), "action": UNEXPECTED_STEP,
+            "target": "", "details": (IN_LOG,), "ref": (), "live": "alert"}
+
+
+def unexpected_html() -> str:
+    """The unexpected-error notice drawn (`unexpected_notice`); what a listener's own line
+    shows when its listener raised (`guard_listeners`)."""
+    from src.webui.components import renderers
+
+    return renderers.notice_block(unexpected_notice(), go=False)
+
+
+def unexpected_words(*, page_line: bool) -> str:
+    """The Error toast's words for an unexpected error: the event, then where to look (the
+    page's line beside the act where it draws one, else how to check)."""
+    return f"{UNEXPECTED_LEAD} {UNEXPECTED_SEE_PAGE if page_line else UNEXPECTED_STEP + '.'}"
+
+
+def _line_of(block_fn: Any) -> Optional[int]:
+    """**The listener's own line**, where the page draws the state it knows at the act: the one
+    component it shows its progress on (the page contract's progress rule, `shell.progress_on`:
+    beside or under the control that starts it), when that is a ``gr.HTML`` among its outputs;
+    else its one ``gr.HTML`` output, where it has exactly one (Training's Start answers in its
+    run bar's notice; a poll in the one line it keeps). None otherwise: every output then stays
+    as it was."""
+    outputs = list(block_fn.outputs or [])
+    shown = list(getattr(block_fn, "show_progress_on", None) or [])
+    if getattr(block_fn, "show_progress", "hidden") != "hidden" and len(shown) == 1:
+        for index, output in enumerate(outputs):
+            if output is shown[0] and isinstance(output, gr.HTML):
+                return index
+    lines = [index for index, output in enumerate(outputs) if isinstance(output, gr.HTML)]
+    return lines[0] if len(lines) == 1 else None
+
+
+def _kept(outputs: int, line: Optional[int]) -> Any:
+    """What a listener that raised answers: every output as it was (``gr.skip()``), its own
+    line (when it has one) the unexpected-error notice; one value for one output, as Gradio
+    reads a listener's answer."""
+    if outputs == 0:
+        return None
+    values: list = [gr.skip() for _ in range(outputs)]
+    if line is not None:
+        values[line] = unexpected_html()
+    return values[0] if outputs == 1 else values
+
+
+def _failed(name: str, queued: bool, outputs: int, line: Optional[int]) -> Any:
+    """An unexpected exception of listener `name` (the one being handled): written to the
+    service log with its traceback, the page's own line drawn, and, from a queued event, the
+    Error toast; never its text, anywhere."""
+    logging.getLogger(__name__).exception("Unexpected error in the listener %s", name)
+    if queued:
+        toast(ERROR, unexpected_words(page_line=line is not None))
+    return _kept(outputs, line)
+
+
+def guarded(block_fn: Any) -> Callable[..., Any]:
+    """**Listener `block_fn`'s function, guarded** (§9b): an exception it raises, other than a
+    ``gr.Error`` (an error Gradio shows by design), is an unexpected error (`_failed`), so its
+    raw text reaches no toast, footer or Details, and the event still answers: what the page
+    knows stays drawn. The wrapper keeps the function's kind (plain, async, generator), its
+    name and its signature (``functools.wraps``), which Gradio reads for its special arguments
+    (a ``gr.Request``)."""
+    fn = block_fn.fn
+    name = getattr(fn, "__qualname__", getattr(fn, "__name__", "listener"))
+    queued, outputs, line = bool(block_fn.queue), len(block_fn.outputs or []), _line_of(block_fn)
+
+    if inspect.isasyncgenfunction(fn):
+        @functools.wraps(fn)
+        async def wrapped(*args: Any, **kwargs: Any) -> Any:
+            try:
+                async for value in fn(*args, **kwargs):
+                    yield value
+            except gr.Error:
+                raise
+            except Exception:  # noqa: BLE001 - the unexpected error, said and logged
+                yield _failed(name, queued, outputs, line)
+    elif inspect.isgeneratorfunction(fn):
+        @functools.wraps(fn)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            try:
+                yield from fn(*args, **kwargs)
+            except gr.Error:
+                raise
+            except Exception:  # noqa: BLE001
+                yield _failed(name, queued, outputs, line)
+    elif inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def wrapped(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await fn(*args, **kwargs)
+            except gr.Error:
+                raise
+            except Exception:  # noqa: BLE001
+                return _failed(name, queued, outputs, line)
+    else:
+        @functools.wraps(fn)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return fn(*args, **kwargs)
+            except gr.Error:
+                raise
+            except Exception:  # noqa: BLE001
+                return _failed(name, queued, outputs, line)
+    setattr(wrapped, GUARDED, True)
+    return wrapped
+
+
+def guard_listeners(blocks: Any) -> int:
+    """**Every listener of `blocks` guarded** (§9b; `app.mount_dashboard`, the one place the
+    dashboard is mounted, after every page has registered its listeners): each Python function
+    a listener runs is wrapped once (`guarded`) in the place Gradio keeps it, as Gradio's own
+    Spaces wrapper does; Gradio's code is not changed. Returns how many it wrapped."""
+    count = 0
+    for block_fn in blocks.fns.values():
+        fn = block_fn.fn
+        if fn is None or getattr(fn, GUARDED, False) or getattr(block_fn, "batch", False):
+            continue
+        block_fn.fn = guarded(block_fn)
+        count += 1
+    return count
+
+
+__all__ = ["DURATIONS", "ENDED_EARLY", "ERROR", "ERROR_CHANNEL", "FAILED", "FINISHED", "GUARDED",
+           "INFO", "KINDS", "LEVELS", "SAVED", "SENT", "STARTED", "STOPPED", "SUCCESS",
+           "TIMED_SECONDS", "TITLES", "UNEXPECTED_LEAD", "UNEXPECTED_SEE_PAGE", "UNEXPECTED_STEP",
+           "WARNING", "Event", "Kind", "announce", "guard_listeners", "guarded", "toast",
+           "unexpected_html", "unexpected_notice", "unexpected_words", "value_text", "words"]
