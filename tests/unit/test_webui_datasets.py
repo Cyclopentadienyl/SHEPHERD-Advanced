@@ -3103,8 +3103,8 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     import os
 
     from src.webui.app import create_gradio_app, mount_options
-    from tests.fixtures.browser import (READ_ONLY_HEADERS, layout_problems, node_with_playwright,
-                                        ui_problems, walk_ui)
+    from tests.fixtures.browser import (READ_ONLY_HEADERS, UI_RULES_UNFOCUSED, layout_problems,
+                                        node_with_playwright, ui_problems, walk_ui)
     from tests.fixtures.datasets_states import SOURCES, WORKSPACES, _role, build_world, use_state
     from tests.fixtures.served_page import served
 
@@ -3175,5 +3175,5 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
               g["marked"] and g["plain"] and all(m == g["plain"] for m in g["marked"]),
               g["marked"], g["plain"])
     assert found == [], "\n".join(found)
-    assert ui_problems(seen) == []
+    assert ui_problems(seen, rules=UI_RULES_UNFOCUSED) == []     # no stop walks its focus (R2-PROBE-1)
     assert layout_problems(seen, pages=("datasets",)) == []

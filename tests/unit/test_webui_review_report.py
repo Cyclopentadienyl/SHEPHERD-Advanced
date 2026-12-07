@@ -45,7 +45,7 @@ _GATE = {"narrow-box", "overlap", "clipped", "empty-region", "help-on-page", "po
          "reflow-keeps", "focus-sticky",
          # The review of LR1: Tab reaching every enabled control; at the reflow's width, anything but
          # a table or a picture scrolled sideways (WCAG 1.4.10).
-         "tab-reach", "reflow-2d"}
+         "tab-reach", "reflow-2d", "left-open"}
 _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "row-top",
            "row-control-top", "row-height", "tab-lines", "edge-heading", "notice-repeat",
            "reason-repeat", "sep-end", "fingerprint-repeat",
@@ -174,6 +174,47 @@ def test_a_base_shot_is_its_own_states_and_conditions(tmp_path, monkeypatch):
     run.unlink()
     layout_problems(bare)
     assert sorted(e["stop"]["condition"] for e in review.read(run)) == ["baseline", "dejavu"]
+
+
+def test_a_base_runs_shots_folder_is_a_base_folder_as_it_is(tmp_path, monkeypatch):
+    """The recheck of LR1 (R2-DOC-2): `review.base_shot` looks a base's shot up under the stop's state
+    and condition, and the walk wrote its shots flat into the folder it was given, so a base folder
+    made as the skill's §12 said found "no base shot" everywhere. Now the walk writes each stop's
+    shot into that layout itself (`browser.shot_dirs`, by the one `review.stop_folder`): a base run's
+    shots folder, named as `review.BASE_ENV` as it is, gives each stop of a later run its own state's
+    and condition's shot (a DejaVu Sans stop of one page and window its own, a stop with no state
+    ``none``), and a stop the base never walked "no base shot"."""
+    from tests.fixtures.browser import shot_dirs
+
+    stops = [{"size": [1850, 960], "page": "training"},
+             {"size": [1850, 960], "page": "training", "condition": "dejavu"}]
+    base_run = tmp_path / "base-shots"
+    planned = shot_dirs(stops, base_run, "first_use")
+    assert stops[0] == {"size": [1850, 960], "page": "training"}          # the caller's stops unchanged
+    assert [Path(s["shotDir"]) for s in planned] == [base_run / "first_use" / "baseline",
+                                                     base_run / "first_use" / "dejavu"]
+    assert all(Path(s["shotDir"]).is_dir() for s in planned)
+    # As the walk's script names each shot: the stop's folder, its page and window.
+    for s, colour in zip(planned, ("white", "black"), strict=True):
+        _png(Path(s["shotDir"]) / "training_1850x960.png", colour)
+    assert shot_dirs(stops, None, "first_use") == stops                    # no shots: no folder named
+    assert Path(shot_dirs(stops[:1], tmp_path / "s", None)[0]["shotDir"]) == tmp_path / "s" / "none" / "baseline"
+    # A later run, its shots in its own folder, compared with the base run's folder as it is.
+    monkeypatch.setenv(review.BASE_ENV, str(base_run))
+    run = tmp_path / "run.jsonl"
+    monkeypatch.setenv(review.REPORT_ENV, str(run))
+    later = shot_dirs(stops + [{"size": [1280, 720], "page": "training"}], tmp_path / "later", "first_use")
+    seen = []
+    for s in later:
+        shot = Path(s["shotDir"]) / f"training_{s['size'][0]}x{s['size'][1]}.png"
+        _png(shot, "white")
+        seen.append({**_stop(tmp_path, size=f"{s['size'][0]}x{s['size'][1]}", layout={"edge": ["#x +3 px off #h"]}),
+                     "condition": s.get("condition", "baseline"), "shot": str(shot)})
+    assert layout_problems(seen) == []
+    bases = {(e["stop"]["condition"], e["stop"]["size"]): e["base"] for e in review.read(run)}
+    assert bases[("baseline", "1850x960")]["changed"] == 0
+    assert bases[("dejavu", "1850x960")]["changed"] == 1.0
+    assert bases[("baseline", "1280x720")] == review.NO_BASE
 
 
 def test_a_finding_cut_at_half_a_pair_is_reported_and_read_back(tmp_path):

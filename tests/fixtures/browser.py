@@ -370,7 +370,7 @@ LOOK_JS = r"""
       return { id: (e.closest('[id]') || {}).id || '', tag: e.tagName, width: w, color: s.borderTopColor,
                background: s.backgroundColor,
                ratio: c && w > 0 && c.a > 0.5 ? ratio(c, behind(e.parentElement)) : 0,
-               disabled: !!(e.disabled || (e.querySelector && e.querySelector('input:disabled'))) };
+               disabled: !!(off(e) || (e.querySelector && e.querySelector('input:disabled'))) };
     });
   const LABELS = 'span[data-testid="block-info"], .shep-kv-field > .shep-k, .shep-rb-k, .shep-ft-k, ' +
                  '.shep-dx-card-title, .shep-dx-opt';
@@ -402,6 +402,10 @@ LOOK_JS = r"""
   };
   /* The shared UI measurement check (D08): `check`, `focusWalk`. */
   const drawn = (e) => e.getClientRects().length > 0;
+  /* **Disabled for the reader** (the recheck of LR1, R2-TAB-2): what the browser holds disabled,
+     `:disabled`, a control inside a disabled ``fieldset`` included (its own ``.disabled`` is false,
+     yet Tab skips it and it takes no input). Every reading of "enabled" in the walk asks this. */
+  const off = (e) => !!e && !!e.matches && e.matches(':disabled');
   const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const named = (e) => {
     if (e === document.scrollingElement) { return 'page'; }
@@ -937,17 +941,43 @@ LOOK_JS = r"""
       if (zeros < 10) { out.narrow.push(`${named(f.closest('.block[id], [id]') || f)} holds ${zeros.toFixed(1)} "0"`); }
     }
     // overlap and clipped
+    // Each control by each box it is drawn in (the recheck of LR1, R2-OVL-1): a link running from one
+    // line onto the next is two boxes, and their union, its bounding box, holds the words and the
+    // controls before it on its first line and after it on its last, which it is not drawn over;
+    // each box cut by what clips the control (`seenRect`).
+    // An inline box takes its line-height in its line, centred on its glyphs' box (CSS 2's inline
+    // layout): under a line-height smaller than the font's ascent and descent, two lines' glyph boxes
+    // meet by their leading, and neither is drawn over the other. A text's box, and an inline
+    // control's, are read as that part of their line.
+    const inlineBox = (el, q) => {
+      const lh = parseFloat(getComputedStyle(el).lineHeight);
+      if (!(lh > 0) || lh >= q.bottom - q.top) { return q; }
+      const mid = (q.top + q.bottom) / 2;
+      return { left: q.left, right: q.right, top: mid - lh / 2, bottom: mid + lh / 2 };
+    };
+    const partsOf = (c, rc) => {
+      const inline = getComputedStyle(c).display === 'inline';
+      return [...c.getClientRects()].map((q) => (inline ? inlineBox(c, q) : q)).map((q) => ({
+        left: Math.max(q.left, rc.left), top: Math.max(q.top, rc.top),
+        right: Math.min(q.right, rc.right), bottom: Math.min(q.bottom, rc.bottom) }))
+        .filter((q) => q.right - q.left > 2 && q.bottom - q.top > 2);
+    };
+    const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
     const boxes = ctl.map((e) => [e, seenRect(e)]).filter(([, r]) => r.width > 2 && r.height > 2
-                                                         && r.width * r.height > 0.5 * r.whole);
+                                                         && r.width * r.height > 0.5 * r.whole)
+      .map(([e, r]) => [e, r, partsOf(e, r)]);
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
-        const [a, ra] = boxes[i], [b, rb] = boxes[j];
+        const [a, , pa] = boxes[i], [b, , pb] = boxes[j];
         if (a.contains(b) || b.contains(a) || coverOf(a, b) || coverOf(b, a)) { continue; }
         const la = a.closest('label');
         if (la && la === b.closest('label')) { continue; }
+        let ra = null, rb = null;
+        for (const q of pa) { rb = pb.find((r) => meet(q, r)) || null; if (rb) { ra = q; break; } }
+        if (!ra) { continue; }
         const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
         const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
-        if (w <= 2 || h <= 2) { continue; }
         // Where they meet, an open drawer holding one is drawn over the other: no overlap.
         const x = Math.max(ra.left, rb.left) + w / 2, y = Math.max(ra.top, rb.top) + h / 2;
         if (drawnOver(a, b, x, y) || drawnOver(b, a, x, y)) { continue; }
@@ -979,13 +1009,24 @@ LOOK_JS = r"""
     for (const c of allCtl) {
       const rc = seenRect(c);
       if (rc.width <= 2 || rc.height <= 2) { continue; }
+      const parts = partsOf(c, rc);
       for (const x of allText) {
         if (c.contains(x.node) || coverOf(c, x.el)) { continue; }
-        const over = x.rects.map((q) => viewPart(x.el, ownPart(x.el, q))).find((q) =>
-          Math.min(q.right, rc.right) - Math.max(q.left, rc.left) > 2 && Math.min(q.bottom, rc.bottom) - Math.max(q.top, rc.top) > 2);
+        let part = null;
+        const over = x.rects.map((q) => viewPart(x.el, ownPart(x.el, inlineBox(x.el, q)))).find((q) => {
+          part = parts.find((b) => meet(q, b)) || null;
+          if (!part) { return false; }
+          // Where they meet, a layer holding the control and not the words (an open drawer) is drawn
+          // over the words: they lie under it, not over the control (the recheck of LR1: the page's
+          // words under the Diagnosis Load drawer read as drawn over its select and links), as the
+          // pairs of controls above.
+          const mx = (Math.max(q.left, part.left) + Math.min(q.right, part.right)) / 2;
+          const my = (Math.max(q.top, part.top) + Math.min(q.bottom, part.bottom)) / 2;
+          if (drawnOver(c, x.el, mx, my)) { part = null; return false; }
+          return true; });
         if (over) {
-          const w = Math.min(over.right, rc.right) - Math.max(over.left, rc.left);
-          const h = Math.min(over.bottom, rc.bottom) - Math.max(over.top, rc.top);
+          const w = Math.min(over.right, part.right) - Math.max(over.left, part.left);
+          const h = Math.min(over.bottom, part.bottom) - Math.max(over.top, part.top);
           out.overlap.push(`words "${clip(x.t, 30)}" (${named(x.el)}) drawn over ${named(c)} "${clip(c.innerText || c.value
             || c.getAttribute('aria-label') || '', 24)}" by ${Math.round(w)} x ${Math.round(h)} px`);
           break;
@@ -1548,7 +1589,7 @@ LOOK_JS = r"""
     const besideOrUnder = (p, r) => (p.top < r.bottom && p.bottom > r.top)
       || (p.top >= r.bottom - 1 && p.top <= r.bottom + r.height && p.left < r.right && p.right > r.left);
     for (const b of scope.querySelectorAll('button, [role=button]')) {
-      if (!(b.disabled || b.getAttribute('aria-disabled') === 'true') || b.closest(SKIP) || !visible(b)
+      if (!(off(b) || b.getAttribute('aria-disabled') === 'true') || b.closest(SKIP) || !visible(b)
           || b.matches('.shep-i, .shep-copy, .shep-link, [role=tab]') || layered(b)) { continue; }
       const r = b.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) { continue; }
@@ -1927,7 +1968,7 @@ LOOK_JS = r"""
   };
   const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !a.contains(b);
   const dimmedOf = (scope) => [...scope.querySelectorAll('button, [role=button]')].filter((b) =>
-    (b.disabled || b.getAttribute('aria-disabled') === 'true') && !b.closest(SKIP) && visible(b) && drawn(b)
+    (off(b) || b.getAttribute('aria-disabled') === 'true') && !b.closest(SKIP) && visible(b) && drawn(b)
     && !b.matches('.shep-i, .shep-copy, .shep-link, [role=tab]') && !underLayer(b)
     && b.getBoundingClientRect().width >= 2 && b.getBoundingClientRect().height >= 2);
   /* A dimmed control and its words, next in reading order: no control between them but one the
@@ -1955,7 +1996,7 @@ LOOK_JS = r"""
     const help = describers(p).map(([, el]) => el).find((el) => el && /[\p{L}\p{N}]/u.test(el.textContent || ''));
     return help ? 'help' : null;
   };
-  const relations = () => {
+  const relations = async () => {
     const { tab } = shownPage(), scope = tab || document.body;
     const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], sidewaysRegion: [], nestX: [], hintOrder: [],
                   targets: [], cueSides: [] };
@@ -1989,7 +2030,7 @@ LOOK_JS = r"""
     // hintOrder (LR1d): any control whose aria-describedby names drawn words (a dimmed one is
     // adjacency's) has them next in reading order, no other control between.
     for (const c of [...scope.querySelectorAll(INTERACTIVE)]) {
-      if (c.closest(SKIP) || !visible(c) || !drawn(c) || c.disabled || c.getAttribute('aria-disabled') === 'true'
+      if (c.closest(SKIP) || !visible(c) || !drawn(c) || off(c) || c.getAttribute('aria-disabled') === 'true'
           || c.matches('.shep-i, .shep-i-cover, button.shep-why') || underLayer(c)) { continue; }
       for (const t of describers(c).map(([, el]) => el).filter(drawnWords)) {
         if (t.contains(c)) { continue; }
@@ -2007,7 +2048,7 @@ LOOK_JS = r"""
       + '[role=radio], [role=checkbox], [role=switch], [role=link]';
     const tset = new Set();
     for (const t of scope.querySelectorAll(TARGETS)) {
-      if (t.closest(SKIP) || !visible(t) || !drawn(t) || t.disabled || underLayer(t)) { continue; }
+      if (t.closest(SKIP) || !visible(t) || !drawn(t) || off(t) || underLayer(t)) { continue; }
       const lab = t.matches('input[type=checkbox], input[type=radio]') ? t.closest('label') : null;
       tset.add(lab || t);
     }
@@ -2059,13 +2100,13 @@ LOOK_JS = r"""
       if (c.closest(SKIP) || c.matches('.shep-i') || c.getAttribute('role') === 'combobox') { continue; }
       const part = document.getElementById(c.getAttribute('aria-controls'));
       if (!part || !/[\p{L}\p{N}]/u.test(part.textContent || '')) { continue; }
-      if (!drawn(c) || !visible(c) || c.disabled) {
-        out.reach.push(`${named(part)} folded and its toggle ${named(c)} is ${c.disabled ? 'dimmed' : 'not drawn'}`);
+      if (!drawn(c) || !visible(c) || off(c)) {
+        out.reach.push(`${named(part)} folded and its toggle ${named(c)} is ${off(c) ? 'dimmed' : 'not drawn'}`);
       }
     }
     // nextStep
     for (const b of scope.querySelectorAll('button.primary, [role=button].primary')) {
-      if (b.disabled || b.getAttribute('aria-disabled') === 'true' || b.closest(SKIP) || !visible(b) || !drawn(b)
+      if (off(b) || b.getAttribute('aria-disabled') === 'true' || b.closest(SKIP) || !visible(b) || !drawn(b)
           || underLayer(b)) { continue; }
       const lines = describers(b).map(([, el]) => el).filter(drawnWords);
       const holder = b.closest('.shep-grp') || b.closest('.shep-bar');
@@ -2104,10 +2145,14 @@ LOOK_JS = r"""
       }
       // The skill's §2 terms, read at two scroll positions, its middle and its far end (the review
       // of LR1: only the far end was read, by a fixed 24 px of the name cell): the row's identity
-      // known, a cue on each side where more lies, and a pinned column under half the frame.
+      // known, a cue on each side where more lies, and a pinned column under half the frame. Each
+      // read once the page has drawn the scroll (the recheck of LR1, R2-CUE-1: read in the same task
+      // as the scroll, before the page's scroll listeners ran, a cue the page draws on scroll, as
+      // the layout pass draws its region cues, was "no cue"): two frames after it, as a reader sees it.
       const back = keepScrolls(g);
       try {
         bring(g);
+        await frame();
         // A row's identity: its own row header, else its own first cell; never a cell of a table
         // folded inside one of its later cells (the Results table's Details › holds a
         // ``th[scope=row]``, which ``querySelector`` found and called the row's name).
@@ -2144,6 +2189,7 @@ LOOK_JS = r"""
         const end = g.scrollWidth - g.clientWidth;
         for (const [at, where] of [[Math.round(end / 2), 'its middle'], [end, 'its far end']]) {
           g.scrollLeft = at;
+          await frame();
           const rows = rowsNow(), lost = rows.filter((r) => !known(r));
           if (lost.length) {
             out.sideways.push(`${named(g)} scrolled to ${where} leaves ${lost.length} of ${rows.length} rows without `
@@ -2181,7 +2227,7 @@ LOOK_JS = r"""
      `scrollBack` puts every scroll back and the focus away. */
   let walkRegions = [], walkKept = null, keyStart = null;
   const FOCUS_STOP = 'a[href], button, input, textarea, select, summary, [tabindex]';
-  const stopsIn = (e) => [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !c.disabled
+  const stopsIn = (e) => [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !off(c)
     && drawn(c) && visible(c) && !c.closest('[inert], #shep-help-texts, #shep-help-bubble'));
   // Controls a key acts on (a field's caret, a choice's arrows) or whose focus opens something (a
   // ⓘ's or a phrase's bubble preview, which takes the wheel over it): never the keys' stop.
@@ -2275,7 +2321,7 @@ LOOK_JS = r"""
     if (e === document.scrollingElement) { return null; }
     const stops = stopsIn(e).filter((c) => !c.matches('[role=radio], input[type=radio]'));
     // Every focus stop in it, one drawn unseen included (a styled box's own input).
-    const all = [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !c.disabled && drawn(c));
+    const all = [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !off(c) && drawn(c));
     const after = [...document.querySelectorAll(FOCUS_STOP)].some((c) => c.tabIndex >= 0 && !e.contains(c) && drawn(c)
       && visible(c) && follows(e, c));
     if (!stops.length || !after) { return null; }
@@ -2404,7 +2450,7 @@ LOOK_JS = r"""
     const { tab } = shownPage(), scope = tab || document.body;
     walkToggles = [...scope.querySelectorAll('details > summary, button.label-wrap, button[aria-expanded][aria-controls]')]
       .filter((t) => !t.closest(SKIP) && !t.matches('.shep-i, [role=combobox], button.shep-why') && visible(t) && drawn(t)
-        && !t.disabled && !underLayer(t) && seenNow(t)).slice(0, n);
+        && !off(t) && !underLayer(t) && seenNow(t)).slice(0, n);
     return walkToggles.map((t, i) => ({ i, name: `${named(t)} "${clip(t.innerText, 24)}"` }));
   };
   const toggleAt = (i) => { const t = walkToggles[i];
@@ -2458,68 +2504,188 @@ LOOK_JS = r"""
   };
   /* **Tab reaches every enabled control** (the review of LR1; the skill's §12, "focus lost: not
      reachable by Tab"; the PLAN's §5.2, "Tab reaching every enabled control"): `tabPrep` notes
-     the controls a reader must reach (enabled, drawn, seen, under no open layer: a dimmed one,
-     ``aria-disabled`` included, need not be), puts the focus on a stop of its own at the page's
-     start and records every element focus lands on; the walk presses the real Tab (`TAB_WALK_JS`)
-     as many times as the page holds focus stops, and more; `tabRead` names each control focus
-     never landed on, every scroll put back. A radio group is one stop (its checked radio takes
-     the focus, the arrows the rest), a tablist one (roving focus); a control holding the stop
-     focus landed on (a box around its own input) is reached by it. */
-  let tabSeen = null, tabNote = null, tabStart = null, tabWant = [];
+     the controls a reader must reach (enabled, `off` read as the browser reads it, drawn, seen,
+     under no open layer: a dimmed one, ``aria-disabled`` included, need not be), puts the focus on
+     a stop of its own at the page's start (`sentinel`) and records every element focus lands on;
+     the walk presses the real Tab (`TAB_WALK_JS`) once at a time, `tabStep` after each, **until the
+     focus has gone round the page once** (the recheck of LR1, R2-TAB-1: a budget of the stops
+     counted plus 12 ended one walk short of a control it reached alone, so the verdict hung on the
+     walk's order): it is back on the start's stop, or on the first control it landed on (a dialog
+     that keeps the focus inside it), or has left the document twice, or stays on one control (Tab
+     taken by the page). A walk that never goes round within its bound is not measured, and says
+     so (``cycled: false``), never "never reached". `tabEnd` names each control focus never landed
+     on (a radio group is one stop, its checked radio taking the focus and the arrows the rest; a
+     tablist one, roving focus; a control holding the stop focus landed on, a box round its own
+     input, is reached by it), and **puts back what the real Tab left** (R2-TAB-1: a select's option
+     list the real Tab opens stays drawn after Tab leaves it, in Gradio 6.30, and the stops after
+     it were measured with it open): each list still drawn once the focus went round is named with
+     what it lies over (``leftOpen``), then closed the way the focus walk's own focus closes it (its
+     select focused and blurred by script), every scroll put back, and a list that still will not
+     close is said (``stuck``: the stops after this one are measured with it open), never left to a
+     silent wait. */
+  let tabSeen = null, tabNote = null, tabStart = null, tabWant = [], tabTrail = null, tabBefore = new Set();
+  /* **A control by what it is, not by its element** (the recheck of LR1: a page's answer to a focus
+     draws a block anew, Training's run view as the Tab walk passed its Dataset select, and its
+     "Details ›" read as never reached though Tab reached the one drawn in its place): where it is
+     (`named`), its words and its place among its namesakes, read while it is drawn. */
+  let tabWantKeys = new Map(), tabSeenKeys = new Set();
+  const keysNow = () => {
+    const m = new Map(), seen = new Map();
+    for (const e of document.body.querySelectorAll(INTERACTIVE)) {
+      const base = `${named(e)}|${(e.textContent || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 40)}`;
+      const i = seen.get(base) || 0;
+      seen.set(base, i + 1);
+      m.set(e, `${base}|${i}`);
+    }
+    return m;
+  };
   const tabGroup = (c) => {
     if (c.matches('input[type=radio]')) { return c.name ? `radio:${c.name}` : (c.closest('[role=radiogroup], fieldset') || c); }
     if (c.matches('[role=radio]')) { return c.closest('[role=radiogroup]') || c; }
     if (c.matches('[role=tab]')) { return c.closest('[role=tablist]') || c; }
     return c;
   };
+  /* A focus stop of the walk's own at the body's start: the real Tab from it lands on the page's
+     first stop, whatever an earlier stop of the walk left as the browser's starting point. */
+  const sentinel = () => {
+    const s = document.createElement('span');
+    s.tabIndex = 0;
+    s.setAttribute('aria-hidden', 'true');
+    s.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden';
+    document.body.insertBefore(s, document.body.firstChild);
+    s.focus({ preventScroll: true });
+    return s;
+  };
+  /* **The walk's one Tab press before its focus walk starts from the page's start** (R2-TAB-1): the
+     browser's sequential-focus starting point is wherever the stop before left it (its Tab walk's
+     last control), so that press landed on a different control at each order of the stops.
+     `homeFrom` puts the start's stop in place and focuses it; `homeDone` takes it away again. */
+  let homeStop = null;
+  const homeFrom = () => { homeStop = sentinel(); return true; };
+  const homeDone = () => { if (homeStop) { homeStop.remove(); homeStop = null; }
+    const a = document.activeElement; return a && a !== document.body ? named(a) : 'nothing'; };
+  /* A select's option list drawn (Gradio's ``ul.option-list``), and the select it belongs to. */
+  const listsDrawn = () => [...document.querySelectorAll('ul.option-list')].filter((u) => drawn(u) && rendered(u)
+    && +getComputedStyle(u).opacity > 0.05);
+  const listOwner = (u) => {
+    const box = u.closest('[id]');
+    const input = box ? document.querySelector(`[aria-controls="${CSS.escape(box.id)}"]`) : null;
+    return input || (u.closest('.block') || u);
+  };
   const tabPrep = () => {
     scrollsSave();
-    tabWant = [...document.body.querySelectorAll(INTERACTIVE)].filter((c) => !c.closest(SKIP) && !c.disabled
+    tabWant = [...document.body.querySelectorAll(INTERACTIVE)].filter((c) => !c.closest(SKIP) && !off(c)
       && c.getAttribute('aria-disabled') !== 'true' && !c.matches('.shep-i-cover') && drawn(c) && visible(c)
       && rendered(c) && c.offsetWidth > 2 && c.offsetHeight > 2 && !underLayer(c));
+    tabBefore = new Set(listsDrawn());
+    const keys = keysNow();
+    tabWantKeys = new Map(tabWant.map((c) => [c, keys.get(c)]));
+    tabSeenKeys = new Set();
     tabSeen = new Set();
-    tabNote = (e) => { if (e.target !== tabStart) { tabSeen.add(e.target); } };
+    tabTrail = { first: null, cycled: false, exits: 0, last: null, still: 0, by: null };
+    tabNote = (e) => {
+      if (e.target === tabStart) { if (tabTrail.first) { tabTrail.cycled = true; tabTrail.by = 'start'; } return; }
+      if (!tabTrail.first) { tabTrail.first = e.target; } else if (e.target === tabTrail.first && !tabTrail.cycled) {
+        tabTrail.cycled = true; tabTrail.by = 'first stop again'; }
+      tabSeen.add(e.target);
+      const k = keysNow().get(e.target);
+      if (k) { tabSeenKeys.add(k); }
+    };
     document.addEventListener('focusin', tabNote, true);
-    tabStart = document.createElement('span');
-    tabStart.tabIndex = 0;
-    tabStart.setAttribute('aria-hidden', 'true');
-    tabStart.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden';
-    document.body.insertBefore(tabStart, document.body.firstChild);
-    tabStart.focus();
+    tabStart = sentinel();
     const stops = [...document.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]')]
-      .filter((e) => e.tabIndex >= 0 && !e.disabled && drawn(e)).length;
-    return { controls: tabWant.length, presses: Math.min(stops + 12, 400) };
+      .filter((e) => e.tabIndex >= 0 && !off(e) && drawn(e)).length;
+    // A bound on the presses, never the verdict's: twice the stops counted and some, so a walk
+    // that goes round ends long before it.
+    return { controls: tabWant.length, cap: Math.min(2 * stops + 24, 800) };
   };
-  const tabReached = (c) => tabSeen.has(c) || [...tabSeen].some((e) => c.contains(e));
+  /* After each press: has the focus gone round? (Out of the document is the browser's own stop
+     after the last control; a second time out, it went round whatever came first.) */
+  const tabStep = () => {
+    const a = document.activeElement, out = !a || a === document.body;
+    if (out && tabTrail.last !== 'out') { tabTrail.exits += 1; }
+    const now = out ? 'out' : a;
+    tabTrail.still = now !== 'out' && now === tabTrail.last ? tabTrail.still + 1 : 0;
+    tabTrail.last = now;
+    if (!tabTrail.cycled && tabTrail.exits >= 2) { tabTrail.cycled = true; tabTrail.by = 'out of the page twice'; }
+    if (!tabTrail.cycled && tabTrail.still >= 2) { tabTrail.cycled = true; tabTrail.by = `kept on ${named(a)}`; }
+    return { done: tabTrail.cycled };
+  };
+  const tabReached = (c) => tabSeen.has(c) || [...tabSeen].some((e) => c.contains(e))
+    || tabSeenKeys.has(tabWantKeys.get(c));
+  /* Each control the walk set out to reach that focus never landed on, as it is now: drawn in its
+     place by the page meanwhile (the same key), or gone (no longer one to reach). */
   const tabMissing = () => {
-    const done = new Set(tabWant.filter(tabReached).map(tabGroup));
-    return tabWant.filter((c) => !done.has(tabGroup(c)));
+    const now = new Map([...keysNow()].map(([e, k]) => [k, e]));
+    const done = new Set(tabWant.filter((c) => tabReached(c)
+      || (!c.isConnected && now.get(tabWantKeys.get(c)) && tabReached(now.get(tabWantKeys.get(c))))).map(tabGroup));
+    return tabWant.filter((c) => !done.has(tabGroup(c)))
+      .map((c) => (c.isConnected ? c : now.get(tabWantKeys.get(c)) || null)).filter(Boolean);
   };
-  const tabDone = () => tabMissing().length === 0;
-  const tabRead = () => {
-    const missing = tabMissing(), groups = new Set();
-    const out = [];
+  /* What a list left open lies over: the controls under it, its own field's ⓘ included (each hit
+     at its centre by the list; its own select aside), else the words. */
+  const listOver = (u) => {
+    const r = u.getBoundingClientRect(), own = listOwner(u);
+    const under = [...document.body.querySelectorAll(INTERACTIVE)].filter((c) => !c.closest(SKIP) && c !== own
+      && !c.contains(own) && !own.contains(c) && drawn(c) && visible(c)).filter((c) => {
+        const q = c.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2;
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) { return false; }
+        const top = document.elementFromPoint(x, y);
+        return !!top && u.closest('.options, [id]').contains(top);
+      });
+    return under.length ? `over ${under.length} control${under.length > 1 ? 's' : ''} (first: ${named(under[0])} `
+      + `"${clip(under[0].getAttribute('aria-label') || under[0].innerText || under[0].value || '', 24)}")`
+      : 'over the page\'s words, no control';
+  };
+  const tabEnd = async () => {
+    const missing = tabMissing(), groups = new Set(), out = [], changed = [];
     for (const c of missing) {
       const g = tabGroup(c);
       if (groups.has(g)) { continue; }
       groups.add(g);
+      const what = `${named(c)} "${clip(c.innerText || c.value || c.getAttribute('aria-label') || '', 24)}"`;
+      // Enabled and drawn when the walk set out, dimmed or hidden once the focus went round: moving
+      // the focus changed the page (a select's blur re-reads its choice, `shell.picked`), so Tab
+      // came to it dimmed. Said as that, never as "never reached".
+      if (off(c) || c.getAttribute('aria-disabled') === 'true' || !drawn(c) || !visible(c)) {
+        changed.push(`${what} ${drawn(c) && visible(c) ? 'dimmed' : 'hidden'}`);
+        continue;
+      }
       if (out.length < 12) {
-        out.push(`${named(c)} "${clip(c.innerText || c.value || c.getAttribute('aria-label') || '', 24)}"`
-          + `${c.tabIndex < 0 ? ' (tabindex -1)' : c.closest('[inert]') ? ' (inside an inert box)' : ''}`);
+        out.push(`${what}${c.tabIndex < 0 ? ' (tabindex -1)' : c.closest('[inert]') ? ' (inside an inert box)' : ''}`);
       }
     }
     document.removeEventListener('focusin', tabNote, true);
+    const cycled = tabTrail.cycled, by = tabTrail.by;
+    // The lists the real Tab left drawn, with the focus gone round to the start (none is the focus's).
+    const leftOpen = listsDrawn().filter((u) => !tabBefore.has(u)).map((u) => `${named(listOwner(u).closest('.block[id]')
+      || listOwner(u))}'s option list ${listOver(u)}`);
     if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
     if (tabStart) { tabStart.remove(); tabStart = null; }
     const reached = tabSeen.size;
     tabSeen = null;
+    // Put back what it left: each list closed as a script's focus closes it, then waited for.
+    for (const u of listsDrawn()) {
+      const own = listOwner(u);
+      if (own && own.focus) { own.focus({ preventScroll: true }); own.blur(); }
+    }
+    let stuck = [];
+    for (let i = 0; i < 60; i++) {
+      const bubble = document.getElementById('shep-help-bubble');
+      stuck = listsDrawn();
+      if (!stuck.length && (!bubble || bubble.hidden)) { break; }
+      await frame();
+    }
+    if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
     scrollsRestore();
-    return { controls: tabWant.length, reached, unreached: out, more: Math.max(0, groups.size - out.length) };
+    return { controls: tabWant.length, reached, cycled, by, unreached: cycled ? out : [],
+             more: cycled ? Math.max(0, groups.size - out.length - changed.length) : 0, changed: cycled ? changed : [], leftOpen,
+             stuck: stuck.map((u) => `${named(listOwner(u).closest('.block[id]') || listOwner(u))}'s option list`) };
   };
   const reflowPrep = () => {
     const { tab } = shownPage(), scope = tab || document.body;
     const pick = (sel) => [...scope.querySelectorAll(sel)].find((e) => !e.closest(SKIP) && visible(e) && drawn(e)
-      && !e.disabled && !underLayer(e) && seenNow(e));
+      && !off(e) && !underLayer(e) && seenNow(e));
     reflowEl = pick('input[type=text]:not([role=combobox]), input:not([type]):not([role=combobox]), input[type=number], '
       + 'textarea') || pick('button:not(.shep-i):not(.shep-why):not([aria-expanded])');
     if (!reflowEl) { return null; }
@@ -2596,7 +2762,7 @@ LOOK_JS = r"""
   const FOCUSABLE = 'a[href], button, input, textarea, select, summary, [tabindex]';
   const focusWalk = async (scope) => {
     const root = (scope && document.querySelector(scope)) || document;
-    const controls = [...root.querySelectorAll(FOCUSABLE)].filter((c) => c.tabIndex >= 0 && !c.disabled
+    const controls = [...root.querySelectorAll(FOCUSABLE)].filter((c) => c.tabIndex >= 0 && !off(c)
       && drawn(c) && c.offsetWidth > 2 && c.offsetHeight > 2 && shown(c) && !c.closest('#shep-help-texts'));
     const covered = [], cues = [], sticky = [];
     const settled = (c, box) => Promise.all([...c.getAnimations(), ...(box === c ? [] : box.getAnimations())]
@@ -2700,7 +2866,7 @@ LOOK_JS = r"""
                         cueX, scrollRegions, scrollPos, scrollKeyPrep, wheelPoint, trapPrep, trapRead,
                         scrollBack, unsafe, formState, stateDiff, toggles, toggleAt, toggleMark, toggleFocus, reflowPrep,
                         reflowRead, scrollsSave, scrollsRestore, wheelSnap, wheelTaken, textFloor, tabPrep,
-                        tabDone, tabRead };
+                        tabStep, tabEnd, homeFrom, homeDone };
 })();
 """
 
@@ -2903,26 +3069,27 @@ const toggleWalk = async (page, wait, n) => {
 
 
 #: **Tab reaches every enabled control** (the review of LR1; the skill's §12, "focus lost: not
-#: reachable by Tab"): a Node function, ``tabWalk(page)``, the walk runs with a stop's focus walk:
-#: the real Tab pressed from the page's start (`LOOK_JS`' ``tabPrep``) as many times as the page
-#: holds focus stops and a few more, stopping early once every control a reader must reach was
-#: reached (``tabDone``, read every 25 presses); ``tabRead`` names the controls focus never
-#: landed on, every scroll put back. What it returns is the stop's ``focus.tab``; `ui_findings`'
-#: ``tab-reach`` reads it.
+#: reachable by Tab"): a Node function, ``tabWalk(page)``, the walk runs after a stop's focus walk:
+#: the real Tab pressed from the page's start (`LOOK_JS`' ``tabPrep``), one press at a time, until
+#: the focus has gone round the page once (``tabStep``; the recheck of LR1, R2-TAB-1: a budget of
+#: presses made the verdict hang on the walk's order), within a bound that only stops a page that
+#: never goes round (then ``cycled`` is false: not measured, never "never reached"). ``tabEnd``
+#: names the controls focus never landed on and the option lists the real Tab left drawn after it
+#: left their select (``leftOpen``, Gradio 6.30's lists), closes those again so no stop after this
+#: one is measured with them open, puts every scroll back, and names a list it could not close
+#: (``stuck``). What it returns is the stop's ``focus.tab``; `ui_findings`' ``tab-reach`` and
+#: ``left-open`` read it.
 TAB_WALK_JS = r"""
 const tabWalk = async (page) => {
   const prep = await page.evaluate(() => window.__shepLook.tabPrep());
   let pressed = 0;
-  while (pressed < prep.presses) {
+  while (pressed < prep.cap) {
     await page.keyboard.press('Tab');
     pressed += 1;
-    if (pressed % 25 === 0 && await page.evaluate(() => window.__shepLook.tabDone())) { break; }
+    if ((await page.evaluate(() => window.__shepLook.tabStep())).done) { break; }
   }
-  const got = await page.evaluate(() => window.__shepLook.tabRead());
-  // The overlays a focus opened close on their own (the help bubble's hide, a list's fade).
-  await page.waitForFunction(() => { const b = document.getElementById('shep-help-bubble');
-    return (!b || b.hidden) && !document.querySelector('ul.option-list'); }, null, { timeout: 3000 }).catch(() => {});
-  return { ...got, pressed };
+  const got = await page.evaluate(() => window.__shepLook.tabEnd());
+  return { ...got, pressed, cap: prep.cap };
 };
 """
 
@@ -3390,7 +3557,8 @@ __TAB_WALK__
     // A reflow keeps what was entered and the focus (LR1d, ``reflow-keeps``): on the same page,
     // the focus put on a field in view before the window changes, read once the page settles.
     let pre = null, reflow = null;
-    if (stop.page === shown && lastSize && (lastSize[0] !== w || lastSize[1] !== h) && stop.reflow !== false) {
+    const resized = stop.page === shown && lastSize && (lastSize[0] !== w || lastSize[1] !== h);
+    if (resized && stop.reflow !== false) {
       pre = await page.evaluate(() => window.__shepLook.reflowPrep());
     }
     await page.setViewportSize({ width: w, height: h });
@@ -3410,7 +3578,9 @@ __TAB_WALK__
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const held = await settle();
     const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames, engine: ENGINE_SEEN };
-    if (reflow) { seen.reflow = reflow; }
+    // A window's change the stop said not to measure (``reflow: false``) is not measured, and a rule
+    // asked of it is an error (`layout_findings`, the recheck of LR1, R2-PROBE-1); no change, nothing to measure.
+    if (reflow) { seen.reflow = reflow; } else if (resized && stop.reflow === false) { seen.reflow = null; }
     if (stop.tag) { seen.tag = stop.tag; }
     if (stop.condition) { seen.condition = stop.condition; }
     for (const key of ['window', 'zoom', 'produced']) { if (stop[key] !== undefined) { seen[key] = stop[key]; } }
@@ -3428,21 +3598,33 @@ __TAB_WALK__
     if (stop.check !== false) {
       seen.check = await page.evaluate(() => window.__shepLook.check());
       seen.repeats = await page.evaluate(() => window.__shepLook.repeats());
-      // A stop's screenshot by its page, tag, drawer and size; a name the walk took before (the
-      // owner's window walked again at the end) gets its count, so no shot is written over and
-      // each review entry names its own stop's (`review.record`).
+      // A stop's screenshot by its page, tag, drawer and size, in a folder of its state and condition
+      // (``stop.shotDir``, `shot_dirs`: ``<state>/<condition>/``, where `review.base_shot` looks a
+      // base's up: the recheck of LR1, R2-DOC-2, so a base run's shots folder is a base folder as it
+      // is); a name the walk took before (the owner's window walked again at the end) gets its
+      // count, so no shot is written over and each review entry names its own stop's (`review.record`).
       const base = `${stop.page}${stop.tag ? '_' + stop.tag : ''}${stop.open ? '_' + stop.open.shown.replace(/[^\w-]/g, '') : ''}_${w}x${h}`;
-      taken[base] = (taken[base] || 0) + 1;
-      const name = taken[base] > 1 ? `${base}_${taken[base]}` : base;
-      if (shots) { await page.screenshot({ path: `${shots}/${name}.png` }); seen.shot = `${shots}/${name}.png`; }
+      const dir = shots && stop.shotDir;
+      taken[`${dir}/${base}`] = (taken[`${dir}/${base}`] || 0) + 1;
+      const name = taken[`${dir}/${base}`] > 1 ? `${base}_${taken[`${dir}/${base}`]}` : base;
+      if (shots) {
+        fs.mkdirSync(dir, { recursive: true });
+        await page.screenshot({ path: `${dir}/${name}.png` }); seen.shot = `${dir}/${name}.png`;
+      }
       if (stop.focus !== false) {
+        // One Tab press from the page's start, so the focus walk's focus is a keyboard's, wherever the
+        // stop before left the browser's starting point (R2-TAB-1).
+        await page.evaluate(() => window.__shepLook.homeFrom());
         await page.keyboard.press('Tab');
+        await page.evaluate(() => window.__shepLook.homeDone());
         seen.focus = await page.evaluate((scope) => window.__shepLook.focusWalk(scope), stop.open ? stop.open.shown : null);
-        // Tab from the page's start reaches every enabled control (`TAB_WALK_JS`).
+        // Tab from the page's start reaches every enabled control, and leaves nothing open behind it
+        // (`TAB_WALK_JS`).
         seen.focus.tab = await tabWalk(page);
+        seen.focus.measured = true;
       } else {
         // Not measured (the review of LR1: a stop with no focus walk said nothing of focus, and its
-        // empty lists read as a pass): `ui_findings` counts it as not measured.
+        // empty lists read as a pass): a focus rule asked of it is an error (`ui_findings`).
         seen.focus = { n: 0, covered: [], cues: [], measured: false };
       }
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -3502,6 +3684,23 @@ def walk_limit(stops: list[dict[str, Any]]) -> int:
     return WALK_START_SECONDS + WALK_STOP_SECONDS * len(stops)
 
 
+def shot_dirs(stops: list[dict[str, Any]], shots: Path | None, state: str | None,
+              condition: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """`stops` as `walk_ui` hands them to its script: with `shots`, each names the folder its
+    screenshot goes in (``shotDir``: `review.stop_folder`, its state and condition, its own or the
+    walk's), each folder made; the caller's stops unchanged."""
+    from tests.fixtures.review import stop_folder
+
+    if shots is None:
+        return [dict(s) for s in stops]
+    out = []
+    for s in stops:
+        folder = stop_folder(shots, state, s.get("condition") or (condition or {}).get("name"))
+        folder.mkdir(parents=True, exist_ok=True)
+        out.append({**s, "shotDir": str(folder)})
+    return out
+
+
 def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
             extra_js: str | None = None, shots: Path | None = None,
             timeout: int | None = None, headers: dict[str, str] | None = None,
@@ -3514,7 +3713,8 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     each stop recorded.
     `extra_js` is a function's source the page runs at each stop (its value is
     the stop's ``extra``); `shots`, a directory for a screenshot of each
-    checked stop (``<page>_<w>x<h>.png``); `headers`, sent with every
+    checked stop (``<state>/<condition>/<page>…_<w>x<h>.png``: the layout a base
+    folder takes, `review.BASE_ENV`, so a base run's `shots` is one as it is); `headers`, sent with every
     request the walk's browser makes (`READ_ONLY_HEADERS`); `device_scale`,
     the device pixels per CSS pixel (2: a high-DPI screen); `timeout`, the
     walk's limit in seconds, by default its stops' (`walk_limit`); `state`, the
@@ -3551,11 +3751,11 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
               .replace("__CONDITION_JS__", json.dumps(CONDITION_JS))
               .replace("__CONDITION__", json.dumps(condition)))
     plan = tmp_path / "stops.json"
-    plan.write_text(json.dumps(stops), encoding="utf-8")
+    plan.write_text(json.dumps(shot_dirs(stops, shots, state, condition)), encoding="utf-8")
     args = [page_url, str(plan)] + ([str(shots)] if shots else [])
     seen = run_node(script, tmp_path, *args, timeout=timeout or walk_limit(stops))
     for stop in seen:
-        stop.setdefault("condition", "baseline")
+        stop.setdefault("condition", (condition or {}).get("name") or "baseline")
         stop["report"] = str(Path(tmp_path) / "review.jsonl")
         if state is not None:
             stop["state"] = state
@@ -3578,10 +3778,21 @@ TYPE_SIZES, TYPE_WEIGHTS = {"14", "15", "20"}, {"400", "600"}
 #: ``label-styles`` and ``option-separators``.
 UI_RULES = ("page-sideways", "region-nested", "regions-per-area", "focus-covered", "focus-cue",
             "text-floor", "type-scale", "upper-case", "field-border", "label-styles", "label-cut",
-            "stage-hint", "option-separators", "focus-sticky", "tab-reach")
+            "stage-hint", "option-separators", "focus-sticky", "tab-reach", "left-open")
+#: **The rules a stop's focus walk measures** (its ``focus``: the focus walk and the real Tab). A stop
+#: walked without it (``"focus": false``, `UI_WALK_JS` records ``measured: false``) cannot pass them:
+#: asking one of it is an error, never a silent pass (the recheck of LR1, R2-PROBE-1); a walk with
+#: such stops asks `UI_RULES_UNFOCUSED` of them, saying so.
+FOCUS_RULES = ("focus-covered", "focus-cue", "focus-sticky", "tab-reach", "left-open")
+UI_RULES_UNFOCUSED = tuple(r for r in UI_RULES if r not in FOCUS_RULES)
 
 
-def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def focus_measured(stop: dict[str, Any]) -> bool:
+    """Whether `stop` was walked with its focus walk (`UI_WALK_JS`' ``focus.measured``)."""
+    return (stop.get("focus") or {}).get("measured", True) is not False
+
+
+def ui_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = UI_RULES) -> list[dict[str, Any]]:
     """**What the shared UI measurement check finds in a walk** (`walk_ui`), every finding as
     an entry of its rule's class (`UI_RULES`, `review.finding`; its line ``"<size> <page>:
     <what>"``):
@@ -3595,8 +3806,19 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
     - ``focus-sticky`` (LR1d): anything sticky or fixed over any part of a focused control in
       view, read at nine points of it;
     - ``tab-reach`` (the review of LR1): an enabled control, drawn and under no layer, that the
-      real Tab pressed from the page's start never reached (`TAB_WALK_JS`; a radio group and a
-      tablist one stop each); measured where the stop's focus walk runs;
+      real Tab pressed from the page's start never reached once the focus went round the page
+      (`TAB_WALK_JS`; a radio group and a tablist one stop each); a walk whose focus never went
+      round within its bound is a finding that says it was not measured, never "never reached";
+      a control drawn anew meanwhile is the one drawn in its place (the same place, words and
+      rank), and one enabled when the walk set out and dimmed once it went round is said as that
+      (moving the focus alone changed it); and a list the walk could not close again (``stuck``:
+      the stops after it measured with it open) is one too;
+    - ``left-open`` (the recheck of LR1, R2-TAB-1): a select's option list the real Tab opened and
+      left drawn after the focus left the select, with what it lies over (Gradio 6.30's lists);
+
+    The rules asked are `rules` (all, `UI_RULES`, by default). A rule of `FOCUS_RULES` asked of a
+    stop walked without its focus walk raises (``ValueError``): no rule passes on data it never
+    measured (a walk of such stops asks `UI_RULES_UNFOCUSED`).
     - ``text-floor``: text under the floor relative to the reader's setting (0.875 of the
       browser's default size: 14 px by default, `LOOK_JS`' ``textFloor``); ``type-scale`` (copy review): a size or weight outside
       the type scale; ``upper-case`` (copy review): text drawn upper case;
@@ -3616,9 +3838,14 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for stop in (s for s in seen if "check" in s):
         where = " ".join(p for p in (stop["size"], stop["page"], stop.get("tag")) if p)
         check = stop["check"]
+        asked = [r for r in FOCUS_RULES if r in rules]
+        if asked and not focus_measured(stop):
+            raise ValueError(f"{where}: {asked} asked of a stop walked without its focus walk (``focus: false``): "
+                             "no rule passes on data it never measured; ask UI_RULES_UNFOCUSED of it")
 
         def found(rule: str, what: str, where: str = where, stop: dict = stop) -> None:
-            out.append(finding(rule, what, where=where, line=f"{where}: {what}", stop=stop))
+            if rule in rules:
+                out.append(finding(rule, what, where=where, line=f"{where}: {what}", stop=stop))
 
         if check["overX"] > 0:
             found("page-sideways", f"the page scrolls sideways by {check['overX']} px")
@@ -3637,10 +3864,22 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for what in stop["focus"].get("sticky", ()):
             found("focus-sticky", f"focused {what}")
         tab = stop["focus"].get("tab") or {}
+        if tab and tab.get("cycled") is False:
+            found("tab-reach", f"not measured: the focus never went round the page in {tab.get('pressed')} Tab presses "
+                               "from its start (a page that never gives the focus back, or the walk's bound)")
         for what in tab.get("unreached", ()):
-            found("tab-reach", f"{what} never reached by Tab ({tab.get('pressed')} presses from the page's start)")
+            found("tab-reach", f"{what} never reached by Tab (the focus went round the page in {tab.get('pressed')} "
+                               "presses from its start)")
         if tab.get("more"):
             found("tab-reach", f"and {tab['more']} more controls never reached by Tab")
+        for what in tab.get("changed", ()):
+            found("tab-reach", f"{what} once the focus went round the page, enabled when the Tab walk set out: moving "
+                               "the focus alone changed it, so Tab came to it dimmed")
+        for what in tab.get("stuck", ()):
+            found("tab-reach", f"{what} stays drawn after the walk closed it as a script's focus does: "
+                               "the stops after this one are measured with it open (a fault of the walk's state)")
+        for what in tab.get("leftOpen", ()):
+            found("left-open", f"{what}: the real Tab left it drawn after the focus left its select")
         type_ = check["type"]
         floor = type_.get("floor", 14)
         for text in type_["small"]:
@@ -3676,14 +3915,14 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def ui_problems(seen: list[dict[str, Any]]) -> list[str]:
-    """**The shared UI measurement check's gate** (`ui_findings`): one line per gate finding,
-    ``"<size> <page>: <what>"``, empty when every stop passes; its copy-review findings (the
-    type scale, upper case, label styles, an option's separators) are written to the review
+def ui_problems(seen: list[dict[str, Any]], rules: tuple[str, ...] = UI_RULES) -> list[str]:
+    """**The shared UI measurement check's gate** (`ui_findings`, the `rules` asked): one line per
+    gate finding, ``"<size> <page>: <what>"``, empty when every stop passes; its copy-review findings
+    (the type scale, upper case, label styles, an option's separators) are written to the review
     report (`review.gate_lines`), never failing and never dropped."""
     from tests.fixtures.review import gate_lines
 
-    return gate_lines(ui_findings(seen))
+    return gate_lines(ui_findings(seen, rules))
 
 
 #: **The marks the walk reads, and what for** (LR1b; LR-E2, the skill's §12 "verified
@@ -3760,11 +3999,14 @@ _RELATION_KEYS = {"adjacency": "adjacency", "reach": "reach", "next-step": "next
 #: sideways is the gate's ``reflow-2d``; wider, its shape (``sideways-region``, visual review).
 REFLOW_WIDTH = 320
 #: The data each rule reads from a stop's probes (the review of LR1): a stop the walk measured
-#: without them (``relations``, ``toggles`` turned off: `UI_WALK_JS` records them as ``None``)
-#: cannot pass a rule that reads them, so asking for it there is an error, never a silent pass.
+#: without them (``relations``, ``toggles`` turned off, or a window's change it said not to
+#: measure, ``reflow: false``: `UI_WALK_JS` records them as ``None``) cannot pass a rule that reads
+#: them, so asking for it there is an error, never a silent pass. ``scroll-cue`` reads the
+#: relations' cue on each side of a sideways frame (``cueSides``) beside its layout's cue (the
+#: recheck of LR1, R2-PROBE-1). The focus rules' guard is `ui_findings`' (`FOCUS_RULES`).
 _PROBES = {"relations": ("adjacency", "reach", "next-step", "sideways-scroll", "sideways-region", "reflow-2d",
-                         "hint-order", "target-size", "reason-place"),
-           "scroll": ("scroll-relation",), "toggles": ("toggle-keeps",)}
+                         "hint-order", "target-size", "reason-place", "scroll-cue"),
+           "scroll": ("scroll-relation",), "toggles": ("toggle-keeps",), "reflow": ("reflow-keeps",)}
 
 
 def scroll_lines(stop: dict[str, Any]) -> list[str]:
@@ -4261,6 +4503,7 @@ def run_node(script: str, tmp_path: Path, *args: str, timeout: int = 400) -> Any
 __all__ = ["LAYOUT_RULES", "LAYOUT_SIZES", "LOOK_JS", "PTR_SIZES", "QUEUE_JS", "READ_ONLY_HEADERS",
            "STAGE_HINTS", "TREE_JS", "TYPE_SIZES", "TYPE_WEIGHTS", "UI_PAGES", "UI_RULES", "UI_SIZES",
            "UI_WALK_JS", "WALK_BROWSER_ENV", "WALK_MARKS", "WALK_PARTS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
+           "FOCUS_RULES", "UI_RULES_UNFOCUSED", "focus_measured",
            "floor_size", "layout_findings", "layout_problems", "layout_stops", "node_with_playwright",
-           "repeat_findings", "repeat_problems", "run_node", "state_settings", "ui_findings", "ui_problems",
+           "repeat_findings", "repeat_problems", "run_node", "shot_dirs", "state_settings", "ui_findings", "ui_problems",
            "walk_limit", "walk_state", "walk_ui"]

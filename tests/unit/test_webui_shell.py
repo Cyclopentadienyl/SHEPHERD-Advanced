@@ -7020,8 +7020,8 @@ __SCROLL_WALK__
     held.addEventListener('keydown', (e) => { if (['PageDown', 'ArrowDown', ' '].includes(e.key)) { e.preventDefault(); } });
     held.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
   });
-  const out = await page.evaluate(() => ({ layout: window.__shepLook.check().layout,
-                                           relations: window.__shepLook.relations() }));
+  const out = await page.evaluate(async () => ({ layout: window.__shepLook.check().layout,
+                                                 relations: await window.__shepLook.relations() }));
   out.scroll = await scrollWalk(page);
   // Every scroll put back as it was, and nothing left focused.
   out.after = await page.evaluate(() => ({ active: document.activeElement === document.body,
@@ -7049,6 +7049,9 @@ __SCROLL_WALK__
       linear-gradient(to left, rgba(20, 24, 40, .6), transparent) right / 14px 100% no-repeat scroll, #fff; }
     .opaque td { background: #fff; }
     .fr table.wide { width: 560px; }
+    .js.more-r { box-shadow: inset -10px 0 8px -8px rgba(20, 24, 40, .6); }
+    .js.more-l { box-shadow: inset 10px 0 8px -8px rgba(20, 24, 40, .6); }
+    .js.more-l.more-r { box-shadow: inset 10px 0 8px -8px rgba(20, 24, 40, .6), inset -10px 0 8px -8px rgba(20, 24, 40, .6); }
   </style></head><body>
     <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="z">Z</button></div></div>
     <div id="shep-tab-z"><div class="shep-page"><div class="shep-panel" style="left: 0; top: 40px; height: 900px">
@@ -7064,10 +7067,26 @@ __SCROLL_WALK__
       <div class="fr sticky weak opaque" id="sw-hidshade">${table(named('h-'), 'wide')}</div>
       <div style="width: 90px; overflow: hidden; white-space: nowrap"><button type="button" id="sn-btn" disabled aria-describedby="sn-why">Go</button> <span id="sn-why">Needs a dataset to be chosen first</span></div>
       <div style="white-space: nowrap"><button type="button" id="sn-ok" disabled aria-describedby="sn-ok-why">Go</button> <span id="sn-ok-why">Needs a dataset to be chosen first</span></div>
+    </div><div class="shep-panel" style="left: 420px; top: 40px; height: 400px">
+      <div class="fr sticky js" id="sw-jscue">${table(named('j-'), 'wide')}</div>
+      <div class="fr sticky js" id="sw-jsone">${table(named('k-'), 'wide')}</div>
     </div></div></div></body></html>`);
+  // The recheck of LR1 (R2-CUE-1): two frames whose cue the page draws on scroll, as the layout pass
+  // draws its region cues (a scroll listener marking the side where more lies): on each side
+  // (``#sw-jscue``), and on its right only (``#sw-jsone``).
+  await q.evaluate(() => {
+    for (const [id, both] of [['sw-jscue', true], ['sw-jsone', false]]) {
+      const g = document.getElementById(id);
+      const mark = () => { const end = g.scrollWidth - g.clientWidth;
+        if (both) { g.classList.toggle('more-l', g.scrollLeft > 1); }
+        g.classList.toggle('more-r', g.scrollLeft < end - 1); };
+      g.addEventListener('scroll', mark);
+      mark();
+    }
+  });
   await q.addScriptTag({ content: LOOK_JS });
-  out.second = await q.evaluate(() => { const c = window.__shepLook.check().layout;
-    return { cue: c.cue, cueContrast: c.cueContrast, relations: window.__shepLook.relations() }; });
+  out.second = await q.evaluate(async () => { const c = window.__shepLook.check().layout;
+    return { cue: c.cue, cueContrast: c.cueContrast, relations: await window.__shepLook.relations() }; });
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -7223,7 +7242,12 @@ def test_the_sideways_frame_is_judged_by_all_its_terms_and_its_cue_as_seen(relat
 
     ``#sw-both`` is usable by every term and gives no finding. And a dimmed control's words are seen
     with it only with half their line in view (``#sn-btn``'s, cut to a few letters, are not;
-    ``#sn-ok``'s are)."""
+    ``#sn-ok``'s are).
+
+    A cue the page draws on scroll (the recheck of LR1, R2-CUE-1: the layout pass draws its region
+    cues from a scroll listener, and the walk read the frame in the same task as its scroll, before
+    any listener ran): a frame whose listener marks each side where more lies gives no line
+    (``#sw-jscue``), one whose listener marks its right side only is found on its left (``#sw-jsone``)."""
     from tests.fixtures.browser import layout_findings
     from tests.fixtures.review import GATE, VISUAL
 
@@ -7245,6 +7269,9 @@ def test_the_sideways_frame_is_judged_by_all_its_terms_and_its_cue_as_seen(relat
     assert hits(relations_seen["layout"]["cueContrast"], "#sw-shade"), relations_seen["layout"]["cueContrast"]
     for found in (rel["sideways"], rel["cueSides"], cue, contrast, rel["sidewaysRegion"]):
         assert not hits(found, "#sw-both"), found
+        assert not hits(found, "#sw-jscue"), found
+    assert [c for c in hits(rel["cueSides"], "#sw-jsone") if "left side" in c], rel["cueSides"]
+    assert not [c for c in hits(rel["cueSides"], "#sw-jsone") if "right side" in c], rel["cueSides"]
     # Seen means half its line in view (the review of LR1: 4 px of its width counted as seen): a reason
     # whose line its box cuts to a few letters is not seen with its button; one drawn whole is.
     assert [a for a in hits(rel["adjacency"], "#sn-btn") if "not seen together" in a], rel["adjacency"]
@@ -7437,8 +7464,8 @@ __TAB_WALK__
     fit(document.getElementById('lp-good-p'), document.getElementById('lp-good'), 2);
     fit(document.getElementById('lp-split-p'), document.getElementById('lp-split'), 2);
   });
-  const out = await page.evaluate(() => { const c = window.__shepLook.check();
-    return { layout: c.layout, unsafe: c.unsafe, relations: window.__shepLook.relations() }; });
+  const out = await page.evaluate(async () => { const c = window.__shepLook.check();
+    return { layout: c.layout, unsafe: c.unsafe, relations: await window.__shepLook.relations() }; });
   await page.keyboard.press('Tab');
   out.focus = await page.evaluate(() => window.__shepLook.focusWalk());
   out.toggles = await toggleWalk(page, () => page.waitForTimeout(50), 10);
@@ -7497,12 +7524,99 @@ __TAB_WALK__
           <label><input type="radio" name="kb-r" value="b"> Two</label></div>
         <button type="button" id="kb-ok" style="margin-top: 8px; height: 32px">Reached</button>
       </div>
+      <div class="shep-panel" id="qb" style="left: 480px; top: 50px; height: 600px">
+        <fieldset disabled style="margin: 0 0 8px; padding: 4px"><legend>Locked</legend><button type="button" id="kb-fs" style="height: 32px">Export (in a disabled fieldset)</button></fieldset>
+        <p id="ov-wrap" style="width: 300px; line-height: 1.5">Read <a href="#w1" id="ov-link">the measurement guide for this model and its runs</a> before you go on to the next step here.</p>
+        <p id="ov-wrap-tight" style="width: 300px; line-height: 1">Read <a href="#w2" id="ov-link-tight">the measurement guide for this model and its runs</a> before you go on to the next step here.</p>
+        <div style="position: relative; width: 300px; margin-top: 8px"><p id="ov-wrap-bad" style="line-height: 1.5; margin: 0">Read <a href="#w3" id="ov-link-bad">the measurement guide for this model and its runs</a> before you go on.</p>
+          <span id="ov-over" style="position: absolute; left: 2px; top: 25px; white-space: nowrap; pointer-events: none; font-weight: 600">OVER</span></div>
+        <p id="ov-under-drawer" style="margin-top: 16px">Words of the page that an open drawer is drawn over.</p>
+      </div>
+      <div id="ov-drawer" style="position: fixed; left: 480px; top: 560px; width: 300px; height: 80px; background: #fff; border: 1px solid #888; z-index: 5">
+        <button type="button" id="ov-drawer-btn" style="height: 32px; width: 260px">A drawer's control</button></div>
     </div></div></body></html>`);
   await q.addScriptTag({ content: LOOK_JS });
   await q.evaluate((paths) => { window.__shepServerPaths = paths; }, RENDERED.paths);
-  out.second = await q.evaluate(() => { const c = window.__shepLook.check();
-    return { layout: c.layout, unsafe: c.unsafe, type: c.type, relations: window.__shepLook.relations() }; });
+  // The open drawer drawn over the page's words (as the Load drawer over Diagnosis' empty state).
+  await q.evaluate(() => { const r = document.getElementById('ov-under-drawer').getBoundingClientRect(),
+    d = document.getElementById('ov-drawer'); d.style.left = `${r.left}px`; d.style.top = `${r.top - 30}px`; });
+  out.second = await q.evaluate(async () => { const c = window.__shepLook.check();
+    return { layout: c.layout, unsafe: c.unsafe, type: c.type, relations: await window.__shepLook.relations(),
+             drawerOverWords: (() => { const w = document.getElementById('ov-under-drawer').getBoundingClientRect(),
+               d = document.getElementById('ov-drawer-btn').getBoundingClientRect();
+               return Math.min(w.bottom, d.bottom) - Math.max(w.top, d.top) > 2 && Math.min(w.right, d.right) - Math.max(w.left, d.left) > 2; })(),
+             wraps: Object.fromEntries(['ov-link', 'ov-link-tight', 'ov-link-bad'].map((id) => {
+               const r = [...document.getElementById(id).getClientRects()], p = document.getElementById(id).parentElement.getBoundingClientRect();
+               return [id, { lines: r.length, secondAtStart: r.length > 1 && Math.abs(r[1].left - p.left) < 1 }]; })) }; });
   out.second.tab = await tabWalk(q);
+  // The recheck of LR1 (R2-TAB-1), the real Tab walk on pages of their own: selects drawn as
+  // Gradio 6.30 draws them (an input, its ``ul.option-list`` opened on focus): one that closes its
+  // list on any blur (``#cb-good``), one that keeps it drawn when the real Tab leaves it, over the
+  // button under it (``#cb-bad``, Gradio's), walked twice; the browser's starting point left in the
+  // page's middle, then a Tab from the page's start; a list that never closes (``#cb-stuck``); and a
+  // page whose focus never goes round (each last button adds another after it).
+  const selects = `
+    .block { position: relative; margin: 6px 0; }
+    .options { position: absolute; left: 0; top: 100%; z-index: 5; background: #fff; border: 1px solid #888; width: 220px; }
+    .option-list { margin: 0; padding: 4px; list-style: none; }
+    button, input { font: inherit; height: 32px; }`;
+  const select = (id) => `<div class="block" id="${id}"><span>Run</span> <input role="combobox" id="${id}-in" aria-controls="${id}-list" value="base">`
+    + `<div class="options" id="${id}-list" hidden><ul class="option-list" role="listbox"><li role="option">base</li><li role="option">child</li></ul></div></div>`;
+  const wire = (page, kinds) => page.evaluate((k) => {
+    for (const [id, kind] of k) {
+      const input = document.getElementById(`${id}-in`), list = document.getElementById(`${id}-list`);
+      let tabbing = false;
+      input.addEventListener('focus', () => { list.hidden = false; });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Tab') { tabbing = true; } });
+      input.addEventListener('blur', () => { if (kind === 'closes' || (kind === 'tab-keeps' && !tabbing)) { list.hidden = true; } tabbing = false; });
+    }
+  }, kinds);
+  const tw = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await tw.setContent(`<!doctype html><html><head><style>body { margin: 8px; font: 15px sans-serif; background: #fff; } ${selects}</style></head><body>
+    <button type="button" id="tw-first">First</button>
+    ${select('cb-bad')}<button type="button" id="cb-under">Under the list</button>
+    ${select('cb-good')}<button type="button" id="tw-mid">Middle</button> <button type="button" id="tw-after">After</button>
+    </body></html>`);
+  await tw.addScriptTag({ content: LOOK_JS });
+  await wire(tw, [['cb-bad', 'tab-keeps'], ['cb-good', 'closes']]);
+  const listsShown = (page) => page.evaluate(() => [...document.querySelectorAll('.options')].filter((u) => !u.hidden).map((u) => u.id));
+  out.tw = { first: await tabWalk(tw) };
+  out.tw.afterFirst = await listsShown(tw);
+  out.tw.second = await tabWalk(tw);
+  out.tw.afterSecond = await listsShown(tw);
+  await tw.evaluate(() => { const b = document.getElementById('tw-mid'); b.focus(); b.blur(); });
+  await tw.keyboard.press('Tab');
+  out.tw.noHome = await tw.evaluate(() => document.activeElement.id);
+  await tw.evaluate(() => { const b = document.getElementById('tw-mid'); b.focus(); b.blur(); });
+  await tw.evaluate(() => window.__shepLook.homeFrom());
+  await tw.keyboard.press('Tab');
+  out.tw.home = await tw.evaluate(() => window.__shepLook.homeDone());
+  out.tw.spans = await tw.evaluate(() => document.querySelectorAll('body > span').length);
+  // A page's answer to a focus: the select's blur draws a block anew and dims a button after it.
+  const rd = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await rd.setContent(`<!doctype html><html><head><style>body { margin: 8px; font: 15px sans-serif; background: #fff; } ${selects}</style></head><body>
+    <button type="button" id="rd-first">First</button>${select('cb-rd')}
+    <div id="rd-view"><button type="button" class="rd-det">Details ›</button></div><button type="button" id="rd-go">Go</button>
+    </body></html>`);
+  await rd.addScriptTag({ content: LOOK_JS });
+  await wire(rd, [['cb-rd', 'closes']]);
+  await rd.evaluate(() => document.getElementById('cb-rd-in').addEventListener('blur', () => {
+    document.getElementById('rd-view').innerHTML = '<button type="button" class="rd-det">Details ›</button>';
+    document.getElementById('rd-go').disabled = true; }));
+  out.rd = await tabWalk(rd);
+  const st = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await st.setContent(`<!doctype html><html><head><style>body { margin: 8px; font: 15px sans-serif; background: #fff; } ${selects}</style></head><body>
+    ${select('cb-stuck')}<button type="button" id="st-after">After</button></body></html>`);
+  await st.addScriptTag({ content: LOOK_JS });
+  await wire(st, [['cb-stuck', 'never']]);
+  out.st = await tabWalk(st);
+  const gr = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await gr.setContent(`<!doctype html><html><body style="font: 15px sans-serif"><div id="grow"><button type="button" class="grow">One</button></div></body></html>`);
+  await gr.addScriptTag({ content: LOOK_JS });
+  await gr.evaluate(() => document.addEventListener('focusin', (e) => {
+    if (e.target.classList.contains('grow') && !e.target.nextElementSibling) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'grow'; b.textContent = 'More'; e.target.after(b); } }));
+  out.gr = await tabWalk(gr);
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -7651,7 +7765,17 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
     - ``tab-reach``: an enabled control the real Tab from the page's start never reaches is found:
       ``tabindex=-1`` (``#kb-neg``), inside an ``inert`` box (``#kb-inert``), a ``role=button``
       with no focus stop (``#kb-div``); a radio group reached by its checked radio, a tablist by
-      its selected tab and a plain button pass."""
+      its selected tab and a plain button pass, and so does a button in a disabled ``fieldset``
+      (``#kb-fs``, the recheck of LR1, R2-TAB-2: its own ``disabled`` is false, yet the browser holds
+      it disabled and Tab skips it, so it was "never reached").
+
+    And words over a control are judged against each box the control is drawn in (the recheck of
+    LR1, R2-OVL-1): a link running from one line onto the next (``#ov-link``; ``#ov-link-tight`` at
+    ``line-height: 1``) is not drawn over the words before it on its first line or after it on its
+    last, which its bounding box, the union of its two boxes, held; words drawn over its second
+    line's box are found (``#ov-over`` over ``#ov-link-bad``); and the page's words an open drawer is
+    drawn over lie under its control, not over it (``#ov-under-drawer`` under ``#ov-drawer-btn``: the
+    Diagnosis Load drawer's select and links read as covered by the page's words under it)."""
     from tests.fixtures.browser import layout_findings, ui_findings
     from tests.fixtures.review import GATE
 
@@ -7684,8 +7808,18 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
         assert hits(unreached, broken), (broken, tab)
     assert hits(unreached, "#kb-neg")[0].endswith("(tabindex -1)") and "inert" in hits(unreached, "#kb-inert")[0]
     # Nothing else: the second radio of a group whose checked one Tab reached, the tablist's other
-    # tab (roving focus), and every plain control pass.
-    assert len(unreached) == 3 and not tab["more"], tab
+    # tab (roving focus), a button in a disabled fieldset, and every plain control pass.
+    assert not hits(unreached, "#kb-fs"), tab
+    assert len(unreached) == 3 and not tab["more"] and tab["cycled"], tab
+    # Words over a wrapping link: each link runs onto a second line, its second box at the line's start.
+    assert all(w["lines"] >= 2 and w["secondAtStart"] for w in second["wraps"].values()), second["wraps"]
+    ids = [set(re.findall(r"#[\w-]+", o)) for o in layout["overlap"]]
+    # The page's words under an open drawer are under its control, not over it (the Load drawer).
+    assert second["drawerOverWords"], second
+    assert not [o for o in ids if o & {"#ov-under-drawer", "#ov-drawer-btn"}], layout["overlap"]
+    assert not [o for o in ids if o & {"#ov-link", "#ov-link-tight", "#ov-wrap", "#ov-wrap-tight"}], layout["overlap"]
+    bad = [o for o in ids if "#ov-link-bad" in o]
+    assert bad and all(o == {"#ov-link-bad", "#ov-over"} for o in bad), layout["overlap"]
     # Their classes: each the gate's, tab-reach the shared UI check's.
     stop = {"size": "1000x800", "page": "y", "check": {"layout": layout, "unsafe": unsafe, "overX": 0, "regions": [],
             "type": second["type"], "fields": [], "labels": [], "stage": None, "choices": []},
@@ -7693,6 +7827,99 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
     by = {(f["rule"], f["class"]) for f in layout_findings([stop]) + ui_findings([stop])}
     for rule in ("target-size", "unsafe-output", "overlap", "clipped", "tab-reach"):
         assert (rule, GATE) in by, (rule, by)
+
+
+def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_could_not_measure(lr1d_seen):
+    """The recheck of LR1 (R2-TAB-1): the real Tab walk ran after each stop's focus walk and left
+    behind what changed the stops after it (a Gradio 6.30 select keeps its option list drawn when
+    the real Tab leaves it, so the shared walk's later Fine-tune and Settings stops found a ⓘ "under"
+    a list no stop of theirs had opened), and it ended after the stops counted plus 12 presses, so a
+    control it reached alone was "never reached" in the shared walk. Now, on `_LR1D_PAGE_JS`' pages:
+
+    - the walk presses Tab until the focus has gone round the page once (``cycled``), and a list the
+      real Tab left drawn after its select is a finding of the stop where it happened (``left-open``,
+      ``#cb-bad``'s, over the button under it), never one of a later stop; a select that closes its
+      list on blur gives none (``#cb-good``);
+    - it puts back what it left: no list is drawn after it, and a second walk of the same page gives
+      the same verdict (the broken order dependence);
+    - the walk's one Tab press before its focus walk lands on the page's first stop (``homeFrom``)
+      whatever the stop before left as the browser's starting point (a control focused and blurred
+      in the page's middle sends a plain Tab on to the control after it);
+    - a control the page draws anew as the walk goes (a select's blur redraws a block, as Training's
+      run view is redrawn when Tab passes its Dataset select) is the one drawn in its place, reached
+      (``#rd-view``'s "Details ›"; it read "never reached"), and one dimmed by the walk's focus alone
+      is said as that, never as "never reached" (``#rd-go``);
+    - a list that will not close again is said (``stuck``: the stops after it measured with it open,
+      ``#cb-stuck``), never left to a silent wait;
+    - a page whose focus never goes round within the walk's bound is not measured, and says so, never
+      "never reached" (each last button adds another after it)."""
+    from tests.fixtures.browser import ui_findings
+    from tests.fixtures.review import GATE
+
+    tw = lr1d_seen["tw"]
+    first, second = tw["first"], tw["second"]
+    assert first["cycled"] and first["unreached"] == [] and not first["stuck"], first
+    assert len(first["leftOpen"]) == 1 and first["leftOpen"][0].startswith("#cb-bad's option list over 1 control"), first
+    assert "#cb-under" in first["leftOpen"][0], first
+    assert tw["afterFirst"] == [] and tw["afterSecond"] == [], tw
+    keys = ("cycled", "reached", "unreached", "leftOpen", "stuck", "controls")
+    assert {k: second[k] for k in keys} == {k: first[k] for k in keys}, (first, second)
+    assert tw["noHome"] == "tw-after" and tw["home"] == "#tw-first" and tw["spans"] == 0, tw
+    redrawn = lr1d_seen["rd"]
+    assert redrawn["cycled"] and redrawn["unreached"] == [] and not redrawn["more"], redrawn
+    assert redrawn["changed"] == ['#rd-go "Go" dimmed'], redrawn
+    stuck = lr1d_seen["st"]
+    assert [x for x in stuck["leftOpen"] if x.startswith("#cb-stuck")] and stuck["stuck"] == ["#cb-stuck's option list"], stuck
+    grow = lr1d_seen["gr"]
+    assert grow["cycled"] is False and grow["unreached"] == [] and grow["pressed"] == grow["cap"], grow
+
+    def stop(tab):
+        return {"size": "900x600", "page": "y", "check": {"overX": 0, "regions": [], "fields": [], "labels": [],
+                                                          "stage": None, "choices": [],
+                                                          "type": {"pairs": {}, "upper": [], "small": []}},
+                "focus": {"n": 1, "covered": [], "cues": [], "measured": True, "tab": tab}}
+
+    found = {(f["rule"], f["class"], f["text"]) for f in ui_findings([stop(first), stop(stuck), stop(grow), stop(redrawn)])}
+    assert [t for r, c, t in found if r == "left-open" and c == GATE and t.startswith("#cb-bad's")], found
+    assert [t for r, c, t in found if r == "tab-reach" and c == GATE and "#cb-stuck" in t
+            and "measured with it open" in t], found
+    assert [t for r, c, t in found if r == "tab-reach" and t.startswith("not measured")], found
+    assert [t for r, c, t in found if r == "tab-reach" and c == GATE and t.startswith('#rd-go "Go" dimmed')
+            and "moving the focus alone changed it" in t], found
+    assert not [t for r, c, t in found if "never reached" in t], found
+
+
+def test_a_rule_asked_of_a_probe_the_stop_turned_off_is_an_error_never_a_pass():
+    """The recheck of LR1 (R2-PROBE-1): a stop walked without its focus walk said ``measured: false``
+    and nothing read it, so ``focus-covered``, ``focus-cue``, ``focus-sticky`` and ``tab-reach`` passed
+    on every such stop; ``scroll-cue`` read the relations' cue on each side with no guard, and
+    ``reflow-keeps`` a window's change the stop said not to measure. Each is now an error when asked
+    of such a stop: the focus rules by `ui_findings` (a walk of such stops asks
+    `UI_RULES_UNFOCUSED`, saying so), ``scroll-cue`` and ``reflow-keeps`` by `layout_findings`. A
+    stop that measured them passes as before, and one with no change of window has no reflow to
+    measure (nothing asked of it)."""
+    from tests.fixtures.browser import FOCUS_RULES, UI_RULES_UNFOCUSED, layout_findings, ui_findings
+
+    check = {"overX": 0, "regions": [], "fields": [], "labels": [], "stage": None, "choices": [],
+             "type": {"pairs": {}, "upper": [], "small": ["13px Tiny"]}, "layout": {}}
+    unfocused = {"size": "1850x960", "page": "x", "check": check,
+                 "focus": {"n": 0, "covered": [], "cues": [], "measured": False}}
+    for rule in FOCUS_RULES:
+        with pytest.raises(ValueError, match="focus walk"):
+            ui_findings([unfocused], rules=(rule,))
+    with pytest.raises(ValueError):
+        ui_findings([unfocused])
+    assert [f["rule"] for f in ui_findings([unfocused], rules=UI_RULES_UNFOCUSED)] == ["text-floor"]
+    focused = {**unfocused, "focus": {"n": 3, "covered": ["#b \"Go\" under #x"], "cues": [], "measured": True}}
+    assert [f["rule"] for f in ui_findings([focused])] == ["focus-covered", "text-floor"]
+    walked = {"size": "1850x960", "page": "x", "check": check, "relations": {}, "scroll": [], "toggles": []}
+    with pytest.raises(ValueError, match="relations"):
+        layout_findings([{**walked, "relations": None}], rules=("scroll-cue",))
+    with pytest.raises(ValueError, match="reflow"):
+        layout_findings([{**walked, "reflow": None}], rules=("reflow-keeps",))
+    assert layout_findings([walked], rules=("scroll-cue", "reflow-keeps")) == []
+    lost = {**walked, "reflow": {"from": "1280x720", "focus": "#f", "kept": False, "now": "nothing", "changed": []}}
+    assert [f["rule"] for f in layout_findings([lost], rules=("reflow-keeps",))] == ["reflow-keeps"]
 
 
 #: R-ARR's windows and what each takes (the owner's D11 of 2026-11-24, the spec's table): the
@@ -8875,8 +9102,8 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     upload on 2026-12-02.)"""
     import os
 
-    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, at_floor,
-                                        layout_problems, ui_problems, walk_ui)
+    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, UI_RULES_UNFOCUSED, at_floor,
+                                        focus_measured, layout_problems, ui_problems, walk_ui)
     from tests.fixtures.datasets_states import FOCUS_SIZES, state_stops, use_state, views
 
     read_only = access == "read_only"
@@ -8888,7 +9115,11 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
                        extra_js=_DS_FACTS_JS, headers=READ_ONLY_HEADERS if read_only else None)
     # The shared check at every window at or above the display floor; under it the page is
     # drawn as at the floor and the document scrolls by design (the layout rules' ``floor``).
-    problems = (ui_problems([s for s in seen if at_floor(s["size"])])
+    floor = [s for s in seen if at_floor(s["size"])]
+    # Its views walk no focus, its focus stops do (`datasets_states.state_stops`): each asked the
+    # rules it measured (the recheck of LR1, R2-PROBE-1).
+    problems = (ui_problems([s for s in floor if focus_measured(s)])
+                + ui_problems([s for s in floor if not focus_measured(s)], rules=UI_RULES_UNFOCUSED)
                 + layout_problems(seen, pages=("datasets",)))
     assert not problems, "\n".join(problems)
     tags = [tag for tag, _steps in views(state, read_only=read_only, found=found)]

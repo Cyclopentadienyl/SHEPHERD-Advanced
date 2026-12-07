@@ -678,7 +678,13 @@ def test_the_grey_views_keep_the_package_fact_whole_under_wider_type_and_zoom_in
     ``SHEP_SHOTS`` when set."""
     pytest.importorskip("torch")
     from src.webui.app import create_gradio_app, mount_options
-    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_problems, walk_ui
+    from tests.fixtures.browser import (
+        UI_RULES_UNFOCUSED,
+        layout_problems,
+        node_with_playwright,
+        ui_problems,
+        walk_ui,
+    )
     from tests.fixtures.models_states import VIEWS, build_world, use_state
     from tests.fixtures.served_page import served
 
@@ -713,7 +719,9 @@ def test_the_grey_views_keep_the_package_fact_whole_under_wider_type_and_zoom_in
     # No gate line is filtered out (the review of LR1: Recorded results' mode note, the
     # measurement's help text drawn on the page, was excused here by its words; it is the known base
     # defect H1 of LR1_FINDINGS.md, LR3b's to fix, and fails this test until then).
-    found = layout_problems(seen, pages=("models",)) + ui_problems(seen)
+    # Its stops walk no focus (``focus: False``): the focus rules are not asked of them (the recheck of
+    # LR1, R2-PROBE-1: asked, they passed on data never measured).
+    found = layout_problems(seen, pages=("models",)) + ui_problems(seen, rules=UI_RULES_UNFOCUSED)
     (shots / "findings-wider-type.txt").write_text("\n".join(found), encoding="utf-8")
     assert found == [], "\n".join(found)
     whole = "Measured on another server · package demo-disease-20261202"
@@ -1745,6 +1753,7 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import (
         READ_ONLY_HEADERS,
+        UI_RULES_UNFOCUSED,
         layout_problems,
         node_with_playwright,
         repeat_problems,
@@ -1829,7 +1838,8 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     record([finding("shape-pin", f"a box {g} px under the line above it (16 to 24 px pinned)",
                     where=f"models {s.get('tag')} {s['size']}", stop=s)
             for s, g in gaps if g is not None and not 15.5 <= g <= 24.5])
-    found = layout_problems(seen, pages=("models",)) + ui_problems(seen) + repeat_problems(seen)
+    found = (layout_problems(seen, pages=("models",)) + ui_problems(seen, rules=UI_RULES_UNFOCUSED)
+             + repeat_problems(seen))                      # no stop walks its focus (R2-PROBE-1)
     (shots / "findings.txt").write_text("\n".join(found), encoding="utf-8")
     assert found == [], "\n".join(found)
     assert gaps, seen

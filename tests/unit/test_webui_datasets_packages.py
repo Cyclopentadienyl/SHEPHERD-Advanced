@@ -1259,6 +1259,8 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
         READ_ONLY_HEADERS,
+        UI_RULES_UNFOCUSED,
+        focus_measured,
         layout_problems,
         node_with_playwright,
         repeat_problems,
@@ -1300,7 +1302,12 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
                 seen += found
     # Each fingerprint once where the package panel holds the details' place (the workspace's
     # details say the selected row's fingerprint again beside it, as they did before this lane).
-    problems = (ui_problems(seen) + layout_problems(seen, pages=("datasets",))
+    # The focus rules of the stops that walked their focus (each state's first window, as the
+    # operator), the others' without them (the recheck of LR1, R2-PROBE-1: asked of a stop that walked
+    # no focus, they passed on data never measured).
+    problems = (ui_problems([s for s in seen if focus_measured(s)])
+                + ui_problems([s for s in seen if not focus_measured(s)], rules=UI_RULES_UNFOCUSED)
+                + layout_problems(seen, pages=("datasets",))
                 + repeat_problems([s for s in seen if s["tag"] not in ("openers",
                                                                        "transfer-unset",
                                                                        "import-done")]))

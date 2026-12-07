@@ -50,7 +50,8 @@ CLASSES = (GATE, VISUAL, COPY)
 #: The run's report (a JSON-lines file every review entry of the run is appended to).
 REPORT_ENV = "SHEP_REVIEW_REPORT"
 #: A folder of the base revision's screenshots, each under its stop's state and condition by the
-#: walk's name (``<state>/<condition>/<page>…_<w>x<h>.png``; a stop with no state, ``none``).
+#: walk's name (``<state>/<condition>/<page>…_<w>x<h>.png``; a stop with no state, ``none``): the
+#: folder a base run's walk was given for its shots (`browser.walk_ui`'s ``shots``), as it is.
 BASE_ENV = "SHEP_REVIEW_BASE"
 #: What an entry says when no screenshot of the base revision's is at hand.
 NO_BASE = "no base shot"
@@ -127,8 +128,11 @@ RULES: dict[str, tuple[str, str]] = {
                         "LR1: sideways-region was visual review at every width)"),
     "cue-contrast": (VISUAL, "shape: a sideways frame's shade under 3:1 against the frame at its darkest (BACKLOG 100 "
                              "(b)'s question, whether the shade is enough; the cue's presence is scroll-cue's gate)"),
-    "tab-reach": (GATE, "focus lost: an enabled control the real Tab from the page's start never reaches (the "
-                        "review of LR1; the skill's §12)"),
+    "tab-reach": (GATE, "focus lost: an enabled control the real Tab from the page's start never reaches once the "
+                        "focus went round the page (the review of LR1; the skill's §12), or a walk that could not "
+                        "measure it, said as not measured"),
+    "left-open": (GATE, "covered: a select's option list the real Tab opened stays drawn after the focus left the "
+                        "select, over what lies under it (the recheck of LR1, R2-TAB-1; Gradio 6.30's lists)"),
     "sideways-region": (VISUAL, "shape: a region of anything but a table or a picture scrolls sideways (the skill's "
                                 "§2: forms and prose reflow instead; its cue is scroll-cue's and its keys and wheel "
                                 "scroll-relation's, both the gate's; the old sideways-scroll failed on it, "
@@ -203,12 +207,20 @@ def finding(rule: str, text: str, *, where: str, line: str | None = None,
 _DIFFS: dict[tuple[str, str], Any] = {}
 
 
+def stop_folder(root: str | Path, state: str | None, condition: str | None) -> Path:
+    """**The one layout of a walk's screenshots** (``<state>/<condition>/`` under `root`; a stop with
+    no state, ``none``; the baseline, ``baseline``): where `browser.walk_ui` writes a stop's shot and
+    where `base_shot` looks the base's up, so a base run's shots folder is a base folder as it is
+    (the recheck of LR1, R2-DOC-2: the lookup had this layout and the walk wrote its shots flat)."""
+    return Path(root) / (state or "none") / (condition or "baseline")
+
+
 def base_shot(folder: str | Path, shot: str, stop: dict[str, Any] | None) -> Path:
     """Where the base revision's screenshot of a stop's `shot` lies in `folder` (`BASE_ENV`): under
-    the stop's state and condition (the review of LR1: by its name alone, a DejaVu Sans stop was
-    compared with the baseline's shot and an empty state's with a configured one's)."""
+    the stop's state and condition (`stop_folder`; the review of LR1: by its name alone, a DejaVu
+    Sans stop was compared with the baseline's shot and an empty state's with a configured one's)."""
     stop = stop or {}
-    return Path(folder) / (stop.get("state") or "none") / (stop.get("condition") or "baseline") / Path(shot).name
+    return stop_folder(folder, stop.get("state"), stop.get("condition")) / Path(shot).name
 
 
 def _base(shot: str | None, report: Path | None, stop: dict[str, Any] | None = None) -> Any:
@@ -356,5 +368,6 @@ def walk_review(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 __all__ = ["BASE_ENV", "CLASSES", "COPY", "GATE", "NO_BASE", "REPORT_ENV", "RULES", "VISUAL", "base_shot", "cls",
+           "stop_folder",
            "copy_review", "finding", "gate_lines", "read", "record", "review_lines", "review_options",
            "review_separators", "visual_review", "walk_review"]

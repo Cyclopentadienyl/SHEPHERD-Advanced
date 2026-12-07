@@ -194,7 +194,7 @@ def test_in_a_browser_each_condition_is_produced_as_its_stop_names_it(tmp_path):
     by = {s["condition"]: s for s in seen}
     assert by["text-200"]["read"]["medium"] == "32px" and by["text-200"]["read"]["text"]["size"] == \
         by["baseline"]["read"]["text"]["size"]
-    floor = {name: [f for f in ui_findings([by[name]]) if f["rule"] == "text-floor"]
+    floor = {name: ui_findings([by[name]], rules=("text-floor",))      # its stops walked no focus
              for name in ("baseline", "text-200", "text-200-style")}
     assert floor["text-200"] and all(f["class"] == GATE and "under 28 px" in f["text"] for f in floor["text-200"]), \
         floor["text-200"]
@@ -219,7 +219,7 @@ const LOOK_JS = __LOOK_JS__;
       <p><button id="mark-btn" disabled aria-describedby="mark-why">Stop</button> <span id="mark-why">○</span></p>
     </div></div></div></body></html>`);
   await page.evaluate(LOOK_JS);
-  console.log(JSON.stringify(await page.evaluate(() => window.__shepLook.relations().adjacency)));
+  console.log(JSON.stringify(await page.evaluate(async () => (await window.__shepLook.relations()).adjacency)));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
