@@ -7246,6 +7246,8 @@ __TOGGLE_WALK__
         <div style="position: relative"><button type="button" id="tg-away" aria-expanded="false" aria-controls="tg-away-pop">More ›</button>
           <div id="tg-away-pop" role="dialog" aria-label="More" hidden style="position: absolute; left: 0; top: 30px; background: #fff; border: 1px solid #ccc; z-index: 3">
             <p>More words.</p></div></div>
+        <span class="tg-chg"><span id="tg-edit-key" hidden>Change to</span><button type="button" id="tg-edit" aria-expanded="false" aria-controls="tg-edit-key">Change…</button><input id="tg-edit-box" aria-label="New folder" hidden></span>
+        <span class="tg-chg"><span id="tg-stuck-key" hidden>Open for good</span><button type="button" id="tg-stuck" aria-expanded="false" aria-controls="tg-stuck-key">Open…</button><input id="tg-stuck-box" aria-label="Kept open" hidden></span>
         <button type="button" id="sk-ok" style="margin-top: 16px">Not under the bar</button>
       </div>
       <button type="button" id="sk-btn" style="position: absolute; left: 20px; top: 960px; height: 32px">Under the bar</button>
@@ -7262,6 +7264,15 @@ __TOGGLE_WALK__
     document.getElementById('tg-blur').addEventListener('click', (e) => {
       const b = e.currentTarget, open = b.getAttribute('aria-expanded') === 'true';
       b.setAttribute('aria-expanded', String(!open)); document.getElementById('tg-part').hidden = open; b.blur(); });
+    // Two openers that hide themselves as they open, their box in their place, the focus in it (Data
+    // locations' Change…): one Escape closes again (usable), one nothing closes (left open).
+    for (const id of ['tg-edit', 'tg-stuck']) {
+      const b = document.getElementById(id), box = document.getElementById(`${id}-box`), key = document.getElementById(`${id}-key`);
+      const set = (open) => { b.hidden = open; box.hidden = !open; key.hidden = !open;
+        b.setAttribute('aria-expanded', String(open)); (open ? box : b).focus(); };
+      b.addEventListener('click', () => set(true));
+      if (id === 'tg-edit') { box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { set(false); } }); }
+    }
     // Two "Details ›" openers of a dialog (the dialog pattern, as Training's popovers): one moves
     // the focus into its own dialog when it opens (usable), one sends it outside it (lost).
     for (const [id, to] of [['tg-dlg', 'tg-dlg-x'], ['tg-away', 'sk-ok']]) {
@@ -7282,6 +7293,10 @@ __TOGGLE_WALK__
   await page.keyboard.press('Tab');
   out.focus = await page.evaluate(() => window.__shepLook.focusWalk());
   out.toggles = await toggleWalk(page, () => page.waitForTimeout(50), 10);
+  // What the toggle walk left: each self-hiding opener drawn again and closed, or still open.
+  out.afterToggles = await page.evaluate(() => Object.fromEntries(['tg-edit', 'tg-stuck'].map((id) => [id, {
+    expanded: document.getElementById(id).getAttribute('aria-expanded'),
+    boxShown: !document.getElementById(`${id}-box`).hidden }])));
   const window_ = async (listen) => {
     if (listen) {
       await page.evaluate(() => window.addEventListener('resize', () => {
@@ -7383,6 +7398,15 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
     assert away and [f for f in away[0]["focus"] if "opened" in f and "#sk-ok" in f], seen["toggles"]
     good = [t for name, t in toggles.items() if "#tg-good" in name]
     assert good and not good[0]["changed"] and not good[0]["focus"], seen["toggles"]
+    # An opener that hides itself as it opens (Data locations' Change…; LR1's pass condition): the
+    # focus in the box it shows is kept, and the walk closes it again by Escape, so no stop after it
+    # sees it open; one that Escape does not close is left open and said (toggle-keeps).
+    edit = [t for name, t in toggles.items() if "#tg-edit" in name]
+    assert edit and edit[0].get("closedBy") == "Escape" and not edit[0]["focus"], seen["toggles"]
+    assert seen["afterToggles"]["tg-edit"] == {"expanded": "false", "boxShown": False}, seen["afterToggles"]
+    stuck = [t for name, t in toggles.items() if "#tg-stuck" in name]
+    assert stuck and stuck[0].get("left") == "open" and not stuck[0]["focus"], seen["toggles"]
+    assert seen["afterToggles"]["tg-stuck"] == {"expanded": "true", "boxShown": True}, seen["afterToggles"]
     assert seen["reflowKept"]["kept"] and not seen["reflowKept"]["changed"], seen["reflowKept"]
     assert not seen["reflowLost"]["kept"] and seen["reflowLost"]["changed"], seen["reflowLost"]
     # Their classes: every one the gate's but the closing punctuation's shape (visual review).
@@ -7390,6 +7414,9 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
             "relations": rel, "toggles": seen["toggles"], "reflow": {**seen["reflowLost"], "from": "1350x1000"},
             "focus": seen["focus"]}
     found = layout_findings([stop])
+    keeps = [f["text"] for f in found if f["rule"] == "toggle-keeps"]
+    assert [t for t in keeps if "#tg-stuck" in t and "neither it nor Escape" in t], keeps
+    assert not [t for t in keeps if "#tg-edit" in t], keeps
     by = {(f["rule"], f["class"]) for f in found}
     for rule in ("hint-order", "target-size", "sliver", "chain-break", "punct-split", "unsafe-output",
                  "toggle-keeps", "reflow-keeps"):

@@ -2177,6 +2177,12 @@ LOOK_JS = r"""
     t.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     const r = t.getBoundingClientRect(), v = viewPart(t, r);
     return v.width > 1 && v.height > 1 ? { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 } : null; };
+  /* The focus stops drawn before a toggle's click (`toggleMark`): one the click draws and puts the
+     focus on is what the toggle opened (a dialog's first control, the box a Change… shows in its own
+     place, Data locations' rows), kept, as the dialog pattern and an edit in place ask. */
+  let drawnBefore = null;
+  const toggleMark = () => { drawnBefore = new WeakSet([...document.querySelectorAll(FOCUS_STOP)].filter((e) => drawn(e)));
+    return true; };
   const toggleFocus = (i) => { const t = walkToggles[i], a = document.activeElement;
     const on = !!a && a !== document.body && a !== document.documentElement;
     // A toggle that opens a dialog of its own (its ``aria-controls`` a dialog, drawn) moves the focus
@@ -2186,8 +2192,10 @@ LOOK_JS = r"""
       .map((id) => document.getElementById(id))
       .find((d) => d && d.matches('[role=dialog], [role=alertdialog], dialog') && drawn(d));
     const inDialog = on && !!dialog && dialog.contains(a);
-    return { kept: !!t && on && (a === t || t.contains(a) || a.contains(t) || inDialog),
-             now: on ? named(a) : 'nothing', ...(inDialog ? { dialog: named(dialog) } : {}) }; };
+    const opened = on && !!drawnBefore && a.matches(FOCUS_STOP) && !drawnBefore.has(a);
+    return { kept: !!t && on && (a === t || t.contains(a) || a.contains(t) || inDialog || opened),
+             now: on ? named(a) : 'nothing', ...(inDialog ? { dialog: named(dialog) } : {}),
+             ...(opened && !inDialog ? { opened: named(a) } : {}) }; };
   /* A reflow (LR1d, ``reflow-keeps``): `reflowPrep` puts the focus on a field in view (else a
      button), as a reader's would be, and keeps what was entered; `reflowRead` says whether the
      window's change kept the focus there and changed nothing entered or chosen. */
@@ -2395,7 +2403,7 @@ LOOK_JS = r"""
                         shownPage, regions, stageHint, choices, check, focusWalk, repeats, tops, textBox,
                         words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide, relations,
                         cueX, scrollRegions, scrollPos, scrollKeyPrep, wheelPoint, trapPrep, trapRead,
-                        scrollBack, unsafe, formState, stateDiff, toggles, toggleAt, toggleFocus, reflowPrep,
+                        scrollBack, unsafe, formState, stateDiff, toggles, toggleAt, toggleMark, toggleFocus, reflowPrep,
                         reflowRead, scrollsSave, scrollsRestore };
 })();
 """
@@ -2561,7 +2569,21 @@ const toggleWalk = async (page, wait, n) => {
     const before = await L('formState'), seen = { name: t.name, changed: [], focus: [] };
     for (const step of ['opened', 'closed again']) {
       const at = await L('toggleAt', t.i);
-      if (!at) { seen.gone = step; break; }
+      if (!at) {
+        seen.gone = step;
+        if (step === 'closed again') {
+          // A toggle that hides itself as it opens (a Change… whose box takes its place, Data
+          // locations' rows) cannot be clicked again: the walk closes what it opened the reader's
+          // other way, Escape, so no stop after this one is measured with it open (LR1's pass
+          // condition: the next stop's reads saw the row the walk had left open). One Escape does
+          // not close either is left open, and said (`toggle-keeps`).
+          await page.keyboard.press('Escape');
+          await wait();
+          if (await L('toggleAt', t.i)) { seen.closedBy = 'Escape'; } else { seen.left = 'open'; }
+        }
+        break;
+      }
+      await L('toggleMark');
       await page.mouse.click(at.x, at.y);
       await wait();
       const now = await L('formState');
@@ -3572,6 +3594,9 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
             for toggle in stop.get("toggles") or ():
                 for what in (*toggle.get("changed", ()), *toggle.get("focus", ())):
                     found("toggle-keeps", f"{toggle['name']} {what}")
+                if toggle.get("left") == "open":
+                    found("toggle-keeps", f"{toggle['name']} hides itself as it opens and neither it nor Escape "
+                                          "closes what it opened: the stops after this one see it open")
         reflow = stop.get("reflow")
         if "reflow-keeps" in rules and reflow:
             if not reflow.get("kept"):
