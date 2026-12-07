@@ -63,13 +63,22 @@ RULES: dict[str, tuple[str, str]] = {
     "help-on-page": (GATE, "a hint on the wrong target: a help text drawn on the page (875)"),
     "pointer-words": (GATE, "a hint on the wrong target: words that point at a reason drawn elsewhere (882-906)"),
     "dimmed-words": (GATE, "a hint on the wrong target: a dimmed control's words name its state (882-906)"),
-    "disabled-reason": (GATE, "a hint on the wrong target: a dimmed control with no reason by it (959-963, 1252-1293)"),
+    "adjacency": (GATE, "a hint on the wrong target: a dimmed control's aria-describedby missing, not drawn, not "
+                        "worded, not next in reading order, or not seen with it when either is brought into view "
+                        "(LR1c; it replaces disabled-reason's verdict, which read a reason by its place, "
+                        "959-963, 1252-1293)"),
+    "reach": (GATE, "data unreachable: a folded fact more than one activation away, or its toggle not drawn (LR1c)"),
+    "next-step": (GATE, "data unreachable: a primary action and its line not seen together when either is brought "
+                        "into view (LR1c; the skill's §2, When room runs out)"),
+    "scroll-relation": (GATE, "the scroll relation: a region the keyboard or the wheel does not scroll, focus "
+                              "trapped in it, or a sideways frame in another (LR1c; real keys, wheel and Tab)"),
     "in-view": (GATE, "data unreachable: drawn past the window in no scroll region (937-941, 1068-1090)"),
     "scroll-cue": (GATE, "covered: a region with more and no cue, a line under the edge with none (942-950, 1091-1137)"),
     "token-break": (GATE, "data not whole: a token broken against its text role (964, 1294-1333)"),
     "chain-break": (GATE, "data not whole: a chip or a fact of a chain broken (966-969, 1367-1418)"),
-    "sideways-scroll": (GATE, "data unreachable: a region scrolling sideways with no cue in words (1180-1194); "
-                              "its restatement by the skill's §2 sideways frame is LR1c's"),
+    "sideways-scroll": (GATE, "data unreachable: the skill's §2 sideways frame, restated by LR1c: a table whose "
+                              "rows lose their identity at the frame's far end (was: any region scrolling sideways "
+                              "with no cue in words, 1180-1194; the cue is scroll-cue's, the keys scroll-relation's)"),
     "tab-groups": (GATE, "an operation: the research tabs out of order, or anything but a tab in the tablist "
                          "(470-471, 912-930, 2292-2294, 2302-2303)"),
     "floor": (GATE, "data unreachable: at or above the floor the page scrolls sideways, or side by side the "
@@ -93,6 +102,12 @@ RULES: dict[str, tuple[str, str]] = {
                               "misleads (LR-S O2)"),
     "reason-repeat": (VISUAL, "shape: a cause's whole reason said twice on a screen (2282-2285); a gate finding "
                               "only where it misleads (LR-S O2)"),
+    "reason-place": (VISUAL, "shape: a dimmed control's reason not on its line or within its height under it "
+                             "(disabled-reason's reading by place, LR1c: a reason moved under its button is usable, "
+                             "UI-SW-ER3 C)"),
+    "shape-pin": (VISUAL, "shape: a page test's pinned arrangement (a same top, an unchanged box, one line, an "
+                          "end within 1 px), reported where its shape differs (LR1c: the drawer, Codex's 36c4f4d "
+                          "item 3; the toolbar's Order, _TOOLBAR_JS; LR1f for the rest)"),
     "sep-end": (VISUAL, "shape: a separator ending a line (965, 1352-1365); every fact stays whole and in view "
                         "(LR-S O2, the PLAN's §5.2)"),
     # The shared UI measurement check (`browser.ui_problems`).
@@ -221,6 +236,15 @@ def review_lines(found: Iterable[dict[str, Any]]) -> list[str]:
     return [f["line"] for f in found if f["class"] != GATE]
 
 
+def visual_review(rule: str, where: str, texts: Iterable[str],
+                  report: str | Path | None = None) -> list[dict[str, Any]]:
+    """**A page test's shape findings, visual review** (`rule` a visual-review rule of `RULES`, e.g.
+    ``shape-pin``): each written to the report as `copy_review` writes words; never fails."""
+    if cls(rule) != VISUAL:
+        raise ValueError(f"{rule} is not a visual-review rule")
+    return record([finding(rule, text, where=where) for text in texts], report)
+
+
 def copy_review(rule: str, where: str, texts: Iterable[str],
                 report: str | Path | None = None) -> list[dict[str, Any]]:
     """**A wording test's review findings** (`rule` a copy- or visual-review rule of `RULES`):
@@ -270,4 +294,4 @@ def walk_review(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 __all__ = ["BASE_ENV", "CLASSES", "COPY", "GATE", "NO_BASE", "REPORT_ENV", "RULES", "VISUAL", "cls",
            "copy_review", "finding", "gate_lines", "read", "record", "review_lines", "review_options",
-           "walk_review"]
+           "visual_review", "walk_review"]

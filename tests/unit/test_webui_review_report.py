@@ -34,13 +34,17 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The PLAN's §5.2, restated here apart from `review.RULES` so that a rule moved from one class
 #: to the other is a change of both (the skill's §12 lists the same).
 _GATE = {"narrow-box", "overlap", "clipped", "empty-region", "help-on-page", "pointer-words",
-         "dimmed-words", "disabled-reason", "in-view", "scroll-cue", "token-break", "chain-break",
+         "dimmed-words", "in-view", "scroll-cue", "token-break", "chain-break",
          "sideways-scroll", "tab-groups", "floor", "settle", "page-sideways", "region-nested",
          "regions-per-area", "focus-covered", "focus-cue", "text-floor", "field-border", "label-cut",
-         "stage-hint", "option-unique", "verbatim-source", "literal-escape"}
+         "stage-hint", "option-unique", "verbatim-source", "literal-escape",
+         # LR1c's relations (the PLAN's §7): adjacency replaces disabled-reason's verdict.
+         "adjacency", "reach", "next-step", "scroll-relation"}
 _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "row-top",
            "row-control-top", "row-height", "tab-lines", "edge-heading", "notice-repeat",
-           "reason-repeat", "sep-end", "fingerprint-repeat"}
+           "reason-repeat", "sep-end", "fingerprint-repeat",
+           # LR1c: disabled-reason's reading by place, and the page tests' pinned shapes.
+           "reason-place", "shape-pin"}
 _COPY = {"type-scale", "upper-case", "label-styles", "option-separators", "help-budget", "semicolons",
          "banned-words", "lengths", "option-length"}
 

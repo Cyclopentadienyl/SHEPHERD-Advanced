@@ -693,15 +693,22 @@ rules (`layout_problems`) are measured in the same walk and, with the **first-us
 the same window turned, 1080 × 1920, 1440 × 2560 and 1850 × 960 again) in all three states, first use, empty and
 configured, and configured as a read-only viewer (`test_every_page_of_every_state_has_no_layout_finding`); a page's
 change runs them on its own pages at first use and configured. **Gate rules**, held at zero: narrow-box, overlap,
-clipped, empty-region, help-on-page, pointer-words, dimmed-words, tab-groups' order and content, in-view, scroll-cue,
-disabled-reason (adjacency by data, §2), token-break, chain-break (units read from the renderer's markup, not inferred
-from " · "), the sideways rule restated by §2, floor (at or above the floor the page never scrolls sideways and, side by
+clipped, empty-region, help-on-page, pointer-words, dimmed-words, tab-groups' order and content, in-view, scroll-cue
+(its cue read as drawn in each axis), the relations (LR1c, read after the stop's screenshot, every scroll put back):
+adjacency (a dimmed control's `aria-describedby` words exist, are drawn and worded, next in reading order with no other
+control between, seen with it when either is brought into view, its phrase pointing at a reason that is there), reach
+(a folded fact one activation away, its toggle drawn), next-step (a primary action and its line seen together when either
+is brought into view), scroll-relation (each region scrolled by real keys and the wheel, Tab leaving it, no sideways
+frame in another), token-break, chain-break (units read from the renderer's markup, not inferred
+from " · "), the sideways rule restated by §2 (a table's rows keep their identity at the frame's far end), floor (at or above the floor the page never scrolls sideways and, side by
 side, the frame never scrolls; its old branch below the floor is retired, and "no window drawn larger than itself", §1.1,
 is LR2g's), and settle (a stop is measured once three frames in a row are the same, read at every frame, and one that
 never holds still is a finding); and of the shared UI check, the page's sideways scroll, nested or doubled regions,
 focus covered or under 3:1, text under the floor, field borders under 3:1, a label its field cuts and the stage hint.
 **Visual-review rules**, reported: beside, orphan, centred, split-group, edge, wrap-end, row-top, row-control-top,
-row-height, tab-lines (the tabs on one line, a separator at a line's start), edge-heading, notice-repeat,
+row-height, tab-lines (the tabs on one line, a separator at a line's start), reason-place (a dimmed control's reason
+not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
+pinned arrangement, LR1c and LR1f), edge-heading, notice-repeat,
 reason-repeat, sep-end and LR1's rule for a line led by closing punctuation, its mirror (each a gate finding where it
 misleads, above), and `repeat_problems`' repeats with their reasons; **copy review**: the type scale's sizes and
 weights, upper case, label styles, an option's length and separators, and the wording tests' budgets, semicolons and

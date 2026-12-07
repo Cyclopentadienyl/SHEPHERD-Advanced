@@ -104,6 +104,13 @@ the walk's report (``review.jsonl`` beside its stops, named in each stop with
 its screenshot, state and condition) and the run's, never failing and never
 dropped. The floor rule's branch below the floor is retired (LR-S O3, O5).
 
+**The relations** (LR1c; the skill's §2 and §12): after a stop's screenshot `LOOK_JS`'
+``relations`` (adjacency, reach, next step, the sideways frame's rows, no sideways frame in
+another) brings parts into view by the browser's own scroll and reads what is seen by a hit test,
+every scroll put back; and `SCROLL_WALK_JS` scrolls each region by real keys and the wheel and
+Tabs out of it (`scroll_lines`). Their findings are gate rules of `layout_findings`; where a
+reason stands (``reason-place``: the old ``disabled-reason``'s reading by place) is visual review.
+
 **Verified independently** (LR1b; LR-E2, the skill's §12): the walk shares the
 components' marks (`WALK_MARKS`) and the browser's basic primitives (line
 boxes, a box's own scroller, computed styles as drawn), and every gate verdict
@@ -454,6 +461,46 @@ LOOK_JS = r"""
     return boxes.some((a, i) => boxes.some((b, j) => j > i
       && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.height, b.height)
       && (a.right <= b.left + 1 || b.right <= a.left + 1)));
+  };
+  /* **A cue as drawn** (LR1b, LR1c; the skill's §2), read from computed styles, never from a
+     mark the layout pass sets: an inset shadow on one side of a box (`insetAt`: a negative
+     offset towards that side, in a colour that shows), a mask over it, a shade (a gradient
+     background layer fixed to the frame, ``background-attachment: scroll``, at that edge, with
+     a colour that shows: the Results table's), or words just before it that say it scrolls
+     (``shep-rs-cue``). `cueX` names the cue on the side where more lies sideways, or null. */
+  const layersOf = (v) => { const out = []; let depth = 0, cur = '';
+    for (const ch of String(v)) {
+      if (ch === '(') { depth += 1; } else if (ch === ')') { depth -= 1; }
+      if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else { cur += ch; }
+    }
+    out.push(cur.trim()); return out; };
+  const insetAt = (e, side) => layersOf(getComputedStyle(e).boxShadow).some((part) => {
+    if (!/\binset\b/.test(part)) { return false; }
+    const c = parse(part), px = (part.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g) || []).map(parseFloat);
+    if (!c || c.a <= 0.05 || px.length < 2) { return false; }
+    return { bottom: px[1] < 0, top: px[1] > 0, right: px[0] < 0, left: px[0] > 0 }[side];
+  });
+  const maskedBox = (e) => { const s = getComputedStyle(e), m = s.maskImage || s.webkitMaskImage;
+    return !!m && m !== 'none'; };
+  const shadeAt = (e, side) => {
+    const s = getComputedStyle(e), images = layersOf(s.backgroundImage);
+    const at = layersOf(s.backgroundAttachment), xs = layersOf(s.backgroundPositionX);
+    return images.some((img, i) => {
+      if (!/gradient\(/.test(img) || (at[i % at.length] || 'scroll') !== 'scroll') { return false; }
+      const x = (xs[i % xs.length] || '0%').trim();
+      const edge = side === 'right' ? /^(100%|right)/.test(x) : /^(0%|0px|left)/.test(x);
+      const shows = (img.match(/rgba?\([^)]*\)/g) || []).map(parse).some((c) => c && c.a > 0.05 && c.a < 1);
+      return edge && shows;
+    });
+  };
+  const cueX = (g) => {
+    const before = g.previousElementSibling;
+    if (before && before.matches('.shep-rs-cue') && drawn(before) && shown(before)) { return 'words'; }
+    if (maskedBox(g)) { return 'mask'; }
+    const side = g.scrollLeft < g.scrollWidth - g.clientWidth - 1 ? 'right' : 'left';
+    if (insetAt(g, side)) { return 'shadow'; }
+    if (shadeAt(g, side)) { return 'shade'; }
+    return null;
   };
   /* The stage hint (the shell's, after the research pages' tablist), when
      drawn: its words, whether it lies inside the row and off every tab, is
@@ -1032,8 +1079,7 @@ LOOK_JS = r"""
     // An element's padding box: where its overflow is cut or scrolled.
     const pad = (e) => { const r = e.getBoundingClientRect(), left = r.left + e.clientLeft, top = r.top + e.clientTop;
       return { left, top, right: left + e.clientWidth, bottom: top + e.clientHeight }; };
-    const masked = (e) => { const s = getComputedStyle(e), m = s.maskImage || s.webkitMaskImage;
-      return !!m && m !== 'none'; };
+    const masked = maskedBox;
     const say = (e) => clip((e.innerText || e.getAttribute('aria-label') || e.value || e.getAttribute('placeholder')
       || e.id || '').trim(), 30);
     // A box drawn as no box (``display: contents``: Gradio's blocks and forms around a field)
@@ -1068,11 +1114,7 @@ LOOK_JS = r"""
     // shadow at the region's foot (a negative vertical offset) in a colour that shows, read from
     // its computed box-shadow, never from the mark the layout pass sets (the pass may set its mark
     // and draw nothing, or draw a cue its mark does not say).
-    const edgeCue = (e) => String(getComputedStyle(e).boxShadow).split(/,(?![^(]*\))/).some((part) => {
-      if (!/\binset\b/.test(part)) { return false; }
-      const c = parse(part), px = part.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [];
-      return !!c && c.a > 0.05 && px.length > 1 && parseFloat(px[1]) < 0;
-    });
+    const edgeCue = (e) => insetAt(e, 'bottom');
     // A heading or a field's label (what a region must not end at alone, R-CUE).
     const HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading], legend, [data-testid="block-info"]';
     // What a page draws, each line of text and each control, with the element it belongs to.
@@ -1217,8 +1259,10 @@ LOOK_JS = r"""
           }
         }
       }
-      const before = g.previousElementSibling;
-      if (sx && !masked(g) && !(before && before.matches('.shep-rs-cue') && visible(before) && drawn(before))) {
+      // Sideways (LR1c, the skill's §2 sideways frame: "an edge cue on each side shows where more
+      // lies"): a cue on the side where more lies, as drawn (`cueX`), else the content past that
+      // edge is found.
+      if (sx && !cueX(g)) {
         const right = mine.filter((it) => scroller(it.el, 'x') === g && it.r.right > box.right + 1)
           .sort((a, b) => a.r.left - b.r.left);
         if (right.length) {
@@ -1227,21 +1271,10 @@ LOOK_JS = r"""
         }
       }
     }
-    // sideways: a region whose drawn content runs past its right edge (it scrolls sideways), a
-    // mask or not (the shell's automatic sideways mask hid a table wider than its frame: the
-    // sweep's L7, fixer A's item 6); a region that says in words that it scrolls sideways (a
-    // drawn ``shep-rs-cue`` just before it: Compare's columns, one per result) is meant to.
-    for (const g of boxes) {
-      if (!(scrolls(g, 'x') && g.scrollWidth > g.clientWidth + 1)) { continue; }
-      const before = g.previousElementSibling;
-      if (before && before.matches('.shep-rs-cue') && visible(before) && drawn(before)) { continue; }
-      const box = pad(g), right = items.filter((it) => g.contains(it.el) && scroller(it.el, 'x') === g
-        && it.r.right > box.right + 1).sort((a, b) => a.r.left - b.r.left);
-      if (right.length) {
-        out.sideways.push(`${named(g)} scrolls sideways: ${Math.round(Math.max(...right.map((it) => it.r.right)) - box.right)} px `
-          + `of its content past its right edge (first: "${clip(right[0].t, 30)}")`);
-      }
-    }
+    // sideways: the skill's §2 sideways frame, restated as a relation (LR1c): no longer "a region
+    // scrolls sideways at all" (a frame with its cue, keyboard and the row's identity is the
+    // design's), but its conditions, read in `relations` (the row's identity at the frame's far
+    // end, no frame nested in a frame of its axis) and by the walk's own keys (`SCROLL_WALK_JS`).
     // clipped text
     const cutAt = new Set();
     for (const x of texts) {
@@ -1531,6 +1564,345 @@ LOOK_JS = r"""
       }
     }
   };
+  /* **The relations** (LR1c; the skill's §2 and §12, the PLAN's §7 LR1c): what a reader must be
+     able to do, read from the browser, never a shape. Each brings a part into view by the
+     browser's own scroll (``scrollIntoView``, instant), reads what is seen by a hit test
+     (`document.elementsFromPoint`) inside every box that clips or scrolls it, and puts every
+     scroll back as it was; run after a stop's screenshot (`UI_WALK_JS`), so nothing it moves is
+     in the stop's picture.
+     - adjacency: each dimmed button (`dimmedOf`) has an ``aria-describedby`` naming words that
+       exist, are drawn and say something; they come next in reading order (no other control
+       between them, but one described by the same words, a ⓘ or a Copy; just before it is
+       ``readBefore``, the same-bar notice's place, visual review); and they are seen with
+       it when either is brought into view; a phrase (``shep-why``) points at a reason that is
+       there (a notice drawn, a place to open, or a help text with words);
+     - reach: a folded fact is one activation away: a closed disclosure's toggle is drawn and
+       seen, and no closed disclosure holding words lies inside another closed one; a control
+       that unfolds a part (``aria-expanded="false"`` with ``aria-controls``) is drawn and
+       enabled;
+     - nextStep: a primary action (``.primary``, enabled) and the line that says what it does
+       (its ``aria-describedby`` words, a status or live line in its group, else its bar) are
+       seen together when either is brought into view;
+     - sideways (the skill's §2 sideways frame): a table in a frame that scrolls sideways keeps
+       each row's identity (its row header, else its first cell) in view at the frame's far end;
+     - nestX: no frame that scrolls sideways inside another of its axis.
+     The vertical regions' nesting is the shared UI check's (``region-nested``,
+     ``regions-per-area``); their keys, wheel and Tab are the walk's (`SCROLL_WALK_JS`). */
+  const padOf = (e) => { const r = e.getBoundingClientRect(), left = r.left + e.clientLeft, top = r.top + e.clientTop;
+    return { left, top, right: left + e.clientWidth, bottom: top + e.clientHeight }; };
+  /* The part of `r` (an element's box or line) in view: inside the window and the padding box
+     of every ancestor that clips or scrolls it, up to a fixed box. */
+  const viewPart = (e, r) => {
+    let L = Math.max(r.left, 0), T = Math.max(r.top, 0), R = Math.min(r.right, innerWidth), B = Math.min(r.bottom, innerHeight);
+    for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.display === 'contents') { continue; }
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+        const q = padOf(a);
+        if (s.overflowX !== 'visible') { L = Math.max(L, q.left); R = Math.min(R, q.right); }
+        if (s.overflowY !== 'visible') { T = Math.max(T, q.top); B = Math.min(B, q.bottom); }
+      }
+      if (s.position === 'fixed') { break; }
+    }
+    return { left: L, top: T, right: R, bottom: B, width: Math.max(0, R - L), height: Math.max(0, B - T) };
+  };
+  /* What an element is seen by: a control by its box, words by their first line. */
+  const lineOf = (e) => {
+    if (e.matches(INTERACTIVE) || e.matches('input, textarea, select')) { return e.getBoundingClientRect(); }
+    const t = textNodes(e)[0];
+    return t ? t.rects[0] : e.getBoundingClientRect();
+  };
+  /* Seen: half its line's height and some of its width in view, and at that part's middle the
+     top element (the help bubble and an open list aside) is its own, or a ⓘ's cover over it. */
+  const seenNow = (e) => {
+    const r = lineOf(e);
+    if (!r || r.width < 0.5 || r.height < 0.5) { return false; }
+    const v = viewPart(e, r);
+    if (v.height < 0.5 * r.height || v.width < Math.min(r.width, 4)) { return false; }
+    const top = document.elementsFromPoint((v.left + v.right) / 2, (v.top + v.bottom) / 2)
+      .find((t) => !t.closest('#shep-help-bubble, ul.option-list'));
+    return !!top && (e.contains(top) || top.contains(e) || !!top.closest('.shep-i-cover'));
+  };
+  /* Every scroll on `els`' ancestor chains and the document's, to put back. */
+  const keepScrolls = (...els) => {
+    const kept = [], had = new Set(), se = document.scrollingElement;
+    for (const e of els) {
+      for (let a = e; a; a = a.parentElement) {
+        if (had.has(a)) { continue; }
+        had.add(a);
+        if (a.scrollHeight > a.clientHeight || a.scrollWidth > a.clientWidth) { kept.push([a, a.scrollTop, a.scrollLeft]); }
+      }
+    }
+    kept.push([se, se.scrollTop, se.scrollLeft]);
+    return () => { for (const [a, t, l] of kept) { a.scrollTop = t; a.scrollLeft = l; } };
+  };
+  const bring = (e) => e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  /* Whether `a` and `b` are seen together when `a`, then `b`, is brought into view. */
+  const together = (a, b) => {
+    const back = keepScrolls(a, b);
+    try {
+      bring(a);
+      const fromA = seenNow(a) && seenNow(b);
+      back(); bring(b);
+      const fromB = seenNow(a) && seenNow(b);
+      return { fromA, fromB };
+    } finally { back(); }
+  };
+  /* Under an open layer (a drawer: absolute or fixed, no control, not holding it) at its middle. */
+  const underLayer = (e) => {
+    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (r.width < 1 || r.height < 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) { return false; }
+    const t = document.elementFromPoint(x, y);
+    if (!t || e.contains(t) || t.contains(e) || t.closest('.shep-i-cover')) { return false; }
+    for (let p = t; p && p !== document.body; p = p.parentElement) {
+      if (p.contains(e)) { return false; }
+      if (/^(absolute|fixed)$/.test(getComputedStyle(p).position) && !p.matches(INTERACTIVE)) { return true; }
+    }
+    return false;
+  };
+  const hasWords = (e) => /[A-Za-z0-9]/.test(e.innerText || '');
+  const describers = (c) => (c.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
+    .map((id) => [id, document.getElementById(id)]);
+  /* Words drawn on the page (a hidden help text, kept for a screen reader, is not drawn). */
+  const drawnWords = (t) => !!t && drawn(t) && visible(t) && !t.closest('#shep-help-texts, .sr-only, .shep-vh')
+    && hasWords(t);
+  /* The controls drawn between `a` and `b` in reading order (document order), `a`'s own and
+     `b`'s holders aside; [] when `b` does not follow `a`. */
+  const controlsBetween = (a, b) => {
+    const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    w.currentNode = a;
+    for (let n = w.nextNode(); n && n !== b; n = w.nextNode()) {
+      if (a.contains(n) || n.contains(b)) { continue; }
+      if (n.matches(INTERACTIVE) && visible(n) && !n.closest(SKIP)) { out.push(n); }
+    }
+    return out;
+  };
+  const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !a.contains(b);
+  const dimmedOf = (scope) => [...scope.querySelectorAll('button, [role=button]')].filter((b) =>
+    (b.disabled || b.getAttribute('aria-disabled') === 'true') && !b.closest(SKIP) && visible(b) && drawn(b)
+    && !b.matches('.shep-i, .shep-copy, .shep-link, [role=tab]') && !underLayer(b)
+    && b.getBoundingClientRect().width >= 2 && b.getBoundingClientRect().height >= 2);
+  /* A dimmed control and its words, next in reading order: no control between them but one the
+     same words describe, a ⓘ, its cover or a Copy. The words may come just before it: R-WHY's
+     same-bar rule (the owner's D6) draws the cause's own notice in the bar's facts slot, before
+     the controls it names (``data-for``); where they stand is ``reason-place``'s (`relations`'
+     ``readBefore``), visual review. */
+  const readOrder = (c, t) => {
+    const others = (follows(c, t) ? controlsBetween(c, t) : controlsBetween(t, c)).filter((x) => x !== c
+      && !x.matches('.shep-i, .shep-i-cover, .shep-copy')
+      && !(x.getAttribute('aria-describedby') || '').split(/\s+/).includes(t.id));
+    return others.length ? `${others.length} control${others.length > 1 ? 's' : ''} between them in reading order `
+      + `(first: ${named(others[0])} "${clip(others[0].innerText || others[0].value || '', 24)}")` : null;
+  };
+  /* Where a phrase (``shep-why``) points: a notice drawn on the screen, the place it opens, or a
+     help text with words; null when it points at nothing there. */
+  const phraseTo = (p) => {
+    const keys = (p.getAttribute('data-why-notice') || '').split(/\s+/).filter(Boolean);
+    if (keys.length) {
+      const drawnNotice = [...document.querySelectorAll('[data-notice], [data-notice-also]')].some((n) =>
+        `${n.getAttribute('data-notice') || ''} ${n.getAttribute('data-notice-also') || ''}`.split(/\s+/)
+          .some((k) => keys.includes(k)) && drawn(n));
+      return drawnNotice ? 'notice' : (p.getAttribute('data-why-go') ? 'place' : null);
+    }
+    const help = describers(p).map(([, el]) => el).find((el) => el && /[A-Za-z0-9]/.test(el.textContent || ''));
+    return help ? 'help' : null;
+  };
+  const relations = () => {
+    const { tab } = shownPage(), scope = tab || document.body;
+    const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], nestX: [] };
+    // adjacency
+    for (const b of dimmedOf(scope)) {
+      const what = `${named(b)} "${clip(b.innerText || b.getAttribute('aria-label') || '', 24)}"`;
+      const ids = describers(b);
+      const missing = ids.filter(([, el]) => !el).map(([id]) => id);
+      const words = ids.map(([, el]) => el).filter(drawnWords);
+      if (!ids.length) { out.adjacency.push(`${what} dimmed with no aria-describedby: nothing tied to it says why`); continue; }
+      if (missing.length) { out.adjacency.push(`${what} names ${missing.join(', ')} in its aria-describedby, not in the page`); }
+      if (!words.length) {
+        out.adjacency.push(`${what} dimmed and no words its aria-describedby names are drawn (${ids.map(([id]) => id).join(', ')})`);
+        continue;
+      }
+      const t = words.find((w) => !readOrder(b, w)) || words[0];
+      const order = readOrder(b, t);
+      if (order) { out.adjacency.push(`${what} and its words ${named(t)} "${clip(t.innerText, 30)}": ${order}`); }
+      if (!follows(b, t)) { out.readBefore.push(`${what}: its words ${named(t)} "${clip(t.innerText, 30)}" come before it in reading order`); }
+      const seen = together(b, t);
+      if (!seen.fromA || !seen.fromB) {
+        out.adjacency.push(`${what} and its words ${named(t)} "${clip(t.innerText, 30)}" not seen together when `
+          + `${!seen.fromA ? 'the control' : 'the words'} ${!seen.fromA && !seen.fromB ? 'or the other ' : ''}`
+          + 'is brought into view');
+      }
+      const phrase = t.matches('button.shep-why') ? t : t.querySelector('button.shep-why');
+      if (phrase && !phraseTo(phrase)) {
+        out.adjacency.push(`${what}: its phrase "${clip(phrase.innerText, 30)}" points at no reason drawn, place or help text`);
+      }
+    }
+    // reach
+    for (const d of scope.querySelectorAll('details:not([open])')) {
+      if (d.closest(SKIP) || !drawn(d.parentElement || d)) { continue; }
+      const body = [...d.childNodes].filter((n) => !(n.nodeType === 1 && n.tagName === 'SUMMARY'));
+      const says = body.some((n) => /[A-Za-z0-9]/.test(n.textContent || ''));
+      if (!says) { continue; }
+      const outer = d.parentElement && d.parentElement.closest('details:not([open])');
+      if (outer && scope.contains(outer)) {
+        out.reach.push(`${named(d)} "${clip(d.textContent, 30)}" folded inside the folded ${named(outer)}: two activations away`);
+        continue;
+      }
+      const s = [...d.children].find((c) => c.tagName === 'SUMMARY');
+      if (!visible(d) && !(d.parentElement && visible(d.parentElement))) { continue; }
+      if (!s || !drawn(s) || !visible(s) || !hasWords(s)) {
+        out.reach.push(`${named(d)} "${clip(d.textContent, 30)}" folded with no toggle drawn`);
+      }
+    }
+    for (const c of scope.querySelectorAll('[aria-expanded="false"][aria-controls]')) {
+      if (c.closest(SKIP) || c.matches('.shep-i') || c.getAttribute('role') === 'combobox') { continue; }
+      const part = document.getElementById(c.getAttribute('aria-controls'));
+      if (!part || !/[A-Za-z0-9]/.test(part.textContent || '')) { continue; }
+      if (!drawn(c) || !visible(c) || c.disabled) {
+        out.reach.push(`${named(part)} folded and its toggle ${named(c)} is ${c.disabled ? 'dimmed' : 'not drawn'}`);
+      }
+    }
+    // nextStep
+    for (const b of scope.querySelectorAll('button.primary, [role=button].primary')) {
+      if (b.disabled || b.getAttribute('aria-disabled') === 'true' || b.closest(SKIP) || !visible(b) || !drawn(b)
+          || underLayer(b)) { continue; }
+      const lines = describers(b).map(([, el]) => el).filter(drawnWords);
+      const holder = b.closest('.shep-grp') || b.closest('.shep-bar');
+      if (holder) {
+        lines.push(...[...holder.querySelectorAll('[role=status], [aria-live]')]
+          .filter((x) => drawnWords(x) && !x.contains(b) && !b.contains(x)));
+      }
+      for (const t of [...new Set(lines)]) {
+        const seen = together(b, t);
+        if (!seen.fromA || !seen.fromB) {
+          out.nextStep.push(`${named(b)} "${clip(b.innerText, 24)}" and its line ${named(t)} "${clip(t.innerText, 30)}" `
+            + `not seen together when ${!seen.fromA ? 'the action' : 'the line'} is brought into view`);
+        }
+      }
+    }
+    // the sideways frame
+    const frames = [...scope.querySelectorAll('*')].filter((g) => drawn(g) && visible(g)
+      && !g.matches('textarea, select, input, [role=listbox]') && !g.closest('#shep-help-bubble, ul.option-list, [role=listbox]')
+      && /(auto|scroll)/.test(getComputedStyle(g).overflowX) && g.scrollWidth > g.clientWidth + 1 && !underLayer(g));
+    for (const g of frames) {
+      const outer = frames.find((o) => o !== g && o.contains(g));
+      if (outer) { out.nestX.push(`${named(g)} scrolls sideways inside ${named(outer)}, which scrolls sideways too`); }
+      const t = g.querySelector('table');
+      if (!t) { continue; }
+      const back = keepScrolls(g);
+      try {
+        g.scrollLeft = g.scrollWidth;
+        const box = padOf(g);
+        const rows = [...t.rows].filter((r) => !r.closest('thead') && r.cells.length > 1 && visible(r) && drawn(r)
+          && (() => { const q = r.getBoundingClientRect(); return q.bottom > box.top + 1 && q.top < box.bottom - 1; })())
+          .slice(0, 40);
+        const lost = rows.filter((r) => {
+          const id = r.querySelector('th[scope=row]') || r.cells[0], q = id.getBoundingClientRect();
+          const inside = Math.min(q.right, box.right) - Math.max(q.left, box.left);
+          return inside < Math.min(q.width / 2, 24);
+        });
+        if (lost.length) {
+          const id = lost[0].querySelector('th[scope=row]') || lost[0].cells[0];
+          out.sideways.push(`${named(g)} scrolled to its far end leaves ${lost.length} of ${rows.length} rows without `
+            + `their identity in view (first: "${clip(id.innerText || '', 30)}")`);
+        }
+      } finally { back(); }
+    }
+    return out;
+  };
+  /* **The regions the walk scrolls by real keys, the wheel and Tab** (`SCROLL_WALK_JS`, LR1c):
+     each box that scrolls in an axis now (its content past its padding box; a text area, a
+     select, an open list and a listbox aside, as the skill's §2 says of native inputs), and the
+     document where it scrolls (`docScrolls`), each with what the walk asks of it in turn:
+     `scrollKeyPrep` puts the focus where the keyboard reaches it (the region itself, which the
+     browser makes a focus stop when nothing in it is one, else its first control, a field last),
+     `scrollPos` reads where it is, `wheelPoint` a point over it whose wheel scrolls it,
+     `trapPrep` focuses its last control for a Tab, `trapRead` says whether focus left it, and
+     `scrollBack` puts every scroll back and the focus away. */
+  let walkRegions = [], walkKept = null;
+  const FOCUS_STOP = 'a[href], button, input, textarea, select, summary, [tabindex]';
+  const stopsIn = (e) => [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !c.disabled
+    && drawn(c) && visible(c) && !c.closest('[inert], #shep-help-texts, #shep-help-bubble'));
+  const KEYS_ACT = 'input:not([type=button]):not([type=submit]), textarea, select, [role=combobox], [role=radio], '
+    + '[role=tab], [role=slider], .shep-i';
+  const scrollRegions = () => {
+    const se = document.scrollingElement, found = [];
+    walkRegions = [];
+    const all = [...document.body.querySelectorAll('*')].filter((e) => drawn(e) && visible(e)
+      && !e.matches('textarea, select, input, [role=listbox]')
+      && !e.closest('#shep-help-bubble, ul.option-list, #shep-help-texts, [role=listbox]'));
+    for (const e of all) {
+      for (const axis of ['y', 'x']) {
+        const s = getComputedStyle(e);
+        if (!/(auto|scroll)/.test(axis === 'y' ? s.overflowY : s.overflowX)) { continue; }
+        if (axis === 'y' ? e.scrollHeight <= e.clientHeight + 1 : e.scrollWidth <= e.clientWidth + 1) { continue; }
+        if (underLayer(e) || s.display === 'contents') { continue; }
+        walkRegions.push([e, axis]);
+        found.push({ i: walkRegions.length - 1, name: named(e), axis });
+      }
+    }
+    if (docScrolls('y')) { walkRegions.push([se, 'y']); found.push({ i: walkRegions.length - 1, name: 'page', axis: 'y' }); }
+    walkKept = keepScrolls(...walkRegions.map(([e]) => e));
+    return found;
+  };
+  const scrollPos = (i) => { const [e, axis] = walkRegions[i];
+    return { at: axis === 'y' ? e.scrollTop : e.scrollLeft,
+             end: axis === 'y' ? e.scrollHeight - e.clientHeight : e.scrollWidth - e.clientWidth }; };
+  const scrollKeyPrep = (i) => {
+    const [e] = walkRegions[i], se = document.scrollingElement;
+    if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
+    if (e === se) { return { how: 'the page, nothing focused' }; }
+    const stops = stopsIn(e);
+    if (!stops.length && e.getAttribute('tabindex') !== '-1') {
+      e.focus({ preventScroll: true });
+      if (document.activeElement === e) { return { how: 'the region itself' }; }
+    }
+    const order = [...stops.filter((c) => !c.matches(KEYS_ACT)), ...stops.filter((c) => c.matches(KEYS_ACT)
+      && c.matches('input, textarea'))];
+    for (const c of order) {
+      c.focus({ preventScroll: true });
+      if (document.activeElement === c) { return { how: `${named(c)}` }; }
+    }
+    return { how: null };
+  };
+  const wheelPoint = (i) => {
+    const [e, axis] = walkRegions[i];
+    if (e === document.scrollingElement) { return null; }
+    const v = viewPart(e, padOf(e));
+    if (v.width < 2 || v.height < 2) { return { covered: 'no part of it in view' }; }
+    const over = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) {
+      if (a === e) { return true; }
+      const s = getComputedStyle(a);
+      if (/(auto|scroll)/.test(axis === 'y' ? s.overflowY : s.overflowX)
+          && (axis === 'y' ? a.scrollHeight > a.clientHeight + 1 : a.scrollWidth > a.clientWidth + 1)) { return false; }
+    } return false; };
+    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75], [0.5, 0.1], [0.5, 0.9]]) {
+      const x = v.left + fx * v.width, y = v.top + fy * v.height;
+      const t = document.elementsFromPoint(x, y)[0];
+      if (t && over(t)) { return { x, y, over: named(t) }; }
+    }
+    const t = document.elementsFromPoint(v.left + v.width / 2, v.top + v.height / 2)[0];
+    return { covered: t ? named(t) : 'nothing' };
+  };
+  const trapPrep = (i) => {
+    const [e] = walkRegions[i];
+    if (e === document.scrollingElement) { return null; }
+    const stops = stopsIn(e).filter((c) => !c.matches('[role=radio], input[type=radio]'));
+    // Every focus stop in it, one drawn unseen included (a styled box's own input).
+    const all = [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !c.disabled && drawn(c));
+    const after = [...document.querySelectorAll(FOCUS_STOP)].some((c) => c.tabIndex >= 0 && !e.contains(c) && drawn(c)
+      && visible(c) && follows(e, c));
+    if (!stops.length || !after) { return null; }
+    const last = stops[stops.length - 1];
+    last.focus();
+    return document.activeElement === last ? { name: named(last), stops: all.length } : null;
+  };
+  const trapRead = (i) => { const [e] = walkRegions[i], a = document.activeElement;
+    return { left: !(a && a !== document.body && e.contains(a)), now: a && a !== document.body ? named(a) : 'nothing' }; };
+  const scrollBack = () => {
+    if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
+    if (walkKept) { walkKept(); }
+  };
   /* What one window of the page shows: no sideways page scroll, its scroll
      regions, its text, its fields, its labels, its stage hint, its choices, and
      the layout rules' findings (`layout`). */
@@ -1672,7 +2044,9 @@ LOOK_JS = r"""
   };
   window.__shepLook = { parse, ratio, behind, shown, typeScale, fields, labels, pseudo, topAt,
                         shownPage, regions, stageHint, choices, check, focusWalk, repeats, tops, textBox,
-                        words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide };
+                        words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide, relations,
+                        cueX, scrollRegions, scrollPos, scrollKeyPrep, wheelPoint, trapPrep, trapRead,
+                        scrollBack };
 })();
 """
 
@@ -1713,6 +2087,93 @@ READ_ONLY_HEADERS = {"X-Forwarded-For": "203.0.113.7"}
 #: level 1, ``shep-page-<id>-button`` under Research).
 UI_PAGES = ("clinical", "datasets", "training", "finetune", "test", "models", "settings")
 
+#: **The scroll relation, by real keys, the wheel and Tab** (LR1c; the skill's §2 and §12,
+#: "verified independently"): a Node function, ``scrollWalk(page)``, the walk (`UI_WALK_JS`) and a
+#: rule's self-test run after a stop's screenshot. For each region that scrolls now
+#: (`LOOK_JS`' ``scrollRegions``: the document where it scrolls, and each box in each axis it
+#: scrolls in), with Playwright's cross-browser keyboard and mouse:
+#:
+#: - **keys**: the focus put where the keyboard reaches the region (`LOOK_JS`' ``scrollKeyPrep``:
+#:   the region itself, a focus stop the browser makes of a scroller with none inside, else its
+#:   first control, a field last; the document with nothing focused), then PageDown (ArrowRight
+#:   sideways; PageUp or ArrowLeft at its end): ``moved``, ``still``, or ``no focus stop``;
+#: - **wheel**: the wheel turned over a point whose wheel scrolls it (``wheelPoint``): ``moved``,
+#:   ``still``, or ``covered`` with what lies over it;
+#: - **trap**: Tab from its last control, where a control follows it in the document: null when
+#:   focus left it, else what holds focus;
+#:
+#: each read once the region holds still for two frames (a smooth scroll ends), every scroll put
+#: back and the focus taken away after each (``scrollBack``). What it returns is the stop's
+#: ``scroll``; `layout_findings`' ``scroll-relation`` reads it.
+SCROLL_WALK_JS = r"""
+const scrollWalk = async (page) => {
+  const L = (fn, ...a) => page.evaluate(([f, args]) => window.__shepLook[f](...args), [fn, a]);
+  const frames = (n) => page.evaluate((k) => new Promise((done) => {
+    let i = 0; const f = () => (++i >= k ? done() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+  // Where region `i` comes to rest: the same for three frames in a row, read after six at least
+  // (a wheel's or a key's scroll starts a frame or two after the event and may run smooth).
+  const still = async (i) => {
+    let last = null, same = 0, p = null;
+    for (let k = 0; k < 60; k++) {
+      await frames(1);
+      p = await L('scrollPos', i);
+      if (last !== null && Math.abs(p.at - last) < 0.5) { if (++same >= 3 && k >= 6) { return p; } } else { same = 0; }
+      last = p.at;
+    }
+    return p;
+  };
+  // Every scroll put back and the focus taken away, then what the page does about it settled
+  // (a region's layout pass measures again at its top) before the next probe.
+  const back = async () => { await L('scrollBack'); await frames(6); };
+  const regions = await L('scrollRegions');
+  const out = [];
+  for (const r of regions) {
+    const seen = { name: r.name, axis: r.axis };
+    const start = await L('scrollPos', r.i), atEnd = start.at >= start.end - 1;
+    const prep = await L('scrollKeyPrep', r.i);
+    seen.how = prep.how;
+    if (prep.how === null) { seen.keys = 'no focus stop'; } else {
+      await page.keyboard.press(r.axis === 'y' ? (atEnd ? 'PageUp' : 'PageDown') : (atEnd ? 'ArrowLeft' : 'ArrowRight'));
+      const now = await still(r.i);
+      seen.keys = Math.abs(now.at - start.at) > 1 ? 'moved' : 'still';
+    }
+    await back();
+    const pt = await L('wheelPoint', r.i);
+    if (pt && pt.covered) { seen.wheel = `covered (${pt.covered})`; } else if (pt) {
+      const s0 = await L('scrollPos', r.i), d = s0.at >= s0.end - 1 ? -120 : 120;
+      await page.mouse.move(pt.x, pt.y);
+      await page.mouse.wheel(r.axis === 'x' ? d : 0, r.axis === 'y' ? d : 0);
+      const now = await still(r.i);
+      seen.wheel = Math.abs(now.at - s0.at) > 1 ? 'moved' : 'still';
+      seen.wheelAt = { x: Math.round(pt.x), y: Math.round(pt.y), over: pt.over, from: s0.at, to: now.at, end: s0.end };
+      await back();
+    }
+    // Tab from its last control, as many times as it holds focus stops (a stop the region draws
+    // unseen, a styled box's own input, counts too): focus must leave it before they run out.
+    const last = await L('trapPrep', r.i);
+    if (last) {
+      let got = null;
+      for (let k = 0; k <= last.stops + 1; k++) {
+        await page.keyboard.press('Tab');
+        await frames(1);
+        got = await L('trapRead', r.i);
+        if (got.left) { break; }
+      }
+      seen.trap = got.left ? null : `Tab from its last control ${last.name} stays in it after ${last.stops + 2} presses (now ${got.now})`;
+      await back();
+    }
+    out.push(seen);
+  }
+  await page.mouse.move(1, 1);
+  await L('scrollBack');
+  // The overlays a focus opened close on their own (the help bubble's hide).
+  await page.waitForFunction(() => { const b = document.getElementById('shep-help-bubble');
+    return (!b || b.hidden) && !document.querySelector('ul.option-list'); }, null, { timeout: 3000 }).catch(() => {});
+  return out;
+};
+"""
+
+
 #: The walk (`walk_ui`): one browser, one page, the stops in order (a stop with
 #: ``"focus": false`` records no focus walk: a layout measure's own walks). A stop
 #: sets the window, opens its page if another is shown (a click, the tab
@@ -1751,6 +2212,7 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
 const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEADERS = __HEADERS__,
       SCALE = __SCALE__;
+__SCROLL_WALK__
 (async () => {
   const stops = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
   const browser = await ENGINE.launch();
@@ -1993,6 +2455,13 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
         seen.focus = { n: 0, covered: [], cues: [] };
       }
       await page.evaluate(() => window.scrollTo(0, 0));
+      // The relations (LR1c), after the screenshot: each brings parts into view and puts every
+      // scroll back; the scroll relation by real keys, the wheel and Tab (`SCROLL_WALK_JS`).
+      if (stop.relations !== false) {
+        seen.relations = await page.evaluate(() => window.__shepLook.relations());
+        seen.scroll = await scrollWalk(page);
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
     }
     if (stop.options) { seen.options = await options(); }
     // A choice with no closer (a row chosen on a page, its details shown: Models) stays.
@@ -2050,7 +2519,8 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     (``shot``), its `state` and its condition (``condition``, a stop's own or
     the baseline), so a review finding of its rules is written there with them
     (`review.record`; `review.walk_review` reads them back)."""
-    script = (UI_WALK_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    script = (UI_WALK_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
+              .replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
               .replace("__EXTRA_JS__", extra_js or "null")
               .replace("__HEADERS__", json.dumps(headers) if headers else "null")
@@ -2192,6 +2662,8 @@ WALK_MARKS = {
     "data-reason": "the header chip that carries D8's refusal",
     "data-facts-key": "the row a drawer's details drew (a stop's chosen row)",
     "data-key": "a Diagnosis result's row (the walk's diagnosis step waits for them)",
+    "data-why-notice": "the notices a dimmed control's phrase points at (adjacency: a reason that is there)",
+    "data-why-go": "the place a phrase opens where its notice is not drawn (adjacency)",
     "data-shep-layout": "the arrangement the layout pass claims: side by side, the frame must never scroll "
                         "(the floor rule holds the claim, with the panels as drawn); settle counts its change",
 }
@@ -2220,19 +2692,49 @@ WALK_PARTS = {
 #: line's start: visual review), which can be asked alone.
 LAYOUT_RULES = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-group", "edge",
                 "clipped", "empty-region", "help-on-page", "notice-repeat", "tab-groups", "tab-lines",
-                "in-view", "scroll-cue", "wrap-end", "disabled-reason", "token-break", "sep-end",
+                "in-view", "scroll-cue", "wrap-end", "adjacency", "reason-place", "token-break", "sep-end",
                 "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "floor",
-                "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle")
+                "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle", "reach",
+                "next-step", "scroll-relation")
 _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap", "orphan": "orphan",
                 "centred": "centred", "split-group": "split", "edge": "edge", "clipped": "clipped",
                 "empty-region": "empty", "help-on-page": "help", "scroll-cue": "cue",
-                "wrap-end": "wrapEnd", "disabled-reason": "disabled", "token-break": "token",
+                "wrap-end": "wrapEnd", "reason-place": "disabled", "token-break": "token",
                 "sep-end": "sepEnd", "chain-break": "chain", "row-top": "rowTop",
                 "row-control-top": "rowCtl", "row-height": "rowHeight", "edge-heading": "edgeHead",
                 "pointer-words": "pointer", "dimmed-words": "dimmed"}
 #: The rules held only at or above the display floor (`at_floor`): below it the layout is the
 #: floor's and the document scrolls, so what lies past the window is reached by that scroll.
-_AT_FLOOR_KEYS = {"in-view": "inview", "sideways-scroll": "sideways"}
+_AT_FLOOR_KEYS = {"in-view": "inview"}
+#: **The relations** (LR1c; `LOOK_JS`' ``relations``, a stop's ``relations``), each a gate rule,
+#: at every window: the key of each, as `layout_problems` names it.
+_RELATION_KEYS = {"adjacency": "adjacency", "reach": "reach", "next-step": "nextStep",
+                  "sideways-scroll": "sideways"}
+
+
+def scroll_lines(stop: dict[str, Any]) -> list[str]:
+    """**The scroll relation's findings at one stop** (LR1c; ``scroll-relation``): from the walk's
+    real keys, wheel and Tab (`SCROLL_WALK_JS`, the stop's ``scroll``) a region the keyboard does
+    not reach or scroll, one the wheel over it does not scroll (or that lies covered), and one Tab
+    does not leave; and from `LOOK_JS`' ``relations`` a frame that scrolls sideways inside another
+    of its axis. A text area, a select and an open list are no region of this relation (the skill's
+    §2: a native input's own scroll)."""
+    out = []
+    for region in stop.get("scroll") or ():
+        what = f"{region['name']} ({'sideways' if region['axis'] == 'x' else 'down'})"
+        if region.get("keys") == "no focus stop":
+            out.append(f"{what} is reached by no focus stop: the keyboard cannot scroll it")
+        elif region.get("keys") == "still":
+            out.append(f"{what} does not move under {'ArrowRight' if region['axis'] == 'x' else 'PageDown'} "
+                       f"with {region.get('how')} focused")
+        if region.get("wheel") == "still":
+            out.append(f"{what} does not move under the wheel over it")
+        elif str(region.get("wheel", "")).startswith("covered"):
+            out.append(f"{what} lies {region['wheel']}: the wheel cannot reach it")
+        if region.get("trap"):
+            out.append(f"{what}: {region['trap']}")
+    out += list((stop.get("relations") or {}).get("nestX", ()))
+    return out
 
 
 def floor_size() -> tuple[int, int]:
@@ -2276,9 +2778,28 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     ``"<size> <page>: <rule>: <what>"``), for the `rules` asked (all, `LAYOUT_RULES`, by
     default) and the `pages` asked (every page walked by default). The gate's rules are
     narrow-box, overlap, clipped, empty-region, help-on-page, tab-groups, in-view, scroll-cue,
-    disabled-reason, token-break, chain-break, sideways-scroll, floor, pointer-words,
-    dimmed-words and settle; the others are visual review (`layout_problems` fails on the
-    first and reports the others):
+    adjacency, token-break, chain-break, sideways-scroll, floor, pointer-words, dimmed-words,
+    settle, reach, next-step and scroll-relation; the others are visual review
+    (`layout_problems` fails on the first and reports the others). **The relations** (LR1c,
+    the stop's ``relations`` and ``scroll``, at every window):
+
+    - ``adjacency`` (it replaces ``disabled-reason``'s verdict, which read a reason by where it
+      stood): a dimmed button's ``aria-describedby`` names words that exist, are drawn and say
+      something, next in reading order, seen with it when either is brought into view, a phrase
+      pointing at a reason that is there;
+    - ``reason-place`` (visual review; ``disabled-reason``'s old reading by place, UI-SW-ER3 C:
+      a reason moved under its button is usable): a dimmed button whose reason is not in its
+      group or bar, on its line or within its own height under it;
+    - ``reach``: a folded fact more than one activation away, or with no toggle drawn;
+    - ``next-step``: a primary action and its line not seen together when either is brought
+      into view;
+    - ``scroll-relation`` (`scroll_lines`): a region the keyboard or the wheel does not scroll,
+      one Tab does not leave, or a sideways frame inside another;
+    - ``sideways-scroll`` (the skill's §2 sideways frame, restated): a table in a frame that
+      scrolls sideways that loses its rows' identity at the frame's far end (its cue is
+      ``scroll-cue``'s, as drawn; its keys ``scroll-relation``'s).
+
+    The shape rules:
 
     - ``beside``: a text block drawn on two or more lines beside a field or button of its panel
       (or of its bar, outside every panel);
@@ -2326,10 +2847,11 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``clipped`` also holds a text line cut by an ancestor that hides its overflow in that axis,
       a cut to an ellipsis included unless its whole words are its ``title``;
     - ``wrap-end``: a later line of a bar's groups that does not start on the bar's start edge;
-    - ``disabled-reason``: a disabled button with no shared reason (``shep-reason``, a relation,
-      its bar's ``shep-bar-note``) in its group or bar, on its line or within its own height under
-      it, unless it is no primary action and its region draws the notice or a relation (words a
-      page drew there in a form of its own are named: C11 says it one way on every page);
+    - ``reason-place`` (as ``disabled-reason`` read it before LR1c): a disabled button with no
+      shared reason (``shep-reason``, a relation, its bar's ``shep-bar-note``) in its group or
+      bar, on its line or within its own height under it, unless it is no primary action and its
+      region draws the notice or a relation (words a page drew there in a form of its own are
+      named: C11 says it one way on every page);
     - ``token-break``: a literal token whose line ends at a hyphen inside a word, or that breaks a
       word fitting its box on a line of its own;
     - ``sep-end``: a separator (" · ") ending a line, its next fact on the next line;
@@ -2342,10 +2864,6 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       field's label and its control); a wrapped label is exempt and bottoms are never compared;
     - ``row-height``: a table row in a sideways scroll box whose height a cell out of the box's
       view sets (an empty band across the cells in view);
-    - ``sideways-scroll`` (at or above the floor): a region whose content runs past its right
-      edge, so it scrolls sideways, a mask or not (the shell's automatic sideways cue hid a
-      table wider than its frame), unless it says so in words just before it (a drawn
-      ``shep-rs-cue``: Compare, a column per result);
     - ``floor`` (the floor of the arrangement the window takes, `effective_size`: the display
       floor, `floor_size`, where a window wider than tall tries side by side; elsewhere
       `style.STACK_FLOOR_WIDTH` wide, with no height floor): at or above it, the document never
@@ -2374,6 +2892,7 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
             out.append(finding(rule, what, where=where, stop=stop))
 
         layout = stop["check"]["layout"]
+        relations = stop.get("relations") or {}
         for rule in rules:
             if rule in _LAYOUT_KEYS:
                 for what in layout.get(_LAYOUT_KEYS[rule], ()):
@@ -2381,6 +2900,15 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
             if rule in _AT_FLOOR_KEYS and at_floor(stop["size"]):
                 for what in layout.get(_AT_FLOOR_KEYS[rule], ()):
                     found(rule, what)
+            if rule in _RELATION_KEYS:
+                for what in relations.get(_RELATION_KEYS[rule], ()):
+                    found(rule, what)
+        if "scroll-relation" in rules:
+            for what in scroll_lines(stop):
+                found("scroll-relation", what)
+        if "reason-place" in rules:
+            for what in relations.get("readBefore", ()):
+                found("reason-place", what)
         facts = stop["check"].get("floor")
         if "floor" in rules and facts is not None and at_floor(stop["size"]):
             if facts["scroll"][0] > 0:

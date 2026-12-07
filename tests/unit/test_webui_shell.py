@@ -6368,7 +6368,10 @@ def test_the_wrap_end_rule_finds_a_group_pushed_to_the_end_of_its_line(l7_rules_
 
 def test_the_disabled_reason_rule_finds_a_disabled_button_with_nothing_said(l7_rules_seen):
     """SW-LK6: Test's Register this report and Models' Load this model were disabled with no
-    visible reason. ``disabled-reason`` finds a disabled button with nothing said in its group or
+    visible reason. Since LR1c this reading by place is ``reason-place``, visual review (a reason
+    moved under its button is usable, UI-SW-ER3 C); the gate is ``adjacency``, read by data
+    (`test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangement`). It finds a
+    disabled button with nothing said in its group or
     under it, one whose words beside it are a page's own form rather than the shared reason line
     (C11), and a region's primary action whose region has only the notice; it passes a button with
     its reason line under it, one whose bar's note says why, a secondary button in a region that
@@ -6835,27 +6838,225 @@ def test_the_floor_rule_reads_side_by_side_as_drawn_and_holds_the_claim(l7_rules
     assert len(layout_problems(at_floor({**drawn_stacked, **scrolls}), rules=("floor",))) == 1
 
 
-def test_the_sideways_rule_finds_a_region_wider_than_its_frame_a_mask_or_not(l7_rules_seen):
-    """``sideways-scroll`` (the owner's decision of 2026-11-23; fixer A's item 6 of the sweep's
-    L7): the shell's automatic sideways mask satisfied ``scroll-cue``, so a table wider than its
-    frame went unseen. At or above the floor of the window's arrangement a region whose content
-    runs past its right edge is found, masked (``#side-masked``) or not (``#side-bad``); one that
-    says so in words just before it (Compare's drawn ``shep-rs-cue``, ``#side-good``) and one
-    whose content fits (``#side-fits``) pass. Below its floor it is not held (`browser.at_floor`):
-    a portrait window 1080 px wide is at or above the stacked arrangement's floor."""
+def test_the_sideways_rule_is_the_frames_relation_at_every_window():
+    """``sideways-scroll``, restated by LR1c as the skill's §2 sideways frame: no longer "a region
+    scrolls sideways at all" (the owner's decision of 2026-11-23 found the shell's automatic mask
+    hid a table wider than its frame; a frame with its cue, keyboard and the row's identity is now
+    the design's, LR-D3), but the frame's conditions, read from the browser in `LOOK_JS`'
+    ``relations`` (`test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangement`).
+    It holds at every window, under the floor too: a table that loses its rows' identity is so at
+    any size."""
     from src.webui.style import STACK_FLOOR_WIDTH as sw
     from tests.fixtures.browser import layout_problems
 
-    found = l7_rules_seen
-    assert _hits(found, "sideways", "#side-bad scrolls") and _hits(found, "sideways", "#side-masked scrolls"), \
-        found["sideways"]
-    assert not _hits(found, "sideways", "#side-good") and not _hits(found, "sideways", "#side-fits"), \
-        found["sideways"]
-    stops = [{"size": size, "page": "x", "check": {"layout": {"sideways": ["#t scrolls sideways"]}}}
-             for size in ("1280x720", "1280x640", "1100x1050", "1080x1920", f"{sw - 1}x{2 * sw}")]
+    stops = [{"size": size, "page": "x", "check": {"layout": {}},
+              "relations": {"sideways": ["#t loses its rows' identity"]}}
+             for size in ("1280x720", "1280x640", f"{sw - 1}x{2 * sw}")]
     assert layout_problems(stops, rules=("sideways-scroll",)) == [
-        "1280x720 x: sideways-scroll: #t scrolls sideways", "1100x1050 x: sideways-scroll: #t scrolls sideways",
-        "1080x1920 x: sideways-scroll: #t scrolls sideways"]
+        f"{s['size']} x: sideways-scroll: #t loses its rows' identity" for s in stops]
+
+
+#: **A static page for the relations** (LR1c; `browser.LOOK_JS`' ``relations``, the walk's
+#: `SCROLL_WALK_JS`), shown as the shell shows one: each relation's broken arrangements beside a
+#: usable one, named in the test. Its panels: dimmed buttons and their words (adjacency), folded
+#: facts (reach), primary actions and their lines (next step), scroll regions (the keyboard, the
+#: wheel, Tab, a sideways frame inside another) and sideways frames (their cue as drawn, the row's
+#: identity at the far end).
+_RELATIONS_PAGE_JS = r"""
+const { chromium } = require('playwright');
+const LOOK_JS = __LOOK_JS__;
+__SCROLL_WALK__
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  const lines = (n, w = 'Line') => Array.from({ length: n }, (_, i) => `<p>${w} ${i + 1} of a region taller than its box.</p>`).join('');
+  const rows = (n) => Array.from({ length: n }, (_, i) => `<tr><td class="id">model-${i + 1}</td><td>0.${i}1</td><td>0.${i}2</td><td>0.${i}3</td><td>0.${i}4</td></tr>`).join('');
+  await page.setContent(`<!doctype html><html><head><style>
+    html { overflow: hidden; }
+    body { margin: 0; font: 15px sans-serif; background: #fff; }
+    p { margin: 0 0 4px; }
+    button { font: inherit; height: 28px; }
+    .shep-panel { position: absolute; width: 330px; border: 1px solid #ccc; padding: 4px; }
+    .rg { overflow: auto; height: 90px; border: 1px solid #eee; margin-bottom: 6px; }
+    .fr { overflow-x: auto; width: 220px; margin-bottom: 6px; }
+    .fr table { width: 640px; border-collapse: collapse; }
+    .fr td { padding: 2px 8px; white-space: nowrap; }
+    .sticky td.id { position: sticky; left: 0; background: #fff; }
+    .masked { -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
+    .shade { background: linear-gradient(to left, #fff 14px, transparent) right / 28px 100% no-repeat local,
+      linear-gradient(to left, rgba(20, 24, 40, .12), transparent) right / 14px 100% no-repeat scroll, #fff; }
+  </style></head><body>
+    <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
+    <div id="shep-tab-x"><div class="shep-page">
+      <div class="shep-panel" id="pa" style="left: 0; top: 40px; height: 560px">
+        <div class="shep-grp"><button type="button" id="ag-btn" disabled aria-describedby="ag-why">Start</button>
+          <button type="button" class="shep-why" id="ag-why" data-why-notice="nb1">Needs a workspaces folder</button></div>
+        <div><button type="button" id="au-btn" disabled aria-describedby="au-why">Import</button>
+          <p style="height: 70px">A note about the import that takes room under the button.</p>
+          <p class="shep-reason" id="au-why">Choose a dataset to import it.</p></div>
+        <div><button type="button" id="an-btn" disabled>Register</button></div>
+        <div><button type="button" id="ah-btn" disabled aria-describedby="ah-why">Export</button><p id="ah-why" style="display: none">Needs a package.</p></div>
+        <div><p class="shep-reason" id="ab-why">Choose a run first.</p><button type="button" id="ab-btn" disabled aria-describedby="ab-why">Compare</button></div>
+        <div><p class="shep-reason" id="ab2-why">Choose two runs first.</p><button type="button" id="ab2-x">Clear</button><button type="button" id="ab2-btn" disabled aria-describedby="ab2-why">Diff</button></div>
+        <div><button type="button" id="aw-btn" disabled aria-describedby="aw-why">Delete</button><button type="button" id="aw-other">Rename</button>
+          <p class="shep-reason" id="aw-why">Choose a file to delete it.</p></div>
+        <div><button type="button" id="am-btn" disabled aria-describedby="nope">Load</button></div>
+        <div class="rg" id="af-rg"><button type="button" id="af-btn" disabled aria-describedby="af-why">Stop</button>
+          <div style="height: 300px"></div><p class="shep-reason" id="af-why">Nothing is running to stop.</p></div>
+        <div><button type="button" id="ap-btn" disabled aria-describedby="ap-why">Apply</button>
+          <button type="button" class="shep-why" id="ap-why" data-why-notice="nowhere">Needs a setting</button></div>
+      </div>
+      <div class="shep-panel" id="pb" style="left: 350px; top: 40px; height: 300px">
+        <div class="shep-nb" data-notice="nb1">No workspaces folder is set.</div>
+        <details id="r-one"><summary>Details ›</summary><p>Its code is E42.</p></details>
+        <details id="r-outer"><summary>More ›</summary><details id="r-two"><summary>Even more ›</summary><p>Its version is 3.1.</p></details></details>
+        <details id="r-nosum"><summary style="display: none">Hidden toggle</summary><p>The cause is a lock.</p></details>
+        <button type="button" id="r-toggle" aria-expanded="false" aria-controls="r-part" disabled>Show the steps</button>
+        <div id="r-part" hidden><p>Step one: set the folder.</p></div>
+        <button type="button" id="r-toggle-ok" aria-expanded="false" aria-controls="r-part-ok">Show the facts</button>
+        <div id="r-part-ok" hidden><p>Fact one: it ran.</p></div>
+      </div>
+      <div class="shep-panel" id="pc" style="left: 350px; top: 360px; height: 240px">
+        <div class="shep-grp"><button type="button" class="primary" id="ns-good">Start</button><span role="status" id="ns-good-line">Ready to start</span></div>
+        <div class="rg" id="ns-rg" style="height: 120px"><button type="button" class="primary" id="ns-far" aria-describedby="ns-far-line">Run</button>
+          <div style="height: 400px"></div><p id="ns-far-line">Runs a diagnosis on the CPU.</p></div>
+      </div>
+      <div class="shep-panel" id="pd" style="left: 700px; top: 40px; height: 600px">
+        <div class="rg" id="sc-good"><button type="button">One</button>${lines(5)}<button type="button" id="sc-good-last">Two</button></div>
+        <div class="rg" id="sc-text">${lines(6)}</div>
+        <div class="rg" id="sc-nokeys" tabindex="-1">${lines(6)}</div>
+        <div class="rg" id="sc-trap"><button type="button" id="trap-a">First</button>${lines(5)}<button type="button" id="trap-b">Last</button></div>
+        <div class="rg" id="sc-still"><button type="button">Held</button>${lines(6)}</div>
+        <div style="position: relative">
+          <div class="rg" id="sc-covered">${lines(6)}</div>
+          <div style="position: relative; z-index: 2; margin-top: -96px; height: 96px; background: #fff">A box drawn over the region</div>
+        </div>
+        <textarea rows="2" id="sc-native">${'a native text area\n'.repeat(8)}</textarea>
+        <div class="fr" id="sc-outer-x"><div class="fr" id="sc-inner-x" style="width: 300px"><table><tr><td class="id">wide</td><td>${'x'.repeat(60)}</td></tr></table></div></div>
+        <button type="button" id="after-all">After the regions</button>
+      </div>
+      <div class="shep-panel" id="pe" style="left: 1050px; top: 40px; height: 600px">
+        <div class="fr sticky masked" id="sw-sticky"><table>${rows(3)}</table></div>
+        <div class="fr masked" id="sw-lost"><table>${rows(3)}</table></div>
+        <div class="fr shade sticky" id="sw-shade"><table>${rows(3)}</table></div>
+        <div class="fr sticky" id="sw-nocue"><table>${rows(3)}</table></div>
+      </div>
+    </div></div></body></html>`);
+  await page.addScriptTag({ content: LOOK_JS });
+  await page.evaluate(() => {
+    // A region that keeps focus inside it (Tab from its last control back to its first), and
+    // one that eats the keyboard's and the wheel's scroll.
+    document.getElementById('trap-b').addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.getElementById('trap-a').focus(); } });
+    const held = document.getElementById('sc-still');
+    held.addEventListener('keydown', (e) => { if (['PageDown', 'ArrowDown', ' '].includes(e.key)) { e.preventDefault(); } });
+    held.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  });
+  const out = await page.evaluate(() => ({ layout: window.__shepLook.check().layout,
+                                           relations: window.__shepLook.relations() }));
+  out.scroll = await scrollWalk(page);
+  // Every scroll put back as it was, and nothing left focused.
+  out.after = await page.evaluate(() => ({ active: document.activeElement === document.body,
+    moved: [...document.querySelectorAll('.rg, .fr')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => e.id) }));
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+@pytest.fixture(scope="module")
+def relations_seen(tmp_path_factory):
+    """`_RELATIONS_PAGE_JS`' relations, its walk's scroll and its layout, once for the module."""
+    from tests.fixtures.browser import LOOK_JS, SCROLL_WALK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    script = (_RELATIONS_PAGE_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
+              .replace("__LOOK_JS__", json.dumps(LOOK_JS)))
+    return run_node(script, tmp_path_factory.mktemp("relations"), timeout=180)
+
+
+def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangement(relations_seen):
+    """LR1c (the PLAN's §7; the skill's §2 and §12): the relations, each a gate rule read from the
+    browser, each with a broken arrangement that fails and a usable one that passes:
+
+    - **adjacency**: a dimmed button whose phrase stands beside it (``#ag-btn``) passes, and so
+      do one whose reason was moved under it past a note (``#au-btn``: UI-SW-ER3 C's shape,
+      usable; its place is ``reason-place``, visual review) and one whose words come just before
+      it (``#ab-btn``: R-WHY's same-bar notice, reported as its place); found: no
+      ``aria-describedby`` (``#an-btn``), words not drawn (``#ah-btn``), another control between
+      them after it (``#aw-btn``) or before it (``#ab2-btn``), an id not in the page
+      (``#am-btn``), words never seen
+      with it in its region (``#af-btn``), a phrase pointing at no reason (``#ap-btn``);
+    - **reach**: one closed disclosure passes (``#r-one``); a disclosure inside a closed one
+      (``#r-two``), one with no toggle drawn (``#r-nosum``) and a part whose toggle is dimmed
+      (``#r-toggle``) are found;
+    - **next step**: a primary action and its status line in one group pass (``#ns-good``); one
+      whose line lies 400 px down its region is found (``#ns-far``);
+    - **the scroll relation** (real keys, wheel and Tab): a region with controls and one of text
+      alone (the browser's own focus stop) pass; one the keyboard cannot reach (``tabindex=-1``),
+      one that eats both scrolls, one Tab cannot leave and one covered are found, and a native
+      text area is no region; a sideways frame inside another is found;
+    - **the sideways frame**: a frame whose first column sticks keeps its rows' identity
+      (``#sw-sticky``, ``#sw-shade``); one that loses it is found (``#sw-lost``); a frame's
+      sideways cue is read as drawn: a mask and the Results table's shade pass, none is found.
+
+    Every scroll is put back and nothing is left focused."""
+    from tests.fixtures.browser import layout_findings
+    from tests.fixtures.review import GATE, VISUAL
+
+    seen = relations_seen
+    rel, layout, scroll = seen["relations"], seen["layout"], {r["name"]: r for r in seen["scroll"]}
+
+    def hits(key, element):
+        return [line for line in rel[key] if element in line]
+
+    for good in ("#ag-btn", "#au-btn", "#ab-btn"):
+        assert not hits("adjacency", good), (good, rel["adjacency"])
+    # Words just before their control (R-WHY's same-bar notice) are its place, visual review.
+    assert [r for r in rel["readBefore"] if "#ab-btn" in r], rel["readBefore"]
+    assert [a for a in hits("adjacency", "#ab2-btn") if "between them" in a], rel["adjacency"]
+    assert [a for a in hits("adjacency", "#an-btn") if "no aria-describedby" in a], rel["adjacency"]
+    assert [a for a in hits("adjacency", "#ah-btn") if "no words" in a], rel["adjacency"]
+    assert [a for a in hits("adjacency", "#aw-btn") if "between them" in a], rel["adjacency"]
+    assert [a for a in hits("adjacency", "#am-btn") if "not in the page" in a], rel["adjacency"]
+    assert [a for a in hits("adjacency", "#af-btn") if "not seen together" in a], rel["adjacency"]
+    assert [a for a in hits("adjacency", "#ap-btn") if "points at no reason" in a], rel["adjacency"]
+    assert not hits("reach", "#r-one") and not hits("reach", "#r-toggle-ok"), rel["reach"]
+    assert [r for r in hits("reach", "#r-two") if "two activations" in r], rel["reach"]
+    assert [r for r in hits("reach", "#r-nosum") if "no toggle" in r], rel["reach"]
+    assert [r for r in hits("reach", "#r-toggle") if "dimmed" in r], rel["reach"]
+    assert not hits("nextStep", "#ns-good"), rel["nextStep"]
+    assert hits("nextStep", "#ns-far"), rel["nextStep"]
+    for good in ("#sc-good", "#sc-text"):
+        assert scroll[good]["keys"] == "moved" and scroll[good]["wheel"] == "moved", scroll[good]
+    assert scroll["#sc-good"].get("trap") is None, scroll["#sc-good"]
+    assert scroll["#sc-text"]["how"] == "the region itself", scroll["#sc-text"]
+    assert scroll["#sc-nokeys"]["keys"] == "no focus stop", scroll["#sc-nokeys"]
+    assert scroll["#sc-still"]["keys"] == "still" and scroll["#sc-still"]["wheel"] == "still", scroll["#sc-still"]
+    assert "stays in it" in (scroll["#sc-trap"].get("trap") or ""), scroll["#sc-trap"]
+    assert scroll["#sc-covered"]["wheel"].startswith("covered"), scroll["#sc-covered"]
+    assert "#sc-native" not in scroll and not [n for n in scroll if "textarea" in n], list(scroll)
+    assert [n for n in rel["nestX"] if "#sc-inner-x" in n and "#sc-outer-x" in n], rel["nestX"]
+    assert not hits("sideways", "#sw-sticky") and not hits("sideways", "#sw-shade"), rel["sideways"]
+    assert hits("sideways", "#sw-lost"), rel["sideways"]
+    cues = [c for c in layout["cue"] if "sideways cue" in c]
+    assert [c for c in cues if "#sw-nocue" in c], cues
+    for cued in ("#sw-sticky", "#sw-lost", "#sw-shade"):
+        assert not [c for c in cues if cued in c], (cued, cues)
+    assert seen["after"] == {"active": True, "moved": []}, seen["after"]
+    # Their classes: every relation a gate rule, the place of a moved reason visual review.
+    stop = {"size": "1400x1000", "page": "x", "check": {"layout": layout}, "relations": rel,
+            "scroll": seen["scroll"]}
+    found = layout_findings([stop], rules=("adjacency", "reach", "next-step", "scroll-relation",
+                                           "sideways-scroll", "reason-place"))
+    by = {(f["rule"], f["class"]) for f in found}
+    assert {("adjacency", GATE), ("reach", GATE), ("next-step", GATE), ("scroll-relation", GATE),
+            ("sideways-scroll", GATE)} <= by, by
+    assert [f for f in found if f["rule"] == "reason-place" and "#au-btn" in f["text"]
+            and f["class"] == VISUAL], [f["text"] for f in found if f["rule"] == "reason-place"]
+    assert not [f for f in found if f["class"] == GATE and ("#ag-btn" in f["text"] or "#au-btn" in f["text"])], \
+        [f["line"] for f in found if f["class"] == GATE]
 
 
 #: R-ARR's windows and what each takes (the owner's D11 of 2026-11-24, the spec's table): the

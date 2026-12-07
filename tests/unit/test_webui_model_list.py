@@ -552,7 +552,28 @@ BROKEN_DRAWERS = {
 }
 
 
+#: **Usable drawers the gate must pass** (LR1c, Codex's recheck of 36c4f4d, item 3: a test made to
+#: accept any usable arrangement), each a style sheet as `BROKEN_DRAWERS`: the details drawn a step
+#: lower than the list's top, so the two regions no longer share one top and Load stands lower; a
+#: shape, reported for visual review (`_drawer_shapes`), never a gate finding.
+USABLE_DRAWERS = {
+    "apart": f"{_BODY} > .shep-model-facts {{ margin-top: 24px !important; }}",
+}
+
+
 def _drawer_findings(seen):
+    """The gate's part of `_drawer_judged`: what is not usable in the drawer, one line each."""
+    return _drawer_judged(seen)[0]
+
+
+def _drawer_shapes(seen):
+    """The visual-review part of `_drawer_judged` (LR1c, the PLAN's §5.2): the drawer's pinned
+    shape where it differs: the two regions side by side at one top, Load's box unchanged by the
+    wheel, the tree whole in its region in the type as served."""
+    return _drawer_judged(seen)[1]
+
+
+def _drawer_judged(seen):
     """What is not usable in a walk of the Load drawer (`_DRAWER_JS`), one line each; judged by
     what the drawer draws against its own regions and the window, never by a pixel figure or a
     window's size: side by side the two regions stand side by side, the wheel over the details
@@ -568,11 +589,16 @@ def _drawer_findings(seen):
     Across the steps: both forms drawn (the walk crossed the fit), and never wide again once
     narrow as the words widen. Stacked: the list, the details and Load in that order, a file
     chosen brings its details into view with the focus on their title, "Back to the list" the row
-    with the focus on it."""
-    found = []
+    with the focus on it.
+
+    Returns ``(gate, shapes)`` (LR1c; the PLAN's §5.2 puts the drawer's same top, Load's
+    unchanged box and the tree whole in the served type in visual review): the shapes are the
+    side-by-side arrangement at one top, Load's box unchanged by the wheel, and the tree whole in
+    the type as served; every other line is the gate's."""
+    found, shapes = [], []
     before, after = seen["before"], seen["after"]
     if before["layout"] != "side" or after["list"][0] != after["facts"][0]:
-        found.append(f"the list and the details are not side by side: {before} {after}")
+        shapes.append(f"the list and the details are not side by side at one top: {before} {after}")
     if not (before["factsScrolls"] and after["factsScroll"] > 0):
         found.append(f"the details did not scroll in their own region: {before} {after}")
     if after["rows"] != before["rows"]:
@@ -585,8 +611,10 @@ def _drawer_findings(seen):
     if was["listScrolls"] and not now["listScroll"] > 0:
         found.append(f"the list did not scroll in its own region: {was} {now}")
     for name, got in (("the details' wheel", after), ("the list's wheel", now)):
-        if not got["loadOnTop"] or got["load"][1] > got["innerH"] or got["load"] != before["load"]:
-            found.append(f"Load moved, left the window or was covered after {name}: {got}")
+        if not got["loadOnTop"] or got["load"][1] > got["innerH"]:
+            found.append(f"Load left the window or was covered after {name}: {got}")
+        elif got["load"] != before["load"]:
+            shapes.append(f"Load moved after {name}: {before['load']} to {got['load']}")
     for region, got in seen["reach"].items():
         if not got["lines"] or got["last"] > got["foot"] + 0.5:
             found.append(f"the {region}' last line not reached in its region: {got}")
@@ -611,8 +639,9 @@ def _drawer_findings(seen):
             # In the type as served, the tree is whole in its region, as this test asked before
             # the sweep (the review of 0b1ce7c, RV-C4: the sweep's leeway, a tree scrolling
             # sideways beside details at their minimum, stands in for other hosts' wider words).
-            found.append(f"{where}: in the type as served the tree is not whole in its region: "
-                         f"{step}")
+            # A shape since LR1c: the tree scrolling in its own region is reached.
+            shapes.append(f"{where}: in the type as served the tree is not whole in its region: "
+                          f"{step}")
         if not whole and not step["narrow"]:
             found.append(f"{where}: the wide tree is drawn where it is not whole: {step}")
         if step.get("restless"):
@@ -631,7 +660,7 @@ def _drawer_findings(seen):
         if seen.get("picked") is not True or seen.get("back") is not True:
             found.append(f"stacked, choosing or going back left the focus elsewhere: "
                          f"{seen.get('picked')} {seen.get('back')}")
-    return found
+    return found, shapes
 
 
 def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
@@ -661,10 +690,17 @@ def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
     against its regions, and the walk must cross the fit, so both forms are judged on every
     host. The details' minimum is read from their style, never a figure here. The check still
     fails on a broken drawer (`BROKEN_DRAWERS`: one region dragging the other, a list cut at a
-    fixed width, and, the review of 0b1ce7c (RV-C4), a list held narrow beside details at their
-    minimum, scrolling sideways in the type as served), run here after the drawer as it is."""
+    fixed width), run here after the drawer as it is.
+
+    LR1c (the PLAN's §5.2): the two regions' one top, Load's unchanged box and the tree whole in
+    the type as served are shapes, reported for visual review (`_drawer_shapes`, ``shape-pin``),
+    never failing: a usable drawer drawn otherwise (`USABLE_DRAWERS`: the details a step lower)
+    passes the gate and its shape is reported; and the review of 0b1ce7c's (RV-C4) list held
+    narrow beside details at their minimum, scrolling sideways in its own region in the type as
+    served, is reported so, its tree reached in its region."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.review import visual_review
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
@@ -675,11 +711,12 @@ def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
         page = base[:-len("gradio_api")]
         seen = run_node(script, tmp_path, page,
                         json.dumps({"broken": "", "sweep": True, "stacked": True}))
-        for name, sheet in BROKEN_DRAWERS.items():
+        for name, sheet in {**BROKEN_DRAWERS, **USABLE_DRAWERS}.items():
             (tmp_path / name).mkdir()
             broken[name] = run_node(script, tmp_path / name, page,
                                     json.dumps({"broken": sheet, "sweep": False, "stacked": False}))
     assert not _drawer_findings(seen), "\n".join(_drawer_findings(seen))
+    visual_review("shape-pin", "Diagnosis' Load drawer", _drawer_shapes(seen))
     assert seen["font"] and all(state == "loaded" for state in seen["font"]), seen["font"]
     dragged = _drawer_findings(broken["one-region"])
     assert any(line.startswith("the list moved when the details scrolled") for line in dragged), \
@@ -687,9 +724,13 @@ def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
     cut = _drawer_findings(broken["clipped"])
     assert any("the tree is cut in its region" in line for line in cut), cut
     squeezed = _drawer_findings(broken["squeezed"])
-    assert any("in the type as served the tree is not whole" in line for line in squeezed), \
-        squeezed
     assert not any("the tree is cut in its region" in line for line in squeezed), squeezed
+    assert any("in the type as served the tree is not whole" in line
+               for line in _drawer_shapes(broken["squeezed"])), _drawer_shapes(broken["squeezed"])
+    apart = broken["apart"]
+    assert _drawer_findings(apart) == [], _drawer_findings(apart)
+    assert any("not side by side at one top" in line for line in _drawer_shapes(apart)), \
+        _drawer_shapes(apart)
 
 
 def _both_pages(root, monkeypatch):
@@ -728,10 +769,15 @@ const measure = (p) => {
   const lbl = (e) => { if (!e) { return null; } const cs = getComputedStyle(e), b = e.getBoundingClientRect();
     return { size: cs.fontSize, weight: cs.fontWeight, family: cs.fontFamily, bottom: b.bottom }; };
   const s = search.getBoundingClientRect();
+  // A group is whole when its own parts (its label, box, select and buttons) share one line.
+  const whole = (c) => { const parts = [...c.querySelectorAll('.shep-search-lbl, .shep-bar-lbl, input, textarea, '
+      + 'button, .wrap:has(> .wrap-inner), label')].filter((x) => x.getClientRects().length && x.getBoundingClientRect().width > 1)
+      .map((x) => x.getBoundingClientRect());
+    return !parts.length || Math.max(...parts.map((r) => r.top)) < Math.min(...parts.map((r) => r.bottom)); };
   const kids = [...bar.children].filter((c) => c.getBoundingClientRect().height > 0).map((c) => {
     const b = c.getBoundingClientRect();
     return { id: c.id, grp: c.classList.contains('shep-grp'), note: c.classList.contains('shep-bar-note'),
-             top: b.top, bottom: b.bottom, left: b.left, right: b.right,
+             top: b.top, bottom: b.bottom, left: b.left, right: b.right, whole: whole(c),
              onLine: Math.min(b.bottom, s.bottom) - Math.max(b.top, s.top) > (s.bottom - s.top) / 2 };
   });
   const cs = getComputedStyle(bar), bb = bar.getBoundingClientRect();
@@ -748,10 +794,16 @@ const measure = (p) => {
 (async () => {
   const browser = await chromium.launch();
   const out = {};
-  for (const [w, h] of [[1850, 960], [1280, 720]]) {
+  // A run's windows and the style sheet it adds (`_TOOLBAR_STYLES`: wider type, a broken group).
+  const CFG = JSON.parse(process.argv[3] || '{"sizes": [[1850, 960], [1280, 720]], "css": ""}');
+  for (const [w, h] of CFG.sizes) {
     const page = await (await browser.newContext({ viewport: { width: w, height: h },
                                                    deviceScaleFactor: 1 })).newPage();
     await page.addInitScript(QUEUE_JS);
+    if (CFG.css) {
+      await page.addInitScript((css) => { document.addEventListener('DOMContentLoaded', () => {
+        const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }); }, CFG.css);
+    }
     const idle = () => page.waitForFunction(() => window.__shepQueue && window.__shepQueue.idle(), null, { timeout: 30000 });
     await page.goto(process.argv[2], { waitUntil: 'load' });
     await page.waitForSelector('#shep-dx-change-btn:not([disabled])', { timeout: 60000 });
@@ -775,6 +827,53 @@ const measure = (p) => {
 """
 
 
+#: **The toolbar under other type** (LR1c, `_TOOLBAR_JS`' style sheet): wider type, where Order
+#: wraps to a line of its own, whole, beside nothing (usable: its shape is reported); and a broken
+#: one, Order's label and its select parted onto two lines (a group no longer whole).
+_TOOLBAR_STYLES = {
+    "wider": "html body .gradio-container .shep-bar { letter-spacing: 0.45em !important; }",
+    "split": "html body #shep-page-models #shep-mp-controls.shep-mp-order-row.shep-grp { "
+             "flex-wrap: wrap !important; width: 4rem !important; flex: 0 0 4rem !important; }",
+}
+
+
+def _toolbar_judged(seen):
+    """**What a reader cannot do with the toolbar, and its pinned shape** (`_TOOLBAR_JS`), one line
+    each, as ``(gate, shapes, words)``: the gate's (LR1c), each group whole on a line of its own
+    (its label and its box or select together), the bar's notes under the groups, the search box
+    at or above its role's floor; the shapes, visual review (the PLAN's §5.2: `_TOOLBAR_JS`' one
+    line and its 1 px end), Search and Order on the search group's line and nothing else there,
+    the search reaching the bar's end, the labels on one bottom edge; the labels' one type, copy
+    review (label styles)."""
+    gate, shapes, words = [], [], []
+    for size, at in seen.items():
+        labels = [at["models"]["search"], at["models"]["order"], at["drawer"]["search"]]
+        if len({(lb["size"], lb["weight"], lb["family"]) for lb in labels}) != 1:
+            words.append(f"{size}: the toolbar's labels in more than one type: {labels}")
+        if abs(labels[0]["bottom"] - labels[1]["bottom"]) > 1:
+            shapes.append(f"{size}: Search's and Order's labels off one bottom edge: {labels[:2]}")
+        for preset, bar in (("models", at["models"]), ("drawer", at["drawer"])):
+            for kid in bar["kids"]:
+                if kid["grp"] and not kid["whole"]:
+                    gate.append(f"{size} {preset}: the group {kid['id']} is not whole on one line: {kid}")
+            groups = [k for k in bar["kids"] if k["grp"]]
+            below = max((k["bottom"] for k in groups), default=0)
+            if not all(k["top"] >= below - 0.5 for k in bar["kids"] if k["note"]):
+                gate.append(f"{size} {preset}: a note of the bar beside its groups: {bar['kids']}")
+            if bar["box"] < bar["floor"] - 1:
+                gate.append(f"{size} {preset}: the search box under its floor: {bar['box']} < {bar['floor']}")
+            line = [k for k in bar["kids"] if k["onLine"]]
+            if not line or not all(k["grp"] for k in line):
+                shapes.append(f"{size} {preset}: the search group's line holds more than groups: {bar['kids']}")
+            elif abs(line[-1]["right"] - bar["barRight"]) > 1:
+                shapes.append(f"{size} {preset}: the line ends {bar['barRight'] - line[-1]['right']:.1f} px short "
+                              "of the bar's end")
+        on_line = [k["id"] for k in at["models"]["kids"] if k["onLine"]]
+        if on_line != ["shep-models-research-searchrow", "shep-mp-controls"]:
+            shapes.append(f"{size} models: Search and Order not on one line: {on_line}")
+    return gate, shapes, words
+
+
 def test_search_and_order_share_one_line_one_label_style_in_both_presets(
         root, serving, monkeypatch, tmp_path):
     """D14 / SW-LK4d (the owner's decision of 2026-11-24): Search and Order are one toolbar
@@ -786,9 +885,17 @@ def test_search_and_order_share_one_line_one_label_style_in_both_presets(
     under the line; the labels in one type (size, weight, family) on one bottom edge (±1 px);
     the search box at or above its role's floor (``shep-w-search``). At 1850 x 960 and the
     display floor. Fails before: the drawer's count shared the search's line and the search
-    stopped short of the bar's end."""
+    stopped short of the bar's end.
+
+    LR1c (the PLAN's §5.2, `_toolbar_judged`): the gate is that each group is whole, the notes
+    under the groups and the box at its floor; the one line, its 1 px end and the labels' one
+    bottom edge are shapes, reported for visual review, and the labels' one type copy review.
+    Under wider type (`_TOOLBAR_STYLES`' ``wider``) Order wraps whole to a line of its own: usable,
+    no gate finding, its shape reported (it failed before, the documented false failure); a
+    broken group (``split``: Order's label and select on two lines) fails."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.review import copy_review, visual_review
     from tests.fixtures.served_page import served
 
     demo, _ctx, clinical, research = _component("clinical", both=True)
@@ -796,22 +903,24 @@ def test_search_and_order_share_one_line_one_label_style_in_both_presets(
         assert "shep-w-search" in (handle.search.elem_classes or []), handle.search.elem_classes
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
+    script = _TOOLBAR_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    other = {}
     with served(_both_pages(root, monkeypatch), **mount_options()) as base:
-        seen = run_node(_TOOLBAR_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
-                        base[:-len("gradio_api")])
-    for size, at in seen.items():
-        labels = [at["models"]["search"], at["models"]["order"], at["drawer"]["search"]]
-        assert len({(lb["size"], lb["weight"], lb["family"]) for lb in labels}) == 1, (size, labels)
-        assert abs(labels[0]["bottom"] - labels[1]["bottom"]) <= 1, (size, labels)
-        for preset, bar in (("models", at["models"]), ("drawer", at["drawer"])):
-            line = [k for k in bar["kids"] if k["onLine"]]
-            assert line and all(k["grp"] for k in line), (size, preset, bar["kids"])
-            assert abs(line[-1]["right"] - bar["barRight"]) <= 1, (size, preset, bar)
-            below = max(k["bottom"] for k in line)
-            assert all(k["top"] >= below - 0.5 for k in bar["kids"] if k["note"]), (size, preset, bar)
-            assert bar["box"] >= bar["floor"] - 1, (size, preset, bar)
-        assert [k["id"] for k in at["models"]["kids"] if k["onLine"]] == [
-            "shep-models-research-searchrow", "shep-mp-controls"], (size, at["models"]["kids"])
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")])
+        for name, css in _TOOLBAR_STYLES.items():
+            (tmp_path / name).mkdir()
+            other[name] = run_node(script, tmp_path / name, base[:-len("gradio_api")],
+                                   json.dumps({"sizes": [[1850, 960], [1280, 720]], "css": css}))
+    gate, shapes, words = _toolbar_judged(seen)
+    assert gate == [], "\n".join(gate)
+    visual_review("shape-pin", "the model list's toolbar", shapes)
+    copy_review("label-styles", "the model list's toolbar", words)
+    wider = _toolbar_judged(other["wider"])
+    assert wider[0] == [], "\n".join(wider[0])
+    assert [line for line in wider[1] if "not on one line" in line], wider
+    visual_review("shape-pin", "the model list's toolbar, wider type", wider[1])
+    split = _toolbar_judged(other["split"])[0]
+    assert [line for line in split if "shep-mp-controls is not whole" in line], split
 
 
 _DRAWER_HEAD_JS = r"""
