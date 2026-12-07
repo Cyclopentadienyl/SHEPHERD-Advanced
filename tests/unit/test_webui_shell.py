@@ -6897,6 +6897,8 @@ __SCROLL_WALK__
     .fr td { padding: 2px 8px; white-space: nowrap; }
     .sticky td.id { position: sticky; left: 0; background: #fff; }
     .masked { -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
+    .vmask { -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent); mask-image: linear-gradient(to bottom, #000 80%, transparent); }
+    .xmask { -webkit-mask-image: linear-gradient(90deg, #000 80%, transparent); mask-image: linear-gradient(90deg, #000 80%, transparent); }
     .shade { background: linear-gradient(to left, #fff 14px, transparent) right / 28px 100% no-repeat local,
       linear-gradient(to left, rgba(20, 24, 40, .12), transparent) right / 14px 100% no-repeat scroll, #fff; }
   </style></head><body>
@@ -6957,6 +6959,8 @@ __SCROLL_WALK__
         <div class="fr" id="sc-proxy" style="height: 14px"><div style="width: 640px; height: 1px"></div></div>
         <div class="rg" id="sc-holder"><div style="height: 200px">${lines(1, 'Above')}</div>
           <div class="fr sticky masked" id="sc-far-x"><table>${rows(2)}</table></div></div>
+        <div class="fr sticky vmask" id="sw-vmask"><table>${rows(3)}</table></div>
+        <div class="rg xmask" id="sc-xmask">${lines(6)}</div>
       </div>
     </div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
@@ -7019,7 +7023,9 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
       condition found on Compare);
     - **the sideways frame**: a frame whose first column sticks keeps its rows' identity
       (``#sw-sticky``, ``#sw-shade``); one that loses it is found (``#sw-lost``); a frame's
-      sideways cue is read as drawn: a mask and the Results table's shade pass, none is found.
+      sideways cue is read as drawn: a mask and the Results table's shade pass, none is found, and
+      a mask counts on the side it fades only (a downward fade is no sideways cue, a sideways fade
+      no cue for what lies below).
 
     Every scroll is put back and nothing is left focused."""
     from tests.fixtures.browser import layout_findings
@@ -7063,6 +7069,11 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     # brought into view before the wheel, as a reader scrolls to it (the Results table above
     # Compare), and a covered region is still found (above).
     assert "#sc-proxy" not in scroll, list(scroll)
+    # A mask is a cue on the side it fades only (LR1's pass condition: the Models detail scrolled
+    # 12 px sideways under its downward fade alone and passed): a frame with a downward fade has no
+    # sideways cue, a region with a sideways fade (``90deg``) no cue for what lies below.
+    assert [c for c in layout["cue"] if "#sw-vmask" in c and "sideways cue" in c], layout["cue"]
+    assert [c for c in layout["cue"] if "#sc-xmask" in c and "under its edge with no scroll cue" in c], layout["cue"]
     far = scroll["#sc-far-x"]
     assert far["keys"] == "moved" and far["wheel"] == "moved" and far["wheelAt"].get("brought"), far
     assert not hits("sideways", "#sw-sticky") and not hits("sideways", "#sw-shade"), rel["sideways"]

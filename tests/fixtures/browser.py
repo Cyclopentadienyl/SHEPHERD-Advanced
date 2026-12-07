@@ -481,8 +481,33 @@ LOOK_JS = r"""
     if (!c || c.a <= 0.05 || px.length < 2) { return false; }
     return { bottom: px[1] < 0, top: px[1] > 0, right: px[0] < 0, left: px[0] > 0 }[side];
   });
-  const maskedBox = (e) => { const s = getComputedStyle(e), m = s.maskImage || s.webkitMaskImage;
-    return !!m && m !== 'none'; };
+  /* A mask that fades `side` (LR1's pass condition): a linear gradient whose alpha falls towards
+     that side (its direction, ``to right`` or ``90deg``, the default ``to bottom``, and its first
+     and last stops), or a mask of another kind, taken as drawn on every side. A downward fade is
+     no sideways cue, and a sideways fade no cue for what lies below (the Models detail scrolled
+     12 px sideways under its downward fade alone and passed). */
+  const maskAt = (e, side) => {
+    const s = getComputedStyle(e), m = s.maskImage || s.webkitMaskImage;
+    if (!m || m === 'none') { return false; }
+    const opposite = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+    return layersOf(m).some((img) => {
+      const g = img.match(/^(?:-webkit-)?linear-gradient\(([\s\S]*)\)$/);
+      if (!g) { return true; }
+      const parts = layersOf(g[1]), first = parts[0].trim();
+      const deg = first.match(/^(-?[\d.]+)deg$/), to = first.match(/^to\s+(.+)$/);
+      let dirs = ['bottom'], stops = parts;
+      if (deg || to) {
+        stops = parts.slice(1);
+        if (deg) { const a = ((parseFloat(deg[1]) % 360) + 360) % 360;
+          dirs = a < 45 || a >= 315 ? ['top'] : a < 135 ? ['right'] : a < 225 ? ['bottom'] : ['left']; }
+        else { dirs = to[1].trim().split(/\s+/); }
+      }
+      const alpha = (p) => { const c = parse(p); return c ? c.a : (/transparent/.test(p) ? 0 : 1); };
+      const a0 = alpha(stops[0]), a1 = alpha(stops[stops.length - 1]);
+      const fades = a1 < a0 ? dirs : a0 < a1 ? dirs.map((d) => opposite[d]) : [];
+      return fades.includes(side);
+    });
+  };
   const shadeAt = (e, side) => {
     const s = getComputedStyle(e), images = layersOf(s.backgroundImage);
     const at = layersOf(s.backgroundAttachment), xs = layersOf(s.backgroundPositionX);
@@ -497,8 +522,8 @@ LOOK_JS = r"""
   const cueX = (g) => {
     const before = g.previousElementSibling;
     if (before && before.matches('.shep-rs-cue') && drawn(before) && shown(before)) { return 'words'; }
-    if (maskedBox(g)) { return 'mask'; }
     const side = g.scrollLeft < g.scrollWidth - g.clientWidth - 1 ? 'right' : 'left';
+    if (maskAt(g, side)) { return 'mask'; }
     if (insetAt(g, side)) { return 'shadow'; }
     if (shadeAt(g, side)) { return 'shade'; }
     return null;
@@ -1081,7 +1106,7 @@ LOOK_JS = r"""
     // An element's padding box: where its overflow is cut or scrolled.
     const pad = (e) => { const r = e.getBoundingClientRect(), left = r.left + e.clientLeft, top = r.top + e.clientTop;
       return { left, top, right: left + e.clientWidth, bottom: top + e.clientHeight }; };
-    const masked = maskedBox;
+    const masked = (e) => maskAt(e, 'bottom');
     const say = (e) => clip((e.innerText || e.getAttribute('aria-label') || e.value || e.getAttribute('placeholder')
       || e.id || '').trim(), 30);
     // A box drawn as no box (``display: contents``: Gradio's blocks and forms around a field)
