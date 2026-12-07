@@ -721,8 +721,8 @@ reason-repeat, sep-end and lead-punct (LR1d: a line led by closing punctuation, 
 markup shows it), its mirror (each a gate finding where it misleads, above: punct-split), and `repeat_problems`'
 repeats with their reasons; §6's toast checks wait for LR2b's shared entry point (`LOOK_JS`' `toastFacts`, a named
 hook); **copy review**: the type scale's sizes and
-weights, upper case, label styles, an option's length and separators, and the wording tests' budgets, semicolons and
-banned words. `tests/fixtures/review.py` holds every rule's class (`RULES`): `layout_problems`, `ui_problems` and
+weights, upper case, label styles, an option's length and separators, a line's or a cell's separator count a page test
+pinned (`separators`, LR1f), and the wording tests' budgets, semicolons and banned words. `tests/fixtures/review.py` holds every rule's class (`RULES`): `layout_problems`, `ui_problems` and
 `repeat_problems` return the gate's lines, which a test holds at zero, and write each review finding to the walk's
 report and the run's (`SHEP_REVIEW_REPORT`; the run's summary names it and counts its entries) with its stop (page,
 state, size, condition), rule, words, screenshot and the base revision's screenshot diff where a folder of them is

@@ -867,7 +867,9 @@ def test_a_usage_row_lists_its_metrics_as_recorded_or_says_there_are_none():
     assert "CUDA · deterministic, registration asked" in _text(disease)
     assert "Recorded metrics (2)" in disease and "pooled_top10 0.75" in _words(disease)
     for cell in re.findall(r"<div[^>]*>([^<]*)</div>", disease):
-        assert cell.count(" · ") <= 1, cell
+        from tests.fixtures.review import review_separators
+
+        review_separators("Models' usage entry cell", [cell])  # copy review (LR1f)
     empty = mp.usage_entry_html({**base, "mode": "disease", "metrics": {}})
     assert "no metric recorded" in _text(empty) and "Recorded metrics" not in empty
     absent = mp.usage_entry_html({**base, "mode": "disease"})
@@ -973,7 +975,9 @@ def test_test_and_models_draw_one_record_by_one_rendering_with_no_chain(world, m
     for markup in (mp.record_block_html(mp.record_view(record), None),
                    tp._record_html(record, {}, {})):
         for key, value in _rows(markup):
-            assert value.count(" · ") <= 1, (key, value)
+            from tests.fixtures.review import review_separators
+
+            review_separators(f"the record block's {key}", [value])  # copy review (LR1f)
         assert "Environment:" not in _text(markup) and "Dataset:" not in _text(markup)
 
 
@@ -1091,7 +1095,9 @@ def test_a_record_that_cannot_be_read_is_named_apart_from_the_results(world, mon
 
     assert detail["seg"][0] == (
         "Recorded results · 2 (1 not readable, 1 where runs differ)", mp.RECORDS)
-    assert detail["seg"][0][0].count(" · ") == 1
+    from tests.fixtures.review import review_separators
+
+    review_separators("Models' Recorded results segment", [detail["seg"][0][0]], exact=True)  # copy review
     said = _words(detail["records"])
     assert ("▲ 1 record for these weights cannot be read as a result. It is kept as "
             "written.") in said
@@ -2147,7 +2153,10 @@ def _says_the_refusal_as_every_page_does(header, condition):
     assert not re.search(r"\bD8\b|SPEC_4|\bC3\b|\bM1\b|SHEPHERD_", _visible_words(plain))
     assert e(mp.D8_CONDITIONS) in more and ">Ref<" in more
     ref = _visible_words(more).split("Ref", 1)[1]
-    assert ref.strip().startswith("D8") and "SPEC_4 C3" in ref and ";" not in ref
+    assert ref.strip().startswith("D8") and "SPEC_4 C3" in ref
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", "Models' D8 Ref line", [ref] if ";" in ref else [])  # copy review (LR1f)
 
 
 def test_the_list_panel_is_titled_by_its_content_and_count(world, monkeypatch):
@@ -3958,7 +3967,10 @@ def test_an_empty_results_segment_says_what_will_appear_and_keeps_its_command_in
     html = rs.tables_html({**rs.EMPTY_STATE, "read_id": 1, "read_at": "now"},
                           {"scope": rs.WORKSPACE, "workspace": "demo"},
                           {"shown": [], "in_scope": 0, "unplaced_in_scope": 0})
-    assert 'class="shep-empty shep-rs-empty"' in html and ";" not in rs.CROSS_WORKSPACE_GAP
+    assert 'class="shep-empty shep-rs-empty"' in html
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", 'results_segment.CROSS_WORKSPACE_GAP', [rs.CROSS_WORKSPACE_GAP] if ";" in rs.CROSS_WORKSPACE_GAP else [])  # copy review (LR1f)
     sentences = html.split('<p class="shep-rs-ref">')[0]
     assert rs.EXPORT_SCRIPT not in sentences and "export_results" not in sentences
     assert '<p class="shep-rs-ref">Ref: <code class="shep-tok">' in html

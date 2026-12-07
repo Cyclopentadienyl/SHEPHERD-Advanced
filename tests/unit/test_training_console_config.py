@@ -570,12 +570,15 @@ def test_each_settings_help_leads_with_its_field_specs_description():
         title, text = tc.FIELD_HELP[name]
         lead = text.split("\n", 1)[0]
         assert title == r.SETTING_LABELS[name] and lead == tf.by_name(name).description
-        assert len(lead) <= 90, (name, lead)
+        from tests.fixtures.review import copy_review
+
+        copy_review("lengths", f"{name}'s help", [f"a lead of {len(lead)} characters (at most 90)"]
+                    if len(lead) > 90 else [])  # copy review (LR1f)
         # One term row after the lead (the bubble's grammar, the UI sweep's text budget), then
         # the source on the trailing Ref line; no semicolon in the WebUI's own words.
         rows = [line for line in help_lines(text)[1:] if line.kind != "ref"]
         assert len(rows) == 1 and rows[0].kind == "para", (name, rows)
-        assert ";" not in rows[0].text, name
+        copy_review("semicolons", f"{name}'s help", [rows[0].text] if ";" in rows[0].text else [])
         if name in BASE:
             assert rows[0].term == "Reference", name
             assert rows[0].text.startswith(f"{r.setting_words(name, BASE[name])}, ")
@@ -659,14 +662,18 @@ def test_the_freeze_field_shows_plain_words_and_sends_the_field_specs_values():
     assert field.value == "none" == FINETUNE["frozen_parts"]
     words = [words for words, _value in field.choices]
     assert len(set(words)) == len(words)
-    for label in (*words, r.SETTING_LABELS["frozen_parts"]):
-        assert len(label) <= r.OPTION_CHARS and " · " not in label, label
+    from tests.fixtures.review import copy_review, review_options, review_separators
+
+    review_options("Graph backbone's choices", (*words, r.SETTING_LABELS["frozen_parts"]), r.OPTION_CHARS)
+    review_separators("Graph backbone's choices", (*words, r.SETTING_LABELS["frozen_parts"]), most=0)
     # The scheduler's values have no words: shown as they are.
     assert tc.setting_field("scheduler_type", "none", elem_id="s").choices == [
         (value, value) for value in tf.by_name("scheduler_type").choices]
     title, text = tc.setting_help("frozen_parts", FINETUNE, FINETUNE_SOURCES)
     lead = text.split("\n", 1)[0]
-    assert title == "Graph backbone" and len(lead) < 90, lead
+    assert title == "Graph backbone", title
+    copy_review("lengths", "Graph backbone's help", [f"a lead of {len(lead)} characters (under 90)"]
+                if len(lead) >= 90 else [])  # copy review (LR1f)
     assert "Reference: Trained, " in text and FINETUNE_SOURCES["frozen_parts"] in text
     # The freeze is a study's two arms, not a tuned value: its help says what
     # each is, never "a provisional default ... not tuned" (review of A2).

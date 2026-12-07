@@ -12,9 +12,10 @@ BACKLOG 101 a gate finding, 99 in visual review with its root, 100 (a) no longer
 hook until LR2b); **LR1e done** on `wt/lr` (§5.1's conditions as walk stops, each named with how it was produced,
 `tests/fixtures/conditions.py`; 200 % text by the browser's own setting in Chromium's full build; the stood-in footer in
 the shared walk; the pilots walked once at base, the served font's coverage and O12 recorded in
-[`LR1_CONDITIONS.md`](LR1_CONDITIONS.md)); LR1f to LR4 not started, from start head `46d1e9c` on
-`claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing here is accepted by the owner; no product code changed in
-LR0, LR0b or LR1a to LR1e.*
+[`LR1_CONDITIONS.md`](LR1_CONDITIONS.md)); **LR1f done** on `wt/lr` (the page tests' pins restated by class: shape pins
+reported as visual review, inline wording pins as copy review, the owner's first-view decisions kept as gates,
+[`LR1_PINS.md`](LR1_PINS.md)); LR2 to LR4 not started, from start head `46d1e9c` on `claude/datasets-pipeline` (worktree
+branch `wt/lr`). Nothing here is accepted by the owner; no product code changed in LR0, LR0b or LR1a to LR1f.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
 zoom, language or panel width, instead of being patched page by page. This plan records those decisions and the

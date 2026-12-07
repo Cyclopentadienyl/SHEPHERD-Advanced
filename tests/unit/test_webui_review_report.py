@@ -51,7 +51,9 @@ _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "ro
            # LR1d: a line led by closing punctuation (BACKLOG 99), the gate's where it misleads.
            "lead-punct"}
 _COPY = {"type-scale", "upper-case", "label-styles", "option-separators", "help-budget", "semicolons",
-         "banned-words", "lengths", "option-length"}
+         "banned-words", "lengths", "option-length",
+         # LR1f: a page test's pinned separator count on a line or a cell.
+         "separators"}
 
 
 def test_every_walk_rule_and_wording_test_is_in_exactly_one_class():

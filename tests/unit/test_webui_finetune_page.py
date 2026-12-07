@@ -107,9 +107,11 @@ def _page():
 
 
 def _option_rules(labels):
+    """Options unique (the gate's); their length and separators copy review (LR-S O1, LR1f)."""
+    from tests.fixtures.review import review_options
+
     assert len(set(labels)) == len(labels), labels
-    for label in labels:
-        assert len(label) <= r.OPTION_CHARS and label.count(" · ") <= 1, label
+    review_options("test_webui_finetune_page._option_rules", labels, r.OPTION_CHARS)
 
 
 # --------------------------------------------------------------------------- the parents
@@ -353,7 +355,10 @@ def test_why_a_task_is_not_ready_is_said_under_the_group():
     assert fp.tasks_note_html({"disease": None, "gene": None, "patients_like_me": None}) == ""
     mixed = fp.tasks_note_html({"disease": TAG, "gene": "x", "patients_like_me": "x"})
     assert "<img" not in mixed and "Disease is not ready: &lt;img" in mixed
-    assert "Gene and Patients-like-me are not ready: x." in mixed and ";" not in note
+    assert "Gene and Patients-like-me are not ready: x." in mixed
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", "Fine-tune's tasks note", [note] if ";" in note else [])  # copy review (LR1f)
 
 
 def test_the_page_opens_on_its_own_dataset_starting_from_trainings(root):
@@ -518,7 +523,10 @@ def test_a_frozen_graph_backbone_reaches_the_start_and_the_note_says_what_trains
     note = fp.freeze_note_html("graph_side")
     assert note == (f'<p class="shep-ft-why">{fp.FROZEN_NOTE}</p>')
     assert "only the patient encoder and the task head train" in note
-    assert "The LP term trains nothing" in note and ";" not in note
+    assert "The LP term trains nothing" in note
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", "Fine-tune's LP note", [note] if ";" in note else [])  # copy review (LR1f)
 
 
 @pytest.mark.parametrize("change, words", [
@@ -808,7 +816,10 @@ def test_a_change_of_tasks_starts_each_task_setting_again():
         "15, 10, 5")
     # Each child's reference as a term row under the lead, no semicolon.
     note = fp.hops_note_html(["disease", "gene"], None)
-    assert fp.HOPS_EACH_LEAD in note and ";" not in note
+    assert fp.HOPS_EACH_LEAD in note
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", "Fine-tune's hops note", [note] if ";" in note else [])  # copy review (LR1f)
     assert '<dt class="shep-k">Disease</dt><dd class="shep-v">15, 10, 5</dd>' in note
     assert '<dt class="shep-k">Gene</dt><dd class="shep-v">all neighbours, 10, 5</dd>' in note
     assert fp.hops_note_html(["disease", "patients_like_me"], None) == ""
@@ -1747,14 +1758,15 @@ def test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once(tmp_pa
     """B-10 and the L0 report's §7 (the UI sweep of 2026-11-22), in a browser
     (Node and Playwright, skipped without), the service at first use (no
     workspaces folder, no registry: `browser.walk_state`), at the owner's
-    window, a short laptop and a phone: no text of 100 characters or more
-    beside a field or button, no control centred in a row much taller than
-    itself, no choice group leaving one option alone, each notice once
-    (the shared layout rules, `browser.layout_problems`, measured relative
-    to what is drawn); the setup notice drawn; Start at its bar's top, its
-    reason's first line beside it on its line, or under it. Fails on
-    8e4c7b6: the dataset sentence beside the fields, the 389-character
-    refusal beside Start, Start centred in its 105 px row at 1280."""
+    window, a short laptop and a phone: the setup notice drawn, and the shared layout rules'
+    gate (`browser.layout_problems`). Their shapes are visual review since LR1a and LR1f (the
+    PLAN's §5.2; reported with the stop's screenshot, never failed): no text of 100 characters
+    or more beside a field or button, no control centred in a row much taller than itself, no
+    choice group leaving one option alone, each notice once (``beside``, ``centred``,
+    ``orphan``, ``notice-repeat``), and Start at its bar's top with its reason's first line
+    beside it on its line, or under it (``shape-pin``, ``reason-place``). Was a failure on
+    8e4c7b6: the dataset sentence beside the fields, the 389-character refusal beside Start,
+    Start centred in its 105 px row at 1280."""
     from tests.fixtures.browser import (layout_problems, layout_stops, node_with_playwright,
                                         walk_state)
 
@@ -1766,18 +1778,25 @@ def test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once(tmp_pa
     found = layout_problems(seen, rules=("beside", "centred", "orphan", "notice-repeat"),
                             pages=("finetune",))
     assert found == [], found
+    from tests.fixtures.review import finding, record
+
     for stop in seen:
         at, facts = stop["size"], stop["extra"]
         assert facts["notices"] == ["workspaces_root"], (at, facts)
         start, bar, first = facts["start"], facts["bar"], facts["first"]
-        assert abs(start["top"] - bar["top"]) <= 1, (at, facts)
         assert first is not None, (at, facts)
-        if first["top"] < start["bottom"]:
-            middle = (first["top"] + first["bottom"]) / 2
-            assert first["left"] >= start["right"] and start["top"] <= middle <= start["bottom"], (
-                at, facts)
-        else:
-            assert first["left"] < start["right"], (at, facts)        # under Start, not beside
+        # Where Start and its reason stand is a shape (LR1f): reported, never failed.
+        shapes = []
+        if abs(start["top"] - bar["top"]) > 1:
+            shapes.append(finding("shape-pin", f"Start {start['top'] - bar['top']:.1f} px under its bar's top",
+                                  where=f"finetune {at}", stop=stop))
+        middle = (first["top"] + first["bottom"]) / 2
+        beside = first["left"] >= start["right"] and start["top"] <= middle <= start["bottom"]
+        on_line = first["top"] < start["bottom"]
+        if (on_line and not beside) or (not on_line and first["left"] >= start["right"]):
+            shapes.append(finding("reason-place", "Start's reason is neither beside it on its line nor under it",
+                                  where=f"finetune {at}", stop=stop))
+        record(shapes)
 
 
 #: **The main flow's windows** (D3/D8/R2, the owner's decisions of 2026-11-24): the owner's two

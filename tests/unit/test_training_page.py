@@ -515,7 +515,10 @@ def test_the_status_pill(status, kind, words, details):
     for a failure; no page glyph of its own."""
     state, said = tc.pill_state(status)
     assert said == words and tc.PILL_KIND[state] == kind
-    assert said.count(" · ") <= 1 and tc.pill_details(status) == details
+    assert tc.pill_details(status) == details
+    from tests.fixtures.review import review_separators
+
+    review_separators("Training's job state", [said])  # copy review (LR1f)
     html = tc.pill_html(status)
     assert f"shep-pill-{kind}" in html
     assert tc.job_status_html(state, words) in html
@@ -524,7 +527,7 @@ def test_the_status_pill(status, kind, words, details):
                   + re.escape(r.MARK_SPACE), "", html)
     text = re.sub(r"<[^>]+>", "", read)
     assert text == (f"{words}, {details}" if details else words), text
-    assert text.count(" · ") <= 1
+    review_separators("Training's job state, read", [text])  # copy review (LR1f)
     if not details:
         assert "shep-pill-sub" not in html
     marks = {"idle": "○", "grey": "○", "ok": "●", "red": "✕", "accent": "■"}
@@ -808,7 +811,10 @@ def test_the_run_view_says_what_will_appear_never_the_bars_cause():
     assert tc.no_run_words(chosen, operator=False) == tc.NO_RUN_YET_READ_ONLY
     assert tc._chart_token(None, {}, operator=True, ws={"choices": []}) == {
         "run": None, "rev": 0, "empty": tc.NO_RUN_TO_SHOW}
-    assert tc.NO_RUN_TO_SHOW.startswith("No run to show yet: ") and ";" not in tc.NO_RUN_TO_SHOW
+    assert tc.NO_RUN_TO_SHOW.startswith("No run to show yet: ")
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", 'training_console.NO_RUN_TO_SHOW', [tc.NO_RUN_TO_SHOW] if ";" in tc.NO_RUN_TO_SHOW else [])  # copy review (LR1f)
 
 
 def test_the_run_shown_is_the_runners_else_the_workspaces_latest(root, monkeypatch):
@@ -1178,7 +1184,9 @@ def test_the_state_line_has_one_separator_and_no_continue_hint_with_the_drawer_o
             snapshot=None),
     }
     for name, line in lines.items():
-        assert line.count(" · ") <= 1, (name, line)
+        from tests.fixtures.review import review_separators
+
+        review_separators(f"the run view's {name} line", [line])  # copy review (LR1f)
     assert lines["finished"] == ('<span class="shep-rv-snap">Finished · 1 of 1 epoch completed. '
                                  'To train further, use Continue…</span>')
     assert lines["finished, drawer open"] == ('<span class="shep-rv-snap">Finished · 1 of 1 epoch '
@@ -1258,7 +1266,9 @@ def test_a_best_pt_saved_mid_run_is_said_as_that_files_state_not_the_runs(root):
     assert snapshot["checkpoint"] == str(best) and snapshot["end"] is None
     line = tc.run_snapshot_html(run, {"status": "idle"}, operator=True, snapshot=snapshot)
     assert "best.pt: 2 of 4 epochs completed · can be continued" in line, line
-    assert line.count(" · ") == 1
+    from tests.fixtures.review import review_separators
+
+    review_separators("the run view's best.pt line", [line], exact=True)  # copy review (LR1f)
     # The run's own last save names no file: its state is the run's.
     last = best.with_name("last.pt")
     write_checkpoint({"checkpoint_kind": "training_state", "epoch": 3,
@@ -2870,11 +2880,12 @@ def test_the_reason_lines_sentence_ends_once():
 
 
 def _option_rules(labels, choices=None, values=None):
-    """The WebUI skill §8: options unique, at most 40 characters, one
-    separator; given the select's `choices`, each value is the full key."""
+    """The WebUI skill §8: options unique (the gate's); given the select's `choices`, each value
+    is the full key; at most 40 characters and one separator, copy review (LR-S O1, LR1f)."""
+    from tests.fixtures.review import review_options
+
     assert len(set(labels)) == len(labels), labels
-    for label in labels:
-        assert len(label) <= r.OPTION_CHARS and label.count(" · ") <= 1, label
+    review_options("test_training_page._option_rules", labels, r.OPTION_CHARS)
     if choices is not None:
         assert [value for _label, value in choices] == list(values)
 
@@ -3236,7 +3247,10 @@ def test_every_device_field_is_the_one_field_with_the_hosts_note(monkeypatch):
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     assert tc.DEVICE_NOTE == "No CUDA device here: auto and cuda are refused. Choose cpu."
-    assert ";" not in tc.DEVICE_NOTE                      # the text brief's §2: no semicolons
+    from tests.fixtures.review import copy_review
+
+    copy_review("semicolons", "training_console.DEVICE_NOTE",  # the text brief's §2; copy review (LR1f)
+                [tc.DEVICE_NOTE] if ";" in tc.DEVICE_NOTE else [])
     for field in fields():
         assert isinstance(field, gr.Radio) and field.label == "Device"
         assert [c[1] for c in field.choices] == ["auto", "cuda", "cpu"] and field.value == "auto"

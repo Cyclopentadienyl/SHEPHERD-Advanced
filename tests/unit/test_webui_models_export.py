@@ -1840,9 +1840,17 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     assert all(node == [-1, 0, "default", "dotted"] for g in grey for node in g["gone"])
     form = [s["extra"]["boxes"] for s in seen if s.get("tag", "").startswith(("M2", "M3"))]
     assert form and all(boxes == [[True, True, True]] * 2 for boxes in form), form
-    gaps = [g for s in seen if s.get("tag", "").startswith(("M2", "M3"))
+    # Each box opens a group 16 to 24 px under the line above it: a shape (the PLAN's §5.2,
+    # LR1f), reported with its stop's screenshot, never failed; that the form's boxes are drawn
+    # and measured stays asserted.
+    from tests.fixtures.review import finding, record
+
+    gaps = [(s, g) for s in seen if s.get("tag", "").startswith(("M2", "M3"))
             for g in (s["extra"].get("gaps") or [])]
-    assert gaps and all(g is None or 15.5 <= g <= 24.5 for g in gaps), gaps
+    assert gaps, seen
+    record([finding("shape-pin", f"a box {g} px under the line above it (16 to 24 px pinned)",
+                    where=f"models {s.get('tag')} {s['size']}", stop=s)
+            for s, g in gaps if g is not None and not 15.5 <= g <= 24.5])
     # The integration's FS-1 and its review's R1 to R3 (2026-12-02). The foot never scrolls
     # sideways (R2: a row 12 px wider than its cell did, in every state). Load's reason starts
     # right under Load (R1, R3: Export's line drawn between them pushed it 30 to 50 px down, past

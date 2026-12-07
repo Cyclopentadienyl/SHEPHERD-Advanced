@@ -923,8 +923,9 @@ def test_in_a_browser_the_input_column_follows_the_row_and_top_k_holds_its_value
     """B-14 and the first-use walk's findings (the UI sweep of 2026-11-22) as
     the dashboard draws them, nothing served, an operator: at every walked
     window Top-K holds at least ten widths of its own "0" and no control of
-    the page is cut, overlapped, squeezed or centred in a tall row (the
-    layout rules); side by side the input column is never under its panel
+    the page is cut, overlapped or squeezed (the layout rules' gate; a control
+    centred in a tall row, beside, orphan and edge are visual review since
+    LR1a, reported and never failed); side by side the input column is never under its panel
     minimum, grows with the row (wider at 1550 than at 1366 than at 1280,
     which a window media query held at one width), Run Diagnosis is in view
     and the fields region holds the rest (the one scroll region); the Load
@@ -4007,7 +4008,9 @@ def test_the_change_drawer_filters_its_list_by_task(monkeypatch):
     assert [value for _label, value in control.choices] == [
         "all", "disease", "gene", "patients_like_me"]
     assert len(set(labels)) == len(labels)
-    assert all(len(label) <= 40 and label.count(" · ") <= 1 for label in labels)
+    from tests.fixtures.review import review_options
+
+    review_options("Diagnosis' Task control", labels, r.OPTION_CHARS)  # copy review (LR1f)
     (fn,) = [f for f in demo.fns.values() if f.fn is dp.task_view]
     assert fn.targets == [(control._id, "input")]
     (view,) = fn.outputs

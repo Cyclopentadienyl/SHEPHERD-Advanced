@@ -529,8 +529,9 @@ def test_an_operator_lists_the_workspaces_checkpoints(site, monkeypatch):
         f"Latest save · {renderers.epoch_words(by_key[site.key])}", site.key)]
     assert checkpoints["value"] == site.key
     labels = [label for label, _value in runs["choices"] + checkpoints["choices"]]
-    assert all(len(label) <= renderers.OPTION_CHARS and label.count(" · ") <= 1
-               for label in labels), labels
+    from tests.fixtures.review import review_options
+
+    review_options("Test's Run and Checkpoint options", labels, renderers.OPTION_CHARS)  # copy review (LR1f)
     assert len(set(labels)) == len(labels)
     # Nothing chosen: no run either, until the operator picks one.
     none_run, none_checkpoint = ml.parents_update(tp.model_parents(models), None, first=False)
@@ -600,7 +601,9 @@ def test_runs_that_differ_are_described_and_each_can_be_registered(site, monkeyp
     assert "disagree" not in html
     for run_id in (site.run_id, other):
         assert tp.register_state(page, reports, run_id) == (True, None)
-        assert all(cell.count(" · ") <= 1 for cell in _report_rows(html)[run_id])
+        from tests.fixtures.review import review_separators
+
+        review_separators("Test's report row", _report_rows(html)[run_id])  # copy review (LR1f)
     # The R10 table's ▲ marks an overlap, its own condition (R-63), not this.
     result = without_r10(tp.result_html(reports, site.run_id, [], notes=[]))
     assert "<b>Runs under these conditions differ</b> on: pooled_mrr" in result
@@ -4209,8 +4212,11 @@ def test_every_checkpoint_is_listed_led_by_what_it_is(site, monkeypatch):
         _runs, checkpoints = ml.parents_update(tp.model_parents(models), key, first=False)
         assert checkpoints["value"] == key
         keys += [value for _label, value in checkpoints["choices"]]
+        from tests.fixtures.review import review_options
+
+        review_options("Test's Run and Checkpoint options",  # copy review (LR1f)
+                       [label for label, _value in runs["choices"] + checkpoints["choices"]], r.OPTION_CHARS)
         for label, _value in runs["choices"] + checkpoints["choices"]:
-            assert len(label) <= r.OPTION_CHARS and label.count(" · ") <= 1, label
             assert not label.startswith(("Disease", "Base", "Record")), label
     assert sorted(keys) == sorted(tp.item_key(i) for i in models["items"])
     kinds = sorted(
@@ -4656,7 +4662,9 @@ def test_the_measurement_options_are_the_protocols_the_record_admits():
     assert tp.chosen_measurement(several, "p2") == "p2"
     assert tp.chosen_measurement(several, "disease") is None
     labels = [label for label, _value in tp.measurement_choices(_model("patients_like_me"))]
-    assert all(len(label) <= 40 and label.count(" · ") <= 1 for label in labels)
+    from tests.fixtures.review import review_options
+
+    review_options("Test's measurement options", labels, renderers.OPTION_CHARS)  # copy review (LR1f)
     fixed = tp.fixed_html({})
     assert "Batch size" in fixed and "Device" in fixed and "Measurement" not in fixed
 
@@ -4747,14 +4755,19 @@ def test_the_help_says_what_the_measurement_options_are():
                                ("test-device", "Device", "deployment's device")):
         got, text = tp.TOPIC_HELP[topic]
         lead = text.split("\n")[0]
-        assert got == title and len(lead) <= 100 and says in lead and "Mode C" not in text
-        assert len(text.split()) <= 80
+        assert got == title and says in lead and "Mode C" not in text
+        from tests.fixtures.review import copy_review
+
+        copy_review("lengths", f"Test's {title} help", [f"a lead of {len(lead)} characters (at most 100)"]
+                    * (len(lead) > 100) + [f"{len(text.split())} words (at most 80)"] * (len(text.split()) > 80))
     fixed = tp.fixed_html({"device": {"value": "cpu"}})
     assert fixed.count('class="shep-i') == 2
     assert 'data-help="test-batch"' in fixed and 'data-help="test-device"' in fixed
     title, text = tp.FIELD_HELP["shep-test-measurement"]
     lead = text.split("\n")[0]
-    assert title == "Measurement" and len(lead) <= 100 and len(text.split()) <= 80
+    assert title == "Measurement"
+    copy_review("lengths", "Test's Measurement help", [f"a lead of {len(lead)} characters (at most 100)"]
+                * (len(lead) > 100) + [f"{len(text.split())} words (at most 80)"] * (len(text.split()) > 80))
     assert "this build implements" in lead
     # A base is offered the KG link-prediction measurement (research comparison
     # Stage 5), never told its test is not implemented.
@@ -4998,8 +5011,10 @@ def test_a_long_version_label_is_shortened_in_its_option_never_in_its_value():
     labels = [label for label, _value in choices]
     assert [value for _label, value in choices] == [f"{long}a", f"{long}b", "torn", "kg-x"]
     assert len(set(labels)) == len(labels), labels
-    for label in labels:
-        assert len(label) <= renderers.OPTION_CHARS and label.count(" · ") == 1, label
+    from tests.fixtures.review import review_options, review_separators
+
+    review_options("Test's version options", labels, renderers.OPTION_CHARS)  # copy review (LR1f)
+    review_separators("Test's version options", labels, exact=True)
     assert labels[0].startswith("hospital") and labels[0].endswith("-a · role test")
     assert labels[2:] == ["torn · cannot be read", "kg-x · KG edge set (test)"]
 
@@ -5026,8 +5041,12 @@ def test_the_data_panel_lists_every_kind_by_kind_and_role_with_its_counts(
     # too ("label · role R", its counts its details), unique, at most 40
     # characters and one separator, its value the full label.
     assert len(set(labels.values())) == len(labels)
+    from tests.fixtures.review import review_options, review_separators
+
+    review_options("Test's version options", labels.values(), renderers.OPTION_CHARS)  # copy review (LR1f)
+    review_separators("Test's version options", labels.values(), exact=True)
     for value, label in labels.items():
-        assert len(label) <= 40 and label.count(" · ") == 1 and label.startswith(value), label
+        assert label.startswith(value), label
     assert labels[LABEL].startswith(f"{LABEL} · role ") and "ranked-eligible" not in labels[LABEL]
     # The version chosen is the first option, whatever order the registry
     # lists versions in (the review of Stage 7: it was the registry's first).
@@ -5227,7 +5246,11 @@ def test_the_reports_panel_says_why_it_is_empty_in_its_own_words_per_cause():
         {"label": LABEL, "runs": _runs(2)})
     for words in (tp.REPORTS_NO_REGISTRY, tp.REPORTS_REGISTRY_REFUSED, tp.REPORTS_NO_VERSION,
                   tp.REPORTS_CHOOSE_VERSION, tp.REPORTS_NONE_YET):
-        assert ";" not in words and len(words.split(". ")) <= 2, words
+        from tests.fixtures.review import copy_review
+
+        copy_review("semicolons", "Test's first-use words", [words] if ";" in words else [])  # copy review
+        copy_review("lengths", "Test's first-use words", [f"{len(words.split('. '))} sentences (at most 2): "
+                                                          f"{words!r}"] if len(words.split(". ")) > 2 else [])
 
 
 def test_the_panels_are_sized_by_what_they_hold():

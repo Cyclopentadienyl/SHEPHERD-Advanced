@@ -613,7 +613,10 @@ def test_compare_choices_are_unique_and_name_this_read_only(world, monkeypatch):
     state, _scope, _shown_rows = _shown(_state(world, monkeypatch))
     choices = rs.compare_choices(state)
     labels = [label for label, _value in choices]
-    assert len(set(labels)) == len(labels) and all(len(label) <= 40 for label in labels)
+    from tests.fixtures.review import review_options
+
+    assert len(set(labels)) == len(labels)
+    review_options("Compare's choices", labels, r.OPTION_CHARS)  # copy review (LR1f)
     keys = [value for _label, value in choices]
     assert [row["run_id"] for row in rs.chosen_rows(state, keys[:2])] == [
         state["rows"][int(key.rpartition(":")[2])]["run_id"] for key in keys[:2]]
@@ -683,8 +686,11 @@ def test_two_runs_with_byte_equal_reports_are_told_apart_alike_everywhere(world,
                      f"2026-11-10 11:05:43 UTC · {report}",
                      "2026-11-10 11:05:47 UTC · run …0a1b2c3d"]
     assert len(set(names)) == len(names)
-    assert all(len(name) <= 40 and name.count(" · ") == 1 and not re.search(r"\(\d+\)$", name)
-               for name in names)
+    from tests.fixtures.review import review_options, review_separators
+
+    review_options("Compare's names", names, r.OPTION_CHARS)  # copy review (LR1f)
+    review_separators("Compare's names", names, exact=True)
+    assert not any(re.search(r"\(\d+\)$", name) for name in names), names
     scope = {"scope": rs.WORKSPACE, "workspace": "lab", "family": None, "note": None}
     shown = {"shown": state["shown"], "in_scope": 4, "unplaced": 0, "unplaced_in_scope": 0}
     table = rs.tables_html(state, scope, shown)

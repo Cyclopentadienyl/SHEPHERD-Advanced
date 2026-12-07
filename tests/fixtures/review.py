@@ -122,8 +122,10 @@ RULES: dict[str, tuple[str, str]] = {
                              "(disabled-reason's reading by place, LR1c: a reason moved under its button is usable, "
                              "UI-SW-ER3 C)"),
     "shape-pin": (VISUAL, "shape: a page test's pinned arrangement (a same top, an unchanged box, one line, an "
-                          "end within 1 px), reported where its shape differs (LR1c: the drawer, Codex's 36c4f4d "
-                          "item 3; the toolbar's Order, _TOOLBAR_JS; LR1f for the rest)"),
+                          "end within 1 px, a gap of so many px, a box so tall), reported where its shape differs "
+                          "(LR1c: the drawer, Codex's 36c4f4d item 3; the toolbar's Order, _TOOLBAR_JS; LR1f: the "
+                          "header on one line, Training's resources line at its run view's foot, Back to the list's "
+                          "32 px, the Models export form's box gaps; the PLAN's §5.2 and LR1_PINS.md)"),
     "sep-end": (VISUAL, "shape: a separator ending a line (965, 1352-1365); every fact stays whole and in view "
                         "(LR-S O2, the PLAN's §5.2)"),
     # The shared UI measurement check (`browser.ui_problems`).
@@ -141,6 +143,8 @@ RULES: dict[str, tuple[str, str]] = {
     "upper-case": (COPY, "label styles: text drawn upper case (2060-2061)"),
     "label-styles": (COPY, "label styles: field labels in more than one style (2065-2067)"),
     "option-separators": (COPY, "a choice or an option with more than one ' · ' (2080-2082)"),
+    "separators": (COPY, "a line's or a table cell's ' · ' count, pinned by a page test (LR1f; LR-S O1: a separator "
+                         "count is a writing preference, the facts it joins kept whole is the gate's)"),
     # The repeat count (`browser.repeat_problems`).
     "fingerprint-repeat": (VISUAL, "a fingerprint, run id or name repeated, with its reason (repeat_problems)"),
     # The wording tests.
@@ -284,6 +288,18 @@ def review_options(where: str, texts: Iterable[str], chars: int,
                                                        for t in texts if t.count(" · ") > 1], report))
 
 
+def review_separators(where: str, texts: Iterable[str], most: int = 1, *, exact: bool = False,
+                      report: str | Path | None = None) -> list[dict[str, Any]]:
+    """**A line's or a cell's separator count, copy review** (LR1f; LR-S O1): each text of `texts`
+    holding more than `most` " · " (or, `exact`, any other number) written to the report as
+    ``separators``; never fails. The facts a separator joins, each kept whole, are the gate's,
+    which the caller asserts by the words themselves."""
+    texts = list(texts)
+    off = [t for t in texts if (t.count(" · ") != most if exact else t.count(" · ") > most)]
+    return copy_review("separators", where, [f"{t.count(' · ')} ' · ' (the test's {most}) in {t!r}" for t in off],
+                       report)
+
+
 def read(path: str | Path) -> list[dict[str, Any]]:
     """A report's entries, each once (an entry recorded twice, by two reads of one walk, is one)."""
     path = Path(path)
@@ -310,4 +326,4 @@ def walk_review(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 __all__ = ["BASE_ENV", "CLASSES", "COPY", "GATE", "NO_BASE", "REPORT_ENV", "RULES", "VISUAL", "cls",
            "copy_review", "finding", "gate_lines", "read", "record", "review_lines", "review_options",
-           "visual_review", "walk_review"]
+           "review_separators", "visual_review", "walk_review"]

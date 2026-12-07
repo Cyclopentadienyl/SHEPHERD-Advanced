@@ -1597,15 +1597,17 @@ def test_in_a_browser_no_row_of_settings_puts_words_beside_its_fields(dl, tmp_pa
     """The first-use walk's Settings findings (the UI sweep of 2026-11-22),
     as the dashboard draws them for an operator with nothing set, at the
     walk's windows (the owner's, his Firefox width, the laptops, a portrait
-    column and a phone): no text block of 100 characters or more beside a
-    field or button (the registry's words beside its box at 1850 x 960), no
-    control centred in a row much taller than itself (Check in the 115 px
-    set row at 390 x 844), no group split over lines, no control cut,
-    overlapped or squeezed; in every row the name's words end above the
-    row's box, Check and Save share one line, and a line with nothing to
-    say (no result, no lock) is not drawn (its rule looked for an empty
-    container that always holds the block's own element, so each empty
-    line was drawn 0 px tall and still took a gap). Fails on 8e4c7b6."""
+    column and a phone): no control cut, overlapped or squeezed (the layout
+    rules' gate). Their shapes are visual review since LR1a and LR1f (the
+    PLAN's §5.2; reported with the stop's screenshot, never failed): no text
+    block of 100 characters or more beside a field or button (the registry's
+    words beside its box at 1850 x 960), no control centred in a row much
+    taller than itself (Check in the 115 px set row at 390 x 844), no group
+    split over lines; in every row the name's words end above the row's box,
+    Check and Save share one line, and a line with nothing to say (no
+    result, no lock) is not drawn (its rule looked for an empty container
+    that always holds the block's own element, so each empty line was drawn
+    0 px tall and still took a gap; ``shape-pin``). Was a failure on 8e4c7b6."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import layout_problems, node_with_playwright, walk_ui
     from tests.fixtures.operator_access import operator_mode
@@ -1632,10 +1634,16 @@ def test_in_a_browser_no_row_of_settings_puts_words_beside_its_fields(dl, tmp_pa
         seen = walk_ui(base[:-len("gradio_api")], tmp_path, stops, extra_js=rows_js)
     rules = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-group", "clipped")
     assert layout_problems(seen, rules=rules) == []
+    from tests.fixtures.review import finding, record
+
     for stop in seen:
         assert len(stop["extra"]) == len(KEYS), stop
-        for row in stop["extra"]:
-            assert row["above"] and row["oneLine"] and row["empties"] == [], (stop["size"], row)
+        record([finding("shape-pin", f"{row['id']}: " + ", ".join(
+                    words for words, off in (("the name's words not above the row's box", not row["above"]),
+                                             ("Check and Save not on one line", not row["oneLine"]),
+                                             (f"lines with nothing to say drawn: {row['empties']}", row["empties"]))
+                    if off), where=f"settings {stop['size']}", stop=stop)
+                for row in stop["extra"] if not (row["above"] and row["oneLine"] and row["empties"] == [])])
 
 
 #: Each Data locations row as drawn: its Set-to box, Check, Save and Create (when offered), the

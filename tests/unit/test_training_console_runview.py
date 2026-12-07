@@ -149,7 +149,9 @@ def test_the_select_lists_the_workspaces_runs_latest_first_by_the_one_option_rul
     labels = [label for label, _value in choices]
     assert labels[0].startswith("new-base · ") and labels[2].startswith("first-base · ")
     assert len(set(labels)) == len(labels)
-    assert all(len(label) <= r.OPTION_CHARS and label.count(" · ") <= 1 for label in labels)
+    from tests.fixtures.review import review_options
+
+    review_options("the run view's Run options", labels, r.OPTION_CHARS)  # copy review (LR1f)
     assert all(tc.resolve_run(value) is not None for _label, value in choices)
     # The Run select of Continue… and Fine-tune reads the same rule.
     parents = {"k": {"architecture": "gatv2", "run": PAST, "run_key": f"gatv2/{PAST}"}}

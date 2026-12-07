@@ -190,7 +190,9 @@ def test_the_name_line_comes_from_the_run_id_and_the_epoch():
     assert "…" in r.model_name_line(long)
     assert "smoke-ft-patients_like_me-very-long-name" in r.model_name_line(long, fit=False)
     for line in (r.model_name_line(named), r.model_name_line(long, fit=False)):
-        assert line.count(" · ") == 1, line
+        from tests.fixtures.review import review_separators
+
+        review_separators("renderers.model_name_line", [line], exact=True)  # copy review (LR1f)
 
 
 def test_trained_on_every_listed_workspace_with_the_full_digest():
@@ -237,7 +239,10 @@ def test_records_that_cannot_be_read_are_named_apart_from_the_results():
         "Recorded results: 0 · 2 not readable")
     assert text(r.RecordedTests("records", 3, 1, unchecked=1, unreadable=2)) == (
         "Recorded results: 3 · 2 not readable, runs differ for 1, comparison incomplete for 1")
-    assert text(r.RecordedTests("records", 3, 1, unreadable=2)).count(" · ") == 1
+    from tests.fixtures.review import review_separators
+
+    review_separators("RecordedTests' line", [text(r.RecordedTests("records", 3, 1, unreadable=2))],
+                      exact=True)  # copy review (LR1f)
     facts = r.facts_from_checkpoint(checkpoint(), [workspace()],
                                     recorded=r.RecordedTests("records", 0, 0, unreadable=1))
     html = text_of(r.model_facts_html(facts))
@@ -406,12 +411,14 @@ def test_model_facts_escape_names(name):
 
 # --------------------------------------------------------------------------- shared by several pages
 def _option_rules(choices, values):
-    """The WebUI skill §8 for one select: unique labels, at most 40
-    characters and one separator each, and each value the full key."""
+    """The WebUI skill §8 for one select: unique labels (the gate's) and each value the full key;
+    at most 40 characters and one separator each, copy review (LR-S O1, LR1f: reported, never
+    failing)."""
+    from tests.fixtures.review import review_options
+
     labels = [label for label, _value in choices]
     assert len(set(labels)) == len(labels), labels
-    for label in labels:
-        assert len(label) <= r.OPTION_CHARS and label.count(" · ") <= 1, label
+    review_options("test_webui_renderers._option_rules", labels, r.OPTION_CHARS)
     assert [value for _label, value in choices] == list(values)
 
 
@@ -820,11 +827,13 @@ def test_the_model_kind_text_fits_an_option_for_every_task_and_keeps_other_words
     §8); a base, a refused record and one never read read as their own word,
     whatever a transfer says."""
     from src.models.bundle.spec import TASKS
-    OPTION_CHARS = r.OPTION_CHARS
+    from tests.fixtures.review import review_options
+
     for task in TASKS:
         text = r.model_kind_text({**_record(task=task), "weight_transfer": GRAPH_SIDE_FROZEN})
-        assert text.endswith(" · frozen graph backbone") and text.count(" · ") == 1, text
-        assert len(text) <= OPTION_CHARS, text
+        assert text.endswith(" · frozen graph backbone"), text
+        # Its length and separators: copy review (LR-S O1, LR1f).
+        review_options("renderers.model_kind_text", [text], r.OPTION_CHARS)
     assert r.model_kind_text(_record(stage="base", task=None)) == "Base"
     assert r.model_kind_text(_record("refused")) == "Record not readable"
     assert r.model_kind_text({**checkpoint(problem="torn"), "record": None}) == (

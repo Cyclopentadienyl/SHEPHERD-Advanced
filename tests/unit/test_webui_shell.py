@@ -4836,6 +4836,7 @@ def ui_walk_empty(tmp_path_factory):
 
 def _state_walk_holds_the_shells_rules(seen, gpu_words):
     from tests.fixtures.browser import UI_PAGES, effective_size, floor_size, layout_problems
+    from tests.fixtures.review import finding, record
 
     assert {s["page"] for s in seen} == set(UI_PAGES)
     for s in seen:
@@ -4843,9 +4844,13 @@ def _state_walk_holds_the_shells_rules(seen, gpu_words):
         # One header line wherever it is drawn at least as wide as the display floor, below the
         # floor included (drawn as at the floor). A portrait window narrower than that (the
         # stacked arrangement's floor, the owner's decision of 2026-11-23) has its chips and
-        # Settings on the header's second line, the header's own wrap.
-        if effective_size(s["size"])[0] >= floor_size()[0]:
-            assert not s["extra"]["wrapped"], (s["page"], s["size"])
+        # Settings on the header's second line, the header's own wrap. One line is a preference
+        # of shape (the PLAN's §5.2, LR1f): a header that wraps is reported, with its stop's
+        # screenshot, never failed; its chips each whole and nothing over them are the gate's
+        # (`layout_problems`, the shared UI check).
+        if effective_size(s["size"])[0] >= floor_size()[0] and s["extra"]["wrapped"]:
+            record([finding("shape-pin", "the header is not on one line at or above the display floor's width",
+                            where=f"{s['page']} {s['size']}", stop=s)])
         assert "layout" in s["check"] and s["check"]["layout"]["tabs"] is not None \
             or s["page"] in ("clinical", "settings"), (s["page"], s["size"])
     assert layout_problems(seen, rules=("tab-groups", "help-on-page", "notice-repeat")) == []
@@ -4858,12 +4863,19 @@ def test_at_first_use_trainings_resources_line_ends_its_run_view(ui_walk_first_u
     mid-panel over 190 px of blank; at 1366 x 768 it was at the panel's foot.
     Wherever the run view does not scroll, its resources line is its last row,
     on the panel's content bottom, at every layout size."""
+    from tests.fixtures.review import finding, record
+
     stops = [s for s in ui_walk_first_use
              if s["page"] == "training" and not s.get("open") and s["extra"].get("runview")]
     assert {s["size"] for s in stops} >= {"1850x960", "1366x768", "1280x720"}, stops
     for stop in stops:
         facts = stop["extra"]["runview"]
-        assert abs(facts["resBottom"] - facts["foot"]) <= 1, (stop["size"], facts)
+        # Never under the panel's content bottom (a line cut there is the gate's); on it within
+        # 1 px is a shape, reported where it floats above it (the PLAN's §5.2, LR1f).
+        assert facts["resBottom"] <= facts["foot"] + 1, (stop["size"], facts)
+        if facts["foot"] - facts["resBottom"] > 1:
+            record([finding("shape-pin", f"the resources line ends {facts['foot'] - facts['resBottom']:.1f} px "
+                            "above the run view's foot", where=f"training {stop['size']}", stop=stop)])
 
 
 def test_at_first_use_the_job_state_stands_on_the_run_bars_line(ui_walk_first_use):
