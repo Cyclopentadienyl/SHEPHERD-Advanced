@@ -90,9 +90,10 @@ floor** (`floor_size`, `effective_size`, `at_floor`; the owner's decisions of
 window takes, the display floor where a window wider than tall tries side by
 side (at least `style.FLOOR_WIDTH` wide) and `style.STACK_FLOOR_WIDTH` wide
 with no height floor where it stacks; the walk's windows are at or above it
-but one, which is drawn as at the floor (``check``'s ``floor``: the layout
-pass's marks, the frame, the document's scroll), and ``in-view`` and
-``sideways-scroll`` hold at or above it.
+but one, which is drawn as at the floor (``check``'s ``floor``: the page's
+panels side by side as drawn, the arrangement the layout pass claims, the
+frame, the document's scroll), and ``in-view`` and ``sideways-scroll`` hold
+at or above it.
 
 **Two classes of finding** (LR1a; the WebUI skill's §12, LR-D4, LR-S O1 and O2;
 `tests.fixtures.review`): each rule of `layout_findings`, `ui_findings` and
@@ -102,6 +103,16 @@ the gate's lines, which a test holds at zero, and write each review finding to
 the walk's report (``review.jsonl`` beside its stops, named in each stop with
 its screenshot, state and condition) and the run's, never failing and never
 dropped. The floor rule's branch below the floor is retired (LR-S O3, O5).
+
+**Verified independently** (LR1b; LR-E2, the skill's §12): the walk shares the
+components' marks (`WALK_MARKS`) and the browser's basic primitives (line
+boxes, a box's own scroller, computed styles as drawn), and every gate verdict
+comes from the browser: hit tests (`document.elementsFromPoint`), focus, the
+document's and a region's own scroll, what is drawn. It never calls the
+layout pass (``window.ShepShell``, ``cutOf``, ``fadeAt``) and never reads the
+marks it sets (``data-shep-more-edge``, a fold or narrow mark, the fade's
+length variable) for a verdict; a test over its source holds that
+(`test_webui_walk_independence.py`).
 
 Module: tests/fixtures/browser.py
 """
@@ -420,6 +431,29 @@ LOOK_JS = r"""
       return { name: named(e), area: k < 0 ? 'page' : 'panel ' + (k + 1) + sub,
                inside: found.filter((o) => o !== e && (o === se ? !fixed : o.contains(e))).map(named) };
     });
+  };
+  /* **Whether the document itself scrolls in an axis** (LR1b): the viewport's overflow (the
+     root's, or the body's where the root's is visible, as CSS Overflow 3 propagates it) lets it,
+     and the document's content runs past the window: what a wheel or a key over the page moves. */
+  const docScrolls = (axis) => {
+    const se = document.scrollingElement, k = axis === 'y' ? 'overflowY' : 'overflowX';
+    let v = getComputedStyle(document.documentElement)[k];
+    if (v === 'visible' && document.body) { v = getComputedStyle(document.body)[k]; }
+    const room = axis === 'y' ? se.scrollHeight - se.clientHeight : se.scrollWidth - se.clientWidth;
+    return !/(hidden|clip)/.test(v) && room > 1;
+  };
+  /* **Two of the page's panels side by side**, as drawn (LR1b): its outermost panels
+     (`.shep-panel`, else the children of its innermost one-child box), two of them on one line
+     (overlapping by half the shorter's height) and apart (neither over the other). */
+  const sideBySide = () => {
+    const { tab, panels } = shownPage();
+    const outer = tab ? [...tab.querySelectorAll('.shep-panel')]
+      .filter((p) => drawn(p) && shown(p) && !p.parentElement.closest('.shep-panel')) : [];
+    const boxes = (outer.length ? outer : panels).map((p) => p.getBoundingClientRect())
+      .filter((r) => r.width > 1 && r.height > 1);
+    return boxes.some((a, i) => boxes.some((b, j) => j > i
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.height, b.height)
+      && (a.right <= b.left + 1 || b.right <= a.left + 1)));
   };
   /* The stage hint (the shell's, after the research pages' tablist), when
      drawn: its words, whether it lies inside the row and off every tab, is
@@ -949,9 +983,9 @@ LOOK_JS = r"""
        never the page; below the floor the document scrolls to it); stacked, the page flows and
        the document scrolls down to what is under the window, never sideways;
      - cue: a scroll region (the page's own tab item included, never the document) whose drawn
-       content runs past its edge, below it with no scroll cue (the shared R-73 cue,
-       ``shep-scroll-cue``: a mask drawn while more is below, or R-CUE's edge cue,
-       ``data-shep-more-edge``, where the edge falls in a gap), or with a fade that lies over no
+       content runs past its edge, below it with no scroll cue (the shared R-73 cue: a mask drawn
+       while more is below, or R-CUE's edge cue, an inset shadow drawn at its foot where the edge
+       falls in a gap, each read as drawn, never by the layout pass's marks), or with a fade that lies over no
        line of text it fades out (a gap, a box's border, a graphic's blank, a line whose foot
        lies in the fade's upper half, left whole, or one cut by the edge with less than half its
        height above it, a sliver: R-CUE, the owner's D4 of 2026-11-24), sideways
@@ -1030,9 +1064,15 @@ LOOK_JS = r"""
     const lines = [...texts.flatMap((x) => x.rects.map((r) => ({ el: x.el, r, t: x.t }))),
                    ...ctl.map((c) => ({ el: c, r: valueLine(c), t: say(c) })).filter((it) => it.r)]
       .filter((it) => it.r.width > 0.5 && it.r.height > 0.5 && !unseen(it.el));
-    // The edge cue the shell draws where a region's edge falls in a gap (R-CUE): its mark and the
-    // style sheet's inset shadow, drawn.
-    const edgeCue = (e) => e.hasAttribute('data-shep-more-edge') && /inset/.test(getComputedStyle(e).boxShadow);
+    // The edge cue where a region's edge falls in a gap (R-CUE), as drawn (LR1b, LR-E2): an inset
+    // shadow at the region's foot (a negative vertical offset) in a colour that shows, read from
+    // its computed box-shadow, never from the mark the layout pass sets (the pass may set its mark
+    // and draw nothing, or draw a cue its mark does not say).
+    const edgeCue = (e) => String(getComputedStyle(e).boxShadow).split(/,(?![^(]*\))/).some((part) => {
+      if (!/\binset\b/.test(part)) { return false; }
+      const c = parse(part), px = part.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [];
+      return !!c && c.a > 0.05 && px.length > 1 && parseFloat(px[1]) < 0;
+    });
     // A heading or a field's label (what a region must not end at alone, R-CUE).
     const HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading], legend, [data-testid="block-info"]';
     // What a page draws, each line of text and each control, with the element it belongs to.
@@ -1074,12 +1114,13 @@ LOOK_JS = r"""
       }
       return false;
     };
-    // inview: stacked (the shell's layout rule), everything flows and the page scrolls as a whole,
-    // so what lies under the window's bottom is the document's to reach; nothing ever lies past
-    // its right edge.
+    // inview: what lies under the window's bottom is the document's to reach where the document
+    // itself scrolls there (`docScrolls`: its viewport lets it, and its content runs past the
+    // window), read from the browser (LR1b, LR-E2), never from the arrangement the layout pass
+    // marks; nothing ever lies past its right edge. Side by side the document never scrolls (the
+    // ``floor`` rule's at-floor branch holds that).
     const outs = new Set(), se = document.scrollingElement;
-    const pageScrolls = document.documentElement.getAttribute('data-shep-layout') !== 'side'
-      && se.scrollHeight > se.clientHeight + 1;
+    const pageScrolls = docScrolls('y');
     for (const it of items) {
       const outY = it.r.bottom > innerHeight + past(it.r) && !pageScrolls, outX = it.r.right > innerWidth + 1;
       if ((!outY && !outX) || outs.has(it.el)) { continue; }
@@ -1493,27 +1534,17 @@ LOOK_JS = r"""
   /* What one window of the page shows: no sideways page scroll, its scroll
      regions, its text, its fields, its labels, its stage hint, its choices, and
      the layout rules' findings (`layout`). */
-  /* **What the display floor decides** (`style.FLOOR_WIDTH` x `FLOOR_HEIGHT`; `layout_problems`'
-     ``floor``): the layout pass's marks (the root's side or stack and short, the header's
-     classes, every box marked narrow, folded or alone), the app's frame as drawn and how far the
-     document scrolls each way. Below the floor they are compared with the floor's own. */
-  const MARKS = ['data-shep-narrow', 'data-shep-folded', 'data-shep-alone'];
-  // A marked box by what stays across a page's redraws: its nearest id a page gave (Gradio's own
-  // ``component-N`` and an HTML block's ``html-…`` are new at each draw), its tag and classes.
-  const stable = (e) => {
-    let holder = e;
-    while (holder && (!holder.id || /^(component-\d+|html-[a-z0-9]+)$/.test(holder.id))) { holder = holder.parentElement; }
-    const cls = typeof e.className === 'string' ? e.className.trim().split(/\s+/).filter((c) => c && !c.startsWith('svelte-')) : [];
-    return `${holder ? '#' + holder.id : 'body'}${holder === e ? '' : ' ' + e.tagName.toLowerCase() + (cls.length ? '.' + cls.join('.') : '')}`;
-  };
+  /* **What the display floor's rule reads** (`layout_problems`' ``floor``, its at-floor branch;
+     LR1b): whether two of the page's panels are drawn side by side (`sideBySide`), the
+     arrangement the layout pass claims (``layout``, its root mark: a claim the rule holds the page
+     to, side by side the frame never scrolls, never evidence that something passes), the app's
+     frame as drawn and how far the document scrolls each way. The marks the retired branch below
+     the floor compared (short, the header's classes, every box marked narrow, folded or alone)
+     are no longer read. */
   const floorFacts = () => {
-    const root = document.documentElement, se = document.scrollingElement;
-    const app = document.querySelector('gradio-app'), shell = document.getElementById('shep-shell');
+    const se = document.scrollingElement, app = document.querySelector('gradio-app');
     const r = app ? app.getBoundingClientRect() : { width: 0, height: 0 };
-    return { layout: root.getAttribute('data-shep-layout'), short: root.hasAttribute('data-shep-short'),
-             header: shell ? [...shell.classList].filter((c) => c.startsWith('shep-')).sort() : [],
-             marked: [...document.querySelectorAll(MARKS.map((m) => `[${m}]`).join(', '))].filter(drawn)
-               .map((e) => `${stable(e)} ${MARKS.filter((m) => e.hasAttribute(m)).join(' ')}`).sort(),
+    return { side: sideBySide(), layout: document.documentElement.getAttribute('data-shep-layout'),
              frame: [Math.round(r.width), Math.round(r.height)],
              scroll: [se.scrollWidth - se.clientWidth, se.scrollHeight - se.clientHeight] };
   };
@@ -1641,7 +1672,7 @@ LOOK_JS = r"""
   };
   window.__shepLook = { parse, ratio, behind, shown, typeScale, fields, labels, pseudo, topAt,
                         shownPage, regions, stageHint, choices, check, focusWalk, repeats, tops, textBox,
-                        words, layout, floorFacts, startOf, sameEdge };
+                        words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide };
 })();
 """
 
@@ -2133,6 +2164,43 @@ def ui_problems(seen: list[dict[str, Any]]) -> list[str]:
     return gate_lines(ui_findings(seen))
 
 
+#: **The marks the walk reads, and what for** (LR1b; LR-E2, the skill's §12 "verified
+#: independently"): every ``data-*`` attribute `LOOK_JS`, `QUEUE_JS` and `UI_WALK_JS` read. The
+#: components' own marks name what a thing is (a notice's key, the controls it is for, a tab's
+#: page); the layout pass's one mark read, its arrangement, is a claim the walk holds the page to,
+#: never evidence that anything passes. Nothing else the layout pass sets is read (its cue, fold,
+#: narrow and fit marks, the fade's length): a test over the walk's source holds both lists.
+WALK_MARKS = {
+    "data-tab-id": "a tab's page: which page is shown, which tab to open",
+    "data-testid": "Gradio's block label (block-info) and its status tracker",
+    "data-notice": "a notice's key: a notice drawn twice, a region that draws its notice",
+    "data-notice-also": "the other keys one notice says",
+    "data-notice-rel": "a relation to a notice beside a dimmed control",
+    "data-for": "the controls a notice dims (R-WHY's same-bar rule)",
+    "data-reason": "the header chip that carries D8's refusal",
+    "data-facts-key": "the row a drawer's details drew (a stop's chosen row)",
+    "data-key": "a Diagnosis result's row (the walk's diagnosis step waits for them)",
+    "data-shep-layout": "the arrangement the layout pass claims: side by side, the frame must never scroll "
+                        "(the floor rule holds the claim, with the panels as drawn); settle counts its change",
+}
+#: **The components' parts the walk reads** (LR1b): the classes and ids that say what a part of
+#: the page is, by role. None is a verdict of the layout pass.
+WALK_PARTS = {
+    "regions and areas": ("shep-page", "shep-page-", "shep-tab-", "shep-tab-research-button", "shep-nav",
+                          "shep-research-nav", "shep-panel", "shep-panel-hd", "shep-panel-right",
+                          "shep-area", "shep-bar", "shep-grp", "shep-seg"),
+    "reasons and notices": ("shep-reason", "shep-bar-note", "shep-why", "shep-nb", "shep-nb-mark", "shep-nb-text",
+                            "shep-nb-next", "shep-nb-steps", "shep-nb-more", "shep-nb-go", "shep-empty"),
+    "help and its bubble": ("shep-help", "shep-help-bubble", "shep-help-texts", "shep-help-text-", "shep-i",
+                            "shep-i-cover", "shep-bubble"),
+    "labels and controls": ("shep-kv", "shep-kv-field", "shep-k", "shep-rb-k", "shep-ft-k", "shep-dx-card-title",
+                            "shep-dx-opt", "shep-copy", "shep-link"),
+    "tokens and chips": ("shep-mono", "shep-fpv", "shep-full", "shep-sep", "shep-mark", "shep-tag"),
+    "words in their own role": ("shep-stage", "shep-rs-cue", "shep-vh"),
+    "the walk's steps": ("shep-chips", "shep-chip", "shep-dx-results-body", "shep-dx-run-btn"),
+}
+
+
 #: **The layout rules** (the UI sweep of 2026-11-22; `LOOK_JS`'s ``layout``, each
 #: relative to what is drawn): the key of each, as `layout_problems` names it, each in one of
 #: the skill's §12 classes (`review.RULES`). ``tab-groups`` (the tabs' order and the tablist's
@@ -2269,7 +2337,9 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``floor`` (the floor of the arrangement the window takes, `effective_size`: the display
       floor, `floor_size`, where a window wider than tall tries side by side; elsewhere
       `style.STACK_FLOOR_WIDTH` wide, with no height floor): at or above it, the document never
-      scrolls sideways and, side by side, never at all (the frame never scrolls). Its branch
+      scrolls sideways and, side by side (two of the page's panels drawn side by side, or the
+      arrangement the layout pass claims: a claim held, never taken as a pass), never at all
+      (the frame never scrolls). Its branch
       below the floor (a window under it drawn as at the floor, its marks and frame the floor
       stop's, the document scrolling) and its stacked floor are retired (LR-S O3 and O5, the
       PLAN's §5.2): their replacement, no window drawn larger than itself and the 320 CSS px
@@ -2303,7 +2373,7 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
         if "floor" in rules and facts is not None and at_floor(stop["size"]):
             if facts["scroll"][0] > 0:
                 found("floor", f"the document scrolls sideways by {facts['scroll'][0]} px")
-            if facts["layout"] == "side" and facts["scroll"][1] > 0:
+            if (facts.get("side") or facts.get("layout") == "side") and facts["scroll"][1] > 0:
                 found("floor", f"side by side, the document scrolls by {facts['scroll'][1]} px "
                                "(the frame scrolls)")
         if "settle" in rules and stop.get("frames", 0) < 0:
@@ -2523,7 +2593,7 @@ def run_node(script: str, tmp_path: Path, *args: str, timeout: int = 400) -> Any
 
 __all__ = ["LAYOUT_RULES", "LAYOUT_SIZES", "LOOK_JS", "PTR_SIZES", "QUEUE_JS", "READ_ONLY_HEADERS",
            "STAGE_HINTS", "TREE_JS", "TYPE_SIZES", "TYPE_WEIGHTS", "UI_PAGES", "UI_RULES", "UI_SIZES",
-           "UI_WALK_JS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
+           "UI_WALK_JS", "WALK_MARKS", "WALK_PARTS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
            "floor_size", "layout_findings", "layout_problems", "layout_stops", "node_with_playwright",
            "repeat_findings", "repeat_problems", "run_node", "state_settings", "ui_findings", "ui_problems",
            "walk_limit", "walk_state", "walk_ui"]

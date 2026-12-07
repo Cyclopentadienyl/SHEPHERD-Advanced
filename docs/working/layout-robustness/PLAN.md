@@ -3,9 +3,12 @@
 *2026-12-07. LR0 was written on `wt/lr0`, branched from `c52db25` (the pushed head of `claude/datasets-pipeline`),
 with the fourteen confirmed findings of its first review answered, and reviewed by Codex. The owner's supplement of the
 same day, agreed with Codex (LR-S, §2), settles that review, LR-T and the open points O1 to O12 (§9). Status: **LR0b
-written** (the skill, its references and this plan brought in line with LR-S, on `wt/lr` from `46d1e9c`); LR1 to LR4
-not started, from start head `46d1e9c` on `claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing here is
-accepted by the owner, and no product code or test changed in LR0 or LR0b.*
+written** (the skill, its references and this plan brought in line with LR-S, on `wt/lr` from `46d1e9c`); **LR1a and
+LR1b done** on `wt/lr` (the walk's rules and the wording tests in the skill's two classes, review findings written to a
+report; the walk's verdicts independent of the layout pass's marks, `tests/fixtures/review.py`,
+`tests/unit/test_webui_walk_independence.py`); LR1c to LR4 not started, from start head `46d1e9c` on
+`claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing here is accepted by the owner; no product code changed in
+LR0, LR0b, LR1a or LR1b.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
 zoom, language or panel width, instead of being patched page by page. This plan records those decisions and the

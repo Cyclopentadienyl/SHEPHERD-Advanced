@@ -3865,17 +3865,49 @@ const { chromium } = require('playwright');
 
 def _page_shell_js():
     """The shell's head script (`shell._SHELL_JS`) for a test page of its own: no pages, no
-    stages, the display floor's numbers."""
+    stages, the display floor's numbers; every other placeholder filled as `shell.SHELL_HEAD`
+    fills it, from the same constants (LR1b: the copy filled 13 of them, so the fade's length
+    variable, ``__FADE_VAR__``, the fit, fold, narrow and roomy marks and the kept page were the
+    placeholders' own words in every test page, and the fade the pass set was never applied).
+    A placeholder left unfilled is an error, never a page that runs on a wrong name
+    (`test_the_test_pages_shell_script_fills_every_placeholder`)."""
+    from src.webui import style
     from src.webui.components.help import DESCRIBED_BY_JS
-    from src.webui.style import FLOOR_VAR, STACK_FLOOR_WIDTH
 
-    return (shell._SHELL_JS.replace("__TITLES__", "{}").replace("__RESEARCH_LABEL__", '""')
-            .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
-            .replace("__LAYOUT__", "data-shep-layout").replace("__SHORT__", "data-shep-short")
-            .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
-            .replace("__FLOOR_W__", "1280").replace("__FLOOR_H__", "720")
-            .replace("__STACK_FLOOR_W__", str(STACK_FLOOR_WIDTH)).replace("__FLOOR_VAR__", FLOOR_VAR)
-            .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS))
+    script = (shell._SHELL_JS.replace("__TITLES__", "{}").replace("__RESEARCH_LABEL__", '""')
+              .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
+              .replace("__LAYOUT__", style.LAYOUT_ATTR).replace("__SHORT__", style.SHORT_ATTR)
+              .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
+              .replace("__FLOOR_W__", "1280").replace("__FLOOR_H__", "720")
+              .replace("__STACK_FLOOR_W__", str(style.STACK_FLOOR_WIDTH)).replace("__FLOOR_VAR__", style.FLOOR_VAR)
+              .replace("__DEFAULT__", shell.DEFAULT_RESEARCH_PAGE).replace("__KEPT__", shell.KEPT_PAGE)
+              .replace("__FIT__", style.FIT).replace("__FIT_WIDE__", style.FIT_WIDE)
+              .replace("__NARROW__", style.NARROW_ATTR).replace("__SEG_WHOLE__", style.SEG_WHOLE)
+              .replace("__ROOMY__", style.ROOMY_ATTR).replace("__FIT_LEAST__", style.FIT_LEAST)
+              .replace("__FIT_WANT__", style.FIT_WANT)
+              .replace("__FOLD__", style.FOLD).replace("__FOLD_ROOM__", style.FOLD_ROOM)
+              .replace("__FOLD_FLOOR__", style.FOLD_FLOOR).replace("__FOLDED__", style.FOLDED_ATTR)
+              .replace("__FADE_VAR__", style.FADE_VAR)
+              .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS))
+    left = sorted(set(re.findall(r"__[A-Z][A-Z_]*__", script)))
+    assert not left, f"the test page's shell script leaves placeholders unfilled: {left}"
+    return script
+
+
+def test_the_test_pages_shell_script_fills_every_placeholder():
+    """LR1b: the shell's head script on a test page of its own (`_page_shell_js`) fills every
+    placeholder `shell._SHELL_JS` holds, each with the value the dashboard's head
+    (`shell.SHELL_HEAD`) gives it where that value is not the test page's own; before, 14 were
+    left as their placeholders' words (``__FADE_VAR__`` among them, so the fade length the cue
+    pass set went to no property at all). The product's head fills them all too."""
+    from src.webui.style import FADE_VAR, FOLDED_ATTR
+
+    placeholders = set(re.findall(r"__[A-Z][A-Z_]*__", shell._SHELL_JS))
+    assert {"__FADE_VAR__", "__FIT__", "__FOLD__", "__KEPT__"} <= placeholders
+    script = _page_shell_js()
+    assert not re.findall(r"__[A-Z][A-Z_]*__", script)
+    assert not re.findall(r"__[A-Z][A-Z_]*__", shell.SHELL_HEAD)
+    assert f"var FADE_VAR = '{FADE_VAR}'" in script and f"FOLDED = '{FOLDED_ATTR}'" in script
 
 
 def test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach(tmp_path):
@@ -6072,6 +6104,7 @@ const LOOK_JS = __LOOK_JS__;
     + '<td>Not admitted: Gene, Patients-like-me ›</td></tr></table>';
   const long = 'serving reads this workspace · in your Training run bar, said in more words than one line holds';
   await page.setContent(`<!doctype html><html data-shep-layout="side"><head><style>
+    html { overflow: hidden; }
     body { margin: 0; font: 15px sans-serif; background: #fff; }
     p { margin: 0; }
     button, input { font: inherit; height: 32px; }
@@ -6165,6 +6198,12 @@ const LOOK_JS = __LOOK_JS__;
           <p style="margin: 0; line-height: 20px">Import folder</p><div style="height: ${at - 20}px"></div>
           <p style="margin: 0; line-height: 19px">Create suggested folder</p><p style="margin: 0; line-height: 19px">Training evidence folders</p></div>`).join('')}
       </div>
+      <div class="shep-panel" id="p10" style="left: 920px; top: 800px; height: 90px; display: flex; gap: 16px">
+        <div class="rg" id="cue-edge-drawn" style="height: 64px; width: 200px; box-shadow: inset 0 -1px 0 #ccd, inset 0 -16px 12px -12px rgba(20, 24, 40, .16)">
+          <p style="margin: 0; line-height: 20px">Import folder</p><div style="height: 60px"></div><p style="margin: 0">Create suggested folder</p></div>
+        <div class="rg" data-shep-more data-shep-more-edge id="cue-edge-mark" style="height: 64px; width: 200px">
+          <p style="margin: 0; line-height: 20px">Import folder</p><div style="height: 60px"></div><p style="margin: 0">Create suggested folder</p></div>
+      </div>
       <div class="shep-panel" id="p7" style="left: 460px; top: 700px; height: 180px">
         <div class="rg shep-scroll-cue" data-shep-more id="cue-boxonly" style="height: 70px"><p>A first line.</p>
           <input type="text" style="display: block; height: 36px"><div style="height: 40px"></div><p>The next field.</p></div>
@@ -6188,11 +6227,26 @@ const LOOK_JS = __LOOK_JS__;
     </div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
   const layout = await page.evaluate(() => window.__shepLook.check().layout);
+  // LR1b: the layout pass's claim alone (the root marked stacked) while the document still cannot
+  // scroll: what lies under the window is out of reach all the same.
+  layout.claimedInview = await page.evaluate(() => {
+    document.documentElement.setAttribute('data-shep-layout', 'stack');
+    return window.__shepLook.check().layout.inview;
+  });
   // The same page stacked (the shell's layout rule): it flows and the document scrolls down to
   // what lies under the window, never sideways.
   layout.stackedInview = await page.evaluate(() => {
-    document.documentElement.setAttribute('data-shep-layout', 'stack');
+    document.documentElement.style.overflow = 'visible';
     return window.__shepLook.check().layout.inview;
+  });
+  // The floor rule's facts (LR1b): the panels as drawn against the arrangement the root claims,
+  // side by side under a stacked claim, then one under the other under a side-by-side claim.
+  layout.floorFacts = await page.evaluate(() => {
+    const L = window.__shepLook, out = { drawnSide: L.floorFacts() };
+    for (const p of document.querySelectorAll('.shep-panel')) { p.style.position = 'static'; }
+    document.documentElement.setAttribute('data-shep-layout', 'side');
+    out.drawnStacked = L.floorFacts();
+    return out;
   });
   console.log(JSON.stringify(layout));
   await browser.close();
@@ -6240,6 +6294,11 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     found = l7_rules_seen
     assert _hits(found, "inview", "#iv-out") and _hits(found, "inview", "#iv-nobox"), found["inview"]
     assert not _hits(found, "inview", "#iv-in"), found["inview"]
+    # LR1b: whether the document reaches what lies under the window is the browser's (the
+    # document's own scroll), never the layout pass's claim: the root marked stacked while the
+    # document cannot scroll leaves it out of reach (the old rule took the mark's word and passed).
+    claimed = found["claimedInview"]
+    assert _hits({"s": claimed}, "s", "#iv-out") and _hits({"s": claimed}, "s", "#iv-nobox"), claimed
     # Stacked (the owner's decision of 2026-11-23 on portrait windows) the page flows and the
     # document scrolls down to what lies under the window, so that is in view; what lies past
     # its right edge never is.
@@ -6281,6 +6340,11 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     assert _hits(found, "cue", '#cue-sliver fades its last 28 px over no line of text it fades out (its last '
                  'line, "Create suggested folder", shows '), found["cue"]
     assert not _hits(found, "cue", "#cue-half"), found["cue"]
+    # LR1b: R-CUE's edge cue as drawn, never by the layout pass's mark: an inset shadow drawn at
+    # the region's foot is a cue with no mark (``#cue-edge-drawn``; the old rule asked for the mark
+    # and found it), and the mark with nothing drawn is no cue (``#cue-edge-mark``).
+    assert not _hits(found, "cue", "#cue-edge-drawn"), found["cue"]
+    assert _hits(found, "cue", "#cue-edge-mark holds"), found["cue"]
 
 
 def test_the_clipped_rule_finds_words_a_box_cuts(l7_rules_seen):
@@ -6742,6 +6806,33 @@ def test_the_floor_rule_holds_its_at_floor_branch_and_retires_the_one_below():
              stop("800x600", layout="stack", frame=(800, 2000), scroll=(64, 1400)),
              stop(f"{sw - 64}x{2 * sw}", layout="stack", frame=(sw - 64, 3 * sw))]
     assert layout_problems(below, rules=("floor",)) == []
+
+
+def test_the_floor_rule_reads_side_by_side_as_drawn_and_holds_the_claim(l7_rules_seen, monkeypatch, tmp_path):
+    """LR1b (LR-E2): ``floor``'s at-floor branch, "side by side, the frame never scrolls", reads
+    side by side from the panels as drawn (`LOOK_JS`' ``sideBySide``), and holds the layout pass's
+    claim (its root mark) besides, never as a pass: panels drawn side by side under a stacked claim
+    whose document scrolls fail (the old rule read the mark alone and passed); panels one under the
+    other whose document scrolls pass where nothing claims side by side, and fail where the pass
+    claims it (a claim held)."""
+    from tests.fixtures.browser import floor_size, layout_problems
+    from tests.fixtures.review import REPORT_ENV
+
+    monkeypatch.setenv(REPORT_ENV, str(tmp_path / "review.jsonl"))
+    facts = l7_rules_seen["floorFacts"]
+    drawn_side, drawn_stacked = facts["drawnSide"], facts["drawnStacked"]
+    assert drawn_side["side"] is True and drawn_side["layout"] == "stack", drawn_side
+    assert drawn_stacked["side"] is False and drawn_stacked["layout"] == "side", drawn_stacked
+    fw, fh = floor_size()
+
+    def at_floor(floor):
+        return [{"size": f"{fw}x{fh}", "page": "x", "check": {"layout": {}, "floor": floor}}]
+
+    scrolls = {"scroll": [0, 120]}
+    broken = layout_problems(at_floor({**drawn_side, **scrolls}), rules=("floor",))
+    assert broken == [f"{fw}x{fh} x: floor: side by side, the document scrolls by 120 px (the frame scrolls)"], broken
+    assert layout_problems(at_floor({**drawn_stacked, **scrolls, "layout": "stack"}), rules=("floor",)) == []
+    assert len(layout_problems(at_floor({**drawn_stacked, **scrolls}), rules=("floor",))) == 1
 
 
 def test_the_sideways_rule_finds_a_region_wider_than_its_frame_a_mask_or_not(l7_rules_seen):

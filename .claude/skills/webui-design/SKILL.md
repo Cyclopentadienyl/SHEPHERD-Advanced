@@ -678,7 +678,10 @@ injected style or an equivalent narrow window; a simulation is never reported as
 boxes, a box's own scroller), but every gate verdict comes from the browser itself: hit tests
 (`document.elementsFromPoint`), real Tab and focus, real scrolling by wheel and keys, real clicks. A product's own
 verdict or flag (`fadeAt`, `cutOf`, `data-shep-more-edge`, a fold mark) is never the evidence that something is
-visible, reachable or scrolled; otherwise a product that is wrong and its test are wrong together.
+visible, reachable or scrolled; otherwise a product that is wrong and its test are wrong together. The walk names the
+marks it reads (`browser.WALK_MARKS`, `WALK_PARTS`), and a test over its source holds that it calls no part of the
+layout pass and reads no mark the pass sets; the pass's arrangement is read only as a claim the page is held to (side
+by side, the frame never scrolls), with the panels as drawn, never as a pass.
 
 The layout, scrolling, type, border and focus rows are measured on every page at the representative sizes by one shared
 check, which a layout, token or navigation change runs rather than a script of its own:
