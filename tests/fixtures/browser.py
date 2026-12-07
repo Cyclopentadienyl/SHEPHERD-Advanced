@@ -2122,6 +2122,27 @@ LOOK_JS = r"""
      button), as a reader's would be, and keeps what was entered; `reflowRead` says whether the
      window's change kept the focus there and changed nothing entered or chosen. */
   let reflowEl = null;
+  /* **Every box's scroll put back** after a check that moves them (LR1f): the toggle walk scrolls
+     each toggle into view to click it (`toggleAt`) and the reflow check's focused field is kept in
+     view through the resize; left so, the next stop measured a region the walk, not the page, had
+     scrolled (Fine-tune's form 24 px down at 1280 x 720 after a fold toggled at 1366 x 768).
+     `scrollsSave` notes every box's scroll; `scrollsRestore` puts each back, a box scrolled since
+     back to its top. */
+  let savedScrolls = null;
+  const scrollsNow = () => { const m = new Map();
+    for (const e of document.querySelectorAll('*')) { if (e.scrollTop || e.scrollLeft) { m.set(e, [e.scrollTop, e.scrollLeft]); } }
+    return m; };
+  const scrollsSave = () => { savedScrolls = scrollsNow(); return savedScrolls.size; };
+  const scrollsRestore = () => {
+    if (!savedScrolls) { return 0; }
+    for (const [e] of scrollsNow()) { if (!savedScrolls.has(e)) { savedScrolls.set(e, [0, 0]); } }
+    let moved = 0;
+    for (const [e, [top, left]] of savedScrolls) {
+      if (e.isConnected && (e.scrollTop !== top || e.scrollLeft !== left)) { e.scrollTop = top; e.scrollLeft = left; moved += 1; }
+    }
+    savedScrolls = null;
+    return moved;
+  };
   const reflowPrep = () => {
     const { tab } = shownPage(), scope = tab || document.body;
     const pick = (sel) => [...scope.querySelectorAll(sel)].find((e) => !e.closest(SKIP) && visible(e) && drawn(e)
@@ -2129,6 +2150,7 @@ LOOK_JS = r"""
     reflowEl = pick('input[type=text]:not([role=combobox]), input:not([type]):not([role=combobox]), input[type=number], '
       + 'textarea') || pick('button:not(.shep-i):not(.shep-why):not([aria-expanded])');
     if (!reflowEl) { return null; }
+    scrollsSave();
     reflowEl.focus({ preventScroll: true });
     return document.activeElement === reflowEl ? { focus: named(reflowEl), state: formState() } : null;
   };
@@ -2136,6 +2158,7 @@ LOOK_JS = r"""
     const a = document.activeElement, out = { focus: pre.focus, kept: a === reflowEl,
       now: a && a !== document.body ? named(a) : 'nothing', changed: stateDiff(pre.state, formState()) };
     if (a && a !== document.body) { a.blur(); }
+    scrollsRestore();
     reflowEl = null;
     return out;
   };
@@ -2303,7 +2326,7 @@ LOOK_JS = r"""
                         words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide, relations,
                         cueX, scrollRegions, scrollPos, scrollKeyPrep, wheelPoint, trapPrep, trapRead,
                         scrollBack, unsafe, formState, stateDiff, toggles, toggleAt, toggleFocus, reflowPrep,
-                        reflowRead };
+                        reflowRead, scrollsSave, scrollsRestore };
 })();
 """
 
@@ -2460,6 +2483,8 @@ TOGGLE_WALK_JS = r"""
 const toggleWalk = async (page, wait, n) => {
   const L = (fn, ...a) => page.evaluate(([f, args]) => window.__shepLook[f](...args), [fn, a]);
   const found = await L('toggles', n || 3);
+  // Every box's scroll noted, to be put back: `toggleAt` scrolls each toggle into view.
+  await L('scrollsSave');
   const out = [];
   for (const t of found) {
     const before = await L('formState'), seen = { name: t.name, changed: [], focus: [] };
@@ -2478,6 +2503,7 @@ const toggleWalk = async (page, wait, n) => {
   }
   await page.evaluate(() => { const a = document.activeElement;
     if (a && a !== document.body) { a.blur(); } window.scrollTo(0, 0); });
+  await L('scrollsRestore');
   return out;
 };
 """
