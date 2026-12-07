@@ -353,7 +353,10 @@ be seen by a read-only viewer or another operator; a toast reaches only the sess
 under this proposal only success confirmations move, and warning-level toasts exist only for events that have no
 inline record yet (an Away job that went badly, an unplanned failure). This is put to the O8 review as a question: if
 the owner or Codex names a warning or notice that should be a toast, it is classed by §9a's conditions and this list
-changes with it.
+changes with it. *2026-12-07, the owner's further note: toast messages are usually time-sensitive. §9a now leads with
+that test (a time-bound event, done once seen; IBM Carbon, Material, WCAG 2.2.1's example in the skill's sources), so a
+warning is a toast exactly when it is such an event, and a warning about a lasting state stays inline whatever its
+level. The list above is unchanged by it: no warning drawn today is a time-bound event.*
 
 **Where today's messages go** (the author's proposal under LR-T, settled in LR0's review, O8). Nothing here is built
 before O8 is settled. The helper is a shared root (LR2b) with no page call site; each Done toast is wired in the step

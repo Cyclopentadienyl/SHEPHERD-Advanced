@@ -416,6 +416,11 @@ control's `aria-describedby` names its phrase or notice. Two causes are never on
 of them being true for as long as its cause lasts, a refusal or its reason, or something a read-only viewer must see
 (conditions 1 to 3 below); only success confirmations move. The PLAN's §6 gives the reasons for that review.*
 
+**A toast is for a time-bound message** (the owner's note of 2026-12-07: toast messages are usually time-sensitive):
+it reports an event at a moment and has done its work once seen, as IBM Carbon's toasts ("short, time-based", for
+system messages), Material's snackbars ("brief messages about app processes") and WCAG 2.2.1's example (a new-mail
+toast, the mail itself in the inbox) are. A warning can be one when it is such an event (a job this session started
+went badly while the reader was elsewhere); a warning about something that stays true is not, whatever its level.
 A toast (Gradio's `gr.Success`, `gr.Info`, `gr.Warning`, `gr.Error`) announces an **event** whose lasting result is
 already shown or recorded on the page; it is never the record of what happened. **A message stays inline** (in the
 flow beside what it concerns, until its cause changes or the reader acts again) when any of these is true:
