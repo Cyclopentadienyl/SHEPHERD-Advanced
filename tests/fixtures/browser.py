@@ -1812,7 +1812,7 @@ LOOK_JS = r"""
   };
   const relations = () => {
     const { tab } = shownPage(), scope = tab || document.body;
-    const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], nestX: [], hintOrder: [],
+    const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], sidewaysRegion: [], nestX: [], hintOrder: [],
                   targets: [] };
     // adjacency
     for (const b of dimmedOf(scope)) {
@@ -1942,7 +1942,19 @@ LOOK_JS = r"""
       const outer = frames.find((o) => o !== g && o.contains(g));
       if (outer) { out.nestX.push(`${named(g)} scrolls sideways inside ${named(outer)}, which scrolls sideways too`); }
       const t = g.querySelector('table');
-      if (!t) { continue; }
+      if (!t) {
+        // Anything but a table or a picture scrolled sideways (LR1's pass condition: the Models
+        // detail, 12 px under DejaVu Sans): the skill's §2 says forms and prose reflow instead. Its
+        // cue (scroll-cue) and its keys and wheel (scroll-relation) are the gate's; that it
+        // scrolls sideways at all is its shape, reported, never dropped (the old sideways-scroll
+        // failed on it).
+        if (!g.querySelector('svg, canvas, img, video, [role=img]')
+            && (g.textContent.trim() || g.querySelector(FOCUS_STOP))) {
+          out.sidewaysRegion.push(`${named(g)} scrolls ${Math.round(g.scrollWidth - g.clientWidth)} px sideways and `
+            + 'holds no table or picture: forms and prose reflow instead (the skill\'s §2)');
+        }
+        continue;
+      }
       const back = keepScrolls(g);
       try {
         g.scrollLeft = g.scrollWidth;
@@ -3321,7 +3333,7 @@ WALK_PARTS = {
 LAYOUT_RULES = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-group", "edge",
                 "clipped", "empty-region", "help-on-page", "notice-repeat", "tab-groups", "tab-lines",
                 "in-view", "scroll-cue", "wrap-end", "adjacency", "reason-place", "token-break", "sep-end",
-                "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "floor",
+                "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "sideways-region", "floor",
                 "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle", "reach",
                 "next-step", "scroll-relation", "sliver", "lead-punct", "punct-split", "target-size",
                 "hint-order", "unsafe-output", "toggle-keeps", "reflow-keeps")
@@ -3339,7 +3351,8 @@ _AT_FLOOR_KEYS = {"in-view": "inview"}
 #: **The relations** (LR1c; `LOOK_JS`' ``relations``, a stop's ``relations``), each a gate rule,
 #: at every window: the key of each, as `layout_problems` names it.
 _RELATION_KEYS = {"adjacency": "adjacency", "reach": "reach", "next-step": "nextStep",
-                  "sideways-scroll": "sideways", "hint-order": "hintOrder", "target-size": "targets"}
+                  "sideways-scroll": "sideways", "sideways-region": "sidewaysRegion", "hint-order": "hintOrder",
+                  "target-size": "targets"}
 
 
 def scroll_lines(stop: dict[str, Any]) -> list[str]:

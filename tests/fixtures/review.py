@@ -116,6 +116,10 @@ RULES: dict[str, tuple[str, str]] = {
     "reflow-keeps": (GATE, "an operation: a reflow (the window's change) that changes input or a selection or loses "
                            "focus (LR1d)"),
     "focus-sticky": (GATE, "focus lost: anything sticky or fixed over a focused control (LR1d)"),
+    "sideways-region": (VISUAL, "shape: a region of anything but a table or a picture scrolls sideways (the skill's "
+                                "§2: forms and prose reflow instead; its cue is scroll-cue's and its keys and wheel "
+                                "scroll-relation's, both the gate's; the old sideways-scroll failed on it, "
+                                "browser.py:1180-1194; LR1's pass condition)"),
     "lead-punct": (VISUAL, "shape: a line led by closing punctuation, named with its shared root (BACKLOG 99, LR2a; "
                            "the mirror of sep-end; LR-S O2: the gate's only where it misleads, punct-split)"),
     "reason-place": (VISUAL, "shape: a dimmed control's reason not on its line or within its height under it "

@@ -6961,6 +6961,8 @@ __SCROLL_WALK__
           <div class="fr sticky masked" id="sc-far-x"><table>${rows(2)}</table></div></div>
         <div class="fr sticky vmask" id="sw-vmask"><table>${rows(3)}</table></div>
         <div class="rg xmask" id="sc-xmask">${lines(6)}</div>
+        <div class="fr masked" id="sw-prose"><p style="white-space: nowrap">${'A line of prose wider than its frame. '.repeat(3)}</p></div>
+        <div class="fr masked" id="sw-pic"><svg width="640" height="20"><rect width="640" height="20" fill="#ddd"/></svg></div>
       </div>
     </div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
@@ -7025,7 +7027,8 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
       (``#sw-sticky``, ``#sw-shade``); one that loses it is found (``#sw-lost``); a frame's
       sideways cue is read as drawn: a mask and the Results table's shade pass, none is found, and
       a mask counts on the side it fades only (a downward fade is no sideways cue, a sideways fade
-      no cue for what lies below).
+      no cue for what lies below); prose scrolled sideways is reported as its shape
+      (``sideways-region``, visual review), a picture's frame is not.
 
     Every scroll is put back and nothing is left focused."""
     from tests.fixtures.browser import layout_findings
@@ -7074,6 +7077,11 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     # sideways cue, a region with a sideways fade (``90deg``) no cue for what lies below.
     assert [c for c in layout["cue"] if "#sw-vmask" in c and "sideways cue" in c], layout["cue"]
     assert [c for c in layout["cue"] if "#sc-xmask" in c and "under its edge with no scroll cue" in c], layout["cue"]
+    # Prose scrolled sideways (LR1's pass condition, the skill's §2: it reflows instead) is reported
+    # as its shape; a table frame and a picture are not; the old sideways-scroll failed on it, and
+    # LR1c's restatement had left it out of every list.
+    assert hits("sidewaysRegion", "#sw-prose") and not hits("sidewaysRegion", "#sw-pic"), rel["sidewaysRegion"]
+    assert not [w for w in rel["sidewaysRegion"] if "#sw-sticky" in w or "#sw-lost" in w], rel["sidewaysRegion"]
     far = scroll["#sc-far-x"]
     assert far["keys"] == "moved" and far["wheel"] == "moved" and far["wheelAt"].get("brought"), far
     assert not hits("sideways", "#sw-sticky") and not hits("sideways", "#sw-shade"), rel["sideways"]
@@ -7087,12 +7095,14 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     stop = {"size": "1400x1000", "page": "x", "check": {"layout": layout}, "relations": rel,
             "scroll": seen["scroll"]}
     found = layout_findings([stop], rules=("adjacency", "reach", "next-step", "scroll-relation",
-                                           "sideways-scroll", "reason-place"))
+                                           "sideways-scroll", "reason-place", "sideways-region"))
     by = {(f["rule"], f["class"]) for f in found}
     assert {("adjacency", GATE), ("reach", GATE), ("next-step", GATE), ("scroll-relation", GATE),
             ("sideways-scroll", GATE)} <= by, by
     assert [f for f in found if f["rule"] == "reason-place" and "#au-btn" in f["text"]
             and f["class"] == VISUAL], [f["text"] for f in found if f["rule"] == "reason-place"]
+    assert [f for f in found if f["rule"] == "sideways-region" and "#sw-prose" in f["text"]
+            and f["class"] == VISUAL], [f["text"] for f in found if f["rule"] == "sideways-region"]
     assert not [f for f in found if f["class"] == GATE and ("#ag-btn" in f["text"] or "#au-btn" in f["text"])], \
         [f["line"] for f in found if f["class"] == GATE]
 

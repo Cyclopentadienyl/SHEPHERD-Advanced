@@ -49,7 +49,10 @@ _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "ro
            # LR1c: disabled-reason's reading by place, and the page tests' pinned shapes.
            "reason-place", "shape-pin",
            # LR1d: a line led by closing punctuation (BACKLOG 99), the gate's where it misleads.
-           "lead-punct"}
+           "lead-punct",
+           # LR1's pass condition: anything but a table or a picture scrolled sideways (the skill's
+           # §2: forms and prose reflow instead), the part of the old sideways-scroll LR1c left out.
+           "sideways-region"}
 _COPY = {"type-scale", "upper-case", "label-styles", "option-separators", "help-budget", "semicolons",
          "banned-words", "lengths", "option-length",
          # LR1f: a page test's pinned separator count on a line or a cell.

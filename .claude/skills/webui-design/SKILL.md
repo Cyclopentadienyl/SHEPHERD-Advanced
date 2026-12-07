@@ -716,7 +716,8 @@ focus covered or under 3:1, text under the floor, field borders under 3:1, a lab
 **Visual-review rules**, reported: beside, orphan, centred, split-group, edge, wrap-end, row-top, row-control-top,
 row-height, tab-lines (the tabs on one line, a separator at a line's start), reason-place (a dimmed control's reason
 not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
-pinned arrangement, LR1c and LR1f), edge-heading, notice-repeat,
+pinned arrangement, LR1c and LR1f), sideways-region (anything but a table or a picture scrolled sideways: §2 says
+forms and prose reflow instead; its cue and its keys are the gate's), edge-heading, notice-repeat,
 reason-repeat, sep-end and lead-punct (LR1d: a line led by closing punctuation, named with its shared root where the
 markup shows it), its mirror (each a gate finding where it misleads, above: punct-split), and `repeat_problems`'
 repeats with their reasons; §6's toast checks wait for LR2b's shared entry point (`LOOK_JS`' `toastFacts`, a named
