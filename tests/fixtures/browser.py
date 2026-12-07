@@ -1202,6 +1202,13 @@ LOOK_JS = r"""
     // ``floor`` rule's at-floor branch holds that).
     const outs = new Set(), se = document.scrollingElement;
     const pageScrolls = docScrolls('y');
+    const reachedDown = (a) => {
+      if (pageScrolls) { return true; }
+      for (let b = a.parentElement; b && b !== document.body; b = b.parentElement) {
+        if (scrolls(b, 'y') && boxed(b) && b.getBoundingClientRect().bottom <= innerHeight + 1) { return true; }
+      }
+      return false;
+    };
     for (const it of items) {
       const outY = it.r.bottom > innerHeight + past(it.r) && !pageScrolls, outX = it.r.right > innerWidth + 1;
       if ((!outY && !outX) || outs.has(it.el)) { continue; }
@@ -1209,7 +1216,13 @@ LOOK_JS = r"""
       for (let a = it.el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
         if (((outY && scrolls(a, 'y')) || (outX && scrolls(a, 'x'))) && boxed(a)) {
           const q = a.getBoundingClientRect();
-          if (q.bottom <= innerHeight + 1 && q.right <= innerWidth + 1) { reach = true; break; }
+          // A sideways frame under the window is reached as a reader reaches it: the scroll that
+          // brings it into view (the document's own, or a region's in view), then its own (LR1's
+          // pass condition: the Results table stacked under the window at zoom 200 %, doubled type
+          // and DejaVu Sans' portrait windows was called out of reach).
+          if ((q.bottom <= innerHeight + 1 || (outX && !outY && reachedDown(a))) && q.right <= innerWidth + 1) {
+            reach = true; break;
+          }
         }
       }
       if (reach) { continue; }

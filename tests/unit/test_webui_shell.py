@@ -6235,6 +6235,8 @@ const LOOK_JS = __LOOK_JS__;
         <button type="button" id="iv-out" style="position: absolute; left: 16px; top: 1000px">Apply Settings</button>
         <div style="display: contents; overflow: auto"><button type="button" id="iv-nobox" style="position: absolute; left: 200px; top: 1000px">Restart</button></div>
         <button type="button" id="iv-right" style="position: absolute; left: 560px; top: 1000px">Stop</button>
+        <div id="iv-xframe" style="position: absolute; left: 16px; top: 1060px; width: 300px; overflow-x: auto"><table style="border-collapse: collapse"><tr><td style="padding-left: 1100px; white-space: nowrap">Far cell</td></tr></table></div>
+        <div id="iv-xclip" style="position: absolute; left: 16px; top: 1120px; width: 300px; overflow: hidden"><table style="border-collapse: collapse"><tr><td style="padding-left: 1100px; white-space: nowrap">Clipped cell</td></tr></table></div>
       </div>
     </div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
@@ -6317,6 +6319,12 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     stacked = found["stackedInview"]
     assert not _hits({"s": stacked}, "s", "#iv-out") and not _hits({"s": stacked}, "s", "#iv-nobox"), stacked
     assert [h for h in _hits({"s": stacked}, "s", "#iv-right") if "right of the window" in h], stacked
+    # A sideways frame under the window (LR1's pass condition: the Results table stacked under it)
+    # is reached by the document's scroll and then its own: not out of view once the document
+    # scrolls, out of reach while it cannot; a box that clips without scrolling never reaches it.
+    assert not _hits({"s": stacked}, "s", "#iv-xframe"), stacked
+    assert [h for h in _hits({"s": stacked}, "s", "#iv-xclip") if "right of the window" in h], stacked
+    assert _hits({"s": claimed}, "s", "#iv-xframe"), claimed
     assert _hits(found, "cue", "#cue-bad holds") and _hits(found, "cue", "#cue-nobox holds"), found["cue"]
     assert not _hits(found, "cue", "#cue-good") and not _hits(found, "cue", "#cue-pad"), found["cue"]
     assert _hits(found, "cue", "#side-bad holds"), found["cue"]
