@@ -1951,6 +1951,128 @@ def test_a_refused_reload_leaves_the_model_in_use_and_says_so(root, serving, mon
     assert "Not reloaded" in raising.confirm_html and "RuntimeError" in raising.confirm_html
 
 
+#: An unexpected exception's text as a crash may carry it: a device, a server path, the
+#: service's address and markup (the recheck of the LR2 roots lane, NEW-2).
+_LEAKY = ("cannot serialise device cuda:0 for model at /srv/models/gb10/best.pt; "
+          "pool host 10.0.0.7:8264 <img src=x onerror=alert(1)>")
+
+
+@pytest.mark.parametrize("where", ["rendering", "rendering and status", "build",
+                                   "build ValueError", "late configuration ValueError"])
+def test_an_unexpected_reload_failure_reaches_load_without_its_text(buildable, monkeypatch,
+                                                                    caplog, where):
+    """**The regression** (the recheck of the LR2 roots lane, NEW-2; the WebUI skill's §9b):
+    through the real `run_reload`, an unexpected exception holding a device, a server path,
+    the service's address and markup, raised while the reload renders its response for a
+    built candidate, also while it renders the running pipeline's status for that refusal,
+    or while the candidate is built: a `RuntimeError`, and a `ValueError` that is none of
+    the build's named refusals (`BUILD_REFUSALS`), from the build or from the real build's
+    late configuration read. Load's outcome says not reloaded, what is known and where the
+    error is, never its text; the service log has it whole; nothing is published. Fails on
+    11554fa: the route answered with the text, and the page's redaction replaced only the
+    path; the two `ValueError` cases fail on 1125efe, which kept any `ValueError`'s words."""
+    import logging
+
+    from src.api.routes import pipeline as pipeline_routes
+    from src.inference.pipeline import DiagnosisPipeline
+
+    api = buildable["api"]
+    listing = ml.list_models("data", operator_request(monkeypatch))
+    plan, html = ml.request_load(listing, buildable["key"], operator_request(monkeypatch))
+    assert plan is not None, html
+    broken = {"status": False}
+    if where in ("build", "build ValueError"):
+        kind = RuntimeError if where == "build" else ValueError
+        monkeypatch.setattr(api, "build_pipeline", lambda **_kw: (_ for _ in ()).throw(
+            kind(_LEAKY)))
+    elif where == "late configuration ValueError":
+        def unreportable(_self):
+            raise ValueError(_LEAKY)
+
+        monkeypatch.setattr(DiagnosisPipeline, "get_pipeline_config", unreportable)
+    else:
+        real_live = pipeline_routes._live_status
+
+        class Unrenderable(pipeline_routes.PipelineReloadResponse):
+            """The built candidate's answer cannot be rendered; a refusal still can."""
+
+            def __init__(self, **data):
+                if data.get("success"):
+                    broken["status"] = where == "rendering and status"
+                    raise RuntimeError(_LEAKY)
+                super().__init__(**data)
+
+        def live():
+            if broken["status"]:
+                raise RuntimeError(_LEAKY)
+            return real_live()
+
+        monkeypatch.setattr(pipeline_routes, "PipelineReloadResponse", Unrenderable)
+        monkeypatch.setattr(pipeline_routes, "_live_status", live)
+    with caplog.at_level(logging.ERROR):
+        step = ml.finish_load(plan, operator_request(monkeypatch))
+
+    said = step.confirm_html
+    assert "Not reloaded. The model in use is unchanged." in said, said
+    assert "written to the service log" in said, said
+    assert ("Pipeline built but its configuration cannot be reported"
+            if where.startswith("rendering") else "Pipeline initialization failed") in said, said
+    if where == "rendering and status":
+        assert "the running pipeline&#x27;s status could not be rendered" in said, said
+    for leak in ("cuda:0", "10.0.0.7", "8264", "onerror", "&lt;img", "best.pt", "gb10",
+                 "outside the workspaces root"):
+        assert leak not in said, (leak, said)
+    assert _LEAKY in caplog.text
+    assert api.app_state.pipeline is None and step.changed is False
+
+
+@pytest.mark.parametrize("refusal", ["graph", "checkpoint read"])
+def test_the_builds_own_refusals_reach_load_in_their_words(buildable, monkeypatch, caplog,
+                                                           refusal):
+    """The other side of the regression above (the recheck of the LR2 roots lane, NEW-2 and
+    NEW-4; the owner's supplement §3: an expected failure keeps its specific, safe guidance),
+    through the real `run_reload` and `build_pipeline`: a refusal the build raises by name
+    (`BUILD_REFUSALS`) keeps its words. A graph file that does not parse is refused naming
+    what it is (`ArtifactRefused`, the artifacts' refusal), and a checkpoint its read refuses,
+    for whatever reason the loader gives, is said as every list says it (`refusal_line`): the
+    plain words first, the loader's first line after them as a bounded reference, the rest
+    of its text only in the service log. Nothing is published. The checkpoint case fails on
+    1125efe, whose refusal carried the loader's whole text inside its sentence."""
+    import logging
+
+    import src.inference.pipeline as inference
+
+    api = buildable["api"]
+    listing = ml.list_models("data", operator_request(monkeypatch))
+    plan, html = ml.request_load(listing, buildable["key"], operator_request(monkeypatch))
+    assert plan is not None, html
+    if refusal == "graph":
+        (buildable["data_dir"] / "kg.json").write_bytes(b"not a graph")
+    else:
+        def unreadable(*_args, **_kwargs):
+            raise RuntimeError("PytorchStreamReader failed reading zip archive: failed "
+                               "finding central directory\n" + _LEAKY)
+
+        monkeypatch.setattr(inference, "read_checkpoint", unreadable)
+    with caplog.at_level(logging.WARNING):
+        step = ml.finish_load(plan, operator_request(monkeypatch))
+
+    said = step.confirm_html
+    assert "Not reloaded. The model in use is unchanged." in said, said
+    assert "Pipeline initialization failed: " in said, said
+    assert "written to the service log" not in said, said
+    if refusal == "graph":
+        assert "could not be parsed as a knowledge graph" in said, said
+    else:
+        assert ("the file cannot be read as a checkpoint; Ref: RuntimeError: "
+                "PytorchStreamReader failed reading zip archive: failed finding central "
+                "directory") in said, said
+        for leak in ("cuda:0", "10.0.0.7", "8264", "onerror", "&lt;img", "best.pt", "gb10"):
+            assert leak not in said, (leak, said)
+        assert _LEAKY in caplog.text
+    assert api.app_state.pipeline is None and step.changed is False
+
+
 def test_a_markup_workspace_name_is_escaped_in_the_confirmation(root, serving, monkeypatch):
     listing = _listing(root, monkeypatch)
     plan, _html = ml.request_load(listing, _key("model-12.pt"),
@@ -2684,8 +2806,9 @@ def test_a_frozen_backbone_row_says_so_in_both_presets(root, serving, monkeypatc
         for html in (rows, table):
             assert _cells(_run_row(html, f"gatv2/{run}"))[1:3] == ["Disease", words], run
     # Each word whole: a narrow frame may break the line at a space, never at a
-    # word's own hyphen (D8).
-    assert ('<span class="shep-op"><span class="shep-nowrap">Fine-tune,</span> '
+    # word's own hyphen (D8): a hyphenated word one unit, closed by its comma (LR2a).
+    assert ('<span class="shep-op"><span class="shep-unit"><span class="shep-brk"><span>Fine'
+            '</span><wbr><span><span class="shep-nowrap">-t</span>une,</span></span></span> '
             'partly frozen</span>') in table
     # A task and an operation are values of a closed set: their cells keep their
     # line (`style.CELL_WHOLE`), so the Model column wraps instead (the L6 check:

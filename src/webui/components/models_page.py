@@ -501,7 +501,7 @@ def usage_entries(versions: Sequence[Mapping[str, Any]], resolver: CohortVersion
     for listed in versions:
         if listed.get("problem"):
             problems.append(f"{listed.get('label')}: not read: "
-                            f"{r.short_reason(str(listed['problem']), 220)}")
+                            f"{' '.join(str(listed['problem']).split())}")
             continue
         if not r.is_digest(listed.get("sha256")):
             continue
@@ -777,7 +777,7 @@ def contest_html(state: Optional[Mapping[str, Any]], *, mode: Optional[str],
                 f'{r.e(detail)}</div>')
     # Several problems one a line (the owner's decision of 2026-11-23: never
     # glued with a semicolon); one stays on the line it explains.
-    problems = [r.e(r.short_reason(p, 160)) for p in state.get("problems") or []
+    problems = [r.e(" ".join(str(p).split())) for p in state.get("problems") or []
                 if str(p).strip()]
     said = (f": {problems[0]}" if len(problems) == 1 else
             ":" + "".join(f"<div>{p}</div>" for p in problems) if problems else "")
@@ -1018,11 +1018,6 @@ def controls(data: Mapping[str, Any], order: Any, task: Any) -> Dict[str, Any]:
     return {"task": chosen_task, "order": mode}
 
 
-#: How long an unavailable parent's reason is in the Parent row (`parent_html`);
-#: a longer one is whole one "Details ›" away (`identity_html`).
-PARENT_REASON_CHARS = 160
-
-
 def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
                 words: Optional[Tuple[str, str]] = None) -> str:
     """**The exact parent file a model's record names** (G03), "none: a new
@@ -1056,7 +1051,9 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
     elif state == "elsewhere":
         where = f'{r.SEP}in workspace <b>{r.e(row.get("parent_workspace"))}</b>'
     elif state == "unavailable":
-        reason = r.short_reason(row.get("parent_problem") or "not found", PARENT_REASON_CHARS)
+        # Its first sentence, whole (LR2b: no character cut); the rest, with the whole
+        # reason, one "Details ›" away (`identity_html`).
+        reason = r.first_sentence(row.get("parent_problem") or "not found")[0]
         where = "<div>" + r.status_mark("warn", "parent unavailable: " + reason) + "</div>"
     else:
         where = ""
@@ -1131,12 +1128,11 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
     package = nearest.get("package")
     when = _utc_text(nearest.get("imported_at"))
     imported = when.endswith(" UTC")
-    rows.append(("Recorded by",
-                 (r.package_html(package, after="," if imported else "")
-                  if isinstance(package, str) and package
-                  else r.e("a package," if imported else "a package"))
-                 + (f' imported <span class="shep-nowrap">{r.e(when[:-4])}</span> UTC'
-                    if imported else "")))
+    # The package's unit closes with the comma after it (`renderers.closed_html`), and the
+    # date and its time are one unit (`renderers.bound_html`).
+    rows.append(("Recorded by", r.closed_html(
+        r.package_html(package) if isinstance(package, str) and package else "a package",
+        f", imported {when}" if imported else "")))
     # Its record one "Details ›" away, on a line of its own under the state (the mockups' G2):
     # the state's line ends with its ⓘ, so the run's words stay one fact.
     more = (f'<details class="shep-more"{r.keep_as("recorded:" + str(item.get("sha256")))}>'
@@ -1347,7 +1343,7 @@ def options_html(data: Mapping[str, Any], refused: Optional[str] = None,
     if listing is not None and not listing.get("items"):
         return ""
     return (f'<div class="shep-reason shep-amber-t">Not ordered, so the list stays newest '
-            f'first: {r.e(r.short_reason(refused, 240))}</div>')
+            f'first: {r.e(" ".join(str(refused).split()))}</div>')
 
 
 #: Each control value in the words its option shows.
@@ -1552,7 +1548,7 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
     and its parent's are one "Details ›" away (the skill's §5: the full
     provenance one click away; G3: the exact parent's digest read whole, not
     only copied), and so is why the parent is unavailable where the Parent row
-    shortens it (`PARENT_REASON_CHARS`). Model Facts' Task and Configuration
+    says only its first sentence (`renderers.first_sentence`). Model Facts' Task and Configuration
     rows say the kind and axis 1 elsewhere; neither is repeated here."""
     sha = item.get("sha256")
     architecture, run, filename = (item.get("architecture"), item.get("run"),
@@ -1595,7 +1591,7 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
         provenance.append(("Parent fingerprint",
                            r.fingerprint_value(item.get("parent_sha256"), full=True, copy=False)))
         problem = " ".join(str((row or {}).get("parent_problem") or "").split())
-        if (row or {}).get("parent_state") == "unavailable" and len(problem) > PARENT_REASON_CHARS:
+        if (row or {}).get("parent_state") == "unavailable" and r.first_sentence(problem)[1]:
             provenance.append(("Parent unavailable", r.e(problem)))
     return (r.summary_list(rows, classes="shep-mp-ident",
                            helps={"Fingerprint": ("model-fingerprint", "Model fingerprint"),
@@ -1864,7 +1860,7 @@ def usage_html(item: Mapping[str, Any], data: Mapping[str, Any]) -> Tuple[str, i
     entries = (usage.get("entries") or {}).get(item.get("sha256")) or []
     read_from = usage.get("read_from") or []
     unread = "no cohort version was read" + (
-        f" ({r.short_reason(str(data['problem']), 220)})" if data.get("problem") else "")
+        f" ({' '.join(str(data['problem']).split())})" if data.get("problem") else "")
     parts = [f'<p class="shep-mp-p">Entries naming this checkpoint in the usage history of '
              f'every listed cohort version{help_button("models-usage", "Usage history")}: '
              f'{r.e(", ".join(read_from) if read_from else unread)}.</p>']
@@ -2342,8 +2338,8 @@ PAGE_CSS = f"""
 {_PAGE} #shep-models-research-searchrow {{ --shep-grp-basis: 16rem; --shep-grp-min: 16rem; }}
 /* The "Applying …" line takes no room while nothing is pending (`PENDING_JS`). */
 {_PAGE} #shep-mp-pending:not(:has(.shep-mp-pending.shep-on)) {{ display: none !important; }}
-{_PAGE} .shep-mp-pending {{ font-size: 14px; }}
-{_PAGE} #shep-models-research-count {{ font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-mp-pending {{ font-size: var(--shep-key-size); }}
+{_PAGE} #shep-models-research-count {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} {_LIST} > .shep-model-main > .shep-model-body {{
   min-height: 0; background: none; border: 0; border-radius: 0 0 10px 10px;
   padding: 0 16px 12px !important; margin: 0 !important; flex-wrap: nowrap !important;
@@ -2396,7 +2392,7 @@ PAGE_CSS = f"""
 }}
 {_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 4px; }}
-{_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}
+{_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: var(--shep-key-size); }}
 {_PAGE} {_LIST} > .shep-model-foot::after {{
   content: ""; grid-row: 2; grid-column: 1 / -1; border-top: 1px solid var(--shep-border);
   align-self: start; pointer-events: none;
@@ -2447,7 +2443,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-mp-hd-end {{ margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end;
   align-items: center; gap: 10px; }}
 {_PAGE} .shep-mp-hd-end > .shep-panel-right {{ margin-left: 0; }}
-{_PAGE} .shep-mp-p {{ margin: 0; font-size: 15px; color: var(--shep-text-2); line-height: 1.45; }}
+{_PAGE} .shep-mp-p {{ margin: 0; font-size: var(--shep-body-size); color: var(--shep-text-2); line-height: 1.45; }}
 {_PAGE} .shep-mp-p.shep-amber-t {{ color: var(--shep-amber-800); }}
 {_PAGE} .shep-mp-recwrap {{ margin: 0 !important; }}
 {_PAGE} .shep-mp-recwrap + .shep-mp-p {{ margin-top: 16px; }}
@@ -2461,7 +2457,7 @@ PAGE_CSS = f"""
    records set apart by a rule, no box of their own (the skill's §2). */
 {_PAGE} .shep-mp-rec {{ display: flex; flex-direction: column; gap: 8px; min-width: 0; }}
 {_PAGE} .shep-mp-rec + .shep-mp-rec {{ border-top: 1px solid var(--shep-border); padding-top: 12px; }}
-{_PAGE} .shep-mp-rec-hd {{ font-size: 15px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }}
+{_PAGE} .shep-mp-rec-hd {{ font-size: var(--shep-body-size); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }}
 /* A segment with no result (`records_empty_html`, R-68, the owner's D1): its state's line with
    its "Details ›" (the one notice's form), then its one next step under it. */
 {_PAGE} .shep-mp-empty {{ display: flex; flex-direction: column; gap: 4px; }}
@@ -2504,11 +2500,11 @@ PAGE_CSS = f"""
 /* An empty Results segment (`results_segment.tables_html`): its paragraphs a paragraph apart,
    the command in a muted Ref line. */
 {_PAGE} .shep-rs-empty > p + p {{ margin-top: var(--shep-space-para); }}
-{_PAGE} .shep-rs-empty > p.shep-rs-ref {{ font-size: 14px; color: var(--shep-muted); }}
+{_PAGE} .shep-rs-empty > p.shep-rs-ref {{ font-size: var(--shep-key-size); color: var(--shep-muted); }}
 /* A table's units, said once under it (B72-C2: a KG link prediction's), close to
    its table; the next table's title 16 px below. */
-{_PAGE} .shep-rs-wrap + .shep-rs-units-h {{ margin-top: 8px; font-size: 14px; font-weight: 600; }}
-{_PAGE} .shep-rs-units {{ font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-rs-wrap + .shep-rs-units-h {{ margin-top: 8px; font-size: var(--shep-key-size); font-weight: 600; }}
+{_PAGE} .shep-rs-units {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-units + .shep-mp-p {{ margin-top: 16px; }}
 {_PAGE} .shep-rs-tbl td {{ overflow-wrap: break-word; vertical-align: top; }}
 {_PAGE} .shep-rs-unread td {{ overflow-wrap: anywhere; vertical-align: top; }}
@@ -2539,7 +2535,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-cmp details.shep-rs-gfold > summary::-webkit-details-marker {{ display: none; }}
 {_PAGE} .shep-rs-cmp .shep-rs-gmore {{ font-weight: 400; color: var(--shep-accent-text); }}
 {_PAGE} .shep-rs-cmp details.shep-rs-gfold > summary:hover .shep-rs-gmore {{ text-decoration: underline; }}
-{_PAGE} .shep-rs-cmp tr.shep-rs-sub td {{ text-align: left; font-size: 14px; font-weight: 600; color: var(--shep-text-2); line-height: inherit; padding: 12px 10px 4px; border-bottom: 0; }}
+{_PAGE} .shep-rs-cmp tr.shep-rs-sub td {{ text-align: left; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); line-height: inherit; padding: 12px 10px 4px; border-bottom: 0; }}
 {_PAGE} .shep-rs-cmp .shep-rs-pin {{ position: sticky; left: 10px; display: inline-block; }}
 /* Compare's sideways scroll cue at its top (`results_segment.SCROLL_CUE`): a line
    and a bar of the table's width that scrolls with it, as the foot's scrollbar
@@ -2559,12 +2555,12 @@ PAGE_CSS = f"""
    keyboard focus (skill §10; the ring is the shell's, style.py). */
 {_PAGE} .shep-mp-fold > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; }}
 {_PAGE} .shep-mp-fold[open] > summary {{ margin-bottom: 2px; }}
-{_PAGE} .shep-mp-delta {{ font-size: 14px; margin-top: 4px; }}
+{_PAGE} .shep-mp-delta {{ font-size: var(--shep-key-size); margin-top: 4px; }}
 /* A read-only request's reason (`left_header_html`): the lock and its one lead, then Details ›. */
 {_PAGE} .shep-mp-ro {{ padding: 0 16px 8px; }}
 {_PAGE} #shep-mp-hd .shep-mp-ro {{ display: flex; flex-direction: column; gap: var(--shep-space-para); padding-top: 12px; }}
 {_PAGE} .shep-mtbl td.shep-num .shep-sub {{ text-align: right; }}
-{_PAGE} .shep-mp-ident {{ font-size: 15px; }}
+{_PAGE} .shep-mp-ident {{ font-size: var(--shep-body-size); }}
 /* By family's "Saved files" (`saved_files_html`): one file a line, the shown one in words,
    each other one a link-like button that picks it; each line as wide as its words, so the
    shown one's focus ring hugs them as a button's does. */

@@ -303,8 +303,11 @@ def _text(markup):
 
 def _words(markup):
     """What a reader sees of a block, cell by cell: each tag a space, every
-    run of white space one space."""
-    return " ".join(html_lib.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+    run of white space one space, but no gap inside a word drawn in pieces
+    (`tests.fixtures.text_units.words_of`: "Fine-tune", "model-03.pt")."""
+    from tests.fixtures.text_units import words_of
+
+    return words_of(markup)
 
 
 def _sections(markup):
@@ -449,7 +452,8 @@ def test_a_listed_version_that_cannot_be_read_is_named_in_the_usage_history(worl
 
     problem = next(v["problem"] for v in data["versions"] if v["label"] == EXPLORE)
     assert problem
-    said = f"{EXPLORE}: not read: {r.short_reason(problem, 220)}"
+    # Whole, never cut to a count (LR2b retired `short_reason`).
+    said = f"{EXPLORE}: not read: {' '.join(problem.split())}"
     assert data["usage"]["problems"] == [said]
     assert sorted(data["usage"]["read_from"]) == sorted([MYGENE, INST])
     usage = mp.detail_parts(listing, data, _key(world, "model-05.pt"),
@@ -941,10 +945,12 @@ def test_the_detail_keeps_validation_and_mode_c_apart(world, monkeypatch):
     assert detail["seg"][0] == ("Recorded results · 3 (1 where runs differ)", mp.RECORDS)
     # a role code is never broken inside its name in its narrow column: not
     # "research_selectio" / "n" (1440x900), nor "research_" / "selection" (M5-3);
-    # it stays whole, in a titled ellipsis where it does not fit
+    # it is one unit, whole where a line holds it, wrapping before its own
+    # separator only where it alone is wider than its box, never cut (LR2a)
     assert f"role {r.ident_html('research_selection')}" in records
     assert f"role {r.ident_html('institutional_acceptance')}" in records
-    assert "<wbr>" not in records
+    assert ('<span class="shep-unit"><code class="shep-tok shep-ident" '
+            'title="research_selection">') in records
 
 
 def test_test_and_models_draw_one_record_by_one_rendering_with_no_chain(world, monkeypatch):
@@ -1935,7 +1941,7 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     ident = ident[:ident.index("</dl>") + 5]
     assert re.findall(r'<dt class="shep-k[^"]*"[^>]*>([^<]*)', ident) == [
         "Fingerprint", "File", "Dataset", "Kind", "Validation"]
-    assert ">model-05.pt<" in ident
+    assert "File model-05.pt" in _words(ident)
     assert "Record not readable" in ident
     # Axis 2 for a reference spec, and for a parent elsewhere or unavailable.
     item = {"record": "model", "learning_stage": "finetune", "task": "gene",
@@ -1947,13 +1953,17 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     html = mp.identity_html(item, {"parent_state": "unavailable", "parent_problem": EVIL})
     assert '▲</span><span class="shep-st-sp">\u00a0</span><span class="shep-st-w">parent unavailable: &lt;img' in html
     assert EVIL not in html and "Parent unavailable" not in html     # short: whole in its row
-    # A reason the Parent row shortens is whole one "Details ›" away (the second
+    # A reason of more than one sentence: the Parent row says its first sentence whole,
+    # never cut by a count (LR2b), and the whole reason is one "Details ›" away (the second
     # round's review: the first round's run panel was its only whole copy).
-    long_reason = "the parent file " + EVIL + " was not found in any listed workspace; " * 4
+    long_reason = ("The parent file " + EVIL + " was not found in any listed workspace. "
+                   + "It was looked for in every workspace the server lists. " * 4)
     html = mp.identity_html(item, {"parent_state": "unavailable", "parent_problem": long_reason})
     more = html[html.index('<details class="shep-more"'):]
     whole = " ".join(long_reason.split())
-    assert "…" in html[:html.index(more)] and e(whole) not in html[:html.index(more)]
+    first = r.first_sentence(whole)[0]
+    assert "…" not in html[:html.index(more)] and e(whole) not in html[:html.index(more)]
+    assert f"parent unavailable: {e(first)}" in html[:html.index(more)]
     assert "Parent unavailable" in more and e(whole) in more and EVIL not in html
     assert "none: a new run" in mp.identity_html({**item, "parent_sha256": None}, None)
     # The parent's digest is the one digest value: its 12 hex, the whole value
@@ -4148,7 +4158,13 @@ def test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_bro
     smaller. The sweep's L7 check (D13): at 1850 x 960 every older run's
     "recorded epoch" words stood on two lines, doubling its row, while the
     Model column had room; they read as one line where the whole tree still
-    fits with them so (`style.CELL_ROOMY`), and wrap where it would not."""
+    fits with them so (`style.CELL_ROOMY`), and wrap where it would not.
+    LR2a (2026-12-07) and the review of LR2b (R2-TR-2), decided by LR-D2's order (wrap
+    first, fold optional columns when wrapping is not enough) and LR-S (no "this window
+    has so many columns" pin): a long run name now wraps at its pieces, so at 1366 x 768
+    the whole tree may fit with every column; the pin here is the invariant (Model, Task and
+    Operation drawn, optional columns all or none, nothing sideways), and which form a window
+    shows goes to LR1f's visual review."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -4177,7 +4193,8 @@ def test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_bro
         assert seen[size]["list"] >= seen[size]["detail"], (size, seen[size])
     assert laptop["optional"] == ["Epochs", "Files", "Fingerprint"] == column["optional"], seen
     assert laptop["layout"] == "side" and laptop["sideways"] <= 0, laptop
-    assert laptop["drawn"] == 0 and laptop["heads"] == ["Model", "Task", "Operation"], laptop
+    assert laptop["heads"][:3] == ["Model", "Task", "Operation"] and laptop["drawn"] in (0, 3), laptop
+    assert laptop["heads"][3:] == (laptop["optional"] if laptop["drawn"] else []), laptop
     assert column["layout"] == "stack" and column["drawn"] == 3 and column["sideways"] <= 0, column
     wide, mid = seen["chosen 1850x960"], seen["chosen 1550x830"]
     assert wide["fits"] and wide["drawn"] == 3 and wide["sideways"] <= 0, wide
@@ -4737,7 +4754,9 @@ def test_a_node_keeps_its_start_time_whole_and_its_arrow_names_its_child_runs(fa
     listing, view = _family_view()
     html = ml.list_html(listing, None, ml.PRESETS["research"], view=view, fold={})
     base = _node(html, run_key("alpha-base"))
-    assert re.search(r'<span class="shep-nowrap">2026-11-01\xa000:00</span>', base), base
+    # (The tree's own copy, `nowrap` round the fact, goes in LR3b; the date its own piece.)
+    assert ('<span class="shep-nowrap">GATv2 <span class="shep-unit"><span class="shep-nowrap">'
+            '2026-11-01</span></span>\xa000:00</span>') in base, base
     label = re.search(r'class="shep-fam-tog"[^>]*aria-label="([^"]+)"', base).group(1)
     assert label == "Child runs of alpha-base (4)"
 

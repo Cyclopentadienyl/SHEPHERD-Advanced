@@ -532,8 +532,8 @@ def _model_html(model: Optional[Tuple[str, str, str]]) -> str:
     if not model:
         return r.e(r.UNKNOWN)
     layout, run, file = model
-    return (f"{r.run_words_html(layout, run)}, "
-            f'<span class="shep-unit">{r.token_html(file)}</span>')
+    # The run's words close with the comma after them (`renderers.closed_html`).
+    return r.closed_html(r.run_words_html(layout, run), ", ", r.ident_html(file))
 
 
 def _results_groups(results: Sequence[Tuple[Any, Any]], models: Mapping[str, Any]) -> str:

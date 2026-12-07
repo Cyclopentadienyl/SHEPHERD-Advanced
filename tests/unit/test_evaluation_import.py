@@ -183,6 +183,24 @@ def test_a_preview_keeps_aggregates_and_says_them_by_kind_never_a_case_id(site, 
     assert "generated patients of" in said and "Split manifest" in said
 
 
+def test_the_kind_and_role_row_never_starts_a_line_with_its_comma():
+    """**The regression** (the review of LR2b, R2-TR-7; fails on eff7330): for a kind this
+    build does not read, the preview's "Kind and role" row drew Unknown and the kind's
+    identifier unit, then ", " outside it, so a line could start with the comma (BACKLOG 99's
+    pattern). The kind is a unit closed by the comma after it (`renderers.closed_html`); a kind
+    this build reads keeps its words."""
+    from tests.fixtures.text_units import led_after_unit
+
+    preview = {"kind": "future_kind_x", "preview_id": "0" * 16, "label": "x",
+               "role": "research_selection", "counts": {}}
+    html = ev.preview_html(preview)
+    row = html[html.index("Kind and role"):]
+    assert led_after_unit(row) == [], row
+    said = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", row))
+    assert "future_kind_x, research_selection" in said, said
+    assert str(r.kind_label(ev.GENERATED)) == "Generated split"
+
+
 def test_a_generated_preview_says_one_disease_and_a_missing_fixture_in_the_page_s_words():
     """A20 (T08, 2026-11-30): the generated split's preview read "50 generated patients of 1
     diseases" and its Gene fixture row the import's note verbatim, a server path and a

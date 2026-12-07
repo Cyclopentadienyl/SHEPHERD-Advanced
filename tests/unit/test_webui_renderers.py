@@ -31,6 +31,7 @@ Module: tests/unit/test_webui_renderers.py
 from __future__ import annotations
 
 import inspect
+import json
 import re
 from pathlib import Path
 
@@ -116,7 +117,9 @@ def test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown(
     its line where the line holds it."""
     assert r.sources_html(workspace()) == r.SYNTHETIC_SOURCES == "none (synthetic)"
     declared = workspace(origin="files", releases=({"role": "hpo", "declared_version": "2026-09-01"},))
-    assert r.sources_html(declared) == '<span class="shep-fact">HPO 2026-09-01</span>'
+    # The release's date one piece that never breaks inside (LR-D1).
+    assert r.sources_html(declared) == ('<span class="shep-fact">HPO <span class="shep-unit">'
+                                        '<span class="shep-nowrap">2026-09-01</span></span></span>')
     assert r.sources_html(workspace(origin="files")) == r.status_mark("neutral", r.NOT_RECORDED)
     assert r.sources_html(workspace(origin=None, binding="unrecorded")) == r.status_mark(
         "neutral", r.NOT_RECORDED)
@@ -137,8 +140,9 @@ def test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown(
 def test_origin_record_and_not_trainable_are_one_renderer_for_the_run_bar_and_datasets():
     """R-53: the run bar's identity line and Research › Datasets' selected
     workspace draw origin and record by one renderer (`dataset_marks_html`),
-    and "not trainable" by one (`not_trainable_chip`, its whole reason in its
-    title), so a state never reads two ways on one screen."""
+    and "not trainable" by one (`not_trainable_chip`: the tag, its whole reason
+    beside it as text, never cut, LR2b), so a state never reads two ways on one
+    screen."""
     item = workspace()
     marks = r.dataset_marks_html(item)
     assert marks == r.chip("synthetic", "amber") + r.record_chip(item)
@@ -147,8 +151,8 @@ def test_origin_record_and_not_trainable_are_one_renderer_for_the_run_bar_and_da
     assert r.dataset_marks_html(workspace(origin=None, fingerprint=None, binding=None)) == ""
     refused = workspace(trainable=False, not_trainable="files its <b>manifest</b> binds are missing")
     chip = r.not_trainable_chip(refused)
-    assert chip == r.chip("not trainable: files its <b>manifest</b> binds are missing", "grey",
-                          title="files its <b>manifest</b> binds are missing")
+    assert chip == (r.chip("not trainable", "grey") + ' <span class="shep-nt-why">'
+                    + r.e("files its <b>manifest</b> binds are missing") + "</span>")
     assert "<b>" not in chip and chip in r.dataset_identity_html(refused)
 
 
@@ -159,7 +163,9 @@ def test_marks_synthetic_verified_and_not_trainable():
     assert "record cannot be verified" in html and "record not verified" not in html
     html = r.dataset_identity_html(workspace(trainable=False, not_trainable="files its "
                                              "split_manifest.json binds are missing (kg.json)"))
-    assert "not trainable: files its split_manifest.json binds are missing (kg.json)" in html
+    # The tag says the state, its whole reason beside it (LR2b: never cut in the tag).
+    assert ('not trainable</span> <span class="shep-nt-why">files its split_manifest.json binds '
+            'are missing (kg.json)</span>') in html
     html = r.dataset_identity_html(workspace(fingerprint=None, trainable=False,
                                              not_trainable="no manifest at /srv/x"))
     assert "not trainable: no readable split manifest" in text_of(html)
@@ -460,7 +466,7 @@ def test_a_cut_never_splits_a_character_drawn_from_several_code_points():
     """B72-N4: `middle_cut` sliced by code point, so a name holding the ZWJ
     family emoji cut to 20 characters kept a lone GIRL after the ellipsis,
     and `fit_option` gave "run-👨‍👩…👩‍👧-end · …", a split sequence. Every cut
-    (`middle_cut`, so `fit_option` and `fit_options`; `short_reason`) is
+    (`middle_cut`, so `fit_option` and `fit_options`) is
     made between two grapheme clusters (`grapheme_ends`): a family, a flag
     and a letter with its accent each stay whole on its side of the "…" or
     are left out whole, and every option stays within `OPTION_CHARS`."""
@@ -484,7 +490,6 @@ def test_a_cut_never_splits_a_character_drawn_from_several_code_points():
     labels = [label for label, _v in r.fit_options([(f"a{FAMILY * 12}b", None, 1),
                                                      (f"a{FAMILY * 12}c", None, 2)])]
     assert len(set(labels)) == 2 and not any(_split_sequences(label) for label in labels), labels
-    assert r.short_reason("a" * 78 + FAMILY + "b", 80) == "a" * 78 + "…"
     assert r.grapheme_ends(f"{ACCENTED}{FLAG}\U0001F1FA\U0001F1F8\r\n한") == [0, 2, 4, 6, 8, 9]
 
 
@@ -605,14 +610,14 @@ def test_alike_workspace_names_get_their_distinguishing_digits_and_no_more():
 
 
 def test_not_trainable_tells_an_absent_manifest_from_an_unreadable_one():
-    assert r.not_trainable_short({"dataset_fingerprint": None, "manifest": "absent"}) == (
+    assert r.not_trainable_words({"dataset_fingerprint": None, "manifest": "absent"}) == (
         "no split manifest")
-    assert r.not_trainable_short({"dataset_fingerprint": None, "manifest": "unreadable"}) == (
+    assert r.not_trainable_words({"dataset_fingerprint": None, "manifest": "unreadable"}) == (
         "no readable split manifest")
-    assert r.not_trainable_short({"dataset_fingerprint": None, "manifest": "not_checked",
+    assert r.not_trainable_words({"dataset_fingerprint": None, "manifest": "not_checked",
                                   "not_trainable": "x resolves outside the workspaces root"}) == (
         "x resolves outside the workspaces root")
-    assert r.not_trainable_short({"dataset_fingerprint": FP_A,
+    assert r.not_trainable_words({"dataset_fingerprint": FP_A,
                                   "not_trainable": "files are missing (kg.json)"}) == (
         "files are missing (kg.json)")
     html = r.dataset_identity_html({**workspace("s", fingerprint=None, trainable=False),
@@ -666,18 +671,32 @@ def test_one_run_reads_one_way_on_every_page():
     assert not hasattr(ml, "run_words") and not hasattr(ml, "_run_parts")
 
 
-def test_an_identifier_is_kept_whole_with_its_value_as_title_and_is_escaped():
-    """M5-3: "research_" / "selection" broke a role code in two. An identifier
-    is one unbreakable code element (no break opportunity inside it), which
-    ends in a titled ellipsis where it does not fit."""
+def test_an_identifier_wraps_at_its_own_separators_is_never_cut_and_is_escaped():
+    """M5-3: "research_" / "selection" broke a role code in two, as a browser breaks after a
+    hyphen. LR-D1 (LR2a): an identifier outside a list, an option or a chip is a literal
+    token (`token_html`): it wraps only before its own separators ("research" / "_selection"),
+    never after a hyphen, inside a piece only as the last resort, and is never cut: the
+    ellipsis rule that hid its end is gone. Its characters are the value's own, so a copy
+    gives the value; its whole value stays its title; everything is escaped."""
     assert r.ident_html("research_selection") == (
-        '<code class="shep-ident" title="research_selection">research_selection</code>')
-    assert "<wbr>" not in r.ident_html("model-00-0.8500.pt")
-    assert r.ident_html('a_<b>"') == '<code class="shep-ident" title="a_&lt;b&gt;&quot;">a_&lt;b&gt;&quot;</code>'
-    assert r.ident_html(None) == '<code class="shep-ident" title=""></code>'
+        '<span class="shep-unit"><code class="shep-tok shep-ident" title="research_selection">'
+        '<span>research</span><wbr><span>_selection</span></code></span>')
+    # One unit: it moves whole where a line holds it, and closes with what follows it.
+    assert isinstance(r.ident_html("x"), r.Unit)
+    assert r.closed_html("(role ", r.ident_html("x"), "), then").endswith("</code>),</span> then")
+    model = r.ident_html("model-00-0.8500.pt")
+    assert re.sub(r"<[^>]+>", "", model) == "model-00-0.8500.pt" and "\u200b" not in model
+    assert '<span class="shep-nowrap">-0</span>' in model            # never "model-" / "00"
+    assert r.ident_html('a_<b>"') == ('<span class="shep-unit"><code class="shep-tok shep-ident" '
+                                      'title="a_&lt;b&gt;&quot;"><span>a</span><wbr>'
+                                      '<span>_&lt;b&gt;&quot;</span></code></span>')
+    assert r.ident_html(None) == ('<span class="shep-unit"><code class="shep-tok shep-ident" '
+                                  'title=""></code></span>')
     from src.webui.style import SHELL_CSS
-    rule = SHELL_CSS[SHELL_CSS.index("code.shep-ident {"):].split("}", 1)[0]
-    assert "white-space: nowrap" in rule and "text-overflow: ellipsis" in rule
+    assert "code.shep-ident" not in SHELL_CSS and "text-overflow: ellipsis; white-space: nowrap; " \
+        "overflow-wrap: normal" not in SHELL_CSS
+    assert ".gradio-container code.shep-tok { hyphens: none; white-space: normal; " \
+        "overflow-wrap: break-word; }" in SHELL_CSS
 
 
 def test_word_groups_break_only_between_groups_and_are_escaped():
@@ -968,10 +987,13 @@ def test_an_identifier_shown_short_keeps_its_whole_value_as_its_title():
     """A run's name part shown for its whole "arch/run" id (the Fine-tune job
     card) goes through the one identifier markup, the whole id in its title."""
     html = r.ident_html("smoke-ft-disease", title="gatv2/20261028-140013_smoke-ft-disease_0e8106")
-    assert html == ('<code class="shep-ident" title="gatv2/20261028-140013_smoke-ft-disease_0e8106">'
-                    "smoke-ft-disease</code>")
+    assert html == ('<span class="shep-unit"><code class="shep-tok shep-ident" '
+                    'title="gatv2/20261028-140013_smoke-ft-disease_0e8106"><span>smoke</span><wbr>'
+                    '<span><span class="shep-nowrap">-f</span>t</span><wbr>'
+                    '<span><span class="shep-nowrap">-d</span>isease</span></code></span>')
     assert r.ident_html("<b>x", title="<i>y") == (
-        '<code class="shep-ident" title="&lt;i&gt;y">&lt;b&gt;x</code>')
+        '<span class="shep-unit"><code class="shep-tok shep-ident" title="&lt;i&gt;y">'
+        '<span>&lt;b&gt;x</span></code></span>')
 
 
 # --------------------------------------------------------------------------- state words and marks
@@ -1277,8 +1299,10 @@ def test_a_model_spec_is_said_by_its_differences_its_whole_one_click_away():
     assert ('<dt class="shep-k" title="patient_encoder">Patient encoder</dt>'
             '<dd class="shep-v">not taken by a base</dd>') in details
     assert ('<dt class="shep-k" title="lp_head.relation_init">LP head › Relation '
-            'initialisation</dt><dd class="shep-v"><code class="shep-ident" '
-            'title="xavier_uniform_leaky_relu">xavier_uniform_leaky_relu</code></dd>') in details
+            'initialisation</dt><dd class="shep-v"><span class="shep-unit"><code '
+            'class="shep-tok shep-ident" title="xavier_uniform_leaky_relu"><span>xavier</span><wbr>'
+            '<span>_uniform</span><wbr><span>_leaky</span><wbr><span>_relu</span></code></span>'
+            '</dd>') in details
     keys = re.findall(r'<dt class="shep-k"[^>]*>([^<]*)</dt>', details)
     assert not [key for key in keys if "_" in key or "." in key], keys
     # The reference recipe's provenance notes are not this model's values.
@@ -1393,10 +1417,10 @@ def test_a_summary_lists_values_keep_their_regions_size():
         assert found, selector
         return found.group(1)
 
-    assert "font-size: 15px" in body(SHELL_CSS, ".shep-kv")
+    assert "font-size: var(--shep-body-size)" in body(SHELL_CSS, ".shep-kv")
     assert "font-size" not in body(SHELL_CSS, ".shep-more > .shep-kv")
     assert "font-size: inherit" in body(tc.PAGE_CSS, ".shep-check .shep-kv")
-    assert "font-size: 15px" in body(tc.PAGE_CSS, ".shep-cmp, " + tc._PAGE + " .shep-check")
+    assert "font-size: var(--shep-body-size)" in body(tc.PAGE_CSS, ".shep-cmp, " + tc._PAGE + " .shep-check")
 
 
 def test_every_details_lists_validation_row_reads_the_one_way():
@@ -1661,7 +1685,7 @@ def test_a_notice_is_one_line_its_link_and_details_one_click_away():
     ws, gpu, _registry = _notices()
     html = r.notice_block(ws, consequence="Start is unavailable until one is chosen.", also=(gpu,))
     assert html.startswith('<div class="shep-nb shep-nb-neutral" data-notice="workspaces_root" '
-                           'data-notice-also="gpu_lock">')
+                           'data-notice-also="gpu_lock" role="status">')
     line = html.split("</p>", 1)[0]
     assert '<span class="shep-nb-mark shep-st-neutral" aria-hidden="true">○' in line
     assert ">No workspaces folder is set.</span>" in line
@@ -1675,17 +1699,18 @@ def test_a_notice_is_one_line_its_link_and_details_one_click_away():
     more = html.split('<details class="shep-more shep-nb-more"><summary>Details ›</summary>')[1]
     for term in ("Workspaces", "Unset", "Suggested", "Default", "GPU lock", "Taken by", "GPU jobs"):
         assert f'<dt class="shep-k">{term}</dt>' in more, term
-    assert ('<code class="shep-tok"><span>.shepherd</span><wbr><span>-gpu</span><wbr>'
-            '<span>.lock</span></code>') in more
+    assert ('<code class="shep-tok"><span>.shepherd</span><wbr><span><span class="shep-nowrap">'
+            '-g</span>pu</span><wbr><span>.lock</span></code>') in more
     assert more.count("Ref:") == 1 and "deployment guide §4.11" in more
     assert re.sub(r"<[^>]+>", "", more).count("SHEPHERD_WORKSPACES_ROOT") == 1
     assert r.notice_block(None) == "" and r.notice_block("") == ""
     # An older caller's whole text: the line alone, no link, no details.
     old = r.notice_block("Something is off.")
     assert "Something is off." in old and "data-shep-go" not in old and "<details" not in old
-    # No link where the page asks for none: the step is a sentence.
+    # No link where the page asks for none: the step is a sentence, its stop closing the
+    # place's unit (BACKLOG 99, LR2a: a line never starts with it).
     assert ('<span class="shep-nb-act">Choose one in <span class="shep-unit">Settings › Data '
-            'locations</span>.</span>') in r.notice_block(ws, go=False)
+            'locations.</span></span>') in r.notice_block(ws, go=False)
 
 
 def test_a_notice_with_steps_numbers_them_with_its_action_first():
@@ -1699,8 +1724,9 @@ def test_a_notice_with_steps_numbers_them_with_its_action_first():
     assert "data-shep-go" in first
     assert second == ('Build a dataset in it: <code class="shep-tok"><span>scripts</span><wbr>'
                       '<span>/build</span><wbr><span>_knowledge</span><wbr><span>_graph</span>'
-                      '<wbr><span>.py</span></code> <code class="shep-tok"><span>--generate-samples</span>'
-                      '</code>')
+                      '<wbr><span>.py</span></code> <code class="shep-tok"><span><span '
+                      'class="shep-nowrap">--g</span>enerate<span class="shep-nowrap">-s</span>'
+                      'amples</span></code>')
 
 
 def test_several_notices_are_one_block_with_one_action_when_their_steps_agree():
@@ -1897,61 +1923,298 @@ def test_every_part_of_a_notice_is_escaped():
 
 def test_a_token_breaks_only_at_its_own_separators():
     """The text brief's §8: a path or a variable breaks only before its own
-    separators, never inside a piece and never with a drawn hyphen: each piece
-    is kept on one line (the browser would break after a hyphen by itself)
-    and a ``<wbr>`` stands between pieces; a copy reads the token whole."""
+    separators and never with a drawn hyphen: a ``<wbr>`` stands between pieces,
+    and a hyphen is drawn with the character after it as one ``nowrap`` span
+    (the browser would break after a hyphen by itself), so a piece breaks
+    inside only as the last resort where it alone is wider than its box (LR2a:
+    the pieces were ``nowrap`` bars drawn past it); a copy reads the token whole."""
     assert r.token_html("SHEPHERD_WORKSPACES_ROOT") == (
         '<code class="shep-tok"><span>SHEPHERD</span><wbr><span>_WORKSPACES</span><wbr>'
         '<span>_ROOT</span></code>')
-    assert r.token_html("--registry") == '<code class="shep-tok"><span>--registry</span></code>'
+    assert r.token_html("--registry") == ('<code class="shep-tok"><span><span class="shep-nowrap">'
+                                          '--r</span>egistry</span></code>')
     assert re.sub(r"<[^>]+>", "", r.token_html("a/b-c.d_e")) == "a/b-c.d_e"
     # A command's option is one piece: the command breaks at the space before it, never
     # inside it (the sweep's L7, SW-LK7: "--generate" / "-samples" read as two options).
     command = r.token_html("scripts/build_knowledge_graph.py --generate-samples")
-    assert "<span>--generate-samples</span>" in command
+    assert ('<span><span class="shep-nowrap">--g</span>enerate<span class="shep-nowrap">-s</span>'
+            'amples</span>') in command
     assert re.sub(r"<[^>]+>", "", command) == "scripts/build_knowledge_graph.py --generate-samples"
     assert r.token_html("a/b-c", classes="shep-x") == (
-        '<code class="shep-tok shep-x"><span>a</span><wbr><span>/b</span><wbr><span>-c</span></code>')
+        '<code class="shep-tok shep-x"><span>a</span><wbr><span>/b</span><wbr><span><span '
+        'class="shep-nowrap">-c</span></span></code>')
     assert "​" not in r.literal_html("a/b/c.json and SHEPHERD_X")
     assert r.literal_html("Settings › Data locations, deployment guide §4.11") == \
         "Settings › Data locations, deployment guide §4.11"
     assert r.literal_html("the lock .shepherd-gpu.lock here").count("<code") == 1
 
 
-def test_a_line_never_parts_a_count_from_its_unit_or_a_date_from_its_time():
+def _units(html: str) -> list:
+    """The text of each outermost ``shep-unit`` in `html`, in order."""
+    from html.parser import HTMLParser
+
+    class Units(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.depth, self.inside, self.found = 0, 0, []
+
+        def handle_starttag(self, tag, attrs):
+            self.depth += 1
+            if not self.inside and "shep-unit" in (dict(attrs).get("class") or "").split():
+                self.inside = self.depth
+                self.found.append("")
+
+        def handle_endtag(self, tag):
+            if self.inside == self.depth:
+                self.inside = 0
+            self.depth -= 1
+
+        def handle_data(self, data):
+            if self.inside:
+                self.found[-1] += data
+
+    parser = Units()
+    parser.feed(html)
+    return parser.found
+
+
+def test_a_unit_closes_with_its_punctuation_and_a_date_parts_from_its_time_only():
     """The sweep's L7 check, C11, and LOOK2's SW-LK7: narrow cells read "1" / "epoch
     completed" (the Diagnosis card and Model Facts), "recorded epoch" / "9" (Models' Epochs
-    cell), "GATv2 2026-10-02" / "00:00" and "(see" / "Data)." (Test's relations). A count and
-    the word after it, a word and the number that ends its text, a date and its time, and a
-    parenthesis of three words at most with its stop are each one piece a line never parts
-    (`bound_html`), drawn by every chain fact, relation and notice sentence; the line
-    breaks at any other space, and the text reads as it was given."""
+    cell) and "(see" / "Data)." (Test's relations). A count and the word after it, a word and
+    the number that ends its text, a date with its time, and a parenthesis of three words at
+    most are each one unit (`bound_html`), drawn by every chain fact, relation and notice
+    sentence; the line breaks at any other space, and the text reads as it was given.
+    **No line led by punctuation, date and time together where they fit** (BACKLOG 99, LR2a):
+    each unit closes with the punctuation right after it (`CLOSE_MARKS`), so no markup leaves
+    a unit's end before a comma, a stop, a colon, a semicolon or a closing parenthesis (an
+    inline block's end is a break a browser takes: the Models detail header drew "GATv2
+    2026-11-30 14:20" / ", recorded epoch 6"); a date and its time are two pieces of one
+    unit, each never broken inside, the space between them the one break the unit allows
+    (LR-D1). A unit given by its role (`Unit`: a package's name, a GUI place) closes the same
+    way with the text after it (`closed_html`)."""
     import html as html_lib
-
-    def pieces(html):
-        return re.findall(r'<span class="shep-unit">([^<]*)</span>', html)
 
     def text(html):
         return html_lib.unescape(re.sub(r"<[^>]+>", "", html))
 
+    from tests.fixtures.text_units import led_after_unit as led
+
+    # The markup before LR2a (the comma after the date's unit) is what the check finds.
+    assert led('GATv2 <span class="shep-unit">2026-10-02 00:00</span>, 1') == [", 1"]
+
     name = "GATv2 2026-10-02 00:00, 1 epoch completed"
-    assert pieces(r.bound_html(name)) == ["2026-10-02 00:00", "1 epoch"]
-    assert text(r.bound_html(name)) == name
-    assert pieces(r.bound_html("recorded epoch 9")) == ["epoch 9"]
-    assert pieces(r.bound_html("No results registry is set (see Data).")) == ["(see Data)."]
-    assert pieces(r.bound_html("The selected workspace (measured, always)")) == [
+    drawn = r.bound_html(name)
+    assert _units(drawn) == ["2026-10-02 00:00,", "1 epoch"] and led(drawn) == []
+    assert ('<span class="shep-unit"><span class="shep-nowrap">2026-10-02</span> '
+            '<span class="shep-nowrap">00:00,</span></span>') in drawn
+    assert text(drawn) == name
+    assert _units(r.bound_html("recorded epoch 9")) == ["epoch 9"]
+    assert _units(r.bound_html("No results registry is set (see Data).")) == ["(see Data)."]
+    assert _units(r.bound_html("The selected workspace (measured, always)")) == [
         "(measured, always)"]
+    # Every closing mark, and more than one, goes inside the unit it follows.
+    for words, unit in (("as of 2026-12-02 08:10 UTC.", "2026-12-02 08:10 UTC."),
+                        ("(started 2026-12-02 08:10); then", "(started 2026-12-02 08:10);"),
+                        ("at 2026-12-02 08:10:05): done", "2026-12-02 08:10:05):"),
+                        ("the recorded epoch 9)", "epoch 9)"),
+                        ("so (see Data).", "(see Data).")):
+        drawn = r.bound_html(words)
+        assert unit in _units(drawn) and led(drawn) == [] and text(drawn) == words, drawn
     # A digest, a version and a longer parenthesis keep their own breaks; words are escaped.
-    assert pieces(r.bound_html("3fa9c1e2b7d0 Copy")) == []
-    assert pieces(r.bound_html("(a clause of more than three words)")) == []
+    assert _units(r.bound_html("3fa9c1e2b7d0 Copy")) == []
+    assert _units(r.bound_html("(a clause of more than three words)")) == []
     assert text(r.bound_html("<b>2 runs</b>")) == "<b>2 runs</b>" and "<b>" not in r.bound_html("<b>")
-    # Every chain fact draws its words so.
-    assert '<span class="shep-unit">1 epoch</span>' in r.chain_html(name)
+    # Every chain fact draws its words so, a hyphenated name a unit in its own pieces.
+    chain = r.chain_html("disease-tuned", name)
+    assert "<span class=\"shep-unit\">1 epoch</span>" in chain and led(chain) == []
+    assert _units(chain)[0] == "disease-tuned" and "<wbr>" in chain
     # A notice's sentence too (its Details rows, its steps), its tokens still code.
     said = r.literal_html("Choose one in Settings › Data locations (Create suggested folder)")
-    assert pieces(said) == ["(Create suggested folder)"]
+    assert _units(said) == ["(Create suggested folder)"]
+    # A unit given by its role closes with the text after it; nothing follows, nothing closes.
+    unit = r.Unit.wrapping('<span class="shep-unit">place', "</span>")
+    assert r.closed_html("Go to ", unit, ". Then more") == (
+        'Go to <span class="shep-unit">place.</span> Then more')
+    assert r.closed_html("Go to ", unit) == 'Go to <span class="shep-unit">place</span>'
+    assert r.closed_html(unit, "), and 2026-12-02 08:10, then") == (
+        '<span class="shep-unit">place),</span> and <span class="shep-unit"><span '
+        'class="shep-nowrap">2026-12-02</span> <span class="shep-nowrap">08:10,</span></span>'
+        ' then')
+    assert r.closed_html(r.Unit.wrapping("<i>", "</i>"), ").<b>") == "<i>).</i>&lt;b&gt;"
+    # A run's words close through their words: the comma inside the time's piece, never after
+    # the chain's last unit (the best-weights line "…GATv2 2026-11-29 09:10, stay here.", the
+    # export's model "…09:10, last.pt"); alone, they draw as they were.
+    from src.webui.components import package_panel as pp
+    run = ("gatv2", "20261129-091000_disease-tuned_c1d9cf")
+    words = r.run_words_html(*run)
+    assert isinstance(words, r.Unit) and str(words) == r.chain_html(
+        "disease-tuned", "GATv2 2026-11-29 09:10")
+    closed = r.closed_html(words, ", stay here.")
+    assert '<span class="shep-nowrap">09:10,</span>' in closed and led(closed) == []
+    assert text(closed) == "disease-tuned\u00a0· GATv2 2026-11-29 09:10, stay here."
+    for line in (pp.best_weights_line(run, "last.pt"), pp.best_weights_line(run, None, here=True),
+                 pp.recorded_model_html({"layout": run[0], "run": run[1], "file": "last.pt"})):
+        assert "09:10,</span>" in line and led(line) == [], line
     from src.webui.style import SHELL_CSS
     assert ".shep-unit { display: inline-block; max-width: 100%; }" in SHELL_CSS
+    assert ".shep-nowrap { white-space: nowrap; }" in SHELL_CSS
+
+
+#: **The Models detail header swept from narrow to wide** (BACKLOG 99): each ``h2[data-box]``
+#: is one header, its words (``data-text``); for each font, the header is drawn from 200 to
+#: 700 px wide, and each width is judged from what is drawn: no line led by a comma, a stop,
+#: a colon, a semicolon or a closing parenthesis; the date and its time on one line wherever
+#: their unit fits a line of the header; neither the date nor the time broken inside; nothing
+#: drawn past the header's edges; the words read in full.
+_HEADER_SWEEP_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [url, fonts] = [process.argv[2], JSON.parse(process.argv[3])];
+  const browser = await chromium.launch();
+  const out = [];
+  for (const font of fonts) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.goto(url);
+    await page.evaluate((f) => { document.documentElement.dataset.font = f; }, font);
+    await page.evaluate(() => document.fonts.ready);
+    const found = await page.evaluate(() => {
+      const res = {};
+      for (const h of document.querySelectorAll('h2[data-box]')) {
+        const key = h.dataset.box;
+        const r = res[key] = { judged: 0, led: [], apart: [], inside: [], past: [], reads: [],
+                               family: getComputedStyle(h).fontFamily.split(',')[0],
+                               size: getComputedStyle(h).fontSize };
+        const unit = [...h.querySelectorAll('.shep-unit')].find((u) => /^\d{4}-\d{2}-\d{2} /.test(u.textContent));
+        for (let w = 200; w <= 700; w += 2) {
+          h.style.width = w + 'px';
+          r.judged += 1;
+          const box = h.getBoundingClientRect(), hs = getComputedStyle(h);
+          const room = h.clientWidth - parseFloat(hs.paddingLeft) - parseFloat(hs.paddingRight);
+          const chars = [], wk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+          let at = 0;
+          for (let n = wk.nextNode(); n; n = wk.nextNode()) {
+            const own = unit && unit.contains(n);
+            for (let i = 0; i < n.data.length; i++) {
+              const g = document.createRange(); g.setStart(n, i); g.setEnd(n, i + 1);
+              const q = [...g.getClientRects()].find((x) => x.width > 0.1);
+              chars.push({ c: n.data[i], q, own, k: own ? at++ : -1 });
+            }
+          }
+          let line = -1, bottom = -Infinity;
+          const lines = [];
+          for (const ch of chars) {
+            if (!ch.q || /\s/.test(ch.c)) { continue; }
+            if (ch.q.top > bottom - ch.q.height / 2) { line += 1; bottom = ch.q.bottom; lines.push(''); }
+            else { bottom = Math.max(bottom, ch.q.bottom); }
+            ch.line = line; lines[line] += ch.c;
+            if (ch.q.left < box.left - 0.5 || ch.q.right > box.right + 0.5) { r.past.push(`${w}: "${ch.c}"`); }
+          }
+          const drawn = lines.join(' | ');
+          if (lines.slice(1).some((ln) => ',.:;)'.includes(ln[0]))) { r.led.push(`${w}: ${drawn}`); }
+          const said = h.innerText.replace(/\s+/g, ' ').trim();
+          if (said !== h.dataset.text) { r.reads.push(`${w}: ${said}`); }
+          if (!unit) { continue; }
+          const own = chars.filter((ch) => ch.own && ch.line !== undefined);
+          const span = (cs) => new Set(cs.map((ch) => ch.line)).size;
+          if (span(own.filter((ch) => ch.k < 10)) > 1 || span(own.filter((ch) => ch.k > 10)) > 1) {
+            r.inside.push(`${w}: ${drawn}`);
+          }
+          const probe = document.createElement('span');
+          probe.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+          probe.textContent = unit.textContent;
+          h.appendChild(probe);
+          const width = probe.getBoundingClientRect().width;
+          probe.remove();
+          if (span(own) > 1 && width <= room - 1) {
+            r.apart.push(`${w}: ${drawn} (${Math.round(width)} of ${Math.round(room)} px)`);
+          }
+        }
+      }
+      return res;
+    });
+    out.push({ font, found });
+    await page.close();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def header_sweep_page(path: Path) -> Path:
+    """A page holding the Models detail header as its builder draws it
+    (`models_page.detail_parts`) and as 8d8b9cb drew it, under the shell's and the Models
+    page's style sheets, IBM Plex Sans as served or DejaVu Sans (the fallback a host without
+    Plex draws) as the root's ``data-font`` says."""
+    import html as html_lib
+
+    from src import webui
+    from src.webui.components import model_list as ml
+    from src.webui.components import models_page as mp
+    from src.webui.style import SHELL_CSS
+
+    item = {"architecture": "gatv2", "run": "20261130-142000_disease-tuned_3fa9c1", "epoch": 6,
+            "filename": "best.pt", "sha256": "a" * 64}
+    header = mp.detail_parts({"items": [item], "workspaces": [], "status_read": True}, {},
+                             ml.item_key(item), {})["header"]
+    words = r.model_name_line(item)
+    assert words == "disease-tuned · GATv2 2026-11-30 14:20, recorded epoch 6"
+    h2 = re.search(r"<h2 [^>]*>(.*?)</h2>", header).group(1)
+    # 8d8b9cb's markup of the same words: the date and time a unit, the comma after it.
+    shipped = ('<span class="shep-fact">disease-tuned</span>' + r.SEP
+               + '<span class="shep-fact">GATv2 <span class="shep-unit">2026-11-30 14:20</span>, '
+               'recorded <span class="shep-unit">epoch 6</span></span>')
+    fonts = Path(webui.__file__).parent / "static" / "fonts"
+    faces = "".join(
+        f"@font-face {{ font-family: 'IBM Plex Sans'; font-weight: {weight}; "
+        f"src: url('{(fonts / f'ibm-plex-sans-{weight}.woff2').as_uri()}') format('woff2'); }}"
+        for weight in (400, 600))
+    # The dashboard's own face rule (`app.DASHBOARD_CSS`), and the fallback face in its place.
+    type_css = (".gradio-container, .gradio-container * { font-family: 'IBM Plex Sans', system-ui,"
+                " sans-serif !important; } html[data-font='dejavu'] .gradio-container, "
+                "html[data-font='dejavu'] .gradio-container * { font-family: 'DejaVu Sans', "
+                "sans-serif !important; } #shep-mp-detail { width: 1200px; } "
+                "#shep-mp-detail-hd h2 { flex: 0 0 auto; }")
+
+    def holder(box, markup):
+        drawn = header.replace(h2, markup).replace("<h2 ", f'<h2 data-box="{box}" '
+                                                   f'data-text="{html_lib.escape(words)}" ')
+        return f'<div id="shep-mp-detail-hd">{drawn}</div>'
+
+    path.write_text(f'<!doctype html><html><head><meta charset="utf-8"><style>{faces}{SHELL_CSS}'
+                    f'{mp.PAGE_CSS}{type_css}</style></head><body><div class="gradio-container">'
+                    f'<div id="shep-page-models"><div id="shep-mp-detail" class="shep-mp-detail '
+                    f'shep-edge">{holder("now", h2)}{holder("shipped", shipped)}</div></div>'
+                    f'</div></body></html>', encoding="utf-8")
+    return path
+
+
+def test_the_models_detail_header_never_starts_a_line_with_its_comma_in_a_browser(tmp_path):
+    """BACKLOG 99 (the review of 0b1ce7c, RV-8): under DejaVu Sans the Models detail header
+    broke as "disease-tuned" / "GATv2 2026-11-30 14:20" / ", recorded epoch 6", a line led by
+    its comma; the layout root-cause audit found the cause shared (`_BOUND`'s date-time unit
+    an inline block that left the comma after it outside, a break a browser takes, preferred
+    by the header's ``text-wrap: balance``) and its repro drew it at 104 widths in IBM Plex
+    and 142 in DejaVu Sans from 200 to 700 px. The header as its builder draws it
+    (`models_page.detail_parts`), swept from 200 to 700 px wide in 2 px steps in each font:
+    no line is led by punctuation, the date and its time share a line wherever their unit
+    fits one, neither is broken inside, nothing is drawn past the header, and the words read
+    in full. 8d8b9cb's markup of the same words fails the first rule in each font, the
+    judge's proof that it sees the defect. Chromium only; Firefox not run."""
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    page = header_sweep_page(tmp_path / "header.html")
+    seen = run_node(_HEADER_SWEEP_JS, tmp_path, page.as_uri(), json.dumps(["plex", "dejavu"]))
+    for run, family in zip(seen, ('"IBM Plex Sans"', '"DejaVu Sans"')):
+        now, shipped = run["found"]["now"], run["found"]["shipped"]
+        assert (now["family"], shipped["family"], now["size"]) == (family, family, "20px"), run
+        assert now["judged"] == 251, now
+        assert {k: now[k] for k in ("led", "apart", "inside", "past", "reads")} == {
+            "led": [], "apart": [], "inside": [], "past": [], "reads": []}, (run["font"], now)
+        assert len(shipped["led"]) > 10, (run["font"], shipped["led"][:3])
 
 
 
@@ -2200,7 +2463,8 @@ def test_a_notice_drawn_in_the_bar_of_the_controls_it_dims_names_them():
     both = r.notice_block(ws, also=(gpu,), describes="shep-train-start shep-train-continue")
     head = both[:both.index(">") + 1]
     assert head == ('<div class="shep-nb shep-nb-neutral" data-notice="workspaces_root" '
-                    'data-notice-also="gpu_lock" data-for="shep-train-start shep-train-continue">'), head
+                    'data-notice-also="gpu_lock" data-for="shep-train-start shep-train-continue" '
+                    'role="status">'), head
     assert both.count("data-for=") == 1 and "shep-why" not in both
     assert "data-for" not in r.notice_block(ws, also=(gpu,))
     hostile = r.notice_block(ws, describes='a" onclick="x')

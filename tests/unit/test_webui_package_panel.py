@@ -347,7 +347,8 @@ def test_a_running_job_shows_its_stages_bytes_note_and_rows_escaped():
     job = _job(inputs=inputs, progress={"stage": "copying", "done": 312_000_000,
                                         "total": 674_000_000, "unit": "bytes", "items": {}})
     html = pp.running_html(job)
-    assert HOSTILE not in html and "&lt;img" in html
+    # Escaped (a name's pieces may part "&lt;" from "img" in markup, never in its text).
+    assert HOSTILE not in html and "<img" not in html and "&lt;" in html
     words = _plain(html)
     assert "Copy the files 312 MB of 674 MB" in words and 'class="shep-ds-prog"' in html
     assert pp.EXPORT_RUNNING in words and "Exporting" in words
@@ -661,8 +662,10 @@ def test_the_best_weights_line_shows_only_while_their_run_does_not_go():
         pp.best_weights_line(BASE, "model-03.pt"))
     # The file one unit: moved to the next line whole, never "model" / "-03.pt" (the walk's
     # token-break).
-    assert f'<span class="shep-unit">{r.token_html("model-03.pt")}</span>' in html
-    assert '<span class="shep-nowrap">2026-11-28 10:15</span>' in html
+    assert str(r.ident_html("model-03.pt")) in html
+    # The run's date and time one unit that parts only between them (LR-D1, LR2a).
+    assert ('<span class="shep-unit"><span class="shep-nowrap">2026-11-28</span> '
+            '<span class="shep-nowrap">10:15,</span></span>') in html
     elsewhere = _plan(runs=(TUNED,), ancestor_runs=(), ancestor_files=0, ancestor_bytes=0,
                       best_weights_in=("gatv2", "20261101-000000_other_aaaaaa"),
                       best_weights_file="last.pt")
@@ -854,8 +857,11 @@ def test_a_runs_words_keep_its_date_and_time_one_unit():
     html = r.run_words_html("gatv2", "20261129-091000_disease_cd34ef")
     # The fact after the separator one unit too, the separator the shared one (lane P5-D, the
     # walk's chain-break and sep-end).
-    assert html == (f'disease{r.SEP}<span class="shep-nowrap">GATv2 '
-                    '<span class="shep-nowrap">2026-11-29 09:10</span></span>')
+    # LR2a: each fact a unit (`renderers.chain_html`), the date and time one unit inside it
+    # that parts only between them, never a `nowrap` bar drawn past its box.
+    assert html == (f'<span class="shep-fact">disease</span>{r.SEP}<span class="shep-fact">GATv2 '
+                    '<span class="shep-unit"><span class="shep-nowrap">2026-11-29</span> '
+                    '<span class="shep-nowrap">09:10</span></span></span>')
     assert HOSTILE not in r.run_words_html("gatv2", f"20261129-091000_{HOSTILE}")
 
 

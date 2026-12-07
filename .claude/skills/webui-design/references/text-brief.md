@@ -105,7 +105,7 @@ with Codex, O1).
 ## 8. Code, paths, environment variables
 - Monospace (`--shep-mono`) only for literal tokens (paths, env vars, file names, config keys, flags, digests), never for
   labels or prose, at least 14 px at the browser's default size (0.875rem, skill §2): from the shared type sizes,
-  never a px literal of its own once LR2h moves them to rem (`code` and `.shep-full` set 14 px today).
+  never a px literal of its own (`code` and `.shep-full` take `--shep-key-size`, in rem since LR2h).
 - Never a token in a lead. In a body sentence at most one, of 30 characters or fewer; longer or more go to a key-value row
   with Copy, the Ref line or Details. The sentence names the thing in words ("the workspaces folder").
 - Long tokens break only at their own separators and never look hyphenated: `renderers.token_html` escapes the token

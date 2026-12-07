@@ -32,6 +32,7 @@ pytest.importorskip("fastapi")
 import src.api.main as api  # noqa: E402
 import src.api.services.training_manager as tm  # noqa: E402
 from src.api.routes.pipeline import PipelineStopRequest, run_stop  # noqa: E402
+from src.api.services.response_models import UNEXPECTED_IN_LOG  # noqa: E402
 from src.utils.gpu_lock import SERVING_JOB_TYPE, WORKSPACES_ROOT_ENV, lock_state  # noqa: E402
 from tests.fixtures.job_processes import FakeProcess, start_lock_holder  # noqa: E402
 from tests.fixtures.serving_lifecycle import (  # noqa: E402
@@ -219,7 +220,10 @@ def test_a_failed_first_cuda_candidate_gives_the_lock_back(service):
 
     refused = reload(workspace, checkpoint(workspace, "a"), "cuda")
 
-    assert refused.success is False and "the candidate is broken" in refused.message
+    # An unexpected build failure is said in the shared words, its text in the service log
+    # (the WebUI skill's §9b; the recheck of LR2, NEW-2).
+    assert refused.success is False and UNEXPECTED_IN_LOG in refused.message
+    assert "the candidate is broken" not in refused.message
     assert builds.lock_at_build[0] is not None
     assert lock_state()["held_by"] is None and api.app_state.gpu_lock is None
     assert refused.status.holds_gpu_lock is False

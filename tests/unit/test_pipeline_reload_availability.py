@@ -294,7 +294,11 @@ class TestARejectedCandidateCostsNothing:
         result = _reload(data_dir=str(root), checkpoint_path=str(root / "ckpt.pt"))
 
         assert result.success is False
-        assert "late failure" in result.message
+        # An unexpected failure: what is known, its text in the service log (the WebUI
+        # skill's §9b; the recheck of the LR2 roots lane, NEW-2).
+        assert "Pipeline initialization failed: an unexpected error, written to the service " \
+            "log." in result.message
+        assert "late failure" not in result.message
         _assert_untouched(api, before)
 
 

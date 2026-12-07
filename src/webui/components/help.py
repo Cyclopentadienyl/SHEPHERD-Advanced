@@ -1168,7 +1168,7 @@ button.shep-i:focus-visible { outline: 2px solid var(--shep-accent); outline-off
   max-height: calc(100vh - 16px); display: flex; flex-direction: column;
   background: #fff; border: 1px solid var(--shep-border-2); border-radius: 10px;
   box-shadow: 0 10px 28px rgba(20, 24, 40, .16), 0 2px 6px rgba(20, 24, 40, .08);
-  padding: 12px 14px 10px; font-size: 15px; line-height: var(--shep-lh-prose, 1.45); color: var(--shep-text);
+  padding: 12px 14px 10px; font-size: var(--shep-body-size); line-height: var(--shep-lh-prose, 1.45); color: var(--shep-text);
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
   text-align: left; white-space: normal; font-weight: 400;
 }
@@ -1213,15 +1213,15 @@ button.shep-i:focus-visible { outline: 2px solid var(--shep-accent); outline-off
 .shep-bubble-list > li { margin: 0; padding: 0; }
 .shep-bubble-list > li::marker { color: var(--shep-muted); }
 .shep-bubble-list > li + li { margin-top: var(--shep-space-item, 4px); }
-.shep-bubble-bd > .shep-bubble-ref { font-size: 14px; color: var(--shep-muted); }
+.shep-bubble-bd > .shep-bubble-ref { font-size: var(--shep-key-size); color: var(--shep-muted); }
 /* A keyboard key, framed (the close control's Esc). */
 .shep-kbd {
-  display: inline-block; font-size: 14px; padding: 0 6px; border: 1px solid var(--shep-border-2);
+  display: inline-block; font-size: var(--shep-key-size); padding: 0 6px; border: 1px solid var(--shep-border-2);
   border-bottom-width: 2px; border-radius: 5px; background: var(--shep-panel-2); color: var(--shep-text-2); line-height: 20px;
 }
 button.shep-copy {
-  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 6px;
-  border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text-2); font-size: 14px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text-2); font-size: var(--shep-key-size); cursor: pointer;
   vertical-align: middle; white-space: nowrap;
 }
 button.shep-copy:hover { background: var(--shep-panel-2); }

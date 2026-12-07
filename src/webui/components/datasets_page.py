@@ -123,6 +123,7 @@ from src.webui.components.workspaces import (
     manifest_facts,
     read_workspaces,
     redact,
+    registry_listing_notice,
     setting_notice,
     version_row,
     workspace_binding,
@@ -206,7 +207,7 @@ def use_note_html(data: Mapping[str, Any], name: Optional[str]) -> str:
         return r.marked_line("neutral", r.need_words("choose a workspace in the list first"))
     if not row.get("trainable"):
         why = row.get("not_trainable") or "not trainable"
-        words = r.need_words(f"not trainable: {r.not_trainable_short(row, 120)}")
+        words = r.need_words(f"not trainable: {r.not_trainable_words(row)}")
         return (f'<p class="shep-reason" title="{r.e(why)}">{r.DISABLED_MARK}'
                 f'<span>{r.e(words)}</span></p>')
     return f'<span class="shep-note">{USE_NOTE}</span>'
@@ -258,8 +259,12 @@ def _read_versions(root: Any) -> tuple:
 
     listing = list_cohort_versions(contents=True)
     problem = redact(listing.problem, root) if listing.problem else None
-    return ([version_row(item) for item in listing.items], problem,
-            setting_notice(cohort_registry()) if problem else None)
+    # The setting's own notice where the setting is the cause, else the listing's problem in
+    # parts (`registry_listing_notice`; the review of LR2b, R2-TR-5: "No registry is listed:
+    # …" and "No version is listed: …" were plain sentences after a fixed prefix).
+    notice = (setting_notice(cohort_registry()) or registry_listing_notice(problem)
+              if problem else None)
+    return [version_row(item) for item in listing.items], problem, notice
 
 
 def _bound_versions(row: Mapping[str, Any], versions: List[Mapping[str, Any]],
@@ -706,13 +711,9 @@ def versions_html(data: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     bound = [versions[label] for label in mine.get("bound") or [] if label in versions]
     title = (f'<div class="shep-ds-vt">Data versions <span class="shep-muted">'
              f'({len(bound)})</span></div>')
-    problem = data.get("registry_problem")
-    if problem and data.get("registry_notice"):
+    if data.get("registry_problem") and data.get("registry_notice"):
         said = r.notice_block(data["registry_notice"], go=not data.get("notice"))
         return f'<div class="shep-ds-versions">{title}{said}</div>'
-    if problem:
-        return (f'<div class="shep-ds-versions">{title}<div class="shep-reason">No registry is '
-                f"listed: {r.e(problem)}</div></div>")
     if mine.get("problem"):
         return (f'<div class="shep-ds-versions">{title}<div class="shep-reason">Not checked '
                 f"against the registry: {r.e(mine['problem'])}.</div></div>")
@@ -1065,9 +1066,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dstbl button.shep-copy {{ margin: -2px 0; }}
 {_PAGE} .shep-dstbl .shep-tag {{ height: auto; min-height: 24px; white-space: normal; border-radius: 12px; }}
 {_PAGE} .shep-dstbl th .shep-i {{ margin-left: 4px; }}
-{_PAGE} .shep-compare {{ margin: 0; font-size: 15px; color: var(--shep-text-2); overflow-wrap: anywhere; }}
+{_PAGE} .shep-compare {{ margin: 0; font-size: var(--shep-body-size); color: var(--shep-text-2); overflow-wrap: anywhere; }}
 {_PAGE} .shep-ds-versions {{ display: flex; flex-direction: column; gap: 6px; }}
-{_PAGE} .shep-ds-vt {{ font-size: 15px; font-weight: 600; }}
+{_PAGE} .shep-ds-vt {{ font-size: var(--shep-body-size); font-weight: 600; }}
 {_PAGE} .shep-ds-versions .shep-sub {{ margin: 0; }}
 {_PAGE} .shep-ds-versions .shep-tbl-wrap {{ margin: 0; }}
 {_PAGE} .shep-ds-versions .shep-ds-src-next {{
@@ -1075,7 +1076,7 @@ PAGE_CSS = f"""
   max-width: var(--shep-measure);
 }}
 {_PAGE} .shep-dsvtbl td {{ overflow-wrap: break-word; }}
-{_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} #shep-ds-details .shep-v, {_PAGE} #shep-ds-details .shep-panel-hd h2 {{ overflow-wrap: anywhere; min-width: 0; }}
 /* The selected row's Built and Sources, said by its details only while the table drops those
    columns (the shell's fit marks the table's box, `{NARROW_ATTR}`): each fact once on the screen. */

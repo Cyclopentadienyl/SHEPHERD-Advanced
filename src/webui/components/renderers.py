@@ -253,15 +253,21 @@ def e(value: Any) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-def ident_html(value: Any, *, title: Any = None) -> str:
-    """An identifier (a role code, a run, a checkpoint file name) in code style,
-    kept whole: never broken inside its name ("research_selection" is never
-    "research_" / "selection"), and where it does not fit it ends in an
-    ellipsis with its whole value as its title (``.shep-ident``,
-    `src/webui/style.py`). `title` names the whole identifier when `value` is
-    a short form of it (a run's name part, its whole "arch/run" id)."""
-    text = e(value)
-    return f'<code class="shep-ident" title="{e(title) if title is not None else text}">{text}</code>'
+def ident_html(value: Any, *, title: Any = None) -> "Unit":
+    """**An identifier in a line or a row** (a role code, a run, a checkpoint file name, a
+    report's run id): one unit (``shep-unit``) round a literal token (`token_html`,
+    ``shep-ident``), so it moves to the next line whole where a line holds it (the walk's
+    ``token-break``: "model" / "-04.pt" though it fits a line of its own), wraps before its own
+    separators only where it alone is wider than its box ("research" / "_selection") and inside
+    a piece only as the last resort, never cut and never drawn past its box (LR-D1, the skill's
+    §2 text roles; it ended in an ellipsis before LR2a). A `Unit`: in a line of words
+    (`closed_html`) the punctuation after it closes it, outside the code's type. Its characters
+    are the value's, so a copy gives the value itself. `title` names the whole identifier when
+    `value` is a short form of it (a run's name part, its whole "arch/run" id); a list's, an
+    option's or a chip's short form is `middle_cut` or `fit_option`'s, never this."""
+    text = "" if value is None else str(value)
+    code = token_html(text, "shep-ident", title=text if title is None else title)
+    return Unit.wrapping(f'<span class="shep-unit">{code}', "</span>")
 
 
 def word_groups(*groups: str) -> str:
@@ -315,33 +321,69 @@ def warn_chip(text: str) -> str:
 SEP = '<span class="shep-sep" aria-hidden="true">\u00a0· </span>'
 
 
+#: **What closes a unit** (the skill's §2, text roles; BACKLOG 99): the punctuation right
+#: after it, up to the next space, goes inside it, so no line starts with it. A unit is an
+#: inline block, and a browser may break between an inline block and the comma after it
+#: (UAX #14 forbids that break in plain text): the Models detail header drew "GATv2
+#: 2026-11-30 14:20" / ", recorded epoch 6". `_BOUND`'s units close with it in their own
+#: pattern, and a unit given by its role (`Unit`: a package, a GUI place) with the text after
+#: it (`closed_html`): the one closing of every unit.
+CLOSE_MARKS = ".,:;)"
+_CLOSE = f"[{re.escape(CLOSE_MARKS)}]*"
+_CLOSING = re.compile(_CLOSE)
+
 #: **What a line never parts** (the sweep's L7, SW-LK7 and C11: "1" / "epoch completed",
-#: "recorded epoch" / "9", "GATv2 2026-10-02" / "00:00", "(see" / "Data)."): a short
-#: parenthesis (three words at most) with the stop or comma after it, a date and its time,
-#: a count and the word after it, and a word and the number that ends its text. Typography
-#: only, as a typesetter's no-break space: the words are never read for what they say.
+#: "recorded epoch" / "9", "(see" / "Data)."): a short parenthesis (three words at most), a
+#: date with its time, a count and the word after it, and a word and the number that ends its
+#: text, each closed by the punctuation after it (`CLOSE_MARKS`). **A date and its time** are
+#: one unit whole where a line holds them, and part between them (LR-D1) only where the unit
+#: is wider than its box: ``date`` and ``time`` (with what closes it) are each never broken
+#: inside; a date without a time is one such piece ("HPO 2026-09-01", never "2026-" / "09-01").
+#: Typography only, as a typesetter's no-break space: the words are never read for what they
+#: say.
 _BOUND = re.compile(
-    r"\([^()\s]+(?: [^()\s]+){0,2}\)[.,:]?"
-    r"|(?<![\w.:-])\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?(?: UTC)?"
-    r"|(?<![\w.:-])\d[\d.,:]* [^\s\d(][^\s]*"
-    r"|[^\s\d(][^\s]* \d[\d.,:]*(?=[.,:)]?$)")
+    r"\([^()\s]+(?: [^()\s]+){0,2}\)" + _CLOSE
+    + r"|(?<![\w.:-])(?P<date>\d{4}-\d{2}-\d{2})"
+    + r"(?: (?P<time>\d{2}:\d{2}(?::\d{2})?(?: UTC)?))?(?P<close>" + _CLOSE + r")(?![\w-])"
+    + r"|(?<![\w.:-])\d[\d.,:]* [^\s\d(][^\s]*"
+    + r"|[^\s\d(][^\s]* \d[\d.,:]*" + _CLOSE + "$")
+
+
+def _unit_html(found: "re.Match[str]") -> str:
+    """One `_BOUND` unit: a date and its time as two pieces that never break inside
+    (``shep-nowrap``, the closing marks with the last) with the space between them the one
+    break the unit allows, a date alone one such piece; any other unit as its escaped words."""
+    date, time, close = found.group("date", "time", "close")
+    if date and time:
+        return (f'<span class="shep-unit"><span class="shep-nowrap">{e(date)}</span> '
+                f'<span class="shep-nowrap">{e(time + close)}</span></span>')
+    if date:
+        return f'<span class="shep-unit"><span class="shep-nowrap">{e(date + close)}</span></span>'
+    return f'<span class="shep-unit">{e(found.group(0))}</span>'
+
+
+def _bound_with(words: Any, plain: Callable[[str], str]) -> str:
+    """`words` with `_BOUND`'s units drawn (`_unit_html`), the text between them by `plain`."""
+    text, out, at = "" if words is None else str(words), [], 0
+    for found in _BOUND.finditer(text):
+        out.append(plain(text[at:found.start()]))
+        out.append(_unit_html(found))
+        at = found.end()
+    out.append(plain(text[at:]))
+    return "".join(out)
 
 
 def bound_html(words: Any) -> str:
     """`words` escaped, what a line never parts (`_BOUND`) drawn as one piece
     (``shep-unit``: moved to the next line whole, wrapped inside only when it
-    is wider than its box), so a line breaks at any other space: a narrow cell reads
-    "GATv2 2026-10-02 00:00," / "1 epoch completed", never "1" / "epoch
-    completed". Every fact of a chain (`chain_html`) and a notice's
-    sentences (`literal_html`) are drawn so; a
-    status mark's words are a state or a sentence, which wrap as prose."""
-    text, out, at = "" if words is None else str(words), [], 0
-    for found in _BOUND.finditer(text):
-        out.append(e(text[at:found.start()]))
-        out.append(f'<span class="shep-unit">{e(found.group(0))}</span>')
-        at = found.end()
-    out.append(e(text[at:]))
-    return "".join(out)
+    is wider than its box; a date and its time then part between them), each closed by
+    the punctuation after it (`CLOSE_MARKS`), so a line breaks at any other space and
+    never starts with that punctuation: a narrow cell reads "GATv2 2026-10-02 00:00," /
+    "1 epoch completed", never "1" / "epoch completed" nor "GATv2 2026-10-02 00:00" /
+    ", 1 epoch completed" (BACKLOG 99). A notice's sentences (`literal_html`) are drawn
+    so, and a line's words around a unit given by its role (`closed_html`); a status
+    mark's words are a state or a sentence, which wrap as prose."""
+    return _bound_with(words, e)
 
 
 def chain_html(*facts: Any, tail: str = "") -> str:
@@ -353,21 +395,82 @@ def chain_html(*facts: Any, tail: str = "") -> str:
     `tail`, HTML, ends the last fact's unit: the "Details ›" that opens that
     fact moves with it (L7 SW-LK7: Fine-tune's "Details ›" under "recipe
     changed in 5 fields"). Empty facts are left out. A fact wider than its line
-    breaks inside only where `bound_html` lets it."""
-    shown = [bound_html(fact) for fact in facts if fact]
+    breaks inside only where `whole_words` lets it: at a space, a date from its
+    time, a name before its own separators."""
+    shown = [whole_words(fact) for fact in facts if fact]
     if tail and shown:
         shown[-1] += " " + tail
     return SEP.join(f'<span class="shep-fact">{fact}</span>' for fact in shown)
 
 
 def whole_words(words: Any) -> str:
-    """`words` escaped, every word kept whole: a line breaks only at a space,
-    never at a word's own hyphen ("Fine-tune", "demo-test-1", "2026-11-16",
-    "model-12.pt"), so a narrow frame never cuts a word (D8) and a name never
-    reads as hyphenated across two lines (the L6 check: Datasets' versions
-    table broke "demo-test-1" as "demo-" / "test-1")."""
-    return " ".join(f'<span class="shep-nowrap">{e(word)}</span>' if "-" in word else e(word)
-                    for word in str(words).split(" "))
+    """`words` escaped as `bound_html` draws them, and **every word with a hyphen one unit
+    in its own pieces** (``shep-unit`` round `name_pieces_html`): it moves to the next line
+    whole where a line holds it, and only where it is wider than its box breaks before its
+    own separators ("demo" / "-test-1"), inside a piece as the last resort; never after a
+    hyphen, so a name never reads as hyphenated across two lines (the L6 check: Datasets'
+    versions table broke "demo-test-1" as "demo-" / "test-1"), and never drawn past its box
+    (LR-D1: it was one ``nowrap`` bar before LR2a). A word is what lies between spaces, the
+    punctuation round it included, so the unit closes with it. Every fact of a chain
+    (`chain_html`), a run's words (`run_words_html`) and the tables' names and words are
+    drawn so."""
+    return _bound_with(words, _hyphen_units)
+
+
+def _hyphen_units(text: str) -> str:
+    """`text`'s words escaped, each word with a hyphen a unit in its own pieces."""
+    return " ".join(f'<span class="shep-unit">{name_pieces_html(word)}</span>' if "-" in word
+                    else e(word) for word in text.split(" "))
+
+
+class Unit(str):
+    """**A unit given by its role, as HTML** (a package's name, `package_html`; a GUI place,
+    `_place_bound`; a run's words, `run_words_html`; a file's token): what the caller knows to
+    be one unit, never found in the words by a search (K6). As a string it is the unit drawn
+    where a space or nothing follows it; `closed_html` draws it closed by the punctuation that
+    follows it (`closed`), as `_BOUND`'s units close with theirs (`CLOSE_MARKS`), so no line
+    starts with it. `draw` gives the unit's HTML with those marks (text) inside it."""
+
+    def __new__(cls, html: str, draw: Callable[[str], str]) -> "Unit":
+        unit = super().__new__(cls, html)
+        unit._draw = draw
+        return unit
+
+    @classmethod
+    def wrapping(cls, head: str, tail: str) -> "Unit":
+        """A unit whose closing marks go between `head` and `tail` (its closing tags)."""
+        return cls(head + tail, lambda marks: head + e(marks) + tail)
+
+    def closed(self, marks: str) -> str:
+        """The unit with `marks` (text, escaped) inside it."""
+        return self._draw(marks) if marks else str(self)
+
+
+def closed_html(*parts: Any) -> str:
+    """**A line of words and units given by their role, each unit closed by what follows
+    it**: a text part drawn as `bound_html` draws it, a `Unit` with the punctuation the next
+    text part starts with (`CLOSE_MARKS`, up to its first space) inside it, so a line breaks
+    before the unit or after its punctuation, never between them (BACKLOG 99: the closing
+    `package_html`'s ``after`` gave one call site, now every unit's). "On another server: ",
+    `package_html` (name), ", imported 2026-12-02 08:10 UTC" reads "…: package
+    demo-disease-20261202, imported 2026-12-02 08:10 UTC", the comma in the name's unit."""
+    out: List[str] = []
+    pending: Optional[Unit] = None
+    for part in parts:
+        if isinstance(part, Unit):
+            if pending is not None:
+                out.append(str(pending))
+            pending = part
+            continue
+        text = "" if part is None else str(part)
+        if pending is not None:
+            marks = _CLOSING.match(text).group(0)
+            out.append(pending.closed(marks))
+            text, pending = text[len(marks):], None
+        out.append(bound_html(text))
+    if pending is not None:
+        out.append(str(pending))
+    return "".join(out)
 
 
 def resources_html(resources: Mapping[str, Any]) -> str:
@@ -752,11 +855,16 @@ def dataset_marks_html(item: Any) -> str:
 
 
 def not_trainable_chip(item: Any) -> str:
-    """"not trainable: <why>" as a grey tag, in short words
-    (`not_trainable_short`), its whole reason in its title: the run bar's
-    identity line and Research › Datasets' In use column alike."""
-    why = str(_get(item, "not_trainable") or "not trainable")
-    return chip(f"not trainable: {not_trainable_short(item)}", "grey", title=why)
+    """"not trainable" as a grey tag and why beside it, the run bar's identity line
+    and Research › Datasets' In use column alike: a short fixed cause ("no split
+    manifest") inside the tag, which never wraps; any other reason whole after it,
+    as text that wraps (LR2b: a tag held a reason cut to 80 characters, its whole
+    only in a hover title)."""
+    words = not_trainable_words(item)
+    if words in (NO_SPLIT_MANIFEST, NO_READABLE_SPLIT_MANIFEST):
+        return chip(f"not trainable: {words}", "grey")
+    return f'{chip("not trainable", "grey")} <span class="shep-nt-why">{e(words)}</span>'
+
 
 
 #: The sources of a synthetic build, which declares none (`sources_html`).
@@ -942,13 +1050,20 @@ def dataset_identity_html(item: Any, *, digits: int = SHORT_HEX, name: bool = Tr
     return f'<span class="shep-ds">{sep.join(parts)}</span>'
 
 
-def short_reason(text: Any, limit: int = 80) -> str:
-    """A reason shortened for a cell, on one line; the full text goes in
-    ``title`` or a details panel."""
+#: Where a sentence ends (`first_sentence`): its stop, then a space and a capital, a digit or
+#: an opening quote or bracket. A stop inside a token ("split_manifest.json", "0.5") is no end.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'“‘])")
+
+
+def first_sentence(text: Any) -> Tuple[str, str]:
+    """**A reason's lead and the rest of it, never cut by a count** (the skill's §2, message
+    shape; LR2b retired the per-call character cuts, `short_reason`): its first sentence,
+    whole, and the words after it ("" for none), each with its whitespace folded. A line
+    that leads with a reason says the first; its "Details ›" (or the region's own Why row)
+    keeps the whole reason, so no fact is lost and nothing is cut mid-word or mid-sentence."""
     flat = " ".join(str(text or "").split())
-    if len(flat) <= limit:
-        return flat
-    return flat[:max(end for end in grapheme_ends(flat) if end <= limit - 1)] + "…"
+    parts = _SENTENCE_END.split(flat, maxsplit=1)
+    return parts[0], (parts[1] if len(parts) > 1 else "")
 
 
 def sentences(parts: Any) -> str:
@@ -1007,33 +1122,56 @@ def _pieces(text: str) -> List[str]:
     return [piece for piece in pieces if piece]
 
 
+#: **Where a browser would break inside a piece** (UAX #14, as Chromium applies it): after a
+#: hyphen, before a letter or a digit ("demo-" / "disease", "2026-" / "11"). A hyphen, or a
+#: run of them, is drawn with the character after it as one ``nowrap`` span, so a piece is
+#: broken inside only as the last resort (``overflow-wrap: break-word``), never there first.
+_GLUED = re.compile(r"-+[^\s-]?")
+
+
+def _piece_html(piece: str) -> str:
+    """One piece of a token or a name (`_pieces`), escaped: no break inside it but the last
+    resort where it alone is wider than its box (`_GLUED`; ``.shep-brk`` and
+    ``code.shep-tok``, `src/webui/style.py`). Its characters are the piece's own."""
+    out, at = [], 0
+    for found in _GLUED.finditer(piece):
+        out.append(e(piece[at:found.start()]))
+        out.append(f'<span class="shep-nowrap">{e(found.group(0))}</span>')
+        at = found.end()
+    out.append(e(piece[at:]))
+    return "<span>" + "".join(out) + "</span>"
+
+
 def name_pieces_html(name: Any) -> str:
     """**A name in the body's type that breaks like a token** (the text
     brief's §8): escaped, each piece between its own separators kept on one
     line and a ``<wbr>`` between pieces, so its narrowest is its longest
     piece, never an em floor (the sweep's L7, SW-LK3: Datasets' Name column
     held 11.5em for "demo" and wrapped In use and the headers at 1850 x 960),
-    and it never reads hyphenated; a piece longer than its box breaks only as
-    the last resort (``.shep-brk``)."""
+    and it never reads hyphenated; a piece longer than its box breaks inside
+    only as the last resort (`_piece_html`, ``.shep-brk``), never drawn past it."""
     return ('<span class="shep-brk">'
-            + "<wbr>".join(f"<span>{e(piece)}</span>" for piece in _pieces(str(name or "")))
+            + "<wbr>".join(_piece_html(piece) for piece in _pieces(str(name or "")))
             + "</span>")
 
 
-def token_html(token: Any, classes: str = "") -> str:
+def token_html(token: Any, classes: str = "", *, title: Any = None) -> str:
     """**One literal token** (a path, a file name, a variable) escaped and in
     code style, breakable only before its own separators: its pieces each
-    kept on one line (a span, ``white-space: nowrap``: the browser's own
-    break after a hyphen is not taken) with a ``<wbr>`` between them, so no
-    hyphen is drawn and a copy keeps the token whole (never U+200B). A
-    command-line option (a word that starts with "-") is one piece: a
-    command breaks at the space before it, never inside it (the sweep's L7,
-    SW-LK7: "--generate-samples" broke as "--generate" / "-samples" and read
-    as two options). `classes` are added to the token's own."""
+    kept on one line (`_piece_html`: the browser's own break after a hyphen
+    is not taken) with a ``<wbr>`` between them, so no hyphen is drawn and a
+    copy keeps the token whole (never U+200B); a piece alone wider than its
+    box breaks inside as the last resort (``overflow-wrap: break-word``),
+    never drawn past it (LR2a). A command-line option (a word that starts
+    with "-") is one piece: a command breaks at the space before it, never
+    inside it (the sweep's L7, SW-LK7: "--generate-samples" broke as
+    "--generate" / "-samples" and read as two options). `classes` are added
+    to the token's own; `title`, when given, is its ``title``."""
     text = "" if token is None else str(token)
     names = " ".join(("shep-tok", *classes.split()))
-    return (f'<code class="{names}">'
-            + "<wbr>".join(f"<span>{e(piece)}</span>" for piece in _pieces(text)) + "</code>")
+    titled = "" if title is None else f' title="{e(title)}"'
+    return (f'<code class="{names}"{titled}>'
+            + "<wbr>".join(_piece_html(piece) for piece in _pieces(text)) + "</code>")
 
 
 def literal_html(text: Any) -> str:
@@ -1137,26 +1275,27 @@ def _go(notice: Mapping[str, Any], go: bool) -> str:
         return ""
     target = str(notice.get("target") or "")
     page, _, focus = target.partition("#")
-    words = _place_bound(action, target)
     if not go or not page:
-        return f'<span class="shep-nb-act">{words}.</span>'
+        return f'<span class="shep-nb-act">{_place_bound(action, target, ".")}</span>'
     focus_attr = f' data-shep-focus="{e(focus)}"' if focus else ""
     return (f'<button type="button" class="shep-link shep-nb-go" data-shep-go="{e(page)}"'
-            f'{focus_attr}>{words}</button>')
+            f'{focus_attr}>{_place_bound(action, target)}</button>')
 
 
-def _place_bound(action: str, target: str) -> str:
+def _place_bound(action: str, target: str, end: str = "") -> str:
     """`action` escaped, the GUI place it leads to drawn as one unit (``shep-unit``): a line
     breaks the step before the place, never inside it (the sweep's L7: "Choose one in Settings
     ›" / "Data locations" in Diagnosis' card at 1280 x 720). **The place is the action's tail,
     given by the notice's target** (`server_settings.PLACE_NAMES[target]`, role data: every
     action to a place is built ending in its name), never found in the words by a search (K6,
     the owner of 2026-11-24): an action that does not end with its target's place is drawn
-    unbound (`test_webui_renderers` holds every notice's action to its place)."""
+    unbound (`test_webui_renderers` holds every notice's action to its place). `end`, the
+    sentence's stop, closes the place's unit (`closed_html`), so no line starts with it."""
     place = PLACE_NAMES.get(target)
     if not place or not action.endswith(place):
-        return e(action)
-    return f'{e(action[:-len(place)])}<span class="shep-unit">{e(place)}</span>'
+        return e(action + end)
+    return closed_html(action[:-len(place)],
+                       Unit.wrapping(f'<span class="shep-unit">{e(place)}', "</span>"), end)
 
 
 def _detail_rows(notices: Sequence[Mapping[str, Any]]) -> Tuple[str, str]:
@@ -1179,8 +1318,8 @@ def _detail_rows(notices: Sequence[Mapping[str, Any]]) -> Tuple[str, str]:
 def _details(notices: Sequence[Mapping[str, Any]], *, grouped: bool = False, lead: str = "",
              keep: str = "") -> str:
     """The notices' "Details ›": their rows and one Ref line; none when they
-    hold no row (a Ref line alone is not worth a disclosure: the notice's link
-    leads to where its why is said). `grouped` (several notices said as one
+    hold no row (a Ref line alone is not worth a disclosure where the notice's
+    link leads to where its why is said; one that leads nowhere keeps it). `grouped` (several notices said as one
     block): each notice's rows under its setting's name (the notice's
     `name`; its state is said once, on its line above), so a row is read as
     the fact of the setting it explains; one Ref line under them all.
@@ -1189,7 +1328,9 @@ def _details(notices: Sequence[Mapping[str, Any]], *, grouped: bool = False, lea
     shows (`keep_as`), so its next drawing keeps the disclosure as the
     reader left it."""
     kv, ref = _detail_rows(notices)
-    if not kv and not lead:
+    # A Ref line alone is not worth a disclosure where the notice's link leads to where its
+    # why is said; a notice that leads nowhere (a handler's refusal) keeps it under Details.
+    if not kv and not lead and not (ref and not any(n.get("target") for n in notices)):
         return ""
     if grouped and len(notices) > 1:
         kv = "".join((f'<p class="shep-nb-sub">{e(n["name"])}</p>' if n.get("name") else "") + rows
@@ -1213,6 +1354,18 @@ def _shared_step(notices: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, str
     words = (SEVERAL_ACTIONS.get(actions[0], actions[0]) if len(actions) == 1
              else PLACE_ACTIONS.get(target))
     return {"action": words, "target": target} if words else None
+
+
+#: **A notice's live role** (WCAG 4.1.3, status messages; LR2b): every notice is a status
+#: message, ``role="status"`` (announced politely, focus never moved); one whose producer says
+#: the reader's own act just failed and must be known at once (a handler's refusal,
+#: `operator_access.refusal_notice`) is ``role="alert"``. Chosen by the notice's ``live``
+#: field, never by its words or its colour: a setting refused stays a status.
+STATUS, ALERT = "status", "alert"
+
+
+def _live(notice: Mapping[str, Any]) -> str:
+    return f' role="{ALERT if notice.get("live") == ALERT else STATUS}"'
 
 
 def _keys(notices: Iterable[Mapping[str, Any]]) -> str:
@@ -1273,6 +1426,7 @@ def notice_block(notice: Any, *, consequence: Optional[str] = None, also: Iterab
         keys += f' data-notice-also="{e(also_keys)}"'
     if describes:
         keys += f' data-for="{e(describes)}"'
+    keys += _live(found)
     listed = "".join(f"<li>{literal_html(step)}</li>" for step in steps)
     ol = (f'<ol class="shep-nb-steps">{f"<li>{act}</li>" if act else ""}{listed}</ol>'
           if steps else "")
@@ -1320,7 +1474,8 @@ def notices_block(notices: Iterable[Any], *, consequence: Optional[str] = None,
                 inner += f" {_go(last, go)}"
             lines[-1] = _with_details(last["kind"], inner, "shep-nb-line", more)
     kind = "error" if any(n["kind"] == "error" for n in found) else "neutral"
-    return (f'<div class="shep-nb shep-nb-{kind}" data-notice="{e(_keys(found))}">'
+    alert = next((n for n in found if n.get("live") == ALERT), found[0])
+    return (f'<div class="shep-nb shep-nb-{kind}" data-notice="{e(_keys(found))}"{_live(alert)}>'
             f'{"".join(lines)}{next_line}</div>')
 
 
@@ -1738,17 +1893,17 @@ NO_SPLIT_MANIFEST = "no split manifest"
 NO_READABLE_SPLIT_MANIFEST = "no readable split manifest"
 
 
-def not_trainable_short(item: Any, limit: int = 80) -> str:
-    """"not trainable: <this>" in short words: "no split manifest" when the
-    file is absent, "no readable split manifest" when it is there but not
-    read (or when the page did not check which), and the list's own reason,
-    shortened, for a workspace whose manifest was not reached at all
-    (``manifest`` "not_checked": a name that resolves outside the root) or
-    whose manifest was read."""
+def not_trainable_words(item: Any) -> str:
+    """"not trainable: <this>": "no split manifest" when the file is absent, "no
+    readable split manifest" when it is there but not read (or when the page did
+    not check which), and the list's own reason, whole (LR2b: never cut by a
+    count), for a workspace whose manifest was not reached at all (``manifest``
+    "not_checked": a name that resolves outside the root) or whose manifest was
+    read."""
     state = _get(item, "manifest")
     if not is_digest(_get(item, "dataset_fingerprint")) and state != "not_checked":
         return NO_SPLIT_MANIFEST if state == "absent" else NO_READABLE_SPLIT_MANIFEST
-    return short_reason(_get(item, "not_trainable") or "not trainable", limit)
+    return " ".join(str(_get(item, "not_trainable") or "not trainable").split())
 
 
 def _workspace_rest(item: Any, digits: int = 0) -> Optional[str]:
@@ -1760,7 +1915,7 @@ def _workspace_rest(item: Any, digits: int = 0) -> Optional[str]:
     fingerprint's hex digits; else nothing."""
     fingerprint = _get(item, "dataset_fingerprint")
     if not is_digest(fingerprint):
-        short = not_trainable_short(item)
+        short = not_trainable_words(item)
         return short if short in (NO_SPLIT_MANIFEST, NO_READABLE_SPLIT_MANIFEST) else "not trainable"
     if not digits:
         return None
@@ -1890,7 +2045,7 @@ def _imported_when(stamp: Any) -> Optional[str]:
     return moment.strftime("%Y-%m-%d %H:%M")
 
 
-def package_html(name: Any, after: str = "") -> str:
+def package_html(name: Any) -> Unit:
     """**A package named in a line of other words, "package demo-disease-20261202"**: the word
     and the name one unit (``shep-unit``, as `bound_html` draws what a line never parts), so a
     line breaks before it or after it wherever a line holds it whole, and inside it only where
@@ -1898,14 +2053,15 @@ def package_html(name: Any, after: str = "") -> str:
     that moves to the next line whole where it fits one (the review of 0b1ce7c, RV-6: in the
     Parent row's narrow Recorded by the browser took the last break that fit, "package demo" /
     "-disease-20261202,"), and before the name's own separators (`name_pieces_html`) only where
-    the name alone is wider than a line, never a sliver of it drawn past the line. `after`, the
-    punctuation that follows it (escaped), closes the name's unit, so no line starts with it (a
-    line may break after an inline block, before a comma). Every line that says which package a
-    result or a run came in draws it so: `measured_html`'s line and row, the Parent row's
-    **Recorded by** on Models (Codex's recheck of 36c4f4d, item 2: under wider type, Models'
-    grey views drew "package demo" / "-disease-20261202" at 1280 x 720)."""
-    return (f'<span class="shep-unit">package <span class="shep-unit">'
-            f'{name_pieces_html(name)}{e(after)}</span></span>')
+    the name alone is wider than a line, never a sliver of it drawn past the line. A `Unit`:
+    in a line of words (`closed_html`) the punctuation that follows it closes the name's unit,
+    so no line starts with it (a browser may break after an inline block, before a comma;
+    BACKLOG 99). Every line that says which package a result or a run came in draws it so:
+    `measured_html`'s line and row, the Parent row's **Recorded by** on Models (Codex's recheck
+    of 36c4f4d, item 2: under wider type, Models' grey views drew "package demo" /
+    "-disease-20261202" at 1280 x 720)."""
+    return Unit.wrapping(f'<span class="shep-unit">package <span class="shep-unit">'
+                         f'{name_pieces_html(name)}', "</span></span>")
 
 
 def measured_html(measured: Any, *, package: bool = False, row: bool = False) -> str:
@@ -1931,13 +2087,11 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
     when = _imported_when(found.get("imported_at"))
     if row:
         if where == "another_server":
-            said = e(ON_ANOTHER_SERVER)
-            facts = []
+            imported = f"imported {when} UTC" if when else ""
             if isinstance(name, str) and name:
-                facts.append(package_html(name, after="," if when else ""))
-            if when:
-                facts.append(f'imported <span class="shep-nowrap">{e(when)}</span> UTC')
-            return said + (": " + " ".join(facts) if facts else "")
+                return closed_html(f"{ON_ANOTHER_SERVER}: ", package_html(name),
+                                   f", {imported}" if imported else "")
+            return bound_html(f"{ON_ANOTHER_SERVER}: {imported}" if imported else ON_ANOTHER_SERVER)
         if where == "here":
             return e(ON_THIS_SERVER)
         return status_mark("neutral", CANNOT_BE_VERIFIED)
@@ -2052,24 +2206,26 @@ def run_words(architecture: Any, run: Any, *, fit: bool = True) -> str:
     return f"{what} · {rest}" if rest else what
 
 
-#: A run's start time as `run_words` writes it ("2026-11-28 10:15").
-_WHEN = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
-
-
-def run_words_html(architecture: Any, run: Any) -> str:
+def run_words_html(architecture: Any, run: Any) -> Unit:
     """**A run's words in a line of other words** (SPEC I.12 item 33, PKM-23): `run_words`
-    whole (`fit` off), escaped, its start date and time one unit that never breaks
-    (``shep-nowrap``): a line breaks before "2026-11-29 09:10" or after it, never inside it
-    ("GATv2 2026-" / "11-29 09:10" at the display floor). Every row and sentence that names a
-    run draws it so: Models' rows, the Parent row, a grey generation, the best-weights lines.
-    **The fact after its separator is one unit too** (lane P5-D, 2026-12-02: the walk's
-    ``chain-break``): "GATv2 2026-11-29 09:10" moves to the next line whole, never as "GATv2" /
-    "2026-11-29 09:10." where it fits a line of its own; and the separator is the shared `SEP`
-    (the walk's ``sep-end``), which the layout pass does not draw where it ends a line."""
-    words = _WHEN.sub(lambda found: f'<span class="shep-nowrap">{found.group(0)}</span>',
-                      e(run_words(architecture, run, fit=False)))
-    *head, fact = words.split(" · ")
-    return SEP.join([*head, f'<span class="shep-nowrap">{fact}</span>']) if head else words
+    whole (`fit` off), its facts a chain (`chain_html`): each fact one unit that moves to the
+    next line whole where a line holds it ("GATv2 2026-11-29 09:10", never "GATv2" /
+    "2026-11-29 09:10" where it fits a line of its own: lane P5-D, the walk's ``chain-break``),
+    its start date and time one unit inside it that parts only between them and never inside
+    either ("GATv2 2026-" / "11-29 09:10" at the display floor), a name with a hyphen one unit
+    in its own pieces (`whole_words`), so a fact wider than its box wraps at those places and
+    never runs past it (LR-D1: the fact was one ``nowrap`` bar before LR2a). Every row and
+    sentence that names a run draws it so: Models' rows, the Parent row, a grey generation,
+    the best-weights lines. The separator is the shared `SEP` (the walk's ``sep-end``), which
+    the layout pass does not draw where it ends a line. A `Unit`: in a line of words
+    (`closed_html`) the punctuation after it closes its last fact through its words, so
+    "09:10," is one piece and no line starts with the comma ("…, stay here.")."""
+    *head, last = run_words(architecture, run, fit=False).split(" · ")
+
+    def draw(marks: str) -> str:
+        return chain_html(*head, last + marks)
+
+    return Unit(draw(""), draw)
 
 
 def run_names(runs: Mapping[Hashable, Tuple[Any, Any]]) -> Dict[Hashable, str]:
@@ -3177,8 +3333,9 @@ def field_path_words(path: Any) -> str:
 def _spec_value_html(path: str, value: Any) -> str:
     """A model spec field's value, escaped: in its words (`setting_words`),
     and a text recorded as it is (an identifier: "graph_layer_norm+batch_norm",
-    "reference/v1") kept whole in code style (`ident_html`), never broken
-    inside its name."""
+    "reference/v1") as one unit in code style (`ident_html`): it moves whole
+    where a line holds it, wraps before its own separators otherwise, and is
+    never cut."""
     words = setting_words(path, value)
     return ident_html(words) if isinstance(value, str) and words == value else e(words)
 
@@ -3272,7 +3429,7 @@ def _read_spec(data: Any) -> Tuple[Any, Dict[str, Any], str]:
             spec, problem = None, str(exc)
     if spec is None:
         return None, {}, status_mark("neutral", f"{UNKNOWN}: not read as a model spec "
-                                                f"({short_reason(problem, 120)})")
+                                                f"({' '.join(str(problem).split())})")
     return spec, differences, ""
 
 
@@ -3606,14 +3763,18 @@ def version_kind_words(version: Mapping[str, Any]) -> Optional[str]:
     return label_words(version_words(kind, version.get("role")))
 
 
-def kind_label(kind: Any) -> str:
+def kind_label(kind: Any) -> Unit:
     """**A data kind as a label names it** (escaped HTML): "Supplied cohort
     version", "KG edge set", "Generated split" (`caveats.DATA_KIND_WORDS`, the
     one wording of a kind), or Unknown beside its recorded name for a kind this
-    build does not read."""
+    build does not read. A `Unit`, so in a line (`closed_html`) the punctuation
+    after it closes it: the recorded name ends in an identifier's unit, and a
+    comma drawn after that unit could start a line (BACKLOG 99's pattern; the
+    review of LR2b, R2-TR-7: the import preview's "Kind and role")."""
     if kind in DATA_KIND_WORDS:
-        return e(label_words(DATA_KIND_WORDS[kind]))
-    return f'{status_mark("neutral", UNKNOWN)} {ident_html(kind)}'
+        return Unit.wrapping(e(label_words(DATA_KIND_WORDS[kind])), "")
+    mark, name = status_mark("neutral", UNKNOWN), ident_html(kind)
+    return Unit(f"{mark} {name}", lambda marks: f"{mark} {name.closed(marks)}")
 
 
 def version_choices(versions: Sequence[Mapping[str, Any]]) -> List[Tuple[str, Any]]:
@@ -3690,10 +3851,11 @@ def version_units_css(scope: str) -> str:
     """**The style of `version_counts_html`'s units**, one rule for every page that draws
     them (Test's version, Datasets › Evaluation data's details), scoped to the page
     (`scope`, its page's selector): its key-and-meta size, and its disclosure's title a
-    24 px target as wide as its words."""
-    return (f"{scope} .shep-version-units {{ font-size: 14px; color: var(--shep-text-2); }}\n"
+    24 px target as wide as its words, its line the type's (1.5rem: 24 px at the browser's
+    default 16 px, and as the reader's setting grows, so a wrapped title never overlaps)."""
+    return (f"{scope} .shep-version-units {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}\n"
             f"{scope} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; "
-            "line-height: 24px; width: max-content; max-width: 100%; }")
+            "line-height: 1.5rem; width: max-content; max-width: 100%; }")
 
 
 def admitted_measurements(version: Mapping[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
@@ -3726,8 +3888,10 @@ def measurements_html(version: Mapping[str, Any]) -> str:
     if refused:
         names = ", ".join(name for name, _why in refused)
         reasons = "".join(f"<p><b>{e(name)}</b>: {e(why)}</p>" for name, why in refused)
-        cell += (f'<details class="shep-more"><summary>Not admitted: {whole_words(names)}'
-                 f"\u00a0›</summary>{reasons}</details>")
+        # The marker joins the last name (a no-break space inside its word), so it never
+        # starts a line of its own after a name drawn as a unit.
+        cell += (f'<details class="shep-more"><summary>Not admitted: '
+                 f'{whole_words(names + chr(0xa0) + "›")}</summary>{reasons}</details>')
     return cell
 
 
@@ -4330,6 +4494,9 @@ __all__ = [
     "DETAILS_WORD",
     "DISABLED_MARK",
     "SEP",
+    "CLOSE_MARKS",
+    "Unit",
+    "closed_html",
     "whole_words",
     "literal_html",
     "marked_line",
@@ -4453,7 +4620,7 @@ __all__ = [
     "configuration_facts",
     "named_words",
     "not_trainable_chip",
-    "not_trainable_short",
+    "not_trainable_words",
     "origin_of",
     "pair_text",
     "r10_state_parts",
@@ -4461,6 +4628,7 @@ __all__ = [
     "r10_table_html",
     "reason_lead",
     "sentences",
+    "first_sentence",
     "record_chip",
     "record_kind_text",
     "record_read",
@@ -4481,7 +4649,6 @@ __all__ = [
     "selection_words",
     "setting_words",
     "short_hex",
-    "short_reason",
     "sources_html",
     "sources_text",
     "summary_list",

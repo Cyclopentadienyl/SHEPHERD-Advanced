@@ -551,11 +551,6 @@ def _refused_reason(job: Mapping[str, Any]) -> Optional[str]:
     return " ".join(field_words(fields, NUMBER_NAMES).values()) + " Nothing was written."
 
 
-def _first_sentence(text: str) -> str:
-    head = text.split(". ", 1)[0].rstrip(".")
-    return r.short_reason(head, 100).rstrip(".")
-
-
 def ended_html(job: Mapping[str, Any]) -> str:
     """**A build that ended without publishing** (B4; cancelled and interrupted as B4 with a
     grey lead): its state's lead, that nothing was published and that the form keeps its
@@ -572,7 +567,7 @@ def ended_html(job: Mapping[str, Any]) -> str:
                                 then=f"{NOTHING_PUBLISHED} {KEEPS_VALUES_SHORT}")
     reason = _refused_reason(job) or server_words(build_reason(job.get("error_message")),
                                                  job.get("roots") or [])
-    lead = f"Not built: {_first_sentence(reason)}." if reason else "Not built."
+    lead = f"Not built: {r.first_sentence(reason)[0].rstrip('.')}." if reason else "Not built."
     rows = [("Stage", r.e(stage_words(job))), ("Why", r.e(reason or r.UNKNOWN)),
             ("Job", r.token_html(job.get("job_id")))]
     return r.job_state_html("failed", lead, then=f"{NOTHING_PUBLISHED} {KEEPS_VALUES}",

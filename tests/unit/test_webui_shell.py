@@ -843,14 +843,16 @@ def test_the_head_carries_the_style_sheets_and_both_scripts():
 
 
 def test_no_text_size_is_under_14px():
+    """The theme's text sizes are the type scale's, in rem (LR2h): 14 px and up at the
+    browser's default 16 px, following the reader's setting."""
     from src.webui.app import TEXT_SIZE, _dashboard_theme
 
     sizes = [TEXT_SIZE.xxs, TEXT_SIZE.xs, TEXT_SIZE.sm, TEXT_SIZE.md, TEXT_SIZE.lg]
-    assert all(int(s.rstrip("px")) >= 14 for s in sizes)
-    assert TEXT_SIZE.md == "15px"
+    assert all(s.endswith("rem") and float(s[:-3]) * 16 >= 14 for s in sizes)
+    assert TEXT_SIZE.md == "0.9375rem"
     theme = _dashboard_theme()
     assert (theme.text_xxs, theme.text_xs, theme.text_sm, theme.text_md) == (
-        "14px", "14px", "14px", "15px")
+        "0.875rem", "0.875rem", "0.875rem", "0.9375rem")
     css_sizes = re.findall(r"font-size:\s*([0-9.]+)(px|rem)", shell.SHELL_HEAD)
     assert css_sizes == []           # the shell's script sets no size
 
@@ -2745,8 +2747,11 @@ def test_one_display_floor_is_read_by_the_layout_pass_and_the_frame_alone():
     assert "return side ? {side: true, w: Math.max(w, FLOOR_W), h: Math.max(h, FLOOR_H), floor: FLOOR_W}" in js
     assert ": {side: false, w: Math.max(w, STACK_FLOOR_W), h: h, floor: STACK_FLOOR_W};" in js
     assert "root.style.setProperty(FLOOR_VAR, a.floor + 'px')" in js
-    # The window's size is read in area() and, for the scrollbar's room, in sideFits only.
-    assert js.count("window.innerWidth") == 2 and js.count("window.innerHeight") == 1, js.count("window.inner")
+    # The window's size is read in area() and, for the scrollbar's room, in sideFits only; its
+    # height also by the toasts' place over the footer (`viewBottom`, LR2b: a fixed overlay's
+    # place, which marks no layout).
+    assert js.count("window.innerWidth") == 2 and js.count("window.innerHeight") == 2, js.count("window.inner")
+    assert "function viewBottom() { return window.innerHeight; }" in js
     assert "var root = document.documentElement, a = area(), want = a.side ? 'side' : 'stack';" in js
     assert f"gradio-app {{ min-width: calc(var({FLOOR_VAR}, {FLOOR_WIDTH}px) - (100vw - 100%)); }}" in SHELL_CSS
     assert STACK_FLOOR_WIDTH <= 1080 < FLOOR_WIDTH        # a 1080p screen turned upright needs no sideways scroll
@@ -3738,7 +3743,10 @@ def test_the_field_rows_share_one_class_and_two_tokens(built):
 
     assert "--shep-field-box-h: 41px; --shep-field-pad-b: 10px;" in SHELL_CSS
     button = _rule(SHELL_CSS, ".shep-field-row > button")
-    assert "height: var(--shep-field-box-h) !important" in button
+    # A box as tall as the fields' at least, growing with its words (LR2h; the review of LR2b,
+    # R2-TR-3: a fixed height left a larger text standing out of it).
+    assert "min-height: var(--shep-field-box-h) !important" in button
+    assert "height: auto !important" in button
     assert "margin: 0 0 var(--shep-field-pad-b) !important" in button
     assert '"shep-ft-parent-row", "shep-field-row"' in Path(finetune_page.__file__).read_text()
     demo, _ctx = built

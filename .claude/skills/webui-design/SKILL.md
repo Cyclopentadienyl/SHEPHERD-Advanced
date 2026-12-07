@@ -82,8 +82,13 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   no text smaller than that relative to the reader's setting); weights 400 and 600. The shared font-size tokens and
   the controls that inherit them carry the relative unit, never a page of its own; borders, gaps and other sizes are
   not converted mechanically. At the default size the hierarchy is today's; at a larger setting the layout reflows
-  and no text is shrunk to offset it; there is no second font-size preference or setting path. *(LR2h; until then
-  every `font-size` in `style.py` is px, so only page zoom enlarges the text.)* At most two large elements per page,
+  and no text is shrunk to offset it; there is no second font-size preference or setting path. The tokens are
+  `style.py`'s `--shep-title-size`, `--shep-body-size`, `--shep-key-size` and `--shep-label-size`, in rem, and Gradio's
+  theme text sizes (`app.TEXT_SIZE`) are the same three; every style sheet's `font-size` is one of them (or `inherit`),
+  nothing sets the root's size, and text drawn on a canvas (the charts' axes) takes the key size from its own box.
+  Only a close glyph (×) drawn in a px hit box stays px (`test_webui_type_scale.KEPT_PX`). *Sizes tied to text but
+  still in px (the header's row and tab heights, a field row's measures, a fixed-height button) do not grow with it
+  yet: the PLAN's LR2h entry lists what breaks at 32 px and the step that owns each.* At most two large elements per page,
   the primary one largest. Squint test: blur a screenshot 5–10 px; the main region (results, charts, table) must
   still dominate.
 - **One spacing scale** (2/4/8/12/16/24/32 px): 8 px or less inside a group, 16–24 px between groups; a heading sits
@@ -225,16 +230,19 @@ script among them; the PLAN's R5 lists them.)*
   |---|---|---|
   | A number with its sign and unit; an epoch | One unit: never cut, never broken inside, never parted from its sign or unit | `renderers.bound_html` |
   | A date and a time | Whole when the line holds them; otherwise the one break allowed is between the date and the time; neither is ever broken inside | `bound_html` (`_BOUND`) |
-  | A long name, identifier or path | Wraps at its own separators (`/ . _ -`, with `<wbr>`), as a last resort anywhere inside its box rather than overflow; never cut, and never kept on one line by squeezing a neighbour | `renderers.token_html` (`_pieces`) |
-  | A short name or fingerprint in a list, option or chip | May keep its short form (a middle cut that keeps the part that tells it apart, such as a date tail); the full value can be seen by keyboard and copied, and options stay distinguishable; a `title` alone is not enough (§6) | `ident_html`, `fit_option`, `middle_cut` |
+  | A long name, identifier or path | Wraps at its own separators (`/ . _ -`, with `<wbr>`), never after a hyphen, as a last resort anywhere inside its box rather than overflow; never cut, and never kept on one line by squeezing a neighbour; an identifier, or a hyphenated name among words, is one unit that moves whole where a line holds it | `renderers.token_html` (`_pieces`); `ident_html` and `whole_words` (one unit round the pieces) |
+  | A short name or fingerprint in a list, option or chip | May keep its short form (a middle cut that keeps the part that tells it apart, such as a date tail); the full value can be seen by keyboard and copied, and options stay distinguishable; a `title` alone is not enough (§6) | `fit_option`, `middle_cut` |
   | Prose and labels | Wraps naturally at the measure; a sentence is never `nowrap` | the shared text classes |
 
   A unit closes with the punctuation that follows it, up to the next space, so no line starts with `,` `.` `:` `;`
-  or `)` (BACKLOG 99). Layout never changes an identifier's or a value's characters, so what is copied is the value
+  or `)` (BACKLOG 99): `_BOUND`'s units in their own pattern, a unit given by its role (a package's name, a GUI
+  place: `renderers.Unit`) through `closed_html` with the text after it; no caller closes a unit by an argument of its
+  own. Layout never changes an identifier's or a value's characters, so what is copied is the value
   itself: a break inside one is `<wbr>` or CSS only, never U+200B, U+2011, a soft hyphen or any other inserted
   character. Compare follows these same rules; no view has a break system of its own. `text-wrap: balance` and `pretty` are progressive enhancement: no unit depends on them.
-  *(LR2a makes the renderers close a unit with its punctuation and let a date and its time part; until then `_BOUND`
-  leaves the comma after it outside, BACKLOG 99. Compare's own breaks go in LR3b.)*
+  *(LR2a, 2026-12-07: the renderers close every unit with its punctuation, a date parts from its time only, and an
+  identifier wraps instead of ending in an ellipsis. The Models and Compare page copies, `_run_unit_html`, the
+  tree's `nowrap` facts and Compare's `_TOKEN_BREAKS`, go in LR3b.)*
 - **Message shape** (reasons, refusals, notices, warnings, empty states, toasts), in this order: what happened or is
   true and what it means for the reader, one short lead (about 20 words, copy review); then what the reader can do or
   who can act, as a sentence or one link; then the technical layer (why and how, codes, versions, paths the reader may
@@ -244,8 +252,11 @@ script among them; the PLAN's R5 lists them.)*
   text is in no layer: it goes to the service log (§9b). Every producer returns these parts (a handler refusal, a
   footer issue, a listing or registry problem, a notice, a toast) and one renderer draws them; no message is cut
   mid-sentence by a character count.
-  *(LR2b for the shared producers, each page's own as the page moves, LR3 and LR4; the PLAN's R17 lists those that do
-  not yet.)* No
+  *(LR2b, 2026-12-07: D8's refusal comes in parts (`OperatorAccess.refusal_parts`, drawn by
+  `operator_access.refusal_html` on Training, Fine-tune and Diagnosis), so does the workspaces listing's problem
+  (`workspaces.listing_notice`); the 15 per-call character cuts (`renderers.short_reason`) are retired, a reason leading
+  with its first sentence whole (`renderers.first_sentence`) or read whole. The other pages still draw the joined
+  `OperatorAccess.refusal` and move with their pages, LR3 and LR4; the PLAN's R17 lists them.)* No
   semicolons, "please", "sorry", "oops", "invalid", "an error occurred" or "we".
 - **Literal tokens** (paths, variables, flags) in the monospace token (`code`, `.shep-mono`), at least 14 px,
   breaking as their role says (`renderers.token_html`), never `break-all` on words, never U+200B.
@@ -345,8 +356,10 @@ existing `shep-tag-ok/-grey/-amber/-red` classes carry the same colours.
   their kinds (slower, unavailable, a result needs attention), with a way to view each; never a bare count ("Warnings:
   3"). Environment warnings lead with the consequence ("No CUDA device visible: GPU training is unavailable"); the
   runtime footer draws its issues this way, versions under its Details and no exception's raw text anywhere (§9b).
-  *(LR2e; today it joins every issue into one mark, `app.py:96-99`, and its issue words and its own failure line
-  carry exception text.)*
+  *(LR2e, 2026-12-07: the probe gives each issue in parts, `version_checker.Issue` (what it does: slower,
+  unavailable; whether it limits the reader; lead, step, rows), its exception written to the service log with its
+  traceback; `app._runtime_footer` keeps each limiting issue's line, merges the rest into one summary naming them ("Also:
+  slower PyG kernels, the CPU vector index unavailable."), and one "Details ›" holds each issue's row and the versions.)*
 - **A header chip that names no holder has four states, never one** (R-STATE, the owner's "unread" of 2026-11-24;
   `chips.py`): not set up (a missing setting, "GPU jobs: not set up": grey ○), not read yet (before the first read,
   "… not read yet": grey, no mark), could not be read (cannot be verified: grey ○) and lock not usable (it refuses
@@ -478,15 +491,21 @@ no blanket count of repeated strings decides. Both are drawn from the same exist
   accessibility guarantee), and the reader may close them sooner. Warning and Error never close by themselves; the
   reader may close them, and closing one clears no job record and does not mean the problem is solved. Gradio's
   timer closes a level's whole group, so the level sets the time, never the call (`duration=None` for Warning and
-  Error, never `0`).
+  Error, never `0`); a later Success or Info that joins an open group of its level closes with the first one, so it
+  may show for less than 10 s (a measured limit, Gradio's timers not patched): what matters is in the page too.
 - A toast announces an event only once it has happened: "request sent", "job started" and "job done" never stand for
   one another.
 - It never takes keyboard focus and never covers the control in use, the focused control or the header chips (the
   shell places `.toast-wrap` once); its close button works by keyboard; assistive technology announces it
-  (`role=status`). *(LR2b places it; today it is Gradio's own, fixed at the top right, over row 1's chips and
-  ⚙ Settings.)*
+  (`role=status`). *(LR2b, 2026-12-07: `style.SHELL_CSS` and the head script's `toasts()` put `.toast-wrap` under
+  the header's bottom, and over the runtime footer's top while the control in use, focused or last pressed, lies
+  under a toast; at 85828a3 Gradio's own top right lay over row 1's chips and ⚙ Settings. Its review: a press counts
+  only until the focus or the keyboard moves on, the wrap goes back under the header once no toast is shown, and it
+  is placed again as the page or a region scrolls while a toast is shown.)*
 - One toast per change of a job's state: a poll, a refresh, a redraw or a return to the page never raises an old
-  event again, and the first read of the job records that exist is no event.
+  event again, and the first read of the job records that exist is no event, nor is the first read of any one job
+  (a poll's list that widens to old records raises nothing). A stop asked for is Info ("stopped"), a job left behind
+  with no stop asked (`interrupted`) a Warning, a failure an Error (`notify.EVENT_OF_STATE`).
 - A toast never changes who may do what: a read-only viewer finds every state it needs in the page. Notifying never
   changes what counts as a job's success or failure.
 - Its words are the message shape's first two layers, short (§2): the event and its effect, then where to look. The
@@ -500,9 +519,14 @@ existing job state, with no second job poll or state judgement of its own. Gradi
 event (§11). If that needs a queued notice check, its cost to the latency of clicks and job-state updates is measured
 first; the existing `queue=False` polls are not all made queued; a toast never holds up a click, a form or a
 job-state update; and Gradio's own timers are not patched. Where this cannot be done reliably inside those
-mechanisms, the page's state stays right, the delivery names the concrete limit, and the other work goes on. *(LR2b
-builds the entry point and the mechanism for jobs that change while the reader is away, LR3a wires Training's job,
-LR4 the others; the app raises no toast of its own today.)*
+mechanisms, the page's state stays right, the delivery names the concrete limit, and the other work goes on.
+*(LR2b, 2026-12-07: `src/webui/components/notify.py`. A caller names what happened (`FINISHED`, `SAVED`, `STARTED`, `SENT`, `STOPPED`, `ENDED_EARLY`, `FAILED`) and `announce`
+chooses the level, the words and the time; the Error level goes through Gradio's own message channel, the one
+`gr.Warning` calls, so it comes with the event's own outputs. The jobs that change elsewhere: `away_notices` returns a
+hidden job-marks box that a poll which already reads the job records writes (`job_marks`), and its one queued listener
+runs only on the box's change; the click and job-state latency was measured with and without it on the dashboard
+(PLAN §6). LR3a wires Training's job, LR4 the others; until then the one toast the app raises is the guard's Error
+for an unexpected exception, §9b.)*
 
 **Kept as they are:** Gradio's own "Connection Lost" (a lost connection is an emergency, WCAG 2.2.4), and Copy's
 in-place "Copied" (a browser-only act raises no toast).
@@ -515,14 +539,30 @@ in-place "Copied" (a browser-only act raises no toast).
   point (§9a) raises an Error toast that says the event and where to look, and the page draws the state it knows at
   the action (where the outcome cannot be confirmed, that it is unconfirmed and how to check, below), so closing the
   toast loses nothing; a `queue=False` handler (every timer poll), which can raise no toast, draws it in the page
-  only. `show_error` is off in `app.mount_options()`, so Gradio never shows an uncaught exception's text. *(LR2b;
-  today `show_error` is Gradio's default, on, §11.)*
+  only. `show_error` is off in `app.mount_options()`, so Gradio never shows an uncaught exception's text. *(LR2b,
+  2026-12-07, and its review: `notify.guard_listeners`, run by `app.mount_dashboard`, wraps each listener's function
+  once; an exception other than a `gr.Error` goes to `logger.exception`. **An act declares its line** with
+  `shell.progress_on(line)` (the page contract's act's own line); there the event answers with every output as it was
+  but that line, which draws the shared notice (`notify.unexpected_html`: "Unexpected error while processing." and how
+  to check, `role=alert`), and a queued event adds an Error toast. The guard never guesses a line from a listener's
+  outputs (it once took the header's chips for one). A listener with no declared line is answered as Gradio answers an
+  error, in the safe words: an Error toast with the step from a queued event, Gradio's "Error" on its progress target
+  where it names one, and nothing but the log from a `queue=False` listener with none, every timer poll among them.
+  So each page declares its acts' and polls' lines as it moves (LR3, LR4; PLAN §6 counts them), and until then
+  "closing the toast loses nothing" holds only where the line is declared. A failure in Gradio's own pre- or
+  postprocessing shows nothing and is in the log only.)*
 - **Reuse the mechanisms that exist:** `src/utils/path_redaction.redact_paths` (D7: no page shows a server path) and
   its WebUI wrappers (`workspaces.redact`, `redact_server`, `server_words`, `diagnosis_card.redacted`) for expected
   words that may name a path, such as a refusal or a listing problem; a handler's own `logger.exception` with a
   page-worded line (Models' `failed_html` names what was not applied, never the exception's text); the API's
-  `general_exception_handler` ("Internal server error", the cause logged). *(No shared WebUI entry point catches an
-  unexpected handler exception yet: each handler catches its own. LR2b builds it from these with §9a's.)*
+  `general_exception_handler` ("Internal server error", the cause logged). *(The shared entry point is
+  `notify.guard_listeners`, above; each handler's own catch stays where it says more, and never says the exception's
+  text: Diagnosis' request and the diagnose route said it until the review of LR2b, the reload route's catch-alls,
+  which Models' Load shows, until its recheck (NEW-2); a test over `src/webui` and `src/api` reads every broad
+  `except Exception as e` for any use of `e` it does not allow (a logger's call, its type, `isinstance`, a raise, a
+  named helper that reads only its type), and an API answer says `response_models.UNEXPECTED_IN_LOG`. A caller that
+  keeps a refusal's words catches it by name, never by a built-in class such as `ValueError` that a fault raises
+  too: the reload keeps the build's `BUILD_REFUSALS`.)*
 - **Say only what is known.** An exception does not mean the operation was rolled back: "Nothing changed" is said only
   where the operation guarantees no change. Otherwise the page says the state it knows, and where the outcome cannot
   be confirmed it may say: "Unexpected error while processing. Check the job state or refresh the page to confirm the
@@ -552,7 +592,11 @@ target or its circle (spacing), when another control on the page does the same t
 the browser's own; the ⓘ and Copy buttons are not inline and meet the size; correct roles (tablist/tab,
 listbox/option, dialog for a pinned bubble); a control and its hint in the same reading order as they are drawn; a
 status message announced
-without moving focus (`role=status`, `alert` only for an important error); text survives the 1.4.12 overrides (line
+without moving focus (`role=status`, `alert` only for an important error: every notice `renderers.notice_block` draws
+carries `role="status"`, a handler's refusal of the reader's own act `role="alert"`, LR2b; so does a handler's own
+notice, `training_console.notice_html`, until its page moves onto the shared one; a `status` region is announced
+reliably only where it exists before its words arrive, so a notice slot hidden while empty becomes a persistent polite
+region as its page moves, LR3a and LR4: PLAN §6, not verified); text survives the 1.4.12 overrides (line
 height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing clipped, covered or lost.
 
 ## 11. Gradio 6.30 notes
@@ -573,7 +617,15 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
   box too), focus never moved; the header shows only the level's word (`title=` is ignored); the text is sanitised
   HTML with `word-break: break-word`. A level's timer closes its whole group; only `duration=None` is untimed (`0`
   closes at once); a hidden tab's timers run on, throttled. `gr.mount_gradio_app` defaults `show_error=True`, which
-  shows an uncaught exception's text, a server path included, to the session for 10 s.
+  shows an uncaught exception's text, a server path included, to the session for 10 s (off in `app.mount_options()`
+  since LR2b). With it off an uncaught exception shows no toast at all, only Gradio's own "Error" on the listener's
+  progress target, and none where the listener has no progress target (`show_progress_on=[]`, every hidden listener
+  on the dashboard). A raised `gr.Error` shows its message as an Error toast from a queued event only (a `queue=False`
+  event shows none, its mark only), drops every output of its event and stops a `.success()` chain. Its browser client
+  draws an `"error"` message of the queue's log channel as an Error toast with the event's outputs applied
+  (`notify.ERROR_CHANNEL`). A hidden component's
+  `.change` (`visible=False`) is dispatched from a `queue=False` answer that changed its value, a State's is not
+  (`notify.away_notices` rests on the first).
 - Theme variables reach Gradio's own pieces: `--block-title-background-fill` (label chips), `--input-border-color`,
   `--block-info-text-color`, `--input-placeholder-color`.
 - `gr.Sidebar` is a fixed full-height overlay: not for page navigation. Keep page navigation in `gr.Tabs`
@@ -585,7 +637,8 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
   inventory of any Gradio-internal class used (since the 2026-11-22 sweep: `fieldset.block` with its options'
   `.wrap`, `.wrap:has(> .wrap-inner)`, `.block.padded` and `--block-padding`, a panel's `.form` ground and
   gap, `.row` as a row of fields, a `gr.HTML`'s `.html-container` and the element inside it, empty while it
-  says nothing; and `.toast-wrap` once the shell places it).
+  says nothing; and `.toast-wrap`, placed by the shell, its toasts' `[data-testid="toast-body"]` and
+  `[data-testid="toast-close"]`, `tests/unit/test_webui_notify.py`).
 - Gradio's reset (`.gradio-container-<version> p, ol, ul { margin: 0; padding: 0 }`) is one class and an
   element: a rule that spaces a paragraph or a list needs two classes. If such overrides keep growing across milestones, record the decision
   between `gr.HTML` islands and a custom frontend on `gr.Server`.

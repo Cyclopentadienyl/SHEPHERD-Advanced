@@ -4986,12 +4986,16 @@ Settings."). Start it again from its desktop entry or `launch_shepherd.sh`. For 
 browser the fields cannot be changed and every button shows the lock, with the phrase "Operator
 controls only" beside them, which opens D8's reason.
 
-**The runtime line** at the foot of every page leads with what a problem costs, then its cause:
-"▲ No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0. Check the
-driver and CUDA libraries." (a ✕ in red when a capability is gone, such as "GNN scoring cannot
-run: torch is not importable (…)"); with no problem it reads "Runtime: every checked module
-imports.". The versions (torch, CUDA, PyG, the native extensions, Voyager) are one click away
-under **Versions ›**. `GET /api/v1/system/runtime` also returns these sentences, in its `issues` list.
+**The runtime line** at the foot of every page leads with what a problem costs: each problem that
+limits what you can do here keeps a line of its own, such as "▲ No CUDA device visible: GPU training
+is unavailable. Check the driver and CUDA libraries." (a ✕ in red when a capability is gone, such as
+"GNN scoring cannot run: torch is not importable."); the others are named in one summary line, such
+as "▲ Also: slower PyG kernels, the CPU vector index unavailable."; with no problem it reads
+"Runtime: every checked module imports.". **Details ›** at the end of the last line holds each
+problem's cause and the versions (torch, CUDA, PyG, the native extensions, Voyager). An import's
+error is never shown on the page: it is written to the service log, and its row under Details says so.
+`GET /api/v1/system/runtime` returns these sentences in its `issues` list and their parts in
+`issue_parts`.
 
 ## 4.15 PyTorch Geometric's version (since Batch 1, 2026-10-26)
 

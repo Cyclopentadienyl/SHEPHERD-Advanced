@@ -22,7 +22,7 @@ Module: src/webui/operator_access.py
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from src.utils.operator_access import OperatorAccess, check_operator_access
 
@@ -40,4 +40,26 @@ def operator_access(request: Optional["gr.Request"]) -> OperatorAccess:
     return check_operator_access(getattr(inner, "scope", None))
 
 
-__all__ = ["operator_access"]
+def refusal_notice(access: OperatorAccess) -> Optional[Dict[str, Any]]:
+    """**D8's refusal as the shared notice draws it** (`renderers.notice_block`; the
+    WebUI skill's §2 message shape, LR2b): its parts (`OperatorAccess.refusal_parts`:
+    "Refused: <what is so> Nothing was done.", then what the reader can do, its codes
+    under "Details ›"), the mark of a refusal (``error``: ✕, red) and the live role
+    of the reader's own act refused (``alert``, WCAG 4.1.3); None when allowed. The
+    one form every handler that draws a refusal in the page uses (Training,
+    Fine-tune, Diagnosis), never a sentence of its own."""
+    parts = access.refusal_parts
+    if parts is None:
+        return None
+    return {**parts._asdict(), "details": tuple(parts.details), "ref": tuple(parts.ref),
+            "kind": "error", "live": "alert"}
+
+
+def refusal_html(access: OperatorAccess) -> str:
+    """D8's refusal drawn by the shared notice (`refusal_notice`), "" when allowed."""
+    from src.webui.components import renderers
+
+    return renderers.notice_block(refusal_notice(access), go=False)
+
+
+__all__ = ["operator_access", "refusal_html", "refusal_notice"]

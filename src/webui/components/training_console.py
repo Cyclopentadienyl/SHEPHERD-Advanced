@@ -234,6 +234,7 @@ from src.webui.components import renderers as r
 from src.webui.components.chips import busy_words, chips_on_change, gated, gpu_chip_from
 from src.webui.components.help import HIT_TARGET, REF_PREFIX
 from src.webui.components.workspaces import (
+    listing_notice,
     lock_notice,
     manifest_facts,
     read_workspaces,
@@ -241,7 +242,7 @@ from src.webui.components.workspaces import (
     shown_path,
     workspaces_root,
 )
-from src.webui.operator_access import operator_access
+from src.webui.operator_access import operator_access, refusal_html
 from src.webui.style import FIT, FIT_WIDE, NARROW_ATTR, SIDE, SIDE_SHORT, STACK
 
 logger = logging.getLogger(__name__)
@@ -316,8 +317,9 @@ def _save_training_config(data_dir: str, request: gr.Request) -> str:
         with open(TRAINING_CONFIG_FILE, "w") as f:
             json.dump({"data_dir": stripped}, f, indent=2)
         return "Training path config saved."
-    except Exception as e:
-        return f"Failed to save: {e}"
+    except Exception:  # noqa: BLE001 - the WebUI skill's §9b: its text (a path) to the log
+        logger.exception("The training path config could not be saved")
+        return "Not saved: the file could not be written. The error is in the service log."
 
 
 # =============================================================================
@@ -1235,7 +1237,9 @@ def spec_facts_html() -> str:
     skill's §4): the architecture, when this build implements one
     (`architecture_choices`; with more it is a choice), and each text field
     of the reference base spec (`spec_form_fields`), each by the form's name
-    of it (`spec_key_words`), its value kept whole in code style."""
+    of it (`spec_key_words`), its value one identifier unit in code style
+    (`renderers.ident_html`: it moves whole where a line holds it, wraps
+    before its own separators otherwise, and is never cut)."""
     choices = architecture_choices()
     rows = [(spec_key_words(ARCHITECTURE), r.e(choices[0][0]))] if len(choices) == 1 else []
     rows += [(spec_key_words(field.path), r.ident_html(r.setting_words(field.path,
@@ -1434,13 +1438,14 @@ def dataset_cause(ws: Optional[Mapping[str, Any]]) -> Any:
     """**Why no dataset is chosen**, as the facts slot says it in the shared
     notice's form (`renderers.notice_block`), by its cause and never by its
     words: the workspaces folder's notice (not set, or not usable); the
-    listing's own problem; none listed (`NOTHING_LISTED`); none chosen
+    listing's own problem, in its parts (`workspaces.listing_notice`: what is so, where
+    to check, its words under "Details ›"); none listed (`NOTHING_LISTED`); none chosen
     (`NONE_CHOSEN`)."""
     ws = ws or {}
     if ws.get("notice"):
         return ws["notice"]
     if ws.get("problem"):
-        return r.need_words(ws["problem"])
+        return listing_notice(ws["problem"])
     return NONE_CHOSEN if ws.get("choices") else NOTHING_LISTED
 
 
@@ -1828,7 +1833,7 @@ def _run_bar_actions(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Map
             local("choose a dataset to start" if ws.get("choices") else "no dataset is listed yet")
     elif not row.get("trainable"):
         # Said in the facts slot, the identity's own "not trainable" fact.
-        local(f"not trainable: {r.not_trainable_short(row)}")
+        local(f"not trainable: {r.not_trainable_words(row)}")
     elif not drawer:
         # Nothing drawn is dimmed: Stop is not drawn while no job runs.
         view["start"] = view["cont"] = True
@@ -3306,11 +3311,17 @@ def notice_html(text: Any, *, mark: Optional[str]) -> str:
     of a refusal; a warning ``"warn"``, ▲; a plain state (a stop done, a job
     already ended, nothing to stop) None, plain text with no mark or colour,
     since a normal state is quiet (`renderers.status_mark`, the skill's
-    §6)."""
+    §6). **Its live role is the shared notice's** (WCAG 4.1.3; the review of
+    LR2b, R2-TR-4: a refusal in parts was announced and the same slot's own
+    refusal was not): a refusal or failure of the reader's own act (``"error"``)
+    ``role="alert"``, any other ``role="status"``, as `renderers.notice_block`
+    gives them, until LR3a and LR4 move these notices onto it."""
     said = "" if text is None else str(text)
     if not said:
         return ""
-    return f'<span class="shep-notice-t">{r.status_mark(mark, said) if mark else r.e(said)}</span>'
+    role = r.ALERT if mark == "error" else r.STATUS
+    return (f'<span class="shep-notice-t" role="{role}">'
+            f'{r.status_mark(mark, said) if mark else r.e(said)}</span>')
 
 
 def _on_banner_click(dismissed, cache, evt: gr.EventData):
@@ -3348,7 +3359,7 @@ def _on_start(request: gr.Request, dataset, ws, run_name, device, touched, *valu
     """
     access = operator_access(request)
     if not access.allowed:
-        return notice_html(access.refusal, mark="error")
+        return refusal_html(access)
     unread = _shell().unread_choice(("Dataset", dataset, (ws or {}).get("name")))
     if unread:
         return notice_html(f"Not started: {unread}", mark="error")
@@ -3372,7 +3383,7 @@ def _start(ws, run_name, device, values, touched) -> str:
     if not row or not fingerprint:
         return "Not started: select a dataset from the server's list first."
     if not row.get("trainable"):
-        return f"Not started: {row.get('name')} is not trainable: {r.not_trainable_short(row)}."
+        return f"Not started: {row.get('name')} is not trainable: {r.not_trainable_words(row)}."
     settings, problems = base_start_settings(
         dict(zip(base_form_keys(), values, strict=True)), touched_keys(touched))
     if problems:
@@ -3465,7 +3476,7 @@ def ask_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     mode = dict(mode or {})
     mode["confirm"] = None
     if not access.allowed:
-        return notice_html(access.refusal, mark="error"), mode
+        return refusal_html(access), mode
     status = training_manager.get_status()
     job = reaches(status)
     if job is None:
@@ -3495,7 +3506,7 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     asked = mode.get("confirm")
     mode["confirm"] = None
     if not access.allowed:
-        return notice_html(access.refusal, mark="error"), mode
+        return refusal_html(access), mode
     status = training_manager.get_status()
     job = reaches(status)
     if isinstance(asked, str) and asked != job:
@@ -3848,7 +3859,7 @@ def _on_continue_open(request: gr.Request, ws, mode):
     access = operator_access(request)
     mode = dict(mode or {})
     if not access.allowed:
-        return (notice_html(access.refusal, mark="error"), mode, *(gr.update(),) * 5,
+        return (refusal_html(access), mode, *(gr.update(),) * 5,
                 *(gr.update(),) * len(_cleared_check()))
     parents, problem = _list_parents(ws or {})
     mode.update(drawer=True, confirm=None, parent={}, operation=CONTINUE)
@@ -3900,7 +3911,7 @@ def _parents_listed(access: Any, ws: Optional[Mapping[str, Any]], current: Any):
     checkpoint select, note)``."""
     if not access.allowed:
         return ({}, gr.update(choices=[], value=None), gr.update(choices=[], value=None),
-                f'<span class="shep-muted">{r.e(access.refusal)}</span>')
+                refusal_html(access))
     parents, problem = _list_parents(ws or {})
     return (parents, *_model_list().parents_update(parents, current),
             _parents_note(ws or {}, parents, problem))
@@ -4432,7 +4443,7 @@ def _on_check_continue(request: gr.Request, operation, source, listed, manual, d
     keep = (gr.update(),) * (1 + len(BRANCH_FIELDS))
     access = operator_access(request)
     if not access.allowed:
-        return (f'<div class="shep-reason">{r.e(access.refusal)}</div>', gr.update(),
+        return (refusal_html(access), gr.update(),
                 gr.update(), gr.update(), gr.update(), *keep)
     op = BRANCH if operation == BRANCH else CONTINUE
     mode = dict(mode or {})
@@ -4486,7 +4497,7 @@ def _on_resume(request: gr.Request, dataset, run, operation, ws, run_name, devic
     """
     access = operator_access(request)
     if not access.allowed:
-        return (notice_html(access.refusal, mark="error"), gr.update(), gr.update(), gr.update(),
+        return (refusal_html(access), gr.update(), gr.update(), gr.update(),
                 gr.update(), *(gr.update(),) * (1 + len(BRANCH_FIELDS)))
     item = ((parents or {}).get(listed) if source != CONTINUE_FROM_PATH and listed else None)
     unread = _shell().unread_choice(
@@ -5539,7 +5550,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 /* A cause in the facts slot is the shared notice: its words take the slot's width, the fields'
    above it, its "Details ›" on its last line (R-DETAILS). */
 {_PAGE} .shep-rb-cause > .shep-nb {{ max-width: none; }}
-{_PAGE} #shep-train-notice:not(:has(.shep-notice-t)) {{ display: none !important; }}
+{_PAGE} #shep-train-notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
 {_PAGE} .shep-rb-chip .shep-ds-built, {_PAGE} .shep-rb-chip .shep-ds-built + .shep-sep {{ display: none; }}
 /* The dataset's group keeps the select floor; the run's name takes what its row leaves from its
    basis (its label and a box past the input floor), up to a name's width (its role, R-WIDTH). */
@@ -5596,20 +5607,20 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} #run_name input:disabled {{ background: var(--shep-grey-50); color: var(--shep-muted); }}
 {_PAGE} .shep-rb-grp > button {{ flex: none !important; width: auto !important; min-width: max-content !important; padding: 0 14px !important; height: 40px; white-space: nowrap; }}
 {_PAGE} #shep-train-chip {{ position: relative; z-index: {CHIP_Z_INDEX}; }}
-{_PAGE} .shep-rb-chip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 15px; position: relative; min-height: 28px; }}
+{_PAGE} .shep-rb-chip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--shep-body-size); position: relative; min-height: 28px; }}
 /* The identity's parts wrap one by one (never hidden): "built …", the fingerprint, then the marks with "Details ›". */
 {_PAGE} .shep-rb-chip > .shep-ds {{ display: contents; }}
 {_PAGE} .shep-rb-chip > .shep-ds > .shep-sep {{ margin: 0 -2px; }}
 {_PAGE} .shep-rb-chip > .shep-ds > .shep-sep:has(+ .shep-ds-marks) {{ display: none; }}
-{_PAGE} .shep-rb-inuse {{ color: var(--shep-text-2); font-size: 14px; }}
-{_PAGE} .shep-link {{ border: 0; background: none; padding: 0; color: var(--shep-accent-text); font-size: 15px; cursor: pointer; font-weight: 400; }}
+{_PAGE} .shep-rb-inuse {{ color: var(--shep-text-2); font-size: var(--shep-key-size); }}
+{_PAGE} .shep-link {{ border: 0; background: none; padding: 0; color: var(--shep-accent-text); font-size: var(--shep-body-size); cursor: pointer; font-weight: 400; }}
 {_PAGE} .shep-link:hover {{ text-decoration: underline; }}
-{_PAGE} .shep-pop {{ position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; width: min({DETAILS_POPOVER_WIDTH}px, calc(100vw - 48px)); background: #fff; border: 1px solid var(--shep-border-2); border-radius: 10px; box-shadow: 0 10px 28px rgba(20,24,40,.16); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }}
+{_PAGE} .shep-pop {{ position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; width: min({DETAILS_POPOVER_WIDTH}px, calc(100vw - 48px)); background: #fff; border: 1px solid var(--shep-border-2); border-radius: 10px; box-shadow: 0 10px 28px rgba(20,24,40,.16); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-pop[hidden] {{ display: none; }}
 {_PAGE} .shep-pop-hd {{ display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }}
 {_PAGE} .shep-pop-x {{ margin-left: auto; width: 28px; height: 28px; border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--shep-muted); }}
-{_PAGE} .shep-pop-sub {{ font-weight: 600; font-size: 15px; }}
-{_PAGE} .shep-pop .shep-kv-2 {{ grid-template-columns: max-content max-content max-content max-content; font-size: 14px; gap: 2px 12px; }}
+{_PAGE} .shep-pop-sub {{ font-weight: 600; font-size: var(--shep-body-size); }}
+{_PAGE} .shep-pop .shep-kv-2 {{ grid-template-columns: max-content max-content max-content max-content; font-size: var(--shep-key-size); gap: 2px 12px; }}
 {_PAGE} .shep-pop .shep-v {{ overflow-wrap: anywhere; }}
 {_PAGE} .shep-pop .shep-link {{ align-self: flex-start; }}
 /* The actions, then beside them only an action-level cause's phrase (R-WHY, `renderers.phrase_line`,
@@ -5623,7 +5634,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} #shep-train-pill {{ flex: 0 1 auto !important; min-width: min(12rem, 100%) !important; }}
 {_PAGE} #shep-train-pill .html-container > div {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }}
 {_PAGE} #shep-train-pill .shep-pill {{ white-space: normal; height: auto; min-height: 30px; padding: 4px 12px; line-height: 1.25; }}
-{_PAGE} .shep-pill {{ display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; border: 1px solid var(--shep-border-2); background: var(--shep-panel-2); color: var(--shep-text-2); }}
+{_PAGE} .shep-pill {{ display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--shep-key-size); font-weight: 600; white-space: nowrap; border: 1px solid var(--shep-border-2); background: var(--shep-panel-2); color: var(--shep-text-2); }}
 {_PAGE} .shep-pill-sub {{ font-weight: 400; }}
 /* The pill's tint by its kind; its mark and word are the shared status mark's (`job_status_html`),
    so a running job's spinner stays blue on the light tint, as every page draws it. */
@@ -5640,7 +5651,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
    the bar at 390 x 844). */
 {_PAGE} .shep-rb-why > svg {{ margin-top: 4px; }}
 {_PAGE} .shep-rb-why > span:not(.shep-tag) {{ min-width: 0; text-wrap: pretty; overflow-wrap: break-word; }}
-{_PAGE} .shep-rb-why {{ display: grid; grid-template-columns: auto minmax(0, max-content); column-gap: 6px; align-items: start; max-width: min(100%, var(--shep-measure)); font-size: 15px; line-height: var(--shep-lh-prose); color: var(--shep-text-2); text-align: start; }}
+{_PAGE} .shep-rb-why {{ display: grid; grid-template-columns: auto minmax(0, max-content); column-gap: 6px; align-items: start; max-width: min(100%, var(--shep-measure)); font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); color: var(--shep-text-2); text-align: start; }}
 {_PAGE} .shep-rb-progress {{ display: block; flex: 1 1 8rem; min-width: 6rem; max-width: 16rem; height: 8px; border-radius: 4px; background: var(--shep-grey-200); overflow: hidden; }}
 {_PAGE} .shep-rb-progress > i {{ display: block; height: 100%; background: var(--shep-accent); }}
 {_PAGE} button.primary:not(:disabled) {{ background: var(--shep-accent) !important; border-color: var(--shep-accent) !important; color: #fff !important; }}
@@ -5659,23 +5670,23 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} .shep-rb-confirm {{ display: none !important; }}
 {_PAGE} .shep-rb-confirming .shep-rb-confirm {{ display: flex !important; align-items: flex-start !important; }}
 {_PAGE} .shep-rb-confirming :is(.shep-rb-name, #shep-train-start, #shep-train-continue, #shep-train-stop, #shep-train-why) {{ display: none !important; }}
-{_PAGE} .shep-rb-confirm-q {{ max-width: var(--shep-measure); background: var(--shep-red-50); border: 1px solid var(--shep-red-200); border-radius: 8px; padding: 8px 12px; font-size: 15px; line-height: var(--shep-lh-prose); }}
+{_PAGE} .shep-rb-confirm-q {{ max-width: var(--shep-measure); background: var(--shep-red-50); border: 1px solid var(--shep-red-200); border-radius: 8px; padding: 8px 12px; font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); }}
 {_PAGE} #shep-train-notice:has(.shep-html:empty), {_PAGE} #shep-train-banner:not(:has(.shep-banner)) {{ display: none !important; }}
-{_PAGE} #shep-train-notice {{ font-size: 15px; overflow-wrap: anywhere; }}
-{_PAGE} .shep-banner {{ border-radius: 8px; border: 1px solid; padding: 10px 14px; margin-bottom: 6px; font-size: 15px; }}
+{_PAGE} #shep-train-notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
+{_PAGE} .shep-banner {{ border-radius: 8px; border: 1px solid; padding: 10px 14px; margin-bottom: 6px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-banner-red {{ background: var(--shep-red-50); border-color: var(--shep-red-200); border-left: 4px solid var(--shep-red-700); color: var(--shep-red-700); }}
 {_PAGE} .shep-banner-amber {{ background: var(--shep-amber-50); border-color: var(--shep-amber-300); border-left: 4px solid var(--shep-amber-600); color: var(--shep-amber-800); }}
 {_PAGE} .shep-banner-hd {{ display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }}
 {_PAGE} .shep-banner-h {{ font-weight: 600; overflow-wrap: anywhere; }}
-{_PAGE} .shep-banner-where {{ margin-left: auto; color: var(--shep-text-2); font-size: 14px; }}
+{_PAGE} .shep-banner-where {{ margin-left: auto; color: var(--shep-text-2); font-size: var(--shep-key-size); }}
 /* The last error line the run printed, right under the headline: read without opening or scrolling the tail. */
 {_PAGE} .shep-banner-cause {{ margin-top: 4px; color: var(--shep-text); line-height: 1.4; overflow-wrap: anywhere; }}
 {_PAGE} .shep-banner-k {{ font-weight: 600; color: var(--shep-red-700); }}
-{_PAGE} .shep-banner-v {{ font-family: var(--shep-mono); font-size: 14px; }}
+{_PAGE} .shep-banner-v {{ font-family: var(--shep-mono); font-size: var(--shep-key-size); }}
 {_PAGE} .shep-banner-more {{ margin-top: 6px; }}
-{_PAGE} .shep-banner-more > summary {{ cursor: pointer; font-size: 14px; font-weight: 600; color: var(--shep-red-700); width: max-content; max-width: 100%; }}
+{_PAGE} .shep-banner-more > summary {{ cursor: pointer; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-red-700); width: max-content; max-width: 100%; }}
 {_PAGE} .shep-banner-n {{ font-weight: 400; color: var(--shep-text-2); }}
-{_PAGE} .shep-banner-tail {{ margin: 6px 0 0; padding: 6px 10px; background: #fff; border: 1px solid var(--shep-red-200); border-radius: 6px; color: var(--shep-text); font-family: var(--shep-mono) !important; font-size: 14px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(4 * 1.35em + 14px); overflow: auto; }}
+{_PAGE} .shep-banner-tail {{ margin: 6px 0 0; padding: 6px 10px; background: #fff; border: 1px solid var(--shep-red-200); border-radius: 6px; color: var(--shep-text); font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(4 * 1.35em + 14px); overflow: auto; }}
 {_PAGE} #shep-train-params-bd, {_PAGE} #shep-train-drawer-bd {{ padding: 4px 16px 12px !important; gap: 10px !important; }}
 {_PAGE} #shep-train-drawer {{ display: none !important; }}
 {_PAGE} .shep-train-drawer-open #shep-train-drawer {{ display: flex !important; }}
@@ -5688,17 +5699,17 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} #shep-train-drawer-title h2 {{ font-size: var(--shep-title-size); font-weight: 600; margin: 0; }}
 /* The drawer's one closer (R-49), its word drawn as words: it was a "×" drawn over a 0 px wide
    button whose "Close" was drawn at 0 px (a target of 0 x 32, and text off the type scale). */
-{_PAGE} .shep-x-btn {{ flex: none !important; width: auto !important; min-width: 0 !important; height: 32px; padding: 0 8px !important; font-size: 15px !important; font-weight: 400 !important; color: var(--shep-text-2) !important; background: none !important; border: 0 !important; box-shadow: none !important; }}
+{_PAGE} .shep-x-btn {{ flex: none !important; width: auto !important; min-width: 0 !important; height: 32px; padding: 0 8px !important; font-size: var(--shep-body-size) !important; font-weight: 400 !important; color: var(--shep-text-2) !important; background: none !important; border: 0 !important; box-shadow: none !important; }}
 {_PAGE} .shep-x-btn:hover {{ text-decoration: underline; }}
 /* The dataset comparison and the check result sit in the drawer's one container, the panel:
    a tint and the status mark's lead set them apart, never a border of their own (the skill's
    §2: no bordered box inside a box). A result that can continue has no tint. */
-{_PAGE} .shep-cmp, {_PAGE} .shep-check {{ border-radius: 8px; padding: 10px 12px; font-size: 15px; }}
+{_PAGE} .shep-cmp, {_PAGE} .shep-check {{ border-radius: 8px; padding: 10px 12px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-cmp p, {_PAGE} .shep-check p {{ margin: 4px 0 0; }}
 /* A refusal (the ✕ of the shared status mark: the start refuses it) is tinted red, the skill's §6. */
 {_PAGE} .shep-cmp-red, {_PAGE} .shep-check-red {{ background: var(--shep-red-50); color: var(--shep-red-700); }}
 /* The parent's dataset as one line of text (R-48), its mark the shared status mark's. */
-{_PAGE} .shep-cmp-line {{ margin: 0; font-size: 15px; }}
+{_PAGE} .shep-cmp-line {{ margin: 0; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-check-h {{ font-weight: 600; margin-bottom: 4px; }}
 {_PAGE} .shep-check code {{ overflow-wrap: anywhere; word-break: normal; }}
 /* The check's model spec and settings (`_check_html`): summary lists and one closed disclosure in
@@ -5711,11 +5722,11 @@ PAGE_CSS = charts.CHART_CSS + f"""
    then the start's reason (the render's) and its last notice, each taking the line's rest, wrapping
    under the buttons when narrow; an empty one takes no room. */
 {_PAGE} #shep-train-drawer-ft {{ align-items: flex-start !important; row-gap: 4px !important; }}
-{_PAGE} .shep-drawer-why {{ font-size: 15px; color: var(--shep-text-2); }}
-{_PAGE} #shep-train-drawer-why:not(:has(.shep-drawer-why)), {_PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t)) {{ display: none !important; }}
-{_PAGE} #shep-train-drawer-notice {{ font-size: 15px; overflow-wrap: anywhere; }}
+{_PAGE} .shep-drawer-why {{ font-size: var(--shep-body-size); color: var(--shep-text-2); }}
+{_PAGE} #shep-train-drawer-why:not(:has(.shep-drawer-why)), {_PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
+{_PAGE} #shep-train-drawer-notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
 /* A step's number and name (the skill's §4: numbered steps), as a field's label reads. */
-{_PAGE} .shep-step {{ font-size: 14px; font-weight: 600; color: var(--shep-text-2); white-space: nowrap; }}
+{_PAGE} .shep-step {{ font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); white-space: nowrap; }}
 {_PAGE} #shep-train-step-check, {_PAGE} #shep-train-step-start {{ flex: none !important; width: auto !important; align-self: center; }}
 /* The run view's header row: the Viewing select, then how the run viewed stands to the training
    job, its dataset's relation, its state and Details, wrapping as one line of words: beside the
@@ -5726,18 +5737,18 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} #shep-train-rv-top > * {{ min-width: 0; }}
 {_PAGE} #shep-train-run-head {{ flex: 1 1 34rem !important; min-width: 0 !important; }}
 {_PAGE} .shep-rv-hd {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }}
-{_PAGE} .shep-rv-rel {{ font-size: 15px; font-weight: 600; color: var(--shep-text); }}
-{_PAGE} .shep-rv-from {{ display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-rv-rel {{ font-size: var(--shep-body-size); font-weight: 600; color: var(--shep-text); }}
+{_PAGE} .shep-rv-from {{ display: inline-flex; align-items: center; gap: 4px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-rv-from-ic {{ flex: none; }}
 {_PAGE} #shep-train-view-run .options {{ min-width: min(28rem, calc(100vw - 48px)); }}
 {_PAGE} #shep-train-view-run .options li {{ min-width: 100%; }}
 /* Details, at the header's end: its popover opens under it, aligned to the right. */
 {_PAGE} .shep-rv-tools {{ margin-left: auto; position: relative; }}
 {_PAGE} .shep-rv-pop {{ left: auto; right: 0; width: min(560px, calc(100vw - 48px)); }}
-{_PAGE} .shep-rv-pop .shep-kv {{ font-size: 14px; gap: 4px 14px; }}
-{_PAGE} .shep-rv-snap {{ font-size: 15px; color: var(--shep-text-2); overflow-wrap: anywhere; }}
+{_PAGE} .shep-rv-pop .shep-kv {{ font-size: var(--shep-key-size); gap: 4px 14px; }}
+{_PAGE} .shep-rv-snap {{ font-size: var(--shep-body-size); color: var(--shep-text-2); overflow-wrap: anywhere; }}
 {_PAGE} #shep-train-charts {{ padding: 8px 16px 6px !important; }}
-{_PAGE} .shep-rv-res {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 8px 16px; border-top: 1px solid var(--shep-border); font-size: 15px; color: var(--shep-text-2); }}
+{_PAGE} .shep-rv-res {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 8px 16px; border-top: 1px solid var(--shep-border); font-size: var(--shep-body-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-rv-res b {{ color: var(--shep-text); margin-right: 8px; }}
 {_PAGE} .shep-lock {{ flex: none; }}
 {_PAGE} .shep-html svg {{ display: inline-block; vertical-align: -2px; }}
@@ -5751,7 +5762,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 /* The chosen checkpoint's details: the one summary list in the drawer's panel, no box of its own
    (`parent_details_html`). */
 {_PAGE} #shep-train-parent-details:not(:has(.shep-ckpt)) {{ display: none !important; }}
-{_PAGE} .shep-ckpt .shep-kv {{ font-size: 14px; gap: 2px 14px; }}
+{_PAGE} .shep-ckpt .shep-kv {{ font-size: var(--shep-key-size); gap: 2px 14px; }}
 /* Extra epochs (when shown) beside Check checkpoint, above what the check says. */
 {_PAGE} .shep-train-check-row {{ align-items: flex-end !important; flex-wrap: wrap !important; gap: 8px 12px !important; }}
 {_PAGE} .shep-train-check-row > * {{ flex: 0 0 auto !important; width: auto !important; }}
@@ -5765,7 +5776,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 /* Step 3's prompt beside the button, its words wrapping in the row's rest (`CHECK_PROMPTS`); the
    check's answer under the row takes no room until there is one. */
 {_PAGE} .shep-train-check-row > #shep-train-check-prompt {{ flex: 1 1 180px !important; min-width: 0 !important; align-self: center !important; }}
-{_PAGE} #shep-train-check-prompt .shep-note {{ margin: 0; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} #shep-train-check-prompt .shep-note {{ margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} #continue_preview:not(:has(p, div)) {{ display: none !important; }}
 {_PAGE} #shep-train-parents-note {{ margin-top: -4px; }}
 /* The list's note and, at its end, the link to a typed path instead (R-49). */
@@ -5784,13 +5795,13 @@ PAGE_CSS = charts.CHART_CSS + f"""
    empty) and each label keeps its ⓘ on its line (R-ALIGN). */
 {_PAGE} #shep-train-params-bd .{NUMBER_GRID} .styler > .form {{ grid-template-columns: repeat(auto-fill, minmax(max(calc(var(--shep-w-num) + 2 * var(--input-padding, 10px) + 2 * var(--input-border-width, 1px)), calc({NUMBER_GRID_LABEL}ch + {HIT_TARGET}px + 4px)), 1fr)); }}
 {_PAGE} #shep-train-branch {{ gap: 4px !important; }}
-{_PAGE} #shep-train-branch-hd .shep-note {{ margin: 2px 0 0; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} #shep-train-branch-hd .shep-note {{ margin: 2px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 /* Device's three choices on one line: the row is its own. */
 {_PAGE} #shep-train-params-bd .gr-group #device {{ grid-column: 1 / -1; }}
 /* The Model accordion: its note and facts, then each section's heading over its fields. */
-{_PAGE} #shep-train-spec-facts .shep-note {{ margin: 0 0 6px; font-size: 14px; color: var(--shep-text-2); }}
-{_PAGE} .shep-train-spec-facts {{ font-size: 14px; gap: 2px 14px; }}
-{_PAGE} .shep-train-sub {{ margin: 6px 0 0; font-size: 15px; font-weight: 600; }}
+{_PAGE} #shep-train-spec-facts .shep-note {{ margin: 0 0 6px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
+{_PAGE} .shep-train-spec-facts {{ font-size: var(--shep-key-size); gap: 2px 14px; }}
+{_PAGE} .shep-train-sub {{ margin: 6px 0 0; font-size: var(--shep-body-size); font-weight: 600; }}
 /* The base form's line on what the operator set (decision S2) and Reset to reference: the
    shared row of words beside a control only while they are one line (`shep-beside-row`, the
    line's text the shared `.shep-setby`, `src/webui/style.py`). */
@@ -5823,7 +5834,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
   {_PAGE} #shep-train-drawer-bd {{ gap: 4px !important; }}
   {_PAGE} #shep-train-drawer-ft {{ padding: 8px 16px !important; }}
   {_PAGE} #shep-train-drawer-ft .html-container, {_PAGE} #shep-train-drawer-ft .shep-html {{ padding: 0 !important; }}
-  {_PAGE} #shep-train-drawer-bd .shep-cmp, {_PAGE} #shep-train-drawer-bd .shep-check {{ font-size: 14px; line-height: 1.4; }}
+  {_PAGE} #shep-train-drawer-bd .shep-cmp, {_PAGE} #shep-train-drawer-bd .shep-check {{ font-size: var(--shep-key-size); line-height: 1.4; }}
   {_PAGE} #shep-train-drawer-bd .shep-cmp p, {_PAGE} #shep-train-drawer-bd .shep-check p {{ margin-top: 2px; }}
   {_PAGE} #shep-train-drawer-bd .shep-check-h {{ margin-bottom: 2px; }}
   {_PAGE} #shep-train-drawer-bd .shep-inherit {{ margin-top: 4px; }}
@@ -5878,7 +5889,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
   {_PAGE} #shep-train-rv-top {{ min-height: 40px; padding-top: 4px !important; padding-bottom: 4px !important; }}
   {_PAGE} .shep-rv-res {{ padding-top: 6px; padding-bottom: 6px; }}
 }}
-{_PAGE} .shep-train-fold {{ margin-left: 12px; font-size: 15px; min-height: 24px; }}
+{_PAGE} .shep-train-fold {{ margin-left: 12px; font-size: var(--shep-body-size); min-height: 24px; }}
 {SIDE} {{ {_PAGE} .shep-train-fold {{ display: none; }} }}
 {STACK} {{
   {_PAGE} #shep-train-params:has(.shep-train-fold[aria-expanded="false"]) > #shep-train-params-bd {{ display: none !important; }}

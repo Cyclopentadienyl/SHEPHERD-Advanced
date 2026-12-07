@@ -1188,7 +1188,7 @@ _SHORT_JS = r"""async () => {
             recorded: shown('.shep-dx-tests'), synthetic: card.innerText.includes('synthetic data') },
     actions: { run: at('#shep-dx-run-btn'), details: at('#shep-dx-details-btn'),
                change: at('#shep-dx-change-btn'), stop: at('#shep-dx-stop-btn') },
-    footer: lines(q('.shep-rt .shep-st-w')),
+    footer: lines(q('.shep-rt')),
     inputs: {},
     identity: drawn(q('#shep-dx-identity')) ? q('#shep-dx-identity').innerText : null,
   };
@@ -1212,13 +1212,25 @@ _SHORT_JS = r"""async () => {
 #: enlarged again through 1536 x 760 back to the owner's.
 _SHORT_SIZES = ((1850, 960), (1280, 720), (1366, 768), (1536, 760), (1850, 960))
 
-#: Two environment warnings in the footer, the recheck's CPU run's (CUDA and
-#: cuVS), each in the probe's consequence-first words (`version_checker`).
-_TWO_WARNINGS = [
-    "No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0; check the "
-    "driver and CUDA libraries.",
-    "The GPU vector backend cannot be constructed: cuVS is installed but cupy is missing (Voyager on "
-    "the CPU is unaffected)."]
+def _two_warnings() -> dict:
+    """Two environment warnings in the footer, the recheck's CPU run's (CUDA and cuVS), as the
+    probe reports them since LR2e (`version_checker.probe_runtime`: ``issue_parts``, ``issues``
+    built from them): no CUDA device limits GPU training, so its consequence keeps a line; cuVS
+    without cupy limits nothing here and is the summary line, its words under Details ›. Two
+    lines, as the footer draws them (the recheck of the LR2 roots lane, NEW-1: the walks read a
+    ``.shep-st-w`` that LR2e's footer no longer draws, and stood the probe in with the shape
+    before it)."""
+    from src.utils.version_checker import NOTICE, UNAVAILABLE, Issue
+
+    issues = [
+        Issue("cuda", UNAVAILABLE, True, "GPU training",
+              "No CUDA device visible: GPU training is unavailable.",
+              "torch is built for CUDA 13.0.", "Check the driver and CUDA libraries."),
+        Issue("cupy", UNAVAILABLE, False, "the GPU vector backend",
+              "The GPU vector backend cannot be constructed: cuVS is installed but cupy is "
+              "missing.", "Voyager on the CPU is unaffected.")]
+    return {"status": NOTICE, "issues": [i.said() for i in issues],
+            "issue_parts": [{**i._asdict(), "details": list(i.details)} for i in issues]}
 
 
 def test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable(monkeypatch,
@@ -1254,7 +1266,6 @@ def test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable(mo
       identity drawer with the whole identity: the fingerprint and the data.
     Fails on d4209c4 (the fields region 8 px at 1280 x 600, the HPO box under
     the card's header)."""
-    from src.utils.version_checker import NOTICE
     from src.webui import app, shell
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, ui_problems, walk_ui
@@ -1264,7 +1275,7 @@ def test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable(mo
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
-    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": _TWO_WARNINGS})
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
     monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
     identities = {"disease": _served_identity(), "gene": _task_identity("gene_task"),
                   "patients_like_me": _task_identity("patients_like_me")}
@@ -1365,7 +1376,6 @@ def test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_vi
     at its centre. Fails on 90c375e (with no model at 1280 x 600 the card and
     Run took 296 px and the fields' floor 166 px of a 385 px column: the
     fields in a second scroll region)."""
-    from src.utils.version_checker import NOTICE
     from src.webui import app, shell
     from src.webui.app import mount_options
     from tests.fixtures.browser import READ_ONLY_HEADERS, node_with_playwright, ui_problems, walk_ui
@@ -1375,7 +1385,7 @@ def test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_vi
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
-    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": _TWO_WARNINGS})
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
     monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
     state = {"loaded": False, "operator": True}
     identity = _task_identity("patients_like_me")
@@ -1462,7 +1472,7 @@ _STOP_QUESTION_JS = r"""async () => {
     words: drawn(q('#shep-dx-stop-text')) ? q('#shep-dx-stop-text').innerText : '',
     question: at('#shep-dx-stop-text .shep-dx-stop-q'), now: at('#shep-dx-stop-now'),
     keep: at('#shep-dx-stop-keep'), run: at('#shep-dx-run-btn'),
-    footer: lines(q('.shep-rt .shep-st-w')), inputs: {},
+    footer: lines(q('.shep-rt')), inputs: {},
   };
   for (const s of ['#dx_hpo_terms textarea', '#dx_candidate_genes textarea', '#dx_reference_cohort input',
                    '#dx_patient_id input', '#dx_top_k input']) {
@@ -1663,7 +1673,6 @@ def test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_us
     Fails on 490587c (at 1280 x 600 two scroll regions in the input column,
     the fields 8 px and the HPO box's centre under the card's head; the
     actions drawn above the question)."""
-    from src.utils.version_checker import NOTICE
     from src.webui import app, shell
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node, ui_problems, walk_ui
@@ -1673,7 +1682,7 @@ def test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_us
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
-    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": _TWO_WARNINGS})
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
     monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
     identities = {"disease": _served_identity(), "gene": _task_identity("gene_task")}
     results = {"disease": _sample_result, "gene": _gene_result}
@@ -1996,6 +2005,74 @@ def test_other_http_errors_keep_their_message(monkeypatch):
     result = dp._call_diagnose(phenotypes=[SEIZURE])
 
     assert result == {"error": "API error: 500 — Internal Server Error"}
+
+
+#: An unexpected exception's text that must reach no reader: a server path, markup and the
+#: service's own address.
+_LEAK = "model read failed at /srv/models/gb10/model.pt <b>x</b> 127.0.0.1:8264"
+
+
+def test_an_unexpected_failure_reaches_the_page_in_safe_words_and_the_log_whole(monkeypatch,
+                                                                               caplog):
+    """**The regression** (the review of LR2b, R0-RV-SE-3 and R1-TL-5; fails on eff7330, which
+    drew ``Unexpected error: {e}``, the client's timeout with the service's host and port, and a
+    body the page could not read as it came). An exception on the way to the API: the shared
+    lead and what is known, its text in the service log with its traceback; a timeout: how long
+    the page waited, no result; a server's answer the page cannot read: its status in the
+    standard words, never the body (any server's page: a path, markup)."""
+    import logging
+
+    import requests
+
+    def broken(method, path, **kwargs):
+        raise RuntimeError(_LEAK)
+
+    monkeypatch.setattr(dp, "_self_request", broken)
+    with caplog.at_level(logging.ERROR, logger=dp.__name__):
+        said = dp._call_diagnose(phenotypes=[SEIZURE])["error"]
+    assert said == ("Unexpected error while processing. No diagnosis result came back. The "
+                    "error is written to the service log.")
+    assert _LEAK in caplog.text and "Traceback" in caplog.text
+
+    def slow(method, path, **kwargs):
+        raise requests.ReadTimeout("HTTPConnectionPool(host='127.0.0.1', port=8264): Read timed out.")
+
+    monkeypatch.setattr(dp, "_self_request", slow)
+    assert dp._call_diagnose(phenotypes=[SEIZURE])["error"] == (
+        "The API server did not answer within 30 seconds. No result is shown.")
+    monkeypatch.setattr(dp, "_self_request", lambda method, path, **kw: _response(
+        502, text=f"<html><body>{_LEAK}</body></html>"))
+    assert dp._call_diagnose(phenotypes=[SEIZURE])["error"] == "API error: 502 — Bad Gateway"
+
+
+def test_the_api_answers_an_unexpected_failure_without_its_text(monkeypatch, caplog):
+    """**The regression** (the same review: the route's catch-all sent ``Diagnosis failed:
+    {e}`` to every caller, the page among them). The route's own unexpected failure: its fixed
+    words, the exception in the service log; the page says them as the API's error."""
+    import logging
+
+    from fastapi.testclient import TestClient
+
+    from src.api import main as api_main
+    from src.api.routes import diagnose as route
+
+    class Broken:
+        def served_identity(self):
+            raise RuntimeError(_LEAK)
+
+    monkeypatch.setattr(api_main.app_state, "pipeline", Broken(), raising=False)
+    monkeypatch.setattr(api_main.app_state, "not_serving", None, raising=False)
+    with caplog.at_level(logging.ERROR):
+        response = TestClient(api_main.app).post("/api/v1/diagnose",
+                                                 json={"phenotypes": [SEIZURE], "top_k": 3})
+    assert response.status_code == 500, response.text
+    assert response.json()["error"] == route.DIAGNOSIS_FAILED
+    assert "/srv" not in response.text and "<b>" not in response.text
+    assert _LEAK in caplog.text
+    monkeypatch.setattr(dp, "_self_request", lambda method, path, **kw: _response(
+        500, response.json()))
+    assert dp._call_diagnose(phenotypes=[SEIZURE])["error"] == (
+        "API error: 500 — Diagnosis failed: an unexpected error, written to the service log.")
 
 
 def test_an_unknown_id_is_reported_and_not_counted(served):

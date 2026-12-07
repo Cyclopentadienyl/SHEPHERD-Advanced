@@ -608,5 +608,5 @@ def test_a_checkpoint_holding_arbitrary_objects_is_refused(api, workspace, tmp_p
     unsafe = tmp_path / "unsafe.pt"
     torch.save(contents, unsafe)
 
-    with pytest.raises(Exception, match="could not be read"):
+    with pytest.raises(Exception, match="cannot be read as a checkpoint"):
         _build(api, data_dir, unsafe)

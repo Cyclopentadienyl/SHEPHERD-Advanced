@@ -102,6 +102,7 @@ import logging
 import re
 import time
 from datetime import datetime
+from http import HTTPStatus
 from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
@@ -123,6 +124,7 @@ from src.webui.components import served_status
 from src.webui.components.chips import D8_SHORT
 from src.webui.components.help import (HIT_TARGET, KEY_FIRST_CLASS, REGION_CLASS, help_button,
                                        text_id)
+from src.webui.components.notify import UNEXPECTED_LEAD
 from src.webui.components.renderers import IDENTITY_BANNERS
 from src.webui.components.renderers import NOT_A_MEDICAL_DEVICE as _NOT_A_MEDICAL_DEVICE
 from src.webui.components.renderers import OPTION_CHARS
@@ -141,7 +143,7 @@ from src.webui.components.renderers import summary_list as _summary_list
 from src.webui.components.renderers import short_hex as _short_hex
 from src.webui.components.renderers import STATUS_MARKS as _STATUS_MARKS
 from src.webui.components.renderers import status_mark as _status_mark
-from src.webui.operator_access import operator_access
+from src.webui.operator_access import operator_access, refusal_html
 from src.webui.style import FOLD, FOLD_FLOOR, FOLD_ROOM, FOLDED_ATTR, SEG_WHOLE, SIDE, SIDE_SHORT, STACK
 
 logger = logging.getLogger(__name__)
@@ -374,13 +376,15 @@ def _call_diagnose(
     if reference_cohort is not None:
         payload["reference_cohort"] = reference_cohort
     try:
-        resp = _self_request("POST", "/api/v1/diagnose", json=payload, timeout=30)
+        resp = _self_request("POST", "/api/v1/diagnose", json=payload, timeout=_DIAGNOSE_SECONDS)
         resp.raise_for_status()
         return resp.json()
     except ServerAddressUnknownError as e:
         return {"error": str(e)}
     except requests.ConnectionError:
         return {"error": "API server not reachable. Is uvicorn running?"}
+    except requests.Timeout:
+        return {"error": _TIMED_OUT}
     except requests.HTTPError as e:
         if e.response.status_code == 422:
             return {"error": _describe_refused_request(e.response)}
@@ -389,9 +393,33 @@ def _call_diagnose(
             return {"error": refusal}
         said = _error_words(e.response)
         return {"error": f"API error: {e.response.status_code} — "
-                         f"{said if said is not None else e.response.text}"}
-    except Exception as e:
-        return {"error": f"Unexpected error: {e}"}
+                         f"{said if said is not None else _status_words(e.response.status_code)}"}
+    except Exception:  # noqa: BLE001 - an unexpected error: logged, said in the shared words
+        # The WebUI skill's §9b (the review of LR2b, R0-RV-SE-3): its text, which may name a
+        # server path or the service's own address, goes to the service log, never the page.
+        logger.exception("The diagnosis request failed unexpectedly")
+        return {"error": _UNEXPECTED}
+
+
+#: How long a diagnosis may take before the page stops waiting for it.
+_DIAGNOSE_SECONDS = 30
+#: A diagnosis the service did not answer in time: what is known (no result here), never the
+#: client's own exception text (it names the service's host and port).
+_TIMED_OUT = (f"The API server did not answer within {_DIAGNOSE_SECONDS} seconds. "
+              "No result is shown.")
+#: An unexpected error on the way (§9b): the shared lead, then what is known; its text is logged.
+_UNEXPECTED = (f"{UNEXPECTED_LEAD} No diagnosis result came back. "
+               "The error is written to the service log.")
+
+
+def _status_words(code: int) -> str:
+    """An HTTP status in its standard words ("Internal Server Error"), for a response whose
+    body says nothing this page can read; never the body itself, which may be any server's
+    page (a path, markup, a proxy's own text)."""
+    try:
+        return HTTPStatus(code).phrase
+    except ValueError:
+        return "no reason given"
 
 
 #: The codes the pipeline refuses a result with (`src.core.types.ResultRefused`)
@@ -3320,7 +3348,7 @@ def open_change(request: gr.Request) -> Dict[str, Any]:
     is read next, by the shared list's own refresh, which asks D8 again)."""
     access = operator_access(request)
     if not access.allowed:
-        return {"change_reason": f'<p class="shep-dx-why">{_e(access.refusal)}</p>',
+        return {"change_reason": refusal_html(access),
                 "change_drawer": gr.update(visible=False)}
     return {"change_drawer": gr.update(visible=True), "identity_drawer": gr.update(visible=False),
             "identity_view": {"open": False}}
@@ -3422,7 +3450,7 @@ def ask_stop_inference(access: Any, state: Any) -> Dict[str, Any]:
     if not access.allowed:
         return {**_stop_buttons(False), "stop_asked": _bound(text_for=offered),
                 "stop_notice": "",
-                "stop_text": f'<p class="shep-dx-why">{_e(access.refusal)}</p>'}
+                "stop_text": refusal_html(access)}
     if offered is None:
         return {**_stop_buttons(False), "stop_asked": _bound(text_for=None), "stop_notice": "",
                 "stop_text": _stop_said("Nothing to stop: the card shows no model serving. "
@@ -3471,7 +3499,7 @@ def confirm_stop_inference(access: Any, asked: Any, *, stop: Optional[Callable[.
     sha = sha if _is_digest(sha) else None
     if not access.allowed:
         return {**out, "stop_asked": _bound(notice_for=sha),
-                "stop_notice": f'<p class="shep-dx-why">{_e(access.refusal)}</p>'}
+                "stop_notice": refusal_html(access)}
     if sha is None:
         return {**out, "stop_asked": _bound(notice_for=None), "stop_notice": _stop_said(
             "Nothing was stopped: Stop inference was not asked for a model on this page.")}
@@ -4403,10 +4431,10 @@ PAGE_CSS = f"""
   align-items: center !important; }}
 {_TAB} .shep-dx-card-title {{ white-space: nowrap; }}
 {_TAB} .shep-dx-card-title {{ font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); }}
-{_TAB} .shep-dx-checked {{ font-size: 14px; color: var(--shep-text-2); white-space: nowrap; }}
-{_TAB} button.shep-dx-reread {{ border: 0; background: none; color: var(--shep-accent-text); font-size: 15px; cursor: pointer; padding: 0; line-height: 1;
+{_TAB} .shep-dx-checked {{ font-size: var(--shep-key-size); color: var(--shep-text-2); white-space: nowrap; }}
+{_TAB} button.shep-dx-reread {{ border: 0; background: none; color: var(--shep-accent-text); font-size: var(--shep-body-size); cursor: pointer; padding: 0; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; min-width: {HIT_TARGET}px; min-height: {HIT_TARGET}px; margin: -4px 0; border-radius: 6px; }}
-{_TAB} .shep-dx-card-bd {{ display: flex; flex-direction: column; gap: 1px; font-size: 15px; line-height: 1.3; }}
+{_TAB} .shep-dx-card-bd {{ display: flex; flex-direction: column; gap: 1px; font-size: var(--shep-body-size); line-height: 1.3; }}
 {_TAB} .shep-dx-card-bd p {{ margin: 0; }}
 {_TAB} .shep-dx-name {{ font-weight: 600; }}
 {_TAB} .shep-dx-sub {{ font-weight: 400; color: var(--shep-text-2); }}
@@ -4417,13 +4445,13 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-card-grey .shep-dx-name, {_TAB} .shep-dx-card-grey .shep-dx-line {{ color: var(--shep-grey-600); }}
 {_TAB} .shep-dx-card-grey .shep-fpv {{ font-weight: 400; color: var(--shep-grey-600); }}
 {_TAB} .shep-tag-dashed {{ border-style: dashed !important; }}
-{_TAB} .shep-dx-state {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 14px; color: var(--shep-grey-800); margin-bottom: 2px; }}
+{_TAB} .shep-dx-state {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--shep-key-size); color: var(--shep-grey-800); margin-bottom: 2px; }}
 {_TAB} .shep-dx-state .shep-dx-retry {{ height: 24px; padding: 0 6px; }}
 /* Nothing served: the backend's lead under the state, its whole reason one click away (the
    card's own Details ›, or its cause notice's, `diagnosis_card._serving_html`). */
 {_TAB} .shep-dx-serving .shep-st + .shep-st {{ margin-left: 8px; }}
 {_TAB} .shep-dx-serving .shep-dx-when {{ white-space: nowrap; }}
-{_TAB} .shep-dx-why-more {{ font-size: 14px; }}
+{_TAB} .shep-dx-why-more {{ font-size: var(--shep-key-size); }}
 {_TAB} :is(.shep-dx-why-more, .shep-nb-more) > .shep-dx-line {{ margin-top: 2px; color: var(--shep-grey-800); }}
 {_TAB} button.shep-dx-back {{ min-height: 24px; }}
 {_TAB} .shep-dx-change {{ display: flex; align-items: flex-start; gap: 8px; margin-bottom: 2px; padding: 4px 8px; }}
@@ -4451,11 +4479,11 @@ PAGE_CSS = f"""
   border-bottom: 1px solid var(--shep-red-200); margin: 0 -16px; padding: 4px 8px; }}
 {_TAB} .shep-dx-stop-row:has(.shep-dx-stop-q) {{ row-gap: 4px !important; }}
 {_TAB} #shep-dx-card:has(> #shep-dx-stop-row .shep-dx-stop-q) > .shep-dx-card-actions {{ display: none !important; }}
-{_TAB} .shep-dx-stop-said, {_TAB} .shep-dx-stop-mem {{ margin: 2px 0 0; font-size: 14px; }}
+{_TAB} .shep-dx-stop-said, {_TAB} .shep-dx-stop-mem {{ margin: 2px 0 0; font-size: var(--shep-key-size); }}
 /* The card's reasons stand under its actions, at its end edge: on a card wider than the measure (stacked)
    the reason's box, capped at the measure, keeps that edge too (it stood at the card's start, its words
    mid-card under no button; the read-only walk at 1080 x 1920 found Change model… with nothing said). */
-{_TAB} .shep-dx-why {{ margin: 2px 0 0 auto; font-size: 14px; color: var(--shep-text-2); text-align: right; }}
+{_TAB} .shep-dx-why {{ margin: 2px 0 0 auto; font-size: var(--shep-key-size); color: var(--shep-text-2); text-align: right; }}
 {_TAB} .shep-reason.shep-dx-why {{ justify-content: end; }}
 {_TAB} #shep-dx-run-why .shep-reason {{ margin: 0 16px 8px; }}
 {_TAB} .shep-dx-run {{ padding: 6px 16px !important; gap: 10px !important; flex-wrap: nowrap !important; align-items: stretch !important; }}
@@ -4470,18 +4498,18 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-results-hd .shep-panel-right b {{ color: var(--shep-text); }}
 {_TAB} .shep-dx-badge-row {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
 {_TAB} button.shep-dx-badge {{ display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 12px;
-  border-radius: 8px; border: 1px solid; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left; }}
+  border-radius: 8px; border: 1px solid; font: inherit; font-size: var(--shep-body-size); font-weight: 600; cursor: pointer; text-align: left; }}
 {_TAB} .shep-dx-badge-ok {{ background: var(--shep-green-50); border-color: var(--shep-green-200) !important; color: var(--shep-green-800); }}
 {_TAB} .shep-dx-badge-amber {{ background: var(--shep-amber-50); border-color: var(--shep-amber-300) !important; color: var(--shep-amber-800); }}
 {_TAB} .shep-dx-badge-grey {{ background: var(--shep-grey-50); border-color: var(--shep-grey-200) !important; color: var(--shep-grey-800); }}
 {_TAB} .shep-dx-u {{ text-decoration: underline; }}
-{_TAB} .shep-dx-badge-why {{ margin: 6px 0 0; font-size: 14px; color: var(--shep-text-2); }}
-{_TAB} .shep-dx-banner {{ display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 6px; margin: 0 0 8px; font-size: 15px; }}
+{_TAB} .shep-dx-badge-why {{ margin: 6px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
+{_TAB} .shep-dx-banner {{ display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 6px; margin: 0 0 8px; font-size: var(--shep-body-size); }}
 {_TAB} .shep-dx-banner button.shep-i {{ margin-left: auto; }}
 {_TAB} .shep-dx-banner-amber {{ background: var(--shep-amber-50); border: 1px solid var(--shep-amber-100); border-left: 4px solid var(--shep-amber-600); color: var(--shep-amber-800); }}
 {_TAB} .shep-dx-banner-red {{ background: var(--shep-red-50); border: 1px solid var(--shep-red-200); border-left: 4px solid var(--shep-red-700); color: var(--shep-red-700); }}
-{_TAB} .shep-dx-warnings {{ font-size: 14px; color: var(--shep-amber-800); margin: 0 0 8px; overflow-wrap: anywhere; }}
-{_TAB} .shep-dx-echo {{ font-size: 14px; color: var(--shep-text-2); margin: 2px 0 0; padding: 0; overflow-wrap: anywhere; }}
+{_TAB} .shep-dx-warnings {{ font-size: var(--shep-key-size); color: var(--shep-amber-800); margin: 0 0 8px; overflow-wrap: anywhere; }}
+{_TAB} .shep-dx-echo {{ font-size: var(--shep-key-size); color: var(--shep-text-2); margin: 2px 0 0; padding: 0; overflow-wrap: anywhere; }}
 {_TAB} .shep-dx-used {{ margin: 0 0 8px; overflow-wrap: anywhere; }}
 {_TAB} .shep-dx-why {{ color: var(--shep-text-2); }}
 {_TAB} .shep-dx-tbl-wrap {{ margin: 0; }}
@@ -4498,7 +4526,7 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-task-box {{ gap: 0 !important; }}
 {_TAB} #shep-dx-change-ws {{ flex: 1 1 100% !important; margin-top: -4px; }}
 {_TAB} #shep-dx-change-ws:not(:has(.shep-ws-line)) {{ display: none !important; }}
-{_TAB} .shep-dx-kind {{ margin: 0 0 8px; font-size: 14px; color: var(--shep-text-2); }}
+{_TAB} .shep-dx-kind {{ margin: 0 0 8px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} .shep-dx-tbl tbody tr[data-key] {{ cursor: pointer; }}
 {_TAB} .shep-dx-tbl tbody tr.shep-on td.shep-dx-dis {{ color: var(--shep-accent-text); font-weight: 600; }}
 {_TAB} .shep-dx-clamp {{ display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }}
@@ -4508,7 +4536,7 @@ PAGE_CSS = f"""
    heading at 1280-1366 and its padding 8 px off at 390, a near miss of the edge. */
 {_TAB} .shep-dx-empty {{ max-width: var(--shep-measure); text-align: start; color: var(--shep-text-2); padding: 24px 0; }}
 {_TAB} .shep-dx-empty p {{ margin: 4px 0; }}
-{_TAB} .shep-dx-empty-h {{ font-size: 15px; font-weight: 600; color: var(--shep-text); }}
+{_TAB} .shep-dx-empty-h {{ font-size: var(--shep-body-size); font-weight: 600; color: var(--shep-text); }}
 {_TAB} .shep-dx-notice p {{ margin: 0 0 6px; }}
 {_TAB} .shep-dx-error {{ color: var(--shep-red-700); overflow-wrap: anywhere; }}
 {_TAB} .shep-dx-warn {{ color: var(--shep-amber-800); }}
@@ -4517,11 +4545,11 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-device {{ flex-basis: 100% !important; }}
 /* No result, no exports: their ⓘ goes with them (Gradio's "hidden" class). */
 {_TAB} #shep-dx-results-ft:has(#shep-dx-export-csv.hidden) #shep-dx-exports-help {{ display: none !important; }}
-{_TAB} .shep-dx-device {{ margin: 0; font-size: 14px; color: var(--shep-text-2); }}
+{_TAB} .shep-dx-device {{ margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} .shep-dx-det-hd {{ flex-direction: column; align-items: flex-start !important; gap: 2px !important; }}
 {_TAB} .shep-dx-det-hd h2 {{ display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }}
-{_TAB} .shep-dx-rank {{ font-size: 14px; font-weight: 600; color: var(--shep-accent-text); background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); border-radius: 6px; padding: 1px 7px; }}
-{_TAB} .shep-dx-det-sub {{ margin: 0; font-size: 14px; color: var(--shep-text-2); }}
+{_TAB} .shep-dx-rank {{ font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-accent-text); background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); border-radius: 6px; padding: 1px 7px; }}
+{_TAB} .shep-dx-det-sub {{ margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} #shep-dx-seg {{ padding: 10px 16px 0 !important; }}
 {_TAB} .shep-dx-off {{ display: none !important; }}
 {_TAB} .shep-dx-ev-label {{ margin: 0 0 8px; }}
@@ -4530,18 +4558,18 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-ev {{ margin: 0 0 8px; }}
 {_TAB} .shep-dx-ev-why {{ margin: 0 0 8px; color: var(--shep-text-2); overflow-wrap: anywhere; }}
 {_TAB} .shep-dx-ev-more p {{ margin: 4px 0 0; color: var(--shep-text-2); overflow-wrap: anywhere; }}
-{_TAB} .shep-dx-id {{ font-size: 14px; color: var(--shep-muted); }}
-{_TAB} #shep-dx-details-body p.shep-dx-sub-h {{ margin: 8px 0 4px; font-size: 14px; }}
+{_TAB} .shep-dx-id {{ font-size: var(--shep-key-size); color: var(--shep-muted); }}
+{_TAB} #shep-dx-details-body p.shep-dx-sub-h {{ margin: 8px 0 4px; font-size: var(--shep-key-size); }}
 {_TAB} .shep-dx-step {{ display: inline-block; border: 1px solid var(--shep-border); border-radius: 6px; padding: 1px 6px; background: var(--shep-panel-2); }}
 {_TAB} .shep-dx-paths-more > summary {{ margin: 2px 0 6px; }}
 {_TAB} .shep-dx-genes {{ display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }}
-{_TAB} .shep-dx-gene {{ font-size: 14px; border: 1px solid var(--shep-accent-100); background: var(--shep-accent-50); border-radius: 6px; padding: 2px 8px; }}
+{_TAB} .shep-dx-gene {{ font-size: var(--shep-key-size); border: 1px solid var(--shep-accent-100); background: var(--shep-accent-50); border-radius: 6px; padding: 2px 8px; }}
 {_TAB} .shep-dx-list, {_TAB} .shep-dx-paths {{ margin: 0 0 8px; padding-left: 22px; }}
 {_TAB} .shep-dx-paths li {{ margin: 0 0 6px; overflow-wrap: anywhere; }}
 {_TAB} .shep-dx-arrow {{ color: var(--shep-muted); }}
 {_TAB} #shep-dx-details-ft {{ border-top: 1px solid var(--shep-border); }}
-{_TAB} .shep-dx-det-ft {{ display: flex; align-items: center; gap: 4px; padding: 10px 16px; font-size: 14px; color: var(--shep-text-2); }}
-{_TAB} #shep-dx-explanation {{ font-size: 15px; }}
+{_TAB} .shep-dx-det-ft {{ display: flex; align-items: center; gap: 4px; padding: 10px 16px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
+{_TAB} #shep-dx-explanation {{ font-size: var(--shep-body-size); }}
 /* The written explanation (the Markdown view) is drawn while the Explanation view's fold is
    open, right under its summary (R-1b, `explanation_html`). */
 {_TAB} #shep-dx-details-bd:has(details.shep-dx-written:not([open])) #shep-dx-explanation {{ display: none !important; }}
@@ -4555,26 +4583,26 @@ PAGE_CSS = f"""
    labels in an ellipsis in a phone's 324 px, and wrapping left one alone on a line). */
 {_TAB} .shep-dx-drawer-hd > *, {_TAB} #shep-dx-change-task {{ flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; }}
 {_TAB} .shep-dx-drawer-hd h2 {{ font-size: var(--shep-title-size); font-weight: 600; margin: 0; display: inline; }}
-{_TAB} .shep-dx-drawer-note {{ margin-left: 10px; font-size: 14px; color: var(--shep-text-2); }}
+{_TAB} .shep-dx-drawer-note {{ margin-left: 10px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} #shep-dx-identity-close, {_TAB} #shep-dx-change-close {{ margin-left: auto; }}
 {_TAB} button.shep-dx-close {{ border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--shep-text-2); padding: 0 4px; }}
-{_TAB} .shep-dx-boundary {{ margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--shep-border); font-size: 14px; color: var(--shep-text-2); }}
+{_TAB} .shep-dx-boundary {{ margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--shep-border); font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} .shep-dx-boundary p {{ margin: 0 0 6px; }}
 {_TAB} .shep-dx-digests {{ display: flex; flex-direction: column; gap: 8px; }}
 {_TAB} .shep-dx-digests-h {{ margin: 4px 0 0; }}
-{_TAB} #shep-dx-id-result table {{ font-size: 14px; table-layout: fixed; width: 100%; }}
+{_TAB} #shep-dx-id-result table {{ font-size: var(--shep-key-size); table-layout: fixed; width: 100%; }}
 {_TAB} #shep-dx-id-result td, {_TAB} #shep-dx-id-result th {{ overflow-wrap: anywhere; vertical-align: top; }}
 /* A code chip is text in its line, breaking only where it must (M5-3: Gradio
    draws a Markdown chip as an inline flex box, a box a line may break before,
    which left "(" alone: "Knowledge graph (" / "kg.json)"). */
 {_TAB} #shep-dx-id-result code {{ display: inline; white-space: normal; word-break: normal;
   overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }}
-{_TAB} #shep-dx-id-result p {{ font-size: 15px; }}
+{_TAB} #shep-dx-id-result p {{ font-size: var(--shep-body-size); }}
 /* "This result": the answer first, the parts that differ, then the result's
    own identity as one summary list. */
 {_TAB} .shep-dx-result-id {{ display: flex; flex-direction: column; gap: 8px; }}
 {_TAB} .shep-dx-result-id p.shep-dx-lead, {_TAB} .shep-dx-result-id p.shep-dx-sub-h {{ margin: 0; }}
-{_TAB} .shep-dx-result-id .shep-kv {{ font-size: 14px; }}
+{_TAB} .shep-dx-result-id .shep-kv {{ font-size: var(--shep-key-size); }}
 {_TAB} .shep-dx-result-id .shep-dx-now {{ display: block; margin-top: 2px; }}
 {_TAB} .shep-dx-result-id .shep-dx-now-k {{ font-weight: 600; }}
 /* The drawers' Model Facts take the one summary list's columns
@@ -4619,7 +4647,7 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-change .shep-model-foot > #shep-dx-change-cancel {{ grid-area: 1 / 2; }}
 {_TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-reason {{ grid-area: 2 / 1 / 3 / -1; min-width: 0 !important; width: auto !important; }}
 {_TAB} #shep-dx-change .shep-model-foot > #shep-models-clinical-note {{ grid-area: 3 / 1 / 4 / -1; min-width: 0 !important; width: auto !important; }}
-{_TAB} #shep-models-clinical-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: 14px; }}
+{_TAB} #shep-models-clinical-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: var(--shep-key-size); }}
 {_TAB} #shep-dx-change .shep-model-confirm-box > .row > button {{ flex: 0 0 auto !important; white-space: nowrap; }}
 {_TAB} #shep-dx-change .shep-model-list:has(.shep-model-confirm-box) > .shep-model-foot {{ display: none !important; }}
 {_TAB} #shep-dx-change .shep-confirm .shep-ftbl th, {_TAB} #shep-dx-change .shep-confirm .shep-ftbl td {{ padding-top: 5px; padding-bottom: 5px; }}
@@ -4643,9 +4671,9 @@ PAGE_CSS = f"""
     overflow: hidden; text-overflow: ellipsis; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-sub .shep-fact {{ display: inline; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] > .shep-dx-card-actions {{ row-gap: 4px !important; margin-top: 0; }}
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-change-why:not(:has(.shep-dx-why)),
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-row:not(:has(.shep-dx-stop-q, .shep-dx-why, button:not(.{VIEW_OFF}))),
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-notice:not(:has(.shep-dx-stop-said, .shep-dx-stop-mem, .shep-dx-why)) {{
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-change-why:not(:has(.shep-dx-why, .shep-nb)),
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-row:not(:has(.shep-dx-stop-q, .shep-dx-why, .shep-nb, button:not(.{VIEW_OFF}))),
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-notice:not(:has(.shep-dx-stop-said, .shep-dx-stop-mem, .shep-dx-why, .shep-nb)) {{
     display: none !important; }}
   {_TAB} .shep-dx-drawer {{ position: absolute !important; top: 0; bottom: 0; z-index: 20; }}
   {_TAB} #shep-dx-identity {{ right: 0; width: max(600px, calc((100% - var(--dx-in-w) - 32px) * 4 / 9 + 16px)); }}

@@ -290,6 +290,17 @@ page (one exception, recorded after this list):
   Evaluation data view of its workspace, with ``"return_to": "test"``, and
   opens Datasets, which takes it and clears it as it opens.
 
+**Toasts and unexpected errors** (LR2b; the WebUI skill's §9a, §9b): a page raises a
+toast only through `notify.announce` (what happened, never a level; no page calls
+``gr.Info`` and the like itself), and only from a queued event. A job that changed while
+the reader was elsewhere is announced by `notify.away_notices`: a hidden job-marks box a
+poll that already reads the job records writes (`notify.job_marks`), whose one queued
+listener runs on its change only (LR3a wires Training's job on it, LR4 the others). An
+exception a listener does not catch is the mount's guard's (`notify.guard_listeners`): it
+goes to the service log, and the listener's own line (its progress line, else its one HTML
+output) draws the shared unexpected-error notice. The shell places Gradio's ``.toast-wrap``
+under the header and off the control in use (its head script's ``toasts()``).
+
 **The one exception to "nothing else of another page"**: Fine-tune is
 Training's second form (README §1: a base, then its task children; §8: "base
 training and Fine-tune separately"). `finetune_page` uses `training_console`'s
@@ -349,7 +360,7 @@ from src.webui.components.renderers import KEEP_OPEN_JS, RENDERER_HELP
 from src.webui.style import (FADE_VAR, FIT, FIT_LEAST, FIT_WANT, FIT_WIDE, FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, FOLD, FOLD_FLOOR,
                               FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, RUNNING_LINE, RUNNING_MARK, SEG_WHOLE,
                               SHORT_ATTR,
-                              SHORT_BELOW, STACK_FLOOR_WIDTH)
+                              SHORT_BELOW, STACK_FLOOR_WIDTH, TOAST_BOTTOM_VAR, TOAST_TOP_VAR, TOASTS_ATTR)
 
 BRAND = "SHEPHERD-Advanced"
 
@@ -1953,11 +1964,98 @@ _SHELL_JS = r"""
   document.addEventListener('mouseover', titleAt, true);
   document.addEventListener('focusin', titleAt, true);
   document.addEventListener('input', titleAt, true);
+  // **Where the toasts sit** (LR2b; the WebUI skill's §9a; `style.py`'s toast rule): Gradio's
+  // one `.toast-wrap` under the header (its bottom, __TOAST_TOP__, so no toast covers the chips
+  // or Settings), and on the runtime footer's top (__TOASTS__="low", the footer's height in
+  // view, __TOAST_BOTTOM__) while the control in use, the focused one or the one last pressed
+  // (a click does not focus a button in every browser), lies under a toast where it is; back
+  // under the header when that control lies under it on the footer. A control under it both
+  // ways keeps it where it is. A press counts only until the focus or the keyboard moves on,
+  // and with no toast shown the wrap goes back under the header, so each toast is judged from
+  // there (the review of LR2b: a control pressed long before held a toast over the focused
+  // one). A toast takes no focus, and its arrival lays nothing out (`LAYS_NOTHING`): only this
+  // is measured again, then once more when its slide-in has ended, and again as the page or a
+  // region scrolls while a toast is shown (the header's bottom moves with it: the same
+  // review, a toast raised with the header scrolled away stayed over it once scrolled back).
+  var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap', pressed = null;
+  var IN_USE = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [tabindex]';
+  function headBottom() {
+    var parts = document.querySelectorAll('#shep-brand, #shep-chips, #shep-nav > .tab-wrapper, #shep-research-nav > .tab-wrapper');
+    var bottom = 0;
+    for (var i = 0; i < parts.length; i++) {
+      var r = parts[i].getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) { bottom = Math.max(bottom, r.bottom); }
+    }
+    return Math.max(0, Math.round(bottom));
+  }
+  // The window's bottom, read here for this fixed overlay's place alone (it marks no layout:
+  // the layout pass reads the window's size in area() only).
+  function viewBottom() { return window.innerHeight; }
+  function footRoom(bottom) {
+    var foot = document.getElementById('runtime_footer');
+    var r = foot ? foot.getBoundingClientRect() : null;
+    return r && r.height > 0 && r.top < bottom ? Math.max(0, Math.round(bottom - r.top)) : 0;
+  }
+  function overlaps(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
+  function inUse() {
+    var found = [], focused = document.activeElement;
+    if (focused && focused !== document.body && focused !== document.documentElement && !focused.closest(TOAST_WRAP)) { found.push(focused); }
+    if (pressed && pressed.isConnected && found.indexOf(pressed) < 0) { found.push(pressed); }
+    var boxes = [];
+    for (var i = 0; i < found.length; i++) {
+      var r = found[i].getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) { boxes.push(r); }
+    }
+    return boxes;
+  }
+  function toasts() {
+    var root = document.documentElement, top = headBottom(), bottom = viewBottom(), room = footRoom(bottom);
+    root.style.setProperty('__TOAST_TOP__', top + 'px');
+    root.style.setProperty('__TOAST_BOTTOM__', room + 'px');
+    var wrap = document.querySelector(TOAST_WRAP);
+    var items = wrap ? wrap.querySelectorAll('.toast-body') : [];
+    if (!items.length) { root.removeAttribute(TOASTS); return; }
+    var box = null;
+    for (var i = 0; i < items.length; i++) {
+      var r = items[i].getBoundingClientRect();
+      box = box ? {left: Math.min(box.left, r.left), right: Math.max(box.right, r.right),
+                   top: Math.min(box.top, r.top), bottom: Math.max(box.bottom, r.bottom)}
+                : {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+    }
+    var used = inUse(), hit = function (b) { return used.some(function (u) { return overlaps(b, u); }); };
+    if (!hit(box)) { return; }
+    var low = root.getAttribute(TOASTS) === 'low', gap = 8;
+    var shift = low ? (top + gap) - box.top : (bottom - room - gap) - box.bottom;
+    if (hit({left: box.left, right: box.right, top: box.top + shift, bottom: box.bottom + shift})) { return; }
+    if (low) { root.removeAttribute(TOASTS); } else { root.setAttribute(TOASTS, 'low'); }
+  }
+  var placing = false;
+  function toastsSoon() {
+    if (placing) { return; }
+    placing = true;
+    requestAnimationFrame(function () { placing = false; toasts(); });
+    setTimeout(toasts, 400);
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var c = e.target && e.target.closest ? e.target.closest(IN_USE) : null;
+    if (c && !c.closest(TOAST_WRAP)) { pressed = c; }
+  }, true);
+  document.addEventListener('focusin', function (e) {
+    if (pressed && e.target !== pressed && !(e.target.closest && e.target.closest(TOAST_WRAP))
+        && !pressed.contains(e.target)) { pressed = null; }
+    toastsSoon();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (pressed && !(e.target && e.target.closest && e.target.closest(TOAST_WRAP))) { pressed = null; }
+  }, true);
+  document.addEventListener('scroll', function () {
+    if (document.querySelector(TOAST_WRAP + ' .toast-body')) { toastsSoon(); }
+  }, true);
   var queued = false;
   function update() {
     if (queued) { return; }
     queued = true;
-    requestAnimationFrame(function () { queued = false; title(); labels(); stage(); layout(); titles(); });
+    requestAnimationFrame(function () { queued = false; title(); labels(); stage(); layout(); titles(); toasts(); });
   }
   // Gradio's status tracker (each output's progress overlay, hidden for a hidden progress)
   // changes on every event sent, a timer's poll included: its own nodes lay nothing out, so a
@@ -1967,7 +2065,7 @@ _SHELL_JS = r"""
   // out again under a region the reader had scrolled, and the region went back to its top (the
   // L8 close's final fix: Training at 1366 x 768, a ⓘ's preview re-placed as Parameters scrolled
   // to "Reset to reference", the focused Reset left under the edge).
-  var LAYS_NOTHING = '[data-testid="status-tracker"], #shep-help-bubble';
+  var LAYS_NOTHING = '[data-testid="status-tracker"], #shep-help-bubble, .toast-wrap';
   function laysOut(records) {
     for (var i = 0; i < records.length; i++) {
       var t = records[i].target;
@@ -1978,7 +2076,18 @@ _SHELL_JS = r"""
   }
   // A page shown, a panel shown or hidden (a drawer; Gradio's hidden class),
   // the page's own class that changes its panels: each lays the page out again.
-  new MutationObserver(function (records) { if (laysOut(records)) { update(); } })
+  function toastsChanged(records) {
+    for (var i = 0; i < records.length; i++) {
+      var t = records[i].target;
+      var el = t && t.nodeType === 1 ? t : (t ? t.parentElement : null);
+      if (el && el.closest(TOAST_WRAP)) { return true; }
+    }
+    return false;
+  }
+  new MutationObserver(function (records) {
+    if (toastsChanged(records)) { toastsSoon(); }
+    if (laysOut(records)) { update(); }
+  })
     .observe(document.documentElement,
       {childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'class']});
   window.addEventListener('resize', update);
@@ -2137,6 +2246,8 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__FADE_VAR__", FADE_VAR)
               .replace("__GO__", as_json_for_script({k: list(v) for k, v in GO_TARGETS.items()}))
               .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS)
+              .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR)
+              .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
               + "</script>")
 
 

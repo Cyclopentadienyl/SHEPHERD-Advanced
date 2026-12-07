@@ -210,6 +210,13 @@ FOLD_FLOOR = "--shep-fold-floor"
 FOLD_PART = "shep-fold-part"
 FOLDED_ATTR = "data-shep-folded"
 
+#: **Where Gradio's toasts sit** (LR2b; the WebUI skill's §9a; `shell.py`'s toast rule): the
+#: header's bottom and the runtime footer's height in view, written by the shell's pass, and the
+#: root's mark that moves the toasts onto the footer while the control in use lies under them.
+TOASTS_ATTR = "data-shep-toasts"
+TOAST_TOP_VAR = "--shep-toast-top"
+TOAST_BOTTOM_VAR = "--shep-toast-bottom"
+
 SHELL_CSS = """
 :root {
   --shep-bg: #f3f4f7; --shep-panel: #ffffff; --shep-panel-2: #f8f9fb;
@@ -243,10 +250,15 @@ SHELL_CSS = """
   --shep-disabled-bg: var(--shep-grey-50); --shep-disabled-border: var(--shep-grey-200);
   --shep-disabled-text: var(--shep-grey-600);
   /* The one type scale (the WebUI skill's §2): a region's title, body and
-     values, keys and meta; two weights; one field-label style. */
-  --shep-title-size: 20px; --shep-body-size: 15px; --shep-key-size: 14px;
+     values, keys and meta; two weights; one field-label style. In rem, so every
+     text follows the reader's default font size (LR-S O4, LR2h): 20, 15 and 14 px
+     at the browser's default 16 px, doubled at 32 px; the 14 px floor is 0.875rem.
+     Every style sheet's font size is one of these tokens (the theme's text sizes,
+     `app.TEXT_SIZE`, are the same three); none sets the root's size, and no page
+     converts a size of its own. */
+  --shep-title-size: 1.25rem; --shep-body-size: 0.9375rem; --shep-key-size: 0.875rem;
   --shep-weight-strong: 600;
-  --shep-label-size: 14px; --shep-label-weight: 600; --shep-label-color: var(--shep-text);
+  --shep-label-size: var(--shep-key-size); --shep-label-weight: 600; --shep-label-color: var(--shep-text);
   /* **A field's width by its role** (R-WIDTH, the owner's D12 of 2026-11-24), in ``ch`` of each
      field's own type: a short number modest, a name wider, a path and a search growing from a
      floor with their container. A choice keeps its longest option (``OPTION_CHARS``). */
@@ -287,7 +299,7 @@ SHELL_CSS = """
 :root { color-scheme: light; }
 body, gradio-app, .gradio-container { background: var(--shep-bg) !important; }
 body { color: var(--shep-text); }
-.gradio-container { font-size: 15px; color: var(--shep-text); }
+.gradio-container { font-size: var(--shep-body-size); color: var(--shep-text); }
 /* **Every text that wraps breaks prettily** (the text brief's §4; the sweep's L7 check, D13): the
    wrap style is inherited, so one rule at the dashboard's root reaches every paragraph, reason,
    table cell, summary value and link, and the browser may rebalance a text's last lines so one
@@ -301,8 +313,8 @@ body { color: var(--shep-text); }
 /* The header runs edge to edge; each page pads itself. */
 .gradio-container > .main { padding: 0 !important; }
 .gradio-container > .main > .wrap, .gradio-container .contain { padding: 0 !important; max-width: none !important; }
-.gradio-container sub, .gradio-container small { font-size: 14px; vertical-align: baseline; }
-.gradio-container code { font-family: var(--shep-mono) !important; font-size: 14px; font-size-adjust: var(--shep-mono-adjust); }
+.gradio-container sub, .gradio-container small { font-size: var(--shep-key-size); vertical-align: baseline; }
+.gradio-container code { font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); font-size-adjust: var(--shep-mono-adjust); }
 /* **Monospace where a page asks for it** (M7): a literal token, a log, an identifier. Two
    classes, so the mount's rule that draws everything in Plex Sans (`app.DASHBOARD_CSS`,
    ``.gradio-container *``) does not win over it. */
@@ -352,7 +364,7 @@ gradio-app { min-width: calc(var(__FLOOR_VAR__, __FLOOR_W__px) - (100vw - 100%))
    info colour, the lock problem the error's cross. */
 .shep-chip {
   display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 2px; border-radius: 999px;
-  font-size: 14px; line-height: 1; white-space: nowrap; border: 1px solid transparent;
+  font-size: var(--shep-key-size); line-height: 1; white-space: nowrap; border: 1px solid transparent;
   background: none; color: var(--shep-text-2); max-width: 100%;
 }
 /* A chip naming a long holder (the GPU lock's command, pid and start) ends its words in an
@@ -387,7 +399,7 @@ gradio-app { min-width: calc(var(__FLOOR_VAR__, __FLOOR_W__px) - (100vw - 100%))
 #shep-nav > .tab-wrapper > .tab-container::after { display: none; }
 #shep-nav > .tab-wrapper > .tab-container > button[role="tab"] {
   height: 36px; padding: 0 16px; border: 1px solid var(--shep-border-2); background: #fff;
-  font-size: 15px; font-weight: 400; color: var(--shep-text-2); border-radius: 0; overflow: visible;
+  font-size: var(--shep-body-size); font-weight: 400; color: var(--shep-text-2); border-radius: 0; overflow: visible;
 }
 #shep-nav > .tab-wrapper > .tab-container > button[role="tab"]:first-of-type { border-radius: 9px 0 0 9px; }
 #shep-nav > .tab-wrapper > .tab-container > button[role="tab"] + button[role="tab"] { border-left: 0; border-radius: 0 9px 9px 0; }
@@ -395,7 +407,7 @@ gradio-app { min-width: calc(var(__FLOOR_VAR__, __FLOOR_W__px) - (100vw - 100%))
 #shep-nav > .tab-wrapper .right-tab-group { flex-wrap: nowrap; }
 #shep-nav > .tab-wrapper .right-tab-group > button[role="tab"] {
   height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px;
-  font-size: 15px; font-weight: 400; color: var(--shep-text-2); overflow: visible;
+  font-size: var(--shep-body-size); font-weight: 400; color: var(--shep-text-2); overflow: visible;
 }
 #shep-nav > .tab-wrapper .right-tab-group > button[role="tab"]::before,
 #shep-nav > .tab-wrapper .right-tab-group > button[role="tab"]::after { display: none !important; }
@@ -448,7 +460,7 @@ gradio-app { min-width: calc(var(__FLOOR_VAR__, __FLOOR_W__px) - (100vw - 100%))
 }
 #shep-research-nav > .tab-wrapper > .tab-container::after { display: none; }
 #shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"] {
-  height: var(--shep-tab-h); padding: 0 12px; font-size: 15px; font-weight: 400; color: var(--shep-text-2);
+  height: var(--shep-tab-h); padding: 0 12px; font-size: var(--shep-body-size); font-weight: 400; color: var(--shep-text-2);
   border-top: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; overflow: visible;
 }
 /* A tab under the pointer: a fill and darker text, never a line under it, so
@@ -479,7 +491,7 @@ gradio-app { min-width: calc(var(__FLOOR_VAR__, __FLOOR_W__px) - (100vw - 100%))
 
 /* ---------------------------------------------------------------- in-page segmented control (third style) */
 .shep-seg .wrap { display: inline-flex !important; gap: 2px !important; padding: 3px; border: 1px solid var(--shep-grey-200); border-radius: 8px; background: var(--shep-grey-50); }
-.shep-seg .wrap label { border: 1px solid transparent !important; border-radius: 6px !important; background: none !important; box-shadow: none !important; padding: 5px 12px !important; font-size: 15px; font-weight: 400; }
+.shep-seg .wrap label { border: 1px solid transparent !important; border-radius: 6px !important; background: none !important; box-shadow: none !important; padding: 5px 12px !important; font-size: var(--shep-body-size); font-weight: 400; }
 .shep-seg .wrap label { color: var(--shep-text-2) !important; }
 .shep-seg .wrap label.selected { background: #fff !important; border-color: var(--shep-grey-200) !important; box-shadow: 0 1px 2px rgba(20,24,40,.12) !important; font-weight: 600; color: var(--shep-text) !important; }
 .shep-seg .wrap label span { color: inherit !important; }
@@ -622,10 +634,10 @@ body .gradio-container .wrap:has(> .wrap-inner input:disabled):hover {
 
 /* ---------------------------------------------------------------- shared pieces */
 .shep-muted { color: var(--shep-muted); }
-.shep-note { font-size: 14px; color: var(--shep-muted); max-width: var(--shep-measure); }
+.shep-note { font-size: var(--shep-key-size); color: var(--shep-muted); max-width: var(--shep-measure); }
 /* A note in a span (beside a button) keeps the measure too: as an inline box it took none. */
 span.shep-note { display: inline-block; }
-.shep-note p { font-size: 14px; }
+.shep-note p { font-size: var(--shep-key-size); }
 .shep-sep { color: var(--shep-border-2); }
 /* A fact of a " · " chain (`renderers.chain_html`): one unit, moved to the next line whole where
    its line cannot hold it, wrapped inside only when it is wider than a line (L7 SW-LK7). */
@@ -646,21 +658,22 @@ span.shep-note { display: inline-block; }
    two lines, Fine-tune's did not, Training kept its own copy of this rule). */
 .shep-ds-marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; vertical-align: middle; }
 .shep-nowrap { white-space: nowrap; }
-/* A name drawn in pieces (`renderers.name_pieces_html`): each piece on one line, a line breaking
-   only before the name's own separators, a piece longer than its box broken as the last resort. */
+/* A name drawn in pieces (`renderers.name_pieces_html`): a line breaking only before the name's
+   own separators (its <wbr>), never after a hyphen (`renderers._piece_html` draws a hyphen with
+   the character after it as one nowrap span), and a piece wider than its box broken inside as
+   the last resort, never drawn past it (LR2a: the pieces were nowrap bars). */
 .shep-brk { overflow-wrap: break-word; }
-.shep-brk > span { white-space: nowrap; }
 .shep-w600 { font-weight: 600; }
-.shep-sub { font-size: 14px; color: var(--shep-text-2); }
+.shep-sub { font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .shep-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .shep-fp { white-space: nowrap; }
 .shep-fpk { color: var(--shep-text-2); }
-.shep-fpv { font-family: var(--shep-mono) !important; font-weight: 600; color: var(--shep-text); font-size: 14px; }
-.shep-full { font-family: var(--shep-mono) !important; font-size: 14px; overflow-wrap: anywhere; word-break: break-all; }
+.shep-fpv { font-family: var(--shep-mono) !important; font-weight: 600; color: var(--shep-text); font-size: var(--shep-key-size); }
+.shep-full { font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); overflow-wrap: anywhere; word-break: break-all; }
 .shep-tag {
   display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px;
-  font-size: 14px; white-space: nowrap; border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text-2);
+  font-size: var(--shep-key-size); white-space: nowrap; border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text-2);
   vertical-align: middle;
 }
 .shep-tag-amber { background: var(--shep-amber-50); border-color: var(--shep-amber-300); color: var(--shep-amber-800); }
@@ -680,7 +693,7 @@ span.shep-note { display: inline-block; }
 /* The shape is inline, never an atomic box: a line may break after an atomic inline whatever
    follows it, so a line parted "●" from "verified" (the sweep's L7, SW-LK7); inline, with the no-break
    space after it (`renderers.MARK_SPACE`), its word starts on its line. */
-.shep-st-shape { display: inline; margin-right: 4px; font-size: 15px; line-height: 1; }
+.shep-st-shape { display: inline; margin-right: 4px; font-size: var(--shep-body-size); line-height: 1; }
 .shep-st > .shep-spinner { margin-right: 6px; }
 /* The space between the shape and the word (`renderers.MARK_SPACE`): in the text, so a copy reads
    "○ Saved", of no width, so the shape's margin draws the gap as before. In a chip the shape, space
@@ -697,7 +710,7 @@ span.shep-note { display: inline-block; }
    started far from their mark (74 px on Fine-tune, 209 px on Test), and a page's own
    ``justify-content`` still places the pair. */
 .shep-reason {
-  display: block; font-size: 14px; color: var(--shep-text-2); line-height: var(--shep-lh-prose);
+  display: block; font-size: var(--shep-key-size); color: var(--shep-text-2); line-height: var(--shep-lh-prose);
   max-width: var(--shep-measure); text-align: start;
 }
 .shep-reason:has(> :first-child[aria-hidden="true"]) {
@@ -708,7 +721,7 @@ span.shep-note { display: inline-block; }
    neutral text colour: no filled box of its own (one container per region; it was the one boxed
    reason, beside Models' and Diagnosis' Load). */
 .shep-reason-grey { color: var(--shep-grey-800); }
-.shep-notice { border-radius: 6px; padding: 8px 10px; font-size: 14px; max-width: var(--shep-measure); }
+.shep-notice { border-radius: 6px; padding: 8px 10px; font-size: var(--shep-key-size); max-width: var(--shep-measure); }
 .shep-notice-amber { border: 1px solid var(--shep-amber-300); border-left: 4px solid var(--shep-amber-600); background: var(--shep-amber-50); color: var(--shep-amber-800); }
 .shep-notice-red { border: 1px solid var(--shep-red-200); border-left: 4px solid var(--shep-red-700); background: var(--shep-red-50); color: var(--shep-red-700); }
 .shep-touch-lost { margin-top: 4px; }
@@ -716,16 +729,9 @@ span.shep-note { display: inline-block; }
 /* A mark is one unit in its border: never drawn over two lines inside it (the sweep's L7 check, D5:
    Datasets' "serving reads this workspace" took two lines in one border at 1366 x 768); its cell
    wraps round it. */
-.shep-mark { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 14px; line-height: 1.4; margin: 1px 4px 1px 0; white-space: nowrap; }
+.shep-mark { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: var(--shep-key-size); line-height: 1.4; margin: 1px 4px 1px 0; white-space: nowrap; }
 .shep-mark-serve { background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); color: var(--shep-accent-text); font-weight: 400; }
-.shep-btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--shep-border-2); background: #fff; font-size: 14px; cursor: pointer; }
-/* An identifier (a role code, a run, a checkpoint file) is never broken inside
-   its name: it stays whole, and in a place too narrow for it ends in an
-   ellipsis, its whole value in its title (`renderers.ident_html`). */
-.gradio-container code.shep-ident {
-  display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; word-break: normal;
-}
+.shep-btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--shep-border-2); background: #fff; font-size: var(--shep-key-size); cursor: pointer; }
 /* Words kept in groups: a line breaks between groups, never leaving a word or
    two of a group alone on a line (`renderers.word_groups`); a group wider than
    its line still wraps inside itself. */
@@ -789,7 +795,7 @@ span.shep-note { display: inline-block; }
 .shep-field-row > .form > fieldset.block, .shep-field-row > fieldset.block { align-self: flex-end !important; }
 .shep-field-row > button {
   align-self: flex-end !important; flex: none !important; width: auto !important; min-width: max-content !important;
-  height: var(--shep-field-box-h) !important; min-height: 0 !important; margin: 0 0 var(--shep-field-pad-b) !important;
+  height: auto !important; min-height: var(--shep-field-box-h) !important; margin: 0 0 var(--shep-field-pad-b) !important;
   padding: 0 14px !important;
 }
 .shep-field-row > button.shep-icon-btn { min-width: var(--shep-field-box-h) !important; width: var(--shep-field-box-h) !important; padding: 0 !important; }
@@ -806,7 +812,7 @@ span.shep-note { display: inline-block; }
    drawer's header was squeezed at 1366 x 768). */
 .shep-panel-hd { display: flex; align-items: center; gap: 10px; padding: 11px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--shep-border); min-height: 48px; flex: none !important; }
 .shep-panel-hd h2 { font-size: var(--shep-title-size); font-weight: 600; margin: 0; line-height: 1.3; }
-.shep-panel-right { margin-left: auto; color: var(--shep-text-2); font-size: 14px; }
+.shep-panel-right { margin-left: auto; color: var(--shep-text-2); font-size: var(--shep-key-size); }
 .shep-panel-bd { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .shep-panel-ft { padding: 12px 16px !important; border-top: 1px solid var(--shep-border); align-items: center !important; gap: 12px !important; flex-wrap: wrap !important; }
 /* A panel's footer keeps its own height: its body takes the room the panel has left (a footer
@@ -850,19 +856,19 @@ span.shep-note { display: inline-block; }
    nothing else in its flow, the row not spanned) is its action's width, so the row's actions
    stand together (the L8 close: Run Diagnosis stood a 230 px hole away from Clear). */
 .gradio-container .row > .column[data-shep-wrap] { flex: none !important; width: auto !important; }
-.shep-intro { padding: 12px 16px 0; margin: 0; font-size: 14px; color: var(--shep-text-2); }
+.shep-intro { padding: 12px 16px 0; margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-card { border: 1px solid var(--shep-border); border-radius: 8px; background: #fff; }
-.shep-card-hd .shep-muted { font-weight: 400; font-size: 14px; }
-.shep-card-hd { padding: 9px 12px; border-bottom: 1px solid var(--shep-border); font-weight: 600; font-size: 15px; }
+.shep-card-hd .shep-muted { font-weight: 400; font-size: var(--shep-key-size); }
+.shep-card-hd { padding: 9px 12px; border-bottom: 1px solid var(--shep-border); font-weight: 600; font-size: var(--shep-body-size); }
 /* The one key-value summary list (`renderers.summary_list`, the skill's §4): a
    dl, its key column 8 to 12em (a longer key wraps), keys at 14 px, values at
    15 px (a region that sets its own text size, the Continue drawer's dense
    check at 14 px, sets its lists' values with it); no border of its own (one
    container level per region). */
-.shep-kv { display: grid; grid-template-columns: fit-content(12em) minmax(0, 1fr); gap: 6px 14px; font-size: 15px; align-items: baseline; margin: 0; }
+.shep-kv { display: grid; grid-template-columns: fit-content(12em) minmax(0, 1fr); gap: 6px 14px; font-size: var(--shep-body-size); align-items: baseline; margin: 0; }
 .shep-kv > dt, .shep-kv > dd { margin: 0; }
 .shep-kv:not(.shep-kv-2) > .shep-k { min-width: 8em; }
-.shep-kv > .shep-k { font-size: 14px; overflow-wrap: anywhere; }
+.shep-kv > .shep-k { font-size: var(--shep-key-size); overflow-wrap: anywhere; }
 .shep-kv > .shep-v { min-width: 0; overflow-wrap: anywhere; }
 .shep-card .shep-kv { padding: 10px 12px; }
 .shep-kv-2 { grid-template-columns: max-content max-content max-content max-content; }
@@ -872,7 +878,7 @@ span.shep-note { display: inline-block; }
    its column's width (the sweep's L7, SW-LK3: Datasets' "Not admitted: Gene,
    Patients-like-me ›" made the Measurements column 280 px, the versions table scrolled
    sideways and the chevron was cut). */
-.shep-more > summary { cursor: pointer; color: var(--shep-accent-text); width: fit-content; max-width: 100%; min-height: 24px; line-height: 24px; list-style: none; }
+.shep-more > summary { cursor: pointer; color: var(--shep-accent-text); width: fit-content; max-width: 100%; min-height: 24px; line-height: 1.5rem; list-style: none; }
 .shep-more > summary::-webkit-details-marker { display: none; }
 .shep-more > summary:hover { text-decoration: underline; }
 /* Keyboard focus on every button, link and disclosure (Gradio's buttons, an
@@ -884,15 +890,15 @@ span.shep-note { display: inline-block; }
 .shep-more > .shep-kv { gap: 2px 12px; }
 /* A form's one line on what the operator set (`training_console.set_by_line_html`: the
    Training base form's and the Fine-tune page's), and a value Start would refuse. */
-.shep-setby p { margin: 0; font-size: 14px; color: var(--shep-text-2); overflow-wrap: anywhere; }
+.shep-setby p { margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); overflow-wrap: anywhere; }
 .shep-setby p.shep-amber-t { margin-top: 4px; color: var(--shep-amber-800); }
-.shep-setby .shep-more { margin-top: 2px; font-size: 14px; }
-.shep-setby-kv { font-size: 14px; }
+.shep-setby .shep-more { margin-top: 2px; font-size: var(--shep-key-size); }
+.shep-setby-kv { font-size: var(--shep-key-size); }
 /* A digest row (`renderers.summary_list`'s wide rows): its label on a line of
    its own over the whole list, its full value with an icon-only Copy on the
    line under it. */
 .shep-kv > .shep-kv-wide { grid-column: 1 / -1; min-width: 0; }
-.shep-kv > .shep-k.shep-kv-wide { font-size: 14px; font-weight: 600; margin-bottom: -4px; }
+.shep-kv > .shep-k.shep-kv-wide { font-size: var(--shep-key-size); font-weight: 600; margin-bottom: -4px; }
 .shep-kv > .shep-v.shep-kv-wide { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .shep-kv > .shep-v.shep-kv-wide > code.shep-full { flex: 0 1 auto; min-width: 0; }
 .shep-k { color: var(--shep-text-2); }
@@ -908,17 +914,17 @@ span.shep-note { display: inline-block; }
    its region's). `table.` outranks the research tables' `.shep-tbl th/td`
    where it sits inside one (a Models record, a Results row): never their
    sticky, filled header. */
-table.shep-r10 { border-collapse: collapse; margin: 0; font-size: 15px; line-height: 1.35; }
-table.shep-r10 th, table.shep-r10 td { position: static; background: none; text-align: left; vertical-align: top; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--shep-border); font-size: 15px; }
-table.shep-r10 thead th { font-size: 14px; font-weight: 600; color: var(--shep-text-2); }
-table.shep-r10 tbody th { font-size: 14px; font-weight: 600; min-width: 9em; }
+table.shep-r10 { border-collapse: collapse; margin: 0; font-size: var(--shep-body-size); line-height: 1.35; }
+table.shep-r10 th, table.shep-r10 td { position: static; background: none; text-align: left; vertical-align: top; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--shep-border); font-size: var(--shep-body-size); }
+table.shep-r10 thead th { font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); }
+table.shep-r10 tbody th { font-size: var(--shep-key-size); font-weight: 600; min-width: 9em; }
 table.shep-r10 tbody tr:last-child > * { border-bottom: 0; }
-table.shep-r10 .shep-r10-n { font-size: 14px; font-weight: 400; color: var(--shep-text-2); }
+table.shep-r10 .shep-r10-n { font-size: var(--shep-key-size); font-weight: 400; color: var(--shep-text-2); }
 /* One recorded result (`renderers.record_html`, R-82): the Test page's
    result and each of Models' records alike. Its answer first (a task's
    tiles), then its rows, then its metrics as recorded one click away, the
    disclosure's summary a 24 px target that shows the keyboard focus. */
-.shep-rec-label { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.shep-rec-label { font-weight: 600; font-size: var(--shep-body-size); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .shep-rec-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .shep-rec-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: auto; gap: 8px; }
 __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -927,15 +933,15 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
    on one line however a name wraps (NEW-test-4: 19-20 px apart at 1536 and
    1440 wide). */
 .shep-rec-tile { border: 1px solid var(--shep-border); border-radius: 8px; padding: 8px 10px; background: #fff; min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
-.shep-rec-tile-l, .shep-rec-tile-n { font-size: 14px; color: var(--shep-text-2); }
-.shep-rec-tile-v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.shep-rec-fold { font-size: 15px; overflow-wrap: anywhere; }
-.shep-rec-fold > summary { cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; color: var(--shep-text-2); }
+.shep-rec-tile-l, .shep-rec-tile-n { font-size: var(--shep-key-size); color: var(--shep-text-2); }
+.shep-rec-tile-v { font-size: var(--shep-title-size); font-weight: 600; font-variant-numeric: tabular-nums; }
+.shep-rec-fold { font-size: var(--shep-body-size); overflow-wrap: anywhere; }
+.shep-rec-fold > summary { cursor: pointer; min-height: 24px; line-height: 1.5rem; width: max-content; max-width: 100%; color: var(--shep-text-2); }
 .shep-rec-fold[open] > summary { margin-bottom: 4px; }
 .shep-rec-ln { line-height: 1.45; }
-.shep-rec-notes ul { margin: 4px 0 0; padding-left: 18px; font-size: 15px; }
+.shep-rec-notes ul { margin: 4px 0 0; padding-left: 18px; font-size: var(--shep-body-size); }
 .shep-digest { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
-.shep-digest .shep-dl { grid-column: 1 / -1; font-size: 14px; font-weight: 600; color: var(--shep-text-2); }
+.shep-digest .shep-dl { grid-column: 1 / -1; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); }
 
 /* ---------------------------------------------------------------- the notice (M1) */
 /* **The one notice** (`renderers.notice_block`, `notices_block`, `phrase_line`; the text brief's
@@ -955,7 +961,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   column-gap: var(--shep-nb-mark-gap, 6px); align-items: baseline; margin: 0;
 }
 .shep-nb-rel { --shep-nb-mark-w: 1em; --shep-nb-mark-gap: 6px; }
-.shep-nb-mark { font-size: 15px; line-height: inherit; text-align: center; }
+.shep-nb-mark { font-size: var(--shep-body-size); line-height: inherit; text-align: center; }
 .shep-nb-text { min-width: 0; }
 /* Two classes: Gradio's reset (``.gradio-container-<version> p, ol``: margin and padding 0) is
    one class and an element. */
@@ -965,7 +971,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .shep-nb > .shep-nb-steps { padding: 0 0 0 1.25em; list-style: decimal outside; }
 .shep-nb-steps > li + li { margin-top: var(--shep-space-item); }
 .shep-nb-steps > li::marker { color: var(--shep-muted); }
-.shep-nb-more { font-size: 14px; line-height: var(--shep-lh-prose); }
+.shep-nb-more { font-size: var(--shep-key-size); line-height: var(--shep-lh-prose); }
 .shep-nb-more[open] > summary { margin-bottom: var(--shep-space-item); }
 /* **R-DETAILS** (`renderers._with_details`): a notice's "Details ›" closes its last line, after
    the words where the line has room (one unit, moved to the next line whole where it has none);
@@ -986,11 +992,11 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 :is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more[open]::details-content { display: block; }
 :is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more[open] > :not(summary):first-of-type,
 :is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more[open] > summary + * { margin-top: var(--shep-space-item); }
-.shep-nb .shep-nb-kv { gap: var(--shep-space-item) 12px; font-size: 14px; }
-.shep-nb .shep-nb-kv > .shep-v { font-size: 14px; overflow-wrap: break-word; }
-.shep-nb .shep-nb-ref { margin: var(--shep-space-item) 0 0; font-size: 14px; color: var(--shep-muted); }
+.shep-nb .shep-nb-kv { gap: var(--shep-space-item) 12px; font-size: var(--shep-key-size); }
+.shep-nb .shep-nb-kv > .shep-v { font-size: var(--shep-key-size); overflow-wrap: break-word; }
+.shep-nb .shep-nb-ref { margin: var(--shep-space-item) 0 0; font-size: var(--shep-key-size); color: var(--shep-muted); }
 /* Several notices' Details (`renderers.notices_block`): each notice's rows under its setting's name. */
-.shep-nb .shep-nb-sub { margin: 0 0 var(--shep-space-item); font-size: 14px; font-weight: 600; }
+.shep-nb .shep-nb-sub { margin: 0 0 var(--shep-space-item); font-size: var(--shep-key-size); font-weight: 600; }
 .shep-nb .shep-nb-kv + .shep-nb-sub { margin-top: var(--shep-space-para); }
 /* The next step: a link in the sentence (underlined, the accent text), a button to the keyboard. */
 .gradio-container button.shep-nb-go {
@@ -1011,9 +1017,11 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gradio-container button.shep-why:hover, .gradio-container button.shep-why[aria-expanded="true"] {
   text-decoration-thickness: 2px;
 }
-/* A literal token in a sentence (`renderers.token_html`): breaks only at its <wbr>, no hyphen. */
-.gradio-container code.shep-tok { hyphens: none; white-space: normal; overflow-wrap: normal; }
-.gradio-container code.shep-tok > span { white-space: nowrap; }
+/* A literal token or an identifier (`renderers.token_html`, `renderers.ident_html`): breaks at its
+   <wbr>, before its own separators, never after a hyphen (`renderers._piece_html`), no hyphen
+   drawn; a piece wider than its box breaks inside as the last resort (``break-word``: its
+   narrowest stays its longest piece), never cut and never drawn past its box (LR-D1, LR2a). */
+.gradio-container code.shep-tok { hyphens: none; white-space: normal; overflow-wrap: break-word; }
 /* **An empty region's words** (the WebUI skill's §9; M9): in the flow, never an overlay. */
 .shep-empty {
   margin: 0; padding: var(--shep-space-2) 0; max-width: var(--shep-measure); font-size: var(--shep-body-size);
@@ -1206,8 +1214,8 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* tables */
 .shep-tbl-wrap { border: 1px solid var(--shep-border); border-radius: 8px; overflow: auto; margin: 12px 16px; }
 .shep-tbl { border-collapse: separate !important; border-spacing: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
-.shep-tbl th { position: sticky; top: 0; z-index: 1; background: var(--shep-panel-2); font-size: 14px; font-weight: 600; color: var(--shep-text-2); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--shep-border); }
-.shep-tbl td { padding: 8px 10px; border-bottom: 1px solid #edf0f3; font-size: 15px; vertical-align: top; line-height: 1.35; }
+.shep-tbl th { position: sticky; top: 0; z-index: 1; background: var(--shep-panel-2); font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--shep-border); }
+.shep-tbl td { padding: 8px 10px; border-bottom: 1px solid #edf0f3; font-size: var(--shep-body-size); vertical-align: top; line-height: 1.35; }
 .shep-tbl tr:last-child td { border-bottom: 0; }
 .shep-tbl tbody tr[data-key] { cursor: pointer; scroll-margin-top: var(--shep-tbl-head-h, 0px); }
 .shep-tbl tbody tr[data-key]:hover td { background: var(--shep-panel-2); }
@@ -1221,7 +1229,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* the shared model list: a note under a list (the Test page's), "Show older runs" under the
    tree (`model_list.older_html`) */
-.shep-list-note { padding: 6px 12px; font-size: 14px; color: var(--shep-muted); border-bottom: 1px solid #edf0f3; }
+.shep-list-note { padding: 6px 12px; font-size: var(--shep-key-size); color: var(--shep-muted); border-bottom: 1px solid #edf0f3; }
 button.shep-row {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%;
   padding: 8px 12px; border: 0; border-bottom: 1px solid #edf0f3; background: #fff; font: inherit; color: inherit; cursor: pointer;
@@ -1229,7 +1237,7 @@ button.shep-row {
 .shep-row:hover { background: var(--shep-panel-2); }
 .shep-row-dis { background: var(--shep-grey-50); color: var(--shep-muted); cursor: default; }
 /* The shared list's line under its workspace select (`model_list.workspace_line_html`). */
-.shep-ws-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 14px; color: var(--shep-text-2); }
+.shep-ws-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-row-more { align-items: center; color: var(--shep-accent-text); font-weight: 400; }
 .shep-mtbl-wrap { margin: 0; }
 /* Words in the list's table break only where they must, in either layout (a column is
@@ -1245,7 +1253,7 @@ button.shep-row {
 .shep-mtree .shep-fold {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 24px; height: 24px; margin: 0 4px 0 -2px; padding: 0; border: 1px solid transparent;
-  border-radius: 4px; background: none; color: var(--shep-text); font-size: 14px; cursor: pointer;
+  border-radius: 4px; background: none; color: var(--shep-text); font-size: var(--shep-key-size); cursor: pointer;
 }
 .shep-mtree .shep-fold:hover { border-color: var(--shep-grey-500); }
 .shep-mtree .shep-fold:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
@@ -1297,7 +1305,7 @@ button.shep-row {
   --shep-fam-gap: 10px; --shep-fam-pad: 0.45em 0.7em; --shep-fam-anchor: calc(1px + 0.45em + 0.675em);
   --shep-fam-act: 2em; --shep-fam-lane: calc(var(--shep-fam-act) + 0.6em); --shep-fam-stub: 1.2em;
   --shep-fam-indent: 1.1em; --shep-fam-line: var(--shep-grey-500);
-  display: flex; flex-direction: column; gap: 12px; min-width: 0; font-size: 15px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; font-size: var(--shep-body-size);
 }
 .shep-fam [hidden] { display: none !important; }
 .shep-fam ul { list-style: none; margin: 0; padding: 0; }
@@ -1317,8 +1325,8 @@ button.shep-row {
 }
 .shep-fam-node:hover { background: var(--shep-panel-2); }
 .shep-fam .shep-fam-body:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -3px; }
-.shep-fam-name { font-size: 15px; overflow-wrap: anywhere; }
-.shep-fam-ln { font-size: 14px; color: var(--shep-text-2); }
+.shep-fam-name { font-size: var(--shep-body-size); overflow-wrap: anywhere; }
+.shep-fam-ln { font-size: var(--shep-key-size); color: var(--shep-text-2); }
 /* The run holding the selected model: the selected look, the accent fill and the bar the
    tree's selected row has; hover keeps it. The folded ancestor it is in (I10): the bar and
    its words (`.shep-fam-held`), in the colour of the node's own lines: they act on nothing,
@@ -1328,7 +1336,7 @@ button.shep-row {
   content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px;
   border-radius: 8px 0 0 8px; background: var(--shep-accent); pointer-events: none;
 }
-.shep-fam-held { display: block; padding: 0 0.7em 0.45em; font-size: 14px; line-height: 1.35; color: var(--shep-text-2); }
+.shep-fam-held { display: block; padding: 0 0.7em 0.45em; font-size: var(--shep-key-size); line-height: 1.35; color: var(--shep-text-2); }
 /* A run kept only for a shown run (a task filter's base, a search's ancestor): quieter. */
 .shep-fam-node.shep-ctx { border-style: dashed; }
 .shep-fam-node.shep-ctx .shep-fam-name .shep-w600 { font-weight: 400; }
@@ -1349,7 +1357,7 @@ button.shep-row {
   display: flex; flex-direction: column; gap: 2px; padding: var(--shep-fam-pad); line-height: 1.35;
   cursor: default;
 }
-.shep-fam-gone .shep-fam-gone-name { font-size: 15px; color: var(--shep-text-2); }
+.shep-fam-gone .shep-fam-gone-name { font-size: var(--shep-body-size); color: var(--shep-text-2); }
 [data-fam-orient="h"] .shep-fam-node.shep-fam-gone { margin-right: var(--shep-fam-lane); }
 /* The arrow area: of no size until shown, its button still a tab stop. */
 .shep-fam-act { display: flex; justify-content: center; height: 0; overflow: hidden; opacity: 0; }
@@ -1421,7 +1429,7 @@ button.shep-row {
   [data-fam-orient="h"] .shep-fam-node.shep-fam-parent { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-color: transparent; }
 }
 .shep-fam .shep-fam-show { padding: 0 12px; }
-.shep-fam .shep-fam-h { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
+.shep-fam .shep-fam-h { margin: 4px 0 0; font-size: var(--shep-body-size); font-weight: 600; }
 /* The shared list's search line (D04): "Search" beside its box, as a field row says it, and
    its Clear after it. */
 .shep-search-row { flex-wrap: nowrap !important; align-items: center !important; gap: 8px !important; }
@@ -1441,8 +1449,8 @@ button.shep-row {
 /* **A bar's label** (D14): a search row's "Search" and any other group's label in the same bar
    ("Order" on Models) read as one label style, every field label's tokens. */
 .shep-search-lbl, .shep-bar-lbl { font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); white-space: nowrap; }
-.shep-list-outside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 8px; font-size: 14px; color: var(--shep-text-2); }
-.shep-facts-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+.shep-list-outside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 8px; font-size: var(--shep-key-size); color: var(--shep-text-2); }
+.shep-facts-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: var(--shep-body-size); font-weight: 600; }
 /* Its "↑ Back to the list" (`model_list.BACK_TO_LIST`), shown stacked only, at the title's end. */
 .shep-facts-title > .shep-back-list { display: none; margin-left: auto; font-weight: 400; }
 /* Model Facts' sections are groups of their column, not boxes in it (the skill's §2: one
@@ -1450,15 +1458,15 @@ button.shep-row {
    the column's edge, a section set apart by the heading's space above it. A warning keeps its
    own mark and words (`renderers.warning_html`: ▲, amber). */
 .shep-facts { display: flex; flex-direction: column; gap: var(--shep-space-head-above); }
-.shep-facts-sec > h3 { font-weight: 600; font-size: 15px; margin: 0 0 var(--shep-space-head-below); }
+.shep-facts-sec > h3 { font-weight: 600; font-size: var(--shep-body-size); margin: 0 0 var(--shep-space-head-below); }
 .shep-confirm { border: 1px solid var(--shep-accent-100); background: #fbfbff; border-radius: 10px; padding: 12px 14px; }
-.shep-confirm-q { font-size: 15px; font-weight: 600; margin: 4px 0 10px; }
+.shep-confirm-q { font-size: var(--shep-body-size); font-weight: 600; margin: 4px 0 10px; }
 .shep-ftbl { border-collapse: separate; border-spacing: 0; width: 100%; max-width: 1080px; border: 1px solid var(--shep-accent-100); border-radius: 8px; background: #fff; }
-.shep-ftbl th, .shep-ftbl td { padding: 7px 10px; border-bottom: 1px solid #edf0f3; font-size: 15px; text-align: left; vertical-align: top; }
-.shep-ftbl thead th { font-size: 14px; color: var(--shep-text-2); background: var(--shep-panel-2); }
+.shep-ftbl th, .shep-ftbl td { padding: 7px 10px; border-bottom: 1px solid #edf0f3; font-size: var(--shep-body-size); text-align: left; vertical-align: top; }
+.shep-ftbl thead th { font-size: var(--shep-key-size); color: var(--shep-text-2); background: var(--shep-panel-2); }
 .shep-ftbl tr.shep-changed th { box-shadow: inset 4px 0 0 var(--shep-accent); }
 .shep-ftbl tr.shep-changed td:last-child { font-weight: 600; }
-.shep-confirm-note { font-size: 14px; color: var(--shep-text-2); margin: 10px 0 4px; }
+.shep-confirm-note { font-size: var(--shep-key-size); color: var(--shep-text-2); margin: 10px 0 4px; }
 /* A reload in progress (the confirmation's status, Diagnosis' card): a small turning ring. */
 .shep-spinner, .__RUNS__:has(> .html-container.pending)::before { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--shep-accent-100); border-top-color: var(--shep-accent); animation: shep-spin 0.9s linear infinite; }
 .shep-spinner { display: inline-block; vertical-align: -1px; }
@@ -1497,7 +1505,7 @@ button.shep-row {
 .shep-field-row > .__RUNS_LINE__:last-child {
   position: absolute !important; top: var(--shep-field-pad-b); right: 0; margin: 0 !important; min-height: 0 !important;
 }
-.shep-outcome { border-radius: 8px; padding: 10px 12px; font-size: 15px; }
+.shep-outcome { border-radius: 8px; padding: 10px 12px; font-size: var(--shep-body-size); }
 .shep-outcome-ok { background: var(--shep-green-50); border: 1px solid var(--shep-green-200); color: var(--shep-green-800); }
 .shep-outcome-amber { background: var(--shep-amber-50); border: 1px solid var(--shep-amber-300); color: var(--shep-amber-800); }
 .shep-outcome-grey { background: var(--shep-grey-50); border: 1px solid var(--shep-grey-200); color: var(--shep-grey-800); }
@@ -1505,11 +1513,13 @@ button.shep-row {
 .shep-waited .shep-if-waited { display: inline; }
 
 /* ---------------------------------------------------------------- the runtime line */
-#runtime_footer { padding: 4px 16px !important; font-size: 14px; }
-/* The consequence first, then "Versions ›", whose line opens beside it. */
-.shep-rt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.shep-rt-v { display: inline-flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
-.shep-rt-v > span { color: var(--shep-text-2); }
+#runtime_footer { padding: 4px 16px !important; font-size: var(--shep-key-size); }
+/* Each line that limits the reader, then the one summary of the rest, "Details ›" closing
+   the last (the issues' rows and the versions, `app._runtime_footer`, LR2e): lines sit side by
+   side where the row has room and wrap whole where it has not; a line spans the row, never
+   the prose measure. */
+.shep-rt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; }
+.shep-rt > .shep-reason { max-width: none; margin: 0; }
 
 /* **A text box that grows as it is typed in keeps its caret in view** (R-25: at 1536 x 760 the
    Diagnosis HPO box's caret went out of view from its sixth line on). The browser brings the caret
@@ -1712,6 +1722,21 @@ button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); o
 /* **Where a test result was measured** (`renderers.measured_html`): the plain line under a result's
    registration, in the text colour (a normal fact, quiet: no mark). */
 .shep-measured { margin: 0; color: var(--shep-text); }
+/* **Toasts** (LR2b; the WebUI skill's §9a and §11): Gradio's one `.toast-wrap` (fixed, its toasts
+   stacked at the right edge, in Gradio's own width), placed once here. It sits under the header
+   (the shell's pass writes the header's bottom as `__TOAST_TOP__`, 0 once the header has scrolled
+   away), so it never covers the header's chips or ⚙ Settings; when the control in use (the focused
+   one, or the one last pressed) lies under a toast, the pass sets `__TOASTS__="low"` and the wrap
+   sits on the runtime footer's top instead (`__TOAST_BOTTOM__`, the footer's height in view), and
+   back under the header when that control lies under it there. */
+.toast-wrap {
+  top: calc(var(__TOAST_TOP__, 0px) + var(--shep-space-2)) !important;
+  bottom: auto !important;
+}
+html[__TOASTS__="low"] .toast-wrap {
+  top: auto !important;
+  bottom: calc(var(__TOAST_BOTTOM__, 0px) + var(--shep-space-2)) !important;
+}
 /* Stacked: the regions stack, the page scrolls, nothing scrolls inside; a
    table wider than its panel scrolls sideways in its own box (it was cut by
    the panel, out of reach: Datasets at 760 x 1000). */
@@ -1733,9 +1758,11 @@ __STACK__ {
     .replace("__RUNS_LINE__", RUNNING_LINE).replace("__RUNS__", RUNNING_MARK) \
     .replace("__CELL_WHOLE__", CELL_WHOLE).replace("__CELL_ROOMY__", CELL_ROOMY).replace("__ROOMY__", ROOMY_ATTR) \
     .replace("__FLOOR_W__", str(FLOOR_WIDTH)).replace("__FLOOR_H__", str(FLOOR_HEIGHT)) \
-    .replace("__FLOOR_VAR__", FLOOR_VAR).replace("__SAYS_NOTHING__", SAYS_NOTHING)
+    .replace("__FLOOR_VAR__", FLOOR_VAR).replace("__SAYS_NOTHING__", SAYS_NOTHING) \
+    .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR) \
+    .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
 
 
-__all__ = ["BRAND_WIDTH", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",
+__all__ = ["BRAND_WIDTH", "TOASTS_ATTR", "TOAST_BOTTOM_VAR", "TOAST_TOP_VAR", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",
            "FLOOR_HEIGHT", "FLOOR_VAR", "FLOOR_WIDTH", "FOLDED_ATTR", "LAYOUT_ATTR", "NARROW_ATTR", "RUNNING_LINE", "RUNNING_MARK", "SAYS_NOTHING", "SHELL_CSS", "SHORT",
            "SHORT_ATTR", "SHORT_BELOW", "SIDE", "SIDE_SHORT", "STACK", "STACK_FLOOR_WIDTH", "ROOMY_ATTR"]

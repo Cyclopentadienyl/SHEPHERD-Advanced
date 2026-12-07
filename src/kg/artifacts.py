@@ -84,7 +84,20 @@ class ManifestRead(NamedTuple):
     identity: ReadIdentity
 
 
-class DatasetChanged(ValueError):
+class ArtifactRefused(ValueError):
+    """A workspace artifact refused for what it holds: a manifest this revision cannot read,
+    a file that is not the one it binds, a graph file that does not parse, a dataset record
+    that is not verified (`DatasetChanged`, `DatasetRecordRefused`).
+
+    **The readers' refusals by name** (the recheck of the LR2 roots lane, NEW-2): their words
+    say what to put right, and a caller that shows a refusal keeps them, as the service's
+    reload does (`src.inference.pipeline.BUILD_REFUSALS`). Any other `ValueError` is not
+    one of them: a caller that pairs two readings wrongly, or a fault in the code, which
+    the reload answers as unexpected, its text in the service log. A ``ValueError``, so
+    every handler of the readers' refusals still catches it."""
+
+
+class DatasetChanged(ArtifactRefused):
     """The workspace's `split_manifest.json` is not the one a caller was shown.
 
     Raised by `read_split_manifest` when it is given the fingerprint shown
@@ -135,7 +148,7 @@ def read_split_manifest(
     except FileNotFoundError:
         if expected_sha256 is not None:
             raise DatasetChanged(expected_sha256, None) from None
-        raise ValueError(
+        raise ArtifactRefused(
             f"{data_dir} has no {MANIFEST_FILENAME}, so nothing records which "
             f"graph export its artifacts are. {_REBUILD}"
         ) from None
@@ -150,7 +163,7 @@ def read_split_manifest(
         del read
         manifest = json.loads(text)
     except (ValueError, RecursionError) as exc:
-        raise ValueError(f"{manifest_path} is not UTF-8 JSON ({exc}). {_REBUILD}") from exc
+        raise ArtifactRefused(f"{manifest_path} is not UTF-8 JSON ({exc}). {_REBUILD}") from exc
     # **What it holds is plain data** (`src.config.plain_data`, the one rule for
     # a value read from a file that an answer carries; review fix R12S-R3-N2,
     # 2026-12-01): every page and list that shows a workspace reads its manifest
@@ -162,11 +175,11 @@ def read_split_manifest(
     # holds its manifest to the same rule before writing).
     problem = plain_data_problem(manifest)
     if problem is not None:
-        raise ValueError(
+        raise ArtifactRefused(
             f"{manifest_path} holds a value that is not plain data: {problem}. {_REBUILD}"
         )
     if not isinstance(manifest, dict):
-        raise ValueError(
+        raise ArtifactRefused(
             f"{manifest_path} is not a JSON object, so it records nothing this "
             f"revision can read. {_REBUILD}"
         )
@@ -174,8 +187,8 @@ def read_split_manifest(
     return ManifestRead(manifest, identity)
 
 
-def _no_digest(manifest_path: Path, role: str, path: Path) -> ValueError:
-    return ValueError(
+def _no_digest(manifest_path: Path, role: str, path: Path) -> ArtifactRefused:
+    return ArtifactRefused(
         f"{manifest_path} records no digest for {role}, so nothing says {path} "
         "is this workspace's. A manifest that does not bind the graph its cohorts "
         "were cut from cannot say the tensors beside it are that graph's export. "
@@ -185,8 +198,8 @@ def _no_digest(manifest_path: Path, role: str, path: Path) -> ValueError:
 
 def _not_the_artifact(
     path: Path, role: str, manifest_path: Path, recorded: Any, observed: Any
-) -> ValueError:
-    return ValueError(
+) -> ArtifactRefused:
+    return ArtifactRefused(
         f"{path} is not the {role} artifact {manifest_path} records "
         f"({str(recorded)[:12]}... vs {str(observed)[:12]}...). The graph export, "
         "the allocation and the samples are one production event; this file came "
@@ -209,7 +222,7 @@ def manifest_section(
         section = section.get(key, {})
         if not isinstance(section, dict):
             where = ".".join(keys[: depth + 1])
-            raise ValueError(
+            raise ArtifactRefused(
                 f"{manifest_path} records {where} as {type(section).__name__}, not "
                 f"an object, so it binds nothing this revision can compare. {_REBUILD}"
             )
@@ -272,8 +285,10 @@ def verify_graph_reads(
     M2.2's `kg` role and M2.4's comparison with a checkpoint.
 
     Raises:
-        ValueError: naming the manifest, and the file when the refusal is about
-            one.
+        ArtifactRefused: naming the manifest, and the file when the refusal is
+            about one.
+        ValueError: `reads` names a role that is not a graph artifact, a
+            caller's error, not a state of the workspace.
     """
     manifest_path = manifest.identity.path
     bound = _bound_graph_digests(manifest)
@@ -290,7 +305,7 @@ def verify_graph_reads(
     ]
     if unread:
         files = [str(manifest_path.parent / GRAPH_ARTIFACTS[role]) for role in unread]
-        raise ValueError(
+        raise ArtifactRefused(
             f"{files} ({', '.join(unread)}) was not read, so nothing shows it is "
             f"the export {manifest_path} binds. The manifest binds all four files "
             "of one export; a workspace missing one is not that export."
@@ -330,12 +345,12 @@ def verify_graph_source_read(
     was built from, at any path. Reads nothing.
 
     Raises:
-        ValueError: naming the manifest, and the file when the refusal is about
-            one.
+        ArtifactRefused: naming the manifest, and the file when the refusal is
+            about one.
     """
     bound = verify_graph_reads(manifest, reads)
     if graph.sha256 != bound["kg"]:
-        raise ValueError(
+        raise ArtifactRefused(
             f"{graph.path} is not the graph {manifest.identity.path} binds "
             f"({graph.sha256[:12]}... vs {bound['kg'][:12]}...). Its embeddings "
             "would be computed from one graph's tensors and read through another "
@@ -363,7 +378,7 @@ def check_unparsed_kg_json(data_dir: Path, manifest: ManifestRead) -> None:
     It is the one read form that opens a file: `kg.json`, to hash it.
 
     Raises:
-        ValueError: naming the file and the manifest.
+        ArtifactRefused: naming the file and the manifest.
     """
     from src.utils.fingerprint import file_sha256
 
@@ -374,7 +389,7 @@ def check_unparsed_kg_json(data_dir: Path, manifest: ManifestRead) -> None:
         raise _no_digest(manifest_path, "kg", path)
     observed = file_sha256(path)
     if observed is None:
-        raise ValueError(
+        raise ArtifactRefused(
             f"{path} is absent, so it cannot be the kg artifact {manifest_path} "
             "records. The manifest binds all four files of one export."
         )
@@ -485,7 +500,7 @@ class DatasetRecord(NamedTuple):
         }
 
 
-class DatasetRecordRefused(ValueError):
+class DatasetRecordRefused(ArtifactRefused):
     """A dataset record the formal pipeline refuses (contract M3b).
 
     `binding` is the binding state established: `mismatch`, `unrecorded` or
@@ -634,7 +649,7 @@ def require_graph_export_recipe(
     try:
         return validate_graph_export_recipe(manifest.get("graph_export"))
     except ValueError as exc:
-        raise ValueError(
+        raise ArtifactRefused(
             f"{manifest_path} is schema {SPLIT_MANIFEST_SCHEMA_VERSION} and "
             f"{exc}. Rebuild the workspace with "
             "scripts/build_knowledge_graph.py --generate-samples."
@@ -782,7 +797,7 @@ def read_workspace_build(data_dir: Path, split_manifest_sha256: Optional[str]) -
 def require_manifest_schema(manifest: Dict[str, Any], manifest_path: Path) -> None:
     version = manifest.get("schema_version")
     if version != SPLIT_MANIFEST_SCHEMA_VERSION:
-        raise ValueError(
+        raise ArtifactRefused(
             f"{manifest_path} is split-manifest schema {version!r}; this code "
             f"reads {SPLIT_MANIFEST_SCHEMA_VERSION}. "
             + (
@@ -810,6 +825,7 @@ __all__ = [
     "GRAPH_EXPORT_REQUIRED",
     "GRAPH_TENSOR_ROLES",
     "ManifestRead",
+    "ArtifactRefused",
     "read_split_manifest",
     "manifest_section",
     "verify_graph_reads",

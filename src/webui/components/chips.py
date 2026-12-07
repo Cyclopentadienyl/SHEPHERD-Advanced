@@ -203,10 +203,6 @@ D8_WHY_ID = "shep-chip-d8-why"
 #: Each chip's ⓘ title, its bubble's title wherever it opens.
 CHIP_TITLES = {"d8": "Operator controls", "gpu": "GPU jobs"}
 
-#: How much of a holder record's command the chip repeats.
-_COMMAND_LIMIT = 40
-
-
 #: **The kinds in which the GPU lock cannot be taken now** (R-STATE): not set
 #: up, could not be read, not usable. A start the lock refuses reads them by
 #: kind (the Test page's `start_state`), never by the chip's words; a holder
@@ -290,11 +286,9 @@ def _since(started_at: Any) -> Optional[str]:
 
 
 def _command(value: Any) -> str:
-    """A holder record's command on one line, cut where a cell's reason is
-    (`renderers.short_reason`: between two characters as drawn)."""
-    from src.webui.components.renderers import short_reason
-
-    return short_reason(value or "unknown command", _COMMAND_LIMIT)
+    """A holder record's command on one line, whole (LR2b: no character cut; the
+    record holds the script the job started, as `gpu_lock` was given it)."""
+    return " ".join(str(value or "unknown command").split())
 
 
 def gpu_chip_from(active: Optional[Mapping[str, Any]], lock: Mapping[str, Any],

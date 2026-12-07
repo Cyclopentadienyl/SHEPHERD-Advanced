@@ -438,8 +438,9 @@ def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
         "lab-a-cohort, measured 2026-12-01 08:00 UTC lab-a-cohort, measured 2026-12-01 08:01 UTC "
         "lab-a-val, measured 2026-12-01 08:03 UTC "
         f"{run}, best.pt lab-a-cohort, measured 2026-12-01 08:02 UTC")
-    assert '<span class="shep-unit"><code class="shep-tok">' in off.html
-    assert ', measured <span class="shep-unit">2026-12-01 08:00 UTC</span>' in off.html
+    assert '<span class="shep-unit"><code class="shep-tok shep-ident"' in off.html
+    assert (', measured <span class="shep-unit"><span class="shep-nowrap">2026-12-01</span> '
+            '<span class="shep-nowrap">08:00 UTC</span></span>') in off.html
     on = dp.results_box(ps.preview(a), ticked=True, registry=registry)
     assert _text(on.html).startswith(f"▲ {pp.RESULTS_DUTY_HERE} 4 test results and 2 data "
                                      "versions to add: 18 MB in the results registry Data "

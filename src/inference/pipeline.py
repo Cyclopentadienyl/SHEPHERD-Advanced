@@ -49,11 +49,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union, TYPE_CHECK
 
 from src.kg.artifacts import (
     GRAPH_ARTIFACTS,
+    ArtifactRefused,
     read_split_manifest,
     verify_dataset_record,
     verify_graph_source_read,
 )
-from src.kg.storage.file_storage import read_graph_artifacts
+from src.kg.storage.file_storage import UnparseableFile, read_graph_artifacts
 from src.utils.checkpoint_io import CheckpointChanged, read_checkpoint
 from src.utils.fingerprint import ReadOutside
 from src.kg.phenotype_normalisation import (
@@ -101,7 +102,7 @@ from src.reasoning import (
     find_matching_phenotypes,
 )
 from src.utils import training_device
-from src.utils.checkpoint_paths import RANKING_SCORE_KEYS
+from src.utils.checkpoint_paths import RANKING_SCORE_KEYS, refusal_line
 
 # Optional torch dependency for GNN inference
 try:
@@ -277,6 +278,16 @@ class PipelineBuildError(RuntimeError):
 
 class ServingDeviceUnavailable(PipelineBuildError):
     """The device serving was asked to run the model on cannot be had here."""
+
+
+#: **The refusals a build raises by design, by name** (the recheck of the LR2 roots
+#: lane, NEW-2): the model that cannot be built (`PipelineBuildError`), a workspace
+#: artifact or graph file refused for what it holds (`ArtifactRefused`), and a
+#: workspace file that does not parse (`UnparseableFile`). Their words name what to
+#: put right, so a caller that shows a refused build keeps them (the reload,
+#: `src.api.routes.pipeline`). Anything else a build raises, a plain `ValueError`
+#: included, is unexpected: its text goes to the service log, not to an answer.
+BUILD_REFUSALS: Tuple[type, ...] = (PipelineBuildError, ArtifactRefused, UnparseableFile)
 
 
 def require_model_source(checkpoint_path: Optional[Union[str, Path]],
@@ -782,10 +793,12 @@ class DiagnosisPipeline:
         except (CheckpointChanged, ReadOutside):
             raise
         except Exception as exc:  # noqa: BLE001 — any unreadable file is the same refusal
-            raise PipelineBuildError(
-                f"Checkpoint {ckpt_path} could not be read "
-                f"({type(exc).__name__}: {exc})."
-            ) from exc
+            # **Said as every list says a refused read** (`refusal_line`; the recheck
+            # of the LR2 roots lane, NEW-4): the plain words first, the loader's first
+            # line after them as a bounded reference, its whole text in the service
+            # log. Chained, so the reload still finds out of memory in the cause.
+            logger.warning("Checkpoint %s could not be read", ckpt_path, exc_info=True)
+            raise PipelineBuildError(f"Checkpoint {ckpt_path}: {refusal_line(exc)}.") from exc
         checkpoint = checkpoint_read.checkpoint
         if not isinstance(checkpoint, dict):
             raise PipelineBuildError(

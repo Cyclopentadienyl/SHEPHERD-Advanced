@@ -297,12 +297,12 @@ CHART_CSS = """
 .shep-figure > .html-container { padding: 0 !important; }
 .shep-charts { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; container-type: inline-size; }
 .shep-charts-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 0 8px; min-height: 40px; }
-.shep-charts-zoom { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); color: var(--shep-accent-text); font-size: 14px; white-space: nowrap; }
+.shep-charts-zoom { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; border-radius: 6px; background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); color: var(--shep-accent-text); font-size: var(--shep-key-size); white-space: nowrap; }
 .shep-charts-zoom[hidden] { display: none; }
-.shep-charts-stale { display: inline-flex; align-items: center; min-height: 28px; font-size: 14px; }
+.shep-charts-stale { display: inline-flex; align-items: center; min-height: 28px; font-size: var(--shep-key-size); }
 .shep-charts-stale[hidden] { display: none; }
 .shep-charts-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.shep-charts .shep-charts-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text); font-size: 14px; font-weight: 400; cursor: pointer; white-space: nowrap; }
+.shep-charts .shep-charts-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--shep-border-2); background: #fff; color: var(--shep-text); font-size: var(--shep-key-size); font-weight: 400; cursor: pointer; white-space: nowrap; }
 .shep-charts .shep-charts-btn:hover, .shep-charts .shep-charts-icon:hover { background: var(--shep-panel-2); }
 .shep-charts .shep-charts-btn:disabled { opacity: .6; cursor: progress; }
 .shep-charts-modebar { display: inline-flex; border: 1px solid var(--shep-border-2); border-radius: 8px; overflow: hidden; }
@@ -314,34 +314,34 @@ CHART_CSS = """
 .shep-charts-n1 .shep-charts-grid { grid-template-columns: minmax(0, 1fr); }
 .shep-chart { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .shep-chart-hd { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; min-height: 24px; }
-.shep-chart-title { font-weight: 600; font-size: 15px; color: var(--shep-text); }
+.shep-chart-title { font-weight: 600; font-size: var(--shep-body-size); color: var(--shep-text); }
 .shep-chart-keys { display: inline-flex; gap: 4px 14px; flex-wrap: wrap; }
-.shep-charts .shep-chart-key { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 4px; margin: 0 -4px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 14px; color: var(--shep-text-2); white-space: nowrap; cursor: pointer; }
+.shep-charts .shep-chart-key { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 4px; margin: 0 -4px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: var(--shep-key-size); color: var(--shep-text-2); white-space: nowrap; cursor: pointer; }
 .shep-charts .shep-chart-key:hover { background: var(--shep-panel-2); }
 .shep-charts .shep-chart-key[aria-pressed="false"] { color: var(--shep-muted); text-decoration: line-through; }
 .shep-charts .shep-chart-key[aria-pressed="false"] .shep-sw { opacity: .35; }
 .shep-charts .shep-chart-key:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: 1px; }
 .shep-sw { display: inline-block; flex: none; vertical-align: middle; }
-.shep-chart-plot { flex: 1 1 auto; min-height: 0; min-width: 0; position: relative; border-radius: 4px; contain: size; }
+.shep-chart-plot { flex: 1 1 auto; min-height: 0; min-width: 0; position: relative; border-radius: 4px; contain: size; font-size: var(--shep-key-size); }
 .shep-chart-plot .u-wrap { cursor: crosshair; touch-action: none; }
 .shep-chart-plot .u-wrap.shep-panning { cursor: grabbing; }
-.shep-charts-xl { flex: none; text-align: center; font-size: 14px; color: var(--shep-text-2); line-height: 1.3; padding-top: 2px; }
+.shep-charts-xl { flex: none; text-align: center; font-size: var(--shep-key-size); color: var(--shep-text-2); line-height: 1.3; padding-top: 2px; }
 .shep-charts-xl[hidden] { display: none; }
-.shep-chart-none { font-size: 14px; color: var(--shep-text-2); line-height: 1.4; padding: 2px 0 6px; }
+.shep-chart-none { font-size: var(--shep-key-size); color: var(--shep-text-2); line-height: 1.4; padding: 2px 0 6px; }
 .shep-chart-none[hidden] { display: none; }
 .shep-chart-empty .shep-chart-plot { display: none; }
 .shep-charts-blank .shep-charts-grid, .shep-charts-blank .shep-charts-xl { display: none; }
-.shep-chart-tip { position: absolute; z-index: 3; pointer-events: none; background: #fff; border: 1px solid var(--shep-border-2); border-radius: 6px; box-shadow: 0 4px 14px rgba(20,24,40,.14); padding: 6px 8px; font-size: 14px; line-height: 1.35; color: var(--shep-text); white-space: nowrap; }
+.shep-chart-tip { position: absolute; z-index: 3; pointer-events: none; background: #fff; border: 1px solid var(--shep-border-2); border-radius: 6px; box-shadow: 0 4px 14px rgba(20,24,40,.14); padding: 6px 8px; font-size: var(--shep-key-size); line-height: 1.35; color: var(--shep-text); white-space: nowrap; }
 .shep-chart-tip[hidden] { display: none; }
 .shep-chart-tip .shep-tip-hd { font-weight: 600; }
 .shep-chart-tip .shep-sw { margin-right: 6px; }
-.shep-charts .shep-charts-new { position: absolute; top: 2px; right: 2px; z-index: 4; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--shep-accent-100); background: #fff; color: var(--shep-accent-text); font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(20,24,40,.12); }
+.shep-charts .shep-charts-new { position: absolute; top: 2px; right: 2px; z-index: 4; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--shep-accent-100); background: #fff; color: var(--shep-accent-text); font-size: var(--shep-key-size); font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(20,24,40,.12); }
 .shep-charts-new[hidden] { display: none; }
 .shep-charts-grid:empty { display: none; }
-.shep-charts .shep-charts-msg { flex: none; align-self: center; margin: auto 0; padding: 24px 0; max-width: var(--shep-measure); text-align: start; text-wrap: pretty; font-size: 15px; line-height: var(--shep-lh-prose); color: var(--shep-text-2); }
+.shep-charts .shep-charts-msg { flex: none; align-self: center; margin: auto 0; padding: 24px 0; max-width: var(--shep-measure); text-align: start; text-wrap: pretty; font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); color: var(--shep-text-2); }
 .shep-charts .shep-charts-msg[hidden] { display: none; }
 .shep-charts[aria-busy="true"] .shep-charts-grid, .shep-charts[aria-busy="true"] .shep-charts-xl, .shep-charts[aria-busy="true"] .shep-charts-new, .shep-charts[aria-busy="true"] .shep-charts-zoom, .shep-charts[aria-busy="true"] .shep-charts-stale, .shep-charts[aria-busy="true"] .shep-charts-msg { visibility: hidden; }
-.shep-charts[aria-busy="true"] .shep-charts-body::after { content: "@LOADING@"; position: absolute; inset: 40% 0 auto 0; text-align: center; font-size: 15px; color: var(--shep-muted); pointer-events: none; }
+.shep-charts[aria-busy="true"] .shep-charts-body::after { content: "@LOADING@"; position: absolute; inset: 40% 0 auto 0; text-align: center; font-size: var(--shep-body-size); color: var(--shep-muted); pointer-events: none; }
 @STACK@ {
   .shep-charts { height: auto; }
   .shep-charts-grid { grid-auto-rows: auto; }
