@@ -500,7 +500,19 @@ it is read as having happened. Every timer poll today is `queue=False` (58 menti
 so the check needs one queued event: its latency cost on clicks and job-state updates is measured before it is kept, the
 existing `queue=False` polls are not all made queued, nothing waits on a toast, and Gradio's own timers are not patched.
 If the mechanism cannot be made reliable inside these limits, the page's state stays correct, the limit is delivered
-with its evidence, and the other LR2 items and the pilots go on.
+with its evidence, and the other LR2 items and the pilots go on. *(Built and measured 2026-12-07 (LR2b): the one queued
+check is `notify.away_notices`' listener on a hidden job-marks box the existing poll writes; Gradio 6.30 dispatches a
+hidden component's change from a `queue=False` answer that changed it (a State's it does not), so it runs only on a
+change. On the dashboard with a demo workspace, a stub job record polled on the shell's fast timer, Chromium at
+1280 × 720, two rounds per variant (60 clicks per condition, 30 record writes), on a machine shared with other
+browser runs: a click (Datasets' view switch, pointerdown to the frame drawn) took a median of 165 ms without the
+check and 184 ms with it while the record held still (the rounds gave +61 and −7 ms: this machine's spread), 158 and
+195 ms while it changed every 1.6 s (each finish a Success toast); the job line drawn after a write, a median of 272
+and 279 ms (no cost); the first toast 364 ms after the write. The cost is kept: about 20 ms a click while the record
+holds still, inferred (not traced) to be the extra output each tick and the listener's inputs in the client's status
+pass (BACKLOG 88). The poll that writes the marks must run on every page to see a change while the reader is
+elsewhere: a page's own poll that skips its work while another page is shown sees the change only on the return
+(LR3a chooses the poll for Training's job).)*
 
 **Checks** (LR-D4, LR-S). Unit tests pin the entry point's contract, as the skill's §12 asks of a shared widget or
 renderer (they are no gate items of their own): no page calls `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` itself
@@ -517,8 +529,9 @@ on the page, the keyboard and what the toast covers, and an error message with n
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
-size; its placement on the real pages, including whether Training's run bar lies under the top right corner; the
-latency cost of a queued notice check. Outcome lines drawn by the shared renderers carry no live role today (no
+size; a screen reader's announcement (only the `role=status` markup was read). *(Verified in LR2b: the placement on
+Training, Datasets and Models at 1850 × 960 and 1280 × 720, Training's Start lying under the old top right corner at
+1280 × 720, `tests/unit/test_webui_notify.py`; the queued check's latency, above.)* Outcome lines drawn by the shared renderers carry no live role today (no
 `role=status` in renderers.py; 10 such marks across 8 page files), which is 4.1.3's business and goes to the AA
 inventory except where LR2b touches them.
 
@@ -655,8 +668,24 @@ the item that finds it.
   backend's `reason`, `refusal` and rules unchanged), drawn by `operator_access.refusal_html` on Training, Fine-tune and
   Diagnosis; the listing problem by `workspaces.listing_notice`; `short_reason` and its 15 calls retired
   (`renderers.first_sentence`; a test over `src/webui` keeps only LR-D1's short forms); `notice_block` and
-  `notices_block` carry `role="status"`, a refusal `role="alert"`. The footer's issues come in parts with LR2e. The
-  toast entry point, the away-job notices and the unexpected-error entry point are not built here.)*
+  `notices_block` carry `role="status"`, a refusal `role="alert"`. The footer's issues come in parts with LR2e.)*
+  *(The toasts part done 2026-12-07 on `wt/lr-roots`, in three commits. **The entry point**,
+  `src/webui/components/notify.py`: a caller names what happened (`FINISHED`, `SAVED`, `STARTED`, `SENT`,
+  `STOPPED`, `ENDED_EARLY`, `FAILED`) and `announce` sets the level, the words (the subject and what happened, then
+  "Open <place> to see …"), the escaping and redaction, and the time (`DURATIONS`: Success and Info 10 s, Warning
+  and Error None); the Error level goes through Gradio's own message channel (`ERROR_CHANNEL`, the function
+  `gr.Warning` calls, with `"error"`), so it comes with the event's outputs; a test over `src/webui` allows no other
+  call. `.toast-wrap` sits under the header's bottom and over the footer's top while the control in use lies under it
+  (`style.TOASTS_ATTR`, the head script's `toasts()`), in the inventory with its test. **Unexpected errors**:
+  `show_error=False`; `app.mount_dashboard` guards every listener (`notify.guard_listeners`), the exception to
+  `logger.exception`, every output kept but the listener's own line (its progress line, else its one HTML output),
+  which draws `notify.unexpected_html`, and from a queued event an Error toast. **The away notices**:
+  `notify.away_notices(page=, location=, describe=)` returns a hidden job-marks box which a poll that already reads
+  the job records writes (`notify.job_marks`); Gradio dispatches a hidden component's change from a `queue=False`
+  answer that changed it, so its one queued listener runs only on a change, comparing with the marks this session
+  saw (a `gr.State`). Measured before keeping it (below). Pages and states for LR1's gate: every page's header and
+  footer under a toast, Training's run bar notice, Datasets' Use for training, Models' search; no page raises a toast
+  of its own until LR3a and LR4 wire them.)*
 - **LR2c, the overflow strategy** (LR-D2, LR-E3). Words beside a control drop whole under its group by CSS first (a
   wrapping row whose last item is the words); the shared `besides()` (shell.py:1732-1796) stays only where CSS cannot
   express the choice and then covers every container, so the flex bases, the `:has(.shep-why-line)` predicates,

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 import logging
 from pathlib import Path
 
@@ -495,3 +496,212 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
         assert training["focused"] == "shep-train-start"
         assert "Unexpected error while processing." in training["after"]["text"]   # the run bar's notice
         assert seen[f"datasets_{size}"]["focused"] == "shep-ds-use"
+
+
+# ---------------------------------------------------------------------------
+# Jobs that change while the reader is elsewhere (part 3)
+# ---------------------------------------------------------------------------
+def _job(key: str) -> str:
+    return f"Training run {key}"
+
+
+DESCRIBE = notify.job_event(_job, "Training")
+
+
+def test_a_change_is_announced_once_when_it_has_happened_and_the_reader_is_elsewhere():
+    """The first reading announces nothing; a state the record reached is announced once (a
+    second reading of it, a poll, raises nothing); a state that is no event (running, a stop
+    asked for) raises none; on the job's own page the change is the page's, no toast; a
+    reading with no marks keeps the ones seen."""
+    marks = notify.job_marks
+    seen, said = notify.changes(marks({"a": "completed", "b": "running"}), None, "models",
+                                page="training", describe=DESCRIBE)
+    assert said == [] and seen == {"a": "completed", "b": "running"}       # the first reading
+    seen, said = notify.changes(marks({"a": "completed", "b": "stopping"}), seen, "models",
+                                page="training", describe=DESCRIBE)
+    assert said == []                                                   # a stop asked for: no event
+    seen, said = notify.changes(marks({"a": "completed", "b": "failed", "c": "completed"}), seen,
+                                "models", page="training", describe=DESCRIBE)
+    assert [(e.kind, e.subject) for e in said] == [(notify.FAILED, "Training run b"),
+                                                   (notify.FINISHED, "Training run c")]
+    again, said = notify.changes(marks(seen), seen, "models", page="training", describe=DESCRIBE)
+    assert said == [] and again == seen                                 # read again: nothing
+    seen, said = notify.changes(marks({**seen, "d": "completed"}), seen, "training",
+                                page="training", describe=DESCRIBE)
+    assert said == [] and seen["d"] == "completed"                      # on its own page
+    assert notify.changes("", seen, "models", page="training", describe=DESCRIBE) == (seen, [])
+    assert notify.changes("not json", seen, "models", page="training", describe=DESCRIBE)[1] == []
+    stopped = notify.changes(marks({"e": "cancelled"}), {}, "models", page="training",
+                             describe=DESCRIBE)[1]
+    assert [e.kind.level for e in stopped] == [notify.WARNING]
+
+
+def test_the_marks_change_only_when_a_state_does():
+    assert notify.job_marks({"b": "running", "a": "completed"}) \
+        == notify.job_marks({"a": "completed", "b": "running"}) == '{"a":"completed","b":"running"}'
+    assert notify.read_marks(notify.job_marks({1: "failed"})) == {"1": "failed"}
+
+
+def test_the_away_notices_add_one_queued_listener_on_the_marks_change_only():
+    """One hidden component the poll writes, one ``gr.State`` of what this session saw, one
+    queued listener on the marks' change (no timer, no poll of its own, no poll made queued),
+    showing no progress anywhere."""
+    with gr.Blocks() as demo:
+        location = gr.State("models")
+        marks = notify.away_notices(page="training", location=location, describe=DESCRIBE)
+    (listener,) = demo.fns.values()
+    assert isinstance(marks, gr.Textbox) and marks.visible is False
+    assert listener.queue is True and listener.targets == [(marks._id, "change")]
+    assert listener.inputs[0] is marks and listener.inputs[2] is location
+    assert listener.show_progress == "hidden" and listener.show_progress_on == []
+    assert listener.trigger_mode == "always_last" and listener.concurrency_limit is None
+
+
+#: A stub job record (a JSON file the script writes) polled by a ``queue=False`` timer, as a
+#: page's poll reads its job record; the session's location moved by two buttons.
+def _away_blocks(record: Path):
+    from src.webui import shell
+
+    def poll():
+        job = json.loads(record.read_text(encoding="utf-8"))
+        return (f'<p>Job {job["id"]}: {job["status"]}</p>',
+                notify.job_marks({job["id"]: job["status"]}))
+
+    with gr.Blocks() as demo:
+        location = gr.State("models")
+        gr.Textbox(label="Notes", elem_id="t-field")
+        go_training = gr.Button("Training", elem_id="t-go-training")
+        go_models = gr.Button("Models", elem_id="t-go-models")
+        line = shell.plain_html("", elem_id="t-job")
+        marks = notify.away_notices(page="training", location=location, describe=DESCRIBE)
+        go_training.click(lambda: "training", None, location)
+        go_models.click(lambda: "models", None, location)
+        gr.Timer(0.5).tick(poll, None, [line, marks], queue=False, show_progress="hidden",
+                           show_progress_on=[])
+    return demo
+
+
+#: The record moves through its states while the script reads the page: every toast that
+#: appears is counted as it appears (a MutationObserver), with the time.
+AWAY_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+(async () => {
+  const [url, record, shots] = process.argv.slice(2);
+  const write = (id, status) => fs.writeFileSync(record, JSON.stringify({ id, status }));
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await page.addInitScript(() => {
+    window.__seen = [];
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        for (const t of [n, ...n.querySelectorAll('[data-testid="toast-body"]')]) {
+          if (t.matches && t.matches('[data-testid="toast-body"]')) {
+            window.__seen.push({ at: Math.round(performance.now()), cls: t.className, role: t.getAttribute('role'),
+                                 text: t.innerText });
+          }
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const out = {};
+  const read = async () => page.evaluate(() => ({
+    seen: window.__seen.map((s) => ({ ...s })), shown: [...document.querySelectorAll('.toast-wrap [data-testid="toast-body"]')]
+      .map((t) => ({ cls: t.className, text: t.innerText })), job: document.querySelector('#t-job').innerText,
+    focused: document.activeElement ? document.activeElement.id || document.activeElement.closest('[id]')?.id : null }));
+  const shoot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+  write('a', 'running');
+  await page.goto(url, { waitUntil: 'load' });
+  await page.waitForFunction(() => /Job a: running/.test(document.querySelector('#t-job')?.innerText || ''));
+  write('a', 'completed');            // finished before this page was read: no event for it
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => /Job a: completed/.test(document.querySelector('#t-job')?.innerText || ''));
+  await page.waitForTimeout(2000);
+  out.first = await read();
+  write('b', 'running');
+  await page.waitForTimeout(1500);
+  await page.click('#t-field textarea, #t-field input');
+  write('b', 'completed');
+  await page.waitForSelector('.toast-wrap [data-testid="toast-body"]', { timeout: 15000 });
+  await page.waitForTimeout(800);
+  await shoot('away_success');
+  out.finished = await read();
+  await page.waitForTimeout(3000);   // six more polls of the same record
+  out.polled = await read();
+  await page.waitForTimeout(8000);   // past the Success's 10 s
+  out.timed = await read();
+  await page.click('#t-go-training'); await page.waitForTimeout(1500);
+  await page.click('#t-go-models'); await page.waitForTimeout(2000);
+  out.returned = await read();
+  write('c', 'running'); await page.waitForTimeout(1500);
+  write('c', 'failed');
+  await page.waitForTimeout(2000);
+  write('d', 'running'); await page.waitForTimeout(1500);
+  write('d', 'stopped');
+  await page.waitForTimeout(2500);
+  await shoot('away_error_and_warning');
+  out.failed = await read();
+  await page.waitForTimeout(11000);  // past 10 s: Warning and Error stay
+  out.stays = await read();
+  const record_before = fs.readFileSync(record, 'utf8');
+  const close = await page.$('.toast-wrap [data-testid="toast-body"].warning [data-testid="toast-close"]');
+  out.closeTab = await close.evaluate((b) => b.tabIndex);
+  await close.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1500);
+  out.closed = await read();
+  out.recordKept = fs.readFileSync(record, 'utf8') === record_before;
+  await page.click('#t-go-training'); await page.waitForTimeout(1500);
+  write('e', 'running'); await page.waitForTimeout(1500);
+  write('e', 'completed'); await page.waitForTimeout(2500);
+  out.onItsPage = await read();
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => /Job e: completed/.test(document.querySelector('#t-job')?.innerText || ''));
+  await page.waitForTimeout(2500);
+  out.refreshed = await read();
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_in_a_browser_a_job_that_changed_elsewhere_is_announced_once(tmp_path):
+    """**The away notices on a small harness** (PLAN §6's checks), in Chromium: a stub job
+    record polled by a ``queue=False`` timer, the reader on another page. Nothing at the first
+    read (a record already finished when the page loads, then a reload); a finish read while
+    away: one Success toast (``role=status``) in the page's words, focus left where it was, no
+    second one over six more polls, closed by itself after 10 s; nothing on a return to the page;
+    a failure: an Error toast and a stop: a Warning, both still there after 10 s; the Warning
+    closed from the keyboard, the record and the page's job line as they were; a change read on
+    the job's own page: no toast; a refresh: nothing."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    record = tmp_path / "job.json"
+    record.write_text('{"id": "a", "status": "running"}', encoding="utf-8")
+    demo = _away_blocks(record)
+    notify.guard_listeners(demo)
+    with served(demo, **mount_options()) as base:
+        seen = run_node(AWAY_JS, tmp_path, base[:-len("gradio_api")], str(record), timeout=300)
+    assert seen["first"]["seen"] == []
+    (finished,) = seen["finished"]["seen"]
+    assert "success" in finished["cls"] and finished["role"] == "status"
+    assert finished["text"].endswith("Training run b finished. Open Training to see the result.")
+    assert seen["finished"]["focused"] == "t-field"
+    assert seen["polled"]["seen"] == seen["finished"]["seen"]          # no poll raised it again
+    assert seen["timed"]["shown"] == []                                # Success closed by itself
+    assert seen["returned"]["seen"] == seen["finished"]["seen"]
+    new = seen["failed"]["seen"][1:]
+    assert [s["cls"].split()[1] for s in new] == ["error", "warning"], new
+    assert new[0]["text"].endswith("Training run c did not finish. Open Training to see why.")
+    assert new[1]["text"].endswith("Training run d stopped before it finished. Open Training to see why.")
+    assert sorted(s["cls"].split()[1] for s in seen["stays"]["shown"]) == ["error", "warning"]
+    assert seen["closeTab"] >= 0 and seen["recordKept"]
+    assert [s["cls"].split()[1] for s in seen["closed"]["shown"]] == ["error"]
+    assert seen["closed"]["job"] == seen["stays"]["job"] == "Job d: stopped"
+    assert len(seen["onItsPage"]["seen"]) == 3                         # read on its own page
+    assert seen["refreshed"]["seen"] == []

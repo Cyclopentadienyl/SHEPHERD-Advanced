@@ -491,8 +491,9 @@ no blanket count of repeated strings decides. Both are drawn from the same exist
   one another.
 - It never takes keyboard focus and never covers the control in use, the focused control or the header chips (the
   shell places `.toast-wrap` once); its close button works by keyboard; assistive technology announces it
-  (`role=status`). *(LR2b places it; today it is Gradio's own, fixed at the top right, over row 1's chips and
-  ⚙ Settings.)*
+  (`role=status`). *(LR2b, 2026-12-07: `style.SHELL_CSS` and the head script's `toasts()` put `.toast-wrap` under
+  the header's bottom, and over the runtime footer's top while the control in use, focused or last pressed, lies
+  under a toast; at 85828a3 Gradio's own top right lay over row 1's chips and ⚙ Settings.)*
 - One toast per change of a job's state: a poll, a refresh, a redraw or a return to the page never raises an old
   event again, and the first read of the job records that exist is no event.
 - A toast never changes who may do what: a read-only viewer finds every state it needs in the page. Notifying never
@@ -508,9 +509,14 @@ existing job state, with no second job poll or state judgement of its own. Gradi
 event (§11). If that needs a queued notice check, its cost to the latency of clicks and job-state updates is measured
 first; the existing `queue=False` polls are not all made queued; a toast never holds up a click, a form or a
 job-state update; and Gradio's own timers are not patched. Where this cannot be done reliably inside those
-mechanisms, the page's state stays right, the delivery names the concrete limit, and the other work goes on. *(LR2b
-builds the entry point and the mechanism for jobs that change while the reader is away, LR3a wires Training's job,
-LR4 the others; the app raises no toast of its own today.)*
+mechanisms, the page's state stays right, the delivery names the concrete limit, and the other work goes on.
+*(LR2b, 2026-12-07: `src/webui/components/notify.py`. A caller names what happened (`FINISHED`, `SAVED`, `STARTED`, `SENT`, `STOPPED`, `ENDED_EARLY`, `FAILED`) and `announce`
+chooses the level, the words and the time; the Error level goes through Gradio's own message channel, the one
+`gr.Warning` calls, so it comes with the event's own outputs. The jobs that change elsewhere: `away_notices` returns a
+hidden job-marks box that a poll which already reads the job records writes (`job_marks`), and its one queued listener
+runs only on the box's change; the click and job-state latency was measured with and without it on the dashboard
+(PLAN §6). LR3a wires Training's job, LR4 the others; until then the one toast the app raises is the guard's Error
+for an unexpected exception, §9b.)*
 
 **Kept as they are:** Gradio's own "Connection Lost" (a lost connection is an emergency, WCAG 2.2.4), and Copy's
 in-place "Copied" (a browser-only act raises no toast).
@@ -523,14 +529,18 @@ in-place "Copied" (a browser-only act raises no toast).
   point (§9a) raises an Error toast that says the event and where to look, and the page draws the state it knows at
   the action (where the outcome cannot be confirmed, that it is unconfirmed and how to check, below), so closing the
   toast loses nothing; a `queue=False` handler (every timer poll), which can raise no toast, draws it in the page
-  only. `show_error` is off in `app.mount_options()`, so Gradio never shows an uncaught exception's text. *(LR2b;
-  today `show_error` is Gradio's default, on, §11.)*
+  only. `show_error` is off in `app.mount_options()`, so Gradio never shows an uncaught exception's text. *(LR2b,
+  2026-12-07: `notify.guard_listeners`, run by `app.mount_dashboard`, wraps each listener's function once; an exception
+  other than a `gr.Error` goes to `logger.exception` and the event answers with every output as it was but the
+  listener's own line, its progress line or else its one HTML output, which draws the shared notice
+  (`notify.unexpected_html`): "Unexpected error while processing." and how to check, `role=alert`; a queued event adds
+  an Error toast, a `queue=False` one cannot.)*
 - **Reuse the mechanisms that exist:** `src/utils/path_redaction.redact_paths` (D7: no page shows a server path) and
   its WebUI wrappers (`workspaces.redact`, `redact_server`, `server_words`, `diagnosis_card.redacted`) for expected
   words that may name a path, such as a refusal or a listing problem; a handler's own `logger.exception` with a
   page-worded line (Models' `failed_html` names what was not applied, never the exception's text); the API's
-  `general_exception_handler` ("Internal server error", the cause logged). *(No shared WebUI entry point catches an
-  unexpected handler exception yet: each handler catches its own. LR2b builds it from these with §9a's.)*
+  `general_exception_handler` ("Internal server error", the cause logged). *(The shared entry point is
+  `notify.guard_listeners`, above; each handler's own catch stays where it says more.)*
 - **Say only what is known.** An exception does not mean the operation was rolled back: "Nothing changed" is said only
   where the operation guarantees no change. Otherwise the page says the state it knows, and where the outcome cannot
   be confirmed it may say: "Unexpected error while processing. Check the job state or refresh the page to confirm the
@@ -582,7 +592,12 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
   box too), focus never moved; the header shows only the level's word (`title=` is ignored); the text is sanitised
   HTML with `word-break: break-word`. A level's timer closes its whole group; only `duration=None` is untimed (`0`
   closes at once); a hidden tab's timers run on, throttled. `gr.mount_gradio_app` defaults `show_error=True`, which
-  shows an uncaught exception's text, a server path included, to the session for 10 s.
+  shows an uncaught exception's text, a server path included, to the session for 10 s (off in `app.mount_options()`
+  since LR2b). With it off an uncaught exception shows no toast at all, only Gradio's own "Error" on the listener's
+  progress target. Its browser client draws an `"error"` message of the queue's log channel as an Error toast with
+  the event's outputs applied (`notify.ERROR_CHANNEL`), where a raised `gr.Error` drops them. A hidden component's
+  `.change` (`visible=False`) is dispatched from a `queue=False` answer that changed its value, a State's is not
+  (`notify.away_notices` rests on the first).
 - Theme variables reach Gradio's own pieces: `--block-title-background-fill` (label chips), `--input-border-color`,
   `--block-info-text-color`, `--input-placeholder-color`.
 - `gr.Sidebar` is a fixed full-height overlay: not for page navigation. Keep page navigation in `gr.Tabs`
@@ -594,7 +609,8 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
   inventory of any Gradio-internal class used (since the 2026-11-22 sweep: `fieldset.block` with its options'
   `.wrap`, `.wrap:has(> .wrap-inner)`, `.block.padded` and `--block-padding`, a panel's `.form` ground and
   gap, `.row` as a row of fields, a `gr.HTML`'s `.html-container` and the element inside it, empty while it
-  says nothing; and `.toast-wrap` once the shell places it).
+  says nothing; and `.toast-wrap`, placed by the shell, its toasts' `[data-testid="toast-body"]` and
+  `[data-testid="toast-close"]`, `tests/unit/test_webui_notify.py`).
 - Gradio's reset (`.gradio-container-<version> p, ol, ul { margin: 0; padding: 0 }`) is one class and an
   element: a rule that spaces a paragraph or a list needs two classes. If such overrides keep growing across milestones, record the decision
   between `gr.HTML` islands and a custom frontend on `gr.Server`.

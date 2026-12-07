@@ -290,6 +290,17 @@ page (one exception, recorded after this list):
   Evaluation data view of its workspace, with ``"return_to": "test"``, and
   opens Datasets, which takes it and clears it as it opens.
 
+**Toasts and unexpected errors** (LR2b; the WebUI skill's §9a, §9b): a page raises a
+toast only through `notify.announce` (what happened, never a level; no page calls
+``gr.Info`` and the like itself), and only from a queued event. A job that changed while
+the reader was elsewhere is announced by `notify.away_notices`: a hidden job-marks box a
+poll that already reads the job records writes (`notify.job_marks`), whose one queued
+listener runs on its change only (LR3a wires Training's job on it, LR4 the others). An
+exception a listener does not catch is the mount's guard's (`notify.guard_listeners`): it
+goes to the service log, and the listener's own line (its progress line, else its one HTML
+output) draws the shared unexpected-error notice. The shell places Gradio's ``.toast-wrap``
+under the header and off the control in use (its head script's ``toasts()``).
+
 **The one exception to "nothing else of another page"**: Fine-tune is
 Training's second form (README §1: a base, then its task children; §8: "base
 training and Fine-tune separately"). `finetune_page` uses `training_console`'s

@@ -57,11 +57,11 @@ from src.webui.components import (
     display,
     finetune_page,
     models_page,
+    notify,
     runtime_settings,
     test_page,
     training_console,
 )
-from src.webui.components import notify
 from src.webui.components import renderers as r
 from src.webui.components.datasets_page import create_datasets_page
 from src.webui.components.diagnosis_panel import create_diagnosis_tab

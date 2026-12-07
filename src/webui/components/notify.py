@@ -44,6 +44,16 @@ error drops every output of its event, and the entry point's Error comes with
 the page's own state of the same event (`ERROR_CHANNEL`; its test pins the
 wire message).
 
+Two mechanisms rest on it (the skill's §9b; PLAN §6):
+
+- **Unexpected errors** (`guard_listeners`, run by `app.mount_dashboard`): an
+  exception a listener does not catch goes to the service log with its
+  traceback; the event answers with what the page knows (the listener's own
+  line draws `unexpected_html`), and a queued event raises an Error toast.
+- **Jobs that change while the reader is elsewhere** (`away_notices`): one
+  queued listener on a hidden job-marks box that an existing poll writes, run
+  only on a change, announcing each change of a job's state once.
+
 Module: src/webui/components/notify.py
 """
 from __future__ import annotations
@@ -51,9 +61,10 @@ from __future__ import annotations
 import functools
 import html
 import inspect
+import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 import gradio as gr
 
@@ -317,8 +328,107 @@ def guard_listeners(blocks: Any) -> int:
     return count
 
 
-__all__ = ["DURATIONS", "ENDED_EARLY", "ERROR", "ERROR_CHANNEL", "FAILED", "FINISHED", "GUARDED",
-           "INFO", "KINDS", "LEVELS", "SAVED", "SENT", "STARTED", "STOPPED", "SUCCESS",
-           "TIMED_SECONDS", "TITLES", "UNEXPECTED_LEAD", "UNEXPECTED_SEE_PAGE", "UNEXPECTED_STEP",
-           "WARNING", "Event", "Kind", "announce", "guard_listeners", "guarded", "toast",
+# ---------------------------------------------------------------------------
+# Jobs that change while the reader is elsewhere (PLAN §6; the skill's §9a)
+# ---------------------------------------------------------------------------
+#: A job record's states (its ``status``, `training_manager`) read as an event that has happened.
+#: Any other state (queued, running, stopping: a stop asked for, not done) is no event.
+EVENT_OF_STATE = {"completed": FINISHED, "failed": FAILED, "stopped": ENDED_EARLY,
+                  "cancelled": ENDED_EARLY}
+
+
+def job_marks(states: Mapping[Any, Any]) -> str:
+    """**The marks a poll writes beside what it draws** (`away_notices`): each job's key and its
+    record's state as the poll read it, in one string that changes only when a state does (so the
+    hidden component it fills dispatches its change then, and never on a tick that read the same)."""
+    return json.dumps({str(key): str(state) for key, state in states.items() if key is not None},
+                      sort_keys=True, separators=(",", ":"))
+
+
+def read_marks(text: Any) -> Optional[Dict[str, str]]:
+    """The marks back (`job_marks`), or None when there are none to read."""
+    try:
+        found = json.loads(text) if text else None
+    except (TypeError, ValueError):
+        return None
+    return {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else None
+
+
+def job_event(subject: Callable[[str], str], place: str) -> Callable[[str, Optional[str], str],
+                                                                       Optional[Event]]:
+    """**What a job's change of state says** (`away_notices`' `describe`): an event only for a
+    state the record reached (`EVENT_OF_STATE`), named by the page's words for the job
+    (`subject(key)`: "Training run gat-7") and the place to look ("Training")."""
+    def describe(key: str, before: Optional[str], after: str) -> Optional[Event]:
+        kind = EVENT_OF_STATE.get(after)
+        return Event(kind, subject(key), place) if kind is not None else None
+
+    return describe
+
+
+def changes(text: Any, seen: Any, here: Any, *, page: str,
+            describe: Callable[[str, Optional[str], str], Optional[Event]]):
+    """**This session's reading of the marks** (`away_notices`): the marks it has now seen, and
+    the events to announce. Nothing on the first reading (a page load or a refresh: the jobs
+    that exist are no event), nothing while the reader is on the job's own page (the page shows
+    the change itself), and each change of a job's state once (the marks seen move on with
+    it). A reading that holds no marks keeps the ones seen."""
+    now = read_marks(text)
+    if now is None:
+        return seen, []
+    if not isinstance(seen, dict):
+        return now, []
+    if here == page:
+        return now, []
+    found = []
+    for key in sorted(now):
+        if now[key] != seen.get(key):
+            event = describe(key, seen.get(key), now[key])
+            if event is not None:
+                found.append(event)
+    return now, found
+
+
+def away_notices(*, page: str, location: Any,
+                 describe: Callable[[str, Optional[str], str], Optional[Event]],
+                 elem_id: Optional[str] = None) -> Any:
+    """**The notices for jobs that change while the reader is elsewhere** (PLAN §6; Training's
+    job is wired in LR3a, the others in LR4). Returns a hidden ``gr.Textbox``, the job marks,
+    which a poll that already reads the job records adds to its outputs, writing
+    `job_marks` of what it read on every tick::
+
+        marks = notify.away_notices(page="training", location=ctx.location,
+                                    describe=notify.job_event(run_words, "Training"))
+        timer.tick(poll, inputs=[...], outputs=[..., marks], queue=False)   # the existing poll
+        # in the poll: return (..., notify.job_marks({job_id: record["status"]}))
+
+    Gradio 6.30 dispatches a hidden component's change from a ``queue=False`` answer (a State's
+    it does not), and only when its value changed: so the one queued listener added here runs
+    only on a change of a job's state, never on a tick that read the same, and no poll is made
+    queued. It compares the marks with the ones this session last saw (a ``gr.State``: no store;
+    a refresh starts a session whose first reading announces nothing) and announces each change
+    the record shows as having happened (`describe`, `job_event`) while the reader is not on
+    `page`, once. The poll that writes the marks must run whichever page is shown (the shell's
+    timers do; a page's own poll that skips its work while another page is shown reads no change
+    then); nothing waits on the toast, and the page's job state is the poll's, as before."""
+    marks = gr.Textbox(visible=False, elem_id=elem_id, elem_classes=["shep-job-marks"])
+    seen = gr.State(None)
+
+    def _announce(text: Any, last: Any, here: Any) -> Any:
+        now, events = changes(text, last, here, page=page, describe=describe)
+        for event in events:
+            announce(event)
+        return now
+
+    marks.change(_announce, inputs=[marks, seen, location], outputs=[seen], queue=True,
+                 show_progress="hidden", show_progress_on=[], trigger_mode="always_last",
+                 concurrency_limit=None)
+    return marks
+
+
+__all__ = ["DURATIONS", "ENDED_EARLY", "ERROR", "ERROR_CHANNEL", "EVENT_OF_STATE", "FAILED",
+           "FINISHED", "GUARDED", "INFO", "KINDS", "LEVELS", "SAVED", "SENT", "STARTED", "STOPPED",
+           "SUCCESS", "TIMED_SECONDS", "TITLES", "UNEXPECTED_LEAD", "UNEXPECTED_SEE_PAGE",
+           "UNEXPECTED_STEP", "WARNING", "Event", "Kind", "announce", "away_notices", "changes",
+           "guard_listeners", "guarded", "job_event", "job_marks", "read_marks", "toast",
            "unexpected_html", "unexpected_notice", "unexpected_words", "value_text", "words"]
