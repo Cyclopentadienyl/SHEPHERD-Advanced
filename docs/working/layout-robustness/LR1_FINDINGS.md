@@ -298,7 +298,8 @@ only the real Tab shows), each a product defect at the base:
 **Test misjudgements fixed in this round** besides the seven: words of the page under an open drawer read as drawn
 over the drawer's select, search and links (`overlap`'s words over a control, from the review of LR1: 41 lines at the
 Load drawer's stops; now a layer that holds the control and is drawn over the words exempts them, as it does for two
-controls; `#ov-under-drawer`), and a control drawn anew while the Tab walk ran read as never reached (above).
+controls; `#ov-under-drawer`; narrowed after the recheck of this round to a layer that draws its own opaque surface,
+below), and a control drawn anew while the Tab walk ran read as never reached (above).
 
 **Tests run once in this round**: the rule self-tests and static tests of `test_webui_shell` (every test that
 serves no world), `test_webui_review_report`, `test_webui_conditions` and `test_webui_walk_independence`
@@ -320,6 +321,44 @@ last two fixes; neither rule's lines appear in it.
 Tab (`test_diagnosis_panel`'s three walks, `test_webui_sources`, `test_webui_datasets`' build test): each is long and
 walks the rules the shared walks walked. Inferred, not walked: those that walk the focus on a page with a select
 will report G1 as the shared walks and the Datasets states test do.
+
+## After the recheck of fix2 (fix3)
+
+The independent recheck after the second fix round left one P1 and one P3, both in the test layer (`tests/fixtures/browser.py`),
+each reproduced first, fixed at its root with a self-test whose broken variant fails and usable variant passes; no
+product code changed. Evidence: `evidence/lr1/fix2/fix3/` (`probes/`, `logs/`).
+
+| Finding | Reproduced | Fixed in the walk | Self-test |
+|---|---|---|---|
+| N-OVL-LAYER (P1) | yes: the recheck's `probe_layer_words.py` (copied to `fix3/probes/`): 52bbbb3 reported neither the brand drawn over a chip in an absolutely placed box that draws no surface (`#brand-a-h`) nor the chip drawn over the brand (`#brand-d-h`, the product's order); 76beb0c reported both. The root, shared by words and pairs of controls: `drawnOver` took any absolute or fixed box that is no control as a layer, and read the order by a hit test that words taking no pointer never answer | `drawnOver` exempts only a layer meant to cover what lies under it: a positioned box that is no control and draws its own opaque background at the meeting point (a drawer's panel, a popover, the help bubble; the header's chips box draws none), and only where that surface is drawn over the other, the order read with every element taking the pointer (`paintedAt`: a sheet of the walk's own adopted for one hit test, so no element's style changes). Pairs of controls use the same reading | on `_LR1D_PAGE_JS`' second page, found: `#ov-brand-a` over `#ov-chip-a`, `#ov-chip-d` over `#ov-brand-d`, `#ov-chip-p` (in such a box) over `#ov-switch-p`, and `#ov-over-layer` (words taking no pointer) over a drawer's `#ov-layer-btn`; still exempt: `#ov-under-drawer` under the drawer, and S10's `#under`. Against 52bbbb3's walk the new assertions fail (`logs/selftests-broken-head.log`); on the fixed walk they pass (`logs/selftests-fixed.log`: 4 passed) |
+| N-TAB-REMOVED (P3) | yes: the recheck's `probe_tab_removed.py`: a field whose blur removes the next button gave `unreached []`, `changed []`; one whose blur dims it gave `changed ['#go "Go" dimmed']` | `tabMissing` keeps a wanted control taken away with none drawn in its place, and `tabEnd` says it as `removed` (named as the walk found it), the same `tab-reach` line as one dimmed or hidden ("moving the focus alone changed it, so Tab never met it as it was") | `#rd-gone` beside `#rd-go`: `changed` is `['#rd-go "Go" dimmed', '#rd-gone "Gone" removed']`; it fails against 52bbbb3's walk |
+
+One slip of the fix's own, caught by the self-tests before the walks: the page's `adoptedStyleSheets` list is live, so
+putting back the saved list kept the walk's sheet, and every rule after the first meeting point read words that take no
+pointer as hit-testable (`#ov-words` dropped out as "under a layer"). The list is copied now.
+
+**The walks, run once after the fixes** (`logs/shared-walks.log`; lines in `logs/shared-walks-lines.json`; against the
+previous round, the generated `#html-*` ids normalized, in `logs/shared-walks-diff.txt`):
+
+| Test | Gate lines | Against fix2 |
+|---|---|---|
+| shared UI walk | 91 | the same 89 `left-open` (G1) and 2 `tab-reach` (G2), the two G2 lines in the new words; three G1 lines name another control under the same list (what lies under a list left open varies by run). No `removed` line |
+| acceptance walk | 55 | the same 55 `left-open` (G1) |
+| read-only walk | 49 | the same 49 `left-open` (G1) |
+| layout walk, first use | 87 | 101 less the 14 `overlap` lines under the Load drawer; every other line the same |
+| layout walk, empty | 147 | 158 less the 11 `overlap` lines under the drawer; the rest the same |
+| layout walk, configured | 81 | 97 less the 16 `overlap` lines under the drawer; the rest the same |
+| layout walk, read-only | 37 | the same 37 |
+
+So the 41 drawer lines stay gone with the narrowed exemption (the walk itself confirms what fix2's targeted probe
+inferred), no walked stop shows the brand over or under a chip, and no other line moved. No product defect is newly
+found or hidden.
+
+**Not changed, and why**: `underLayer`, which keeps a control under an open layer out of `overlap`'s words check, the Tab
+walk and the focus walk, still takes any absolute box that is no control and takes the pointer at the control's middle
+as a layer: the recheck probe's case (b), the brand taking the pointer over a chip, is found neither by 76beb0c nor by
+this head. Narrowing it changes what every focus rule measures, beyond this finding's scope; it is listed as an open
+question for the lead.
 
 ## Not run, limits
 
