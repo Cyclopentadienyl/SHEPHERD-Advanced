@@ -449,12 +449,6 @@ def refusal(job: Optional[Mapping[str, Any]]) -> Tuple[Optional[str], str]:
     return cause, redact_server(" ".join(str(words).split()), roots)
 
 
-def _first_sentence(text: str) -> str:
-    """A refusal's first sentence, for a lead (cut at 100 characters, as the build's)."""
-    head = text.split(". ", 1)[0].rstrip(".")
-    return r.short_reason(head, 100).rstrip(".")
-
-
 def _plural(count: int, one: str, many: Optional[str] = None) -> str:
     return f"{count} {one if count == 1 else (many or one + 's')}"
 
@@ -791,7 +785,7 @@ def export_ended_html(job: Mapping[str, Any]) -> str:
         return _wrap(r.job_state_html(status, "Interrupted when the service stopped.",
                                       then=NO_PACKAGE_WRITTEN))
     cause, words = refusal(job)
-    lead = f"Not exported: {_first_sentence(words)}." if words else "Not exported."
+    lead = f"Not exported: {r.first_sentence(words)[0].rstrip('.')}." if words else "Not exported."
     then = " ".join(part for part in (NO_PACKAGE_WRITTEN, EXPORT_NEXT.get(cause or "")) if part)
     rows = _ended_rows(job, _why(words))
     if cause == "drive_gone":
@@ -914,7 +908,7 @@ def import_ended_html(job: Mapping[str, Any]) -> str:
     if plain is not None:
         lead = f"Not imported: {plain}"
     else:
-        lead = f"Not imported: {_first_sentence(words)}." if words else "Not imported."
+        lead = f"Not imported: {r.first_sentence(words)[0].rstrip('.')}." if words else "Not imported."
     # The child's own words count what it added (a received source of other bytes, Q3-R1).
     if "Added before it stopped" in words or "No source file was added" in words:
         consequence = ""

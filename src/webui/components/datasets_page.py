@@ -206,7 +206,7 @@ def use_note_html(data: Mapping[str, Any], name: Optional[str]) -> str:
         return r.marked_line("neutral", r.need_words("choose a workspace in the list first"))
     if not row.get("trainable"):
         why = row.get("not_trainable") or "not trainable"
-        words = r.need_words(f"not trainable: {r.not_trainable_short(row, 120)}")
+        words = r.need_words(f"not trainable: {r.not_trainable_words(row)}")
         return (f'<p class="shep-reason" title="{r.e(why)}">{r.DISABLED_MARK}'
                 f'<span>{r.e(words)}</span></p>')
     return f'<span class="shep-note">{USE_NOTE}</span>'

@@ -2581,9 +2581,11 @@ def operator_access_allowed():
 
 
 def operator_access_refused():
-    class Refused:
-        allowed, condition, refusal = False, "mode_unset", "Refused: deployment mode not set to M1."
-    return Refused()
+    """D8's refusal as the check gives it (an `OperatorAccess` refused: deployment mode
+    not set), its parts included (LR2b)."""
+    from src.utils.operator_access import check_operator_access
+
+    return check_operator_access(None, environ={})
 
 
 def test_the_notice_escapes_the_server_text_it_carries(root, monkeypatch, operator):
@@ -3421,7 +3423,7 @@ def test_the_continue_drawer_fits_and_says_the_plan_once():
     the footer holds the start beside its reason; an empty reason or notice
     takes no room in it.)"""
     assert ("#shep-train-drawer-why:not(:has(.shep-drawer-why)), "
-            f"{tc._PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t)) "
+            f"{tc._PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t, .shep-nb)) "
             "{ display: none !important; }") in tc.PAGE_CSS
     # Its blocks as dense as its field row's measure says (D03: one token for
     # both), by the shared dense form (`style.py`'s `shep-form-dense`, the
@@ -3490,8 +3492,8 @@ def test_the_drawers_notice_is_a_refusal_with_the_shared_mark():
     notice, *_rest = tc._on_resume(READ_ONLY, None, None, tc.BRANCH, {}, "", "cpu",
                                    tc.CONTINUE_FROM_LIST, None, "", None, None, {}, {}, [],
                                    *(None,) * len(tc.BRANCH_FIELDS))
-    refusal = tc.operator_access(READ_ONLY).refusal
-    assert notice == f'<span class="shep-notice-t">{r.status_mark("error", refusal)}</span>'
+    # In the shared notice's parts (LR2b), as every handler draws D8's refusal.
+    assert notice == tc.refusal_html(tc.operator_access(READ_ONLY))
 
 
 def test_extra_epochs_sits_above_every_check_result():

@@ -442,8 +442,12 @@ def job_line_html(job: Optional[Mapping[str, Any]]) -> str:
     if failed:
         words = f"{head}: {failed} of {_files_word(n)} not kept."
     else:
-        why = r.short_reason(job.get("error_message") or "nothing was kept", 120).rstrip(".")
-        words = f"{head}: {why}."
+        # The runner's words' first sentence leads, whole; the rest under its Details › Why.
+        whole = " ".join(str(job.get("error_message") or "nothing was kept").split())
+        lead, rest = r.first_sentence(whole)
+        words = f"{head}: {lead.rstrip('.')}."
+        if rest:
+            return r.job_state_html("failed", words, rows=[("Why", r.e(whole))])
     return r.job_state_html("failed", words)
 
 
@@ -920,7 +924,9 @@ def failure_html(data: Mapping[str, Any], role: str) -> str:
     sha = item.get("sha256")
     said = (own_sentences(short.format(copy=sha[:12])) if short and isinstance(sha, str) and sha
             else reason)
-    lead = r.short_reason(f"Not kept. {said}", 140)
+    # Whole (LR2b: it was cut at 140 characters); a cause whose reason runs long has its
+    # own short lead (`LEAD_BY_CAUSE`), the reason itself under Details › Why.
+    lead = f"Not kept. {' '.join(str(said).split())}"
     level = str(item.get("level") or "none")
     size = r.size_words(item.get("size_bytes"))
     rows = [("Reached", r.e(LEVEL_WORDS.get(level, level) + (f": {size}" if size and level != "none" else ""))),

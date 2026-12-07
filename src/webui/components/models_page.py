@@ -501,7 +501,7 @@ def usage_entries(versions: Sequence[Mapping[str, Any]], resolver: CohortVersion
     for listed in versions:
         if listed.get("problem"):
             problems.append(f"{listed.get('label')}: not read: "
-                            f"{r.short_reason(str(listed['problem']), 220)}")
+                            f"{' '.join(str(listed['problem']).split())}")
             continue
         if not r.is_digest(listed.get("sha256")):
             continue
@@ -777,7 +777,7 @@ def contest_html(state: Optional[Mapping[str, Any]], *, mode: Optional[str],
                 f'{r.e(detail)}</div>')
     # Several problems one a line (the owner's decision of 2026-11-23: never
     # glued with a semicolon); one stays on the line it explains.
-    problems = [r.e(r.short_reason(p, 160)) for p in state.get("problems") or []
+    problems = [r.e(" ".join(str(p).split())) for p in state.get("problems") or []
                 if str(p).strip()]
     said = (f": {problems[0]}" if len(problems) == 1 else
             ":" + "".join(f"<div>{p}</div>" for p in problems) if problems else "")
@@ -1018,11 +1018,6 @@ def controls(data: Mapping[str, Any], order: Any, task: Any) -> Dict[str, Any]:
     return {"task": chosen_task, "order": mode}
 
 
-#: How long an unavailable parent's reason is in the Parent row (`parent_html`);
-#: a longer one is whole one "Details ›" away (`identity_html`).
-PARENT_REASON_CHARS = 160
-
-
 def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
                 words: Optional[Tuple[str, str]] = None) -> str:
     """**The exact parent file a model's record names** (G03), "none: a new
@@ -1056,7 +1051,9 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
     elif state == "elsewhere":
         where = f'{r.SEP}in workspace <b>{r.e(row.get("parent_workspace"))}</b>'
     elif state == "unavailable":
-        reason = r.short_reason(row.get("parent_problem") or "not found", PARENT_REASON_CHARS)
+        # Its first sentence, whole (LR2b: no character cut); the rest, with the whole
+        # reason, one "Details ›" away (`identity_html`).
+        reason = r.first_sentence(row.get("parent_problem") or "not found")[0]
         where = "<div>" + r.status_mark("warn", "parent unavailable: " + reason) + "</div>"
     else:
         where = ""
@@ -1346,7 +1343,7 @@ def options_html(data: Mapping[str, Any], refused: Optional[str] = None,
     if listing is not None and not listing.get("items"):
         return ""
     return (f'<div class="shep-reason shep-amber-t">Not ordered, so the list stays newest '
-            f'first: {r.e(r.short_reason(refused, 240))}</div>')
+            f'first: {r.e(" ".join(str(refused).split()))}</div>')
 
 
 #: Each control value in the words its option shows.
@@ -1551,7 +1548,7 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
     and its parent's are one "Details ›" away (the skill's §5: the full
     provenance one click away; G3: the exact parent's digest read whole, not
     only copied), and so is why the parent is unavailable where the Parent row
-    shortens it (`PARENT_REASON_CHARS`). Model Facts' Task and Configuration
+    says only its first sentence (`renderers.first_sentence`). Model Facts' Task and Configuration
     rows say the kind and axis 1 elsewhere; neither is repeated here."""
     sha = item.get("sha256")
     architecture, run, filename = (item.get("architecture"), item.get("run"),
@@ -1594,7 +1591,7 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
         provenance.append(("Parent fingerprint",
                            r.fingerprint_value(item.get("parent_sha256"), full=True, copy=False)))
         problem = " ".join(str((row or {}).get("parent_problem") or "").split())
-        if (row or {}).get("parent_state") == "unavailable" and len(problem) > PARENT_REASON_CHARS:
+        if (row or {}).get("parent_state") == "unavailable" and r.first_sentence(problem)[1]:
             provenance.append(("Parent unavailable", r.e(problem)))
     return (r.summary_list(rows, classes="shep-mp-ident",
                            helps={"Fingerprint": ("model-fingerprint", "Model fingerprint"),
@@ -1863,7 +1860,7 @@ def usage_html(item: Mapping[str, Any], data: Mapping[str, Any]) -> Tuple[str, i
     entries = (usage.get("entries") or {}).get(item.get("sha256")) or []
     read_from = usage.get("read_from") or []
     unread = "no cohort version was read" + (
-        f" ({r.short_reason(str(data['problem']), 220)})" if data.get("problem") else "")
+        f" ({' '.join(str(data['problem']).split())})" if data.get("problem") else "")
     parts = [f'<p class="shep-mp-p">Entries naming this checkpoint in the usage history of '
              f'every listed cohort version{help_button("models-usage", "Usage history")}: '
              f'{r.e(", ".join(read_from) if read_from else unread)}.</p>']

@@ -855,11 +855,16 @@ def dataset_marks_html(item: Any) -> str:
 
 
 def not_trainable_chip(item: Any) -> str:
-    """"not trainable: <why>" as a grey tag, in short words
-    (`not_trainable_short`), its whole reason in its title: the run bar's
-    identity line and Research › Datasets' In use column alike."""
-    why = str(_get(item, "not_trainable") or "not trainable")
-    return chip(f"not trainable: {not_trainable_short(item)}", "grey", title=why)
+    """"not trainable" as a grey tag and why beside it, the run bar's identity line
+    and Research › Datasets' In use column alike: a short fixed cause ("no split
+    manifest") inside the tag, which never wraps; any other reason whole after it,
+    as text that wraps (LR2b: a tag held a reason cut to 80 characters, its whole
+    only in a hover title)."""
+    words = not_trainable_words(item)
+    if words in (NO_SPLIT_MANIFEST, NO_READABLE_SPLIT_MANIFEST):
+        return chip(f"not trainable: {words}", "grey")
+    return f'{chip("not trainable", "grey")} <span class="shep-nt-why">{e(words)}</span>'
+
 
 
 #: The sources of a synthetic build, which declares none (`sources_html`).
@@ -1045,13 +1050,20 @@ def dataset_identity_html(item: Any, *, digits: int = SHORT_HEX, name: bool = Tr
     return f'<span class="shep-ds">{sep.join(parts)}</span>'
 
 
-def short_reason(text: Any, limit: int = 80) -> str:
-    """A reason shortened for a cell, on one line; the full text goes in
-    ``title`` or a details panel."""
+#: Where a sentence ends (`first_sentence`): its stop, then a space and a capital, a digit or
+#: an opening quote or bracket. A stop inside a token ("split_manifest.json", "0.5") is no end.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'“‘])")
+
+
+def first_sentence(text: Any) -> Tuple[str, str]:
+    """**A reason's lead and the rest of it, never cut by a count** (the skill's §2, message
+    shape; LR2b retired the per-call character cuts, `short_reason`): its first sentence,
+    whole, and the words after it ("" for none), each with its whitespace folded. A line
+    that leads with a reason says the first; its "Details ›" (or the region's own Why row)
+    keeps the whole reason, so no fact is lost and nothing is cut mid-word or mid-sentence."""
     flat = " ".join(str(text or "").split())
-    if len(flat) <= limit:
-        return flat
-    return flat[:max(end for end in grapheme_ends(flat) if end <= limit - 1)] + "…"
+    parts = _SENTENCE_END.split(flat, maxsplit=1)
+    return parts[0], (parts[1] if len(parts) > 1 else "")
 
 
 def sentences(parts: Any) -> str:
@@ -1306,8 +1318,8 @@ def _detail_rows(notices: Sequence[Mapping[str, Any]]) -> Tuple[str, str]:
 def _details(notices: Sequence[Mapping[str, Any]], *, grouped: bool = False, lead: str = "",
              keep: str = "") -> str:
     """The notices' "Details ›": their rows and one Ref line; none when they
-    hold no row (a Ref line alone is not worth a disclosure: the notice's link
-    leads to where its why is said). `grouped` (several notices said as one
+    hold no row (a Ref line alone is not worth a disclosure where the notice's
+    link leads to where its why is said; one that leads nowhere keeps it). `grouped` (several notices said as one
     block): each notice's rows under its setting's name (the notice's
     `name`; its state is said once, on its line above), so a row is read as
     the fact of the setting it explains; one Ref line under them all.
@@ -1316,7 +1328,9 @@ def _details(notices: Sequence[Mapping[str, Any]], *, grouped: bool = False, lea
     shows (`keep_as`), so its next drawing keeps the disclosure as the
     reader left it."""
     kv, ref = _detail_rows(notices)
-    if not kv and not lead:
+    # A Ref line alone is not worth a disclosure where the notice's link leads to where its
+    # why is said; a notice that leads nowhere (a handler's refusal) keeps it under Details.
+    if not kv and not lead and not (ref and not any(n.get("target") for n in notices)):
         return ""
     if grouped and len(notices) > 1:
         kv = "".join((f'<p class="shep-nb-sub">{e(n["name"])}</p>' if n.get("name") else "") + rows
@@ -1340,6 +1354,18 @@ def _shared_step(notices: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, str
     words = (SEVERAL_ACTIONS.get(actions[0], actions[0]) if len(actions) == 1
              else PLACE_ACTIONS.get(target))
     return {"action": words, "target": target} if words else None
+
+
+#: **A notice's live role** (WCAG 4.1.3, status messages; LR2b): every notice is a status
+#: message, ``role="status"`` (announced politely, focus never moved); one whose producer says
+#: the reader's own act just failed and must be known at once (a handler's refusal,
+#: `operator_access.refusal_notice`) is ``role="alert"``. Chosen by the notice's ``live``
+#: field, never by its words or its colour: a setting refused stays a status.
+STATUS, ALERT = "status", "alert"
+
+
+def _live(notice: Mapping[str, Any]) -> str:
+    return f' role="{ALERT if notice.get("live") == ALERT else STATUS}"'
 
 
 def _keys(notices: Iterable[Mapping[str, Any]]) -> str:
@@ -1400,6 +1426,7 @@ def notice_block(notice: Any, *, consequence: Optional[str] = None, also: Iterab
         keys += f' data-notice-also="{e(also_keys)}"'
     if describes:
         keys += f' data-for="{e(describes)}"'
+    keys += _live(found)
     listed = "".join(f"<li>{literal_html(step)}</li>" for step in steps)
     ol = (f'<ol class="shep-nb-steps">{f"<li>{act}</li>" if act else ""}{listed}</ol>'
           if steps else "")
@@ -1447,7 +1474,8 @@ def notices_block(notices: Iterable[Any], *, consequence: Optional[str] = None,
                 inner += f" {_go(last, go)}"
             lines[-1] = _with_details(last["kind"], inner, "shep-nb-line", more)
     kind = "error" if any(n["kind"] == "error" for n in found) else "neutral"
-    return (f'<div class="shep-nb shep-nb-{kind}" data-notice="{e(_keys(found))}">'
+    alert = next((n for n in found if n.get("live") == ALERT), found[0])
+    return (f'<div class="shep-nb shep-nb-{kind}" data-notice="{e(_keys(found))}"{_live(alert)}>'
             f'{"".join(lines)}{next_line}</div>')
 
 
@@ -1865,17 +1893,17 @@ NO_SPLIT_MANIFEST = "no split manifest"
 NO_READABLE_SPLIT_MANIFEST = "no readable split manifest"
 
 
-def not_trainable_short(item: Any, limit: int = 80) -> str:
-    """"not trainable: <this>" in short words: "no split manifest" when the
-    file is absent, "no readable split manifest" when it is there but not
-    read (or when the page did not check which), and the list's own reason,
-    shortened, for a workspace whose manifest was not reached at all
-    (``manifest`` "not_checked": a name that resolves outside the root) or
-    whose manifest was read."""
+def not_trainable_words(item: Any) -> str:
+    """"not trainable: <this>": "no split manifest" when the file is absent, "no
+    readable split manifest" when it is there but not read (or when the page did
+    not check which), and the list's own reason, whole (LR2b: never cut by a
+    count), for a workspace whose manifest was not reached at all (``manifest``
+    "not_checked": a name that resolves outside the root) or whose manifest was
+    read."""
     state = _get(item, "manifest")
     if not is_digest(_get(item, "dataset_fingerprint")) and state != "not_checked":
         return NO_SPLIT_MANIFEST if state == "absent" else NO_READABLE_SPLIT_MANIFEST
-    return short_reason(_get(item, "not_trainable") or "not trainable", limit)
+    return " ".join(str(_get(item, "not_trainable") or "not trainable").split())
 
 
 def _workspace_rest(item: Any, digits: int = 0) -> Optional[str]:
@@ -1887,7 +1915,7 @@ def _workspace_rest(item: Any, digits: int = 0) -> Optional[str]:
     fingerprint's hex digits; else nothing."""
     fingerprint = _get(item, "dataset_fingerprint")
     if not is_digest(fingerprint):
-        short = not_trainable_short(item)
+        short = not_trainable_words(item)
         return short if short in (NO_SPLIT_MANIFEST, NO_READABLE_SPLIT_MANIFEST) else "not trainable"
     if not digits:
         return None
@@ -3400,7 +3428,7 @@ def _read_spec(data: Any) -> Tuple[Any, Dict[str, Any], str]:
             spec, problem = None, str(exc)
     if spec is None:
         return None, {}, status_mark("neutral", f"{UNKNOWN}: not read as a model spec "
-                                                f"({short_reason(problem, 120)})")
+                                                f"({' '.join(str(problem).split())})")
     return spec, differences, ""
 
 
@@ -4586,7 +4614,7 @@ __all__ = [
     "configuration_facts",
     "named_words",
     "not_trainable_chip",
-    "not_trainable_short",
+    "not_trainable_words",
     "origin_of",
     "pair_text",
     "r10_state_parts",
@@ -4594,6 +4622,7 @@ __all__ = [
     "r10_table_html",
     "reason_lead",
     "sentences",
+    "first_sentence",
     "record_chip",
     "record_kind_text",
     "record_read",
@@ -4614,7 +4643,6 @@ __all__ = [
     "selection_words",
     "setting_words",
     "short_hex",
-    "short_reason",
     "sources_html",
     "sources_text",
     "summary_list",

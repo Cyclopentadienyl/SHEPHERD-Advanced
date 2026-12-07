@@ -452,7 +452,8 @@ def test_a_listed_version_that_cannot_be_read_is_named_in_the_usage_history(worl
 
     problem = next(v["problem"] for v in data["versions"] if v["label"] == EXPLORE)
     assert problem
-    said = f"{EXPLORE}: not read: {r.short_reason(problem, 220)}"
+    # Whole, never cut to a count (LR2b retired `short_reason`).
+    said = f"{EXPLORE}: not read: {' '.join(problem.split())}"
     assert data["usage"]["problems"] == [said]
     assert sorted(data["usage"]["read_from"]) == sorted([MYGENE, INST])
     usage = mp.detail_parts(listing, data, _key(world, "model-05.pt"),
@@ -1941,13 +1942,17 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     html = mp.identity_html(item, {"parent_state": "unavailable", "parent_problem": EVIL})
     assert '▲</span><span class="shep-st-sp">\u00a0</span><span class="shep-st-w">parent unavailable: &lt;img' in html
     assert EVIL not in html and "Parent unavailable" not in html     # short: whole in its row
-    # A reason the Parent row shortens is whole one "Details ›" away (the second
+    # A reason of more than one sentence: the Parent row says its first sentence whole,
+    # never cut by a count (LR2b), and the whole reason is one "Details ›" away (the second
     # round's review: the first round's run panel was its only whole copy).
-    long_reason = "the parent file " + EVIL + " was not found in any listed workspace; " * 4
+    long_reason = ("The parent file " + EVIL + " was not found in any listed workspace. "
+                   + "It was looked for in every workspace the server lists. " * 4)
     html = mp.identity_html(item, {"parent_state": "unavailable", "parent_problem": long_reason})
     more = html[html.index('<details class="shep-more"'):]
     whole = " ".join(long_reason.split())
-    assert "…" in html[:html.index(more)] and e(whole) not in html[:html.index(more)]
+    first = r.first_sentence(whole)[0]
+    assert "…" not in html[:html.index(more)] and e(whole) not in html[:html.index(more)]
+    assert f"parent unavailable: {e(first)}" in html[:html.index(more)]
     assert "Parent unavailable" in more and e(whole) in more and EVIL not in html
     assert "none: a new run" in mp.identity_html({**item, "parent_sha256": None}, None)
     # The parent's digest is the one digest value: its 12 hex, the whole value

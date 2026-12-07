@@ -141,7 +141,7 @@ from src.webui.components.renderers import summary_list as _summary_list
 from src.webui.components.renderers import short_hex as _short_hex
 from src.webui.components.renderers import STATUS_MARKS as _STATUS_MARKS
 from src.webui.components.renderers import status_mark as _status_mark
-from src.webui.operator_access import operator_access
+from src.webui.operator_access import operator_access, refusal_html
 from src.webui.style import FOLD, FOLD_FLOOR, FOLD_ROOM, FOLDED_ATTR, SEG_WHOLE, SIDE, SIDE_SHORT, STACK
 
 logger = logging.getLogger(__name__)
@@ -3320,7 +3320,7 @@ def open_change(request: gr.Request) -> Dict[str, Any]:
     is read next, by the shared list's own refresh, which asks D8 again)."""
     access = operator_access(request)
     if not access.allowed:
-        return {"change_reason": f'<p class="shep-dx-why">{_e(access.refusal)}</p>',
+        return {"change_reason": refusal_html(access),
                 "change_drawer": gr.update(visible=False)}
     return {"change_drawer": gr.update(visible=True), "identity_drawer": gr.update(visible=False),
             "identity_view": {"open": False}}
@@ -3422,7 +3422,7 @@ def ask_stop_inference(access: Any, state: Any) -> Dict[str, Any]:
     if not access.allowed:
         return {**_stop_buttons(False), "stop_asked": _bound(text_for=offered),
                 "stop_notice": "",
-                "stop_text": f'<p class="shep-dx-why">{_e(access.refusal)}</p>'}
+                "stop_text": refusal_html(access)}
     if offered is None:
         return {**_stop_buttons(False), "stop_asked": _bound(text_for=None), "stop_notice": "",
                 "stop_text": _stop_said("Nothing to stop: the card shows no model serving. "
@@ -3471,7 +3471,7 @@ def confirm_stop_inference(access: Any, asked: Any, *, stop: Optional[Callable[.
     sha = sha if _is_digest(sha) else None
     if not access.allowed:
         return {**out, "stop_asked": _bound(notice_for=sha),
-                "stop_notice": f'<p class="shep-dx-why">{_e(access.refusal)}</p>'}
+                "stop_notice": refusal_html(access)}
     if sha is None:
         return {**out, "stop_asked": _bound(notice_for=None), "stop_notice": _stop_said(
             "Nothing was stopped: Stop inference was not asked for a model on this page.")}
@@ -4643,9 +4643,9 @@ PAGE_CSS = f"""
     overflow: hidden; text-overflow: ellipsis; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-sub .shep-fact {{ display: inline; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] > .shep-dx-card-actions {{ row-gap: 4px !important; margin-top: 0; }}
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-change-why:not(:has(.shep-dx-why)),
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-row:not(:has(.shep-dx-stop-q, .shep-dx-why, button:not(.{VIEW_OFF}))),
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-notice:not(:has(.shep-dx-stop-said, .shep-dx-stop-mem, .shep-dx-why)) {{
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-change-why:not(:has(.shep-dx-why, .shep-nb)),
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-row:not(:has(.shep-dx-stop-q, .shep-dx-why, .shep-nb, button:not(.{VIEW_OFF}))),
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-notice:not(:has(.shep-dx-stop-said, .shep-dx-stop-mem, .shep-dx-why, .shep-nb)) {{
     display: none !important; }}
   {_TAB} .shep-dx-drawer {{ position: absolute !important; top: 0; bottom: 0; z-index: 20; }}
   {_TAB} #shep-dx-identity {{ right: 0; width: max(600px, calc((100% - var(--dx-in-w) - 32px) * 4 / 9 + 16px)); }}

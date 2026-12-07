@@ -651,6 +651,12 @@ the item that finds it.
   existing redaction (`path_redaction.redact_paths`
   and its WebUI wrappers) stays for expected words. `.toast-wrap` is placed once by the shell, measured on the pilots,
   and added to the Gradio-internal inventory with its test; toasts carry their live role.
+  *(The notices part done 2026-12-07 on `wt/lr-roots`: D8's refusal in parts (`OperatorAccess.refusal_parts`, the
+  backend's `reason`, `refusal` and rules unchanged), drawn by `operator_access.refusal_html` on Training, Fine-tune and
+  Diagnosis; the listing problem by `workspaces.listing_notice`; `short_reason` and its 15 calls retired
+  (`renderers.first_sentence`; a test over `src/webui` keeps only LR-D1's short forms); `notice_block` and
+  `notices_block` carry `role="status"`, a refusal `role="alert"`. The footer's issues come in parts with LR2e. The
+  toast entry point, the away-job notices and the unexpected-error entry point are not built here.)*
 - **LR2c, the overflow strategy** (LR-D2, LR-E3). Words beside a control drop whole under its group by CSS first (a
   wrapping row whose last item is the words); the shared `besides()` (shell.py:1732-1796) stays only where CSS cannot
   express the choice and then covers every container, so the flex bases, the `:has(.shep-why-line)` predicates,

@@ -140,8 +140,9 @@ def test_a_workspaces_sources_counts_and_build_time_read_one_way_wherever_shown(
 def test_origin_record_and_not_trainable_are_one_renderer_for_the_run_bar_and_datasets():
     """R-53: the run bar's identity line and Research › Datasets' selected
     workspace draw origin and record by one renderer (`dataset_marks_html`),
-    and "not trainable" by one (`not_trainable_chip`, its whole reason in its
-    title), so a state never reads two ways on one screen."""
+    and "not trainable" by one (`not_trainable_chip`: the tag, its whole reason
+    beside it as text, never cut, LR2b), so a state never reads two ways on one
+    screen."""
     item = workspace()
     marks = r.dataset_marks_html(item)
     assert marks == r.chip("synthetic", "amber") + r.record_chip(item)
@@ -150,8 +151,8 @@ def test_origin_record_and_not_trainable_are_one_renderer_for_the_run_bar_and_da
     assert r.dataset_marks_html(workspace(origin=None, fingerprint=None, binding=None)) == ""
     refused = workspace(trainable=False, not_trainable="files its <b>manifest</b> binds are missing")
     chip = r.not_trainable_chip(refused)
-    assert chip == r.chip("not trainable: files its <b>manifest</b> binds are missing", "grey",
-                          title="files its <b>manifest</b> binds are missing")
+    assert chip == (r.chip("not trainable", "grey") + ' <span class="shep-nt-why">'
+                    + r.e("files its <b>manifest</b> binds are missing") + "</span>")
     assert "<b>" not in chip and chip in r.dataset_identity_html(refused)
 
 
@@ -162,7 +163,9 @@ def test_marks_synthetic_verified_and_not_trainable():
     assert "record cannot be verified" in html and "record not verified" not in html
     html = r.dataset_identity_html(workspace(trainable=False, not_trainable="files its "
                                              "split_manifest.json binds are missing (kg.json)"))
-    assert "not trainable: files its split_manifest.json binds are missing (kg.json)" in html
+    # The tag says the state, its whole reason beside it (LR2b: never cut in the tag).
+    assert ('not trainable</span> <span class="shep-nt-why">files its split_manifest.json binds '
+            'are missing (kg.json)</span>') in html
     html = r.dataset_identity_html(workspace(fingerprint=None, trainable=False,
                                              not_trainable="no manifest at /srv/x"))
     assert "not trainable: no readable split manifest" in text_of(html)
@@ -456,7 +459,7 @@ def test_a_cut_never_splits_a_character_drawn_from_several_code_points():
     """B72-N4: `middle_cut` sliced by code point, so a name holding the ZWJ
     family emoji cut to 20 characters kept a lone GIRL after the ellipsis,
     and `fit_option` gave "run-👨‍👩…👩‍👧-end · …", a split sequence. Every cut
-    (`middle_cut`, so `fit_option` and `fit_options`; `short_reason`) is
+    (`middle_cut`, so `fit_option` and `fit_options`) is
     made between two grapheme clusters (`grapheme_ends`): a family, a flag
     and a letter with its accent each stay whole on its side of the "…" or
     are left out whole, and every option stays within `OPTION_CHARS`."""
@@ -480,7 +483,6 @@ def test_a_cut_never_splits_a_character_drawn_from_several_code_points():
     labels = [label for label, _v in r.fit_options([(f"a{FAMILY * 12}b", None, 1),
                                                      (f"a{FAMILY * 12}c", None, 2)])]
     assert len(set(labels)) == 2 and not any(_split_sequences(label) for label in labels), labels
-    assert r.short_reason("a" * 78 + FAMILY + "b", 80) == "a" * 78 + "…"
     assert r.grapheme_ends(f"{ACCENTED}{FLAG}\U0001F1FA\U0001F1F8\r\n한") == [0, 2, 4, 6, 8, 9]
 
 
@@ -601,14 +603,14 @@ def test_alike_workspace_names_get_their_distinguishing_digits_and_no_more():
 
 
 def test_not_trainable_tells_an_absent_manifest_from_an_unreadable_one():
-    assert r.not_trainable_short({"dataset_fingerprint": None, "manifest": "absent"}) == (
+    assert r.not_trainable_words({"dataset_fingerprint": None, "manifest": "absent"}) == (
         "no split manifest")
-    assert r.not_trainable_short({"dataset_fingerprint": None, "manifest": "unreadable"}) == (
+    assert r.not_trainable_words({"dataset_fingerprint": None, "manifest": "unreadable"}) == (
         "no readable split manifest")
-    assert r.not_trainable_short({"dataset_fingerprint": None, "manifest": "not_checked",
+    assert r.not_trainable_words({"dataset_fingerprint": None, "manifest": "not_checked",
                                   "not_trainable": "x resolves outside the workspaces root"}) == (
         "x resolves outside the workspaces root")
-    assert r.not_trainable_short({"dataset_fingerprint": FP_A,
+    assert r.not_trainable_words({"dataset_fingerprint": FP_A,
                                   "not_trainable": "files are missing (kg.json)"}) == (
         "files are missing (kg.json)")
     html = r.dataset_identity_html({**workspace("s", fingerprint=None, trainable=False),
@@ -1674,7 +1676,7 @@ def test_a_notice_is_one_line_its_link_and_details_one_click_away():
     ws, gpu, _registry = _notices()
     html = r.notice_block(ws, consequence="Start is unavailable until one is chosen.", also=(gpu,))
     assert html.startswith('<div class="shep-nb shep-nb-neutral" data-notice="workspaces_root" '
-                           'data-notice-also="gpu_lock">')
+                           'data-notice-also="gpu_lock" role="status">')
     line = html.split("</p>", 1)[0]
     assert '<span class="shep-nb-mark shep-st-neutral" aria-hidden="true">○' in line
     assert ">No workspaces folder is set.</span>" in line
@@ -2452,7 +2454,8 @@ def test_a_notice_drawn_in_the_bar_of_the_controls_it_dims_names_them():
     both = r.notice_block(ws, also=(gpu,), describes="shep-train-start shep-train-continue")
     head = both[:both.index(">") + 1]
     assert head == ('<div class="shep-nb shep-nb-neutral" data-notice="workspaces_root" '
-                    'data-notice-also="gpu_lock" data-for="shep-train-start shep-train-continue">'), head
+                    'data-notice-also="gpu_lock" data-for="shep-train-start shep-train-continue" '
+                    'role="status">'), head
     assert both.count("data-for=") == 1 and "shep-why" not in both
     assert "data-for" not in r.notice_block(ws, also=(gpu,))
     hostile = r.notice_block(ws, describes='a" onclick="x')

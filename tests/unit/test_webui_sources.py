@@ -427,7 +427,10 @@ def test_every_job_state_has_its_own_mark_and_words(store, monkeypatch, fixture_
     _no_job(monkeypatch, early)
     data = sv.read_sources(operator=True)
     line = _text(sv.job_line_html(data["job"]))
-    assert line.startswith("Download ended: The source settings cannot be read.")
+    # The runner's first sentence leads, whole; the rest under its Details › Why (LR2b: the
+    # words were cut at 120 characters).
+    lead = line.split("Details ›")[0].strip().lstrip("✕\u00a0 ")
+    assert lead == "Download ended: The source settings cannot be read."
     assert ";" not in line and "/home/x" not in line
 
 

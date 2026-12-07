@@ -110,6 +110,11 @@ CONDITIONS: Tuple[str, ...] = (
 
 #: What every operator control is called in the reasons below.
 _CONTROLS = "operator controls"
+#: What a refusal says it did (`OperatorAccess.refusal`, `refusal_parts`).
+NOTHING_DONE = "Nothing was done."
+#: The key of D8's refusal as a notice (`OperatorAccess.refusal_parts`; a page's
+#: ``data-notice``).
+REFUSAL_KEY = "operator_access"
 
 #: **How every reason reads** (the WebUI skill's §5; the D8 chip's ⓘ shows it
 #: and the API's refusal says it): the answer first, then what to do, in
@@ -118,38 +123,65 @@ _CONTROLS = "operator controls"
 #: changes no condition, its order or what it refuses.
 REF_MARK = " Ref: "
 
-_UNREADABLE = (
+class Reason(NamedTuple):
+    """**A reason in its parts** (the WebUI skill's §2, message shape; LR2b): what is so
+    (`state`, whole sentences), what the reader can do (`step`, a sentence; "" where the
+    reader has no step) and the codes behind it (`ref`). The whole sentence every other
+    reader keeps (`OperatorAccess.reason`: the D8 chip's ⓘ, the API's refusal, the
+    deployment guides) is built from these same strings (`said`), so no fact can drift
+    between the dashboard's parts and the sentence."""
+
+    state: str
+    step: str
+    ref: str
+
+    def said(self) -> str:
+        """The whole reason: its plain words, then its codes after `REF_MARK`."""
+        return " ".join(part for part in (self.state, self.step) if part) + REF_MARK + self.ref
+
+
+_UNREADABLE = Reason(
     "This request could not be read, so it is refused: a request that cannot be checked "
-    "never passes. Ref: D8 fails closed"
-)
-_NOT_LOOPBACK = (
-    "This request did not arrive on this machine. Open the dashboard on the machine itself, "
-    "or through an SSH forward to localhost. Ref: ssh -L 8264:localhost:8264 <server>, then "
-    "http://localhost:8264/ui"
-)
-_HOST_NOT_LOOPBACK = (
-    "This request was not addressed to localhost. Open the dashboard as localhost, on the "
-    "machine or through an SSH forward. Ref: exactly one Host header naming localhost, "
-    "127.0.0.1 or [::1]; a page reached under another name could be a DNS-rebinding attack"
-)
-_ORIGIN_MISMATCH = (
-    "This request was sent by a page at another address, as another website would send it. "
-    "Use the operator controls from the dashboard itself. Ref: its Origin header does not "
-    "match its Host"
-)
-_CROSS_SITE = (
-    "The browser says a page of another website sent this request, not this dashboard. Use "
-    "the operator controls from the dashboard itself, or open the address directly. Ref: its "
-    "Sec-Fetch-Site header is not same-origin or none (another site, port or subdomain)"
-)
+    "never passes.", "", "D8 fails closed")
+_NOT_LOOPBACK = Reason(
+    "This request did not arrive on this machine.",
+    "Open the dashboard on the machine itself, or through an SSH forward to localhost.",
+    "ssh -L 8264:localhost:8264 <server>, then http://localhost:8264/ui")
+_HOST_NOT_LOOPBACK = Reason(
+    "This request was not addressed to localhost.",
+    "Open the dashboard as localhost, on the machine or through an SSH forward.",
+    "exactly one Host header naming localhost, 127.0.0.1 or [::1]; a page reached under "
+    "another name could be a DNS-rebinding attack")
+_ORIGIN_MISMATCH = Reason(
+    "This request was sent by a page at another address, as another website would send it.",
+    "Use the operator controls from the dashboard itself.",
+    "its Origin header does not match its Host")
+_CROSS_SITE = Reason(
+    "The browser says a page of another website sent this request, not this dashboard.",
+    "Use the operator controls from the dashboard itself, or open the address directly.",
+    "its Sec-Fetch-Site header is not same-origin or none (another site, port or subdomain)")
 
 
-def _forwarded(name: str) -> str:
+def _forwarded(name: str) -> Reason:
     """The forwarding refusal, naming the header by its fixed name (never its
     value)."""
-    return ("This request came through a reverse proxy, behind which every request looks "
-            "local. Use the operator controls on the machine or through an SSH forward. Ref: "
-            f"forwarding header ({name}); deployment mode M1 excludes a reverse proxy")
+    return Reason("This request came through a reverse proxy, behind which every request "
+                  "looks local.",
+                  "Use the operator controls on the machine or through an SSH forward.",
+                  f"forwarding header ({name}); deployment mode M1 excludes a reverse proxy")
+
+
+def _mode_reason(mode: Any) -> Reason:
+    """The deployment mode's refusal in parts (`server_settings.deployment_mode`): its
+    state (`MODE_OFF_STATE`), then why, its codes last, chosen by the setting's ``unset``
+    flag, never by its words; a problem said otherwise is kept whole as its state."""
+    why = server_settings.MODE_NOT_SET_WHY if mode.unset else server_settings.MODE_NOT_M1_WHY
+    step, ref = reason_parts(why)
+    parts = Reason(f"Operator controls are {server_settings.MODE_OFF_STATE}.", step, ref or "")
+    if ref and parts.said() == mode.problem:
+        return parts
+    text, ref = reason_parts(mode.problem)
+    return Reason(text, "", ref or "")
 
 
 def reason_parts(reason: str) -> Tuple[str, Optional[str]]:
@@ -175,6 +207,9 @@ class OperatorAccess(NamedTuple):
     allowed: bool
     condition: str
     reason: str
+    #: The reason in its parts (`Reason`), for a refusal this check made; None for one
+    #: given whole (`refusal_parts` reads its plain words and its Ref then).
+    parts: Optional[Reason] = None
 
     @property
     def refusal(self) -> Optional[str]:
@@ -183,7 +218,28 @@ class OperatorAccess(NamedTuple):
         if self.allowed:
             return None
         text, ref = reason_parts(self.reason)
-        return f"Refused: {text} Nothing was done." + (f"{REF_MARK}{ref}" if ref else "")
+        return f"Refused: {text} {NOTHING_DONE}" + (f"{REF_MARK}{ref}" if ref else "")
+
+    @property
+    def refusal_parts(self) -> Optional[server_settings.Notice]:
+        """**The refusal in the message shape's parts** (the WebUI skill's §2; LR2b), for
+        the shared notice to draw (`renderers.notice_block`); `None` when allowed. What
+        happened and what it means first (`summary`: "Refused: <the state> Nothing was
+        done."), then what the reader can do (`action`: the reason's step, "" for none,
+        with no place in the GUI to lead to), then the codes (`ref`), which the notice
+        keeps under its "Details ›". The same words as `refusal`, which the API and the
+        CLI keep whole; which condition refuses is unchanged."""
+        if self.allowed:
+            return None
+        parts = self.parts
+        if parts is None:
+            text, ref = reason_parts(self.reason)
+            parts = Reason(text, "", ref or "")
+        state = " ".join(parts.state.split())
+        return server_settings.Notice(
+            key=REFUSAL_KEY, summary=f"Refused: {state} {NOTHING_DONE}",
+            short=state[:1].lower() + state[1:].rstrip("."), action=parts.step.rstrip("."),
+            target="", details=(), ref=(parts.ref,) if parts.ref else ())
 
     def as_status(self) -> Dict[str, Any]:
         """The decision as JSON-ready data, for a read-only status (the UI's
@@ -197,8 +253,8 @@ ENABLED = OperatorAccess(True, "enabled", (
     "site."))
 
 
-def _refused(condition: str, reason: str) -> OperatorAccess:
-    return OperatorAccess(False, condition, reason)
+def _refused(condition: str, reason: Reason) -> OperatorAccess:
+    return OperatorAccess(False, condition, reason.said(), reason)
 
 
 def _header_pairs(raw: Any) -> List[Tuple[str, str]]:
@@ -238,7 +294,7 @@ def check_operator_access(
     try:
         mode = server_settings.deployment_mode(environ)
         if not mode.available:
-            return _refused("deployment_mode", mode.problem)
+            return _refused("deployment_mode", _mode_reason(mode))
         return _check_request(scope)
     except Exception:  # noqa: BLE001 - D8 fails closed, whatever went wrong
         return _refused("unreadable_request", _UNREADABLE)
@@ -283,5 +339,6 @@ def _check_request(scope: Any) -> OperatorAccess:
     return ENABLED
 
 
-__all__ = ["CONDITIONS", "ENABLED", "FORWARDING_HEADERS", "LOOPBACK_HOST_NAMES", "REF_MARK",
-           "OperatorAccess", "check_operator_access", "reason_parts"]
+__all__ = ["CONDITIONS", "ENABLED", "FORWARDING_HEADERS", "LOOPBACK_HOST_NAMES", "NOTHING_DONE",
+           "REF_MARK", "REFUSAL_KEY", "OperatorAccess", "Reason", "check_operator_access",
+           "reason_parts"]

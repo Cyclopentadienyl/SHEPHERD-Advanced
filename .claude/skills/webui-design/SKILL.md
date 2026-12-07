@@ -247,8 +247,11 @@ script among them; the PLAN's R5 lists them.)*
   text is in no layer: it goes to the service log (§9b). Every producer returns these parts (a handler refusal, a
   footer issue, a listing or registry problem, a notice, a toast) and one renderer draws them; no message is cut
   mid-sentence by a character count.
-  *(LR2b for the shared producers, each page's own as the page moves, LR3 and LR4; the PLAN's R17 lists those that do
-  not yet.)* No
+  *(LR2b, 2026-12-07: D8's refusal comes in parts (`OperatorAccess.refusal_parts`, drawn by
+  `operator_access.refusal_html` on Training, Fine-tune and Diagnosis), so does the workspaces listing's problem
+  (`workspaces.listing_notice`); the 15 per-call character cuts (`renderers.short_reason`) are retired, a reason leading
+  with its first sentence whole (`renderers.first_sentence`) or read whole. The other pages still draw the joined
+  `OperatorAccess.refusal` and move with their pages, LR3 and LR4; the PLAN's R17 lists them.)* No
   semicolons, "please", "sorry", "oops", "invalid", "an error occurred" or "we".
 - **Literal tokens** (paths, variables, flags) in the monospace token (`code`, `.shep-mono`), at least 14 px,
   breaking as their role says (`renderers.token_html`), never `break-all` on words, never U+200B.
@@ -555,7 +558,8 @@ target or its circle (spacing), when another control on the page does the same t
 the browser's own; the ⓘ and Copy buttons are not inline and meet the size; correct roles (tablist/tab,
 listbox/option, dialog for a pinned bubble); a control and its hint in the same reading order as they are drawn; a
 status message announced
-without moving focus (`role=status`, `alert` only for an important error); text survives the 1.4.12 overrides (line
+without moving focus (`role=status`, `alert` only for an important error: every notice `renderers.notice_block` draws
+carries `role="status"`, a handler's refusal of the reader's own act `role="alert"`, LR2b); text survives the 1.4.12 overrides (line
 height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing clipped, covered or lost.
 
 ## 11. Gradio 6.30 notes

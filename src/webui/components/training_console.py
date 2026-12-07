@@ -234,6 +234,7 @@ from src.webui.components import renderers as r
 from src.webui.components.chips import busy_words, chips_on_change, gated, gpu_chip_from
 from src.webui.components.help import HIT_TARGET, REF_PREFIX
 from src.webui.components.workspaces import (
+    listing_notice,
     lock_notice,
     manifest_facts,
     read_workspaces,
@@ -241,7 +242,7 @@ from src.webui.components.workspaces import (
     shown_path,
     workspaces_root,
 )
-from src.webui.operator_access import operator_access
+from src.webui.operator_access import operator_access, refusal_html
 from src.webui.style import FIT, FIT_WIDE, NARROW_ATTR, SIDE, SIDE_SHORT, STACK
 
 logger = logging.getLogger(__name__)
@@ -1434,13 +1435,14 @@ def dataset_cause(ws: Optional[Mapping[str, Any]]) -> Any:
     """**Why no dataset is chosen**, as the facts slot says it in the shared
     notice's form (`renderers.notice_block`), by its cause and never by its
     words: the workspaces folder's notice (not set, or not usable); the
-    listing's own problem; none listed (`NOTHING_LISTED`); none chosen
+    listing's own problem, in its parts (`workspaces.listing_notice`: what is so, where
+    to check, its words under "Details ›"); none listed (`NOTHING_LISTED`); none chosen
     (`NONE_CHOSEN`)."""
     ws = ws or {}
     if ws.get("notice"):
         return ws["notice"]
     if ws.get("problem"):
-        return r.need_words(ws["problem"])
+        return listing_notice(ws["problem"])
     return NONE_CHOSEN if ws.get("choices") else NOTHING_LISTED
 
 
@@ -1828,7 +1830,7 @@ def _run_bar_actions(status: Mapping[str, Any], ws: Mapping[str, Any], mode: Map
             local("choose a dataset to start" if ws.get("choices") else "no dataset is listed yet")
     elif not row.get("trainable"):
         # Said in the facts slot, the identity's own "not trainable" fact.
-        local(f"not trainable: {r.not_trainable_short(row)}")
+        local(f"not trainable: {r.not_trainable_words(row)}")
     elif not drawer:
         # Nothing drawn is dimmed: Stop is not drawn while no job runs.
         view["start"] = view["cont"] = True
@@ -3348,7 +3350,7 @@ def _on_start(request: gr.Request, dataset, ws, run_name, device, touched, *valu
     """
     access = operator_access(request)
     if not access.allowed:
-        return notice_html(access.refusal, mark="error")
+        return refusal_html(access)
     unread = _shell().unread_choice(("Dataset", dataset, (ws or {}).get("name")))
     if unread:
         return notice_html(f"Not started: {unread}", mark="error")
@@ -3372,7 +3374,7 @@ def _start(ws, run_name, device, values, touched) -> str:
     if not row or not fingerprint:
         return "Not started: select a dataset from the server's list first."
     if not row.get("trainable"):
-        return f"Not started: {row.get('name')} is not trainable: {r.not_trainable_short(row)}."
+        return f"Not started: {row.get('name')} is not trainable: {r.not_trainable_words(row)}."
     settings, problems = base_start_settings(
         dict(zip(base_form_keys(), values, strict=True)), touched_keys(touched))
     if problems:
@@ -3465,7 +3467,7 @@ def ask_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     mode = dict(mode or {})
     mode["confirm"] = None
     if not access.allowed:
-        return notice_html(access.refusal, mark="error"), mode
+        return refusal_html(access), mode
     status = training_manager.get_status()
     job = reaches(status)
     if job is None:
@@ -3495,7 +3497,7 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     asked = mode.get("confirm")
     mode["confirm"] = None
     if not access.allowed:
-        return notice_html(access.refusal, mark="error"), mode
+        return refusal_html(access), mode
     status = training_manager.get_status()
     job = reaches(status)
     if isinstance(asked, str) and asked != job:
@@ -3848,7 +3850,7 @@ def _on_continue_open(request: gr.Request, ws, mode):
     access = operator_access(request)
     mode = dict(mode or {})
     if not access.allowed:
-        return (notice_html(access.refusal, mark="error"), mode, *(gr.update(),) * 5,
+        return (refusal_html(access), mode, *(gr.update(),) * 5,
                 *(gr.update(),) * len(_cleared_check()))
     parents, problem = _list_parents(ws or {})
     mode.update(drawer=True, confirm=None, parent={}, operation=CONTINUE)
@@ -3900,7 +3902,7 @@ def _parents_listed(access: Any, ws: Optional[Mapping[str, Any]], current: Any):
     checkpoint select, note)``."""
     if not access.allowed:
         return ({}, gr.update(choices=[], value=None), gr.update(choices=[], value=None),
-                f'<span class="shep-muted">{r.e(access.refusal)}</span>')
+                refusal_html(access))
     parents, problem = _list_parents(ws or {})
     return (parents, *_model_list().parents_update(parents, current),
             _parents_note(ws or {}, parents, problem))
@@ -4432,7 +4434,7 @@ def _on_check_continue(request: gr.Request, operation, source, listed, manual, d
     keep = (gr.update(),) * (1 + len(BRANCH_FIELDS))
     access = operator_access(request)
     if not access.allowed:
-        return (f'<div class="shep-reason">{r.e(access.refusal)}</div>', gr.update(),
+        return (refusal_html(access), gr.update(),
                 gr.update(), gr.update(), gr.update(), *keep)
     op = BRANCH if operation == BRANCH else CONTINUE
     mode = dict(mode or {})
@@ -4486,7 +4488,7 @@ def _on_resume(request: gr.Request, dataset, run, operation, ws, run_name, devic
     """
     access = operator_access(request)
     if not access.allowed:
-        return (notice_html(access.refusal, mark="error"), gr.update(), gr.update(), gr.update(),
+        return (refusal_html(access), gr.update(), gr.update(), gr.update(),
                 gr.update(), *(gr.update(),) * (1 + len(BRANCH_FIELDS)))
     item = ((parents or {}).get(listed) if source != CONTINUE_FROM_PATH and listed else None)
     unread = _shell().unread_choice(
@@ -5539,7 +5541,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 /* A cause in the facts slot is the shared notice: its words take the slot's width, the fields'
    above it, its "Details ›" on its last line (R-DETAILS). */
 {_PAGE} .shep-rb-cause > .shep-nb {{ max-width: none; }}
-{_PAGE} #shep-train-notice:not(:has(.shep-notice-t)) {{ display: none !important; }}
+{_PAGE} #shep-train-notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
 {_PAGE} .shep-rb-chip .shep-ds-built, {_PAGE} .shep-rb-chip .shep-ds-built + .shep-sep {{ display: none; }}
 /* The dataset's group keeps the select floor; the run's name takes what its row leaves from its
    basis (its label and a box past the input floor), up to a name's width (its role, R-WIDTH). */
@@ -5712,7 +5714,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
    under the buttons when narrow; an empty one takes no room. */
 {_PAGE} #shep-train-drawer-ft {{ align-items: flex-start !important; row-gap: 4px !important; }}
 {_PAGE} .shep-drawer-why {{ font-size: 15px; color: var(--shep-text-2); }}
-{_PAGE} #shep-train-drawer-why:not(:has(.shep-drawer-why)), {_PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t)) {{ display: none !important; }}
+{_PAGE} #shep-train-drawer-why:not(:has(.shep-drawer-why)), {_PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
 {_PAGE} #shep-train-drawer-notice {{ font-size: 15px; overflow-wrap: anywhere; }}
 /* A step's number and name (the skill's §4: numbered steps), as a field's label reads. */
 {_PAGE} .shep-step {{ font-size: 14px; font-weight: 600; color: var(--shep-text-2); white-space: nowrap; }}

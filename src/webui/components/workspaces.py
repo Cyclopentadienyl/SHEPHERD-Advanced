@@ -55,6 +55,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from src.config.server_settings import (
     DATA_LOCATIONS,
+    DATA_LOCATIONS_TARGET,
     ENV_INTAKE_DIR,
     ENV_REGISTRY,
     ENV_SOURCES_DIR,
@@ -66,6 +67,7 @@ from src.config.server_settings import (
     SOURCES_DIR_NOTICE,
     TRANSFER_DIR_MISSING_NOTICE,
     TRANSFER_DIR_NOTICE,
+    WORKSPACES_FOLDER,
     WORKSPACES_ROOT_NOTICE,
     Notice,
 )
@@ -249,6 +251,31 @@ def _not_usable(base: Notice, summary: str, details: Tuple[str, ...] = ()) -> Di
     words, the same key, place and reference, and where to see why."""
     return {**notice_view(base, "error"), "summary": summary, "short": _short(summary),
             "action": SEE_WHY, "details": details}
+
+
+#: **The workspaces folder set and usable, and its listing failed** (`listing_notice`):
+#: what is so, in a page's first line.
+LISTING_FAILED = "The server cannot list the workspaces folder."
+#: Where an operator checks the folder (the next step of `listing_notice`).
+CHECK_FOLDER = f"Check the folder in {DATA_LOCATIONS}"
+#: The key of the listing's notice (a page's ``data-notice``).
+LISTING_KEY = "workspaces_listing"
+
+
+def listing_notice(problem: Optional[str]) -> Optional[Dict[str, Any]]:
+    """**The workspaces listing's problem in the message shape's parts** (the skill's §2;
+    LR2b: it was a plain sentence, `renderers.need_words` of the listing's own words, the
+    exception's text in its lead): what is so (`LISTING_FAILED`), the next step as a
+    link to where the folder is set (`CHECK_FOLDER`), and the listing's own words, already
+    without a server path (`read_workspaces`' ``problem``), as the Why row under
+    "Details ›". None for no problem. Drawn by `renderers.notice_block`."""
+    if not problem:
+        return None
+    return {"key": LISTING_KEY, "kind": "error", "summary": LISTING_FAILED,
+            "short": _short(LISTING_FAILED), "action": CHECK_FOLDER,
+            "target": DATA_LOCATIONS_TARGET,
+            "details": (f"Why: {' '.join(str(problem).split())}",), "ref": (), "cause": None,
+            "name": WORKSPACES_FOLDER}
 
 
 def setting_notice(setting: Any) -> Optional[Dict[str, Any]]:
@@ -498,6 +525,9 @@ def binding_state(version: Mapping[str, Any], binding: Optional[Mapping[str, Any
 __all__ = [
     "BOUND_ROLES",
     "CHANGED_CONTENTS",
+    "CHECK_FOLDER",
+    "LISTING_FAILED",
+    "LISTING_KEY",
     "LOCK_NOT_USABLE",
     "MISSING_NOTICES",
     "NOTICES",
@@ -507,6 +537,7 @@ __all__ = [
     "SEE_WHY",
     "binding_state",
     "contents_reason",
+    "listing_notice",
     "lock_notice",
     "manifest_facts",
     "manifest_state",

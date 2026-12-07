@@ -433,10 +433,9 @@ def _model_cell(row: Mapping[str, Any], *, family: bool = True) -> str:
     unknown = row.get("unknown") or {}
     words = _model_words(model)
     if words == "Model record not read":
-        why = unknown.get("model.learning_stage") or "its record was not read"
+        why = " ".join(str(unknown.get("model.learning_stage") or "its record was not read").split())
         words_html = (f'<span title="{r.e(why)}">'
-                      + r.status_mark("neutral", f"{r.UNKNOWN}: {r.short_reason(why, 80)}")
-                      + "</span>")
+                      + r.status_mark("neutral", f"{r.UNKNOWN}: {why}") + "</span>")
     else:
         words_html = r.e(words)
     family_id = model.get("family_id")
@@ -1321,8 +1320,8 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
         if isinstance(why, _SaidAbove):
             return f'<td title="{r.e(why)}">{r.status_mark("neutral", r.UNKNOWN)}</td>'
         if why:
-            return (f'<td title="{r.e(why)}">'
-                    f'{r.status_mark("neutral", f"{r.UNKNOWN}: {r.short_reason(why, 120)}")}</td>')
+            said = " ".join(str(why).split())
+            return f'<td title="{r.e(why)}">{r.status_mark("neutral", f"{r.UNKNOWN}: {said}")}</td>'
         return '<td class="shep-muted">none</td>'
     if drawn and isinstance(value, str):
         return f"<td>{value}</td>"

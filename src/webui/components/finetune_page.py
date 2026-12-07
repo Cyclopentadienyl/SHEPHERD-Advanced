@@ -158,7 +158,7 @@ from src.webui.components import training_console as tc
 from src.webui.components.chips import gated, operator_only
 from src.webui.components.help import help_button
 from src.webui.components.workspaces import read_workspaces, redact, workspaces_root
-from src.webui.operator_access import operator_access
+from src.webui.operator_access import operator_access, refusal_html
 from src.webui.shell import FINETUNE as PAGE
 from src.webui.shell import page_elem_id, picked, plain_html, unread_choice
 from src.webui.style import FIT, FIT_WIDE, NARROW_ATTR, SIDE
@@ -821,7 +821,7 @@ def _child_view(child: Mapping[str, Any], *, operator: bool,
     if status in ("failed", "refused") and child.get("error"):
         first = str(child["error"]).strip().split("\n", 1)[0]
         scrub = tc.printed_scrub(workspaces_root()[0])
-        why = f'<div class="shep-sub">{r.e(r.short_reason(scrub(first)))}</div>'
+        why = f'<div class="shep-sub">{r.e(" ".join(scrub(first).split()))}</div>'
     architecture, run = _run_parts(child.get("run_dir"))
     if run:
         whole = f"{architecture}/{run}"
@@ -1273,7 +1273,7 @@ def _on_finetune_start(request: gr.Request, dataset, run, ws, parents, key, task
     """
     access = operator_access(request)
     if not access.allowed:
-        return tc.notice_html(access.refusal, mark="error"), "", gr.update()
+        return refusal_html(access), "", gr.update()
     item = (parents or {}).get(key) if key else None
     unread = unread_choice(("Dataset", dataset, (ws or {}).get("name")),
                            *([("Run", run, ml.item_run_key(item))] if item else []))
@@ -1325,7 +1325,7 @@ def _start(ws, parents, key, tasks, device, run_name, values: Mapping[str, Any],
         return "Not started: select a dataset from the server's list first.", False
     if not row.get("trainable"):
         return (f"Not started: {row.get('name')} is not trainable: "
-                f"{r.not_trainable_short(row)}.", False)
+                f"{r.not_trainable_words(row)}.", False)
     item = (parents or {}).get(key) if key else None
     if not item:
         return "Not started: choose a base checkpoint from the list.", False
@@ -1838,7 +1838,7 @@ PAGE_CSS = f"""
 /* Start's and Stop's notices, each a note under its button: a refusal carries the shared mark of
    a refusal (`training_console.notice_html`); an empty one takes no room. */
 {_PAGE} #ft_notice, {_PAGE} #ft_stop_notice {{ font-size: 15px; overflow-wrap: anywhere; }}
-{_PAGE} #ft_notice:not(:has(.shep-notice-t)), {_PAGE} #ft_stop_notice:not(:has(.shep-notice-t)) {{ display: none !important; }}
+{_PAGE} #ft_notice:not(:has(.shep-notice-t, .shep-nb)), {_PAGE} #ft_stop_notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
 {_PAGE} .shep-ft-card {{ display: flex; flex-direction: column; gap: 10px; font-size: 15px; }}
 {_PAGE} .shep-ft-empty {{ margin: 0; color: var(--shep-text-2); }}
 {_PAGE} .shep-ft-from {{ margin: 0; overflow-wrap: anywhere; }}
