@@ -1,17 +1,19 @@
 # Layout robustness: the rules and the programme (LR0 to LR4)
 
-*2026-12-07. Written on `wt/lr0`, branched from `c52db25` (the pushed head of `claude/datasets-pipeline`). Status:
-**LR0 written** (this plan, and the WebUI skill and its references rewritten to the decisions below), the fourteen
-confirmed findings of its first review (2026-12-07) answered (the table frame's two forms, the proposed gate items
-marked open, the toasts held for O8, LR1 split, how the test conditions combine), going to Codex's review; LR1 to LR4
-not started. Nothing here is accepted, and no product code or test changed in LR0.*
+*2026-12-07. LR0 was written on `wt/lr0`, branched from `c52db25` (the pushed head of `claude/datasets-pipeline`),
+with the fourteen confirmed findings of its first review answered, and reviewed by Codex. The owner's supplement of the
+same day, agreed with Codex (LR-S, §2), settles that review, LR-T and the open points O1 to O12 (§9). Status: **LR0b
+written** (the skill, its references and this plan brought in line with LR-S, on `wt/lr` from `46d1e9c`); LR1 to LR4
+not started, from start head `46d1e9c` on `claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing here is
+accepted by the owner, and no product code or test changed in LR0 or LR0b.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
-zoom, language or panel width, instead of being patched page by page. This plan records those decisions (§2), says
-where each now lives in the skill and which code it supersedes (§3), and orders the work that builds them (§4 to §8).
-The rules themselves are the skill's: [`.claude/skills/webui-design/SKILL.md`](../../../.claude/skills/webui-design/SKILL.md)
-(its ids LR-D1 to LR-D7, LR-E1 to LR-E4 and LR-T are this plan's). `AGENTS.md`'s rules on the scale of a fix come
-first for every step.
+zoom, language or panel width, instead of being patched page by page. This plan records those decisions and the
+owner's supplement to them (§2), says where each now lives in the skill and which code it supersedes (§3), and orders
+the work that builds them (§4 to §8). The rules themselves are the skill's:
+[`.claude/skills/webui-design/SKILL.md`](../../../.claude/skills/webui-design/SKILL.md) (its ids LR-D1 to LR-D7, LR-E1
+to LR-E4, LR-T and LR-S are this plan's). `AGENTS.md`'s rules on the scale of a fix come first for every step, as LR-S
+applies them to this programme (§4).
 
 ## 1. Why
 
@@ -161,10 +163,54 @@ Added by the owner and Codex to the author's two engineering choices:
 ### LR-T: the owner's toast request
 
 "Gradio supports pop-up toasts, timed or untimed; some warnings and notices suit a toast better. Make a
-classification rule too, so the messages that suit a toast are handled under one rule." The rule written for it is
-the skill's §9a (this plan's §6). It is the author's proposal for that request and has not yet been agreed with Codex;
-LR0's review settles it (O8). Its answer to the owner's premise, that some warnings and notices suit a toast, is in
-§6: for today's warnings and notices it declines it, with the reasons.
+classification rule too, so the messages that suit a toast are handled under one rule." The author's first rule for
+it (LR0) was reviewed by Codex and replaced by the owner's supplement (LR-S, below; O8 closed): the skill's §9a and
+§9b, this plan's §6.
+
+### LR-S: the owner's supplement (2026-12-07, agreed with Codex)
+
+The owner confirmed it after Codex reviewed LR0; it is binding, and where it conflicts with an earlier line of this
+plan, the skill or its references, it wins, and LR0b corrected those documents so that no two rules conflict. The
+owner wrote it in Chinese; this is a close English summary, section by section, with where each part now lives.
+
+- **Scope and principles.** Work continues on the working branch, its real start head recorded (`46d1e9c`), with no
+  later work withdrawn to match it. The author changes the documents, shared components, wiring and tests this
+  programme needs and checks them itself. No merge to `main`, no deployment, no change to GB10 or the A/B slots, no use
+  or change of the existing real data or models. The existing notification, job-state, form, settings and layout
+  mechanisms are reused, new capability is added to them, and the special case a shared mechanism replaces is removed,
+  with no second presentation or state pipeline. Wrapping and reflow that native HTML and CSS can do are left to the
+  browser; shared measuring only where truly needed, never an engine that measures text glyph by glyph or moves
+  elements back and forth. No fixed pixel, fixed ratio or "this window has so many columns" to please a test; WCAG's
+  standard test conditions and the usability requirements stay. Everyday engineering choices, how an authorized rule is
+  built and defects in scope are the author's, done and recorded without waiting on the owner item by item (§4).
+- **Toasts and the page's messages** (skill §9a; §6 here). Classified by purpose, not by the word "warning": event
+  feedback, lasting state, operation guidance, technical detail. Three presentations: toast only, page only, toast
+  plus the page's state. Must-know information never only in a toast; not every success becomes one; clear in-place
+  feedback may stay. When both are used they divide the content (the toast: the event, its impact, where to look; the
+  page: the subject, state, cause, next actions, Details), from the same job record or structured message. Success
+  and Info 10 s as the project's default, Warning and Error until closed; one notice per job state change; no focus
+  taken, nothing in use covered; no change to permissions or to what counts as success. One shared entry point over
+  Gradio's own toasts; notices for jobs that changed elsewhere from the existing job state; a queued check measured
+  first; if it cannot be made reliable, the page state stays correct and the limit is delivered.
+- **Unexpected errors and internal paths** (skill §9b; §6 here). No raw exception text in a toast, the footer or
+  Details, and moving it into Details is not redaction; the existing safe-message and log mechanisms reused; paths the
+  reader may view and set in Settings stay shown; expected validation failures keep their specific guidance. The fixed
+  words "Nothing on this page changed." are withdrawn; where the outcome cannot be confirmed the UI may say the
+  owner's words 「處理時發生未預期錯誤。請查看工作狀態或重新整理，以確認結果。」, in the English UI "Unexpected error while
+  processing. Check the job state or refresh the page to confirm the result." (the author's rendering), with no
+  automatic retry and no unconditional "try again".
+- **The open points O1 to O12** are closed (§9).
+- **Process** (§4, §7). LR0b syncs the rules, then LR1 starts without further questions. LR1a to LR1f and the LR2 items
+  pass the author's self-check without separate external review. Three pilots, then one checkpoint A (to Codex: the
+  shared roots, the test classes, the toast and status wiring, the regression evidence; to the owner: before and after
+  screenshots, short recordings where needed, the trade-offs to judge); while it waits, only work that needs no visual
+  decision, and no site-wide visual rollout. LR4 after the owner confirms the pilots' direction, page moves and
+  deletions in the same stage, then checkpoint B. External review only at A and B; an earlier report only with evidence
+  that would overturn the plan.
+- **Self-check and delivery** (§7's checkpoint delivery list; the skill's §12 for this programme's deliveries).
+- **Done means:** the shared mechanisms hold normal changes of content and display, messages are divided clearly, the
+  old special cases are actually retired, and the tests tell a usable result from an unusable one; not more rules, and
+  not a suite that is green only on the surface.
 
 ## 3. Where each rule now lives
 
@@ -175,15 +221,19 @@ LR0's review settles it (O8). Its answer to the owner's premise, that some warni
 | LR-D1 text roles | §2 Text roles, §5, §8 | `renderers.bound_html` (`_BOUND`), `token_html` (`_pieces`), `ident_html`, `fit_option`, `middle_cut` | LR2a |
 | LR-D2 giving way, warnings | §2 When room runs out, §6 | the shared layout pass (`shell.py`: FIT, FOLD, the cut), `notice_block`, the runtime footer | LR2c, LR2e |
 | LR-D3 scrolling | §2 scroll regions and sideways frame, §8 | `.shep-tbl-wrap` and the cue pass | LR2d |
-| LR-D4 test classes | §12 (gate, visual review, proposed items open) | the shared walk (`tests/fixtures/browser.py`) | LR1a to LR1f |
-| LR-D5 Details in drawers | §1.5 | `notice_block`'s Details; each drawer | LR3, LR4 |
-| LR-D6 WCAG 2.2 AA, conditions | §1.1, §10, §12 | the walk's conditions; the shell's frame | LR1, LR2g |
+| LR-D4 test classes, with LR-S O1 and O2 | §5, §7, §8, §12 (gate; visual review, copy review included) | the shared walk (`tests/fixtures/browser.py`); the wording tests' report | LR1a to LR1f |
+| LR-D5 Details in drawers, with LR-S O6 | §1.5 | `notice_block`'s Details; each drawer | LR3, LR4 |
+| LR-D6 WCAG 2.2 AA, conditions, with LR-S O3 to O5 | §1.1, §2, §10, §12 | the walk's conditions; the shell's frame (`style.FLOOR_*`, `STACK_FLOOR_WIDTH`); the shared type tokens | LR1, LR2g, LR2h, LR3, LR4 |
 | LR-D7 notices | §1.2, §9 | `server_settings.Notice`, `notice_block` | LR2b, LR3a |
 | LR-E1 `@layer` | §11 | the style sheets' order | LR2f |
 | LR-E2 independent tests | §12 | the walk | LR1 |
 | LR-E3 browser first | §2 | the shared pass | LR2c |
 | LR-E4 components enforce | the skill's opening | every step | LR3, LR4 |
-| LR-T toasts (open, O8) | §9a, §11 | one toast helper, `app.mount_options()` | once O8 is settled: the helper LR2b; Done toasts with their pages, LR3a, LR3b, LR4; Away toasts LR4 |
+| LR-T and LR-S toasts (O8) | §9a, §11 | one shared toast entry point over Gradio's toasts; the existing job state; `app.mount_options()` | the entry point and the mechanism for jobs that change elsewhere LR2b; Training's job and toasts LR3a; Models' LR3b; the other jobs and pages LR4 |
+| LR-S unexpected errors and paths (O10) | §2 message shape, §6, §9b | `path_redaction.redact_paths` and its WebUI wrappers, handlers' `logger.exception`, the toast entry point, the runtime footer | LR2b, LR2e |
+| LR-S dense forms (O7) | §2 | `.shep-form-dense` | LR3a, LR4 |
+| LR-S first views (O9) | §12 | screenshots at the owner's window | LR1f, LR3 |
+| LR-S fonts, evidence, Firefox (O11, O12) | §12 | the walk's conditions and reports | LR1e, every delivery |
 
 ### 3.2 The rule conflicts R1 to R21
 
@@ -207,7 +257,7 @@ each, and the code and tests that still carry the old rule.
 | R13 | R-CUE's "never a sliver" against `cutOf` moving only boxes and titles (shell.py:1502-1530, its box rule `boxTop` 1474-1486) and the walk accepting any edge cue (browser.py:1101-1102) | §2 R-CUE; §12 gate | `cutOf`; browser.py:1101-1102 | LR1, LR2d |
 | R14 | Each fact once, against the footer's "Slower kernels" and Training's PyG banner (training_console.py:2038-2047, 4848) | §1.2 softened | the banner's long text | LR3a |
 | R15 | The notice has no box (style.py:940-946) against `.shep-notice-amber/red`, `.shep-outcome`, `.shep-banner` (style.py:711-713, 1500-1503) | §9: every notice through `notice_block` | training_console.py:2001-2073, 5663-5679; the boxed variants once unused | LR3a, LR4 |
-| R16 | Nothing compressed to fit, against `.shep-form-dense` (style.py:1634-1643) | unchanged | none (open point O7) | — |
+| R16 | Nothing compressed to fit, against `.shep-form-dense` (style.py:1634-1643) | §2: dense by the shared rule only, never by smaller text, hard-to-hit controls or covered content (LR-S O7) | `.shep-form-dense` checked against it: it tightens padding only, today | LR3a, LR4 |
 | R17 | Message shape enforced only for help texts and `Notice`s | §2 message shape: every producer returns parts | operator_access.py:180-186 as drawn by training_console.py:3299-3357, finetune_page.py:1276-1286, diagnosis_panel.py:3323, 3425, 3474; version_checker.py:166-215; app.py:96-99; renderers.py:1059-1062; the 13 character cuts (`short_reason` renderers.py:945-951 and others) | LR2b, LR3, LR4 |
 | R18 | The ident contract (renderers.py:254-262) against local exceptions; six literal " · " | §2 text roles; §5 `SEP` | finetune_page.py:1874; datasets_page.py:1066; package_panel.py:683-689; datasets_packages.py:344-347; the literals | LR2a, LR3c, LR4 |
 | R19 | R-38 and tabs or header on one line, against `overflow_behavior="wrap"` | §3: one row while it holds them | test_webui_shell.py:3108-3111, 4810-4811; test_training_page.py:4292-4305; browser.py:2295-2297 | LR1 |
@@ -220,16 +270,28 @@ warnings and must-know facts (§9); the accessibility floor becomes WCAG 2.2 AA 
 brief's text-spacing check is no longer "broad layout changes only", and its "middle ellipsis plus Copy in a narrow
 column" holds only for lists, options and chips.
 
+Rewritten in LR0b for LR-S: a window under the display floor is no longer drawn as at the floor, and no minimum size
+makes a page larger than its window (§1.1); the type sizes follow the browser's default font size, the 14 px floor
+becoming 0.875rem (§2, §10); "nothing auto-dismisses" now names Warning and Error toasts as untimed (§9); LR0's toast
+kinds and their fixed failure words give way to the three presentations and §9b; the wording, budget and separator
+tests, the chart's plot height and the four former candidate gate items become copy or visual review, misleading cases
+excepted (§2, §5, §7, §8, §12), and `sep-end` goes with its mirror (§5.2); the "proposed gate items, open" list is gone;
+first views are judged by product review (§12); the text brief's wording checks (W) become copy review.
+
 ### 3.3 Records the new rules supersede
 
 Kept as written; each is annotated when the step that changes its test lands, not in LR0.
 
-- UI_LEDGER OPS-C10 (Test's Start, job state and Cancel in a non-scrolling foot; test_webui_test_page.py:3320): stays
-  a product judgement at the owner's window; elsewhere the Next-step relation applies (LR1).
+- UI_LEDGER OPS-C10 (Test's Start, job state and Cancel in a non-scrolling foot; test_webui_test_page.py:3320): judged
+  by product review with screenshots at the owner's window (LR-S O9), never a coordinate gate under the stress
+  conditions; elsewhere the Next-step relation applies (LR1).
 - OPS-FIX-N1 option (c) (the footer warnings fold) was rejected because the skill then kept every environment
   consequence visible. Under LR-D2 a warning about the current operation still stays, and unrelated reminders may
   merge into a meaningful summary; Diagnosis' option (b) stands.
-- OWN-SW5 (2026-11-23), the stacked floor of 864 px for width.
+- OWN-SW5 (2026-11-23), the stacked floor of 864 px for width; and, from the display floor of the same date, the
+  drawing of a side-by-side window under 720 px tall at the floor's size (LR-S O3, O5).
+- The package walks' `first_view` requirements (`_PKG_JS`, `_BOX_JS`; test_webui_datasets_packages.py:1321-1326,
+  1497-1500, waived at 1478-1483 and 1629): product review with screenshots at the owner's window (LR-S O9).
 - The 2026-10-25 review's DX-07 and P14 ("nothing informational is a modal or a toast",
   `webui-ux-review-2026-10-25/review.json`): narrowed by the skill's §9a; the review file is a record and is not
   edited.
@@ -238,11 +300,30 @@ Kept as written; each is annotated when the step that changes its test lands, no
 
 ## 4. How the steps are run
 
+LR1 to LR4 run on `claude/datasets-pipeline` from start head `46d1e9c` (LR0 and its review fixes), in the worktree
+branch `wt/lr`; that head is recorded as it is, and no later work is withdrawn to match an earlier one (LR-S). Its
+product code is `c52db25`'s (LR0 and LR0b changed documents only), so this plan's `file:line` references hold for it.
+
 Each step is a small fix under `AGENTS.md`: its own scope and pass condition, a regression test that reproduces its
-defect first, the related tests and the checks next to them, and one external review. The test layer comes first so
-that the pilots have a judge that accepts any usable form. Shared roots come before pages, the three pilots before the
-rollout, and a page's special cases are deleted in the same step that moves it to the shared component (LR-E4).
-Verification widens only for a concrete reason; past about 30 to 45 minutes stuck, a step reports where it is.
+defect first, and the related tests and the checks next to them. **External review comes at two checkpoints only**
+(LR-S, which for this programme stands for the one external review `AGENTS.md` asks of each fix): checkpoint A after
+the three pilots and checkpoint B after the rollout (§7). LR1a to LR1f and the LR2 items each pass the author's own
+self-check and the next step starts; a report is made earlier only with concrete evidence that would overturn the
+plan, and ordinary difficulty or a short stall is not that. The test layer comes first so that the pilots have a judge
+that accepts any usable form. Shared roots come before pages, the three pilots before the rollout, and a page's special
+cases are deleted in the same step that moves it to the shared component (LR-E4). Verification widens only for a
+concrete reason; past about 30 to 45 minutes stuck, a step reports where it is.
+
+**What the author decides** (LR-S): the documents, shared components, wiring and tests the programme needs; everyday
+engineering choices; how an authorized rule is built; and defects in scope, those found in review included, are done
+and recorded without waiting on the owner item by item. New capability goes into the existing notification, job-state,
+form, settings and layout mechanisms, and the special case it replaces is removed once the replacement holds, with no
+second presentation or state pipeline. Native HTML and CSS wrapping and reflow come first; shared measuring only where
+truly needed, never a glyph-by-glyph engine. No fixed pixel, fixed ratio or "this window has so many columns" is added
+to satisfy a test; WCAG's standard test conditions and the usability requirements stay.
+
+**Boundaries** (LR-S): no merge to `main`, no deployment, no change to GB10 or the A/B slots, and no use or change of
+the existing real data or models; tests and walkthroughs use independent test data.
 
 ## 5. The test layer's terms
 
@@ -250,15 +331,15 @@ Verification widens only for a concrete reason; past about 30 to 45 minutes stuc
 
 | Condition | How it is produced | Note |
 |---|---|---|
-| Page zoom 100, 110, 125, 150, 175 and 200 % of 1850 × 960 and of 1280 × 720 | the CSS viewport is the window divided by the zoom, with that device scale factor (Playwright cannot set a browser's zoom) | 1850 × 960 at 150 % is 1233 × 640 CSS px, which stacks |
-| Reflow at 320 CSS px | a 320 × 180 viewport (1280 × 720 at 400 %), scale factor 4 | stacked, one column; only §2's sideways frames scroll sideways |
-| 200 % text | Firefox's text-only zoom on the Firefox host, or an injected style that doubles every font size | a pass of its own, never stood in for by reflow; open point O4 |
+| Page zoom 100, 110, 125, 150, 175 and 200 % of 1850 × 960 and of 1280 × 720 | the CSS viewport is the window divided by the zoom, with that device scale factor (Playwright cannot set a browser's zoom) | 1850 × 960 at 150 % is 1233 × 640 CSS px, which stacks; reported as an equivalent window, never as real browser zoom (LR-S O4) |
+| Reflow at 320 CSS px | a 320 × 180 viewport (1280 × 720 at 400 %), scale factor 4 | stacked, one column; only §2's sideways frames scroll sideways; reported as an equivalent window, never as real browser zoom (LR-S O4) |
+| 200 % text | the browser's default font size doubled where it can be set (Firefox's text-only zoom on the Firefox host; in Chromium, LR1e's question), otherwise an injected style that doubles every font size, reported as an injection | a pass of its own, never stood in for by reflow; the browser setting scales today's px sizes only once LR2h puts the type in rem; each report names how the condition was produced (LR-S O4) |
 | Text spacing | the full WCAG 1.4.12 style sheet injected | +0.04em letters alone is an extra stress only |
 | Chinese | stand-ins for one label, one phrase and one message per pilot | real CJK rendering depends on the host's fonts |
 | Long names | run and dataset names stretched about 40 %, with visible delimiters | a cut shows at a glance |
-| Fonts | the served IBM Plex, asserted loaded, and DejaVu Sans as the fallback | the served Plex is a Latin subset; symbols and the monospace come from system fonts |
+| Fonts | the served IBM Plex, asserted loaded, and DejaVu Sans as the fallback | the served Plex is a Latin subset; symbols and the monospace come from system fonts; the real coverage and fallback are recorded, and Plex is not required to draw every glyph (LR-S O11) |
 | Footer | one stood-in runtime footer: one issue in the baseline, 0, 2 and 4 issues as stops of their own | replaces the per-test stand-ins and the host's own footer |
-| Browsers | Chromium here; Firefox where Playwright's Firefox is installed | see LR1 |
+| Browsers | Chromium here; Firefox where Playwright's Firefox is installed (the review host, a real machine) | otherwise "Firefox: not run"; it blocks no other work, and no AA claim is made (LR-S O12) |
 | Windows | the walk's `LAYOUT_SIZES` | unchanged |
 
 **How the conditions combine.** They are applied one at a time against a baseline, not crossed. The baseline is the
@@ -284,22 +365,30 @@ From the audit of `tests/fixtures/browser.py` and the page walks at `c52db25`.
   a plot or a row, `scroll-cue`'s "a region with more shows a cue" and "no line partly under the edge without one"
   (942-950, 1091-1137; its fade arithmetic and the chevron's look are visual review), a help bubble over the field it
   explains. Data reachable and intact: `overX` at every condition (2039-2040), `in-view` (937-941, 1068-1090) and the
-  new Reachability relation, `empty-region` (869), `token-break` (964, 1294-1333), `sep-end` (965, 1352-1365),
-  `chain-break` read from markup (966-969), an identifier cut with no full value, the sideways frame's conditions, no
-  loss under 200 % text, the spacing set or 320 px reflow. Operation: the same control under the pointer, `settle`
-  (2224-2227, 2278-2281), the same after floor → wide, a fold or Details toggle keeping input, selection and focus,
-  `narrow-box` read from the role's floor (446, 751-756). Focus: visible at 3:1 (1568-1569), Tab reaching every enabled
-  control, kept after a resize, a fold or a toggle. A hint on the right target: `disabled-reason` as adjacency by data
-  (959-963, 1252-1293), `pointer-words`, `dimmed-words` (882-906), `help-on-page` (875), every `aria-describedby` target
-  present and worded, `tab-groups`' order and content (470-471, 912-930). Accessibility: 14 px (2053-2061), contrast,
-  target size by WCAG 2.5.8 with its exceptions (spacing, an equivalent control, inline, the browser's own), roles,
-  status by colour, shape and word, live status, reading order, `floor` side by side (2252-2277; its stacked branch is
-  replaced by the reflow).
-- **Proposed gate, open** (§9; the skill's §12 lists them so). Until each is decided the code holds it as today and a
-  delivery names a finding of one as provisional. O2: `edge-heading` (951-953, 1138-1169); the new rule for a line led
-  by closing punctuation (BACKLOG 99), the mirror of `sep-end`; the chart floor (`PLOT_MIN_HEIGHT`);
-  `reason-repeat` and `notice-repeat` counting whole statements (2282-2289). O1: the wording and token tests below.
-  O8: §6's toast checks.
+  new Reachability relation, `empty-region` (869), `token-break` (964, 1294-1333), `chain-break` read from markup
+  (966-969), an identifier cut with no full value, the sideways frame's conditions, no loss under 200 % text, the
+  spacing set or 320 px reflow. Operation: the same control under the pointer, `settle` (2224-2227, 2278-2281), the same
+  after floor → wide, a fold or Details toggle keeping input, selection and focus, `narrow-box` read from the role's
+  floor (446, 751-756). Focus: visible at 3:1 (1568-1569), Tab reaching every enabled control, kept after a resize, a
+  fold or a toggle. A hint on the right target: `disabled-reason` as adjacency by data (959-963, 1252-1293),
+  `pointer-words`, `dimmed-words` (882-906), `help-on-page` (875), every `aria-describedby` target present and worded,
+  `tab-groups`' order and content (470-471, 912-930). Accessibility: 14 px (2053-2061), contrast, target size by WCAG
+  2.5.8 with its exceptions (spacing, an equivalent control, inline, the browser's own), roles, status by colour, shape
+  and word, live status, reading order, `floor` (2252-2277) in its at-floor branch (no sideways page scroll; side by
+  side, the frame never scrolls). Its below-the-floor branch, which requires a window under a floor to be drawn as at
+  the floor with the document scrolling, is retired (LR-S O3, O5), replaced by "no window drawn larger than itself" and
+  the scroll relation's one vertical layer per area; its stacked branch is replaced by the reflow. Safety and data (LR-S
+  O1): the literal-text escape test, option uniqueness, every fact kept, identifiers unchanged, the 14 px floor read
+  relative to the default size (0.875rem); no unexpected exception's text or server path shown; §6's toast checks that
+  guard information, safety, focus and covering.
+- **Former candidate gate items, settled** (LR-S O1, O2): `edge-heading` (951-953, 1138-1169), the new rule for a line
+  led by closing punctuation (BACKLOG 99, the mirror of `sep-end`), and `reason-repeat` and `notice-repeat` counting
+  whole statements (2282-2289) report as visual review, and are gate findings only where they make a fact misread, an
+  operation's reason unreadable or content unreachable; their known shared roots are fixed with regression evidence
+  (BACKLOG 99 in LR2a). `sep-end` (965, 1352-1365), a separator ending a line with its next fact on the next, goes
+  with its mirror into this class: every fact stays whole and in view, so it is none of the gate's kinds, and no text
+  role ties " · " to a fact (the author's application of LR-D4 and LR-S O2; LR0 had kept it a gate). The chart floor
+  (`PLOT_MIN_HEIGHT`) is guidance; the gate is the charts' labels, data and controls readable and reachable.
 - **Visual review.** `beside` (440-445, 722-750), `orphan` (450-451, 823-835), `centred` (452-455, 791-822),
   `split-group` (456-457, 836-844), `edge` (458-464, 845-868), `wrap-end` (957-958, 1222-1251), `row-top`,
   `row-control-top` (970-975, 1419-1462), `row-height` (976-978, 1465-1482); tabs on one line (2295-2297) and the
@@ -311,27 +400,34 @@ From the audit of `tests/fixtures/browser.py` and the page walks at `c52db25`.
   window and epochs on one line (test_webui_models_page.py:4107-4172; "every fact reachable" stays gate); box gaps of
   15.5 to 24.5 px (test_webui_datasets_packages.py:1340-1343; test_webui_models_export.py:1843-1845); `_DRAWER_JS`'s
   same top, Load's unchanged box and the tree whole in the served font (test_webui_model_list.py:574-575, 588-589,
-  610-615); text-brief checks 1 to 6, 9 and 10 (10's whole notice and reason statements are proposed gate, above); a
+  610-615); text-brief checks 1 to 6, 9 and 10 (10's whole notice and reason statements as settled above); a
   fingerprint, run id or name repeated with its reason (`repeat_problems`); R-LOAD clusters; the squint test; the
-  charts' 2 × 2 or one column.
-- **Product judgement** (the skill's §12), checked only at the windows its record names. Decided by the owner, so a
-  failure there blocks delivery until the owner revises it: "Test this model ›" in view with a row chosen at
-  1850 × 960 and 1550 × 830 (the owner's D1 of 2026-11-24; test_webui_models_page.py:1588); Diagnosis' fold
-  (OPS-FIX-N1 (b), adopted by the owner on 2026-11-20); R-HELP's residual cover (F4); D9's fold preference. Not decided
-  by the owner, so each keeps the class its test has today and is raised for the owner to keep or drop, a failure
-  delivered with its screenshot: Test's Start, job state and Cancel in view at the owner's window (OPS-C10, from an
-  internal review); `_PKG_JS`'s and `_BOX_JS`'s first views (test_webui_datasets_packages.py:1321-1326, 1497-1500,
-  waived at 1478-1483 and 1629; O9).
-- **Wording and tokens**, proposed gate that gates as before (open point O1): options' length, uniqueness and separator;
-  `budget_problems`; text-brief checks 7, 8, 11, 12; the 20-word lead; the literal-text escape test; type scale,
-  weights and label styles (2053-2070); toast wording and kinds once the helper exists.
+  charts' 2 × 2 or one column and their plot height.
+- **Copy review** (LR-S O1), the visual-review class for words, reported with the text and never failing for being
+  over: options' length and separator count; `budget_problems`; text-brief checks 7, 8, 11, 12; the 20-word lead and
+  sentence lengths; the banned words and semicolons; the three sizes, two weights and label styles (2053-2070, their
+  14 px floor excepted, which gates); a toast's wording and how it divides the content with its page.
+- **First views and product judgement** (the skill's §12, LR-S O9). Decided by the owner, so a failure blocks delivery
+  at the windows or in the states its record names until the owner revises it (the one exception to the gate's
+  kinds, as the skill's §12 says): "Test this model ›" in view with a row chosen at
+  1850 × 960 and 1550 × 830 (the owner's D1 of 2026-11-24; test_webui_models_page.py:1588), shown specifically in
+  LR3b's screenshots; Diagnosis' fold (OPS-FIX-N1 (b), adopted by the owner on 2026-11-20); R-HELP's residual cover
+  (F4); D9's fold preference. First-view requirements the owner did not decide are judged by product review with
+  screenshots at the owner's window, never as coordinate gates under the stress conditions, where only the relations
+  apply (a control found with its state or reason): Test's Start, job state and Cancel (OPS-C10, from an internal
+  review); `_PKG_JS`'s and `_BOX_JS`'s first views (test_webui_datasets_packages.py:1321-1326, 1497-1500, waived at
+  1478-1483 and 1629).
 
-## 6. Toasts (LR-T)
+## 6. Toasts and the page's messages (LR-T, LR-S)
 
-The rule is the skill's §9a: a toast only announces an event whose lasting result is already on the page; refusals,
-reasons, states, validation, anything to act on later or to copy, anything a read-only viewer must see and anything
-that would otherwise be the only record stay inline; three kinds (Done, Away, Unplanned failure); the time is set by
-the level (Success and Info 10 s, Warning and Error until closed); one shared helper; queued events only.
+The rules are the skill's §9a and, for unexpected errors, §9b, as the owner's supplement decided them (LR-S, closing
+O8 and O10). They replace the author's LR0 proposal (three toast kinds, fixed words for an unplanned failure, and a
+reply that declined the owner's premise), which Codex reviewed. In short: a message is classified by its purpose, not
+by the word "warning"; event feedback may be a toast, a lasting state and operation guidance stay in the page,
+technical detail goes under Details or to the log; three presentations (toast only, page only, toast plus the page's
+state); when both are used they divide the content; Success and Info 10 s (the project's default), Warning and Error
+until closed; one notice per change of a job's state; one shared entry point over Gradio's own toasts, the notices for
+jobs that changed elsewhere taken from the existing job state.
 
 **How Gradio 6.30 behaves** (read in the installed package, then run in Chromium at 1280 × 720 on 2026-12-07 with two
 throwaway apps; nothing in the repository changed): a toast reaches only the session whose queued event raised it,
@@ -345,74 +441,129 @@ at once. The app raises no toast of its own today; it shows two of Gradio's: "Co
 `gr.mount_gradio_app` defaults `show_error=True` and `app.mount_options()` does not change it, an uncaught handler
 exception as a red "Error" toast with `str(exc)` for 10 s; the probe's showed an unredacted server path.
 
-**The owner's premise, and why this proposal declines it for today's warnings and notices.** The owner wrote that
-some warnings or notices suit a toast. Every warning and notice the WebUI draws today was checked against §9a's
-conditions, and none moves: each states something that stays true while its cause lasts (a missing setting, a chip's
-state, the runtime footer's "Slower kernels", a governed caveat), refuses or says why a control cannot act, or must
-be seen by a read-only viewer or another operator; a toast reaches only the session that raised it and then goes. So
-under this proposal only success confirmations move, and warning-level toasts exist only for events that have no
-inline record yet (an Away job that went badly, an unplanned failure). This is put to the O8 review as a question: if
-the owner or Codex names a warning or notice that should be a toast, it is classed by §9a's conditions and this list
-changes with it. *2026-12-07, the owner's further note: toast messages are usually time-sensitive. §9a now leads with
-that test (a time-bound event, done once seen; IBM Carbon, Material, WCAG 2.2.1's example in the skill's sources), so a
-warning is a toast exactly when it is such an event, and a warning about a lasting state stays inline whatever its
-level. The list above is unchanged by it: no warning drawn today is a time-bound event.*
+**Why the rule is shaped so.** A toast reaches only the session that raised it and then goes, so whatever must
+outlast it (a state, a reason, a refusal, what a read-only viewer needs) has its home in the page, and the toast
+announces the event. Classifying by purpose rather than by level lets a warning-level event, a job that failed while
+the reader was on another page, be a toast, while a warning about a lasting state stays in the page (the owner's note
+of the same day: toast messages are usually time-sensitive). The toast and the page read the same job record or
+structured message, so they cannot disagree and nothing new is stored. 10 s for Success and Info is the project's
+shared default, not an industry rule or an accessibility guarantee; Warning and Error wait for the reader. No message
+drawn today has to become a toast for the rule to be met.
 
-**Where today's messages go** (the author's proposal under LR-T, settled in LR0's review, O8). Nothing here is built
-before O8 is settled. The helper is a shared root (LR2b) with no page call site; each Done toast is wired in the step
-that moves its page, after the pilots (LR-E4):
+**Unexpected errors** (§9b). LR-S withdraws "Nothing on this page changed." from LR0's fixed words ("That did not
+finish. Nothing on this page changed."): an exception does not mean the operation was rolled back, so "Nothing changed"
+is said only where the operation guarantees it. "That did not finish." goes with it by the same rule (the author's
+application), since an exception does not show whether the operation finished. Otherwise the UI says the state it knows
+and, where the outcome cannot be confirmed, may say so in the author's English rendering of the owner's words (quoted in
+§2): "Unexpected error while processing. Check the job state or refresh the page to confirm the result." No automatic
+retry before the outcome is confirmed, and no unconditional "try again". The raw exception reaches no toast, footer or
+Details (moving it into Details is not redaction); it goes to the service log. **What exists to reuse** (a search of
+`src/webui` and `src/api` at `46d1e9c`): `src/utils/path_redaction.py`'s `redact_paths` (D7: "the one redaction every
+surface uses") with its WebUI wrappers `workspaces.redact`, `redact_server` and `server_words` and
+`diagnosis_card.redacted`, for expected words that may name a path; 21 handler-level `logger.exception` calls in 9 WebUI
+files, each with page words of its own (Models' `failed_html`, models_page.py:1373-1378, shows what was not applied and
+the exception's type name, never its text); and the API's `general_exception_handler` (src/api/main.py:1438-1449:
+"Internal server error", the exception logged). **What does not exist:** a shared WebUI entry point for an unexpected
+handler exception; each handler catches its own, and Gradio's `show_error` is on (`app.mount_options()`). The runtime
+footer shows exception text in its own failure line (app.py:91-93, `f"… ({exc})"`) and in the probe's issue words
+(version_checker.py:116, 135, 170, 205, 210). LR2b builds the shared entry point from the mechanisms above; LR2e takes
+the exception text out of the footer.
 
-- **Would become Done toasts, their green or grey box removed:** Models Load's "Reloaded." (model_list.py:2679;
-  LR3b); the plain stop-done line on Training (LR3a) and Fine-tune (LR4); Test's "The test run started…"
-  (test_page.py:3209; its explanation moves to the job line or a help ⓘ; LR4); Test's Register and Note "ok" boxes
-  (test_page.py:3320, 3334; LR4); Data locations' bare "Saved" (data_locations.py:744, 750; LR4). Their failures stay
-  inline.
-- **Stay inline:** every notice, the 15 reasons, every handler refusal, validation; "Saved and in effect" and "Saved,
-  not applied yet: …" (a row's state); Sources' "Saved at … The next Get takes them." (a consequence); the footer,
-  the chips, job state lines, empty states, governed caveats; Training's failure notice (the record) and the PyG
-  fallback (a `notice_block`, LR-D7); Copy's in-place "Copied".
-- **New, later:** Away toasts for training, fine-tune, test, download, build, export and import jobs and for a Load
-  that finished after the page stopped waiting (model_list.py:2558). They need one queued shell tick, because every
-  poll today is `queue=False`; its queue cost is measured first (LR4).
+**Where today's messages go**, by the three presentations; the final wiring of each is decided in the step that moves
+its page, on LR2b's entry point (LR-E4):
 
-**Checks** (LR-D4), proposed gate items until O8 is settled (the skill's §12): no `gr.Info`, `gr.Warning`, `gr.Success`
-or `gr.Error` outside the helper; the level-to-time map (`None` for Warning and Error, never 0); escaping
-(`<img src=x onerror=…>` comes out literal); the unplanned failure carries no exception text and `show_error` is off;
-after each toast-raising act neither the raising control nor the focused control is under `.toast-wrap`
-(`elementsFromPoint`); a walk that ignores toasts still finds every must-know fact as a read-only viewer. Visual
-review: wording, position and look.
+- **Toast only** (a low-risk act whose result the normal page already shows; the green or grey box goes where the page
+  shows the result): Models Load's "Reloaded." (model_list.py:2679; LR3b); the plain stop-done line on Training (LR3a)
+  and Fine-tune (LR4), where the job state shows the stop; Test's "The test run started…" (test_page.py:3209; its
+  explanation moves to the job line or a help ⓘ; LR4); Test's Register and Note "ok" boxes (test_page.py:3320, 3334;
+  LR4); Data locations' bare "Saved" (data_locations.py:744, 750; LR4). Their failures stay in the page. A step that
+  finds the page does not show the result keeps the line, or makes it a toast plus the page's state.
+- **Page only:** every notice (a missing setting; limited acceleration, such as the PyG fallback and the footer's
+  "Slower kernels"), the 15 reasons, every handler refusal and permission limit (D8), validation, "Saved and in
+  effect" and "Saved, not applied yet: …" (a row's state), Sources' "Saved at … The next Get takes them." (a
+  consequence), the footer, the chips, job state lines, empty states, governed caveats, anything pending; and Copy's
+  in-place "Copied", clear feedback that stays as it is.
+- **Toast plus the page's state:** a job that finished, failed or was stopped while the reader is on another page
+  (training, fine-tune, test, download, build, export and import jobs, and a Load that finished after the page stopped
+  waiting, model_list.py:2558). The toast says the event and where to look; the page's job state and, for a training
+  that failed, Training's failure notice (the record, a `notice_block`, LR-D7) hold the cause, the actions and Details.
+  Training's job is wired in LR3a on LR2b's mechanism, the others in LR4. An unexpected error in a queued handler is an
+  Error toast that says the event and where to look, while the page draws the state it knows at the action (where the
+  outcome cannot be confirmed, that it is unconfirmed and how to check, §9b), so closing the toast loses nothing.
+
+**How the mechanism is built** (LR2b). One entry point over `gr.Success`, `gr.Info`, `gr.Warning` and `gr.Error` owns
+the classification, the words, the escaping, the exception rule and the times. The notices for jobs that changed while
+the reader was elsewhere read the job records the pages already poll and compare each job's state with the one this
+session last saw (for example in the session's own `gr.State`, which is no store: a refresh starts a session whose first
+read announces nothing, and a return to a page in the same session finds nothing new), and announce a change only once
+it is read as having happened. Every timer poll today is `queue=False` (58 mentions in `src/webui`) and raises no toast,
+so the check needs one queued event: its latency cost on clicks and job-state updates is measured before it is kept, the
+existing `queue=False` polls are not all made queued, nothing waits on a toast, and Gradio's own timers are not patched.
+If the mechanism cannot be made reliable inside these limits, the page's state stays correct, the limit is delivered
+with its evidence, and the other LR2 items and the pilots go on.
+
+**Checks** (LR-D4, LR-S). Unit tests pin the entry point's contract, as the skill's §12 asks of a shared widget or
+renderer (they are no gate items of their own): no page calls `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` itself
+(a test over `src/webui`), and the level map (Success and Info on the shared default, 10 s today; Warning and Error
+`None`, never 0). Gate findings, in the skill's §12 kinds: escaping (`<img src=x onerror=…>` comes out literal); no
+exception text in any toast and `show_error` off; after each toast-raising act neither the raising control, the focused
+control nor a header chip is under `.toast-wrap` (`elementsFromPoint`) and focus has not moved; the close button reached
+and worked by keyboard; the toast announced (`role=status`); a poll, a refresh, a redraw or a return to a page raising
+no old event, and the first read raising none; closing a Warning or an Error leaving the job record and the page's state
+as they were; a walk that ignores toasts still finding every must-know fact as a read-only viewer. Visual review:
+wording, position, look, and how a toast and its page divide the content. **Evidence a delivery carries** (LR-S): a
+success, a failure, a job that changed while the reader was elsewhere, closing, repeated polls, the result found again
+on the page, the keyboard and what the toast covers, and an error message with no internal information.
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
 size; its placement on the real pages, including whether Training's run bar lies under the top right corner; the
-queue cost of a queued shell tick. Outcome lines drawn by the shared renderers carry no live role today (no
+latency cost of a queued notice check. Outcome lines drawn by the shared renderers carry no live role today (no
 `role=status` in renderers.py; 10 such marks across 8 page files), which is 4.1.3's business and goes to the AA
 inventory except where LR2b touches them.
 
 ## 7. The programme
 
-### LR0: rules and plan (this change)
+### LR0: rules and plan (done)
 
 - **Scope:** the skill and its three references record LR-D1 to LR-D7, LR-E1 to LR-E4 and LR-T as rules a person can
   apply, with every rule they supersede rewritten (§3); this plan; BACKLOG item 102 and the corrected items 99 to 101;
   the documents' indexes. No product code, no tests.
-- **Pass condition:** no rule in the skill or its references contradicts another or a decision (R1 to R21 resolved or
-  recorded as open, §3.2, §9); the skill reads as rules, the rationale here; the docs tests pass; Codex's review
-  accepts it or names what to change, LR-T included.
+- **Pass condition:** no rule in the skill or its references contradicts another or a decision (R1 to R21 resolved,
+  §3.2); the skill reads as rules, the rationale here; the docs tests pass. Reviewed by Codex on 2026-12-07; the
+  owner's supplement (LR-S) settled that review.
 - **Verified:** `tests/unit/test_docs_index.py` and `tests/unit/test_entry_documents.py` (no test reads the skill's
   text). **Not verified:** anything in a browser.
 - **Rests on:** every decision of §2.
 
+### LR0b: the rules brought in line with the supplement (this change)
+
+- **Scope:** the skill and its three references, this plan and BACKLOG item 102 (and 99's class) brought in line with
+  LR-S: each clause recorded where it belongs (the rules in the skill, the rationale and the programme here), each
+  older clause that conflicts with it rewritten or removed, and O1 to O12 closed (§9). No product code, no tests.
+- **Pass condition:** no rule in the skill or its references contradicts another or LR-S, and no item is left
+  "proposed" or "open"; the docs tests pass; the author's self-check, then LR1 with no further question to the owner
+  (LR-S).
+- **Verified:** `tests/unit/test_docs_index.py` and `tests/unit/test_entry_documents.py`. **Not verified:** anything
+  in a browser.
+- **Rests on:** [LR-S](#lr-s-the-owners-supplement-2026-12-07-agreed-with-codex).
+
 ### LR1: the test layer
 
-Six small steps, each its own fix under `AGENTS.md` with its own scope, pass condition and review, in this order; the
-last one's pass condition is LR1's.
+Six small steps, each its own fix under `AGENTS.md` with its own scope and pass condition, in this order, each passing
+the author's self-check before the next starts (external review at checkpoint A); the last one's pass condition is
+LR1's. Throughout (LR-S): usability, safety and data-correctness checks stay gates; an appearance difference produces
+a report entry and screenshots and is never silently dropped; each new or rewritten check is proven on a known-good
+arrangement and on a deliberately broken one; known product defects may remain at the base and are listed as they
+are, never hidden by weakening a verdict; and no check takes the product's own "no overflow" or "not covered" as its
+evidence.
 
-- **LR1a, the classes.** The shared walk's rules split into the skill §12's gate list, visual-review list and proposed
-  items (§5.2). A visual-review finding writes a report entry (stop, screenshot, a diff against the base revision's
-  screenshot, the rule) that goes with the delivery; nothing is dropped. *Pass:* every rule of the walk is in exactly
-  one of the skill's three lists; a self-test shows a visual-review finding written to the report and not failing, a
-  gate finding failing, and a proposed item failing as today with its finding named provisional.
+- **LR1a, the classes.** The shared walk's rules and the wording tests split into the skill §12's gate list and
+  visual-review list, copy review included (§5.2). A visual-review finding writes a report entry (stop, screenshot, a
+  diff against the base revision's screenshot, the rule) that goes with the delivery; nothing is dropped;
+  `test_webui_help.py`'s budget becomes a report. *Pass:* every rule of the walk and every wording test is in exactly
+  one of the skill's two lists; a self-test shows a visual-review finding written to the report and not failing, and a
+  gate finding failing.
 - **LR1b, independent verdicts** (LR-E2). The walk may share marks and primitives (line boxes, a box's own scroller),
   but its verdicts come from hit tests, real Tab, real wheel and key scrolling and real clicks; it never calls `cutOf`
   or `fadeAt` for a verdict. The harness's missing `__FADE_VAR__` substitution (test_webui_shell.py:3861-3872) is fixed.
@@ -430,16 +581,21 @@ last one's pass condition is LR1's.
   (a target spaced clear of others, an equivalent control, an inline link in a sentence, the browser's own); a fold or
   Details toggle keeping input, selection and focus; nothing sticky or fixed over the focused control; units read from
   the renderer's markup (R9); slivers judged by geometry under the fade and the edge cue alike (browser.py:1101-1102
-  removed). As proposed items, held as §5.2 says until decided: a line led by closing punctuation (O2) and §6's toast
-  checks (O8). *Pass:* each rule has a broken variant that fails and a usable one that passes; at `c52db25` it reports
-  BACKLOG 101 (the import body's sliver, in IBM Plex) as a gate finding, BACKLOG 99 (a header line led by a comma) in
-  the class O2 settles, and no longer reports 100 (a) (a sentence's tail counted as a run's fact).
+  removed); unsafe output (an unexpected exception's text or a server path shown). A rule for a line led by closing
+  punctuation, reported as visual review and as a gate finding where it misleads (LR-S O2); §6's toast checks in their
+  classes once LR2b's entry point exists. *Pass:* each rule has a broken variant that fails and a usable one that
+  passes; at `c52db25` it reports BACKLOG 101 (the import body's sliver, in IBM Plex) as a gate finding, BACKLOG 99 (a
+  header line led by a comma) in the visual-review report with its shared root named (LR2a), and no longer reports
+  100 (a) (a sentence's tail counted as a run's fact).
 - **LR1e, the conditions.** §5.1's conditions as walk stops, one factor at a time with its one crossing, on the three
-  pilots' pages and states first. *Pass:* each condition is produced as §5.1 says and named in its stop; how 200 % text
-  is produced in Chromium (O4) is answered or reported as not produced.
+  pilots' pages and states first. *Pass:* each condition is produced as §5.1 says and named in its stop with how it was
+  produced (real zoom, a browser setting, an injected style or an equivalent window; LR-S O4); how 200 % text is
+  produced in Chromium is answered or reported as not produced; the served font's real coverage and fallback are
+  recorded (O11); each of §9's O12 items is recorded as reproduced, inferred from the code or still to verify.
 - **LR1f, the pins.** The pins of §5.2 restated by class, file by file: shape pins become visual-review reports, never
-  deleted silently; product judgements stay at the windows their records name, in the class the skill's §12 gives.
-  *Pass:* each moved pin is named with its file and its class; none is removed without its report entry.
+  deleted silently; first-view pins become product review with screenshots at the owner's window (LR-S O9), D1 staying
+  the owner's gate at its windows. *Pass:* each moved pin is named with its file and its class; none is removed
+  without its report entry.
 - **LR1's pass condition** (after LR1f): on `c52db25`'s product code, unchanged, the new layer reports BACKLOG 99 and
   101 as LR1d says, and for 100 (b) it reports Compare's region nested in `#shep-mp-detail-bd` (in IBM Plex and DejaVu
   Sans alike) and judges the Results table's sideways frame by the skill's §2 conditions from the browser (its cue as
@@ -452,13 +608,17 @@ last one's pass condition is LR1's.
   author's environment, where nothing may be installed. The gate's verdicts use only Playwright's cross-browser API
   (no Chromium-only protocol calls), and LR1's delivery gives the command that runs the Firefox stops; they run where
   Playwright's Firefox is installed (Codex's review host or the owner's machine), and until a run is recorded every
-  delivery says "Firefox: not run". Chromium has no text-only zoom, and its font-size setting does not scale today's
-  px sizes; how 200 % text is produced there is LR1's first question (O4).
+  delivery says "Firefox: not run"; it blocks no other work, and no AA claim is made. Chromium has no text-only zoom,
+  and its font-size setting does not scale today's px sizes until LR2h; how 200 % text is produced there is LR1e's
+  question.
 - **Rests on:** [LR-D4](#lr-d4-test-classes), [LR-D6](#lr-d6-zoom-and-wcag), [LR-E2](#lr-e1-to-lr-e4-engineering-constraints).
 
 ### LR2: the shared roots
 
-Each item is a small fix of its own, judged by LR1's gate on the pages and states it touches.
+Each item is a small fix of its own, judged by LR1's gate on the pages and states it touches, kept traceable and
+distinguishable in its own commits, and passing the author's self-check before the next goes on, with no external
+review per item (LR-S; checkpoint A covers them). A problem of the same root found in scope is fixed and recorded in
+the item that finds it.
 
 - **LR2a, text roles in `renderers`** (LR-D1). `_BOUND`'s date-time branch closes with the trailing `[.,:;)]` and lets a
   date and its time part between them (renderers.py:317-325); `package_html(after=)` (1893-1907) and `_place_bound`
@@ -472,16 +632,25 @@ Each item is a small fix of its own, judged by LR1's gate on the pages and state
   200 to 700 px wide in Plex and DejaVu (the audit's repro: 104 and 142 comma-led widths as shipped, none with the comma
   inside the unit); test_webui_renderers.py:1912-1939 and test_webui_models_export.py:373-385 rewritten to "date and
   time together where they fit; no line led by punctuation".
-- **LR2b, notices and toasts** (LR-D2, LR-D7, LR-T). Producers return parts: handler refusals (operator_access.py:180-186,
-  as Training, Fine-tune and Diagnosis draw them), footer issues (version_checker.py:166-215), the listing problem
-  passed as a plain string (training_console.py:1442-1443, through `_as_notice`'s plain-string path,
-  renderers.py:1059-1062), registry problems; the 13 per-call character cuts retire. Notices carry their live role
-  (4.1.3). *The toast part, only once O8 is settled:* one toast helper (kinds, levels, times, words, escaping) with no
-  page call site, each Done toast of §6 being wired in the step that moves its page (LR3a, LR3b, LR4);
-  `show_error=False` in `app.mount_options()` with a wrapper that turns an unplanned exception of a queued handler
-  into the fixed-words error toast and logs the cause; a `queue=False` handler catches and draws inline;
-  `.toast-wrap` placed once by the shell, measured on the pilots, and added to the Gradio-internal inventory with its
-  test; toasts carry their live role.
+- **LR2b, notices, toasts and unexpected errors** (LR-D2, LR-D7, LR-T, LR-S). Producers return parts: handler refusals
+  (operator_access.py:180-186, as Training, Fine-tune and Diagnosis draw them), footer issues
+  (version_checker.py:166-215), the listing problem passed as a plain string (training_console.py:1442-1443, through
+  `_as_notice`'s plain-string path, renderers.py:1059-1062), registry problems; the 13 per-call character cuts retire.
+  Notices carry their live role (4.1.3). **The toast entry point** (skill §9a; §6 here): one shared function over
+  Gradio's toasts owning the classification, the words, the escaping, the exception rule and the times, with no page
+  call site of its own; each page's toasts are wired in the step that moves the page (LR3a, LR3b, LR4). **The notices
+  for jobs that change while the reader is elsewhere**, built here from the existing job state as §6 says, with its
+  queued check's latency on clicks and job-state updates measured before it is kept; Training's job is wired in LR3a,
+  the others in LR4; if it cannot be made reliable within those limits, the page's state stays correct, the limit is
+  delivered, and the other items go on. **Unexpected errors** (skill §9b): `show_error=False` in
+  `app.mount_options()`, and the entry point turns an unexpected exception of a queued handler into an Error toast that
+  says the event and where to look, while the page draws the state it knows at the action (where the outcome cannot be
+  confirmed, that it is unconfirmed and how to check, for example "Unexpected error while processing. Check the job
+  state or refresh the page to confirm the result."), so closing the toast loses nothing; the exception goes to the
+  service log through `logger.exception`; a `queue=False` handler catches it and draws the same in the page; the
+  existing redaction (`path_redaction.redact_paths`
+  and its WebUI wrappers) stays for expected words. `.toast-wrap` is placed once by the shell, measured on the pilots,
+  and added to the Gradio-internal inventory with its test; toasts carry their live role.
 - **LR2c, the overflow strategy** (LR-D2, LR-E3). Words beside a control drop whole under its group by CSS first (a
   wrapping row whose last item is the words); the shared `besides()` (shell.py:1732-1796) stays only where CSS cannot
   express the choice and then covers every container, so the flex bases, the `:has(.shep-why-line)` predicates,
@@ -502,30 +671,47 @@ Each item is a small fix of its own, judged by LR1's gate on the pages and state
   frame is focusable, its cue set by the pass, its row identity kept, its name column pinned only under §2's terms; the
   sticky header's room moves into the pass from model_list.py:2783-2795; `NOT_REGION`'s `.shep-rs-*` go
   (shell.py:1294-1295). The pass also observes `toggle` events.
-- **LR2e, the footer summary** (LR-D2). `app._runtime_footer` (app.py:72-102) joins every issue into one mark
-  (96-99): instead, an issue that limits what the reader can do keeps its consequence line, the others merge into
-  one summary naming their kinds with a way to view each, and versions and exception text go under its Details.
+- **LR2e, the footer summary** (LR-D2, LR-S O10). `app._runtime_footer` (app.py:72-102) joins every issue into one
+  mark (96-99): instead, an issue that limits what the reader can do keeps its consequence line, the others merge into
+  one summary naming their kinds with a way to view each, and the versions go under its Details. No exception's raw
+  text is shown anywhere in it, Details included: its own failure line (app.py:91-93) stops showing `({exc})`, and the
+  probe's issue words that embed an exception's text (version_checker.py:116, 135, 170, 205, 210) give the consequence
+  and a summary, the exception going to the service log.
 - **LR2f, cascade layers** (LR-E1). One explicit order for Gradio's unlayered CSS, the shared CSS and the page CSS,
-  introduced on the pilots' pages only, with their behaviour compared under §5.1's conditions before and after; no
-  count of `!important` as a goal. If the order cannot be held, the step reports why and the pilots go on without it.
-- **LR2g, the shell at 320 CSS px** (LR-D6). The frame, the header (chips, area switch, tabs) and the footer reflow
-  at 320 CSS px wide with no sideways page scroll, and nothing sticky or fixed takes most of a 320 × 180 window;
-  `STACK_FLOOR_WIDTH` stops being a draw floor for each page as it moves (LR3, LR4); the walk's stacked `floor` branch
-  and test_webui_shell.py:6817-6823 are rewritten.
+  introduced on the pilots' pages only, with their behaviour compared under §5.1's conditions before and after; it is
+  judged by that effect, never by a count of `!important` removed. If the order cannot be held, the step reports why
+  and the pilots go on without it.
+- **LR2g, the shell at 320 CSS px and in short windows** (LR-D6, LR-S O3, O5). The frame, the header (chips, area
+  switch, tabs) and the footer reflow at 320 CSS px wide with no sideways page scroll, and nothing sticky or fixed takes
+  most of a 320 × 180 window. No minimum size draws a page larger than its window: `STACK_FLOOR_WIDTH` (864 px) stops
+  being a draw floor, and a side-by-side window under `FLOOR_HEIGHT` is drawn at its own height, the frame still not
+  scrolling, secondary content folding or an area's actions scrolling with its content, one vertical layer per area.
+  The shell's part is built here; each page drops its old floor as it moves (LR3, LR4), and until a page moves its code
+  keeps the old floor. The walk's `floor` rule below the floor and its stacked branch, and test_webui_shell.py:6817-6823,
+  are rewritten; 1280 × 640 is the short stop that shows it.
+- **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
+  theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
+  browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted
+  mechanically. At the default size (16 px) today's hierarchy is kept (20, 15 and 14 px: 1.25, 0.9375 and 0.875rem);
+  at a larger setting the layout reflows and no text shrinks to offset it; no second font-size preference or setting
+  path. A `font-size` left in px is listed with its reason. *Regression:* the tokens' computed sizes at a default size
+  of 16 and 32 px, the 14 px floor read as 0.875rem of the setting, and the pilots' screenshots at the default size
+  matching today's type.
 - **Pass condition:** each item's regression reproduces its defect first and passes after; LR1's gate is zero for the
   touched pages and states under the conditions the item touches; no page-specific code is added.
 - **Verified:** Chromium, the unit tests of each renderer and helper. **Not verified:** Firefox, until the Firefox
   host runs; real CJK fonts beyond the host's.
 - **Rests on:** [LR-D1](#lr-d1-text-units), [LR-D2](#lr-d2-what-gives-way-first),
   [LR-D3](#lr-d3-sideways-scrolling-in-tables), [LR-D7](#lr-d7-trainings-two-banners), [LR-T](#lr-t-the-owners-toast-request),
-  LR-E1, LR-E3.
+  [LR-S](#lr-s-the-owners-supplement-2026-12-07-agreed-with-codex), LR-E1, LR-E3.
 
 ### LR3: the three pilots
 
 Each pilot is judged at §5.1's stops (one condition at a time against the baseline, with its one crossing) by LR1's gate
 only, its visual-review report delivered with screenshots and diffs, and the special cases it replaces deleted in the
-same step. **LR4 starts only after the owner has looked at the three pilots' screenshots** and accepted them or said
-what to change.
+same step. The author may make mockups and adjust the build without waiting for approval of each; they are marked
+self-checked, never "accepted by the owner" (LR-S). **Checkpoint A** follows the three pilots, and **LR4 starts only
+after the owner confirms the pilots' direction** there.
 
 - **LR3a, first-run, unconfigured Training.** Exercises: the workspaces notice in the facts slot
   (training_console.py:1433-1477, 5533-5537); the listing problem (1442-1443); the failure and PyG-fallback banners
@@ -533,10 +719,14 @@ what to change.
   Start allowed ("This training will run slower"); handler refusals with the Ref inline (3299-3357); the run bar's
   groups (5522-5527) and its actions with their phrase (`.shep-grp-wrap`, 4819-4833, 5617-5622), R-38's one-line form
   (5552-5566) as visual review; the Continue drawer's `nowrap` row (5744-5745); the base form's grid (339, 5778-5789);
-  the check row (5756-5767); D8's read-only phrase; the stop-done line as a Done toast, if O8 settles it so (§6).
-  *Pass:* Start, Continue… and Stop reachable and uncovered, each with its reason adjacent by data; the cause said once
-  with its next step visible and its technical part under Details; the failure notice red at body size; the backend's
-  allow and refuse tests unchanged and passing; Parameters and the run view keep their floors. *Deleted:*
+  the check row (5756-5767); D8's read-only phrase; the dense parameter forms under the shared rule (LR-S O7); the
+  training job on LR2b's mechanism as a toast plus the page's state (the toast: the run did not finish, open Training;
+  the failure notice: the cause, the actions, Details), and the stop-done line as a toast only where the job state shows
+  the stop (§6). *Pass:* Start, Continue… and Stop reachable and uncovered, each with its reason adjacent by data; the
+  cause said once with its next step visible and its technical part under Details; the failure notice red at body
+  size; the backend's allow and refuse tests unchanged and passing; Parameters' and the run view's labels, data and
+  controls readable and reachable (their heights reported as visual review, LR-S O2); the toast evidence of §6 for
+  Training's job. *Deleted:*
   training_console.py:5522-5527, 5597 (copied group and button rules), 5619-5621, 5641-5643, 5714-5715 (its own reason
   forms), 3299-3313 (`notice_html`) once refusals come in parts, 5778-5789 and `NUMBER_GRID_LABEL` (replaced by
   `.shep-field-grid`), 5760-5767, the banners' markup and CSS; test_training_page.py:4292-4305 and
@@ -547,9 +737,11 @@ what to change.
   (a)); the E.7 foot with Load's reason and Export's phrase (models_page.py:2356-2401); Results and Compare through the
   one table frame, Compare added to `models_states.VIEWS` (tests/fixtures/models_states.py:268-289), its value folds
   re-cued by the pass (BACKLOG 100 (b)), each table in the one of §2's two sideways forms it needs (the frame with no
-  sticky header, or the frame as the detail's one region); the optional columns; Load's "Reloaded." as a Done toast, if
-  O8 settles it so (§6). *Pass:* as LR3a's relations, with every column's fact reachable, the row identity known when
-  scrolled sideways, one vertical region in the detail. *Deleted:* models_page.py:2342, 2444-2445, 2362-2396, 2426,
+  sticky header, or the frame as the detail's one region); the optional columns; Load's "Reloaded." as a toast only
+  where the loaded state shows the result (§6); "Test this model ›" shown specifically in the screenshots at
+  1850 × 960 and 1550 × 830 with a row chosen (the owner's D1), never called accepted because it can be scrolled to
+  (LR-S O9). *Pass:* as LR3a's relations, with every column's fact reachable, the row identity known when scrolled
+  sideways, one vertical region in the detail. *Deleted:* models_page.py:2342, 2444-2445, 2362-2396, 2426,
   1082-1087, 2499-2502 (the shade cue), 2544-2557 and 2628-2629 (Compare's bounded box), 2443 after review;
   results_segment.py:1435-1476 and 1218-1240; model_list.py:1431-1434, 1797-1813; shell.py:1294-1295; browser.py:1171,
   1187; test_webui_model_list.py:809-814, test_webui_models_page.py:3768-3770, 4151, 4155, 4160 to visual review;
@@ -563,30 +755,72 @@ what to change.
   reachable. *Deleted:* datasets_page.py:1147-1148; datasets_packages.py:1567-1589, 344-347, the unit at 536;
   style.py:1688-1694 and model_export.py:349-354; package_panel.py:683-689 and its wrappers at 952 and 1064; the
   reorder rationale at datasets_packages.py:586-590 if the shared unit makes it redundant;
-  test_webui_datasets_packages.py:1340-1343 to visual review, and the `first_view` waivers (1478-1483, 1629) for the
-  owner (§5.2); the RUNTIME_FOOTERS stand-in (1352-1390) moves to the shared walk.
+  test_webui_datasets_packages.py:1340-1343 to visual review, and the `first_view` requirements and their waivers
+  (1321-1326, 1497-1500; 1478-1483, 1629) to product review with screenshots at the owner's window (LR-S O9; §5.2); the
+  RUNTIME_FOOTERS stand-in (1352-1390) moves to the shared walk.
 - **Verified:** Chromium under the whole matrix; Firefox only if the Firefox host has run. **Rests on:** every
-  decision of §2; the owner's acceptance of the pilots' screenshots.
+  decision of §2.
+
+### Checkpoint A (after the three pilots)
+
+One submission, once the three pilots pass the author's self-check (LR-S):
+
+- **to Codex:** the shared root causes (LR2's items and what each replaced), the test classification (LR1), the toast
+  and status wiring, and the regression evidence;
+- **to the owner:** the three pilots' before and after screenshots, short recordings where a behaviour needs them,
+  and the trade-offs to judge. This is the first time the owner is asked to look at screens.
+
+While it waits, only work that needs no visual decision goes on (tests, documents, confirmed defects); LR4's site-wide
+visual rollout does not start. The submission carries the checkpoint delivery list below.
 
 ### LR4: rollout and deletion
 
+- **Starts** after the owner confirms the pilots' direction at checkpoint A. Findings of the external review that fall
+  in scope are fixed by the author without waiting for the owner item by item (LR-S).
 - **Scope:** page by page, each its own small step: Fine-tune, Test, Diagnosis, Settings › Runtime, Settings › Data
   locations, the Datasets page's other views, and the shell. Each moves to the shared components and deletes, in the
-  same step, the overrides the audit listed: headings' `anywhere` (datasets_page.py:1079; diagnosis_panel.py:4522);
+  same stage, the special cases they replace, with no old and new presentation paths kept side by side and no shared
+  component called deployed before it is wired; the overrides the audit listed: headings' `anywhere` (datasets_page.py:1079; diagnosis_panel.py:4522);
   Fine-tune's ident (finetune_page.py:1874); the Datasets tag (datasets_page.py:1066); Data locations' `nowrap` reason
   and fixed columns (data_locations.py:1077-1128); the folded Diagnosis card's undoing of the unit
   (diagnosis_panel.py:4642-4644); right-aligned reasons (diagnosis_panel.py:4455-4460; finetune_page.py:1786-1789); the
   Test note form's second region (test_page.py:3430); the help bubble's own cue (help.py:867-870) onto the shared one;
   the six literal " · "; about 15 page `nowrap` dates; four hand-built lock lines; the remaining character cuts; the
-  boxed notice variants once unused; one Run → Checkpoint arrangement for Training, Fine-tune and Test. Then, if O8
-  settles them so: the Done toasts of Fine-tune, Test and Data locations (§6), each with its page, and the Away toasts
-  on one queued shell tick, its queue cost measured first; the inventory of the AA criteria this round did not verify;
-  `STACK_FLOOR_WIDTH` retired as a draw floor everywhere.
+  boxed notice variants once unused; one Run → Checkpoint arrangement for Training, Fine-tune and Test. With them: the
+  toasts of Fine-tune, Test and Data locations (§6), each with its page, and every other job on LR2b's mechanism for
+  jobs that change elsewhere; the inventory of the AA criteria this round did not verify; the old floors
+  (`STACK_FLOOR_WIDTH`, and drawing a short side-by-side window at the floor's height) retired everywhere.
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
   "AA conformant" claim); Firefox where no run is recorded.
-- **Rests on:** [LR-E4](#lr-e1-to-lr-e4-engineering-constraints), [LR-D6](#lr-d6-zoom-and-wcag), LR-T.
+- **Rests on:** [LR-E4](#lr-e1-to-lr-e4-engineering-constraints), [LR-D6](#lr-d6-zoom-and-wcag), LR-T, LR-S.
+
+### Checkpoint B (after the rollout)
+
+One submission (LR-S): the site-wide wiring, which special cases were retired and which shared mechanism took over each,
+the final regression, and the material for the owner's manual acceptance. External review comes at A and B only; an
+earlier report is made only with evidence that would overturn the plan.
+
+### The checkpoints' delivery list (LR-S)
+
+Each of A and B delivers, on the snapshot it submits:
+
+- the tests each change affects run during development, and not rerun for more confidence once passed;
+- on that final snapshot, which holds the site-wide shared mechanisms, one full run of the applicable regression suite,
+  the import contracts (`lint-imports`), and a walk through the main flows from the real launcher;
+- each failure of the full run classified one by one as a product defect, a test misjudgement, an environment
+  problem or a pre-existing one; separate reruns never stand in for the full run;
+- independent test data only, never the existing real data or models;
+- screenshots showing the footer, the main actions and the states, each comparison set under one content and
+  environment, with stress cases for fonts, long names, zoom and many warnings;
+- the toast evidence of §6: success, failure, a job that changed elsewhere, closing, repeated polls, the result found
+  again, the keyboard and what it covers, no internal information in an error;
+- "not tested" marked apart for a real browser, Firefox, GB10 and the owner's hands-on use, never merged into
+  "accepted";
+- the base and final heads, which shared mechanism took over which special case, a test summary, the open problems and
+  the items for manual acceptance;
+- each package under 30 MB, with no environment, cache or real model data.
 
 ## 8. Amendments to the audit's proposal
 
@@ -605,56 +839,79 @@ The audit proposed a fix before the decisions; these change it.
    group, wrapping at its spaces only when its own line cannot hold it.
 6. "The walk calls the product's own measures" (its §4.5, §5.4) is limited by LR-E2: shared primitives, independent
    verdicts.
-7. Its "drop `_BOX_JS`'s first view" and "restate `_PKG_JS`'s" are product judgements for the owner, not decided.
+7. Its "drop `_BOX_JS`'s first view" and "restate `_PKG_JS`'s" are settled by LR-S O9: product review with
+   screenshots at the owner's window, never coordinate gates under the stress conditions.
 8. Its new gate items add focus, input and selection kept on a fold or toggle; no loss under reflow, zoom or text
-   spacing; reading order; target size by WCAG 2.5.8 with its exceptions; and, proposed with LR-T (O8), a toast over a
-   focused control.
+   spacing; reading order; target size by WCAG 2.5.8 with its exceptions; and (LR-S) a toast over the raising or the
+   focused control, and unsafe output.
 9. Its pilot variants use §5.1's conditions (the full spacing set, not +0.04em alone); no AA claim.
 10. Training's banners move to `notice_block` (decided), severity kept and backend rules unchanged, with a short
     in-place line at Start allowed.
-11. Its decisions 1 to 6 (§7) are closed by LR-D1 to LR-D7; LR0 also writes LR-T and LR-E1 to LR-E4 into the skill.
+11. Its decisions 1 to 6 (§7) are closed by LR-D1 to LR-D7; LR0 also writes LR-T and LR-E1 to LR-E4 into the skill,
+    and LR0b writes LR-S.
 12. `@layer` (its X4) is conditional and measured by the pilots' behaviour.
 
-## 9. Open points
+## 9. The open points O1 to O12, closed
 
-Decision-related points the decisions do not settle; each is raised with Codex's review of LR0 or at the step named.
+Raised with LR0 and closed on 2026-12-07 by the owner's supplement agreed with Codex (LR-S); each says what was open,
+how it is settled and where the rule now lives. None waits on a further decision.
 
-- **O1, wording and token tests.** LR-D4 names two classes; the existing wording, budget and escape tests keep gating
-  as they do today, listed in the skill's §12 as proposed gate items, not settled ones. To confirm.
-- **O2, four proposed gate items:** a line led by closing punctuation (the owner reported BACKLOG 99); `edge-heading`;
-  the chart floor (`PLOT_MIN_HEIGHT`; the skill calls its other chart numbers guidance and its 2 × 2 or one-column
-  arrangement visual review); and a notice's or reason's whole statement drawn twice on one screen (`notice-repeat`,
-  `reason-repeat`), since LR-D4's six gate kinds name no repeat and LR-D7 softens "once". The skill's §12 lists them as
-  proposed: until decided the code holds them at zero and a finding of one is named provisional. Every other repeated
-  fact is visual review, delivered with its reason. To confirm.
-- **O3, the size of the 320 px reflow.** It supersedes the stacked 864 px floor (OWN-SW5) on every stacked page, not
-  only the pilots. This plan carries it in LR2g (the shell), LR3 (the pilots) and LR4 (the rest); until a page moves,
-  its code keeps the old floor.
-- **O4, text enlargement and px font sizes.** Every `font-size` in style.py is in px (66 declarations), so a browser's
-  default-font-size setting does not scale them; only page zoom and Firefox's text-only zoom do. Whether text
-  enlargement must follow that setting (rem) is open, and so is how LR1 produces 200 % text in Chromium.
-- **O5, two scroll layers under 720 px tall.** A side-by-side window under 720 px tall is drawn as at the floor and the
-  page scrolls around its areas' regions: two layers. Check against LR-D3's "no ambiguous layers" at LR1's stops under
-  720 px tall (1280 × 640 among them); the skill marks the case as open (§1.1, §2). The stacked arrangement, the
-  320 × 180 reflow included, has one layer: the page scrolls and no area's region scrolls inside (`style.py`'s stacked
-  rules), Compare's box excepted until LR3b.
-- **O6, rarely changed fields in a drawer.** LR-D5 keeps the main fields people change in view; it does not say
-  whether rarely changed fields may fold behind the drawer's one Details.
-- **O7, dense forms (R16).** `.shep-form-dense` stays a fixed style of the forms that declare it; no decision.
-- **O8, LR-T.** The toast rule and §6's list of Done toasts are the author's proposal for the owner's request, not yet
-  agreed with Codex; nothing of it is built before it is (LR2b's toast part, the pilots' and LR4's Done toasts). The
-  review is asked to confirm or answer §6's reply to the owner's premise: no warning or notice drawn today becomes a
-  toast. The position of `.toast-wrap` is unmeasured.
-- **O9, first views.** `_PKG_JS`'s and `_BOX_JS`'s first-view requirements: the owner keeps or drops each (§5.2).
-- **O10, the footer's exception text.** The runtime footer applies no redaction, including its own failure line
-  (`f"… ({exc})"`, app.py), and read-only viewers see it; whether a server path can appear there is not determined.
-  LR2b's toast wrapper fixes only the toast path; LR2e puts the text under Details but does not redact it.
-- **O11, the served font.** The served IBM Plex is a Latin subset of about 230 glyphs; → ✓ ✕ ▸, the non-breaking
-  characters and the monospace come from each computer's system fonts, and `font-display: swap` draws the first frame
-  in a fallback (from the research pass; not re-checked here). The matrix's fonts (§5.1) cover the fallback only in
-  part.
-- **O12, what the audit did not determine:** the real width of `#shep-mp-detail-hd h2` at the owner's windows; which
-  of two causes produced BACKLOG 101's 2 px pass and walk disagreement; whether 100 (a)'s finding broke at
-  "stay / here." or before `Details ›`; real CJK rendering and browser zoom; and whether latent cases (Training's phrase
-  counted as `split-group`, Settings' lock note beside its groups, Test's note form and body overflowing together,
-  the family graph's pan, the "."-led place lines) occur in walked states. LR1's walk answers most of them.
+- **O1, wording and token tests. Closed 2026-12-07.** Was: whether the wording, budget and escape tests keep gating.
+  Escaping, options that can be told apart, information complete and identifiers kept as they are stay delivery (gate)
+  checks; fixed word, line and separator counts and the help budget are copy review and never block for being over;
+  nothing is cut or dropped to meet a count (skill §5, §7, §8, §12; text brief §14; LR1a).
+- **O2, four candidate gate items. Closed 2026-12-07.** Was: a line led by closing punctuation, `edge-heading`, the
+  chart floor and a whole statement drawn twice. The first, the second and the fourth have their known shared roots
+  fixed with regression evidence (BACKLOG 99 in LR2a) and are otherwise visual or copy review, gate findings only where
+  they make a fact misread, an operation's reason unreadable or content unreachable. The chart's plot height
+  (`PLOT_MIN_HEIGHT`) is guidance; the gate is the labels, data and controls readable and reachable. No new set of
+  zero-tolerance appearance gates (skill §2, §12).
+- **O3, the size of the 320 px reflow. Closed 2026-12-07.** It applies to every page, delivered through the pilots
+  (LR3) and the rollout (LR4) with the shell (LR2g); the stacked 864 px floor (`STACK_FLOOR_WIDTH`, OWN-SW5) no longer
+  makes a page wider than its window. Until a page moves, its code keeps the old floor (skill §1.1).
+- **O4, text enlargement and px font sizes. Closed 2026-12-07.** Was: whether text must follow the browser's
+  default-font-size setting, every `font-size` in style.py being px (66 declarations). It must: the shared font-size
+  tokens and the controls that inherit them move to rem, with no per-page conversion and no mechanical conversion of
+  borders and sizes; today's hierarchy is kept at the default size; at large text the layout reflows and no text shrinks
+  to offset the setting; no second font-size preference or setting path. The 14 px floor is 14 px at the default size
+  (0.875rem). Reports say whether a result came from real browser zoom, the browser's text setting, an injected style
+  or an equivalent narrow window, and never report a simulation as a real operation. Built in LR2h; how 200 % text is
+  produced in Chromium is LR1e's engineering question (skill §2, §10, §12).
+- **O5, two scroll layers under 720 px tall. Closed 2026-12-07.** Was: a side-by-side window under 720 px tall kept at
+  the floor's size with the page scrolling around its areas' regions. No minimum size makes the page larger than its
+  window: such a window is drawn at its own height, folds secondary content or lets an area's actions scroll with its
+  content, one vertical layer per area. A list and its detail may each scroll; nested layers where it is unclear which
+  one scrolls are avoided; necessary local scrolling of native inputs and option lists is not by itself a violation; a
+  reflow never changes input, a selection or a job's state, and never loses focus (skill §1.1, §2; the shell in LR2g,
+  until then the code keeps it).
+- **O6, rarely changed fields in a drawer. Closed 2026-12-07.** One Details level may hold them, while the main and
+  common fields stay easy to find, an important setting that was changed or that affects this operation can be told
+  from the summary, a validation failure leads to its field, toggling never resets input, and no Details is nested in
+  it (skill §1.5).
+- **O7, dense forms (R16). Closed 2026-12-07.** Dense forms are allowed under the shared rule (`.shep-form-dense`),
+  never by smaller text, controls too small to hit or covered content, and no text shrinks silently when the layout
+  mode changes (skill §2; checked on Training in LR3a and Fine-tune in LR4).
+- **O8, LR-T. Closed 2026-12-07** by LR-S's sections on toasts and errors (skill §9a, §9b; §6 here). No warning has to
+  be named to become a toast; the reply to the owner's premise in LR0's proposal is withdrawn.
+- **O9, first views. Closed 2026-12-07.** Main actions are easy to find in normal use; under zoom, larger text or a short
+  window a reasonable scroll is allowed; not all content must reach the first screen at every size; a control and its
+  state or reason are found together; no fixed viewport coordinate stands in for a usability judgement. `_PKG_JS`'s and
+  `_BOX_JS`'s first views, and Test's Start, job state and Cancel (OPS-C10), are judged by product review with
+  screenshots at the owner's window, never as coordinate gates under stress conditions. "Test this model ›" is shown
+  specifically in LR3b's screenshots and never called accepted because it can be scrolled to; the owner's D1 of
+  2026-11-24 stays the owner's decision (skill §12; LR1f).
+- **O10, the footer's exception text. Closed 2026-12-07** by LR-S's section on errors: the runtime footer's own failure
+  line stops showing `({exc})` (app.py:91-93) and its issue words carry no exception text (version_checker.py:116, 135,
+  170, 205, 210); a summary and the next step are shown and the exception goes to the service log; putting the text
+  under Details is not redaction (skill §9b; LR2e).
+- **O11, the served font. Closed 2026-12-07** as an engineering check: the served IBM Plex is a Latin subset of about
+  230 glyphs, and the real coverage and the fallback that draws → ✓ ✕ ▸, the non-breaking characters, CJK and the
+  monospace are confirmed and recorded in LR1e; Plex is not required to draw every glyph (skill §12).
+- **O12, what the audit did not determine. Closed 2026-12-07** as engineering verification: the real width of
+  `#shep-mp-detail-hd h2` at the owner's windows; which of two causes produced BACKLOG 101's 2 px disagreement; where
+  100 (a)'s line broke; real CJK rendering and browser zoom; and whether the latent cases (Training's phrase counted as
+  `split-group`, Settings' lock note beside its groups, Test's note form and body overflowing together, the family
+  graph's pan, the "."-led place lines) occur in walked states. Each is recorded as reproduced, inferred from the code
+  or still to verify, mostly by LR1's walk, and nothing is patched for a cause not reproduced. Firefox runs where it is
+  installed (the review host, a real machine) or is marked "Firefox: not run"; it blocks no other work, and no AA
+  claim is made (skill §12).

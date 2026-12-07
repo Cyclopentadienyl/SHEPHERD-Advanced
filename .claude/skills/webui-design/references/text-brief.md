@@ -4,7 +4,9 @@ How WebUI text is arranged, help bubbles included, written for the 2026-11-22 UI
 kept for every agent that writes, places or reviews WebUI text. **The skill (`../SKILL.md`) wins on any conflict**;
 read this with it and with `design-brief.md`. It governs how text is arranged, not what it says: every fact of an old
 text lands in the lead, a row, Details or the Ref line; governed texts (skill §13) keep their semantics. Numbers are
-guidance, except the 14 px floor and the WCAG values.
+guidance, copy or visual review (skill §12), except the text floor (14 px at the browser's default size, 0.875rem)
+and the WCAG values; no text is cut and no fact dropped to meet a count (the owner's supplement of 2026-12-07, agreed
+with Codex, O1).
 
 ## 0. Measured (IBM Plex Sans as shipped, Chromium, 2026-11-22)
 - 320 px bubble (292 px text box, 15 px): about 39 characters per line (34–44), bold lead the same, list items 38.
@@ -21,14 +23,20 @@ guidance, except the 14 px floor and the WCAG values.
 - **Three layers, in this order** (skill §2, the owner's LR-D7 of 2026-12-07): what happened and what it means for me,
   then what I can do, then technical details. The producer returns them as parts (`server_settings.Notice`); one
   renderer draws them (`renderers.notice_block`); nothing is cut mid-sentence to fit.
-- **Lead:** one sentence of 20 words or fewer with the consequence (what cannot happen, or what is true now), then the
-  next step or who can act, as a second short sentence or one button. Nothing else stays in the flow.
-- **Why and how** go in term rows or behind `Details ›`; env vars, lock files, guide sections, codes, versions and
-  exception text only there or in Ref.
-- **A toast** (skill §9a) carries the first two layers only, in at most two sentences, the second saying where to look;
-  its technical layer stays with the inline record.
-- **Errors and refusals:** what happened, why (only if known and short), what to do; never invent a cause. No "please",
-  "sorry", "oops", "invalid", "an error occurred", "we", "Note:", "Warning:" (the status mark says it).
+- **Lead:** one sentence of about 20 words (copy review, skill §2) with the consequence (what cannot happen, or what is
+  true now), then the next step or who can act, as a second short sentence or one button. Nothing else stays in the
+  flow.
+- **Why and how** go in term rows or behind `Details ›`; env vars, lock files, guide sections, codes, versions and an
+  expected problem's own safe words only there or in Ref. An unexpected exception's raw text goes nowhere on the
+  page, Details included: it goes to the service log (skill §9b).
+- **A toast** (skill §9a) says the event, its key impact and where to look ("Training did not finish. Open Training
+  to see why."); the page says the subject, its state, the cause, the next actions and Details, from the same record.
+  The two divide the content: a job's name or a state word may repeat, a paragraph never does.
+- **Errors and refusals:** what happened, why (only if known and short), what to do; never invent a cause. A validation
+  failure keeps its specific, safe guidance at its field. Say only what is known: "Nothing changed" only where the
+  operation guarantees it; where the outcome cannot be confirmed, it may say "Unexpected error while processing. Check
+  the job state or refresh the page to confirm the result." Never an unconditional "try again". No "please", "sorry",
+  "oops", "invalid", "an error occurred", "we", "Note:", "Warning:" (the status mark says it).
 - **Build each message whole:** never glue a sentence from fragments around a variable; a variable fills a row value.
 - **Placement:** a refusal stays inline beside what it dims (skill §3, §9), but beside the control stands only its
   cause's phrase (five words at most, opening the one place its whole reason is said) or one line in the page's words
@@ -96,7 +104,8 @@ guidance, except the 14 px floor and the WCAG values.
 
 ## 8. Code, paths, environment variables
 - Monospace (`--shep-mono`) only for literal tokens (paths, env vars, file names, config keys, flags, digests), never for
-  labels or prose, always with an explicit `font-size` ≥ 14 px (`code` and `.shep-full` already do).
+  labels or prose, at least 14 px at the browser's default size (0.875rem, skill §2): from the shared type sizes,
+  never a px literal of its own once LR2h moves them to rem (`code` and `.shep-full` set 14 px today).
 - Never a token in a lead. In a body sentence at most one, of 30 characters or fewer; longer or more go to a key-value row
   with Copy, the Ref line or Details. The sentence names the thing in words ("the workspaces folder").
 - Long tokens break only at their own separators and never look hyphenated: `renderers.token_html` escapes the token
@@ -125,6 +134,7 @@ guidance, except the 14 px floor and the WCAG values.
 
 ## 11. Help bubbles (ⓘ)
 Grammar as skill §7 (`help_lines`): line 1 the lead (bold); `- ` items; `Term: ` rows; other lines paragraphs; `Ref:` last.
+The budgets below are copy review (skill §7, §12): a text over them is reported, never failed, and never cut to fit.
 
 | Part | Rule |
 |---|---|
@@ -185,11 +195,13 @@ their description. On Fine-tune the notice stands at the top of the form, away f
 ## 14. Checks (judgement first, then the scan; folded into `ui_problems`, `layout_problems`, `repeat_problems`, `budget_problems`)
 Reviewer, before any script: blur a screenshot, then read only the leads of each panel and bubble; if the leads alone do
 not say what is true and what to do next, the text is not done. Then the scan, each check in the class the last column
-gives (the skill's §12, the owner's LR-D4 of 2026-12-07), which has two classes and the items still open: a gate check
-(G) blocks delivery; a visual-review check (V) never fails the suite but is delivered with its stop, screenshot and diff
-for the owner to accept or not, and is never dropped; a wording check (W) is a proposed gate item that gates as it does
-today until the PLAN's O1 settles it. Findings outside the task are recorded, not fixed. This brief adds no gate and
-drops none: the gate list is the skill's §12.
+gives (the skill's §12, the owner's LR-D4 of 2026-12-07 and supplement of the same day, O1): a gate check (G) blocks
+delivery; a visual-review check (V) never fails the suite but is delivered with its stop, screenshot and diff for the
+owner to accept or not, and is never dropped; a wording check (W) is copy review, the visual-review class for words:
+reported with the text and its place, never failing the suite, never met by cutting a fact. What stays a gate among
+words is the skill's §12: escaping, options told apart, information complete, identifiers unchanged, the text floor.
+Findings outside the task are recorded, not fixed. This brief adds no gate and drops none: the gate list is the
+skill's §12.
 
 | # | Check | Measured by | Pass | Class |
 |---|---|---|---|---|
@@ -199,10 +211,10 @@ drops none: the gate list is the skill's §12.
 | 4 | Line height | `line-height / font-size` of elements of 3+ lines | ≥ 1.4; no px line height on wrapping text | V |
 | 5 | Spacing order | gaps of items, paragraphs, headings | item < paragraph < above heading; below < above | V |
 | 6 | Paragraph size | sentences and rendered lines per paragraph or reason | ≤ 3 sentences; prose ≤ 2 lines, else structured (skill §4); sentences ≤ 25 words | V |
-| 7 | Tokens in prose | prose outside Ref, Details, `code`, key-value rows: `SHEPHERD_\w+`, `§\d`, `[\w.-]+\.(lock\|json\|pt)\b`, `/\w+/`; mono size; `word-break` | none; mono ≥ 14 px; no `break-all` on mixed text | W |
-| 8 | Bubble strings | `help_lines` over every registered text (`budget_problems`) | lead ≤ 90 (note > 78); 0 or 2–4 items, each ≤ 76; ≤ 80 words; one item form; Ref last | W |
+| 7 | Tokens in prose | prose outside Ref, Details, `code`, key-value rows: `SHEPHERD_\w+`, `§\d`, `[\w.-]+\.(lock\|json\|pt)\b`, `/\w+/`; mono size; `word-break` | none; mono ≥ 14 px at the default size; no `break-all` on mixed text | W (a mono size under the text floor is a gate finding, skill §12) |
+| 8 | Bubble strings | `help_lines` over every registered text (`budget_problems`) | lead ≤ 90 (note > 78); 0 or 2–4 items, each ≤ 76; ≤ 80 words; one item form; Ref last; every fact kept | W (a fact cut or dropped to fit is a gate finding: information not whole) |
 | 9 | Bubble render | every registered text and every header chip's bubble at 320 px (`test_webui_help.py`, since 2026-11-23; a note since 2026-11-24, R-HELP) | reported, not asserted: the lead, each paragraph, the Ref line and each item ≤ 2 lines, parts kept verbatim from a source or governed named as exempt; nothing clipped (a clipped line is a gate finding, skill §12) | V |
-| 10 | Repeats | normalised sentences of 6+ words in one screen's visible text; a short in-place line at an action (skill §1.2) is not a repeat | each once, or delivered with its reason | V (a notice's or reason's whole statement, by the walk's `notice-repeat` and `reason-repeat`: a proposed gate item, the PLAN's O2) |
+| 10 | Repeats | normalised sentences of 6+ words in one screen's visible text; a short in-place line at an action (skill §1.2) or a job's name in a toast (skill §9a) is not a repeat | each once, or delivered with its reason | V (a notice's or reason's whole statement drawn twice, by the walk's `notice-repeat` and `reason-repeat`, is a gate finding only where it misleads, skill §12) |
 | 11 | Words | regex over UI strings | no `please\|sorry\|oops\|invalid\|an error occurred\|\bwe\b`; no `;` | W |
 | 12 | Figures | computed `font-variant-numeric` of numeric cells, tiles, counters | includes `tabular-nums` | W |
 | 13 | Text spacing (the three pilots, then every layout change once LR1 adds it to the walk's standard conditions) | the full WCAG 1.4.12 style sheet injected (line height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) | no text or control clipped, covered or lost outside scroll regions; no overlap | G |

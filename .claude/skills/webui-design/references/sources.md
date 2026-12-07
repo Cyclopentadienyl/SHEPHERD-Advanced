@@ -245,7 +245,9 @@ detail that may have changed (Gradio behaviour is pinned to 6.30.0).
 Behind the layout-robustness decisions of 2026-12-07 (skill LR-D1 to LR-D7, LR-E1 to LR-E4, LR-T;
 `docs/working/layout-robustness/PLAN.md`). The owner and Codex cited the W3C, GOV.UK and MDN pages in their
 decisions; the author's research pass and the toast probe opened the rest on 2026-12-07, except where marked. Takeaways
-are paraphrases.
+are paraphrases. The owner's supplement of the same day, agreed with Codex (LR-S), cites no further source; its 10 s
+time for Success and Info toasts is the project's own choice, not taken from any page below and not an
+accessibility guarantee.
 
 - [WCAG 2.2 Understanding 1.4.4 Resize Text](https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html) (cited in LR-D6): text can be resized to 200 % without loss of content or function. A different requirement from reflow: passing one does not show the other.
 - [WCAG 2.2 Understanding 1.4.10 Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) (cited in LR-D3, LR-D6): content reflows at 320 CSS px wide (1280 px at 400 %) without two-dimensional scrolling, except parts whose meaning needs two dimensions (data tables, charts, maps, diagrams); those scroll in their own frame, never the page.
