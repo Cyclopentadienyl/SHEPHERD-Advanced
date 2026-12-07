@@ -45,7 +45,7 @@ FT2 = "20261130-142000_disease-tuned_ef56ab"
 PACKAGE = "demo-disease-20261202"
 EXPORT_JOB = "package_export-20261202-074000-ab12cd"
 #: The states walked: each the workspaces folder shown and the latest export.
-STATES = ("idle", "no_transfer", "live_run", "running", "done", "failed", "grey")
+STATES = ("idle", "no_transfer", "live_run", "running", "done", "failed", "gone", "grey")
 
 
 def _put(ws: Path, run: str, name: str, payload: Dict[str, Any], stamp: float) -> str:
@@ -150,10 +150,12 @@ def build_world(base: Path) -> Dict[str, Any]:
             "demo": ws, "lab": lab, "shas": shas, "fingerprint": fingerprint}
 
 
-def _job(status: str, **more: Any) -> Dict[str, Any]:
+def _job(status: str, sha256: str = "a" * 64, **more: Any) -> Dict[str, Any]:
+    """The latest export in `status`, of FT2's latest save as the world holds it (`sha256`, its
+    file's digest where the world names it: the export's record holds the file's digest)."""
     inputs = {"workspace": "demo", "package": PACKAGE, "contents": "model",
               "model": {"workspace": "demo", "key": f"gatv2/{FT2}/last.pt", "layout": "gatv2",
-                        "run": FT2, "file": "last.pt", "sha256": "a" * 64},
+                        "run": FT2, "file": "last.pt", "sha256": sha256},
               "runs": [f"gatv2/{FT2}"], "include_sources": False, "sources": {},
               "include_ancestors": False, "include_results": True, "registry": None,
               "transfer_dir": None, "device": 1}
@@ -165,22 +167,30 @@ def _job(status: str, **more: Any) -> Dict[str, Any]:
 def runner_answers(state: str, world: Mapping[str, Any]) -> Tuple[Dict[str, Any], List[Any]]:
     """What the runner answers in `state`: the latest export by kind, and the jobs holding a
     slot."""
+    shas = world.get("shas") if isinstance(world, Mapping) else None
+    sha = (shas or {}).get((FT2, "last.pt")) or "a" * 64
     if state == "running":
-        job = _job("running", progress={"stage": "copying", "unit": "bytes", "done": 312_000_000,
-                                         "total": 674_000_000, "items": {}})
+        job = _job("running", sha, progress={"stage": "copying", "unit": "bytes",
+                                              "done": 312_000_000, "total": 674_000_000,
+                                              "items": {}})
         return ({"package_export": job},
                 [{"resource": "data", "job_type": "package_export", "noun": "A package export",
                   "job_id": EXPORT_JOB, "status": "running"}])
     if state == "done":
-        job = _job("completed", ended="2026-12-02T07:44:00Z",
+        job = _job("completed", sha, ended="2026-12-02T07:44:00Z",
                    progress={"stage": "published", "items": {"results": {
                        "level": "carried", "counts": {"reports": 4, "not_kept": 1}}}})
         return {"package_export": job}, []
-    if state == "failed":
-        job = _job("failed", ended="2026-12-02T07:43:00Z",
+    if state in ("failed", "gone"):
+        job = _job("failed", sha, ended="2026-12-02T07:43:00Z",
                    progress={"stage": "copying", "items": {"refusal": {
                        "level": "refused", "cause": "no_space",
                        "reason": "The drive has 120 MB free, and the package needs 674 MB."}}})
+        if state == "gone":
+            # The file the export recorded is not listed in its workspace now (BACKLOG 98's
+            # record outliving its file; the review of 0b1ce7c, RV-2).
+            job["inputs"]["model"] = {**job["inputs"]["model"], "file": "model-99.pt",
+                                      "key": f"gatv2/{FT2}/model-99.pt"}
         return {"package_export": job}, []
     return {}, []
 
@@ -268,6 +278,9 @@ VIEWS: Tuple[Tuple[str, str, Any, List[Dict[str, Any]]], ...] = (
                                     {"wait": "#shep-mp-export-lead .shep-st-ok"}]),
     ("X7_failed", "running", "failed", [{"click": "#shep-mp-export-cancel"},
                                         {"wait": "#shep-mp-export-lead .shep-st-error"}]),
+    # Its recorded file gone: Export again dimmed, why under it (the review of 0b1ce7c, RV-2).
+    ("X8_gone", "running", "gone", [{"click": "#shep-mp-export-cancel"},
+                                    {"wait": "#shep-mp-export-line .shep-reason"}]),
     ("G1_grey", "grey", None, [*BY_FAMILY, *PICK_FT2, {"wait": ".shep-fam-gone"}]),
     ("G2_parent", "grey", None, [*BY_FAMILY, *PICK_FT2, *PARENT]),
     ("T1_results", "grey", None, [*BY_FAMILY, *PICK_FT2, *RESULTS]),

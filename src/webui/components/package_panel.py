@@ -142,10 +142,14 @@ DAMAGED_NEXT = "Export it again onto the drive on the server it came from."
 RESULTS_NEXT = "Import it again with its test results left out, or update this server."
 LEFT_ON_DRIVE = "A hidden unfinished folder, removed at the next export."
 #: Export again's form names the model the ended export recorded, never the selection (BACKLOG
-#: 98; Codex's recheck of 36c4f4d, item 4): its heading, and the Model row's second line where
-#: that model's plan cannot be read here now (its workspace or its file not listed).
-RETRYING = "Retrying the previous export"
-RETRY_UNVERIFIED = "Cannot be verified here now: as the export recorded it"
+#: 98; Codex's recheck of 36c4f4d, item 4): its heading, and the Model row's last line where that
+#: model's plan cannot be read here now (its workspace or its file not listed, or their list not
+#: read). The heading says what the button does, never that it is doing it (the review of
+#: 0b1ce7c, RV-1: "Retrying the previous export" stood over a cancelled export and over a dimmed
+#: Export again); the last line says what cannot be checked, its whole run, as the plan's line
+#: says what goes, and the line under Export again says why (RV-2).
+RETRYING = "Export again retries the previous export"
+RETRY_UNVERIFIED = "Its whole run cannot be verified here now"
 #: The own-disk warnings, led by their consequence (I.12 item 21; `data_locations.OWN_DISK`
 #: stays Settings' words).
 OWN_DISK_EXPORT = "Not on a drive: the package stays on this server's own disk."
@@ -955,18 +959,24 @@ def recorded_model_html(model: Optional[Mapping[str, Any]]) -> str:
 def retry_html(model: Mapping[str, Any], *, goes: Optional[str] = None,
                fixture: bool = False) -> str:
     """**What Export again exports, after an export that ended without its package** (BACKLOG
-    98; Codex's recheck of 36c4f4d, item 4): "Retrying the previous export" (`RETRYING`), then
-    the summary list of the export's own model, never the selection: **Model**, the model as its
-    record names it (`recorded_model_html`) and, under it, what goes (`goes`: its whole run, so
-    no reader takes the file for all that goes), and **Workspace**, the record's. Where the plan
-    could not be read (`goes` None: its workspace or its model not listed here now), what the
-    record says and that it cannot be verified here now (`RETRY_UNVERIFIED`); the page says why
-    under it."""
+    98; Codex's recheck of 36c4f4d, item 4): "Export again retries the previous export"
+    (`RETRYING`), then the summary list of the export's own model, never the selection:
+    **Model**, the model as its record names it (`recorded_model_html`), its fingerprint as the
+    record holds it (``sha256``; the Test page's Model row names a model so, its 12 hex digits
+    under its words: the review of 0b1ce7c, RV-7, so a reader matches it with the list's
+    Fingerprint column, and a file written again since under its name differs there), and what
+    goes (`goes`: its whole run, so no reader takes the file for all that goes); **Workspace**,
+    the record's. Where the plan could not be read (`goes` None: its workspace or its model not
+    listed here now, or their list not read), what the record says and that its whole run cannot
+    be verified here now (`RETRY_UNVERIFIED`); the line under Export again says why."""
     workspace = str(model.get("workspace") or "")
     scope = r.e(goes) if goes is not None else r.status_mark("neutral", RETRY_UNVERIFIED)
     where = (f"{workspace} and its gene fixture, always included" if fixture
              else f"{workspace}, always included") if goes is not None else workspace
-    rows = [("Model", f"<div>{recorded_model_html(model)}</div><div>{scope}</div>"),
+    # Its record's digest, no Copy: the model's own details hold the one Copy (the skill's §5).
+    fingerprint = r.fingerprint_value(model.get("sha256"), what="model fingerprint", copy=False)
+    rows = [("Model", f"<div>{recorded_model_html(model)}</div><div>{fingerprint}</div>"
+                      f"<div>{scope}</div>"),
             ("Workspace", r.e(where) if workspace else r.status_mark("neutral", r.NOT_RECORDED))]
     return _wrap(f'<h3 class="shep-pk-h">{r.e(RETRYING)}</h3>'
                  + r.summary_list(rows, classes="shep-pk-kv"))
@@ -978,7 +988,8 @@ def what_goes_html(plan: Any, workspace: str, *, model: bool,
     **Holds** ("The workspace, with its gene fixture"); the model form's **Model** ("Its whole
     run: 5 saved files and its training logs") and **Workspace** ("demo, always included").
     With `retry`, the model an ended export recorded (Export again's form): the same rows
-    under "Retrying the previous export", the Model row naming that model (`retry_html`)."""
+    under "Export again retries the previous export", the Model row naming that model
+    (`retry_html`)."""
     fixture = bool(getattr(plan, "fixture", False))
     if not model:
         holds = "The workspace, with its gene fixture" if fixture else "The workspace"

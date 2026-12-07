@@ -532,8 +532,10 @@ const CFG = JSON.parse(process.argv[3]);
 #: sheet added to the page: the two regions one box that scrolls as a whole (the list dragged by
 #: the details' wheel, as at ba6e85e), and the list a fixed width with its overflow cut (a
 #: region's size fitted to one host and the tree clipped in it, as at d7ebfc3, where it was
-#: 616 px for a 640 px tree). Their selectors outweigh the page's own rules (`diagnosis_panel`'s
-#: drawer rules, `!important` under ``#shep-tab-clinical``), so the break is drawn.
+#: 616 px for a 640 px tree), and the list held narrow beside details at their minimum, the
+#: tree scrolling sideways in the type as served. Their selectors outweigh the page's own rules
+#: (`diagnosis_panel`'s drawer rules, `!important` under ``#shep-tab-clinical``), so the break
+#: is drawn.
 _BODY = "#shep-tab-clinical #shep-dx-change .shep-model-list > .shep-model-body"
 BROKEN_DRAWERS = {
     "one-region": (f"{_BODY} {{ overflow: auto !important; }} "
@@ -541,6 +543,12 @@ BROKEN_DRAWERS = {
                    "{ overflow: visible !important; max-height: none !important; }"),
     "clipped": (f"{_BODY} > .shep-model-rows {{ min-width: 0 !important; "
                 "flex: 0 0 300px !important; overflow-x: hidden !important; }"),
+    # The review of 0b1ce7c (RV-C4): the list held narrow, scrolling sideways in its own region,
+    # beside details at their minimum, in the type as served: the sweep's leeway for other
+    # hosts' wider words, which must not pass where the words are the served ones.
+    "squeezed": (f"{_BODY} > .shep-model-rows {{ min-width: 0 !important; "
+                 "flex: 0 0 300px !important; overflow-x: auto !important; } "
+                 f"{_BODY} > .shep-model-facts {{ flex: 0 0 0 !important; }}"),
 }
 
 
@@ -555,7 +563,8 @@ def _drawer_findings(seen):
     drawer's body never cut sideways, the details whole and never under their own minimum width
     (their style's ``min-width``), the tree whole in its region, or, where it is wider than any
     room the details leave, scrolling sideways in its own region while the details are at their
-    minimum (they had nothing more to give), and its wide form drawn only where it is whole.
+    minimum (they had nothing more to give), and its wide form drawn only where it is whole; in
+    the type as served (the sweep's first step) the tree whole, as before the sweep.
     Across the steps: both forms drawn (the walk crossed the fit), and never wide again once
     narrow as the words widen. Stacked: the list, the details and Load in that order, a file
     chosen brings its details into view with the focus on their title, "Back to the list" the row
@@ -598,6 +607,12 @@ def _drawer_findings(seen):
         if not whole and not (step["listScrollsX"] and step["factsWidth"] <= step["factsMin"] + 1):
             found.append(f"{where}: the tree is cut in its region, or scrolls there while the "
                          f"details have room to give: {step}")
+        if not whole and step["em"] == 0:
+            # In the type as served, the tree is whole in its region, as this test asked before
+            # the sweep (the review of 0b1ce7c, RV-C4: the sweep's leeway, a tree scrolling
+            # sideways beside details at their minimum, stands in for other hosts' wider words).
+            found.append(f"{where}: in the type as served the tree is not whole in its region: "
+                         f"{step}")
         if not whole and not step["narrow"]:
             found.append(f"{where}: the wide tree is drawn where it is not whole: {step}")
         if step.get("restless"):
@@ -645,8 +660,9 @@ def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
     whatever form the host draws (`_DRAWER_JS`' sweep) and every step is judged by its content
     against its regions, and the walk must cross the fit, so both forms are judged on every
     host. The details' minimum is read from their style, never a figure here. The check still
-    fails on a broken drawer (`BROKEN_DRAWERS`: one region dragging the other, and a list cut
-    at a fixed width), run here after the drawer as it is."""
+    fails on a broken drawer (`BROKEN_DRAWERS`: one region dragging the other, a list cut at a
+    fixed width, and, the review of 0b1ce7c (RV-C4), a list held narrow beside details at their
+    minimum, scrolling sideways in the type as served), run here after the drawer as it is."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -670,6 +686,10 @@ def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
         dragged
     cut = _drawer_findings(broken["clipped"])
     assert any("the tree is cut in its region" in line for line in cut), cut
+    squeezed = _drawer_findings(broken["squeezed"])
+    assert any("in the type as served the tree is not whole" in line for line in squeezed), \
+        squeezed
+    assert not any("the tree is cut in its region" in line for line in squeezed), squeezed
 
 
 def _both_pages(root, monkeypatch):

@@ -587,7 +587,13 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     so where the footer's environment warnings took two lines or more the box was in the
     form's first view and the line saying whether the results go was under its edge. The box
     and its state line are now read together, the counts and the named list after them,
-    which the body scrolls to; nothing is made taller, hidden or held in place for it."""
+    which the body scrolls to; nothing is made taller, hidden or held in place for it.
+
+    The review of 0b1ce7c (RV-C2, RV-5): a box with nothing it can add (each result not added
+    here for its own cause, no cause of the registry's) says so first too: ticked, its ▲ line
+    of the results not added, with their causes; unticked, "○ Left out: …"; and no "0 test
+    results to add" under it. Unticked, the counts have no verb ("4 test results and 2 data
+    versions: 18 MB in the results registry"), never "… to add" under "Left out"."""
     results = list(preview.results)
     if not results and not int(getattr(preview.item, "results", 0) or 0):
         return pp.Box(False, False, "")
@@ -601,30 +607,39 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     add, here, off = states.count("to_add"), states.count("already_here"), states.count("not_added")
     vadd = sum(1 for _label, state in preview.results_versions if state == "to_add")
     vhere = sum(1 for _label, state in preview.results_versions if state == "here")
-    if not add and not off:
-        info = f"All {here} already here"
+    # Ticked, what it adds; unticked, the same counts with no verb, under "○ Left out: …" (RV-5:
+    # "to add" right under "Left out" read as if they were added). No longer than the ticked
+    # line, so the counts take no more room unticked than ticked.
+    verb = " to add" if ticked else ""
+    if not add:
+        info = f"All {here} already here" if not off else (f"{here} already here" if here else "")
     elif vadd:
-        info = f"{_plural(add, 'test result')} and {_plural(vadd, 'data version')} to add"
+        info = f"{_plural(add, 'test result')} and {_plural(vadd, 'data version')}{verb}"
     else:
-        info = f"{_plural(add, 'test result')} to add"
+        info = f"{_plural(add, 'test result')}{verb}"
         if here:
             info += f", {here} already here"
         if vhere:
             info += f", on {_plural(vhere, 'data version')} already here"
     if add and preview.results_bytes:
         info += f": {size_words(preview.results_bytes)} in the results registry"
-    # The box's state first, the line under the box (the counts under it, then which they are).
-    lines = ""
-    if ticked and add:
-        lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
-    elif not ticked and (add or off):
-        lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
-    lines += f'<p class="shep-pk-sub">{r.e(info)}</p>'
+    not_added = ""
     if off:
         causes = dict(preview.results_causes or {})
         rows = [(str(label), r.e(str(why))) for label, why in sorted(causes.items())]
-        lines += r.marked_line("warn", f"{_plural(off, 'test result')} "
-                                       f"{'is' if off == 1 else 'are'} not added here.", rows=rows)
+        not_added = r.marked_line("warn", f"{_plural(off, 'test result')} "
+                                          f"{'is' if off == 1 else 'are'} not added here.",
+                                  rows=rows)
+    # The box's state first, the line under the box (the counts under it, then which they are):
+    # ticked, the ▲ duty line, or, with nothing it can add, the ▲ line of those not added.
+    lines = ""
+    if ticked and add:
+        lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
+    elif ticked and off:
+        lines, not_added = not_added, ""
+    elif not ticked and (add or off):
+        lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
+    lines += (f'<p class="shep-pk-sub">{r.e(info)}</p>' if info else "") + not_added
     return pp.Box(True, True, lines + results_named_html(preview))
 
 

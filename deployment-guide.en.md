@@ -4001,7 +4001,9 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   was measured, the first four named and the rest behind "Details ›". *(2026-12-07, Codex's recheck of
   `36c4f4d`: the box's line now comes first and the counts and names after it, so the box and what it does
   are read together where the footer's environment warnings leave the form less room; the form scrolls
-  to the rest.)* The import hashes every file the package lists against its record before
+  to the rest. Unticked, the count has no verb (never "to add" under "Left out"); where none of them can be added
+  here, each for its own cause, the first line under the ticked box is the ▲ line saying so, with the
+  causes behind "Details ›".)* The import hashes every file the package lists against its record before
   anything is copied, and checks what it adds with the readers the server already has (the
   workspace's fingerprint, each checkpoint, each source against the workspace's dataset record, each
   test result by the registry's own readers). **One file that does not match fails the whole

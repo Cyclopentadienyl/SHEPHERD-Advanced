@@ -288,7 +288,7 @@ def test_check_export_says_each_problem_in_the_words_the_start_refuses_with(
         (_form(mine), {packages.NAME: "A package named fixture-disease-20261201 is in the "
                                       "transfer folder. Choose a new name."}),
         (_form(mine, name="ok", key="gatv2/nope/last.pt"),
-         {packages.MODEL: "The model chosen is not listed in this workspace now."}),
+         {packages.MODEL: "The model to export is not listed in this workspace now."}),
         (_form(mine, name="ok", key=_key(mine, "disease", "x.pt")),
          {packages.MODEL: packages.NOT_A_MODEL}),
         (_form(mine, name="ok", workspace="nope"),

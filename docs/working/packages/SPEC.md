@@ -211,8 +211,9 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   effect.
 - **2026-12-01, lane P4 (B.1 step 2, C.3 step 2): the problems' keys and the words the spec
   does not give.** Export: `workspace` (not listed; "Not trainable: …", E.4's shared cause),
-  `model` ("The model chosen is not listed in this workspace now.", "Its record cannot be read
-  here.", "Trained on another dataset than this workspace's.", B.3's live-run words), `name`
+  `model` ("The model to export is not listed in this workspace now.", "The model chosen …" until
+  2026-12-07, the review of 0b1ce7c, RV-2; "Its record cannot be read here.", "Trained on another
+  dataset than this workspace's.", B.3's live-run words), `name`
   (A.5's words, or "A package named … is in the transfer folder. Choose a new name.", by
   `casefold`), `sources` ("It names no source files.", "Not all 4 are kept here: HPO.", or the
   source files folder's setting words), `transfer_dir` (the setting's words, in every state:
@@ -1475,26 +1476,31 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   or asked of the reader before Import package. Tests: the footer's warnings are the test's (`RUNTIME_FOOTERS`: none,
   one line, two lines, several), never the host's; the package walk draws the one-line footer;
   `test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser` walks the floor under none, one
-  line and several, unticked, ticked and a package whose results cannot be added, judged by the box's state being its
+  line, two lines (since the review of `0b1ce7c`) and several, unticked, ticked and a package whose results cannot be
+  added, judged by the box's state being its
   first line (nearer to it than the box to what is above it, and seen with it when brought into view), the box focused
   in view and uncovered, every line and the body's end reached by the body's own scroll, Import package in the window
   and uncovered, the shared UI and layout rules, and the form sent carrying the results exactly when the line said so;
-  36c4f4d's order (`_old_order`, under the two-line footer) and 36c4f4d's own `results_box` fail it. Not asked: that
-  the state line is in the form's first view whatever the footer. Under four warnings at the floor the box is the last
-  line of the first view and its state line the first under the edge, one scroll away (a visual trade-off left to the
-  owner, `shots/after/item1_footer-several_*`).
+  36c4f4d's order (`_old_order`, under the two-line footer) and 36c4f4d's own `results_box` fail it. Asked under
+  none, one and two lines (the review of `0b1ce7c`): the box in the form's view is seen there with its state line's
+  first line. Not asked under several: under four warnings at the floor the box is the last line of the first view
+  and its state line the first under the edge, one scroll away, the dimmed box's ▲ reason too (a visual trade-off left
+  to the owner, `shots/after/item1_footer-several_*`; see the review of `0b1ce7c` below).
 - **2026-12-07, Codex's recheck of `36c4f4d` (item 2): "package" and its name are one unit.** Under type wider than this
   host's (IBM Plex Sans spaced 0.02em, or DejaVu Sans, a host without Plex), Models' grey views G1 and G2 drew "package
   demo" / "-disease-20261202": the line broke inside the name though the fact fitted a line of its own (the walk's
   `chain-break`, 247 of 446 px at 1280 x 720). A product problem in the shared renderer. As built,
   `renderers.package_html(name, after)` draws "package" and the name as one `shep-unit` (the comma after it inside), so
   it moves to the next line whole where it fits a line and breaks only after "package" or before its name's own
-  separators where it does not; never a blanket nowrap. Used by `measured_html` (the line and the row: Models' records
+  separators where it does not (after "package" first, the name a unit of its own inside it, since the review of
+  `0b1ce7c`); never a blanket nowrap. Used by `measured_html` (the line and the row: Models' records
   block, the Test page's Measured row, Compare's Measured field) and Models' Recorded by; Results' Result cell draws the
   line without its package, unchanged. "Measured on another server" and the package's name are kept, no word changed.
   Tests: every direct user's drawing swept 200 to 640 px wide in IBM Plex Sans and DejaVu Sans at 100 % and 125 %
   zoom, judged by completeness, nothing past the box or over the next line, no line led by punctuation and the unit
-  whole where it fits (36c4f4d's markup fails each); the grey views walked in wider type at 1850 x 960, 1280 x 720 and
+  whole where it fits, the name whole after "package" where it fits (36c4f4d's markup fails each, `0b1ce7c`'s the
+  last; the Test page's row and Compare's field drawn in their containers' markup and style sheets, not walked on
+  their real pages); the grey views walked in wider type at 1850 x 960, 1280 x 720 and
   125 % zoom with the shared rules at zero (fails at 36c4f4d). Whether the break at the floor ("Measured on another
   server" / "package demo-disease-20261202") reads naturally is the owner's call on the real screen.
 - **2026-12-07, Codex's recheck of `36c4f4d` (item 3; test only): the Load drawer's check accepts any usable
@@ -1508,19 +1514,22 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   uncovered; at each step of the tree's type, walked from whatever form the host draws across the tree's fit and a
   step past it, then far past (letter spacing standing in for other hosts' metrics), the drawer's body is never cut,
   the details are whole and never under their own `min-width`, the tree is whole, or scrolls sideways in its own
-  region only while the details are at their minimum, and its wide form is drawn only where it is whole; the walk must
+  region only while the details are at their minimum (in the type as served it is whole, as before the sweep: the
+  review of `0b1ce7c`), and its wide form is drawn only where it is whole; the walk must
   cross the fit and never go wide again as the words widen; stacked, choosing a file and Back to the list keep the
   focus. The figure 222 is gone (the details' minimum is read from their style). It still fails on broken drawers
-  (`BROKEN_DRAWERS`: the two regions one box that scrolls whole, and the list a fixed width with its overflow cut).
+  (`BROKEN_DRAWERS`: the two regions one box that scrolls whole, the list a fixed width with its overflow cut, and the
+  list held narrow, scrolling sideways, beside details at their minimum in the type as served).
 - **2026-12-07, Codex's recheck of `36c4f4d` (item 4; BACKLOG 98; E.6): Export again's form names the model its export
   recorded.** After a failed, cancelled or interrupted export, with another model selected, nothing selected or
   another workspace listed, the form with Export again said only "Model: Its whole run: 2 saved files and its training
   logs", so the selected row was the only model named on the screen; Export again did retry the recorded one. As built,
-  the form opens "Retrying the previous export" (`package_panel.RETRYING`), then **Model**: the recorded model by its
-  run's words and its file (the format of the import form's models and the best-weights line), its whole run as what
-  goes, and **Workspace**, all from the job's record through `model_export.job_model`'s one read, never the selection;
-  where its plan cannot be read here now (the file or the workspace gone), the record's words and "○ Cannot be verified
-  here now: as the export recorded it" (`RETRY_UNVERIFIED`) above the existing why line, Export again dimmed as before.
+  the form opens "Export again retries the previous export" (`package_panel.RETRYING`; "Retrying the previous export"
+  until the review of `0b1ce7c`), then **Model**: the recorded model by its run's words and its file (the format of
+  the import form's models and the best-weights line), its fingerprint as recorded, its whole run as what goes, and
+  **Workspace**, all from the job's record through `model_export.job_model`'s one read, never the selection; where its
+  plan cannot be read here now (the file or the workspace gone), the record's words and "○ Its whole run cannot be
+  verified here now" (`RETRY_UNVERIFIED`), Export again dimmed as before with the service's why under it.
   No second state, no confirmation, no need to select the model again. E.6 named no model in the ended form. Open for
   the owner: a file rewritten under the same name since the export is retried as it is now (the service's existing
   rule; the record's sha256 is not compared).
@@ -1542,6 +1551,38 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   disagree by 2 px at the import form's edge (the same at `36c4f4d`); under DejaVu Sans, G2_parent's grey generation
   scrolls the detail body 12 px sideways at 1280 x 720 (the same before item 2). Not run: the full suite, Firefox,
   the real launcher, GB10/CUDA, the owner's machine.
+- **2026-12-07, the review of `0b1ce7c` (the four items' commits): its findings, as built.** Item 1: the positive
+  test walks Codex's own two-line footer too, and asks that a box in the form's view is seen with its state line's
+  first line (RV-C1; 36c4f4d's order fails it under two lines, Codex's report); a box with nothing it can add, each
+  result for its own cause (no cause of the registry's), says so first too: ticked, its ▲ line of the results not
+  added, unticked "○ Left out: …", and no "0 test results to add" (RV-C2; at `0b1ce7c` the ticked box had no state line);
+  unticked, the counts have no verb ("4 test results and 2 data versions: 18 MB in the results registry"), never "to
+  add" under "Left out", and take no more room than ticked (RV-5). Not changed, for the owner
+  (RV-3, RV-4): under two warnings in wider type the ticked ▲ duty line's first line is in the form's first view and
+  its second under the fade; under four warnings at the floor the box is the first view's last line and its state
+  line, the dimmed box's ▲ reason too, one scroll away. One option within Codex's limits: the shared cut pass
+  (`shell.py` `cutOf`) treating a box and its first line as one, as it treats a title whose controls are under the
+  edge; a shared change, not made here. Item 2: the name is a unit of its own inside "package"'s, so a narrow
+  Recorded by breaks "package" / "demo-disease-20261202," before it breaks inside the name (RV-6); the item 2 judge
+  reads a unit's lines from its own characters (a summary list's key spanning the value's lines hid a broken unit
+  from it), and asks for the name whole wherever it fits; the Test page's row and Compare's field are judged in their
+  containers' markup and style sheets (RV-C3), their real pages still unwalked (no fixture draws such a result there).
+  Item 3: in the type as served the tree must be whole (RV-C4), with a broken drawer that only that catches. Item 4:
+  the heading says what Export again does (RV-1); the Model row adds the record's fingerprint, the list's Fingerprint
+  column's 12 hex digits (RV-7, RV-C5; "last.pt" against the list's "Latest save" stays for the owner, the record
+  holding no epoch); with the plan unread, "Its whole run cannot be verified here now", why the line under the dimmed
+  button, the refilled name field hidden (it stood between them), and the service's words "The model to export is not
+  listed in this workspace now." (RV-2); the Models walk draws that state (`X8_gone`). Outside the four items, recorded
+  in BACKLOG 99 to 101: a detail header line led by a comma (RV-8), the ended form's ancestors line and Compare under
+  wider type (RV-9), and the import body's sliver at 1850 x 960 (RV-10). Checks as run (the CX3 scratch's `logs/`,
+  each reaching pytest's own summary line): the eight related files once (`fx-related.log`: the Models, package panel,
+  renderers, Results segment, Models page, Datasets packages, model list and packages service tests, 561 passed and 1
+  failed in 1004 s: the package walk's import-many at 1850 x 960, the unticked counts then worded "… would be added"
+  and on two lines, BACKLOG 101's sliver; the counts made no longer than the ticked line, `test_webui_datasets_packages.py`
+  was run again alone, 37 passed, `fx-related-datasets.log`); the docs tests, 137 passed; `lint-imports`, 5 kept, 0
+  broken. The broken variants fail inside their tests: 36c4f4d's and `0b1ce7c`'s package markup, 36c4f4d's box order
+  under two lines (its state line under the edge with the box in view), the three broken drawers, the form drawn for
+  the selection. Not run: the full suite, Firefox, the real launcher, GB10/CUDA, the owner's machine.
 
 ---
 

@@ -120,9 +120,10 @@ WORDS = {
     "DAMAGED_NEXT": "Export it again onto the drive on the server it came from.",
     "RESULTS_NEXT": "Import it again with its test results left out, or update this server.",
     "LEFT_ON_DRIVE": "A hidden unfinished folder, removed at the next export.",
-    # BACKLOG 98 (Codex's recheck of 36c4f4d, item 4): Export again's form names its model.
-    "RETRYING": "Retrying the previous export",
-    "RETRY_UNVERIFIED": "Cannot be verified here now: as the export recorded it",
+    # BACKLOG 98 (Codex's recheck of 36c4f4d, item 4): Export again's form names its model; the
+    # review of 0b1ce7c (RV-1, RV-2): what the button does, and what cannot be verified.
+    "RETRYING": "Export again retries the previous export",
+    "RETRY_UNVERIFIED": "Its whole run cannot be verified here now",
     "OWN_DISK_EXPORT": "Not on a drive: the package stays on this server's own disk.",
     "OWN_DISK_IMPORT": "Not on a drive: the transfer folder is on this server's own disk.",
     "EMPTY_DRIVE": "No package is in this drive's transfer folder.",

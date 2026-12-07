@@ -36,10 +36,11 @@ Ended without its package, its lead and next step by the refusal's recorded
 reason (`package_panel.export_ended_html`), then the form refilled from the job's
 record once, with **Export again** (primary only for a passing cause,
 `package_panel.retry_primary`), the form naming the model that record names under
-"Retrying the previous export": its run's words and its file, its workspace, and its
-whole run as what goes, or, where its plan cannot be read here now, the record's words
-and "cannot be verified here now" above why (`package_panel.retry_html`, BACKLOG 98),
-never the selection beside it. The aside is read from the runner's latest export
+"Export again retries the previous export": its run's words and its file, its
+fingerprint, its workspace, and its whole run as what goes, or, where its plan cannot be
+read here now, the record's words and that its whole run cannot be verified here now,
+why under the dimmed button (`package_panel.retry_html`, BACKLOG 98), never the
+selection beside it. The aside is read from the runner's latest export
 at every drawing (`package_panel.read_export_job`): a refresh, another page and
 back or a restart reattach to the same job (A08), a running export taking the
 aside's place on an opening.
@@ -292,14 +293,16 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
     line), and Export package's with the line beside or under it. `again`: an
     ended export's job, whose retry the button is (Export again, primary only for a
     passing cause); `model` is then the model that job recorded (`job_model`), which the form
-    names under "Retrying the previous export" (`package_panel.retry_html`, BACKLOG 98),
-    whatever the page has selected."""
+    names under "Export again retries the previous export" (`package_panel.retry_html`,
+    BACKLOG 98), whatever the page has selected. Without a plan (the model or its workspace not
+    listed here now), the service's words of why are the line under the dimmed button."""
     out: Dict[str, Any] = {}
     if plan is None:
-        # Export again's form still names the model its export recorded, and that it cannot
-        # be verified here now, above why (BACKLOG 98).
-        out["goes"] = ((pp.retry_html(model) if again is not None else "")
-                       + r.marked_line("error", why or r.UNKNOWN))
+        # Export again's form still names the model its export recorded, and that its whole run
+        # cannot be verified here now (BACKLOG 98). Why, the service's words, is the line under
+        # the dimmed button, as every other cause that dims it is (R-WHY; the review of 0b1ce7c,
+        # RV-2: it stood above the form's rows, nothing beside or under the button).
+        out["goes"] = pp.retry_html(model) if again is not None else ""
         for name in ("anc", "res", "src"):
             out[name] = {"visible": False}
         for name in ("anc_lines", "res_lines", "src_lines", "size", "name_note", "transfer"):
@@ -307,7 +310,7 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
         out["name"] = {"visible": False}
         out["go"] = {**gated(pp.EXPORT_AGAIN if again else pp.EXPORT_GO, allowed,
                              interactive=False), "visible": True}
-        out["beside"], out["ftline"] = "", ""
+        out["beside"], out["ftline"] = "", r.marked_line("error", why or r.UNKNOWN)
         return out
     workspace = str(model.get("workspace") or "")
     ancestors = values.get("ancestors") is not False
@@ -354,15 +357,15 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
 
 def job_model(job: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The model an export job recorded (``inputs.model``): its workspace and key, what Export
-    again sends, and its layout, run and file as the record names them, by which the form
-    names it (`package_panel.recorded_model_html`, BACKLOG 98): one read of the job's record,
-    never the page's selection."""
+    again sends, and its layout, run, file and fingerprint (``sha256``) as the record names
+    them, by which the form names it (`package_panel.retry_html`, BACKLOG 98): one read of the
+    job's record, never the page's selection."""
     model = (job.get("inputs") or {}).get("model") if isinstance(job.get("inputs"), Mapping) \
         else None
     if not isinstance(model, Mapping):
         return None
     return {"workspace": model.get("workspace"), "key": model.get("key"),
-            **{part: model.get(part) for part in ("layout", "run", "file")}}
+            **{part: model.get(part) for part in ("layout", "run", "file", "sha256")}}
 
 
 def recorded_values(job: Mapping[str, Any]) -> Dict[str, Any]:
@@ -444,7 +447,10 @@ def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Ma
             for box, key in (("anc", "ancestors"), ("res", "results"), ("src", "sources")):
                 if parts[box].get("interactive", True) and parts[box].get("visible", True):
                     out[box] = gr.update(**{**parts[box], "value": bool(values.get(key))})
-            out["name"] = gr.update(visible=True, value=values.get("name") or "")
+            # The name as it was sent, the field shown as the form has it: hidden where the plan
+            # could not be read (the review of 0b1ce7c, RV-2: it stood between why and the
+            # dimmed Export again).
+            out["name"] = gr.update(**{**parts["name"], "value": values.get("name") or ""})
     else:
         for name in ("anc", "res", "src", "name"):
             out[name] = gr.update(visible=False)

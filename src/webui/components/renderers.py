@@ -1894,14 +1894,18 @@ def package_html(name: Any, after: str = "") -> str:
     """**A package named in a line of other words, "package demo-disease-20261202"**: the word
     and the name one unit (``shep-unit``, as `bound_html` draws what a line never parts), so a
     line breaks before it or after it wherever a line holds it whole, and inside it only where
-    it is wider than a line: then after "package" or before the name's own separators
-    (`name_pieces_html`), never a sliver of the name drawn past the line. `after`, the
-    punctuation that follows it (escaped), closes the unit, so no line starts with it (a line
-    may break after an inline block, before a comma). Every line that says which package a
+    it is wider than a line: then after "package" first, the name a unit of its own inside it
+    that moves to the next line whole where it fits one (the review of 0b1ce7c, RV-6: in the
+    Parent row's narrow Recorded by the browser took the last break that fit, "package demo" /
+    "-disease-20261202,"), and before the name's own separators (`name_pieces_html`) only where
+    the name alone is wider than a line, never a sliver of it drawn past the line. `after`, the
+    punctuation that follows it (escaped), closes the name's unit, so no line starts with it (a
+    line may break after an inline block, before a comma). Every line that says which package a
     result or a run came in draws it so: `measured_html`'s line and row, the Parent row's
     **Recorded by** on Models (Codex's recheck of 36c4f4d, item 2: under wider type, Models'
     grey views drew "package demo" / "-disease-20261202" at 1280 x 720)."""
-    return f'<span class="shep-unit">package {name_pieces_html(name)}{e(after)}</span>'
+    return (f'<span class="shep-unit">package <span class="shep-unit">'
+            f'{name_pieces_html(name)}{e(after)}</span></span>')
 
 
 def measured_html(measured: Any, *, package: bool = False, row: bool = False) -> str:

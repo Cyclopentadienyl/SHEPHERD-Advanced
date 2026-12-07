@@ -366,21 +366,24 @@ def test_the_usage_history_names_an_import():
 
 def test_a_package_is_named_as_one_unit_closed_by_what_follows_it():
     """Codex's recheck of 36c4f4d, item 2, the markup: "package" and its name are one unit
-    (``shep-unit``, `renderers.package_html`), the comma after it inside it (a line never starts
-    with it), escaped; the record's line, the row's value and the Parent row's Recorded by all
-    draw it so."""
+    (``shep-unit``, `renderers.package_html`), the name a unit of its own inside it (the review
+    of 0b1ce7c, RV-6: a line breaks after "package" first), the comma after it inside the name's
+    unit (a line never starts with it), escaped; the record's line, the row's value and the
+    Parent row's Recorded by all draw it so."""
     unit = r.package_html("demo-disease-20261202", after=",")
-    assert unit.startswith('<span class="shep-unit">package <span class="shep-brk">'), unit
-    assert unit.endswith(",</span>") and _text(unit) == "package demo-disease-20261202,"
+    assert unit.startswith('<span class="shep-unit">package <span class="shep-unit">'
+                           '<span class="shep-brk">'), unit
+    assert unit.endswith(",</span></span>") and _text(unit) == "package demo-disease-20261202,"
     assert "<img" not in r.package_html(EVIL, after=EVIL)
     line = r.measured_html(ELSEWHERE, package=True)
-    assert line.count('class="shep-unit"') == 1
+    assert line.count('class="shep-unit"') == 2
     assert _text(line) == "Measured on another server · package demo-disease-20261202"
     row = r.measured_html(ELSEWHERE, row=True)
-    assert '<span class="shep-unit">package ' in row and "</span>,</span> imported" in row, row
+    assert '<span class="shep-unit">package ' in row and "</span>,</span></span> imported" in row, \
+        row
     recorded = mp.parent_html(ITEM, ROW)
     assert '<span class="shep-unit">package ' in recorded
-    assert "</span>,</span> imported" in recorded
+    assert "</span>,</span></span> imported" in recorded
 
 
 #: **Where a result was measured, read whole in any box** (Codex's recheck of 36c4f4d, item 2):
@@ -439,7 +442,7 @@ const { chromium } = require('playwright');
         }
         return cs;
       };
-      const fonts = new Set();
+      const fonts = new Set(), seenBoxes = new Set();
       for (let w = 200; w <= 640; w += 4) {
         for (const box of document.querySelectorAll('.box')) {
           box.style.width = w + 'px';
@@ -450,6 +453,7 @@ const { chromium } = require('playwright');
           if ([...box.querySelectorAll('.shep-nowrap, .shep-brk > span')]
             .some((s) => natural(s.parentElement, glued(s)) > roomOf(s) + 0.5)) { continue; }
           judged += 1;
+          seenBoxes.add(box.id);
           const at = `${box.id} at ${w} px`;
           const said = box.innerText.replace(/\s+/g, ' ').trim();
           if (said !== box.dataset.text) { problems.push(`${at}: reads "${said}"`); }
@@ -489,6 +493,14 @@ const { chromium } = require('playwright');
           const width = line1.getBoundingClientRect().width;
           line1.remove();
           const inked = part.map((ch, k) => [ch, k]).filter(([ch]) => ch.r && !/\s/.test(ch.c));
+          // The unit's own lines, read from its own characters only: a key beside it in a summary
+          // list (its ``dt``) spans the value's lines, so the box's lines may hold two of them.
+          let ln = -1, low = -Infinity;
+          for (const [ch] of inked) {
+            if (ch.r.top > low - ch.r.height / 2) { ln += 1; low = ch.r.bottom; }
+            else { low = Math.max(low, ch.r.bottom); }
+            ch.line = ln;
+          }
           if (new Set(inked.map(([ch]) => ch.line)).size < 2) { continue; }
           if (width <= room - 1) {
             problems.push(`${at}: "${unit}" over two lines though it fits a line (${Math.round(width)} of ${Math.round(room)} px)`);
@@ -501,9 +513,24 @@ const { chromium } = require('playwright');
               problems.push(`${at}: "${unit}" breaks before "${unit.slice(k, k + 8)}"`);
             }
           }
+          // Wider than its block, the line breaks after "package" first: the name (with what
+          // closes it) on one line wherever it fits one (the review of 0b1ce7c, RV-6).
+          const own = document.createRange();
+          own.setStart(part[name].n, part[name].i); own.setEnd(last.n, last.i + 1);
+          const line2 = document.createElement('span');
+          line2.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap';
+          line2.appendChild(own.cloneContents());
+          block(part[0].el).appendChild(line2);
+          const named = line2.getBoundingClientRect().width;
+          line2.remove();
+          const lines = new Set(inked.filter(([, k]) => k >= name).map(([ch]) => ch.line));
+          if (named <= room - 1 && lines.size > 1) {
+            problems.push(`${at}: "${unit}" breaks inside its name though the name fits a line `
+                          + `(${Math.round(named)} of ${Math.round(room)} px)`);
+          }
         }
       }
-      return { problems, judged, fonts: [...fonts] };
+      return { problems, judged, fonts: [...fonts], boxes: [...seenBoxes] };
     });
     out.push({ ...c, ...found });
     await page.close();
@@ -524,11 +551,24 @@ def test_where_a_result_was_measured_reads_whole_in_any_box_type_and_zoom_in_a_b
     boxes, under the shell's style sheet, in IBM Plex Sans as served and in DejaVu Sans (the
     fallback a host without Plex draws), each at 100 % and 125 % zoom, from 200 to 640 px wide:
     every box reads its words in full, nothing is drawn past it or over the line under it, and
-    "package <name>" is one line wherever it fits one, else broken only after "package" or
-    before its name's own separators. The markup of 36c4f4d (the word and the name not one
-    unit) fails the same judgement under each font and zoom."""
+    "package <name>" is one line wherever it fits one, else broken after "package" first (the
+    name on one line wherever it fits one) and before its name's own separators only where the
+    name is wider than its line. The markup of 36c4f4d (the word and the name not one unit)
+    fails the same judgement under each font and zoom, and so does 0b1ce7c's (one unit, the
+    name not a unit of its own: "package demo" / "-disease-20261202," in a narrow Recorded by,
+    the review of 0b1ce7c, RV-6).
+
+    The review of 0b1ce7c (RV-C3): the Test page's Measured row and Compare's Measured field
+    are drawn in their own containers' markup and style sheets, not in a bare box: the row in
+    the Test page's identity summary list (``shep-test-ident-rows`` under
+    ``#shep-test-result-body``, `test_page.PAGE_CSS`), and the field in a Compare cell
+    (`results_segment._cell_html` in ``.shep-rs-cmp``, `models_page.PAGE_CSS`: its cells'
+    ``overflow-wrap: break-word``), as are Models' records line and Recorded by. Neither real
+    page is walked with such a result here: no fixture draws one there (Compare's field and
+    column widths, and its roomy pass, are the real page's)."""
     from src import webui
     from src.webui.components import results_segment as rs
+    from src.webui.components import test_page as tp
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import node_with_playwright, run_node
 
@@ -548,11 +588,14 @@ def test_where_a_result_was_measured_reads_whole_in_any_box_type_and_zoom_in_a_b
     long_name = "lab-a-disease-finetune-of-a-much-longer-run-name-20261202"
     when = "2026-12-02 08:10 UTC"
     row = {"report": "kept", "registered": "registered", "group": {}}
-    boxes = []
+    boxes, test_boxes = [], []
 
-    def box(key, markup, text, unit=""):
-        boxes.append(f'<div class="box" id="{key}" data-text="{html_lib.escape(text)}" '
-                     f'data-unit="{html_lib.escape(unit)}">{markup}</div><p>Next line.</p>')
+    def box(key, markup, text, unit="", into=boxes):
+        into.append(f'<div class="box" id="{key}" data-text="{html_lib.escape(text)}" '
+                    f'data-unit="{html_lib.escape(unit)}">{markup}</div><p>Next line.</p>')
+
+    def mid(name, after=""):  # the markup of 0b1ce7c: one unit, the name not a unit of its own
+        return f'<span class="shep-unit">package {r.name_pieces_html(name)}{r.e(after)}</span>'
 
     def old_line(name):  # the markup of 36c4f4d: the word and the name apart
         return (f'<p class="shep-measured"><span class="shep-nowrap">{r.MEASURED_ELSEWHERE}</span>'
@@ -568,12 +611,23 @@ def test_where_a_result_was_measured_reads_whole_in_any_box_type_and_zoom_in_a_b
         line_text = f"{r.MEASURED_ELSEWHERE} · {unit}"
         row_text = f"{r.ON_ANOTHER_SERVER}: {unit}, imported {when}"
         box(f"new-line-{size}", r.measured_html(measured, package=True), line_text, unit)
-        # Its comma closes it (`renderers.package_html`'s ``after``): no line starts with it.
-        box(f"new-row-{size}", r.measured_html(measured, row=True), row_text, unit + ",")
+        # Its comma closes it (`renderers.package_html`'s ``after``): no line starts with it. The
+        # row in its two pages' containers: the Test page's identity rows, a Compare cell.
+        row_html = r.measured_html(measured, row=True)
+        box(f"new-row-{size}", r.summary_list([("Measured", row_html)],
+                                              classes="shep-test-ident-rows"),
+            f"Measured {row_text}", unit + ",", into=test_boxes)
+        box(f"new-cmp-{size}", '<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl '
+            'shep-rs-tbl shep-rs-cmp"><tbody><tr>'
+            + rs._cell_html(row_html, None, full=False, drawn=True)
+            + "</tr></tbody></table></div>", row_text, unit + ",")
         recorded = dict(re.findall(r'<dt class="shep-k">(.*?)</dt><dd class="shep-v">(.*?)</dd>',
                                    mp.parent_html(ITEM, {**ROW, "lineage": [
                                        {**g, "package": name} for g in LINEAGE]})))["Recorded by"]
         box(f"new-recorded-{size}", r.summary_list([("Recorded by", recorded)]),
+            f"Recorded by {unit}, imported {when}", unit + ",")
+        box(f"mid-recorded-{size}", r.summary_list([("Recorded by", recorded.replace(
+            r.package_html(name, after=","), mid(name, after=",")))]),
             f"Recorded by {unit}, imported {when}", unit + ",")
         box(f"new-cell-{size}", rs._result_cell(
             {**row, "measured": "another_server",
@@ -583,18 +637,27 @@ def test_where_a_result_was_measured_reads_whole_in_any_box_type_and_zoom_in_a_b
         box(f"old-row-{size}", old_row(name), row_text, unit + ",")
     page = tmp_path / "measured.html"
     page.write_text(f'<!doctype html><html><head><meta charset="utf-8"><style>{faces}{SHELL_CSS}'
-                    f'{type_css}</style></head><body><div class="gradio-container">'
-                    f'{"".join(boxes)}</div></body></html>', encoding="utf-8")
+                    f'{mp.PAGE_CSS}{tp.PAGE_CSS}{type_css}</style></head><body>'
+                    f'<div class="gradio-container"><div id="shep-page-models">{"".join(boxes)}'
+                    f'</div><div id="shep-page-test"><div id="shep-test-result-body">'
+                    f'{"".join(test_boxes)}</div></div></div></body></html>', encoding="utf-8")
     conditions = [{"font": font, "zoom": zoom} for font in ("plex", "dejavu") for zoom in (1, 1.25)]
     seen = run_node(_PACKAGE_UNIT_JS, tmp_path, page.as_uri(), json.dumps(conditions))
     assert [s["fonts"] for s in seen] == [['"IBM Plex Sans"']] * 2 + [['"DejaVu Sans"']] * 2, seen
     for found in seen:
         new = [p for p in found["problems"] if p.startswith("new-")]
         old = [p for p in found["problems"] if p.startswith("old-")]
+        flat = [p for p in found["problems"] if p.startswith("mid-")]
         assert found["judged"] > 1000 and new == [], (found["font"], found["zoom"], new[:5])
-        # The broken variant: the markup of 36c4f4d parts the word from the name, or the name
-        # itself, though "package <name>" fits a line, under each font and zoom.
+        judged = set(found["boxes"])
+        assert {f"new-{kind}-{size}" for kind in ("line", "row", "cmp", "recorded", "cell")
+                for size in ("short", "long")} <= judged, judged
+        # The broken variants: the markup of 36c4f4d parts the word from the name, or the name
+        # itself, though "package <name>" fits a line; 0b1ce7c's breaks inside the name where
+        # the name alone fits a line, under each font and zoom.
         assert any("fits a line" in p for p in old), (found["font"], found["zoom"], old[:5])
+        assert any("breaks inside its name" in p for p in flat), (found["font"], found["zoom"],
+                                                                 flat[:5])
 
 
 #: The type the walk below draws the page in: as served, its letters spaced 0.02em wider (a host
@@ -755,9 +818,11 @@ def test_an_ended_exports_form_is_its_record_as_submitted():
     assert me.recorded_values(job) == {"name": "p-1", "ancestors": False, "results": True,
                                        "sources": True}
     assert me.job_model(job) == {"workspace": "demo", "key": "gatv2/r/last.pt", "layout": None,
-                                 "run": None, "file": None}
-    # BACKLOG 98: the record's layout, run and file come with it, by which the form names it.
-    named = {**job["inputs"]["model"], "layout": "gatv2", "run": "r", "file": "last.pt"}
+                                 "run": None, "file": None, "sha256": None}
+    # BACKLOG 98: the record's layout, run, file and fingerprint come with it, by which the form
+    # names it (the review of 0b1ce7c, RV-7: its fingerprint).
+    named = {**job["inputs"]["model"], "layout": "gatv2", "run": "r", "file": "last.pt",
+             "sha256": "2f" * 32}
     assert me.job_model({"inputs": {**job["inputs"], "model": named}}) == named
     form = me.form_of(me.job_model(job), me.recorded_values(job))
     assert (form.workspace, form.model.key, form.include_ancestors, form.include_results) == (
@@ -1200,11 +1265,12 @@ def _retry_problems(demo, request, job, pages, calls, *, before=None):
     state in `pages` (``name -> (listing, selected)``): the aside redrawn with `job` ended
     (the page's own redraw, its list clock seeded with the page's selection), then Export
     again pressed once with the boxes the form was refilled with. A finding when the form does
-    not open "Retrying the previous export", does not name the job's model by its run's words
-    and its file, names the selected model instead, drops its whole run as what goes or the
-    job's workspace, when the press starts anything but the job's model or asks anything first,
-    or when the run and file the form names are not the submitted key's. `before(listing,
-    selected)` runs before each redraw (a broken variant's hook)."""
+    not open "Export again retries the previous export", does not name the job's model by its
+    run's words, its file and its recorded fingerprint, names the selected model instead, drops
+    its whole run as what goes or the job's workspace, when the press starts anything but the
+    job's model or asks anything first, or when the run and file the form names are not the
+    submitted key's. `before(listing, selected)` runs before each redraw (a broken variant's
+    hook)."""
     redraw, go = _fn(demo, "_export_redraw"), _fn(demo, "_export_go")
     goes_at, shown_at = 4 + me.PARTS.index("goes"), 4 + me.PARTS.index("shown")
     recorded = job["inputs"]["model"]
@@ -1224,7 +1290,7 @@ def _retry_problems(demo, request, job, pages, calls, *, before=None):
                  if chosen is not None and chosen["run"] != recorded["run"] else None)
         if not said.startswith(pp.RETRYING):
             found.append(f"{page}: the form opens {said[:40]!r}")
-        if words not in said or (other and other in said):
+        if words not in said or recorded["sha256"][:12] not in said or (other and other in said):
             found.append(f"{page}: the form names {said!r}")
         if ("Its whole run: 2 saved files and its training logs" not in said
                 or f"{recorded['workspace']}, always included" not in said):
@@ -1245,8 +1311,9 @@ def _retry_problems(demo, request, job, pages, calls, *, before=None):
 def test_export_again_names_the_model_its_ended_export_recorded_never_the_selection(
         demo, idle, monkeypatch):
     """BACKLOG 98 (Codex's recheck of 36c4f4d, item 4): after an export of A failed, the form
-    with Export again opens "Retrying the previous export" and names A, the model its job
-    recorded (its run's words and its file, `package_panel.recorded_model_html`), with its
+    with Export again opens "Export again retries the previous export" and names A, the model
+    its job recorded (its run's words and its file, `package_panel.recorded_model_html`, and
+    its fingerprint as recorded, the review of 0b1ce7c, RV-7), with its
     whole run as what goes and its workspace, whatever the page has selected: B in A's
     workspace, nothing (selection cleared), or a model of another workspace listed; Export
     again, pressed once with no question first, starts A; the run and file the form names are
@@ -1287,10 +1354,13 @@ def test_export_again_says_what_its_record_names_when_its_model_or_workspace_is_
         demo, idle, monkeypatch):
     """BACKLOG 98, the record outliving its file (Codex's recheck of 36c4f4d, item 4): the
     model the failed export recorded no longer listed in its workspace, or its workspace not
-    listed: the form still opens "Retrying the previous export" and names the model as the
-    record names it, with "Cannot be verified here now: as the export recorded it" in place of
-    what goes and the service's words of why under it, never the model selected; Export again
-    stays dimmed, so nothing is started. A record naming no run or file says its key."""
+    listed: the form still opens "Export again retries the previous export" and names the model
+    as the record names it, its fingerprint as recorded, with "Its whole run cannot be verified
+    here now" in place of what goes, never the model selected; Export again stays dimmed, so
+    nothing is started, and the service's words of why are the line under it, the name field
+    hidden between them (the review of 0b1ce7c, RV-2: why stood above the refilled name field,
+    nothing beside or under the dimmed button, and said "The model chosen"). A record naming no
+    run or file says its key."""
     from tests.fixtures.models_states import FT1, FT2, runner_answers
     from tests.fixtures.operator_access import operator_request
 
@@ -1299,29 +1369,34 @@ def test_export_again_says_what_its_record_names_when_its_model_or_workspace_is_
     monkeypatch.setattr(me.training_manager, "running_jobs", lambda: [])
     monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: [])
     redraw = _fn(demo, "_export_redraw")
-    goes_at, go_at = 4 + me.PARTS.index("goes"), 4 + me.PARTS.index("go")
+    at = {part: 4 + me.PARTS.index(part) for part in ("goes", "go", "name", "ftline", "beside")}
     b = {**ITEM, "workspace": "demo", "run": FT1, "parent_run": BASE_RUN}
     listing = {"workspace": "demo", "items": [b]}
     gone_file = {**failed["inputs"]["model"], "key": f"gatv2/{FT2}/model-99.pt",
                  "file": "model-99.pt"}
     gone_workspace = {**failed["inputs"]["model"], "workspace": "lab-z",
                       "key": f"gatv2/{FT2}/last.pt"}
-    for model, said_why in ((gone_file, "The model chosen is not listed in this workspace now."),
-                            (gone_workspace, None)):
+    for model, said_why in ((gone_file, "The model to export is not listed in this workspace now."),
+                            (gone_workspace, "'lab-z' is not a workspace the server lists")):
         job = {**failed, "inputs": {**failed["inputs"], "workspace": model["workspace"],
                                     "model": model}}
         monkeypatch.setattr(pp, "read_export_job", lambda job=job: dict(job))
         out = redraw(listing, ml.item_key(b), me.JOB, job["job_id"], None, {}, False, None, {},
                      False, True, False, "demo-disease-20261202", request,
                      ml.ListClock.seeded(listing, ml.item_key(b)))
-        said = _text(out[goes_at])
+        said = _text(out[at["goes"]])
         assert said.startswith(pp.RETRYING), said
         assert f"{r.run_words('gatv2', FT2, fit=False)}, {model['file']}" in said, said
-        assert pp.RETRY_UNVERIFIED in said and "Its whole run" not in said, said
+        assert model["sha256"][:12] in said, said
+        assert pp.RETRY_UNVERIFIED in said and "Its whole run:" not in said, said
         assert f"Workspace {model['workspace']}" in said, said
         assert r.run_words("gatv2", FT1, fit=False) not in said, said
-        assert said_why is None or said.endswith(said_why), said
-        assert out[go_at]["interactive"] is False and out[go_at]["value"] == pp.EXPORT_AGAIN
+        assert out[at["go"]]["interactive"] is False and out[at["go"]]["value"] == pp.EXPORT_AGAIN
+        # Why: the line under the dimmed button, nothing between them (the name field hidden).
+        under = _text(out[at["ftline"]])
+        assert under.startswith("✕ ") and said_why in under and said_why not in said, under
+        assert out[at["name"]]["visible"] is False, out[at["name"]]
+        assert out[at["name"]]["value"] == "demo-disease-20261202"
     # A record that names no run or file: its key as recorded, a token.
     bare = {"workspace": "demo", "key": f"gatv2/{FT2}/last.pt"}
     assert _text(pp.recorded_model_html(bare)) == f"gatv2/{FT2}/last.pt"
@@ -2259,8 +2334,10 @@ def retry_in_a_browser(world: dict, folder: Path, *, shots: str = "", video: str
 def test_export_again_names_and_retries_the_failed_exports_model_in_a_browser(tmp_path):
     """BACKLOG 98 on the real page (Codex's recheck of 36c4f4d, item 4): A's export fails; with B
     chosen in the list, and then with another workspace listed and nothing selected, the aside
-    opens "Retrying the previous export" and names A by its run's words and its file, with its
-    whole run as what goes and A's workspace, never B; Export again, pressed once, with no
+    opens "Export again retries the previous export" and names A by its run's words, its file
+    and its fingerprint as recorded (the list's Fingerprint column's 12 hex digits for A, the
+    review of 0b1ce7c, RV-7), with its whole run as what goes and A's workspace, never B; Export
+    again, pressed once, with no
     dialog, starts A's export as recorded (its workspace, its key, its boxes and name), and the
     aside then shows that export running. Screenshots under ``SHEP_SHOTS`` when set."""
     pytest.importorskip("torch")
@@ -2270,8 +2347,10 @@ def test_export_again_names_and_retries_the_failed_exports_model_in_a_browser(tm
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     shots = os.environ.get("SHEP_SHOTS") or ""
-    seen = retry_in_a_browser(build_world(tmp_path / "world"), tmp_path, shots=shots)
+    world = build_world(tmp_path / "world")
+    seen = retry_in_a_browser(world, tmp_path, shots=shots)
     a = r.run_words("gatv2", FT2, fit=False)
+    fingerprint = world["shas"][(FT2, "last.pt")][:12]
     b = r.run_words("gatv2", FT1, fit=False)
     assert seen["failed"]["lead"].startswith("✕ Not exported:"), seen
     assert seen["other"]["selected"] == f"gatv2/{FT1}/last.pt", seen
@@ -2279,7 +2358,7 @@ def test_export_again_names_and_retries_the_failed_exports_model_in_a_browser(tm
     for step in ("failed", "other", "elsewhere"):
         goes = seen[step]["goes"]
         assert goes.startswith(pp.RETRYING) and f"{a}, last.pt" in goes, (step, goes)
-        assert b not in goes, (step, goes)
+        assert fingerprint in goes and b not in goes, (step, goes)
         assert "Its whole run: 2 saved files and its training logs" in goes, (step, goes)
         assert "demo, always included" in goes, (step, goes)
         assert seen[step]["go"] == pp.EXPORT_AGAIN and seen[step]["goEnabled"], (step, seen[step])

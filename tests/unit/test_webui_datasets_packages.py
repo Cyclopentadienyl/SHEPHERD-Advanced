@@ -352,7 +352,11 @@ def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_pat
     here; no room, the ▲ line; results not added, their causes behind Details; a record with
     none, no box. Codex's recheck of 36c4f4d (item 1): the box's state is the first line under
     it in every case, the counts and the names after it (it stood under the counts, and fell
-    under the form's edge where the footer took more lines)."""
+    under the form's edge where the footer took more lines). The review of 0b1ce7c: with
+    nothing it can add, each result for its own cause (RV-C2), ticked its first line is the ▲
+    line of those not added, unticked "○ Left out: …", and no "0 test results to add" (at
+    0b1ce7c, ticked, it had no state line at all); unticked, the counts have no verb, never
+    "to add" under "Left out" (RV-5)."""
     a = ps.item(ps.LAB_A)
     no_registry = dp.results_box(ps.preview(a), ticked=False,
                                  registry=_setting("SHEPHERD_REGISTRY", None, monkeypatch))
@@ -361,8 +365,8 @@ def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_pat
     (tmp_path / "reg").mkdir()
     registry = _setting("SHEPHERD_REGISTRY", str(tmp_path / "reg"), monkeypatch)
     off = dp.results_box(ps.preview(a), ticked=False, registry=registry)
-    assert _text(off.html) == (f"○ {pp.RESULTS_LEFT_OUT} 4 test results and 2 data versions to "
-                               "add: 18 MB in the results registry "
+    assert _text(off.html) == (f"○ {pp.RESULTS_LEFT_OUT} 4 test results and 2 data versions: "
+                               "18 MB in the results registry "
                                + _text(dp.results_named_html(ps.preview(a))))
     on = dp.results_box(ps.preview(a), ticked=True, registry=registry)
     assert _text(on.html).startswith(f"▲ {pp.RESULTS_DUTY_HERE} 4 test results and 2 data "
@@ -387,7 +391,24 @@ def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_pat
                                      results_causes={"x": "why"}), ticked=False,
                           registry=registry)
     assert _text(left.html).startswith(f"○ {pp.RESULTS_LEFT_OUT} 1 test result and 1 data "
-                                       "version to add")
+                                       "version: 18 MB in the results registry")
+    # Nothing it can add, each result for its own cause (RV-C2): its state is still its first line.
+    none = ps.preview(a, results=(("x", "r1", "not_added"), ("y", "r2", "not_added"),
+                                  ("c", "r3", "already_here")), results_versions=(),
+                      results_causes={"x": "why x", "y": "why y"})
+    ticked = _text(dp.results_box(none, ticked=True, registry=registry).html)
+    assert ticked.startswith("▲ 2 test results are not added here. Details › x why x y why y "
+                             "1 already here"), ticked
+    unticked = _text(dp.results_box(none, ticked=False, registry=registry).html)
+    assert unticked.startswith(f"○ {pp.RESULTS_LEFT_OUT} 1 already here ▲ 2 test results are "
+                               "not added here."), unticked
+    alone = ps.preview(a, results=(("x", "r1", "not_added"),), results_versions=(),
+                       results_causes={"x": "why x"})
+    assert _text(dp.results_box(alone, ticked=True, registry=registry).html) == (
+        "▲ 1 test result is not added here. Details › x why x")
+    for words in (ticked, unticked):
+        assert "0 test results" not in words and "to add" not in words, words
+    assert dp.results_box(none, ticked=True, registry=registry).interactive
     assert dp.results_box(ps.preview(ps.item(ps.LAB_A, results=0), results=()), ticked=False,
                           registry=registry).shown is False
 
@@ -411,7 +432,7 @@ def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
     run = "disease-tuned · GATv2 2026-11-30 14:20"
     assert _text(off.html) == (
         f"○ {pp.RESULTS_LEFT_OUT} "
-        "4 test results and 2 data versions to add: 18 MB in the results registry "
+        "4 test results and 2 data versions: 18 MB in the results registry "
         "Data versions lab-a-cohort, lab-a-val "
         f"Test results {run}, last.pt "
         "lab-a-cohort, measured 2026-12-01 08:00 UTC lab-a-cohort, measured 2026-12-01 08:01 UTC "
@@ -1385,8 +1406,14 @@ _BOX_JS = r"""async () => {
   if (!shown(body) || !shown(box) || !input) { return null; }
   const view = () => { const r = body.getBoundingClientRect();
     return { t: r.top + body.clientTop, b: r.top + body.clientTop + body.clientHeight }; };
-  const first = (e) => { const rg = document.createRange(); rg.selectNodeContents(e);
-    const rs = [...rg.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5);
+  // A line's first line, from its words' own boxes (a range over an element also returns the
+  // boxes of the elements in it, a column as tall as all its lines).
+  const first = (e) => { const rs = [], wk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let n = wk.nextNode(); n; n = wk.nextNode()) {
+      if (!n.data.trim()) { continue; }
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      rs.push(...[...rg.getClientRects()].filter((x) => x.width > 0.5 && x.height > 0.5));
+    }
     if (!rs.length) { return rect(e); }
     const top = Math.min(...rs.map((x) => x.top)), row = rs.filter((x) => x.top < top + x.height / 2);
     return { t: Math.min(...row.map((x) => x.top)), b: Math.max(...row.map((x) => x.bottom)),
@@ -1398,10 +1425,14 @@ _BOX_JS = r"""async () => {
   const blocks = shown(note) ? [...note.querySelectorAll('p, .shep-reason, dl')]
     .filter((e) => shown(e) && !e.parentElement.closest('p, .shep-reason, dl')) : [];
   const b0 = rect(box);
+  // The view as the act left it (the form's first view): the box, and each line's first line.
+  const view0 = view();
   const above = [...body.querySelectorAll('p, label, input, textarea, h3, dl, table, .shep-reason')]
     .filter((e) => shown(e) && !box.contains(e) && !note.contains(e)).map(rect).filter((r) => r.b <= b0.t + 1);
   const out = { checked: input.checked, disabled: input.disabled, box: b0,
-                lines: blocks.map((e) => ({ words: words(e), ...rect(e) })),
+                firstView: { boxIn: inside(b0, view0), view: view0 },
+                lines: blocks.map((e) => ({ words: words(e), ...rect(e),
+                                            firstIn: inside(first(e), view0) })),
                 aboveGap: above.length ? b0.t - Math.max(...above.map((r) => r.b)) : null };
   const was = body.scrollTop;
   if (!input.disabled) {
@@ -1436,7 +1467,7 @@ _BOX_STATES = {"unticked": pp.RESULTS_LEFT_OUT, "ticked": pp.RESULTS_DUTY_HERE,
                "cannot": "Not added: "}
 
 
-def _box_findings(where, case, got):
+def _box_findings(where, case, got, *, first_view=True):
     """What a reader could not do with the results box at one stop (`_BOX_JS`), one line each;
     judged against the box, its lines and the body's view, never a pixel figure or a line
     count: the box as the case has it (ticked only when ticked, dimmed only when it cannot add);
@@ -1445,9 +1476,11 @@ def _box_findings(where, case, got):
     the box is in the view too, nothing over either; the box, focused, in the body's view with
     nothing over it; every line under it brought whole into the body's view by its own scroll,
     and the body's last line of text reached at its end; Import package in the window, enabled,
-    with nothing over it. Whether the state line is in the form's first view is the room's (the
-    window, the footer, the fonts), so it is not asked here: the line is where the reader
-    meets the box."""
+    with nothing over it. With `first_view` (the review of 0b1ce7c, RV-C1: Codex's own case, the
+    footer on two lines, was locked by no test): the box in the view the act left drawn there
+    with its state line's first line, so the reader who sees the box sees what it does. Under
+    the several-line footer the box is that view's last line and its state the first under the
+    edge, one scroll away: the room's, a trade-off left to the owner (RV-4), not asked there."""
     if got is None:
         return [f"{where}: no results box drawn"]
     found = []
@@ -1461,6 +1494,10 @@ def _box_findings(where, case, got):
     elif got["aboveGap"] is not None and not 0 <= lines[0]["t"] - got["box"]["b"] < got["aboveGap"]:
         found.append(f"{where}: its state line is {lines[0]['t'] - got['box']['b']:.1f} px under the "
                      f"box, the box {got['aboveGap']:.1f} px under what is above it")
+    shown = got["firstView"]
+    if first_view and at is not None and shown["boxIn"] and not lines[at]["firstIn"]:
+        found.append(f"{where}: the box is in the form's view and its state line is not: "
+                     f"{shown} {lines[at]}")
     if at is not None:
         seen = got["reach"][at]
         if not (seen["firstIn"] and seen["firstOnTop"] and seen["boxIn"] and seen["boxOnTop"]):
@@ -1505,18 +1542,23 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     nothing is asked of the reader before Import package.
 
     On the real page, at the display floor (1280 x 720, where the room is least), under each
-    footer the test stands in (none, one line, several lines): a package chosen, the box
-    unticked, then ticked, then another package whose results cannot be added (no room in the
-    results registry), each judged by `_box_findings` (the box's state its first line, nearer to
-    it than the box to what is above it, and seen with it; the box focused in view, nothing over
-    it; every line under it and the body's end reached by the body's own scroll; Import package
-    in the window, enabled, uncovered) and by the shared UI and layout rules (the focus walk
-    included); then Import package pressed in each case, and the form the service was sent
-    carries the results exactly when the line said so (``include_results``). The owner's
-    window is walked by the package walk above, under the one-line footer.
+    footer the test stands in (none, one line, two lines, several lines; the review of 0b1ce7c,
+    RV-C1: Codex's own two lines were walked only by the broken variant): a package chosen, the
+    box unticked, then ticked, then another package whose results cannot be added (no room in
+    the results registry), each judged by `_box_findings` (the box's state its first line,
+    nearer to it than the box to what is above it, and seen with it; the box seen in the form's
+    view with its state's first line, but under several lines, the owner's trade-off; the box
+    focused in view, nothing over it; every line under it and the body's end reached by the
+    body's own scroll; Import package in the window, enabled, uncovered) and by the shared UI
+    and layout rules (the focus walk included); then Import package pressed in each case, and
+    the form the service was sent carries the results exactly when the line said so
+    (``include_results``). The owner's window is walked by the package walk above, under the
+    one-line footer. A box with nothing it can add, each result for its own cause (RV-C2), is
+    judged by its markup (`test_the_results_box_by_case_unticked_by_default`).
 
     The broken variant, the box drawn in 36c4f4d's order (`_old_order`), under the two-line
-    footer: the first line under the box is the counts, unticked and ticked."""
+    footer: the first line under the box is the counts, unticked and ticked, and its state line
+    is under the form's edge while the box is in its view (Codex's report)."""
     from src.api.services import packages
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
@@ -1570,7 +1612,7 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     findings, problems, broken = [], [], []
     with use_state("partial", world), pytest.MonkeyPatch.context() as mp:
         mp.setattr(packages, "start_import", start)
-        for footer in ("none", "one line", "several lines"):
+        for footer in ("none", "one line", "two lines", "several lines"):
             del sent[:]
             folder = tmp_path / footer.replace(" ", "-")
             folder.mkdir()
@@ -1583,7 +1625,8 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
             problems += [f"{footer}: {line}" for line in ui_problems(measured)
                          + layout_problems(measured, pages=("datasets",))]
             for stop in measured:
-                findings += _box_findings(f"{footer} {stop['tag']}", stop["tag"], stop["extra"])
+                findings += _box_findings(f"{footer} {stop['tag']}", stop["tag"], stop["extra"],
+                                          first_view=footer != "several lines")
             assert [form.include_results for form in sent] == [False, True, False], (footer, sent)
             assert [form.package for form in sent] == [ps.LAB_A, ps.LAB_A, lab_b], (footer, sent)
         # The broken variant: 36c4f4d's order, under Codex's two-line footer.
@@ -1604,6 +1647,9 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     assert len(broken) == 2
     for lines in broken:
         assert any("the first line under the box is not its state" in line for line in lines), lines
+    # Codex's report itself: the box in the form's view, the line saying whether the results go
+    # under its edge (the counts first), unticked.
+    assert any("its state line is not" in line for line in broken[0]), broken[0]
 
 
 #: An operator's whole round on the real page: Import package…, a package chosen, a name typed,

@@ -807,7 +807,7 @@ def _chain(form: ExportForm, environ: Optional[Mapping[str, str]]) -> _Chain:
         raise _NotListed(MODEL, _sentence(listing.problem))
     chosen = next((item for item in listing.items if item.key == form.model.key), None)
     if chosen is None:
-        raise _NotListed(MODEL, "The model chosen is not listed in this workspace now.")
+        raise _NotListed(MODEL, "The model to export is not listed in this workspace now.")
     family = server_lists.list_family(form.model.workspace, listing=listing, environ=environ)
     path, top = _walk({row.item.key: row for row in family.items}, chosen)
     by_run = _by_run(listing.items)
@@ -983,7 +983,7 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
     results = ancestors_cause = None
     if form.model is not None:
         if form.model.workspace != form.workspace:
-            raise _NotListed(MODEL, "The model chosen is not in this workspace.")
+            raise _NotListed(MODEL, "The model to export is not in this workspace.")
         chain = _chain(form, environ)
         chosen, runs, elsewhere = chain.chosen, chain.runs, chain.elsewhere
         if chosen.record != "model":
