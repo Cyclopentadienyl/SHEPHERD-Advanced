@@ -491,16 +491,21 @@ no blanket count of repeated strings decides. Both are drawn from the same exist
   accessibility guarantee), and the reader may close them sooner. Warning and Error never close by themselves; the
   reader may close them, and closing one clears no job record and does not mean the problem is solved. Gradio's
   timer closes a level's whole group, so the level sets the time, never the call (`duration=None` for Warning and
-  Error, never `0`).
+  Error, never `0`); a later Success or Info that joins an open group of its level closes with the first one, so it
+  may show for less than 10 s (a measured limit, Gradio's timers not patched): what matters is in the page too.
 - A toast announces an event only once it has happened: "request sent", "job started" and "job done" never stand for
   one another.
 - It never takes keyboard focus and never covers the control in use, the focused control or the header chips (the
   shell places `.toast-wrap` once); its close button works by keyboard; assistive technology announces it
   (`role=status`). *(LR2b, 2026-12-07: `style.SHELL_CSS` and the head script's `toasts()` put `.toast-wrap` under
   the header's bottom, and over the runtime footer's top while the control in use, focused or last pressed, lies
-  under a toast; at 85828a3 Gradio's own top right lay over row 1's chips and ⚙ Settings.)*
+  under a toast; at 85828a3 Gradio's own top right lay over row 1's chips and ⚙ Settings. Its review: a press counts
+  only until the focus or the keyboard moves on, the wrap goes back under the header once no toast is shown, and it
+  is placed again as the page or a region scrolls while a toast is shown.)*
 - One toast per change of a job's state: a poll, a refresh, a redraw or a return to the page never raises an old
-  event again, and the first read of the job records that exist is no event.
+  event again, and the first read of the job records that exist is no event, nor is the first read of any one job
+  (a poll's list that widens to old records raises nothing). A stop asked for is Info ("stopped"), a job left behind
+  with no stop asked (`interrupted`) a Warning, a failure an Error (`notify.EVENT_OF_STATE`).
 - A toast never changes who may do what: a read-only viewer finds every state it needs in the page. Notifying never
   changes what counts as a job's success or failure.
 - Its words are the message shape's first two layers, short (§2): the event and its effect, then where to look. The
@@ -535,17 +540,25 @@ in-place "Copied" (a browser-only act raises no toast).
   the action (where the outcome cannot be confirmed, that it is unconfirmed and how to check, below), so closing the
   toast loses nothing; a `queue=False` handler (every timer poll), which can raise no toast, draws it in the page
   only. `show_error` is off in `app.mount_options()`, so Gradio never shows an uncaught exception's text. *(LR2b,
-  2026-12-07: `notify.guard_listeners`, run by `app.mount_dashboard`, wraps each listener's function once; an exception
-  other than a `gr.Error` goes to `logger.exception` and the event answers with every output as it was but the
-  listener's own line, its progress line or else its one HTML output, which draws the shared notice
-  (`notify.unexpected_html`): "Unexpected error while processing." and how to check, `role=alert`; a queued event adds
-  an Error toast, a `queue=False` one cannot.)*
+  2026-12-07, and its review: `notify.guard_listeners`, run by `app.mount_dashboard`, wraps each listener's function
+  once; an exception other than a `gr.Error` goes to `logger.exception`. **An act declares its line** with
+  `shell.progress_on(line)` (the page contract's act's own line); there the event answers with every output as it was
+  but that line, which draws the shared notice (`notify.unexpected_html`: "Unexpected error while processing." and how
+  to check, `role=alert`), and a queued event adds an Error toast. The guard never guesses a line from a listener's
+  outputs (it once took the header's chips for one). A listener with no declared line is answered as Gradio answers an
+  error, in the safe words: an Error toast with the step from a queued event, Gradio's "Error" on its progress target
+  where it names one, and nothing but the log from a `queue=False` listener with none, every timer poll among them.
+  So each page declares its acts' and polls' lines as it moves (LR3, LR4; PLAN §6 counts them), and until then
+  "closing the toast loses nothing" holds only where the line is declared. A failure in Gradio's own pre- or
+  postprocessing shows nothing and is in the log only.)*
 - **Reuse the mechanisms that exist:** `src/utils/path_redaction.redact_paths` (D7: no page shows a server path) and
   its WebUI wrappers (`workspaces.redact`, `redact_server`, `server_words`, `diagnosis_card.redacted`) for expected
   words that may name a path, such as a refusal or a listing problem; a handler's own `logger.exception` with a
   page-worded line (Models' `failed_html` names what was not applied, never the exception's text); the API's
   `general_exception_handler` ("Internal server error", the cause logged). *(The shared entry point is
-  `notify.guard_listeners`, above; each handler's own catch stays where it says more.)*
+  `notify.guard_listeners`, above; each handler's own catch stays where it says more, and never says the exception's
+  text: Diagnosis' request and the diagnose route said it until the review of LR2b, and a test over `src/webui` reads
+  every broad `except Exception as e` for it.)*
 - **Say only what is known.** An exception does not mean the operation was rolled back: "Nothing changed" is said only
   where the operation guarantees no change. Otherwise the page says the state it knows, and where the outcome cannot
   be confirmed it may say: "Unexpected error while processing. Check the job state or refresh the page to confirm the
@@ -576,7 +589,10 @@ the browser's own; the ⓘ and Copy buttons are not inline and meet the size; co
 listbox/option, dialog for a pinned bubble); a control and its hint in the same reading order as they are drawn; a
 status message announced
 without moving focus (`role=status`, `alert` only for an important error: every notice `renderers.notice_block` draws
-carries `role="status"`, a handler's refusal of the reader's own act `role="alert"`, LR2b); text survives the 1.4.12 overrides (line
+carries `role="status"`, a handler's refusal of the reader's own act `role="alert"`, LR2b; so does a handler's own
+notice, `training_console.notice_html`, until its page moves onto the shared one; a `status` region is announced
+reliably only where it exists before its words arrive, so a notice slot hidden while empty becomes a persistent polite
+region as its page moves, LR3a and LR4: PLAN §6, not verified); text survives the 1.4.12 overrides (line
 height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing clipped, covered or lost.
 
 ## 11. Gradio 6.30 notes
@@ -599,8 +615,11 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
   closes at once); a hidden tab's timers run on, throttled. `gr.mount_gradio_app` defaults `show_error=True`, which
   shows an uncaught exception's text, a server path included, to the session for 10 s (off in `app.mount_options()`
   since LR2b). With it off an uncaught exception shows no toast at all, only Gradio's own "Error" on the listener's
-  progress target. Its browser client draws an `"error"` message of the queue's log channel as an Error toast with
-  the event's outputs applied (`notify.ERROR_CHANNEL`), where a raised `gr.Error` drops them. A hidden component's
+  progress target, and none where the listener has no progress target (`show_progress_on=[]`, every hidden listener
+  on the dashboard). A raised `gr.Error` shows its message as an Error toast from a queued event only (a `queue=False`
+  event shows none, its mark only), drops every output of its event and stops a `.success()` chain. Its browser client
+  draws an `"error"` message of the queue's log channel as an Error toast with the event's outputs applied
+  (`notify.ERROR_CHANNEL`). A hidden component's
   `.change` (`visible=False`) is dispatched from a `queue=False` answer that changed its value, a State's is not
   (`notify.away_notices` rests on the first).
 - Theme variables reach Gradio's own pieces: `--block-title-background-fill` (label chips), `--input-border-color`,

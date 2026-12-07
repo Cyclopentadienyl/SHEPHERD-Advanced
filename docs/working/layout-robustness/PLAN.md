@@ -489,7 +489,9 @@ its page, on LR2b's entry point (LR-E4):
   that failed, Training's failure notice (the record, a `notice_block`, LR-D7) hold the cause, the actions and Details.
   Training's job is wired in LR3a on LR2b's mechanism, the others in LR4. An unexpected error in a queued handler is an
   Error toast that says the event and where to look, while the page draws the state it knows at the action (where the
-  outcome cannot be confirmed, that it is unconfirmed and how to check, §9b), so closing the toast loses nothing.
+  outcome cannot be confirmed, that it is unconfirmed and how to check, §9b), so closing the toast loses nothing
+  **where the act declares its line** (`shell.progress_on(line)`); see "Unexpected errors, as built" below for the acts
+  that do not yet.
 
 **How the mechanism is built** (LR2b). One entry point over `gr.Success`, `gr.Info`, `gr.Warning` and `gr.Error` owns
 the classification, the words, the escaping, the exception rule and the times. The notices for jobs that changed while
@@ -508,11 +510,25 @@ change. On the dashboard with a demo workspace, a stub job record polled on the 
 browser runs: a click (Datasets' view switch, pointerdown to the frame drawn) took a median of 165 ms without the
 check and 184 ms with it while the record held still (the rounds gave +61 and −7 ms: this machine's spread), 158 and
 195 ms while it changed every 1.6 s (each finish a Success toast); the job line drawn after a write, a median of 272
-and 279 ms (no cost); the first toast 364 ms after the write. The cost is kept: about 20 ms a click while the record
-holds still, inferred (not traced) to be the extra output each tick and the listener's inputs in the client's status
-pass (BACKLOG 88). The poll that writes the marks must run on every page to see a change while the reader is
-elsewhere: a page's own poll that skips its work while another page is shown sees the change only on the return
-(LR3a chooses the poll for Training's job).)*
+and 279 ms; the first toast 364 ms after the write. *Corrected by the review of LR2b (R1-TL-8):* two rounds of 30
+clicks cannot resolve a difference under about 60 ms on this shared machine, so no single cost is claimed for the
+record holding still: the rounds gave +61 ms (147 to 208) and −7 ms (187 to 180), opposite signs. While the record
+changes, both rounds cost more, +54 ms (149 to 203) and +25 ms (167 to 192): **the measured cost is about +25 to +54 ms
+a click while jobs change state**, inferred (not traced) to be the extra output each tick and the listener's inputs in
+the client's status pass (BACKLOG 88). The job line's medians held (272 and 279 ms) but its tail did not settle (p90
+791 to 359 ms in round 1, 313 to 1410 ms in round 2), so no "no cost" is claimed for it either; only 4 of 15 writes a
+round were timed to their toast. The cost is kept as acceptable for one queued listener that runs only on a change;
+five or more interleaved rounds would be needed before stating one number (`toasts/latency.json`). The poll that
+writes the marks must run on every page to see a change while the reader is elsewhere: a page's own poll that skips its
+work while another page is shown sees the change only on the return (LR3a chooses the poll for Training's job).
+*Corrected by the review of LR2b (2026-12-07):* a job this session reads for the first time, in any state, is a first
+reading and raises nothing (R1-TL-6: a poll whose list widened to another workspace's ended runs raised a toast for each),
+and the marks seen keep every job read in the session; a job that starts and ends between two readings is never read live
+and its own page shows it. A stop asked for (training's `stopped`, the other jobs' `cancelled`) is `STOPPED`, Info, and a
+job the service left behind (`interrupted`) `ENDED_EARLY`, a Warning (R1-TL-2: the stop was a Warning that stayed,
+`interrupted` raised nothing). A later Success or Info that joins an open group of its level closes with the first one
+(Gradio's group timer, not patched), so it may show for under 10 s: a measured limit (`test_webui_notify`'s away test pins
+it), the page's job state holding what matters (R1-TL-7).)*
 
 **Checks** (LR-D4, LR-S). Unit tests pin the entry point's contract, as the skill's §12 asks of a shared widget or
 renderer (they are no gate items of their own): no page calls `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` itself
@@ -527,9 +543,37 @@ wording, position, look, and how a toast and its page divide the content. **Evid
 success, a failure, a job that changed while the reader was elsewhere, closing, repeated polls, the result found again
 on the page, the keyboard and what the toast covers, and an error message with no internal information.
 
+**Unexpected errors, as built** (LR2b, corrected by its review of 2026-12-07: R0-RV-SE-1, R0-RV-SE-2, R1-TL-1,
+R1-TL-5, R1-TL-9). The guard (`notify.guard_listeners`) draws the unexpected-error notice only in a line the listener
+declares as its own, its one `gr.HTML` named with `shell.progress_on(line)` (`show_progress="minimal"`, the page
+contract's act's own line), and never guesses one from its outputs: at 0d4d1a0 "its one HTML output" took the header's
+chips (the chips' read, 63 listeners, on every page), the Datasets table, the resource panel and Training's Set by line
+for lines, and a failing read drew "Check the job state…" over the D8 chip. Any other listener is answered as Gradio
+answers an error, in the safe words (`gr.Error`, untimed, not printed): a queued event raises Gradio's Error toast with
+the step, and Gradio's own "Error" mark appears on the listener's progress target where it names one (a region it fills
+with `progress_on(…, elapsed=True)`, a select it reloads). **Known limits, with their counts at this head** (500
+listeners with a function on the dashboard, 349 queued and 151 `queue=False`; 10 declare a line, all queued: Test's
+Start, Cancel, Register, Note and Workspace, Evaluation data import's open, kind, preview and import, Sources' Save): a
+queued act with no line keeps its unexpected error in the Error toast only, which stays until closed and leaves no trace
+in the page once closed; a `queue=False` listener with no progress target (every timer poll, the chips' read) shows it
+nowhere but the service log, as at 85828a3 (Gradio's mark needs a progress target, and the shell gives a hidden listener
+none, `no_hidden_progress_targets`). Each page declares its acts' lines, and its polls' job lines, with `progress_on` as
+it moves: Training's Start in LR3a, Datasets' Use for training in LR3c, the others in LR4. A failure in Gradio's own pre-
+or postprocessing (an answer it cannot draw) lies outside the listener's function: with `show_error` off it shows nothing
+and goes to the service log only (R1-TL-9). A handler's own catch that put an exception's text in its answer
+(Diagnosis' `_call_diagnose`, "Unexpected error: {e}", out of the guard's reach, and the diagnose route's "Diagnosis
+failed: {e}", R0-RV-SE-3 and R1-TL-5) logs it now and says the shared lead and what is known; `test_webui_notify` reads
+`src/webui` for any broad `except Exception as e` that formats `e` into a value.
+
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
-size; a screen reader's announcement (only the `role=status` markup was read). *(Verified in LR2b: the placement on
+size; a screen reader's announcement (only the `role=status` markup was read). *(The review of LR2b, R2-TR-6, not
+reproduced: a notice's live role sits on the notice itself, which Gradio's HTML component inserts together with its
+words into a slot hidden while empty (`display: none`: Training's run bar and drawer notices, Fine-tune's and
+Diagnosis' notice slots), and a `role="status"` region inserted with its content is commonly not announced, where an
+`alert` is. The fix, a persistent polite region per slot (the slot kept in the accessibility tree while empty), is the
+slot's page's: LR3a for Training's, LR4 for the others; until then a refusal, `alert`, is announced and a plain state
+may not be.)* *(Verified in LR2b: the placement on
 Training, Datasets and Models at 1850 × 960 and 1280 × 720, Training's Start lying under the old top right corner at
 1280 × 720, `tests/unit/test_webui_notify.py`; the queued check's latency, above.)* Outcome lines drawn by the shared renderers carry no live role today (no
 `role=status` in renderers.py; 10 such marks across 8 page files), which is 4.1.3's business and goes to the AA
@@ -645,6 +689,15 @@ the item that finds it.
   200 to 700 px wide in Plex and DejaVu (the audit's repro: 104 and 142 comma-led widths as shipped, none with the comma
   inside the unit); test_webui_renderers.py:1912-1939 and test_webui_models_export.py:373-385 rewritten to "date and
   time together where they fit; no line led by punctuation".
+  *(The review of LR2b, 2026-12-07.)* **The Models tree at 1366 × 768 (R2-TR-2), decided:** with names wrapping at their
+  pieces the whole tree fits there with its optional columns (Epochs, Files, Fingerprint), where 8d8b9cb dropped them;
+  wrapping first is LR-D2's order (fold optional columns when wrapping is not enough) and LR-S forbids a "this window
+  has so many columns" pin, so `test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_browser`
+  (test_webui_models_page.py) now pins the invariant (Model, Task and Operation drawn, the optional columns all or none,
+  nothing sideways) and which form a window shows goes to LR1f's visual review (LR3b's Models pilot). **The import
+  preview's "Kind and role" (R2-TR-7):** `renderers.kind_label` is a `Unit`, so the comma after a kind this build does
+  not read closes inside its identifier's unit (`closed_html`); test_evaluation_import.py pins it with
+  `text_units.led_after_unit`.
 - **LR2b, notices, toasts and unexpected errors** (LR-D2, LR-D7, LR-T, LR-S). Producers return parts: handler refusals
   (operator_access.py:180-186, as Training, Fine-tune and Diagnosis draw them), footer issues
   (version_checker.py:166-215), the listing problem passed as a plain string (training_console.py:1442-1443, through
@@ -686,6 +739,15 @@ the item that finds it.
   saw (a `gr.State`). Measured before keeping it (below). Pages and states for LR1's gate: every page's header and
   footer under a toast, Training's run bar notice, Datasets' Use for training, Models' search; no page raises a toast
   of its own until LR3a and LR4 wire them.)*
+  *(The review of LR2b, 2026-12-07, fixed on `wt/lr-roots`: the guard draws only in a line the listener declares
+  (`progress_on`), else answers with Gradio's error in the safe words, its limits recorded in §6 "Unexpected errors, as
+  built"; Training's Start declares no line yet, so its unexpected error is the Error toast's until LR3a; the away
+  notices' first readings and stop kinds (§6); `.toast-wrap` re-placed as the page scrolls, a press counting only until
+  the focus or the keyboard moves on, and back under the header once no toast is shown; Diagnosis' and the diagnose
+  route's catch-alls; the handlers' own notices (`training_console.notice_html`: Training's Start and Stop, the drawer,
+  Fine-tune's Start) carry the shared live roles; **registry problems** now in parts too
+  (`workspaces.registry_listing_notice`, the one `listing_notice` shape): Datasets' versions, Evaluation data import's
+  workspace line and Test's version line draw the registry listing's notice, its words under Details ›.)*
 - **LR2c, the overflow strategy** (LR-D2, LR-E3). Words beside a control drop whole under its group by CSS first (a
   wrapping row whose last item is the words); the shared `besides()` (shell.py:1732-1796) stays only where CSS cannot
   express the choice and then covers every container, so the flex bases, the `:has(.shep-why-line)` predicates,
@@ -717,6 +779,16 @@ the item that finds it.
   its own failure "Runtime status unavailable: the environment could not be probed." with `logger.exception`.
   Regression: test_runtime_status.py's footer with 0, 1, 2 and 4 issues and a server path and markup in an exception
   reaching neither the footer nor its Details, both logged.)*
+  *(The review of LR2b, 2026-12-07.)* **The open runtime API (R0-RV-SE-4):** each probed module's ``error`` (torch,
+  torch_geometric, the retrieval backends, the PyG native extensions) carried the import's own text in
+  `GET /api/v1/system/runtime`; it says `version_checker.NOT_IMPORTABLE` now and the text goes to the service log.
+  **A test turned red by the footer's new height (R2-TR-1), recorded as found:** the footer is 28.3 px with no issue and
+  29.75 px with one where it was 32 px (1280 wide), which moves the edge of Datasets › Import package…'s body onto a line
+  of text: `test_webui_datasets_packages.py::test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser`
+  fails since 85828a3 at 1280 × 720 under the "none" and "one line" footers with BACKLOG 101's signature
+  (`#shep-ds-pkg-body` fades its last 28 px over no line, "disease" 4 and 2 px below the edge, no cue). Its verdict is
+  kept; it stays red until LR2d's text-line cut and is on LR1's known-defect list. A change to the footer's or the
+  shell's height runs the footer-dependent walks (datasets_packages' "under any footer" walks, the package walk).
 - **LR2f, cascade layers** (LR-E1). One explicit order for Gradio's unlayered CSS, the shared CSS and the page CSS,
   introduced on the pilots' pages only, with their behaviour compared under §5.1's conditions before and after; it is
   judged by that effect, never by a count of `!important` removed. If the order cannot be held, the step reports why
@@ -757,14 +829,17 @@ the item that finds it.
   - *Every page's header (LR2g):* the brand's reserved width is px (`style.BRAND_WIDTH`, 156 px), so
     "SHEPHERD-Advanced" runs under the area switch's first tab; the level-2 tabs and Settings keep a 32 px box
     (`--shep-tab-h`) and their words stand out of it; the two header chips draw over each other.
-  - *Training's run bar (LR3a):* Start and Continue… keep the field row's 41 px box (`--shep-field-box-h`) and their
-    words stand out of it, as do the ▼ markers of More training settings and Model.
-  - *Models, detail and Results (LR3b):* Copy (`button.shep-copy`, 28 px tall) and ↑ Back to the list stand out of
-    their boxes, over the "·" and the row below; Details › summaries (`line-height: 24px`) run over the line under
-    them; the marks (synthetic, not in use) and the Results table's Train/test overlap (R10) summary stand out of
-    their boxes.
-  - *Datasets › Import package… (LR3c):* the import body's Copy runs over its row's mark and model line; stacked, the
-    panel lies under the Workspaces list, below the first view at 1280 × 720.
+  - *Training's run bar (LR3a):* the ▼ markers of More training settings and Model stand out of their boxes (Start and
+    Continue… grow with their words since the review of LR2b, above).
+  - *Models, detail and Results (LR3b):* ↑ Back to the list stands out of its box; the marks (synthetic, not in use)
+    and the Results table's Train/test overlap (R10) summary stand out of their boxes; the Models page's own copies of
+    the summary rule (`.shep-rs-fold`, `.shep-rs-cmp … .shep-rs-gfold`, `.shep-mp-fold`, `line-height: 24px`) go with
+    the page. *(Fixed at the shared root by the review of LR2b, R2-TR-3: the shared Details › summary, record fold and
+    version units' summary take `line-height: 1.5rem` (24 px at the default), and Copy (`button.shep-copy`) and a field
+    row's button (`.shep-field-row > button`, Training's Start and Continue… among them) a `min-height` in place of their
+    px height, so they grow with their words; `test_webui_type_scale` pins both at 16 and 32 px.)*
+  - *Datasets › Import package… (LR3c):* stacked, the panel lies under the Workspaces list, below the first view at
+    1280 × 720 (its Copy grows with its words since the review of LR2b, above).
   - *The help bubble, every page (LR4, the help bubble's move):* its width is still a px measure
     (`help.BUBBLE_MAX_WIDTH`, 320 px), so at 30 px text the operator chip's bubble is 944 px tall and runs 33 px past
     the window's foot at 1850 × 960; its close × stays 20 px beside a 28 px Esc keycap.
