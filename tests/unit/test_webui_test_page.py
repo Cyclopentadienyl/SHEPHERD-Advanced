@@ -3167,7 +3167,10 @@ def test_start_is_dimmed_before_any_click_on_a_server_with_no_usable_gpu(site, m
     assert lead == "This server has no usable GPU, so tests and model loads cannot run here."
     assert "SHEPHERD_" not in " ".join([lead, *body])
     assert ref.startswith("Ref: SHEPHERD_DEVICE=cpu when the service starts, for development")
-    assert "Stop service" not in text and budget_problems(text, TEXT_BUDGET) == ()
+    assert "Stop service" not in text
+    from tests.fixtures.review import copy_review
+
+    copy_review("help-budget", "help text no-gpu", budget_problems(text, TEXT_BUDGET))
     _demo, _ctx, registry = _page_component()
     assert tp.r.NO_GPU_HELP[0] in registry
     # Development: the CPU set when the service starts, and Start as before.
@@ -5302,6 +5305,7 @@ def test_the_pages_help_texts_meet_the_text_budget():
     `help.sentence_items`: it is kept as written, never reworded here."""
     from src.evaluation.caveats import mode_note
     from src.webui.components.help import TEXT_BUDGET, budget_notes, budget_problems
+    from tests.fixtures.review import copy_review
 
     texts = {**{k: v for k, (_t, v) in tp.FIELD_HELP.items()},
              **{k: v for k, (_t, v) in tp.TOPIC_HELP.items()}}
@@ -5310,8 +5314,9 @@ def test_the_pages_help_texts_meet_the_text_budget():
         if key in governed:
             assert text == sentence_items(mode_note(governed[key])), key
             continue
-        assert budget_problems(text, TEXT_BUDGET) == (), (key, budget_problems(text, TEXT_BUDGET))
-        assert budget_notes(text, TEXT_BUDGET) == (), key
+        # The budget and its notes are copy review (LR-S O1): reported, never failing.
+        copy_review("help-budget", f"help text {key}",
+                    budget_problems(text, TEXT_BUDGET) + budget_notes(text, TEXT_BUDGET))
 
 
 def test_the_measurement_options_follow_the_model_and_the_chosen_versions_kind(

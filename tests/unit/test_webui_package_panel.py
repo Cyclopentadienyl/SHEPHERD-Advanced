@@ -180,16 +180,25 @@ def test_no_word_constant_holds_a_mark_a_semicolon_or_a_word_a_message_never_say
                   (*pp.EXPORT_STAGE_WORDS, *pp.IMPORT_STAGE_WORDS)})
     texts.update({f"NEXT {key}": words for key, words in
                   (*pp.EXPORT_NEXT.items(), *pp.IMPORT_NEXT.items())})
+    from tests.fixtures.review import copy_review
+
     assert len(texts) > 80
     for name, text in texts.items():
-        assert ";" not in text and not h.NOT_SAID.search(text), name
+        # A semicolon, a word a message never says and a length are copy review (LR-S O1):
+        # reported, never failing. A status mark written into the words is the renderer's to
+        # draw (the gate's: status by its mark, I.12).
+        copy_review("semicolons", name, [f"a semicolon: {text}"] if ";" in text else [])
+        said = h.NOT_SAID.search(text)
+        copy_review("banned-words", name, [f"{said.group(0)!r} in {text!r}"] if said else [])
         assert not re.search("[●○▲✕]", text), name
-        for sentence in re.split(r"(?<=[.!?])\s+", text):
-            assert len(sentence.split()) <= 20, (name, sentence)
+        copy_review("lengths", name, [f"a sentence of {len(sentence.split())} words (at most 20): {sentence}"
+                                      for sentence in re.split(r"(?<=[.!?])\s+", text)
+                                      if len(sentence.split()) > 20])
     for name in ("IMPORT", "EXPORT", "EXPORT_MODEL", "IMPORT_GO", "EXPORT_GO", "IMPORT_AGAIN",
                  "EXPORT_AGAIN", "CANCEL_IMPORT", "CANCEL_EXPORT", "CLOSE", "LOOK_AGAIN",
                  "CHOOSE_ANOTHER", "SHOW_IN_MODELS", "SHOW_THEM_IN_MODELS"):
-        assert len(getattr(pp, name).split()) <= 5, name
+        words = len(getattr(pp, name).split())
+        copy_review("lengths", name, [f"a phrase of {words} words (at most 5)"] if words > 5 else [])
 
 
 def test_the_words_built_from_counts_say_one_and_many():
@@ -215,8 +224,11 @@ TOPICS = ("datasets-package", "datasets-package-state", "datasets-import-results
 
 def test_the_six_topics_are_within_the_text_budget_and_say_what_i12_settles():
     assert tuple(pp.TOPIC_HELP) == TOPICS
+    from tests.fixtures.review import copy_review
+
     for key, (title, text) in pp.TOPIC_HELP.items():
-        assert title and h.budget_problems(text, h.TEXT_BUDGET) == (), key
+        assert title, key
+        copy_review("help-budget", f"help text {key}", h.budget_problems(text, h.TEXT_BUDGET))
     package = pp.TOPIC_HELP["datasets-package"][1]
     # I.12 item 14: read on Models' aside, the item no longer points at itself.
     assert "- Test results go only from Models, when their box is ticked." in package
@@ -236,7 +248,9 @@ def test_the_package_help_says_where_an_operator_reads_the_transfer_folders_full
     Fails before D2 (the help named no place)."""
     package = pp.TOPIC_HELP["datasets-package"][1]
     assert "- Settings › Data locations shows the transfer folder's full path." in package
-    assert h.budget_problems(package, h.TEXT_BUDGET) == ()
+    from tests.fixtures.review import copy_review
+
+    copy_review("help-budget", "help text datasets-package", h.budget_problems(package, h.TEXT_BUDGET))
     facts = SimpleNamespace(drive_name="STICK", folder_name="shepherd", free_bytes=31_200 * 10**6)
     assert _plain(pp.folder_words(facts)) == "Drive STICK, folder shepherd · 31.2 GB free"
 

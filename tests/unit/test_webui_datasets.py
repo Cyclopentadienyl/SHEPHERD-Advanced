@@ -315,7 +315,9 @@ def test_the_first_panel_is_titled_by_its_content_and_defines_nothing(root, monk
     # field name, within the help budget (the skill's §7).
     assert not hasattr(dsp, "FOOTNOTE")
     text = dsp.PAGE_HELP["datasets-in-use"][1]
-    assert h.budget_problems(text) == ()
+    from tests.fixtures.review import copy_review
+
+    copy_review("help-budget", "help text datasets-in-use", h.budget_problems(text))
     for internal in ("current_data_dir", "workspace_build", ".json", "Ref:"):
         assert internal not in text, internal
     assert "gated" not in dsp.USE_NOTE and "Start" not in dsp.USE_NOTE

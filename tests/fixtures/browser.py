@@ -94,6 +94,15 @@ but one, which is drawn as at the floor (``check``'s ``floor``: the layout
 pass's marks, the frame, the document's scroll), and ``in-view`` and
 ``sideways-scroll`` hold at or above it.
 
+**Two classes of finding** (LR1a; the WebUI skill's §12, LR-D4, LR-S O1 and O2;
+`tests.fixtures.review`): each rule of `layout_findings`, `ui_findings` and
+`repeat_findings` is the gate's or visual review's (copy review included),
+`review.RULES`. `layout_problems`, `ui_problems` and `repeat_problems` return
+the gate's lines, which a test holds at zero, and write each review finding to
+the walk's report (``review.jsonl`` beside its stops, named in each stop with
+its screenshot, state and condition) and the run's, never failing and never
+dropped. The floor rule's branch below the floor is retired (LR-S O3, O5).
+
 Module: tests/fixtures/browser.py
 """
 from __future__ import annotations
@@ -1907,7 +1916,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
   await page.waitForSelector('#shep-chips .shep-chip', { timeout: 60000 });
   await idle();
   const shots = process.argv[4] || null;
-  const out = [];
+  const out = [], taken = {};
   let shown = null;
   for (const [i, stop] of stops.entries()) {
     const [w, h] = stop.size;
@@ -1923,6 +1932,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
     const held = await settle();
     const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames };
     if (stop.tag) { seen.tag = stop.tag; }
+    if (stop.condition) { seen.condition = stop.condition; }
     if (held.frames < 0) { seen.restless = { moved: held.moved, marks: held.marks }; }
     if (stop.open) { seen.open = stop.open.shown; }
     // A drawer opened with a row chosen (`stop.open.pick`): the chosen model whose facts it drew,
@@ -1935,8 +1945,13 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
     if (stop.check !== false) {
       seen.check = await page.evaluate(() => window.__shepLook.check());
       seen.repeats = await page.evaluate(() => window.__shepLook.repeats());
-      const name = `${stop.page}${stop.tag ? '_' + stop.tag : ''}${stop.open ? '_' + stop.open.shown.replace(/[^\w-]/g, '') : ''}_${w}x${h}`;
-      if (shots) { await page.screenshot({ path: `${shots}/${name}.png` }); }
+      // A stop's screenshot by its page, tag, drawer and size; a name the walk took before (the
+      // owner's window walked again at the end) gets its count, so no shot is written over and
+      // each review entry names its own stop's (`review.record`).
+      const base = `${stop.page}${stop.tag ? '_' + stop.tag : ''}${stop.open ? '_' + stop.open.shown.replace(/[^\w-]/g, '') : ''}_${w}x${h}`;
+      taken[base] = (taken[base] || 0) + 1;
+      const name = taken[base] > 1 ? `${base}_${taken[base]}` : base;
+      if (shots) { await page.screenshot({ path: `${shots}/${name}.png` }); seen.shot = `${shots}/${name}.png`; }
       if (stop.focus !== false) {
         await page.keyboard.press('Tab');
         seen.focus = await page.evaluate((scope) => window.__shepLook.focusWalk(scope), stop.open ? stop.open.shown : null);
@@ -1975,7 +1990,7 @@ def walk_limit(stops: list[dict[str, Any]]) -> int:
 def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
             extra_js: str | None = None, shots: Path | None = None,
             timeout: int | None = None, headers: dict[str, str] | None = None,
-            device_scale: float = 1) -> list[dict[str, Any]]:
+            device_scale: float = 1, state: str | None = None) -> list[dict[str, Any]]:
     """Walk the dashboard at `page_url` through `stops` (each ``{"size":
     [w, h], "page": id}``, with ``"check": false``, ``"options": true`` or
     ``"open": {...}`` where wanted; in order, `UI_WALK_JS`) and return what
@@ -1985,7 +2000,13 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     checked stop (``<page>_<w>x<h>.png``); `headers`, sent with every
     request the walk's browser makes (`READ_ONLY_HEADERS`); `device_scale`,
     the device pixels per CSS pixel (2: a high-DPI screen); `timeout`, the
-    walk's limit in seconds, by default its stops' (`walk_limit`)."""
+    walk's limit in seconds, by default its stops' (`walk_limit`); `state`, the
+    world the page serves (`WALK_STATES`, ``configured``), named in each stop.
+    **The review report** (`review`): each stop names the walk's own report
+    (``report``, ``review.jsonl`` in `tmp_path`), the screenshot it took
+    (``shot``), its `state` and its condition (``condition``, a stop's own or
+    the baseline), so a review finding of its rules is written there with them
+    (`review.record`; `review.walk_review` reads them back)."""
     script = (UI_WALK_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
               .replace("__EXTRA_JS__", extra_js or "null")
@@ -1994,7 +2015,13 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     plan = tmp_path / "stops.json"
     plan.write_text(json.dumps(stops), encoding="utf-8")
     args = [page_url, str(plan)] + ([str(shots)] if shots else [])
-    return run_node(script, tmp_path, *args, timeout=timeout or walk_limit(stops))
+    seen = run_node(script, tmp_path, *args, timeout=timeout or walk_limit(stops))
+    for stop in seen:
+        stop.setdefault("condition", "baseline")
+        stop["report"] = str(Path(tmp_path) / "review.jsonl")
+        if state is not None:
+            stop["state"] = state
+    return seen
 
 
 #: **The stage hint each research page shows** (`shell.STAGES`, pinned here
@@ -2006,90 +2033,116 @@ STAGE_HINTS = {"datasets": "Stage: Prepare", "training": "Stage: Prepare", "fine
 TYPE_SIZES, TYPE_WEIGHTS = {"14", "15", "20"}, {"400", "600"}
 
 
-def ui_problems(seen: list[dict[str, Any]]) -> list[str]:
-    """What the shared UI measurement check finds in a walk (`walk_ui`), one
-    line per problem, ``"<size> <page>: <what>"``; empty when every stop
-    passes:
+#: **The shared UI measurement check's rules** (`ui_findings`), each in one of the skill's §12
+#: classes (`review.RULES`): the gate's ``page-sideways``, ``region-nested``,
+#: ``regions-per-area``, ``focus-covered``, ``focus-cue``, ``text-floor``, ``field-border``,
+#: ``label-cut`` and ``stage-hint``; copy review's ``type-scale``, ``upper-case``,
+#: ``label-styles`` and ``option-separators``.
+UI_RULES = ("page-sideways", "region-nested", "regions-per-area", "focus-covered", "focus-cue",
+            "text-floor", "type-scale", "upper-case", "field-border", "label-styles", "label-cut",
+            "stage-hint", "option-separators")
 
-    - the page scrolls sideways;
-    - a scroll region inside another one (the page included), or two in one
-      area (a panel, or an area a page marks inside one, ``shep-area``): one
-      scroll region per area;
-    - a focused control out of view, or with anything but another control's
-      own overlay over its centre;
-    - text under 14 px, a size or weight outside the type scale, text drawn
-      upper case;
-    - an enabled field's border, or a control's focus cue, under 3:1;
-    - field labels drawn in more than one style on a page, or a label its
-      field cuts (a box squeezed under its label's width);
-    - on a research page, no stage hint, or one whose words are not its
-      page's stage (`STAGE_HINTS`), that runs out of the research pages'
-      row, lies over a tab, is cut, sits inside the tablist, is drawn under
-      14 px or could be taken for a control; on Diagnosis or Settings, a
-      stage hint drawn;
-    - a choice or a select's option with more than one " · "."""
-    problems: list[str] = []
+
+def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """**What the shared UI measurement check finds in a walk** (`walk_ui`), every finding as
+    an entry of its rule's class (`UI_RULES`, `review.finding`; its line ``"<size> <page>:
+    <what>"``):
+
+    - ``page-sideways``: the page scrolls sideways;
+    - ``region-nested``, ``regions-per-area``: a scroll region inside another one (the page
+      included), or two in one area (a panel, or an area a page marks inside one,
+      ``shep-area``): one scroll region per area;
+    - ``focus-covered``: a focused control out of view, or with anything but another control's
+      own overlay over its centre (`document.elementsFromPoint`);
+    - ``text-floor``: text under 14 px; ``type-scale`` (copy review): a size or weight outside
+      the type scale; ``upper-case`` (copy review): text drawn upper case;
+    - ``field-border``, ``focus-cue``: an enabled field's border, or a control's focus cue,
+      under 3:1;
+    - ``label-styles`` (copy review): field labels drawn in more than one style on a page;
+      ``label-cut``: a label its field cuts (a box squeezed under its label's width);
+    - ``stage-hint``: on a research page, no stage hint, or one whose words are not its
+      page's stage (`STAGE_HINTS`), that runs out of the research pages' row, lies over a tab,
+      is cut, sits inside the tablist, is drawn under 14 px or could be taken for a control; on
+      Diagnosis or Settings, a stage hint drawn;
+    - ``option-separators`` (copy review): a choice or a select's option with more than one
+      " · "."""
+    from tests.fixtures.review import finding
+
+    out: list[dict[str, Any]] = []
     for stop in (s for s in seen if "check" in s):
         where = " ".join(p for p in (stop["size"], stop["page"], stop.get("tag")) if p)
         check = stop["check"]
 
-        def found(what: str, where: str = where) -> None:
-            problems.append(f"{where}: {what}")
+        def found(rule: str, what: str, where: str = where, stop: dict = stop) -> None:
+            out.append(finding(rule, what, where=where, line=f"{where}: {what}", stop=stop))
 
         if check["overX"] > 0:
-            found(f"the page scrolls sideways by {check['overX']} px")
+            found("page-sideways", f"the page scrolls sideways by {check['overX']} px")
         areas: dict[str, list[str]] = {}
         for region in check["regions"]:
             areas.setdefault(region["area"], []).append(region["name"])
             if region["inside"]:
-                found(f"scroll region {region['name']} inside {region['inside']}")
+                found("region-nested", f"scroll region {region['name']} inside {region['inside']}")
         for area, names in areas.items():
             if len(names) > 1:
-                found(f"{len(names)} scroll regions in {area}: {names}")
+                found("regions-per-area", f"{len(names)} scroll regions in {area}: {names}")
         for what in stop["focus"]["covered"]:
-            found(f"focused {what}")
+            found("focus-covered", f"focused {what}")
         for what in stop["focus"]["cues"]:
-            found(f"focus cue under 3:1: {what}")
+            found("focus-cue", f"focus cue under 3:1: {what}")
         type_ = check["type"]
         for text in type_["small"]:
-            found(f"text under 14 px: {text}")
+            found("text-floor", f"text under 14 px: {text}")
         for pair, facts in type_["pairs"].items():
             size, weight = pair.split("/")
             if size not in TYPE_SIZES or weight not in TYPE_WEIGHTS:
-                found(f"{pair} outside the type scale: {facts['ex']}")
+                found("type-scale", f"{pair} outside the type scale: {facts['ex']}")
         if type_["upper"]:
-            found(f"text drawn upper case: {type_['upper'][:4]}")
+            found("upper-case", f"text drawn upper case: {type_['upper'][:4]}")
         for field in check["fields"]:
             if not field["disabled"] and field["ratio"] < 3:
-                found(f"field border {field['ratio']}:1 ({field['id']})")
+                found("field-border", f"field border {field['ratio']}:1 ({field['id']})")
         styles = {tuple(label["style"]) for label in check["labels"]}
         if len(styles) > 1:
-            found(f"field labels in {len(styles)} styles: {sorted(styles)}")
+            found("label-styles", f"field labels in {len(styles)} styles: {sorted(styles)}")
         for label in check["labels"]:
             if label.get("cut"):
-                found(f"field label {label['text']!r} cut by its field")
+                found("label-cut", f"field label {label['text']!r} cut by its field")
         hint, want = check["stage"], STAGE_HINTS.get(stop["page"])
         if want is None and hint is not None:
-            found(f"a stage hint drawn off the research pages: {hint}")
+            found("stage-hint", f"a stage hint drawn off the research pages: {hint}")
         elif want is not None and hint is None:
-            found("no stage hint drawn")
+            found("stage-hint", "no stage hint drawn")
         elif hint is not None and (hint["words"] != want or not hint["inRow"] or hint["overTab"]
                                    or hint["cut"] or hint["inTablist"] or hint["size"] < 14
                                    or hint["control"]):
-            found(f"stage hint not plain text inside the row, off the tabs, saying {want!r}: {hint}")
+            found("stage-hint", f"stage hint not plain text inside the row, off the tabs, saying {want!r}: {hint}")
         for words in (*check["choices"], *stop.get("options", ())):
             if words.count(" · ") > 1:
-                found(f"more than one ' · ' in {words!r}")
-    return problems
+                found("option-separators", f"more than one ' · ' in {words!r}")
+    return out
+
+
+def ui_problems(seen: list[dict[str, Any]]) -> list[str]:
+    """**The shared UI measurement check's gate** (`ui_findings`): one line per gate finding,
+    ``"<size> <page>: <what>"``, empty when every stop passes; its copy-review findings (the
+    type scale, upper case, label styles, an option's separators) are written to the review
+    report (`review.gate_lines`), never failing and never dropped."""
+    from tests.fixtures.review import gate_lines
+
+    return gate_lines(ui_findings(seen))
 
 
 #: **The layout rules** (the UI sweep of 2026-11-22; `LOOK_JS`'s ``layout``, each
-#: relative to what is drawn): the key of each, as `layout_problems` names it.
+#: relative to what is drawn): the key of each, as `layout_problems` names it, each in one of
+#: the skill's §12 classes (`review.RULES`). ``tab-groups`` (the tabs' order and the tablist's
+#: content, gate) also finds ``tab-lines`` (the tabs on more than one line, a separator at a
+#: line's start: visual review), which can be asked alone.
 LAYOUT_RULES = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-group", "edge",
-                "clipped", "empty-region", "help-on-page", "notice-repeat", "tab-groups", "in-view",
-                "scroll-cue", "wrap-end", "disabled-reason", "token-break", "sep-end", "chain-break",
-                "row-top", "row-control-top", "row-height", "sideways-scroll", "floor", "edge-heading",
-                "reason-repeat", "pointer-words", "dimmed-words", "settle")
+                "clipped", "empty-region", "help-on-page", "notice-repeat", "tab-groups", "tab-lines",
+                "in-view", "scroll-cue", "wrap-end", "disabled-reason", "token-break", "sep-end",
+                "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "floor",
+                "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle")
 _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap", "orphan": "orphan",
                 "centred": "centred", "split-group": "split", "edge": "edge", "clipped": "clipped",
                 "empty-region": "empty", "help-on-page": "help", "scroll-cue": "cue",
@@ -2136,14 +2189,16 @@ def at_floor(size: str) -> bool:
     return effective_size(size) == (w, h)
 
 
-def layout_problems(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_RULES,
-                    pages: tuple[str, ...] | None = None) -> list[str]:
-    """**What the layout rules find in a walk** (`walk_ui`; `LOOK_JS`'s
-    ``layout``), one line per finding, ``"<size> <page>: <rule>: <what>"``,
-    for the `rules` asked (all, `LAYOUT_RULES`, by default) and the `pages`
-    asked (every page walked by default). Not part of `ui_problems` yet: the
-    shared walk holds these at zero once every page is laid out again (the
-    sweep's integration); a page's lane runs them on its own pages:
+def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_RULES,
+                    pages: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """**What the layout rules find in a walk** (`walk_ui`; `LOOK_JS`'s ``layout``), every
+    finding as an entry of its rule's class (`review.RULES`, `review.finding`; its line
+    ``"<size> <page>: <rule>: <what>"``), for the `rules` asked (all, `LAYOUT_RULES`, by
+    default) and the `pages` asked (every page walked by default). The gate's rules are
+    narrow-box, overlap, clipped, empty-region, help-on-page, tab-groups, in-view, scroll-cue,
+    disabled-reason, token-break, chain-break, sideways-scroll, floor, pointer-words,
+    dimmed-words and settle; the others are visual review (`layout_problems` fails on the
+    first and reports the others):
 
     - ``beside``: a text block drawn on two or more lines beside a field or button of its panel
       (or of its bar, outside every panel);
@@ -2161,10 +2216,9 @@ def layout_problems(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``empty-region``: a panel with nothing under its header;
     - ``help-on-page``: a help text drawn outside the bubble;
     - ``notice-repeat``: a notice key drawn more than once on one screen;
-    - ``tab-groups``: the research tabs on more than one line (at or above the display floor
-      they sit on one; below it the row is drawn as at the floor), a separator drawn at a
-      line's start, anything but a tab in the tablist, a focus stop that is not a tab, or the
-      tabs out of `RESEARCH_PAGES`' order;
+    - ``tab-groups``: anything but a tab in the tablist, a focus stop that is not a tab, or the
+      tabs out of `RESEARCH_PAGES`' order; and, as ``tab-lines`` (visual review, also asked
+      alone), the research tabs on more than one line or a separator drawn at a line's start;
     - ``in-view`` (at every window at or above the display floor, `at_floor`): a control or a
       text line of the page drawn past the window's bottom or right edge that no scroll region in
       view holds;
@@ -2215,93 +2269,80 @@ def layout_problems(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``floor`` (the floor of the arrangement the window takes, `effective_size`: the display
       floor, `floor_size`, where a window wider than tall tries side by side; elsewhere
       `style.STACK_FLOOR_WIDTH` wide, with no height floor): at or above it, the document never
-      scrolls sideways and, side by side, never at all (the frame never scrolls); below it in
-      either axis, the layout pass's marks (side or stack, short, the
-      header's classes, each box marked narrow, folded or alone) and the frame are those of the
-      stop of the same page and drawer at the area the window is drawn at (raised to its
-      arrangement's floor), and the document scrolls in each axis the window is under that
-      floor (drawn as at the floor, never shrunk);
+      scrolls sideways and, side by side, never at all (the frame never scrolls). Its branch
+      below the floor (a window under it drawn as at the floor, its marks and frame the floor
+      stop's, the document scrolling) and its stacked floor are retired (LR-S O3 and O5, the
+      PLAN's §5.2): their replacement, no window drawn larger than itself and the 320 CSS px
+      reflow, is LR2g's;
     - ``settle`` (the L8 LOOK5's L8-1: Training's fold opened and closed about 24 times a second
       at 1050 x 1100 with no input, and the walk measured it anyway): what the page draws (its
       arrangement, the document's size, its panels' boxes) never held still over three frames in
       the walk's 120, with what kept moving and the marks set most meanwhile."""
     from src.webui.shell import RESEARCH_PAGES
+    from tests.fixtures.review import finding
 
-    problems: list[str] = []
+    out: list[dict[str, Any]] = []
     measured = [s for s in seen if "check" in s and "layout" in s["check"]]
-
-    def same(stop: dict[str, Any], size: str) -> tuple:
-        return size, stop["page"], stop.get("tag"), stop.get("open"), bool(stop.get("picked"))
-
-    # Each stop drawn at its own window, by where it was drawn: a stop below its arrangement's
-    # floor is compared with the stop at the area it is drawn at (the sweep's L7 check, C6: a
-    # portrait window takes the stacked arrangement, never the side-by-side floor's marks).
-    at_area = {same(s, s["size"]): s["check"].get("floor") for s in measured if at_floor(s["size"])}
     for stop in measured:
         if pages is not None and stop["page"] not in pages:
             continue
         where = " ".join(p for p in (stop["size"], stop["page"], stop.get("tag"), stop.get("open")) if p)
-        found = stop["check"]["layout"]
+
+        def found(rule: str, what: str, where: str = where, stop: dict = stop) -> None:
+            out.append(finding(rule, what, where=where, stop=stop))
+
+        layout = stop["check"]["layout"]
         for rule in rules:
             if rule in _LAYOUT_KEYS:
-                for what in found.get(_LAYOUT_KEYS[rule], ()):
-                    problems.append(f"{where}: {rule}: {what}")
+                for what in layout.get(_LAYOUT_KEYS[rule], ()):
+                    found(rule, what)
             if rule in _AT_FLOOR_KEYS and at_floor(stop["size"]):
-                for what in found.get(_AT_FLOOR_KEYS[rule], ()):
-                    problems.append(f"{where}: {rule}: {what}")
+                for what in layout.get(_AT_FLOOR_KEYS[rule], ()):
+                    found(rule, what)
         facts = stop["check"].get("floor")
-        if "floor" in rules and facts is not None:
-            w, h = (int(n) for n in stop["size"].split("x"))
-            if at_floor(stop["size"]):
-                if facts["scroll"][0] > 0:
-                    problems.append(f"{where}: floor: the document scrolls sideways by {facts['scroll'][0]} px")
-                if facts["layout"] == "side" and facts["scroll"][1] > 0:
-                    problems.append(f"{where}: floor: side by side, the document scrolls by "
-                                    f"{facts['scroll'][1]} px (the frame scrolls)")
-            else:
-                ew, eh = effective_size(stop["size"])
-                ref = at_area.get(same(stop, f"{ew}x{eh}"))
-                if ref is None:
-                    problems.append(f"{where}: floor: below its arrangement's floor, and no stop at the "
-                                    f"area it is drawn at ({ew}x{eh}) of the same page and drawer to compare")
-                else:
-                    for key in ("layout", "short", "header", "marked"):
-                        if facts[key] != ref[key]:
-                            problems.append(f"{where}: floor: {key} {facts[key]} where {ew}x{eh}'s is {ref[key]}")
-                    if any(abs(a - b) > 1 for a, b in zip(facts["frame"], ref["frame"])):
-                        problems.append(f"{where}: floor: the frame drawn {facts['frame']} where {ew}x{eh}'s "
-                                        f"is {ref['frame']}")
-                for axis, short, room in ((0, w < ew, "narrower"), (1, h < eh, "shorter")):
-                    if short and facts["scroll"][axis] <= 0:
-                        problems.append(f"{where}: floor: {room} than its floor and the document does not "
-                                        "scroll that way (the layout shrank to the window)")
+        if "floor" in rules and facts is not None and at_floor(stop["size"]):
+            if facts["scroll"][0] > 0:
+                found("floor", f"the document scrolls sideways by {facts['scroll'][0]} px")
+            if facts["layout"] == "side" and facts["scroll"][1] > 0:
+                found("floor", f"side by side, the document scrolls by {facts['scroll'][1]} px "
+                               "(the frame scrolls)")
         if "settle" in rules and stop.get("frames", 0) < 0:
             restless = stop.get("restless", {})
-            problems.append(f"{where}: settle: what the page draws never held still over three frames "
+            found("settle", "what the page draws never held still over three frames "
                             f"(moving: {restless.get('moved')}; set most: {restless.get('marks')})")
         if "reason-repeat" in rules:
-            for key, times in found.get("reasons", {}).items():
+            for key, times in layout.get("reasons", {}).items():
                 if times > 1:
-                    problems.append(f"{where}: reason-repeat: {key} said {times} times")
+                    found("reason-repeat", f"{key} said {times} times")
         elif "notice-repeat" in rules:
-            for key, times in found.get("notices", {}).items():
+            for key, times in layout.get("notices", {}).items():
                 if times > 1:
-                    problems.append(f"{where}: notice-repeat: {key} drawn {times} times")
-        tabs = found.get("tabs")
-        if "tab-groups" in rules and tabs:
+                    found("notice-repeat", f"{key} drawn {times} times")
+        tabs = layout.get("tabs")
+        if tabs and "tab-groups" in rules:
             order = [page for line in tabs["lines"] for page in line]
             if order != list(RESEARCH_PAGES):
-                problems.append(f"{where}: tab-groups: tabs in the order {order}")
+                found("tab-groups", f"tabs in the order {order}")
+            for other in (*tabs["others"], *tabs["focusable"]):
+                found("tab-groups", f"{other} in the tablist")
+        if tabs and ("tab-groups" in rules or "tab-lines" in rules):
             if len(tabs["lines"]) > 1:
-                problems.append(f"{where}: tab-groups: the research tabs take {len(tabs['lines'])} lines "
-                                f"{tabs['lines']}")
+                found("tab-lines", f"the research tabs take {len(tabs['lines'])} lines {tabs['lines']}")
             for sep in tabs["seps"]:
                 if sep["lineStart"]:
-                    problems.append(f"{where}: tab-groups: a separator before {sep['tab']} drawn at a "
-                                    "line's start")
-            for other in (*tabs["others"], *tabs["focusable"]):
-                problems.append(f"{where}: tab-groups: {other} in the tablist")
-    return problems
+                    found("tab-lines", f"a separator before {sep['tab']} drawn at a line's start")
+    return out
+
+
+def layout_problems(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_RULES,
+                    pages: tuple[str, ...] | None = None) -> list[str]:
+    """**The layout rules' gate** (`layout_findings`, the skill's §12): one line per gate
+    finding of the `rules` and `pages` asked, ``"<size> <page>: <rule>: <what>"``, empty when
+    none; the visual-review findings among them are written to the review report
+    (`review.gate_lines`: the walk's own and the run's), never failing and never dropped."""
+    from tests.fixtures.review import gate_lines
+
+    return gate_lines(layout_findings(seen, rules, pages))
 
 
 #: **The states a walk can serve** (`state_settings`): ``first_use`` (no
@@ -2365,7 +2406,7 @@ def walk_state(state: str, tmp_path: Path, stops: list[dict[str, Any]], *,
     root = Path(tmp_path)
     settings = state_settings(state, root / "data")
     with served_service(root / "service", settings) as page:
-        return walk_ui(page, root, stops, shots=shots, extra_js=extra_js, timeout=timeout)
+        return walk_ui(page, root, stops, shots=shots, extra_js=extra_js, timeout=timeout, state=state)
 
 
 #: **What the shared model list's tree shows, read where the browser draws it**
@@ -2421,21 +2462,36 @@ TREE_JS = r"""
 """
 
 
-def repeat_problems(seen: list[dict[str, Any]], allowed: dict[str, int] | None = None) -> list[str]:
+def repeat_findings(seen: list[dict[str, Any]], allowed: dict[str, int] | None = None) -> list[dict[str, Any]]:
     """**A fact said more than once on one screen** (the WebUI skill's §1.2
     and §12; INT-AUDIT, B27-5), from a walk (`walk_ui`): each fingerprint a
     checked stop drew (``repeats``) said more times than once, or than
     `allowed` gives its page (a page whose second place has a reason the
-    caller states), one line each, ``"<size> <page>: fingerprint <hex> said
-    <n> times"``; empty when every screen says each once."""
+    caller states), as a ``fingerprint-repeat`` entry (visual review: a repeat
+    is delivered with its reason, the PLAN's §5.2), its line ``"<size> <page>:
+    fingerprint <hex> said <n> times"``."""
+    from tests.fixtures.review import finding
+
     allowed = allowed or {}
-    problems: list[str] = []
+    out: list[dict[str, Any]] = []
     for stop in (s for s in seen if "repeats" in s):
         where = " ".join(p for p in (stop["size"], stop["page"], stop.get("tag"), stop.get("open")) if p)
         for fact, times in stop["repeats"].items():
             if times > allowed.get(stop["page"], 1):
-                problems.append(f"{where}: fingerprint {fact} said {times} times")
-    return problems
+                what = f"fingerprint {fact} said {times} times"
+                out.append(finding("fingerprint-repeat", what, where=where, line=f"{where}: {what}", stop=stop))
+    return out
+
+
+def repeat_problems(seen: list[dict[str, Any]], allowed: dict[str, int] | None = None) -> list[str]:
+    """**The repeat count's gate** (`repeat_findings`): none of its findings is the gate's (a
+    repeated fact is visual review, delivered with its reason, the PLAN's §5.2), so it returns
+    no line; each repeat is written to the review report (`review.gate_lines`), never dropped.
+    A whole statement drawn twice where it misleads is the gate's, found by a relation of its
+    own (LR1c)."""
+    from tests.fixtures.review import gate_lines
+
+    return gate_lines(repeat_findings(seen, allowed))
 
 
 def _said(stderr: str) -> str:
@@ -2466,6 +2522,8 @@ def run_node(script: str, tmp_path: Path, *args: str, timeout: int = 400) -> Any
 
 
 __all__ = ["LAYOUT_RULES", "LAYOUT_SIZES", "LOOK_JS", "PTR_SIZES", "QUEUE_JS", "READ_ONLY_HEADERS",
-           "STAGE_HINTS", "TREE_JS", "TYPE_SIZES", "TYPE_WEIGHTS", "UI_PAGES", "UI_SIZES", "UI_WALK_JS",
-           "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size", "floor_size", "layout_problems", "layout_stops", "node_with_playwright", "repeat_problems",
-           "run_node", "state_settings", "ui_problems", "walk_limit", "walk_state", "walk_ui"]
+           "STAGE_HINTS", "TREE_JS", "TYPE_SIZES", "TYPE_WEIGHTS", "UI_PAGES", "UI_RULES", "UI_SIZES",
+           "UI_WALK_JS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
+           "floor_size", "layout_findings", "layout_problems", "layout_stops", "node_with_playwright",
+           "repeat_findings", "repeat_problems", "run_node", "state_settings", "ui_findings", "ui_problems",
+           "walk_limit", "walk_state", "walk_ui"]

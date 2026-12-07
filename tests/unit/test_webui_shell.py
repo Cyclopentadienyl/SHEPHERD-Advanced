@@ -3135,6 +3135,9 @@ def test_every_page_at_every_size_passes_the_ui_measurement_check(ui_walk):
       tablist, at 14 px or more and nothing a control would be (the
       stage-hint package, N2, N5, N6); on Diagnosis and Settings none;
     - no choice or select option with more than one " · ".
+    Since LR1a the type scale's sizes and weights, upper case, the label styles and an option's
+    separators are copy review (LR-S O1): written to the review report, never failing; the 14 px
+    floor, the contrasts, the cut label and the rest above stay the gate's.
     It failed before T04's measure part on the browser's own focus ring (the
     accent buttons' a faint grey) on every page and on Diagnosis' Top-K and
     Explanations ⓘ, which their own bubble covered (since the Options grid,
@@ -3616,7 +3619,9 @@ def test_each_fingerprint_is_said_once_on_a_screen(ui_walk):
     `_SAID_TWICE` gives the second place's reason. The Diagnosis load drawer
     is counted apart: its dataset fingerprint is said by its workspace line
     and by each row on this base (B27-5; the shared model list's lane says
-    it once)."""
+    it once). Since LR1a a repeat is visual review (the PLAN's §5.2): each is
+    written to the review report with its stop and screenshot, never failing
+    (`repeat_problems` has no gate line)."""
     from tests.fixtures.browser import repeat_problems
 
     counted = [s for s in ui_walk if "repeats" in s and s.get("open") != "#shep-dx-change"]
@@ -6591,17 +6596,21 @@ def test_the_reason_repeat_rule_finds_a_causes_reason_said_twice_on_one_screen(r
     block of the page both say its condition in D8's short words (read-only Settings said
     "forwarded by a proxy" three times: the chip, the notice and the runtime foot). A notice drawn
     once (``registry``) passes. Asked with ``notice-repeat``, a notice is said once, by
-    ``reason-repeat``."""
-    from tests.fixtures.browser import layout_problems
+    ``reason-repeat``. Both are visual review (LR1a; LR-S O2): found and reported, never the
+    gate's."""
+    from tests.fixtures.browser import layout_findings
+    from tests.fixtures.review import VISUAL, review_lines
 
     found = reason_rules_seen
     assert found["reasons"].get("workspaces_root") == 2 and found["reasons"].get("d8") == 2, found["reasons"]
     assert found["reasons"].get("registry") == 1, found["reasons"]
     stop = [{"size": "1850x960", "page": "settings", "check": {"layout": found}}]
-    assert sorted(layout_problems(stop, rules=("notice-repeat", "reason-repeat"))) == [
+    both = layout_findings(stop, rules=("notice-repeat", "reason-repeat"))
+    assert {f["class"] for f in both} == {VISUAL}, both
+    assert sorted(review_lines(both)) == [
         "1850x960 settings: reason-repeat: d8 said 2 times",
         "1850x960 settings: reason-repeat: workspaces_root said 2 times"]
-    assert layout_problems(stop, rules=("notice-repeat",)) == [
+    assert review_lines(layout_findings(stop, rules=("notice-repeat",))) == [
         "1850x960 settings: notice-repeat: workspaces_root drawn 2 times"]
 
 
@@ -6634,15 +6643,18 @@ def test_the_dimmed_words_rule_finds_disabled_said_beside_or_describing_a_dimmed
     assert _hits(found, "disabled", "#dim-other"), found["disabled"]
 
 
-def test_the_layout_problems_hold_in_view_at_and_above_the_floor_and_tab_groups_whole():
+def test_the_layout_problems_hold_in_view_at_and_above_the_floor_and_tab_groups_whole(monkeypatch, tmp_path):
     """``in-view`` is held at every window at or above the display floor (`browser.at_floor`;
     the owner's decision of 2026-11-23), not only at the owner's two: a laptop's 1366 x 768 and
     the floor's 1280 x 720 are found as the owner's are; below the floor the document scrolls to
-    what lies past the window, so it is not. ``tab-groups`` finds the research tabs on more than
-    one line: the sweep's decision 3 (the tabs wrapped by width at 390 px, a group split apart,
-    5111be8) is not applicable since the floor, which no window under it narrows; and a
-    separator drawn at a line's start."""
-    from tests.fixtures.browser import floor_size, layout_problems
+    what lies past the window, so it is not. ``tab-groups`` (the gate's: the tabs' order and the
+    tablist's content) also finds, as ``tab-lines`` (visual review, LR1a; the PLAN's §5.2: tabs
+    on one line are a preference of shape), the research tabs on more than one line and a
+    separator drawn at a line's start: reported, never failing."""
+    from tests.fixtures.browser import floor_size, layout_findings, layout_problems
+    from tests.fixtures.review import REPORT_ENV, review_lines
+
+    monkeypatch.setenv(REPORT_ENV, str(tmp_path / "review.jsonl"))       # made-up stops' findings
 
     def stop(size, inview=(), lines=None):
         layout = {"inview": list(inview), "tabs": None if lines is None else
@@ -6666,98 +6678,70 @@ def test_the_layout_problems_hold_in_view_at_and_above_the_floor_and_tab_groups_
     one = layout_problems([stop(f"{fw}x{fh}", lines=[["datasets", "training", "finetune", "test", "models"]])],
                           rules=("tab-groups",))
     assert one == [], one
-    split = layout_problems([stop(f"{fw}x{fh}", lines=[["datasets", "training", "finetune", "test"], ["models"]])],
-                            rules=("tab-groups",))
-    assert len(split) == 1 and "the research tabs take 2 lines" in split[0], split
+    wrapped = [stop(f"{fw}x{fh}", lines=[["datasets", "training", "finetune", "test"], ["models"]])]
+    assert layout_problems(wrapped, rules=("tab-groups",)) == []
+    split = review_lines(layout_findings(wrapped, rules=("tab-groups",)))
+    assert len(split) == 1 and "tab-lines: the research tabs take 2 lines" in split[0], split
+    assert review_lines(layout_findings(wrapped, rules=("tab-lines",))) == split
     seps = {"lines": [["datasets", "training", "finetune", "test", "models"]],
             "seps": [{"tab": "test", "lineStart": True}], "others": [], "focusable": []}
-    drawn = layout_problems([{"size": f"{fw}x{fh}", "page": "settings", "check": {"layout": {"tabs": seps}}}],
-                            rules=("tab-groups",))
-    assert drawn == [f"{fw}x{fh} settings: tab-groups: a separator before test drawn at a line's start"], drawn
+    sep = [{"size": f"{fw}x{fh}", "page": "settings", "check": {"layout": {"tabs": seps}}}]
+    assert layout_problems(sep, rules=("tab-groups",)) == []
+    drawn = review_lines(layout_findings(sep, rules=("tab-groups",)))
+    assert drawn == [f"{fw}x{fh} settings: tab-lines: a separator before test drawn at a line's start"], drawn
+    # The gate's part: the tabs out of order, or anything but a tab in the tablist, fails.
+    mixed = {"lines": [["training", "datasets", "finetune", "test", "models"]], "seps": [],
+             "others": ["#x span.shep-stage"], "focusable": []}
+    bad = layout_problems([{"size": f"{fw}x{fh}", "page": "settings", "check": {"layout": {"tabs": mixed}}}],
+                          rules=("tab-groups",))
+    assert [b.split(": ", 2)[2] for b in bad] == [
+        "tabs in the order ['training', 'datasets', 'finetune', 'test', 'models']",
+        "#x span.shep-stage in the tablist"], bad
 
 
-def test_the_floor_rule_compares_a_window_below_its_floor_with_the_area_it_is_drawn_at():
-    """``floor`` (the owner's decisions of 2026-11-23; `browser.layout_problems`): a stop below
-    the floor of the arrangement its window takes is compared with the stop of the same page and
-    drawer at the area it is drawn at (`browser.effective_size`: the window raised to that
-    floor), not always with the side-by-side floor's (the sweep's L7 check, C6: a portrait window
-    1080 px wide takes the stacked arrangement, and was found for not drawing the 1280 x 720
-    stop's side by side, short and frame). It finds marks that differ from that stop's (the
-    side-by-side decision, the short flag, a box marked narrow), a frame drawn smaller, a
-    document that does not scroll in an axis the window is under its floor (the layout shrank to
-    the window), and a stop below its floor with no stop at its area to compare. At or above its
-    floor it finds a document that scrolls sideways, and side by side one that scrolls at all
-    (the frame scrolls); a stacked page scrolls down. Stops drawn as at their floor pass."""
+def test_the_floor_rule_holds_its_at_floor_branch_and_retires_the_one_below():
+    """``floor`` (the owner's decisions of 2026-11-23; `browser.layout_problems`), as LR1a leaves
+    it (LR-S O3 and O5, the PLAN's §5.2): at or above the floor of the arrangement its window
+    takes (`browser.effective_size`, `browser.at_floor`) it finds a document that scrolls
+    sideways, and side by side one that scrolls at all (the frame scrolls); a stacked page
+    scrolls down. Its branch below the floor, which required a window under it to be drawn as at
+    the floor (the marks, the frame and the document's scroll of the stop at the area it is
+    drawn at), and its stacked floor's are retired from the gate, their replacement (no window
+    drawn larger than itself, the 320 CSS px reflow) LR2g's: a stop below its floor is no floor
+    finding, whatever it draws."""
     from src.webui.style import STACK_FLOOR_WIDTH as sw
     from tests.fixtures.browser import effective_size, floor_size, layout_problems
 
     fw, fh = floor_size()
     assert effective_size(f"{fw}x640") == (fw, fh) and effective_size(f"{fw}x{fh}") == (fw, fh)
-    assert effective_size(f"{sw - 64}x{2 * sw}") == (sw, 2 * sw) and effective_size("1080x1920")[1] == 1920
-    assert effective_size(f"{sw}x{sw}") == (sw, sw) and effective_size(f"{sw - 1}x{sw - 1}") == (sw, sw - 1)
-    # R-ARR (D11 of 2026-11-24): a window wider than tall under the side-by-side floor's width
-    # stacks at its own width, with no height floor; under the stacked floor's width it is drawn
-    # at that width.
-    assert effective_size("1100x1050") == (1100, 1050) and effective_size("1233x640") == (1233, 640)
-    assert effective_size("1024x640") == (1024, 640) and effective_size("800x600") == (sw, 600)
+    assert effective_size("1100x1050") == (1100, 1050) and effective_size("800x600") == (sw, 600)
 
-    def stop(size, *, layout="side", short=True, marked=(), frame=(fw, fh), scroll=(0, 0), page="models",
-             open_=None):
-        facts = {"layout": layout, "short": short, "header": ["shep-x"], "marked": list(marked),
+    def stop(size, *, layout="side", frame=(fw, fh), scroll=(0, 0)):
+        facts = {"layout": layout, "short": True, "header": ["shep-x"], "marked": [],
                  "frame": list(frame), "scroll": list(scroll)}
-        return {"size": size, "page": page, **({"open": open_} if open_ else {}),
-                "check": {"layout": {}, "floor": facts}}
+        return {"size": size, "page": "models", "check": {"layout": {}, "floor": facts}}
 
-    floor, tall, under = f"{fw}x{fh}", f"{sw}x{2 * sw}", f"{sw - 64}x{2 * sw}"
-    stacked = {"layout": "stack", "short": False, "marked": ["#t data-shep-narrow"], "frame": (sw, 3 * sw)}
-    good = [stop(floor, marked=["#t data-shep-narrow"]),
-            stop(f"{fw}x640", marked=["#t data-shep-narrow"], scroll=(0, 80)),
-            stop(f"{fw}x600", marked=["#t data-shep-narrow"], scroll=(0, 120)),
-            stop("1440x1600", layout="stack", short=False, frame=(1440, 3000), scroll=(0, 1400)),
-            # C6: a portrait window takes the stacked arrangement at or above its own floor.
-            stop("1080x1920", layout="stack", short=False, frame=(1080, 3000), scroll=(0, 1080)),
-            stop(tall, **stacked, scroll=(0, sw)),
-            stop(under, **stacked, scroll=(64, sw)),
-            # R-ARR: a window wider than tall under the side-by-side floor's width stacks at its
-            # own size (at its floor), and under the stacked floor's width it is drawn at it.
-            stop("1100x1050", layout="stack", short=False, frame=(1100, 2000), scroll=(0, 950)),
-            stop(f"{sw}x600", layout="stack", frame=(sw, 2000), scroll=(0, 1400)),
-            stop("800x600", layout="stack", frame=(sw, 2000), scroll=(64, 1400))]
+    floor = f"{fw}x{fh}"
+    good = [stop(floor), stop("1850x960", frame=(1850, 960)),
+            stop("1440x1600", layout="stack", frame=(1440, 3000), scroll=(0, 1400)),
+            stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(0, 1080)),
+            stop("1100x1050", layout="stack", frame=(1100, 2000), scroll=(0, 950))]
     assert layout_problems(good, rules=("floor",)) == []
-    shrunk = layout_problems([good[0], stop(f"{fw}x640", layout="stack", marked=[], frame=(fw, 640),
-                                            scroll=(0, 0))], rules=("floor",))
-    assert any(f"layout stack where {floor}'s is side" in p for p in shrunk), shrunk
-    assert any(f"marked [] where {floor}'s is ['#t data-shep-narrow']" in p for p in shrunk), shrunk
-    assert any(f"the frame drawn [{fw}, 640]" in p for p in shrunk), shrunk
-    assert any("shorter than its floor and the document does not scroll" in p for p in shrunk), shrunk
-    squeezed = layout_problems([good[8], stop("800x600", layout="stack", frame=(800, 2000), scroll=(0, 1400))],
+    scrolled = layout_problems([stop(floor, scroll=(12, 30)), stop("1850x960", frame=(1850, 960), scroll=(0, 4)),
+                                stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(16, 1080)),
+                                stop("1100x1050", layout="stack", frame=(fw, 2000), scroll=(180, 950))],
                                rules=("floor",))
-    assert any("narrower than its floor and the document does not scroll" in p for p in squeezed), squeezed
-    assert any(f"the frame drawn [800, 2000] where {sw}x600's" in p for p in squeezed), squeezed
-    sideways = layout_problems([stop("1100x1050", layout="stack", short=False, frame=(fw, 2000),
-                                     scroll=(180, 950))], rules=("floor",))
-    assert sideways == ["1100x1050 models: floor: the document scrolls sideways by 180 px"], sideways
-    # Below the stacked floor a portrait window is the stacked floor's, never the side-by-side one's.
-    narrow = layout_problems([good[0], good[5], stop(under, layout="stack", short=False, marked=[],
-                                                     frame=(sw - 64, 3 * sw), scroll=(0, sw))],
-                             rules=("floor",))
-    assert any(f"marked [] where {tall}'s is" in p for p in narrow), narrow
-    assert any(f"the frame drawn [{sw - 64}, {3 * sw}] where {tall}'s" in p for p in narrow), narrow
-    assert any("narrower than its floor" in p for p in narrow), narrow
-    assert not any(floor in p.split(": ", 1)[1] for p in narrow), narrow
-    alone = layout_problems([stop(f"{fw}x640", scroll=(0, 80), open_="#drawer"), good[0],
-                             stop(under, **stacked, scroll=(64, sw))], rules=("floor",))
-    assert len(alone) == 2 and all("no stop at the area it is drawn at" in p for p in alone), alone
-    assert any(f"({fw}x{fh})" in p for p in alone) and any(f"({tall})" in p for p in alone), alone
-    scrolled = layout_problems([stop(floor, scroll=(12, 30)), stop("1850x960", frame=(1850, 960), short=False,
-                                                                   scroll=(0, 4)),
-                                stop("1080x1920", layout="stack", short=False, frame=(1080, 3000),
-                                     scroll=(16, 1080))], rules=("floor",))
-    assert f"{floor} models: floor: the document scrolls sideways by 12 px" in scrolled, scrolled
-    assert any(p.startswith("1850x960 models: floor: side by side, the document scrolls by 4 px") for p in scrolled), \
-        scrolled
-    assert "1080x1920 models: floor: the document scrolls sideways by 16 px" in scrolled, scrolled
-    assert len(scrolled) == 4, scrolled
+    assert scrolled == [f"{floor} models: floor: the document scrolls sideways by 12 px",
+                        f"{floor} models: floor: side by side, the document scrolls by 30 px (the frame scrolls)",
+                        "1850x960 models: floor: side by side, the document scrolls by 4 px (the frame scrolls)",
+                        "1080x1920 models: floor: the document scrolls sideways by 16 px",
+                        "1100x1050 models: floor: the document scrolls sideways by 180 px"], scrolled
+    # Retired: below its floor, a window drawn smaller than the floor's, with other marks, a
+    # document that scrolls or not, and a stop with no stop at its area to compare, are none.
+    below = [stop(f"{fw}x640", layout="stack", frame=(fw, 640)), stop(f"{fw}x600", scroll=(0, 120)),
+             stop("800x600", layout="stack", frame=(800, 2000), scroll=(64, 1400)),
+             stop(f"{sw - 64}x{2 * sw}", layout="stack", frame=(sw - 64, 3 * sw))]
+    assert layout_problems(below, rules=("floor",)) == []
 
 
 def test_the_sideways_rule_finds_a_region_wider_than_its_frame_a_mask_or_not(l7_rules_seen):
@@ -6835,10 +6819,14 @@ def test_every_page_of_every_state_has_no_layout_finding(state, request):
     narrow-box, overlap, orphan, centred, split-group, edge, clipped, empty-region,
     help-on-page, notice-repeat, tab-groups, and since L7 scroll-cue, wrap-end,
     disabled-reason, token-break, sep-end, chain-break, row-top, row-height, and with the display
-    floor in-view and sideways-scroll at every window at or above it and ``floor``: below it the
-    layout pass's marks and the frame are the floor's and the document scrolls). Since the
+    floor in-view and sideways-scroll at every window at or above it and ``floor``). Since the
     sweep's L7 check (C5), the configured service as a read-only viewer sees it too, every
-    page at every layout size (`ui_walk_read_only`). One service a state, one browser a walk."""
+    page at every layout size (`ui_walk_read_only`). One service a state, one browser a walk.
+    **Since LR1a only the gate's rules are held at zero** (the skill's §12): the visual-review
+    rules' findings (beside, orphan, centred, split-group, edge, wrap-end, row-top,
+    row-control-top, row-height, tab-lines, edge-heading, notice-repeat, reason-repeat, sep-end)
+    are written to the walk's review report with each stop's screenshot (`review.walk_review`),
+    never failing; ``floor``'s branch below the floor is retired (LR2g replaces it)."""
     from tests.fixtures.browser import layout_problems
 
     seen = request.getfixturevalue({"first_use": "ui_walk_first_use", "empty": "ui_walk_empty",

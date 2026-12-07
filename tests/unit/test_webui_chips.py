@@ -548,13 +548,15 @@ def test_every_chip_bubble_is_within_the_help_budget(state, chip):
     bubble was 99-134 words, sentences up to 49, "D8" and "M1" in its body,
     the mode's Ref line mid-bubble)."""
     from src.webui.components import help as h
+    from tests.fixtures.review import copy_review
 
-    assert h.budget_problems(chip.detail) == (), (state, chip.detail)
+    # The budgets are copy review (LR-S O1): what runs over them is reported, never failing.
+    copy_review("help-budget", f"chip {state}", h.budget_problems(chip.detail))
     assert h.help_lines(chip.detail)[-1].kind == "ref", state
     # The text layout's budget (the UI sweep of 2026-11-22): two-line items of one form, plain
     # words. A read-only chip's reason is D8's own refusal, the API's words, which may not.
     if not state.startswith("read-only"):
-        assert h.budget_problems(chip.detail, h.TEXT_BUDGET) == (), (state, chip.detail)
+        copy_review("help-budget", f"chip {state}", h.budget_problems(chip.detail, h.TEXT_BUDGET))
 
 
 #: The rows a bubble draws after its lead (the WebUI skill's §7: "none or 2-4 items or term
@@ -590,7 +592,9 @@ def test_what_a_chips_phrase_opens_answers_it_within_the_bubbles_budget(state, c
                       c.chip_html(chip, which=which), re.S)
     assert drawn, (state, reason.ref)
     opened = html.unescape(drawn.group(1))
-    assert h.budget_problems(opened, h.TEXT_BUDGET) == (), (state, opened)
+    from tests.fixtures.review import copy_review
+
+    copy_review("help-budget", f"chip {state}'s phrase", h.budget_problems(opened, h.TEXT_BUDGET))
     assert _rows(opened) <= h.TEXT_BUDGET.items, (state, _rows(opened), opened)
     lines = h.help_lines(opened)
     assert lines[-1].kind == "ref" and lines[-1].text == h.help_lines(chip.detail)[-1].text, state

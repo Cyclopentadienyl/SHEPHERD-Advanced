@@ -1710,20 +1710,25 @@ def test_the_task_and_order_options_are_short_unique_and_plain():
     """Skill §8: options 40 characters or fewer, unique, the distinguishing
     token first, at most one separator; the task words are the list's own; the
     order is Newest first or By family only (By test score retired, K8-6d)."""
-    for choices in (mp.TASK_CHOICES, mp.ORDER_CHOICES):
+    from tests.fixtures.review import copy_review, review_options
+
+    for name, choices in (("task", mp.TASK_CHOICES), ("order", mp.ORDER_CHOICES)):
         labels = [label for label, _value in choices]
         values = [value for _label, value in choices]
         assert len(set(labels)) == len(labels) and len(set(values)) == len(values)
-        assert all(len(label) <= 40 and label.count(" · ") <= 1 for label in labels)
+        review_options(f"Models' {name} options", labels, 40)
     assert mp.TASK_CHOICES == [("All", "all"), ("Base", "base"), ("Disease", "disease"),
                                ("Gene", "gene"), ("Patients-like-me", "patients_like_me")]
     assert {value for _label, value in mp.TASK_CHOICES} <= set(ml.TASK_FILTERS)
     assert mp.ORDER_CHOICES == [("Newest first", mp.NEWEST), ("By family", mp.BY_FAMILY)]
     title, text = mp.PAGE_HELP["models-ordering"]
     assert title == "Order" and text.split("\n")[0].startswith("How the list is ordered")
-    # Skill §7's budget: a lead of about 90 characters, about 60-80 words in all.
+    # Skill §7's budget: a lead of about 90 characters, about 60-80 words in all (copy review).
     words = [w for w in text.split() if w != "•"]
-    assert len(text.split("\n")[0]) <= 90 and len(words) <= 80, len(words)
+    lead = text.split("\n")[0]
+    copy_review("lengths", "help text models-ordering",
+                ([f"a lead of {len(lead)} characters (at most 90)"] if len(lead) > 90 else [])
+                + ([f"{len(words)} words (at most 80)"] if len(words) > 80 else []))
     assert "test score" not in text and "models-regime" not in mp.PAGE_HELP
 
 
@@ -3900,8 +3905,11 @@ def test_every_models_help_text_is_within_the_text_budget():
 
     texts = {**mp.PAGE_HELP, **rs.SEGMENT_HELP}
     assert set(texts) == {"models-ordering", "models-contested", "models-usage", "models-results"}
+    from tests.fixtures.review import copy_review
+
+    # The budget is copy review (LR-S O1): reported, never failing; every fact kept is the gate's.
     for key, (_title, text) in texts.items():
-        assert h.budget_problems(text, h.TEXT_BUDGET) == (), (key, h.budget_problems(text, h.TEXT_BUDGET))
+        copy_review("help-budget", f"help text {key}", h.budget_problems(text, h.TEXT_BUDGET))
     # Every fact kept: the ones each text carried before it was laid out again.
     assert "deterministic algorithms" in texts["models-contested"][1]
     assert "Test page notes" in texts["models-contested"][1]

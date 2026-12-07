@@ -178,7 +178,10 @@ def test_the_display_choice_never_reaches_the_server():
         "Stacked windows only (portrait or narrow). Side by side it is always shown.")
     title, text = rs.FIELD_HELP[rs.DISPLAY_PARAMS]
     assert title == rs.DISPLAY_PARAMS_LABEL and text.startswith("Parameters panel, stacked: ")
-    assert budget_problems(text, TEXT_BUDGET) == () and text.count("\n- ") == 4
+    from tests.fixtures.review import copy_review
+
+    copy_review("help-budget", f"help text {rs.DISPLAY_PARAMS}", budget_problems(text, TEXT_BUDGET))
+    assert text.count("\n- ") == 4
     assert [label for label, _value in display.PARAMS_CHOICES] == ["Shown", "Folded", "Automatic"]
     assert radio.value == display.PARAMS_DEFAULT
     mine = [fn for fn in app.fns.values()

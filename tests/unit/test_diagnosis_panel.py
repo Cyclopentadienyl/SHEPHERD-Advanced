@@ -3304,13 +3304,15 @@ def test_run_waits_for_a_readable_reference_cohort_version():
 
 
 def _assert_options_tell_versions_apart(options):
-    """Every option at most 40 characters, with at most one separator, and
-    telling its version from every other listed one: read as a pattern (the
-    mark dropped, each "…" standing for hidden characters) it fits its own
-    label and no other; so the texts are unique too."""
+    """Every option telling its version from every other listed one (the gate's: options told
+    apart): read as a pattern (the mark dropped, each "…" standing for hidden characters) it
+    fits its own label and no other; so the texts are unique too. Its length of at most 40
+    characters and its one separator are copy review, reported (LR-S O1)."""
+    from tests.fixtures.review import review_options
+
     labels = [value for _text, value in options]
+    review_options("reference cohort options", [text for text, _label in options], r.OPTION_CHARS)
     for text, label in options:
-        assert len(text) <= r.OPTION_CHARS and text.count(" · ") <= 1, text
         shown = text.split(" · ")[0]
         pattern = ".*".join(re.escape(piece) for piece in shown.split("…"))
         assert [other for other in labels if re.fullmatch(pattern, other)] == [label], text
@@ -3974,15 +3976,19 @@ def test_the_task_help_texts_answer_first_within_their_budget():
     characters, semicolons, term rows mixed with sentences)."""
     from src.webui.components import diagnosis_card as card
     from src.webui.components import help as h
+    from tests.fixtures.review import copy_review
 
     texts = {**dp.FIELD_HELP, **dp.TOPIC_HELP}
     assert texts["dx-card"] == card.CARD_HELP
-    over = {key: h.budget_problems(text, h.TEXT_BUDGET) for key, (_title, text) in texts.items()}
-    assert {key: found for key, found in over.items() if found} == {}
+    # The budget is copy review (LR-S O1): what runs over it is reported, never failing.
+    for key, (_title, text) in texts.items():
+        copy_review("help-budget", f"help text {key}", h.budget_problems(text, h.TEXT_BUDGET))
     for key in ("dx_candidate_genes", "dx_reference_cohort", "dx-gene-score", "dx-similarity",
                 "dx-run-no-cohort"):
         title, text = texts[key]
-        assert len(h.help_lines(text)[0].text) <= 90, (title, text)
+        lead = h.help_lines(text)[0].text
+        copy_review("lengths", f"help text {key}",
+                    [f"a lead of {len(lead)} characters (at most 90)"] if len(lead) > 90 else [])
     assert [dp.FIELD_HELP[k][0] for k in ("dx_candidate_genes", "dx_reference_cohort")] == [
         "Candidate genes", "Reference cohort"]
 

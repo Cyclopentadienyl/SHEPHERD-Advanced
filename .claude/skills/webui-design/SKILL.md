@@ -693,14 +693,22 @@ change runs them on its own pages at first use and configured. **Gate rules**, h
 clipped, empty-region, help-on-page, pointer-words, dimmed-words, tab-groups' order and content, in-view, scroll-cue,
 disabled-reason (adjacency by data, §2), token-break, chain-break (units read from the renderer's markup, not inferred
 from " · "), the sideways rule restated by §2, floor (at or above the floor the page never scrolls sideways and, side by
-side, the frame never scrolls; below it no window is drawn larger than itself, §1.1), and settle (a stop is measured
-once three frames in a row are the same, read at every frame, and one that never holds still is a finding).
+side, the frame never scrolls; its old branch below the floor is retired, and "no window drawn larger than itself", §1.1,
+is LR2g's), and settle (a stop is measured once three frames in a row are the same, read at every frame, and one that
+never holds still is a finding); and of the shared UI check, the page's sideways scroll, nested or doubled regions,
+focus covered or under 3:1, text under the floor, field borders under 3:1, a label its field cuts and the stage hint.
 **Visual-review rules**, reported: beside, orphan, centred, split-group, edge, wrap-end, row-top, row-control-top,
-row-height, tabs on one line, edge-heading, notice-repeat, reason-repeat, sep-end and LR1's rule for a line led by
-closing punctuation, its mirror (each a gate finding where it misleads, above), and `repeat_problems`' repeats with
-their reasons. *Until LR1 splits the walk, the code still holds every rule at zero, the floor rule in its old form (the
-PLAN's §5.2): a visual-review finding on a usable layout is delivered with its screenshot and raised for the owner,
-never met by bending the page or by a test special case.* The same walk counts each fingerprint drawn in a screen's
+row-height, tab-lines (the tabs on one line, a separator at a line's start), edge-heading, notice-repeat,
+reason-repeat, sep-end and LR1's rule for a line led by closing punctuation, its mirror (each a gate finding where it
+misleads, above), and `repeat_problems`' repeats with their reasons; **copy review**: the type scale's sizes and
+weights, upper case, label styles, an option's length and separators, and the wording tests' budgets, semicolons and
+banned words. `tests/fixtures/review.py` holds every rule's class (`RULES`): `layout_problems`, `ui_problems` and
+`repeat_problems` return the gate's lines, which a test holds at zero, and write each review finding to the walk's
+report and the run's (`SHEP_REVIEW_REPORT`; the run's summary names it and counts its entries) with its stop (page,
+state, size, condition), rule, words, screenshot and the base revision's screenshot diff where a folder of them is
+named (`SHEP_REVIEW_BASE`), else "no base shot"; a wording test reports with `copy_review`. A review finding on a
+usable layout is delivered and raised for the owner, never met by bending the page or by a test special case. The
+same walk counts each fingerprint drawn in a screen's
 visible text (`repeat_problems`), and walks PLAN_TEST_RESULTS §6's other sizes with Diagnosis' largest Top-K answered on
 long disease names, and every page as a read-only viewer (`acceptance_walk`). axe-core is not installed here: those
 rows' accessibility checks are the walk's own measurements until it is. Firefox is not installed here either: a delivery

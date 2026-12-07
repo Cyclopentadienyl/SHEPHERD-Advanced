@@ -34,6 +34,46 @@ def _suite_gpu_lock(tmp_path_factory):
         yield
 
 
+#: The run's review report (`tests.fixtures.review`), once the session has named it.
+_REVIEW_REPORT: list = []
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _review_report(tmp_path_factory):
+    """**The run's review report** (LR1a; the WebUI skill's §12): every visual-review and
+    copy-review finding of the run is written to the file `review.REPORT_ENV` names, never
+    failing a test and never dropped. A caller that named one (a delivery's evidence folder)
+    keeps it; otherwise it is a file in the run's temporary folder. The run's summary counts
+    its entries and names it (`pytest_terminal_summary`)."""
+    import os
+
+    from tests.fixtures.review import REPORT_ENV
+
+    with pytest.MonkeyPatch.context() as patch:
+        if not os.environ.get(REPORT_ENV):
+            patch.setenv(REPORT_ENV, str(tmp_path_factory.getbasetemp() / "review-report.jsonl"))
+        _REVIEW_REPORT[:] = [os.environ[REPORT_ENV]]
+        yield
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    """The run's review entries by class and rule, and where they are (`_review_report`):
+    visual and copy review never fail a test, so the summary says they were found."""
+    if not _REVIEW_REPORT:
+        return
+    from collections import Counter
+
+    from tests.fixtures.review import read
+
+    entries = read(_REVIEW_REPORT[0])
+    if not entries:
+        return
+    by = Counter(f"{e['class']} {e['rule']}" for e in entries)
+    terminalreporter.write_sep("-", f"review report: {len(entries)} entries, not failing")
+    terminalreporter.write_line(", ".join(f"{k}: {n}" for k, n in sorted(by.items())))
+    terminalreporter.write_line(f"in {_REVIEW_REPORT[0]}")
+
+
 @pytest.fixture(autouse=True)
 def _no_saved_deployment_settings(monkeypatch, tmp_path_factory):
     """Every test starts with saved deployment settings of its own, never the

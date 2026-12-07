@@ -212,9 +212,11 @@ def test_the_shared_renderers_texts_meet_the_text_layout_budget():
     (the exposure caveat, R10) keep their words, as paragraphs where a part
     is longer than a two-line item."""
     from src.webui.components import renderers as r
+    from tests.fixtures.review import copy_review
 
+    # The budget is copy review (LR-S O1): what runs over it is reported, never failing.
     for key, (_title, text) in r.RENDERER_HELP.items():
-        assert h.budget_problems(text, h.TEXT_BUDGET) == (), key
+        copy_review("help-budget", f"help text {key}", h.budget_problems(text, h.TEXT_BUDGET))
 
 
 def _dashboard_help(monkeypatch):
@@ -296,7 +298,12 @@ def test_every_registered_help_text_meets_the_text_budget_but_its_verbatim_sourc
             problems = h.budget_problems("Lead.\n" + rest, h.TEXT_BUDGET) if rest.strip() else ()
         if problems:
             over[key] = problems
-    assert over == {}, over
+    # The budget is copy review (LR-S O1): what runs over it is reported, never failing; the
+    # verbatim source's words are the gate's (every fact kept, its words unchanged).
+    from tests.fixtures.review import copy_review
+
+    for key, problems in over.items():
+        copy_review("help-budget", f"help text {key}", problems)
     assert all(k.startswith("test-mode-") or _FIELD_KEY.fullmatch(k) for k in exempt), sorted(exempt)
 
 
@@ -1453,9 +1460,13 @@ def test_every_registered_help_text_is_within_the_budget(built):
     sentence over 25 words and its codes (setting names, decision, review
     and README codes, a source commit or file) only in a trailing Ref line.
     The texts the base held failed it: 89 of its 131."""
+    from tests.fixtures.review import copy_review
+
     _demo, registry, _texts = built
     over = {entry.key: h.budget_problems(entry.text) for entry in registry.entries()}
-    assert {key: problems for key, problems in over.items() if problems} == {}
+    # The budget is copy review (LR-S O1): what runs over it is reported, never failing.
+    for key, problems in over.items():
+        copy_review("help-budget", f"help text {key}", problems)
     # 147 since R-49: the Continue drawer's source radio, and its text, went
     # behind a link; its facts are the Checkpoint path's text. 146 since R-82:
     # the Test page's and Models' R10 texts are the one record's ("record-r10").
@@ -1684,7 +1695,11 @@ def test_the_webuis_own_sentences_hold_no_semicolon():
     for info in pkgutil.iter_modules(components.__path__):
         module = importlib.import_module(f"src.webui.components.{info.name}")
         found += _semicolon_texts(module, info.name)
-    assert found == [], found
+    # A semicolon is copy review (LR-S O1): each one found is reported, never failing.
+    from tests.fixtures.review import copy_review
+
+    for module_name, _name, where, text in found:
+        copy_review("semicolons", f"{module_name}.{where}", [f"a semicolon: {text}"])
     assert set(_KEPT_SEMICOLONS) <= {
         (info.name, name) for info in pkgutil.iter_modules(components.__path__)
         for name in vars(importlib.import_module(f"src.webui.components.{info.name}"))}
@@ -1842,7 +1857,11 @@ def test_the_webuis_function_texts_hold_no_semicolon():
     and every ``"; ".join`` separator, holds none (`_function_semicolon_texts`),
     but those named with their reason (`_KEPT_FUNCTION_SEMICOLONS`); and each of
     those names a text that is still there."""
-    assert _webui_function_texts() == []
+    # A semicolon is copy review (LR-S O1): each one found is reported, never failing.
+    from tests.fixtures.review import copy_review
+
+    for module, where, line, text in _webui_function_texts():
+        copy_review("semicolons", f"{module}:{line} {where}", [f"a semicolon: {text}"])
     every = {(module, where, text) for module, where, _, text in _webui_function_texts({})}
     assert set(_KEPT_FUNCTION_SEMICOLONS) <= every, set(_KEPT_FUNCTION_SEMICOLONS) - every
 
