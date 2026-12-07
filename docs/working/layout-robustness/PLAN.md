@@ -563,7 +563,17 @@ or postprocessing (an answer it cannot draw) lies outside the listener's functio
 and goes to the service log only (R1-TL-9). A handler's own catch that put an exception's text in its answer
 (Diagnosis' `_call_diagnose`, "Unexpected error: {e}", out of the guard's reach, and the diagnose route's "Diagnosis
 failed: {e}", R0-RV-SE-3 and R1-TL-5) logs it now and says the shared lead and what is known; `test_webui_notify` reads
-`src/webui` for any broad `except Exception as e` that formats `e` into a value.
+`src/webui` and `src/api` for any broad `except Exception as e` that formats `e` into a value (an f-string field,
+`str`, `repr` or `format` of it, `.format(e)`, `% e`). *(The recheck of the LR2 roots lane, NEW-2, 2026-12-07: the
+reload route's catch-alls, "Pipeline built but its configuration cannot be reported: {e}", "Pipeline initialization
+failed: {e}" for a failure other than the build's own refusals, and "(the running pipeline's status could not be
+rendered: {exc})", reached Models' Load as its outcome's reason with a device, an address and markup, the page's
+redaction replacing only the path; four service catch-alls did the same (a Test run's monitor, a finetune child's
+start and configuration, a report state's read). Each logs it now (`logger.exception`) and says what is known with
+`response_models.UNEXPECTED_IN_LOG` ("an unexpected error, written to the service log"); the build's refusals
+(`PipelineBuildError`, the artifacts' `ValueError`) and out of memory keep their own words, the allocator's text in
+the log. Kept, and named in the scan: the Fine-tune parent's checkpoint reads, an expected refusal that gives the
+loader's line as the read's reason, as every list's `refusal_line` does; whether LR-S retires that reference is open.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -788,7 +798,16 @@ the item that finds it.
   fails since 85828a3 at 1280 × 720 under the "none" and "one line" footers with BACKLOG 101's signature
   (`#shep-ds-pkg-body` fades its last 28 px over no line, "disease" 4 and 2 px below the edge, no cue). Its verdict is
   kept; it stays red until LR2d's text-line cut and is on LR1's known-defect list. A change to the footer's or the
-  shell's height runs the footer-dependent walks (datasets_packages' "under any footer" walks, the package walk).
+  shell's height runs the footer-dependent walks (datasets_packages' "under any footer" walks, the package walk, and
+  Diagnosis' three short-window walks: `test_diagnosis_panel.py::test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable`,
+  `::test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_view` and
+  `::test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_usable`).
+  **Three Diagnosis walks red since 85828a3 (the recheck of the LR2 roots lane, NEW-1), recorded as found:** not the
+  product's: they counted the footer's lines through `.shep-rt .shep-st-w`, which LR2e's footer no longer draws (its
+  lines are `marked_line`s), so they read 0 lines, and their stand-in report held only `issues`, the shape before
+  LR2e, which the footer draws as limiting lines. They read the footer's box (`.shep-rt`) now and stand the probe in
+  with LR2e's report (`issue_parts`: no CUDA device, which limits, and cuVS without cupy, the summary line); the three
+  pass at their windows with no geometry finding left (fix2, 2026-12-07).
 - **LR2f, cascade layers** (LR-E1). One explicit order for Gradio's unlayered CSS, the shared CSS and the page CSS,
   introduced on the pilots' pages only, with their behaviour compared under §5.1's conditions before and after; it is
   judged by that effect, never by a count of `!important` removed. If the order cannot be held, the step reports why
@@ -868,11 +887,15 @@ after the owner confirms the pilots' direction** there.
   the check row (5756-5767); D8's read-only phrase; the dense parameter forms under the shared rule (LR-S O7); the
   training job on LR2b's mechanism as a toast plus the page's state (the toast: the run did not finish, open Training;
   the failure notice: the cause, the actions, Details), and the stop-done line as a toast only where the job state shows
-  the stop (§6). *Pass:* Start, Continue… and Stop reachable and uncovered, each with its reason adjacent by data; the
-  cause said once with its next step visible and its technical part under Details; the failure notice red at body
-  size; the backend's allow and refuse tests unchanged and passing; Parameters' and the run view's labels, data and
-  controls readable and reachable (their heights reported as visual review, LR-S O2); the toast evidence of §6 for
-  Training's job. *Deleted:*
+  the stop (§6); Start, Stop and the drawer's Start declare their line with `shell.progress_on(line)` (§6
+  "Unexpected errors, as built"). *Pass:* Start, Continue… and Stop reachable and uncovered, each with its reason
+  adjacent by data; the cause said once with its next step visible and its technical part under Details; the failure
+  notice red at body size; the backend's allow and refuse tests unchanged and passing; Parameters' and the run view's
+  labels, data and controls readable and reachable (their heights reported as visual review, LR-S O2); the toast
+  evidence of §6 for Training's job; an unexpected error in Start, Stop and the drawer's Start draws
+  `notify.unexpected_html` in that act's line and the Error toast says the page shows what is known (with the lines
+  declared, `test_webui_notify`'s pilots test gets back its assertion that the line holds the notice after Close).
+  *Deleted:*
   training_console.py:5522-5527, 5597 (copied group and button rules), 5619-5621, 5641-5643, 5714-5715 (its own reason
   forms), 3299-3313 (`notice_html`) once refusals come in parts, 5778-5789 and `NUMBER_GRID_LABEL` (replaced by
   `.shep-field-grid`), 5760-5767, the banners' markup and CSS; test_training_page.py:4292-4305 and
@@ -896,9 +919,12 @@ after the owner confirms the pilots' direction** there.
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and
   results groups (520-537) with the page-made unit around `token_html` (536) and `_gui`'s place (344-347, 378); the
-  footer note with both footer classes (1189-1190); the duty line (package_panel.py:186-192). *Pass:* no line cut
-  at the edge under either cue; the box and its state line seen together when either is scrolled to; Go and Cancel
-  reachable. *Deleted:* datasets_page.py:1147-1148; datasets_packages.py:1567-1589, 344-347, the unit at 536;
+  footer note with both footer classes (1189-1190); the duty line (package_panel.py:186-192); Use for training
+  declares its line with `shell.progress_on(line)` (§6 "Unexpected errors, as built"). *Pass:* no line cut at the
+  edge under either cue; the box and its state line seen together when either is scrolled to; Go and Cancel
+  reachable; an unexpected error in Use for training draws `notify.unexpected_html` in its line and the Error toast
+  says the page shows what is known (with the line declared, `test_webui_notify`'s pilots test gets back its
+  assertion that the line holds the notice after Close). *Deleted:* datasets_page.py:1147-1148; datasets_packages.py:1567-1589, 344-347, the unit at 536;
   style.py:1688-1694 and model_export.py:349-354; package_panel.py:683-689 and its wrappers at 952 and 1064; the
   reorder rationale at datasets_packages.py:586-590 if the shared unit makes it redundant;
   test_webui_datasets_packages.py:1340-1343 to visual review, and the `first_view` requirements and their waivers

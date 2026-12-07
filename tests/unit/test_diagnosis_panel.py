@@ -1187,7 +1187,7 @@ _SHORT_JS = r"""async () => {
             recorded: shown('.shep-dx-tests'), synthetic: card.innerText.includes('synthetic data') },
     actions: { run: at('#shep-dx-run-btn'), details: at('#shep-dx-details-btn'),
                change: at('#shep-dx-change-btn'), stop: at('#shep-dx-stop-btn') },
-    footer: lines(q('.shep-rt .shep-st-w')),
+    footer: lines(q('.shep-rt')),
     inputs: {},
     identity: drawn(q('#shep-dx-identity')) ? q('#shep-dx-identity').innerText : null,
   };
@@ -1211,13 +1211,25 @@ _SHORT_JS = r"""async () => {
 #: enlarged again through 1536 x 760 back to the owner's.
 _SHORT_SIZES = ((1850, 960), (1280, 720), (1366, 768), (1536, 760), (1850, 960))
 
-#: Two environment warnings in the footer, the recheck's CPU run's (CUDA and
-#: cuVS), each in the probe's consequence-first words (`version_checker`).
-_TWO_WARNINGS = [
-    "No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0; check the "
-    "driver and CUDA libraries.",
-    "The GPU vector backend cannot be constructed: cuVS is installed but cupy is missing (Voyager on "
-    "the CPU is unaffected)."]
+def _two_warnings() -> dict:
+    """Two environment warnings in the footer, the recheck's CPU run's (CUDA and cuVS), as the
+    probe reports them since LR2e (`version_checker.probe_runtime`: ``issue_parts``, ``issues``
+    built from them): no CUDA device limits GPU training, so its consequence keeps a line; cuVS
+    without cupy limits nothing here and is the summary line, its words under Details ›. Two
+    lines, as the footer draws them (the recheck of the LR2 roots lane, NEW-1: the walks read a
+    ``.shep-st-w`` that LR2e's footer no longer draws, and stood the probe in with the shape
+    before it)."""
+    from src.utils.version_checker import NOTICE, UNAVAILABLE, Issue
+
+    issues = [
+        Issue("cuda", UNAVAILABLE, True, "GPU training",
+              "No CUDA device visible: GPU training is unavailable.",
+              "torch is built for CUDA 13.0.", "Check the driver and CUDA libraries."),
+        Issue("cupy", UNAVAILABLE, False, "the GPU vector backend",
+              "The GPU vector backend cannot be constructed: cuVS is installed but cupy is "
+              "missing.", "Voyager on the CPU is unaffected.")]
+    return {"status": NOTICE, "issues": [i.said() for i in issues],
+            "issue_parts": [{**i._asdict(), "details": list(i.details)} for i in issues]}
 
 
 def test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable(monkeypatch,
@@ -1253,7 +1265,6 @@ def test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable(mo
       identity drawer with the whole identity: the fingerprint and the data.
     Fails on d4209c4 (the fields region 8 px at 1280 x 600, the HPO box under
     the card's header)."""
-    from src.utils.version_checker import NOTICE
     from src.webui import app, shell
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, ui_problems, walk_ui
@@ -1263,7 +1274,7 @@ def test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable(mo
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
-    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": _TWO_WARNINGS})
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
     monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
     identities = {"disease": _served_identity(), "gene": _task_identity("gene_task"),
                   "patients_like_me": _task_identity("patients_like_me")}
@@ -1364,7 +1375,6 @@ def test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_vi
     at its centre. Fails on 90c375e (with no model at 1280 x 600 the card and
     Run took 296 px and the fields' floor 166 px of a 385 px column: the
     fields in a second scroll region)."""
-    from src.utils.version_checker import NOTICE
     from src.webui import app, shell
     from src.webui.app import mount_options
     from tests.fixtures.browser import READ_ONLY_HEADERS, node_with_playwright, ui_problems, walk_ui
@@ -1374,7 +1384,7 @@ def test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_vi
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
-    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": _TWO_WARNINGS})
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
     monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
     state = {"loaded": False, "operator": True}
     identity = _task_identity("patients_like_me")
@@ -1461,7 +1471,7 @@ _STOP_QUESTION_JS = r"""async () => {
     words: drawn(q('#shep-dx-stop-text')) ? q('#shep-dx-stop-text').innerText : '',
     question: at('#shep-dx-stop-text .shep-dx-stop-q'), now: at('#shep-dx-stop-now'),
     keep: at('#shep-dx-stop-keep'), run: at('#shep-dx-run-btn'),
-    footer: lines(q('.shep-rt .shep-st-w')), inputs: {},
+    footer: lines(q('.shep-rt')), inputs: {},
   };
   for (const s of ['#dx_hpo_terms textarea', '#dx_candidate_genes textarea', '#dx_reference_cohort input',
                    '#dx_patient_id input', '#dx_top_k input']) {
@@ -1662,7 +1672,6 @@ def test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_us
     Fails on 490587c (at 1280 x 600 two scroll regions in the input column,
     the fields 8 px and the HPO box's centre under the card's head; the
     actions drawn above the question)."""
-    from src.utils.version_checker import NOTICE
     from src.webui import app, shell
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node, ui_problems, walk_ui
@@ -1672,7 +1681,7 @@ def test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_us
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     operator_mode(monkeypatch)
-    monkeypatch.setattr(app, "probe_runtime", lambda: {"status": NOTICE, "issues": _TWO_WARNINGS})
+    monkeypatch.setattr(app, "probe_runtime", _two_warnings)
     monkeypatch.setattr(app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
     identities = {"disease": _served_identity(), "gene": _task_identity("gene_task")}
     results = {"disease": _sample_result, "gene": _gene_result}
