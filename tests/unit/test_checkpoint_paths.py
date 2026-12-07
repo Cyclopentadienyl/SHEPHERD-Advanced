@@ -681,11 +681,10 @@ def test_a_file_the_read_refuses_is_listed_with_its_reason(tmp_path):
     for name in ("garbage.pt", "pickled.pt"):
         entry = entries[name]
         assert entry.sha256 is None and entry.logs is None and entry.validation is None
-        # Plain words first, the loader's line (bounded) after them as a reference.
+        # Plain words first, the exception's kind after them as a reference (LR-S 三).
         assert entry.problem.startswith(f"{CHECKPOINT_NOT_READ}; Ref: "), entry.problem
-        assert "\n" not in entry.problem
-        assert len(entry.problem) <= len(f"{CHECKPOINT_NOT_READ}; Ref: ") + 330
-    assert "UnpicklingError" in entries["pickled.pt"].problem
+        assert "\n" not in entry.problem and ":" not in entry.problem.split("; Ref: ")[1]
+    assert entries["pickled.pt"].problem == f"{CHECKPOINT_NOT_READ}; Ref: UnpicklingError"
     # Loads, but is not a record: its digest is kept, its metadata is not there.
     assert entries["list.pt"].sha256 is not None and entries["list.pt"].logs is None
     assert "not a checkpoint record" in entries["list.pt"].problem
@@ -971,9 +970,10 @@ def test_a_refused_read_is_listed_with_its_message_escaped_and_bounded(tmp_path,
     whose protocol version is not its own with a message naming the file's
     value, and the listing copied that message into the file's reason, so a
     lone surrogate there made every list answer HTTP 500 and a NUL reached
-    the reason raw. Now each character that is not printable is written as
-    its escape, and the escaped line is bounded (`refusal_line`); the file
-    beside it is listed as it reads."""
+    the reason raw. Each character that is not printable was then written as
+    its escape, the line bounded; since LR-S 三 (2026-12-07) the reason names
+    the exception's kind only (`refusal_line`), so the file's value reaches
+    no reason at all; the file beside it is listed as it reads."""
     import pickle
 
     from src.utils.checkpoint_paths import read_run_checkpoints
@@ -986,20 +986,20 @@ def test_a_refused_read_is_listed_with_its_message_escaped_and_bounded(tmp_path,
     rows = {e.path.name: e for e in read_run_checkpoints(tmp_path, within=tmp_path)}
 
     legacy = rows["legacy.pt"]
-    assert legacy.problem.isprintable() and legacy.sha256 is None   # shown escaped if not
-    assert legacy.problem == (f"the file cannot be read as a checkpoint; Ref: RuntimeError: "
-                              f"Invalid protocol version: {shown}")
+    assert legacy.problem.isprintable() and legacy.sha256 is None
+    assert legacy.problem == "the file cannot be read as a checkpoint; Ref: RuntimeError"
+    assert shown not in legacy.problem and protocol not in legacy.problem
     assert rows["good.pt"].problem is None and rows["good.pt"].sha256 == good
 
 
 def test_a_problem_line_is_the_first_line_escaped_and_bounded():
-    """K8-6e.1: `problem_line` is the one rule a reason line follows, split out
-    of `refusal_line`, whose behaviour is unchanged: the first non-empty line,
-    each character that is not printable escaped, at most 300 characters.
-    HEAD: no `problem_line`. A refused checkpoint read leads with plain words
-    and keeps the exception's line after them as a reference (the closing
-    browser check of the ops round: "RuntimeError: PytorchStreamReader …"
-    read as the reason)."""
+    """K8-6e.1: `problem_line` is the one rule a reason line follows: the first
+    non-empty line, each character that is not printable escaped, at most 300
+    characters. HEAD: no `problem_line`. A refused checkpoint read leads with
+    plain words (the closing browser check of the ops round: "RuntimeError:
+    PytorchStreamReader …" read as the reason) and, since LR-S 三
+    (2026-12-07), keeps only the exception's kind after them as a reference,
+    never the loader's text (`exception_line`)."""
     from src.utils.checkpoint_paths import (
         CHECKPOINT_NOT_READ,
         exception_line,
@@ -1012,13 +1012,11 @@ def test_a_problem_line_is_the_first_line_escaped_and_bounded():
     long = problem_line("k" * 500)
     assert len(long) == 300 and long.endswith("...")
     assert problem_line("") == "" and problem_line("\n\n") == ""
-    assert exception_line(ValueError("bad\nmore")) == "ValueError: bad"
+    assert exception_line(ValueError("bad\nmore")) == "ValueError"
     assert exception_line(ValueError("")) == "ValueError"
     zip_error = RuntimeError("PytorchStreamReader failed reading zip archive: failed finding "
                              "central directory")
-    assert refusal_line(zip_error) == (
-        "the file cannot be read as a checkpoint; Ref: RuntimeError: PytorchStreamReader "
-        "failed reading zip archive: failed finding central directory")
+    assert refusal_line(zip_error) == "the file cannot be read as a checkpoint; Ref: RuntimeError"
     assert refusal_line(zip_error).startswith(CHECKPOINT_NOT_READ)
 
 

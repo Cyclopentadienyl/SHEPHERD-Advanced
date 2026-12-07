@@ -269,7 +269,7 @@ def test_an_unreadable_checkpoint_is_greyed_and_cannot_be_loaded():
     assert "Metadata not readable: UnpicklingError: no. It cannot be loaded." in html
     # A refused read's plain words on the row, the loader's reference left to
     # its details (`renderers.reason_lead`).
-    refused = "the file cannot be read as a checkpoint; Ref: UnpicklingError: Weights only"
+    refused = "the file cannot be read as a checkpoint; Ref: UnpicklingError"
     assert r.reason_lead(refused) == "the file cannot be read as a checkpoint"
     item = {**checkpoint(sha=None, problem=refused), "size_bytes": 10}
     assert "Ref:" not in _models_tree(item)
@@ -278,7 +278,7 @@ def test_an_unreadable_checkpoint_is_greyed_and_cannot_be_loaded():
     detail = mp.detail_parts(listing, {}, key, {})
     shown = " ".join(re.sub(r"<[^>]+>", " ", detail["top"]).split())
     assert ("State ▲ Metadata not readable: cannot be loaded Reason the file cannot be read "
-            "as a checkpoint Ref: UnpicklingError: Weights only") in shown
+            "as a checkpoint Ref: UnpicklingError") in shown
     assert detail["seg"] is None and detail["records"] == ""
     # Load stays off, its state said beside it.
     assert ml.load_button(listing, item)["interactive"] is False

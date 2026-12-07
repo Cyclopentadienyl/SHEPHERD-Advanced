@@ -588,13 +588,21 @@ words, the allocator's text in the log. **The build's refusals keep their words 
 1125efe the reload kept every `ValueError`'s, so a fault's text, the late configuration read's among them, still
 reached Load; the readers' refusals in `src/kg/artifacts.py` and the graph file's parse are `ArtifactRefused` now, and
 a plain `ValueError` is unexpected (fix3). **A checkpoint the build cannot read** is refused as every list refuses
-one (`refusal_line`: the plain words, then the loader's first line, escaped and bounded, as a trailing Ref; its whole
-text in the service log), no longer with the loader's whole text inside the sentence (NEW-4). Kept, and named in the
-scan: the checkpoint reads whose reason ends in that Ref (the Fine-tune parent's two, the training status's; its
-`_READ_REFUSALS`), and the inference stop's worker, which hands its exception whole to where it is raised again
-(`_HANDS_ON`). **Open, the owner's:** whether LR-S drops the loader's Ref from a refused checkpoint read altogether
-(`refusal_line`/`exception_line`, the build's read and training_manager's reads; supplement §3 keeps an expected
-failure's specific, safe guidance); until then it stays. The scan reads `src/webui` and `src/api`; the build in
+one (`refusal_line`), no longer with the loader's whole text inside the sentence (NEW-4). **The loader's Ref, decided
+by LR-S 三 (2026-12-07), not open:** NEW-4 kept the loader's first line, escaped and bounded, as the trailing Ref and
+called dropping it the owner's open decision; the supplement's §3 settles it ("非預期例外不得直接將原始錯誤文字…顯示給所有人",
+"原始例外留在適當的服務日誌", "不能只把原始錯誤搬進 Details，當成已遮蔽", and "不把可預期的驗證失敗全部改成泛用錯誤；具體且安全的修正指引應保留"). The
+loader's message is not this program's words, so a refused read keeps its plain, specific words and a Ref that names
+the exception's type only: "the file cannot be read as a checkpoint; Ref: UnpicklingError" (`checkpoint_paths.
+refusal_line` and `exception_line`, shared by every list, the build's read in `inference.pipeline`, the training
+status's read, and Fine-tune's and Continue's parent reads in `training_manager`, which said "(<type>: <message>)"),
+its whole text in the service log where it is caught (`logger.warning` with `exc_info`). The scan's `_READ_REFUSALS`
+exemptions are retired with it (the reads now pass the type only, `refusal_line` and `exception_line` among the
+helpers that read no text), so the allow-list scan covers them; kept and named: the inference stop's worker, which
+hands its exception whole to where it is raised again (`_HANDS_ON`). Regression:
+`test_webui_model_list.py::test_a_refused_checkpoint_read_says_its_type_and_logs_its_text` (a two-line and a
+one-line loader exception holding a device, a host and port and markup reach Models' list and Load as the type only,
+the log holding the whole text; fails on 411001d). The scan reads `src/webui` and `src/api`; the build in
 `src/inference` reaches an answer through `BUILD_REFUSALS` only.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's

@@ -573,6 +573,13 @@ in-place "Copied" (a browser-only act raises no toast).
   shown; this rule is about internal information that an exception carries by accident.
 - **Expected failures keep their guidance:** a validation failure or a refusal keeps its specific, safe words and
   where to put it right; it is never turned into a generic error.
+- **A refusal caused by a library's exception keeps our words, not the library's** (LR-S 三, decided 2026-12-07; not
+  an open question): a file whose read is refused says what happened in plain words and names only the exception's
+  kind as its Ref, "the file cannot be read as a checkpoint; Ref: UnpicklingError" (`checkpoint_paths.refusal_line`
+  and `exception_line`: every list, Models' Load through the build's read, the training status, Fine-tune's and
+  Continue's parent reads), never its message, which can carry a device, an address, markup or a path; the message
+  goes to the service log where it is caught (`logger` with `exc_info`). Our own refusal classes keep their words
+  (`CheckpointChanged`, `ReadOutside`, a model record's refusal), worded by the caller from their fields.
 
 ## 10. Accessibility
 

@@ -2026,34 +2026,20 @@ def test_an_unexpected_reload_failure_reaches_load_without_its_text(buildable, m
     assert api.app_state.pipeline is None and step.changed is False
 
 
-@pytest.mark.parametrize("refusal", ["graph", "checkpoint read"])
-def test_the_builds_own_refusals_reach_load_in_their_words(buildable, monkeypatch, caplog,
-                                                           refusal):
-    """The other side of the regression above (the recheck of the LR2 roots lane, NEW-2 and
-    NEW-4; the owner's supplement §3: an expected failure keeps its specific, safe guidance),
-    through the real `run_reload` and `build_pipeline`: a refusal the build raises by name
+def test_the_builds_own_refusals_reach_load_in_their_words(buildable, monkeypatch, caplog):
+    """The other side of the regression above (the recheck of the LR2 roots lane, NEW-2; the
+    owner's supplement §3: an expected failure keeps its specific, safe guidance), through the
+    real `run_reload` and `build_pipeline`: a refusal the build raises by name
     (`BUILD_REFUSALS`) keeps its words. A graph file that does not parse is refused naming
-    what it is (`ArtifactRefused`, the artifacts' refusal), and a checkpoint its read refuses,
-    for whatever reason the loader gives, is said as every list says it (`refusal_line`): the
-    plain words first, the loader's first line after them as a bounded reference, the rest
-    of its text only in the service log. Nothing is published. The checkpoint case fails on
-    1125efe, whose refusal carried the loader's whole text inside its sentence."""
+    what it is (`ArtifactRefused`, the artifacts' refusal). Nothing is published. A checkpoint
+    the build's read refuses: `test_a_refused_checkpoint_read_says_its_type_and_logs_its_text`."""
     import logging
-
-    import src.inference.pipeline as inference
 
     api = buildable["api"]
     listing = ml.list_models("data", operator_request(monkeypatch))
     plan, html = ml.request_load(listing, buildable["key"], operator_request(monkeypatch))
     assert plan is not None, html
-    if refusal == "graph":
-        (buildable["data_dir"] / "kg.json").write_bytes(b"not a graph")
-    else:
-        def unreadable(*_args, **_kwargs):
-            raise RuntimeError("PytorchStreamReader failed reading zip archive: failed "
-                               "finding central directory\n" + _LEAKY)
-
-        monkeypatch.setattr(inference, "read_checkpoint", unreadable)
+    (buildable["data_dir"] / "kg.json").write_bytes(b"not a graph")
     with caplog.at_level(logging.WARNING):
         step = ml.finish_load(plan, operator_request(monkeypatch))
 
@@ -2061,16 +2047,76 @@ def test_the_builds_own_refusals_reach_load_in_their_words(buildable, monkeypatc
     assert "Not reloaded. The model in use is unchanged." in said, said
     assert "Pipeline initialization failed: " in said, said
     assert "written to the service log" not in said, said
-    if refusal == "graph":
-        assert "could not be parsed as a knowledge graph" in said, said
-    else:
-        assert ("the file cannot be read as a checkpoint; Ref: RuntimeError: "
-                "PytorchStreamReader failed reading zip archive: failed finding central "
-                "directory") in said, said
-        for leak in ("cuda:0", "10.0.0.7", "8264", "onerror", "&lt;img", "best.pt", "gb10"):
-            assert leak not in said, (leak, said)
-        assert _LEAKY in caplog.text
+    assert "could not be parsed as a knowledge graph" in said, said
     assert api.app_state.pipeline is None and step.changed is False
+
+
+#: A loader's second line, holding what the first does in other words.
+_LEAKY_TOO = "retry on cuda:1 via 10.0.0.8:8265 <b onmouseover=alert(2)>x</b>"
+
+
+@pytest.mark.parametrize("raised", ["two lines", "one line"])
+def test_a_refused_checkpoint_read_says_its_type_and_logs_its_text(buildable, monkeypatch,
+                                                                  caplog, raised):
+    """**A refused checkpoint read names its exception's kind only** (the owner's supplement,
+    LR-S 三, 2026-12-07: an unexpected exception's text reaches no reader, Details included, and
+    goes to the service log; an expected failure keeps its specific words). The loader's text
+    is not this program's words: a loader exception holding a device, a host and port and
+    markup, on two lines and on one, reaches a list's refusal (every page's listing,
+    `checkpoint_paths._read_one`, here through Models' list) and Models' Load (the build's
+    read, `inference.pipeline`) as the plain words and ``Ref: <its kind>``
+    (`checkpoint_paths.refusal_line`), never a word of its message; the service log holds its
+    whole text, both lines. Nothing is published. Fails on 411001d, whose reference carried the
+    loader's first line (the recheck of the LR2 roots lane, NEW-4, left open there)."""
+    import logging
+    import pickle
+    from collections import OrderedDict
+
+    import src.inference.pipeline as inference
+    import src.utils.checkpoint_io as checkpoint_io
+    import src.utils.checkpoint_paths as checkpoint_paths
+
+    error = (RuntimeError(f"{_LEAKY}\n{_LEAKY_TOO}") if raised == "two lines"
+             else pickle.UnpicklingError(_LEAKY))
+    kind = type(error).__name__
+    leaks = ("cuda:0", "cuda:1", "10.0.0.7", "10.0.0.8", ":8264", ":8265", "onerror",
+             "onmouseover", "&lt;img", "&lt;b ", "/srv/models", "gb10")
+
+    def unreadable(*_args, **_kwargs):
+        raise error
+
+    # A list's refusal: the listing reads each file (nothing kept from an earlier read).
+    monkeypatch.setattr(checkpoint_paths, "_READS", OrderedDict())
+    with monkeypatch.context() as patch, caplog.at_level(logging.WARNING):
+        patch.setattr(checkpoint_io, "read_checkpoint", unreadable)
+        listing = ml.list_models("data", operator_request(monkeypatch))
+    refused = f"the file cannot be read as a checkpoint; Ref: {kind}"
+    assert listing["items"] and all(i["problem"] == refused for i in listing["items"]), (
+        listing["items"])
+    shown = ml.list_html(listing, None, ml.PRESETS["research"])
+    assert "Metadata not readable: the file cannot be read as a checkpoint. It cannot be loaded." in (
+        shown)
+    for leak in leaks:
+        assert leak not in shown, (leak, shown)
+    assert str(error) in caplog.text
+    caplog.clear()
+
+    # Models' Load: the build's own read refuses the file the list showed readable.
+    monkeypatch.setattr(checkpoint_paths, "_READS", OrderedDict())
+    listing = ml.list_models("data", operator_request(monkeypatch))
+    plan, html = ml.request_load(listing, buildable["key"], operator_request(monkeypatch))
+    assert plan is not None, html
+    monkeypatch.setattr(inference, "read_checkpoint", unreadable)
+    with caplog.at_level(logging.WARNING):
+        step = ml.finish_load(plan, operator_request(monkeypatch))
+
+    said = step.confirm_html
+    assert "Not reloaded. The model in use is unchanged." in said, said
+    assert f"{refused}." in said and "written to the service log" not in said, said
+    for leak in leaks:
+        assert leak not in said, (leak, said)
+    assert str(error) in caplog.text
+    assert buildable["api"].app_state.pipeline is None and step.changed is False
 
 
 def test_a_markup_workspace_name_is_escaped_in_the_confirmation(root, serving, monkeypatch):

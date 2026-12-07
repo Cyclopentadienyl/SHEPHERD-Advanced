@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import logging
 import math
 import os
 import re
@@ -82,6 +83,8 @@ from src.config.plain_data import (
 from src.utils.fingerprint import ReadOutside, lies_within, stat_identity
 
 PathLike = Union[str, Path]
+
+logger = logging.getLogger(__name__)
 
 # Ranking metrics used to pick the best checkpoint, in priority order, ALL
 # "higher is better". The best checkpoint is decided from a checkpoint's own
@@ -574,7 +577,10 @@ def list_runs(data_dir: PathLike, conv_type: Optional[str] = None, *,
                 elif entry.is_dir():
                     found.append(entry)
         except OSError as exc:  # a directory this account may not enter
-            # Its kind and the system's words, never the path it names.
+            # Its kind and the system's words, never the path it names; with no
+            # system words, its kind only, its text in the service log (LR-S 三).
+            if not exc.strerror:
+                logger.warning("Run directory %s could not be listed", directory, exc_info=True)
             refused.append((directory, directory, unlisted_problem(
                 directory.relative_to(base), f"{type(exc).__name__}: {exc.strerror}"
                 if exc.strerror else exception_line(exc))))
@@ -945,10 +951,15 @@ def problem_line(text: Any) -> str:
 
 
 def exception_line(exc: BaseException) -> str:
-    """An exception as a reason's reference: its kind and the first line of
-    its message (`problem_line`: escaped and bounded)."""
-    text = problem_line(str(exc))
-    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+    """An exception as a reason's reference: its kind only (``UnpicklingError``).
+
+    **Never its message** (the owner's supplement, LR-S 三, 2026-12-07): the
+    loader's words are not this program's; they can carry a device, an address,
+    markup or a path, and moving them into a reference or a Details is no
+    redaction. The plain words before the reference say what happened and what
+    it means; the whole text goes to the service log where the exception is
+    caught (``logger`` with ``exc_info``)."""
+    return type(exc).__name__
 
 
 #: What a file is whose read as a checkpoint was refused, in plain words, the
@@ -959,12 +970,14 @@ CHECKPOINT_NOT_READ = "the file cannot be read as a checkpoint"
 def refusal_line(exc: BaseException) -> str:
     """A refused read of a checkpoint as a reason shows it, the listing's
     (`_read_one`, so every page's list, the Load refusals and Models' "Record
-    unknown") and the training status's (`TrainingManager.latest_snapshot`):
-    plain words first (`CHECKPOINT_NOT_READ`), then the exception as a
-    trailing reference (`exception_line`; the WebUI skill's §5: an internal
-    code only after a plain label), so the loader's own words stay viewable
-    and never lead ("RuntimeError: PytorchStreamReader failed reading zip
-    archive" read as the reason in the closing browser check)."""
+    unknown"), the build's (`inference.pipeline`), the training status's
+    (`TrainingManager.latest_snapshot`) and a Fine-tune parent's: plain words
+    first (`CHECKPOINT_NOT_READ`), then the exception's kind as a trailing
+    reference (`exception_line`; the WebUI skill's §5: an internal code only
+    after a plain label): "the file cannot be read as a checkpoint; Ref:
+    UnpicklingError". The loader's own text is never shown (LR-S 三: "Ref:
+    RuntimeError: PytorchStreamReader failed reading zip archive" until
+    2026-12-07); each caller sends it to the service log where it catches it."""
     return f"{CHECKPOINT_NOT_READ}; Ref: {exception_line(exc)}"
 
 
@@ -1276,6 +1289,8 @@ def _read_one(run: Path, path: Path, within: Optional[Path]
             run, path, problem=f"{run.name}/{path.name} {_opened_outside(exc)}, so it is not read"
         ), None
     except Exception as exc:  # noqa: BLE001 — listed with its reason, never dropped
+        # Its kind in the reason, the loader's text in the service log (`refusal_line`).
+        logger.warning("Checkpoint %s could not be read", path, exc_info=True)
         return ListedCheckpoint(run, path, problem=refusal_line(exc), size_bytes=size), None
     meta, opened = read.checkpoint, read.identity.opened
     if not isinstance(meta, dict):

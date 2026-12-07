@@ -553,8 +553,7 @@ class TestTrainingAPIEndpoints:
          "its progress.completed_epochs is a Tensor, not a whole number"),
         ({"progress": {"stage": {"start_epoch": "x", "target_epochs": 2}}},
          "its progress.stage.start_epoch is a str, not a whole number"),
-        (b"legacy", "the file cannot be read as a checkpoint; Ref: RuntimeError: Invalid "
-                    "protocol version: \\udc80proto"),
+        (b"legacy", "the file cannot be read as a checkpoint; Ref: RuntimeError"),
     ], ids=["end-surrogate", "stop-reason-surrogate", "completed-tensor", "start-epoch-text",
             "legacy-protocol-surrogate"])
     def test_a_stopped_runs_snapshot_that_cannot_be_shown_as_read_is_not_readable(
@@ -566,7 +565,8 @@ class TestTrainingAPIEndpoints:
         answer's encoding, a tensor its serialisation and a start epoch of
         "x" the snapshot itself: the stop and every later status failed. Now
         both answer 200, the snapshot not readable, the reason naming the
-        field (as the listing checks it) or escaping the message."""
+        field (as the listing checks it) or, since LR-S 三 (2026-12-07), the
+        loader's exception by its kind only (`refusal_line`)."""
         import pickle
 
         import torch

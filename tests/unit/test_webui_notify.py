@@ -304,9 +304,11 @@ def test_on_the_dashboard_the_guard_draws_only_in_a_line_a_listener_declares(mon
 #: The calls an exception may be handed to: each reads its type or its chain of causes, never
 #: its text into a value (`models_page.failed_html` writes the type's name; the reload's
 #: `_out_of_memory` reads the chain and `_out_of_memory_refused` sends the allocator's text to
-#: the service log, `exc_info`).
+#: the service log, `exc_info`; `checkpoint_paths.refusal_line` and `exception_line` write a
+#: refused read's plain words and its type's name, `Ref: UnpicklingError`, since LR-S 三 settled
+#: it on 2026-12-07, `test_a_refused_checkpoint_read_says_its_type_and_logs_its_text`).
 _READS_NO_TEXT = {"type", "isinstance", "_out_of_memory", "_out_of_memory_refused",
-                  "failed_html"}
+                  "failed_html", "refusal_line", "exception_line"}
 
 
 def _uses_its_exception(handler: ast.ExceptHandler) -> list[int]:
@@ -363,15 +365,6 @@ except Exception as e:
     assert _uses_its_exception(handler) == [6, 7, 8, 9, 10, 11, 11, 12, 14, 15, 16, 17, 18, 19]
 
 
-#: The broad handlers allowed to keep an exception's text, each a refused read of a checkpoint
-#: (an expected failure: a file that cannot be read as one), whose answer gives the loader's
-#: own line as the read's reason, as every page's list does for the same event
-#: (`checkpoint_paths.refusal_line`, the loader's line after a plain lead, the skill's §5).
-#: Whether LR-S retires that reference too is open (the recheck of the LR2 roots lane, fix2).
-_READ_REFUSALS = {"src/api/services/training_manager.py::start_finetune",
-                  "src/api/services/training_manager.py::_read_parent",
-                  "src/api/services/training_manager.py::latest_snapshot"}
-
 #: The broad handlers that hand their exception on whole, to code that raises it again where it
 #: is awaited (the inference stop's worker thread, `_to_its_end_in_a_thread`'s ``run``).
 _HANDS_ON = {"src/api/routes/pipeline.py::run"}
@@ -403,20 +396,22 @@ def test_no_handler_puts_an_unexpected_exceptions_text_into_what_it_answers():
     whose answers they give) uses ``e`` other than in the ways the scan allows
     (`_uses_its_exception`): an unexpected exception goes to the service log, the reader gets
     what is known and where the error is (the skill's §9b; `response_models.UNEXPECTED_IN_LOG`).
-    The checkpoint reads in `_READ_REFUSALS` are expected refusals, and the handler in
-    `_HANDS_ON` passes its exception whole to where it is raised again; each is named, and
-    each is still there (a stale name fails)."""
+    The handler in `_HANDS_ON` passes its exception whole to where it is raised again; it is
+    named, and still there (a stale name fails). The checkpoint reads the scan once allowed to
+    keep the loader's line (training_manager's `start_finetune`, `_read_parent` and
+    `latest_snapshot`, its ``_READ_REFUSALS``) say the exception's type only since LR-S 三
+    (2026-12-07), so the scan covers them like any other handler."""
     found, kept = [], set()
     for path in sorted([*WEBUI.rglob("*.py"), *(ROOT / "src" / "api").rglob("*.py")]):
         where = path.relative_to(ROOT).as_posix()
         for handler, owner in _broad_handlers(path):
             lines = _uses_its_exception(handler)
-            if lines and f"{where}::{owner}" in _READ_REFUSALS | _HANDS_ON:
+            if lines and f"{where}::{owner}" in _HANDS_ON:
                 kept.add(f"{where}::{owner}")
             else:
                 found += [f"{where}:{line}" for line in lines]
     assert found == []
-    assert kept == _READ_REFUSALS | _HANDS_ON, kept
+    assert kept == _HANDS_ON, kept
 
 
 def test_a_gradio_error_and_an_answer_pass_the_guard_unchanged():

@@ -2017,6 +2017,7 @@ class TrainingManager:
         )
         from src.models.bundle.spec import TASKS
         from src.utils.checkpoint_io import CheckpointChanged, read_checkpoint
+        from src.utils.checkpoint_paths import refusal_line
         from src.utils.run_plan import new_run_problem
 
         def refused(why: str) -> Dict[str, Any]:
@@ -2081,8 +2082,9 @@ class TrainingManager:
         except (ModelRecordError, FileNotFoundError) as exc:
             return refused(f"The parent {path.name}: {exc}.")
         except Exception as exc:  # noqa: BLE001 - a refusal to show
-            return refused(f"The parent {path.name} cannot be read as a checkpoint "
-                           f"({type(exc).__name__}: {exc}).")
+            # Its kind as the reference, the loader's text in the service log (LR-S 三).
+            logger.warning("The parent %s could not be read", path, exc_info=True)
+            return refused(f"The parent {path.name}: {refusal_line(exc)}.")
         problem = finetune_parent_problem(record, read.checkpoint)
         if problem:
             return refused(f"The parent {path.name} {problem}")
@@ -3459,7 +3461,8 @@ class TrainingManager:
         loader's message failed the stop's and every later status's encoding,
         a tensor for an epoch count their serialisation, and a start epoch of
         "x" the read itself. Such a file is shown as not readable, the reason
-        naming the field, or the loader's message escaped.
+        naming the field, or, for a read refused, the exception's kind only
+        (the loader's text in the service log; LR-S 三).
         """
         from src.utils.checkpoint_paths import (
             latest_saved,
@@ -3486,6 +3489,8 @@ class TrainingManager:
 
             read = read_checkpoint(last, map_location="cpu", weights_only=True)
         except Exception as exc:  # noqa: BLE001 - shown, not raised
+            # Its kind as the reference, the loader's text in the service log (LR-S 三).
+            logger.warning("The run's latest checkpoint %s could not be read", last, exc_info=True)
             snapshot = {"checkpoint": str(last), "readable": False, "reason": refusal_line(exc)}
         else:
             record = read.checkpoint
@@ -3544,6 +3549,7 @@ class TrainingManager:
         name for the role."""
         from src.models.bundle.record import ModelRecordError, has_model_spec, read_model_record
         from src.utils.checkpoint_io import CheckpointChanged, read_checkpoint
+        from src.utils.checkpoint_paths import refusal_line
 
         if expected_sha256 is not None and not (
                 isinstance(expected_sha256, str) and _SHA256.fullmatch(expected_sha256)):
@@ -3566,9 +3572,10 @@ class TrainingManager:
                                 "reason": f"The checkpoint changed since it was chosen. {now} "
                                           f"(chosen: {exc.expected[:12]}...)."}
         except Exception as exc:  # noqa: BLE001 - a refusal to show
+            # Its kind as the reference, the loader's text in the service log (LR-S 三).
+            logger.warning("%s %s could not be read", whose, path, exc_info=True)
             return None, None, {"ok": False, "parent": str(path),
-                                "reason": f"{path.name} cannot be read as a checkpoint "
-                                          f"({type(exc).__name__}: {exc})."}
+                                "reason": f"{path.name}: {refusal_line(exc)}."}
         record = read.checkpoint if isinstance(read.checkpoint, dict) else {}
         progress = record.get("progress") or {}
         stage = progress.get("stage") or {}

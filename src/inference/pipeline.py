@@ -794,9 +794,10 @@ class DiagnosisPipeline:
             raise
         except Exception as exc:  # noqa: BLE001 — any unreadable file is the same refusal
             # **Said as every list says a refused read** (`refusal_line`; the recheck
-            # of the LR2 roots lane, NEW-4): the plain words first, the loader's first
-            # line after them as a bounded reference, its whole text in the service
-            # log. Chained, so the reload still finds out of memory in the cause.
+            # of the LR2 roots lane, NEW-4, and LR-S 三): the plain words first, the
+            # exception's kind as the reference, never the loader's text, which goes
+            # to the service log here. Chained, so the reload still finds out of
+            # memory in the cause.
             logger.warning("Checkpoint %s could not be read", ckpt_path, exc_info=True)
             raise PipelineBuildError(f"Checkpoint {ckpt_path}: {refusal_line(exc)}.") from exc
         checkpoint = checkpoint_read.checkpoint

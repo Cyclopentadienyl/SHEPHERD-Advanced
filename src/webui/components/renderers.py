@@ -1077,10 +1077,11 @@ def sentences(parts: Any) -> str:
 
 def reason_lead(text: Any) -> str:
     """**A reason's plain words, without its trailing reference**: a refused
-    read says "the file cannot be read as a checkpoint; Ref: <the loader's
-    words>" (`checkpoint_paths.refusal_line`; the WebUI skill's §5, an
-    internal code only after a plain label), and a row says the words before
-    the reference; the whole reason is its details'."""
+    read says "the file cannot be read as a checkpoint; Ref: <the exception's
+    kind>" (`checkpoint_paths.refusal_line`; the WebUI skill's §5, an internal
+    code only after a plain label; never the loader's text, LR-S 三), and a
+    row says the words before the reference; the whole reason is its
+    details'."""
     return " ".join(str(text or "").partition("; Ref: ")[0].split())
 
 
