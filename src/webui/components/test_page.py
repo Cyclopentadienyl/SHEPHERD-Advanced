@@ -2026,9 +2026,12 @@ def result_identity_rows(record: Mapping[str, Any], view: Mapping[str, Any],
         version = e(SELECTED_VERSION)
     else:
         kind = cohort["kind"]
-        role = (f'role {r.ident_html(cohort["role"])}' if kind == "supplied"
-                else e(version_words(kind, cohort["role"])))
-        version = (f'{e(cohort["label"])} ({role})<div>'
+        # A supplied role's code one unit, closed by the parenthesis after it
+        # (`renderers.closed_html`: no line starts with it).
+        named = (e(f'{cohort["label"]} (role ') + r.closed_html(r.ident_html(cohort["role"]), ")")
+                 if kind == "supplied"
+                 else e(f'{cohort["label"]} ({version_words(kind, cohort["role"])})'))
+        version = (f'{named}<div>'
                    + r.fingerprint_value(cohort["version_manifest_sha256"],
                                          what="version fingerprint") + "</div>")
     rows = [("Dataset", result_dataset_html(record, view, selection, workspaces)),

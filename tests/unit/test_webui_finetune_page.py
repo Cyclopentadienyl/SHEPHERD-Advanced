@@ -1073,21 +1073,23 @@ def test_the_cards_run_is_its_name_part_with_the_whole_id_in_its_title():
     hiding the run's name, which only a hover showed. The cell shows the name
     part (between the start time and the 6-hex id), the whole id in its title;
     a name (at most 40 characters, `slugify_run_name`) is shown whole: since
-    T08-flow-6 it wraps after its own hyphens where the card is narrow (its
-    40ch cap had kept it on one line, wider than the card), and only a token
-    wider than what the other columns leave ends in the shared ellipsis (the
-    fit test below measures both)."""
+    T08-flow-6 it wraps where the card is narrow (its 40ch cap had kept it on
+    one line, wider than the card), and since LR2a as the shared identifier
+    does (`renderers.ident_html`: before its own separators, a token wider
+    than its share inside a piece as the last resort), never cut to an
+    ellipsis (the fit test below measures it)."""
     run = "20261028-140013_smoke-ft-patients-like-me_0e8106"
     row = fp.child_row_html(_child("patients_like_me", "completed", run), operator=False,
                             products={})
-    assert (f'<td><div class="shep-ft-run"><code class="shep-ident" title="gatv2/{run}">'
-            'smoke-ft-patients-like-me</code></div></td>' in row)
-    assert "max-width: 22ch" not in fp.PAGE_CSS
-    assert (f"{fp._PAGE} .shep-ft-run > code.shep-ident {{ white-space: normal; max-width: none; }}"
-            in fp.PAGE_CSS)
+    assert (f'<td><div class="shep-ft-run"><span class="shep-unit"><code class="shep-tok '
+            f'shep-ident" title="gatv2/{run}"><span>smoke</span>') in row
+    assert re.sub(r"<[^>]+>", "", row.split('class="shep-ft-run">')[1].split("</div>")[0]) == (
+        "smoke-ft-patients-like-me")
+    assert "max-width: 22ch" not in fp.PAGE_CSS and "code.shep-ident" not in fp.PAGE_CSS
     # A directory not named by its start time is its whole id.
-    assert ">gatv2/odd-run</code>" in fp.child_row_html(
-        _child("disease", "completed", "odd-run"), operator=False, products={})
+    odd = fp.child_row_html(_child("disease", "completed", "odd-run"), operator=False, products={})
+    assert re.sub(r"<[^>]+>", "", odd.split('class="shep-ft-run">')[1].split("</div>")[0]) == (
+        "gatv2/odd-run")
 
 
 def test_the_best_save_is_the_runs_recorded_selection_never_a_file_name(root, monkeypatch):

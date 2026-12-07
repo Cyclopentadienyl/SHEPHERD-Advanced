@@ -1156,9 +1156,11 @@ def test_a_run_without_a_report_says_none_was_kept(site):
 
 
 def _plain(html):
-    import html as html_lib
+    """A block's words, a tag a space, no gap inside a word drawn in pieces
+    (`tests.fixtures.text_units.words_of`: a run id "20261017T091500Z-…")."""
+    from tests.fixtures.text_units import words_of
 
-    return " ".join(html_lib.unescape(re.sub(r"<[^>]+>", " ", html)).split())
+    return words_of(html)
 
 
 @pytest.mark.parametrize("damage", ["does not parse", "other bytes"])

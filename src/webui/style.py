@@ -646,10 +646,11 @@ span.shep-note { display: inline-block; }
    two lines, Fine-tune's did not, Training kept its own copy of this rule). */
 .shep-ds-marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; vertical-align: middle; }
 .shep-nowrap { white-space: nowrap; }
-/* A name drawn in pieces (`renderers.name_pieces_html`): each piece on one line, a line breaking
-   only before the name's own separators, a piece longer than its box broken as the last resort. */
+/* A name drawn in pieces (`renderers.name_pieces_html`): a line breaking only before the name's
+   own separators (its <wbr>), never after a hyphen (`renderers._piece_html` draws a hyphen with
+   the character after it as one nowrap span), and a piece wider than its box broken inside as
+   the last resort, never drawn past it (LR2a: the pieces were nowrap bars). */
 .shep-brk { overflow-wrap: break-word; }
-.shep-brk > span { white-space: nowrap; }
 .shep-w600 { font-weight: 600; }
 .shep-sub { font-size: 14px; color: var(--shep-text-2); }
 .shep-num { text-align: right !important; font-variant-numeric: tabular-nums; }
@@ -719,13 +720,6 @@ span.shep-note { display: inline-block; }
 .shep-mark { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 14px; line-height: 1.4; margin: 1px 4px 1px 0; white-space: nowrap; }
 .shep-mark-serve { background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); color: var(--shep-accent-text); font-weight: 400; }
 .shep-btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--shep-border-2); background: #fff; font-size: 14px; cursor: pointer; }
-/* An identifier (a role code, a run, a checkpoint file) is never broken inside
-   its name: it stays whole, and in a place too narrow for it ends in an
-   ellipsis, its whole value in its title (`renderers.ident_html`). */
-.gradio-container code.shep-ident {
-  display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; word-break: normal;
-}
 /* Words kept in groups: a line breaks between groups, never leaving a word or
    two of a group alone on a line (`renderers.word_groups`); a group wider than
    its line still wraps inside itself. */
@@ -1011,9 +1005,11 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .gradio-container button.shep-why:hover, .gradio-container button.shep-why[aria-expanded="true"] {
   text-decoration-thickness: 2px;
 }
-/* A literal token in a sentence (`renderers.token_html`): breaks only at its <wbr>, no hyphen. */
-.gradio-container code.shep-tok { hyphens: none; white-space: normal; overflow-wrap: normal; }
-.gradio-container code.shep-tok > span { white-space: nowrap; }
+/* A literal token or an identifier (`renderers.token_html`, `renderers.ident_html`): breaks at its
+   <wbr>, before its own separators, never after a hyphen (`renderers._piece_html`), no hyphen
+   drawn; a piece wider than its box breaks inside as the last resort (``break-word``: its
+   narrowest stays its longest piece), never cut and never drawn past its box (LR-D1, LR2a). */
+.gradio-container code.shep-tok { hyphens: none; white-space: normal; overflow-wrap: break-word; }
 /* **An empty region's words** (the WebUI skill's §9; M9): in the flow, never an overlay. */
 .shep-empty {
   margin: 0; padding: var(--shep-space-2) 0; max-width: var(--shep-measure); font-size: var(--shep-body-size);

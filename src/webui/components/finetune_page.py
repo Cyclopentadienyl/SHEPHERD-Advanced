@@ -1848,9 +1848,10 @@ PAGE_CSS = f"""
    at its spaces, a run name after its own hyphens (never inside a token, as Compare's run ids);
    a number never breaks. The run's narrowest is a floor (`RUN_FLOOR`), not its longest token:
    past it the run takes its share of the card, up to its whole name, and a token wider than that
-   share (a name with no hyphen, the whole id of a directory not named by its start time) ends in
-   the shared identifier's ellipsis, its whole id in its title, never widening the table (the
-   review of a6aae90). */
+   share (a name with no hyphen, the whole id of a directory not named by its start time) wraps as
+   the shared identifier does (`renderers.ident_html`: before its own separators, inside a piece
+   as the last resort), never cut and never widening the table (the review of a6aae90; LR2a: it
+   ended in an ellipsis). */
 {_PAGE} .shep-ft-table {{ width: 100%; border-collapse: collapse; font-size: 15px; }}
 {_PAGE} .shep-ft-table th {{ text-align: left; font-size: 14px; font-weight: 600; color: var(--shep-text-2); padding: 6px; border-bottom: 1px solid var(--shep-border); vertical-align: bottom; }}
 {_PAGE} .shep-ft-table td {{ padding: 8px 6px; border-bottom: 1px solid var(--shep-border); vertical-align: top; min-width: 0; }}
@@ -1871,7 +1872,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-child:first-child {{ border-top: 1px solid var(--shep-border); }}
 {_PAGE} .shep-ft-child-t {{ margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--shep-text); }}
 {_PAGE} .shep-ft-run {{ display: grid; grid-template-columns: minmax({RUN_FLOOR}, max-content); }}
-{_PAGE} .shep-ft-run > code.shep-ident {{ white-space: normal; max-width: none; }}
 {_PAGE} .shep-ft-links {{ margin: 0; }}
 {_PAGE} .shep-link {{ border: 0; background: none; padding: 0; color: var(--shep-accent-text); font-size: 15px; cursor: pointer; font-weight: 400; }}
 {_PAGE} .shep-link:hover {{ text-decoration: underline; }}

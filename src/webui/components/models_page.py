@@ -1131,12 +1131,11 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
     package = nearest.get("package")
     when = _utc_text(nearest.get("imported_at"))
     imported = when.endswith(" UTC")
-    rows.append(("Recorded by",
-                 (r.package_html(package, after="," if imported else "")
-                  if isinstance(package, str) and package
-                  else r.e("a package," if imported else "a package"))
-                 + (f' imported <span class="shep-nowrap">{r.e(when[:-4])}</span> UTC'
-                    if imported else "")))
+    # The package's unit closes with the comma after it (`renderers.closed_html`), and the
+    # date and its time are one unit (`renderers.bound_html`).
+    rows.append(("Recorded by", r.closed_html(
+        r.package_html(package) if isinstance(package, str) and package else "a package",
+        f", imported {when}" if imported else "")))
     # Its record one "Details ›" away, on a line of its own under the state (the mockups' G2):
     # the state's line ends with its ⓘ, so the run's words stay one fact.
     more = (f'<details class="shep-more"{r.keep_as("recorded:" + str(item.get("sha256")))}>'

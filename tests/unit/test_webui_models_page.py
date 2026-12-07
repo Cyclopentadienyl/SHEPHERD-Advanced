@@ -303,8 +303,11 @@ def _text(markup):
 
 def _words(markup):
     """What a reader sees of a block, cell by cell: each tag a space, every
-    run of white space one space."""
-    return " ".join(html_lib.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+    run of white space one space, but no gap inside a word drawn in pieces
+    (`tests.fixtures.text_units.words_of`: "Fine-tune", "model-03.pt")."""
+    from tests.fixtures.text_units import words_of
+
+    return words_of(markup)
 
 
 def _sections(markup):
@@ -939,10 +942,12 @@ def test_the_detail_keeps_validation_and_mode_c_apart(world, monkeypatch):
     assert detail["seg"][0] == ("Recorded results · 3 (1 where runs differ)", mp.RECORDS)
     # a role code is never broken inside its name in its narrow column: not
     # "research_selectio" / "n" (1440x900), nor "research_" / "selection" (M5-3);
-    # it stays whole, in a titled ellipsis where it does not fit
+    # it is one unit, whole where a line holds it, wrapping before its own
+    # separator only where it alone is wider than its box, never cut (LR2a)
     assert f"role {r.ident_html('research_selection')}" in records
     assert f"role {r.ident_html('institutional_acceptance')}" in records
-    assert "<wbr>" not in records
+    assert ('<span class="shep-unit"><code class="shep-tok shep-ident" '
+            'title="research_selection">') in records
 
 
 def test_test_and_models_draw_one_record_by_one_rendering_with_no_chain(world, monkeypatch):
@@ -1924,7 +1929,7 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     ident = ident[:ident.index("</dl>") + 5]
     assert re.findall(r'<dt class="shep-k[^"]*"[^>]*>([^<]*)', ident) == [
         "Fingerprint", "File", "Dataset", "Kind", "Validation"]
-    assert ">model-05.pt<" in ident
+    assert "File model-05.pt" in _words(ident)
     assert "Record not readable" in ident
     # Axis 2 for a reference spec, and for a parent elsewhere or unavailable.
     item = {"record": "model", "learning_stage": "finetune", "task": "gene",
@@ -4717,7 +4722,9 @@ def test_a_node_keeps_its_start_time_whole_and_its_arrow_names_its_child_runs(fa
     listing, view = _family_view()
     html = ml.list_html(listing, None, ml.PRESETS["research"], view=view, fold={})
     base = _node(html, run_key("alpha-base"))
-    assert re.search(r'<span class="shep-nowrap">2026-11-01\xa000:00</span>', base), base
+    # (The tree's own copy, `nowrap` round the fact, goes in LR3b; the date its own piece.)
+    assert ('<span class="shep-nowrap">GATv2 <span class="shep-unit"><span class="shep-nowrap">'
+            '2026-11-01</span></span>\xa000:00</span>') in base, base
     label = re.search(r'class="shep-fam-tog"[^>]*aria-label="([^"]+)"', base).group(1)
     assert label == "Child runs of alpha-base (4)"
 

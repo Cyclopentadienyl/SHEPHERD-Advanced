@@ -2568,8 +2568,9 @@ def test_a_frozen_backbone_row_says_so_in_both_presets(root, serving, monkeypatc
         for html in (rows, table):
             assert _cells(_run_row(html, f"gatv2/{run}"))[1:3] == ["Disease", words], run
     # Each word whole: a narrow frame may break the line at a space, never at a
-    # word's own hyphen (D8).
-    assert ('<span class="shep-op"><span class="shep-nowrap">Fine-tune,</span> '
+    # word's own hyphen (D8): a hyphenated word one unit, closed by its comma (LR2a).
+    assert ('<span class="shep-op"><span class="shep-unit"><span class="shep-brk"><span>Fine'
+            '</span><wbr><span><span class="shep-nowrap">-t</span>une,</span></span></span> '
             'partly frozen</span>') in table
     # A task and an operation are values of a closed set: their cells keep their
     # line (`style.CELL_WHOLE`), so the Model column wraps instead (the L6 check:

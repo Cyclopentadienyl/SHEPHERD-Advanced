@@ -30,6 +30,7 @@ Module: tests/unit/test_webui_models_export.py
 from __future__ import annotations
 
 import html as html_lib
+import inspect
 import json
 import os
 import re
@@ -95,7 +96,9 @@ def test_a_grey_generation_leads_with_its_state_and_is_no_control():
     assert [_text(line) for line in lines] == [
         "○ Not on this server", "base · GATv2 2026-11-28 10:15", "Base model"]
     assert 'class="shep-fam-node shep-fam-gone"' in node
-    assert '<span class="shep-nowrap">2026-11-28 10:15</span>' in node
+    # The date and its time one unit, two pieces that never break inside (LR-D1, LR2a).
+    assert ('<span class="shep-unit"><span class="shep-nowrap">2026-11-28</span> '
+            '<span class="shep-nowrap">10:15</span></span>') in node
     for absent in ("<button", "data-run", "tabindex", "shep-fam-body", "shep-fam-bound"):
         assert absent not in node
     assert "Disease model" in _text(ml.grey_node_html(LINEAGE[0]))
@@ -367,23 +370,39 @@ def test_the_usage_history_names_an_import():
 def test_a_package_is_named_as_one_unit_closed_by_what_follows_it():
     """Codex's recheck of 36c4f4d, item 2, the markup: "package" and its name are one unit
     (``shep-unit``, `renderers.package_html`), the name a unit of its own inside it (the review
-    of 0b1ce7c, RV-6: a line breaks after "package" first), the comma after it inside the name's
-    unit (a line never starts with it), escaped; the record's line, the row's value and the
-    Parent row's Recorded by all draw it so."""
-    unit = r.package_html("demo-disease-20261202", after=",")
+    of 0b1ce7c, RV-6: a line breaks after "package" first), escaped. **No line led by
+    punctuation, date and time together where they fit** (BACKLOG 99, LR2a): the comma after
+    the name closes the name's unit through the one closing every unit has
+    (`renderers.closed_html`; ``after`` retired), never by a caller's own argument; the import's
+    date and time are one unit that parts only between them (`renderers.bound_html`). The
+    record's line, the row's value and the Parent row's Recorded by all draw it so."""
+    from tests.fixtures.text_units import led_after_unit
+
+    unit = r.package_html("demo-disease-20261202")
+    assert isinstance(unit, r.Unit) and "after" not in inspect.signature(r.package_html).parameters
     assert unit.startswith('<span class="shep-unit">package <span class="shep-unit">'
                            '<span class="shep-brk">'), unit
-    assert unit.endswith(",</span></span>") and _text(unit) == "package demo-disease-20261202,"
-    assert "<img" not in r.package_html(EVIL, after=EVIL)
+    assert unit.endswith("</span></span></span>") and _text(unit) == "package demo-disease-20261202"
+    closed = r.closed_html(unit, ", imported")
+    assert closed.endswith(",</span></span> imported") and led_after_unit(closed) == [], closed
+    assert "<img" not in r.closed_html(r.package_html(EVIL), EVIL)
     line = r.measured_html(ELSEWHERE, package=True)
     assert line.count('class="shep-unit"') == 2
     assert _text(line) == "Measured on another server · package demo-disease-20261202"
+    dated = ('<span class="shep-unit"><span class="shep-nowrap">2026-12-02</span> '
+             '<span class="shep-nowrap">08:10 UTC</span></span>')
     row = r.measured_html(ELSEWHERE, row=True)
     assert '<span class="shep-unit">package ' in row and "</span>,</span></span> imported" in row, \
         row
+    assert row.endswith(f"imported {dated}") and led_after_unit(row) == [], row
+    assert _text(row) == ("On another server: package demo-disease-20261202, imported "
+                          "2026-12-02 08:10 UTC")
     recorded = mp.parent_html(ITEM, ROW)
     assert '<span class="shep-unit">package ' in recorded
-    assert "</span>,</span></span> imported" in recorded
+    assert "</span>,</span></span> imported" in recorded and f"imported {dated}" in recorded
+    assert led_after_unit(recorded) == [], recorded
+    # The markup before LR2a, the comma after the name's unit, is what the check finds.
+    assert led_after_unit(unit + ", imported") == [", imported"]
 
 
 #: **Where a result was measured, read whole in any box** (Codex's recheck of 36c4f4d, item 2):
@@ -627,7 +646,7 @@ def test_where_a_result_was_measured_reads_whole_in_any_box_type_and_zoom_in_a_b
         box(f"new-recorded-{size}", r.summary_list([("Recorded by", recorded)]),
             f"Recorded by {unit}, imported {when}", unit + ",")
         box(f"mid-recorded-{size}", r.summary_list([("Recorded by", recorded.replace(
-            r.package_html(name, after=","), mid(name, after=",")))]),
+            r.package_html(name).closed(","), mid(name, after=",")))]),
             f"Recorded by {unit}, imported {when}", unit + ",")
         box(f"new-cell-{size}", rs._result_cell(
             {**row, "measured": "another_server",

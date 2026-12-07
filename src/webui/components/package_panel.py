@@ -948,8 +948,8 @@ def recorded_model_html(model: Optional[Mapping[str, Any]]) -> str:
     model = model if isinstance(model, Mapping) else {}
     layout, run, file = (model.get(part) for part in ("layout", "run", "file"))
     if all(isinstance(part, str) and part for part in (layout, run, file)):
-        return (f"{r.run_words_html(layout, run)}, "
-                f'<span class="shep-unit">{r.token_html(file)}</span>')
+        # The run's words close with the comma after them (`renderers.closed_html`).
+        return r.closed_html(r.run_words_html(layout, run), ", ", r.ident_html(file))
     key = model.get("key")
     if isinstance(key, str) and key:
         return r.token_html(key)
@@ -1058,15 +1058,14 @@ def best_weights_line(run: Tuple[str, str], file: Optional[str], *, stage: Any =
     message shape), each continuation of the other server a row: Continue refused, never run
     from other weights; Branch, and Fine-tune where the model is a base (`stage`), not
     affected."""
-    # The file one unit (``shep-unit``, as `renderers.bound_html` draws what a line never
-    # parts): moved to the next line whole, broken at its <wbr> only when wider than a line
-    # (the walk's token-break: "last" / ".pt" at the display floor).
-    pieces = {"file": (f'<span class="shep-unit">{r.token_html(file)}</span>' if file
-                       else r.e("a file")),
-              "run": r.run_words_html(*run)}
-    # One pass, so a name holding "{run}" or "{file}" is never filled in again.
-    lead = re.sub(r"\{(file|run)\}", lambda found: pieces[found.group(1)],
-                  r.e(BEST_WEIGHTS_HERE if here else BEST_WEIGHTS_LEFT_OUT))
+    # The file one unit (`renderers.ident_html`: moved whole where a line holds it, the walk's
+    # token-break), the run's words a chain (`renderers.run_words_html`).
+    pieces = {"{file}": r.ident_html(file) if file else "a file", "{run}": r.run_words_html(*run)}
+    # The template's own words around its places, each place closed by the punctuation after
+    # it (`renderers.closed_html`: "{run}, stay here." never starts a line with its comma);
+    # split from the template, so a name holding "{run}" or "{file}" is never filled in again.
+    lead = r.closed_html(*(pieces.get(part, part) for part in re.split(
+        r"(\{file\}|\{run\})", BEST_WEIGHTS_HERE if here else BEST_WEIGHTS_LEFT_OUT)))
     if here:
         return r.marked_line("warn", lead, words_html=True)
     rows = [("Continue", r.e(BEST_WEIGHTS_CONTINUE)), ("Branch", r.e(BEST_WEIGHTS_OWN))]

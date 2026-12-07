@@ -225,16 +225,19 @@ script among them; the PLAN's R5 lists them.)*
   |---|---|---|
   | A number with its sign and unit; an epoch | One unit: never cut, never broken inside, never parted from its sign or unit | `renderers.bound_html` |
   | A date and a time | Whole when the line holds them; otherwise the one break allowed is between the date and the time; neither is ever broken inside | `bound_html` (`_BOUND`) |
-  | A long name, identifier or path | Wraps at its own separators (`/ . _ -`, with `<wbr>`), as a last resort anywhere inside its box rather than overflow; never cut, and never kept on one line by squeezing a neighbour | `renderers.token_html` (`_pieces`) |
-  | A short name or fingerprint in a list, option or chip | May keep its short form (a middle cut that keeps the part that tells it apart, such as a date tail); the full value can be seen by keyboard and copied, and options stay distinguishable; a `title` alone is not enough (§6) | `ident_html`, `fit_option`, `middle_cut` |
+  | A long name, identifier or path | Wraps at its own separators (`/ . _ -`, with `<wbr>`), never after a hyphen, as a last resort anywhere inside its box rather than overflow; never cut, and never kept on one line by squeezing a neighbour; an identifier, or a hyphenated name among words, is one unit that moves whole where a line holds it | `renderers.token_html` (`_pieces`); `ident_html` and `whole_words` (one unit round the pieces) |
+  | A short name or fingerprint in a list, option or chip | May keep its short form (a middle cut that keeps the part that tells it apart, such as a date tail); the full value can be seen by keyboard and copied, and options stay distinguishable; a `title` alone is not enough (§6) | `fit_option`, `middle_cut` |
   | Prose and labels | Wraps naturally at the measure; a sentence is never `nowrap` | the shared text classes |
 
   A unit closes with the punctuation that follows it, up to the next space, so no line starts with `,` `.` `:` `;`
-  or `)` (BACKLOG 99). Layout never changes an identifier's or a value's characters, so what is copied is the value
+  or `)` (BACKLOG 99): `_BOUND`'s units in their own pattern, a unit given by its role (a package's name, a GUI
+  place: `renderers.Unit`) through `closed_html` with the text after it; no caller closes a unit by an argument of its
+  own. Layout never changes an identifier's or a value's characters, so what is copied is the value
   itself: a break inside one is `<wbr>` or CSS only, never U+200B, U+2011, a soft hyphen or any other inserted
   character. Compare follows these same rules; no view has a break system of its own. `text-wrap: balance` and `pretty` are progressive enhancement: no unit depends on them.
-  *(LR2a makes the renderers close a unit with its punctuation and let a date and its time part; until then `_BOUND`
-  leaves the comma after it outside, BACKLOG 99. Compare's own breaks go in LR3b.)*
+  *(LR2a, 2026-12-07: the renderers close every unit with its punctuation, a date parts from its time only, and an
+  identifier wraps instead of ending in an ellipsis. The Models and Compare page copies, `_run_unit_html`, the
+  tree's `nowrap` facts and Compare's `_TOKEN_BREAKS`, go in LR3b.)*
 - **Message shape** (reasons, refusals, notices, warnings, empty states, toasts), in this order: what happened or is
   true and what it means for the reader, one short lead (about 20 words, copy review); then what the reader can do or
   who can act, as a sentence or one link; then the technical layer (why and how, codes, versions, paths the reader may

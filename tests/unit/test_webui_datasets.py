@@ -423,8 +423,8 @@ def test_long_names_wrap_at_every_size_so_in_use_stays_in_view(root, monkeypatch
     table = dsp.table_html(dsp.read_datasets(), None, None)
     assert '<td class="shep-ds-name shep-w600"><span class="shep-brk"><span>demo</span></span></td>' in table
     assert r.name_pieces_html("rare-cohort_2026") == (
-        '<span class="shep-brk"><span>rare</span><wbr><span>-cohort</span><wbr>'
-        '<span>_2026</span></span>')
+        '<span class="shep-brk"><span>rare</span><wbr><span><span class="shep-nowrap">-c</span>'
+        'ohort</span><wbr><span>_2026</span></span>')
     assert all(line.strip().startswith(("#shep-page-datasets", "@media", "}", ""))
                for line in css.splitlines())
 
@@ -745,12 +745,13 @@ def test_the_details_list_the_versions_test_reads_by_the_same_comparison(
     assert "aria-selected" not in listed + dsp.table_html(data, None, "demo")
     # The version's label is kept whole (`renderers.whole_words`): its line breaks
     # only at a space, never at its own hyphen (the L6 check: "demo-" / "test-1").
-    supplied = re.search(r'<tr[^>]*data-key="ref-demo"[^>]*><td[^>]*><span class="shep-nowrap">'
-                         r'ref-demo</span></td>.*?</tr>', listed, re.S).group(0)
-    assert "Supplied cohort version" in supplied and ">demo</code>" in supplied
-    generated = re.search(r'<tr[^>]*data-key="gen-val"[^>]*><td[^>]*><span class="shep-nowrap">'
-                          r'gen-val</span></td>.*?</tr>', listed, re.S).group(0)
-    assert "Generated split" in generated and ">val</code>" in generated
+    unit = '<span class="shep-unit"><span class="shep-brk">'
+    supplied = re.search(r'<tr[^>]*data-key="ref-demo"[^>]*><td[^>]*>' + re.escape(unit)
+                         + r'<span>ref</span>.*?</tr>', listed, re.S).group(0)
+    assert "Supplied cohort version" in supplied and "<span>demo</span></code>" in supplied
+    generated = re.search(r'<tr[^>]*data-key="gen-val"[^>]*><td[^>]*>' + re.escape(unit)
+                          + r'<span>gen</span>.*?</tr>', listed, re.S).group(0)
+    assert "Generated split" in generated and "<span>val</span></code>" in generated
     # Not mapped against its graph's record: "scratch_ws" has no manifest.
     assert "Not checked against the registry" in dsp.details_html(data, "scratch_ws")
 
@@ -849,8 +850,10 @@ def test_each_version_says_the_measurements_its_data_admits_by_tests_rule(
     assert supplied.startswith('</dt><dd class="shep-v">Disease<details'), supplied[:80]
     label = re.search(r"<summary>(.*?)</summary>", supplied).group(1)
     assert re.sub(r"<[^>]+>", "", label) == "Not admitted: Gene, Patients-like-me\u00a0›"
-    # A name never breaks at its own hyphen; the chevron never stands alone (SW-LK3).
-    assert '<span class="shep-nowrap">Patients-like-me</span>\u00a0›' in label
+    # A name never breaks at its own hyphen; the chevron never stands alone (SW-LK3): it is
+    # inside the name's unit, after a no-break space (LR2a).
+    assert label.endswith('<span><span class="shep-nowrap">-m</span>e\u00a0›</span></span></span>')
+    assert label.count('<span class="shep-unit">') == 1
     assert "lists no causal genes" in supplied
 
 
