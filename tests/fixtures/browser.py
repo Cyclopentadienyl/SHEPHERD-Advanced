@@ -1948,7 +1948,7 @@ LOOK_JS = r"""
      `scrollPos` reads where it is, `wheelPoint` a point over it whose wheel scrolls it,
      `trapPrep` focuses its last control for a Tab, `trapRead` says whether focus left it, and
      `scrollBack` puts every scroll back and the focus away. */
-  let walkRegions = [], walkKept = null;
+  let walkRegions = [], walkKept = null, keyStart = null;
   const FOCUS_STOP = 'a[href], button, input, textarea, select, summary, [tabindex]';
   const stopsIn = (e) => [...e.querySelectorAll(FOCUS_STOP)].filter((c) => c.tabIndex >= 0 && !c.disabled
     && drawn(c) && visible(c) && !c.closest('[inert], #shep-help-texts, #shep-help-bubble'));
@@ -1968,6 +1968,10 @@ LOOK_JS = r"""
         if (!/(auto|scroll)/.test(axis === 'y' ? s.overflowY : s.overflowX)) { continue; }
         if (axis === 'y' ? e.scrollHeight <= e.clientHeight + 1 : e.scrollWidth <= e.clientWidth + 1) { continue; }
         if (underLayer(e) || s.display === 'contents') { continue; }
+        // A box that scrolls nothing a reader reads or uses (no words, no control, no picture: a
+        // second scrollbar kept in step with a frame, as Compare's top bar is) is no region: what
+        // it scrolls is reached in the frame it follows (LR1's pass condition).
+        if (!e.textContent.trim() && !e.querySelector(`${FOCUS_STOP}, img, svg, canvas, video`)) { continue; }
         walkRegions.push([e, axis]);
         found.push({ i: walkRegions.length - 1, name: named(e), axis });
       }
@@ -1982,7 +1986,19 @@ LOOK_JS = r"""
   const scrollKeyPrep = (i) => {
     const [e] = walkRegions[i], se = document.scrollingElement;
     if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
-    if (e === se) { return { how: 'the page, nothing focused' }; }
+    if (e === se) {
+      // The keyboard's start put on the page itself, outside every region (LR1's pass condition):
+      // a click the walk made before (a step, a fold it toggled) leaves Chromium's start for keys in
+      // the box it fell in, and PageDown with nothing focused then scrolls that box, the walk's own
+      // history and not the page's. A reader's last click on the page itself does the same as this
+      // focus: a box on the page's own first line, no part of any region, taken away by `scrollBack`.
+      keyStart = keyStart || Object.assign(document.createElement('span'), { tabIndex: -1 });
+      keyStart.style.cssText = 'position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; '
+        + 'pointer-events: none';
+      document.body.prepend(keyStart);
+      keyStart.focus({ preventScroll: true });
+      return { how: "the page's own start" };
+    }
     const stops = stopsIn(e);
     if (!stops.length && e.getAttribute('tabindex') !== '-1') {
       e.focus({ preventScroll: true });
@@ -1999,7 +2015,15 @@ LOOK_JS = r"""
   const wheelPoint = (i) => {
     const [e, axis] = walkRegions[i];
     if (e === document.scrollingElement) { return null; }
-    const v = viewPart(e, padOf(e));
+    let v = viewPart(e, padOf(e)), brought = false;
+    if (v.width < 2 || v.height < 2) {
+      // Out of view, its boxes scrolled away from it (Compare brought into view leaves the Results
+      // table above): a reader scrolls to it before turning the wheel over it (LR1's pass
+      // condition). `scrollBack` puts every scroll back.
+      bring(e);
+      v = viewPart(e, padOf(e));
+      brought = true;
+    }
     if (v.width < 2 || v.height < 2) { return { covered: 'no part of it in view' }; }
     const over = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) {
       if (a === e) { return true; }
@@ -2010,7 +2034,7 @@ LOOK_JS = r"""
     for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75], [0.5, 0.1], [0.5, 0.9]]) {
       const x = v.left + fx * v.width, y = v.top + fy * v.height;
       const t = document.elementsFromPoint(x, y)[0];
-      if (t && over(t)) { return { x, y, over: named(t) }; }
+      if (t && over(t)) { return { x, y, over: named(t), brought }; }
     }
     const t = document.elementsFromPoint(v.left + v.width / 2, v.top + v.height / 2)[0];
     return { covered: t ? named(t) : 'nothing' };
@@ -2032,6 +2056,7 @@ LOOK_JS = r"""
     return { left: !(a && a !== document.body && e.contains(a)), now: a && a !== document.body ? named(a) : 'nothing' }; };
   const scrollBack = () => {
     if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
+    if (keyStart && keyStart.isConnected) { keyStart.remove(); }
     if (walkKept) { walkKept(); }
   };
   /* **Unsafe output** (LR1d; the skill's §9b and §12, LR-S): an unexpected exception's text or a
@@ -2117,7 +2142,15 @@ LOOK_JS = r"""
     return v.width > 1 && v.height > 1 ? { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 } : null; };
   const toggleFocus = (i) => { const t = walkToggles[i], a = document.activeElement;
     const on = !!a && a !== document.body && a !== document.documentElement;
-    return { kept: !!t && on && (a === t || t.contains(a) || a.contains(t)), now: on ? named(a) : 'nothing' }; };
+    // A toggle that opens a dialog of its own (its ``aria-controls`` a dialog, drawn) moves the focus
+    // into that dialog, as the dialog pattern asks (Training's "Details ›" popovers): kept, not lost
+    // (LR1's pass condition). Focus anywhere else, a disclosure's own part included, is lost.
+    const dialog = t && (t.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean)
+      .map((id) => document.getElementById(id))
+      .find((d) => d && d.matches('[role=dialog], [role=alertdialog], dialog') && drawn(d));
+    const inDialog = on && !!dialog && dialog.contains(a);
+    return { kept: !!t && on && (a === t || t.contains(a) || a.contains(t) || inDialog),
+             now: on ? named(a) : 'nothing', ...(inDialog ? { dialog: named(dialog) } : {}) }; };
   /* A reflow (LR1d, ``reflow-keeps``): `reflowPrep` puts the focus on a field in view (else a
      button), as a reader's would be, and keeps what was entered; `reflowRead` says whether the
      window's change kept the focus there and changed nothing entered or chosen. */
@@ -2443,7 +2476,8 @@ const scrollWalk = async (page) => {
         now = await still(r.i);
         if (Math.abs(now.at - s0.at) > 1) { seen.wheel = 'moved'; seen.wheelFirstLost = true; }
       }
-      seen.wheelAt = { x: Math.round(pt.x), y: Math.round(pt.y), over: pt.over, from: s0.at, to: now.at, end: s0.end };
+      seen.wheelAt = { x: Math.round(pt.x), y: Math.round(pt.y), over: pt.over, from: s0.at, to: now.at, end: s0.end,
+                       ...(pt.brought ? { brought: true } : {}) };
       await back();
     }
     // Tab from its last control, as many times as it holds focus stops (a stop the region draws

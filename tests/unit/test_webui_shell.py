@@ -6954,6 +6954,9 @@ __SCROLL_WALK__
         <div class="fr masked" id="sw-lost"><table>${rows(3)}</table></div>
         <div class="fr shade sticky" id="sw-shade"><table>${rows(3)}</table></div>
         <div class="fr sticky" id="sw-nocue"><table>${rows(3)}</table></div>
+        <div class="fr" id="sc-proxy" style="height: 14px"><div style="width: 640px; height: 1px"></div></div>
+        <div class="rg" id="sc-holder"><div style="height: 200px">${lines(1, 'Above')}</div>
+          <div class="fr sticky masked" id="sc-far-x"><table>${rows(2)}</table></div></div>
       </div>
     </div></div></body></html>`);
   await page.addScriptTag({ content: LOOK_JS });
@@ -7010,7 +7013,10 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     - **the scroll relation** (real keys, wheel and Tab): a region with controls and one of text
       alone (the browser's own focus stop) pass; one the keyboard cannot reach (``tabindex=-1``),
       one that eats both scrolls, one Tab cannot leave and one covered are found, and a native
-      text area is no region; a sideways frame inside another is found;
+      text area is no region; a sideways frame inside another is found; a box that scrolls nothing
+      to read or use (a scrollbar kept in step with a frame) is no region, and a frame out of view
+      in its region is brought into view before the wheel turns (both false failures LR1's pass
+      condition found on Compare);
     - **the sideways frame**: a frame whose first column sticks keeps its rows' identity
       (``#sw-sticky``, ``#sw-shade``); one that loses it is found (``#sw-lost``); a frame's
       sideways cue is read as drawn: a mask and the Results table's shade pass, none is found.
@@ -7052,6 +7058,13 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     assert scroll["#sc-covered"]["wheel"].startswith("covered"), scroll["#sc-covered"]
     assert "#sc-native" not in scroll and not [n for n in scroll if "textarea" in n], list(scroll)
     assert [n for n in rel["nestX"] if "#sc-inner-x" in n and "#sc-outer-x" in n], rel["nestX"]
+    # LR1's pass condition: a box that scrolls nothing to read or use (a second scrollbar kept in
+    # step with a frame, Compare's top bar) is no region; a frame out of view in its region is
+    # brought into view before the wheel, as a reader scrolls to it (the Results table above
+    # Compare), and a covered region is still found (above).
+    assert "#sc-proxy" not in scroll, list(scroll)
+    far = scroll["#sc-far-x"]
+    assert far["keys"] == "moved" and far["wheel"] == "moved" and far["wheelAt"].get("brought"), far
     assert not hits("sideways", "#sw-sticky") and not hits("sideways", "#sw-shade"), rel["sideways"]
     assert hits("sideways", "#sw-lost"), rel["sideways"]
     cues = [c for c in layout["cue"] if "sideways cue" in c]
@@ -7071,6 +7084,74 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
             and f["class"] == VISUAL], [f["text"] for f in found if f["rule"] == "reason-place"]
     assert not [f for f in found if f["class"] == GATE and ("#ag-btn" in f["text"] or "#au-btn" in f["text"])], \
         [f["line"] for f in found if f["class"] == GATE]
+
+
+#: **The page's own scroll by the keyboard** (LR1's pass condition; `SCROLL_WALK_JS`): a document
+#: taller than the window holding a region, walked after a real click inside that region (as the
+#: walk's fold toggles and steps click); once as it is, and once with the page eating PageDown.
+_PAGE_KEYS_JS = r"""
+const { chromium } = require('playwright');
+const LOOK_JS = __LOOK_JS__;
+__SCROLL_WALK__
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  for (const eaten of [false, true]) {
+    const page = await browser.newPage({ viewport: { width: 900, height: 500 } });
+    const lines = (n) => Array.from({ length: n }, (_, i) => `<p>Line ${i + 1} of a region taller than its box.</p>`).join('');
+    await page.setContent(`<!doctype html><html><head><style>
+      body { margin: 0; font: 15px sans-serif; background: #fff; }
+      p { margin: 0 0 4px; }
+      #inner { overflow: auto; height: 150px; width: 400px; border: 1px solid #ccc; margin: 40px 0 0 20px; }
+    </style></head><body><div id="shep-tab-x"><div class="shep-page">
+      <div id="inner"><button type="button" id="in-btn">Fold</button>${lines(12)}</div>
+      <div style="height: 900px">${lines(2)}</div>
+    </div></div></body></html>`);
+    await page.addScriptTag({ content: LOOK_JS });
+    if (eaten) {
+      await page.evaluate(() => document.addEventListener('keydown', (e) => {
+        if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); } }));
+    }
+    // A real click inside the region (Chromium then scrolls that box under PageDown with nothing
+    // focused), the focus then taken away, as the walk leaves a stop it toggled a fold at.
+    const at = await page.evaluate(() => { const r = document.querySelector('#inner p').getBoundingClientRect();
+      return [r.left + 20, r.top + 6]; });
+    await page.mouse.click(at[0], at[1]);
+    await page.evaluate(() => { if (document.activeElement) { document.activeElement.blur(); } });
+    const scroll = await scrollWalk(page);
+    const after = await page.evaluate(() => ({ doc: document.scrollingElement.scrollTop,
+      inner: document.getElementById('inner').scrollTop, active: document.activeElement === document.body,
+      extra: [...document.body.children].filter((e) => e.tagName === 'SPAN').length }));
+    out[eaten ? 'eaten' : 'usable'] = { scroll, after };
+    await page.close();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_the_page_is_scrolled_by_its_own_keys_whatever_the_walk_clicked_before(tmp_path):
+    """LR1's pass condition (the skill's §2: each region keyboard operable; LR1c's scroll relation):
+    the walk found "page (down) does not move under PageDown with the page, nothing focused" on
+    Training, Datasets and Models at 1280 x 640, where the page scrolls: an earlier stop's fold
+    toggle had clicked inside ``#shep-train-params-bd``, and Chromium then scrolls the box the last
+    click fell in under PageDown with nothing focused, the walk's own history and not the page's.
+    The page's probe now puts the keyboard's start on the page itself (a focus on its own first
+    line, outside every region), as a reader's click on the page does: after a click inside a region
+    the page moves (usable); a page that eats PageDown is still found; the probe leaves nothing
+    behind, every scroll put back and nothing focused."""
+    from tests.fixtures.browser import LOOK_JS, SCROLL_WALK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    script = (_PAGE_KEYS_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
+              .replace("__LOOK_JS__", json.dumps(LOOK_JS)))
+    seen = run_node(script, tmp_path, timeout=180)
+    for case, keys in (("usable", "moved"), ("eaten", "still")):
+        page = {r["name"]: r for r in seen[case]["scroll"]}["page"]
+        assert page["keys"] == keys and page["how"] == "the page's own start", (case, page)
+        assert seen[case]["after"] == {"doc": 0, "inner": 0, "active": True, "extra": 0}, (case, seen[case]["after"])
 
 
 #: **A static page for LR1d's gate rules** (the PLAN's §7; `browser.LOOK_JS`), shown as the shell
@@ -7138,6 +7219,12 @@ __TOGGLE_WALK__
         <details id="tg-bad"><summary>Fold that clears a field</summary><p>Inside.</p></details>
         <button type="button" id="tg-blur" aria-expanded="false" aria-controls="tg-part">Show the part</button>
         <div id="tg-part" hidden><p>The part.</p></div>
+        <div style="position: relative"><button type="button" id="tg-dlg" aria-expanded="false" aria-controls="tg-dlg-pop">Details ›</button>
+          <div id="tg-dlg-pop" role="dialog" aria-label="Details" hidden style="position: absolute; left: 0; top: 30px; background: #fff; border: 1px solid #ccc; z-index: 3">
+            <button type="button" id="tg-dlg-x">×</button><p>The details.</p></div></div>
+        <div style="position: relative"><button type="button" id="tg-away" aria-expanded="false" aria-controls="tg-away-pop">More ›</button>
+          <div id="tg-away-pop" role="dialog" aria-label="More" hidden style="position: absolute; left: 0; top: 30px; background: #fff; border: 1px solid #ccc; z-index: 3">
+            <p>More words.</p></div></div>
         <button type="button" id="sk-ok" style="margin-top: 16px">Not under the bar</button>
       </div>
       <button type="button" id="sk-btn" style="position: absolute; left: 20px; top: 960px; height: 32px">Under the bar</button>
@@ -7154,6 +7241,15 @@ __TOGGLE_WALK__
     document.getElementById('tg-blur').addEventListener('click', (e) => {
       const b = e.currentTarget, open = b.getAttribute('aria-expanded') === 'true';
       b.setAttribute('aria-expanded', String(!open)); document.getElementById('tg-part').hidden = open; b.blur(); });
+    // Two "Details ›" openers of a dialog (the dialog pattern, as Training's popovers): one moves
+    // the focus into its own dialog when it opens (usable), one sends it outside it (lost).
+    for (const [id, to] of [['tg-dlg', 'tg-dlg-x'], ['tg-away', 'sk-ok']]) {
+      document.getElementById(id).addEventListener('click', (e) => {
+        const b = e.currentTarget, open = b.getAttribute('aria-expanded') === 'true';
+        b.setAttribute('aria-expanded', String(!open));
+        document.getElementById(b.getAttribute('aria-controls')).hidden = open;
+        if (!open) { document.getElementById(to).focus(); } });
+    }
     // The punctuation cases' widths, from what is drawn: the unit's own line ends before its comma.
     const fit = (p, u, extra) => { p.style.width = Math.ceil(u.getBoundingClientRect().right - p.getBoundingClientRect().left + extra) + 'px'; };
     fit(document.getElementById('lp-unit-p'), document.getElementById('lp-unit'), 2);
@@ -7221,7 +7317,9 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
       are found; a folder the reader may see (``allowed``) and the plain word "Error:" are not;
     - ``focus-sticky``: a focused button under a fixed bar is found, one clear of it is not;
     - ``toggle-keeps``: a fold that clears a field and a toggle that throws the focus away are
-      found; a plain fold passes;
+      found; a plain fold passes; a dialog's opener that moves the focus into its own dialog
+      passes (the dialog pattern: Training's "Details ›" popovers, a false failure LR1's pass
+      condition found), one that sends it outside its dialog is found;
     - ``reflow-keeps``: a window's change that keeps the field and its focus passes; one that
       changes the field and blurs it is found."""
     from tests.fixtures.browser import layout_findings, ui_findings
@@ -7256,6 +7354,12 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
     assert bad and [c for c in bad[0]["changed"] if "#rf-input" in c], seen["toggles"]
     blur = [t for name, t in toggles.items() if "#tg-blur" in name]
     assert blur and blur[0]["focus"], seen["toggles"]
+    # The dialog pattern (LR1's pass condition): focus moved into the opener's own dialog is kept;
+    # sent outside it, it is lost.
+    dialog = [t for name, t in toggles.items() if "#tg-dlg" in name]
+    assert dialog and not dialog[0]["changed"] and not dialog[0]["focus"], seen["toggles"]
+    away = [t for name, t in toggles.items() if "#tg-away" in name]
+    assert away and [f for f in away[0]["focus"] if "opened" in f and "#sk-ok" in f], seen["toggles"]
     good = [t for name, t in toggles.items() if "#tg-good" in name]
     assert good and not good[0]["changed"] and not good[0]["focus"], seen["toggles"]
     assert seen["reflowKept"]["kept"] and not seen["reflowKept"]["changed"], seen["reflowKept"]
