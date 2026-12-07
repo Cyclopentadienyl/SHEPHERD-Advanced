@@ -1997,6 +1997,74 @@ def test_other_http_errors_keep_their_message(monkeypatch):
     assert result == {"error": "API error: 500 — Internal Server Error"}
 
 
+#: An unexpected exception's text that must reach no reader: a server path, markup and the
+#: service's own address.
+_LEAK = "model read failed at /srv/models/gb10/model.pt <b>x</b> 127.0.0.1:8264"
+
+
+def test_an_unexpected_failure_reaches_the_page_in_safe_words_and_the_log_whole(monkeypatch,
+                                                                               caplog):
+    """**The regression** (the review of LR2b, R0-RV-SE-3 and R1-TL-5; fails on eff7330, which
+    drew ``Unexpected error: {e}``, the client's timeout with the service's host and port, and a
+    body the page could not read as it came). An exception on the way to the API: the shared
+    lead and what is known, its text in the service log with its traceback; a timeout: how long
+    the page waited, no result; a server's answer the page cannot read: its status in the
+    standard words, never the body (any server's page: a path, markup)."""
+    import logging
+
+    import requests
+
+    def broken(method, path, **kwargs):
+        raise RuntimeError(_LEAK)
+
+    monkeypatch.setattr(dp, "_self_request", broken)
+    with caplog.at_level(logging.ERROR, logger=dp.__name__):
+        said = dp._call_diagnose(phenotypes=[SEIZURE])["error"]
+    assert said == ("Unexpected error while processing. No diagnosis result came back. The "
+                    "error is written to the service log.")
+    assert _LEAK in caplog.text and "Traceback" in caplog.text
+
+    def slow(method, path, **kwargs):
+        raise requests.ReadTimeout("HTTPConnectionPool(host='127.0.0.1', port=8264): Read timed out.")
+
+    monkeypatch.setattr(dp, "_self_request", slow)
+    assert dp._call_diagnose(phenotypes=[SEIZURE])["error"] == (
+        "The API server did not answer within 30 seconds. No result is shown.")
+    monkeypatch.setattr(dp, "_self_request", lambda method, path, **kw: _response(
+        502, text=f"<html><body>{_LEAK}</body></html>"))
+    assert dp._call_diagnose(phenotypes=[SEIZURE])["error"] == "API error: 502 — Bad Gateway"
+
+
+def test_the_api_answers_an_unexpected_failure_without_its_text(monkeypatch, caplog):
+    """**The regression** (the same review: the route's catch-all sent ``Diagnosis failed:
+    {e}`` to every caller, the page among them). The route's own unexpected failure: its fixed
+    words, the exception in the service log; the page says them as the API's error."""
+    import logging
+
+    from fastapi.testclient import TestClient
+
+    from src.api import main as api_main
+    from src.api.routes import diagnose as route
+
+    class Broken:
+        def served_identity(self):
+            raise RuntimeError(_LEAK)
+
+    monkeypatch.setattr(api_main.app_state, "pipeline", Broken(), raising=False)
+    monkeypatch.setattr(api_main.app_state, "not_serving", None, raising=False)
+    with caplog.at_level(logging.ERROR):
+        response = TestClient(api_main.app).post("/api/v1/diagnose",
+                                                 json={"phenotypes": [SEIZURE], "top_k": 3})
+    assert response.status_code == 500, response.text
+    assert response.json()["error"] == route.DIAGNOSIS_FAILED
+    assert "/srv" not in response.text and "<b>" not in response.text
+    assert _LEAK in caplog.text
+    monkeypatch.setattr(dp, "_self_request", lambda method, path, **kw: _response(
+        500, response.json()))
+    assert dp._call_diagnose(phenotypes=[SEIZURE])["error"] == (
+        "API error: 500 — Diagnosis failed: an unexpected error, written to the service log.")
+
+
 def test_an_unknown_id_is_reported_and_not_counted(served):
     out = _run(f"{SEIZURE} {UNKNOWN} {DELAY}")
 

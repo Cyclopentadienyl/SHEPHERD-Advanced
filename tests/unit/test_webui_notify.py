@@ -180,9 +180,12 @@ def test_the_shells_script_declares_each_of_its_constants_once():
 # Unexpected errors (part 2)
 # ---------------------------------------------------------------------------
 def _probe_blocks():
-    """A small page as the dashboard wires one: an act whose line shows its progress
-    (`shell.progress_on`), an act with one HTML output, a select with several outputs, and a
-    ``queue=False`` poll with one line; each raises an exception holding a server path."""
+    """A small page as the dashboard wires one: an act that declares its line
+    (`shell.progress_on`), an act with one HTML output and no line declared, a select with
+    several outputs, a ``queue=False`` poll with one HTML output, and a ``queue=False`` act that
+    shows its progress on a text box; each raises an exception holding a server path. As on the
+    dashboard, a listener that shows no progress names no progress target
+    (`shell.no_hidden_progress_targets`, the shell's last step)."""
     from src.webui import shell
 
     def boom(*_args):
@@ -191,15 +194,19 @@ def _probe_blocks():
     with gr.Blocks() as demo:
         line = shell.plain_html("<p>ready</p>", elem_id="t-line")
         other = shell.plain_html("<p>other</p>", elem_id="t-other")
+        box = gr.Textbox("kept", label="Box", elem_id="t-box")
         kept = gr.State("kept")
         act = gr.Button("Act", elem_id="t-act")
         solo = gr.Button("Solo", elem_id="t-solo")
         many = gr.Button("Many", elem_id="t-many")
         poll = gr.Button("Poll", elem_id="t-poll")
+        mark = gr.Button("Mark", elem_id="t-mark")
         act.click(boom, None, [kept, line], **shell.progress_on(line))
         solo.click(boom, None, [other, kept], show_progress="hidden")
         many.click(boom, None, [line, other], show_progress="hidden")
-        poll.click(boom, None, [line], queue=False, show_progress="hidden")
+        poll.click(boom, None, [other], queue=False, show_progress="hidden")
+        mark.click(boom, None, [box], queue=False, **shell.progress_on(box))
+        shell.no_hidden_progress_targets(demo)
     return demo, line, other
 
 
@@ -231,33 +238,105 @@ def test_every_listener_is_guarded_once_with_its_name_and_signature():
 
 
 def test_an_unexpected_exception_is_logged_and_the_page_draws_what_it_knows(monkeypatch, caplog):
-    """The listener's line (its progress line, else its one HTML output) draws the unexpected
-    error's notice, every other output stays as it was, a queued event raises the Error toast
-    in the page's words, and the exception's text reaches none of them: it goes to the
-    service log with its traceback."""
+    """A listener that declares its line (`shell.progress_on`) draws the unexpected error's
+    notice there, every other output as it was, and a queued one raises the Error toast in the
+    page's words. Any other listener is answered as Gradio answers an error, in the safe words
+    (``gr.Error``, untimed, not printed; the review of LR2b: the guard took a listener's one
+    HTML output for its line, the header's chips among them). The exception's text reaches
+    none of them: it goes to the service log with its traceback."""
     demo, line, other = _probe_blocks()
     toasts = []
     monkeypatch.setattr(notify, "toast", lambda level, message: toasts.append((level, message)))
     notify.guard_listeners(demo)
-    act, solo, many, poll = list(demo.fns.values())
+    act, solo, many, poll, mark = list(demo.fns.values())
+    raised = []
     with caplog.at_level(logging.ERROR, logger=notify.__name__):
         kept, drawn = act.fn()
-        solo_drawn, solo_kept = solo.fn()
-        many_out = many.fn()
-        polled = poll.fn()
-    skip = gr.skip()
-    assert kept == skip and solo_kept == skip and many_out == [skip, skip]
-    for html in (drawn, solo_drawn, polled):
-        assert html == notify.unexpected_html()
-        assert 'role="alert"' in html and "Unexpected error while processing." in html
-        assert "Check the job state or refresh the page to confirm the result." in html
-    assert toasts == [("error", "Unexpected error while processing. The page shows what is known.")] * 2 \
-        + [("error", "Unexpected error while processing. Check the job state or refresh the page "
-                     "to confirm the result.")]                         # the poll is queue=False
-    said = repr([drawn, solo_drawn, many_out, polled, toasts])
+        for listener in (solo, many, poll, mark):
+            with pytest.raises(gr.Error) as error:
+                listener.fn()
+            raised.append(error.value)
+    assert kept == gr.skip()
+    assert drawn == notify.unexpected_html()
+    assert 'role="alert"' in drawn and "Unexpected error while processing." in drawn
+    assert "Check the job state or refresh the page to confirm the result." in drawn
+    assert toasts == [("error", "Unexpected error while processing. The page shows what is known.")]
+    for error in raised:
+        assert error.message == ("Unexpected error while processing. Check the job state or "
+                                 "refresh the page to confirm the result.")
+        assert error.duration is None and error.print_exception is False and error.visible
+        assert error.__cause__ is None and error.__suppress_context__
+    said = repr([drawn, toasts, [e.message for e in raised]])
     assert "secret" not in said and "onerror" not in said and "Nothing" not in said
-    assert caplog.text.count("Unexpected error in the listener") == 4
-    assert caplog.text.count(SECRET) >= 4 and "Traceback" in caplog.text
+    assert caplog.text.count("Unexpected error in the listener") == 5
+    assert caplog.text.count(SECRET) >= 5 and "Traceback" in caplog.text
+
+
+def test_on_the_dashboard_the_guard_draws_only_in_a_line_a_listener_declares(monkeypatch,
+                                                                            tmp_path):
+    """**The regression** (the review of LR2b, R0-RV-SE-1: on 0d4d1a0 the guard took a
+    listener's one ``gr.HTML`` output for its line, so an unexpected error in the chips' read,
+    63 listeners, the header on every page, drew "Unexpected error while processing. Check the
+    job state…" over the D8 and GPU chips; so too the Datasets table, the resource panel and
+    Training's Set by line). On the dashboard, every line the guard draws in is one the
+    listener declares (`shell.progress_on`, its act's own line) and none is a shared region."""
+    from src.webui.app import create_gradio_app
+    from tests.fixtures.registered_cohort import write_demo_workspace
+
+    write_demo_workspace(tmp_path / "root" / "demo")
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "root"))
+    demo = create_gradio_app()
+    lines, regions = [], {"shep-chips", "shep-ds-table", "resource_display", "shep-train-setby",
+                          "continue_preview"}
+    for listener in demo.fns.values():
+        if listener.fn is None:
+            continue
+        line = notify._line_of(listener)
+        outputs = list(listener.outputs or [])
+        if line is None:
+            continue
+        assert listener.show_progress == "minimal" and outputs[line] is listener.show_progress_on[0], \
+            (listener.fn.__qualname__, outputs[line].elem_id)
+        lines.append(outputs[line].elem_id)
+    assert lines and not regions & set(lines), sorted(set(lines))
+
+
+def _formats_its_exception(handler: ast.ExceptHandler) -> list[int]:
+    """The lines of `handler`'s body that put its exception into a value (an f-string field, a
+    ``str()``/``repr()`` of it, ``format``), outside a call to a logger."""
+    found = []
+    logged = set()
+    for sub in ast.walk(ast.Module(body=handler.body, type_ignores=[])):
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) \
+                and isinstance(sub.func.value, ast.Name) and sub.func.value.id in {"logger", "logging", "log"}:
+            logged.update(id(n) for n in ast.walk(sub))
+    for sub in ast.walk(ast.Module(body=handler.body, type_ignores=[])):
+        if id(sub) in logged:
+            continue
+        if isinstance(sub, ast.FormattedValue) and isinstance(sub.value, ast.Name) \
+                and sub.value.id == handler.name:
+            found.append(sub.value.lineno)
+        if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id in {"str", "repr"} \
+                and sub.args and isinstance(sub.args[0], ast.Name) and sub.args[0].id == handler.name:
+            found.append(sub.lineno)
+    return found
+
+
+def test_no_handler_puts_an_unexpected_exceptions_text_into_what_it_answers():
+    """**The regression** (the review of LR2b, R1-TL-5: Diagnosis' catch-all answered
+    ``Unexpected error: {e}``, beyond the guard's reach because the handler caught it). No
+    broad ``except Exception as e`` in ``src/webui`` formats ``e`` into a value: an unexpected
+    exception goes to the service log, the reader gets the shared words (the skill's §9b)."""
+    found = []
+    for path in sorted(WEBUI.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ExceptHandler) or not node.name or node.type is None:
+                continue
+            kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
+            if any(ast.unparse(kind) in {"Exception", "BaseException"} for kind in kinds):
+                found += [f"{path.relative_to(ROOT)}:{line}" for line in _formats_its_exception(node)]
+    assert found == []
 
 
 def test_a_gradio_error_and_an_answer_pass_the_guard_unchanged():
@@ -303,7 +382,7 @@ const { chromium } = require('playwright');
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForSelector('#t-act');
   const out = {};
-  for (const id of ['t-act', 't-solo', 't-many', 't-poll']) {
+  for (const id of ['t-act', 't-solo', 't-many', 't-poll', 't-mark']) {
     await page.evaluate(() => document.querySelectorAll('.toast-wrap [data-testid="toast-close"]').forEach((b) => b.click()));
     await page.waitForTimeout(700);
     await page.click('#' + id);
@@ -312,6 +391,7 @@ const { chromium } = require('playwright');
       toasts: [...document.querySelectorAll('.toast-wrap [data-testid="toast-body"]')].map((t) => ({
         cls: t.className, role: t.getAttribute('role'), text: t.innerText })),
       line: document.querySelector('#t-line').innerText, other: document.querySelector('#t-other').innerText,
+      box: document.querySelector('#t-box').innerText,
       imgs: document.querySelectorAll('.toast-wrap img, #t-line img, #t-other img').length,
       focused: document.activeElement ? document.activeElement.id : null,
       page: document.body.innerText }));
@@ -330,11 +410,15 @@ def _said(text: str) -> str:
 def test_in_a_browser_an_unexpected_exception_shows_no_text_of_its_own(tmp_path):
     """**The regression** (PLAN §6: with Gradio's default ``show_error`` the probe's toast
     showed the exception's text, an unredacted server path; fails on 85828a3, whose mount
-    left it on and guarded nothing). Served with the dashboard's mount options and guard, in
-    Chromium: a queued act raising an exception that holds a server path and markup draws the
-    unexpected-error notice in its line and raises one Error toast in the page's words
-    (``role=status``), its text nowhere; focus stays on the control; a ``queue=False`` poll
-    raises no toast and draws the notice in its line."""
+    left it on and guarded nothing; and the review of LR2b: on 0d4d1a0 a listener's one HTML
+    output was taken for its line, so a read drew the act's words over a region). Served with
+    the dashboard's mount options and guard, in Chromium, each control raising an exception
+    that holds a server path and markup: an act that declares its line draws the
+    unexpected-error notice there and raises one Error toast (``role=status``) saying the page
+    shows what is known; an act with no line declared raises one Error toast with the step and
+    leaves every region as it was; a ``queue=False`` act with no line raises nothing (the limit
+    PLAN §6 names); one that shows its progress on a text box shows Gradio's own "Error" mark
+    there. Its text is nowhere, and the focus stays on the control."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -348,15 +432,17 @@ def test_in_a_browser_an_unexpected_exception_shows_no_text_of_its_own(tmp_path)
     for id_, step in seen.items():
         assert "secret" not in step["page"] and "onerror" not in step["page"], id_
         assert step["imgs"] == 0 and step["focused"] == id_, (id_, step)
-    for id_ in ("t-act", "t-solo", "t-many"):
+    for id_, words in (("t-act", "The page shows what is known."),
+                       ("t-solo", "Check the job state or refresh the page to confirm the result."),
+                       ("t-many", "Check the job state or refresh the page to confirm the result.")):
         (toast,) = seen[id_]["toasts"]
         assert "error" in toast["cls"] and toast["role"] == "status", toast
-        assert "Unexpected error while processing." in toast["text"], toast
+        assert _said(toast["text"]).endswith(f"Unexpected error while processing. {words}"), toast
     assert _said(seen["t-act"]["line"]).startswith("✕ Unexpected error while processing."), seen["t-act"]
-    assert "Check the job state or refresh the page" in seen["t-solo"]["other"]
-    assert seen["t-many"]["line"] == seen["t-solo"]["line"]           # many outputs: none drawn
-    assert seen["t-poll"]["toasts"] == []
-    assert _said(seen["t-poll"]["line"]).startswith("✕ Unexpected error while processing."), seen["t-poll"]
+    assert seen["t-solo"]["other"] == "other" and seen["t-many"]["other"] == "other"
+    assert seen["t-many"]["line"] == seen["t-act"]["line"]           # no line: as it was
+    assert seen["t-poll"]["toasts"] == [] and seen["t-poll"]["other"] == "other"
+    assert seen["t-mark"]["toasts"] == [] and "Error" in seen["t-mark"]["box"], seen["t-mark"]
 
 
 #: The pilots' pages, each with an act made to raise (the test's own fault): Training's Start
@@ -464,8 +550,9 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
     page's words, no exception text on the page; under it no header chip, no Settings, not
     the control that raised it and not the focused one (each point of theirs read with
     `elementsFromPoint`); the focus where the reader left it; its Close button in the tab
-    order and working from the keyboard; closed, the page's own line still says what it
-    knows."""
+    order and working from the keyboard. (Training's Start and Datasets' Use for training
+    declare no line of their own yet: their toast carries the step, and their pages declare
+    them as they move, LR3a and LR3c; PLAN §6.)"""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.operator_access import operator_mode
@@ -492,10 +579,114 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
         assert "secret" not in step["text"] and "onerror" not in step["text"], stop
         assert step["closeTab"] >= 0 and step["after"]["toasts"] == 0, stop
     for size in ("1850x960", "1280x720"):
-        training = seen[f"training_{size}"]
-        assert training["focused"] == "shep-train-start"
-        assert "Unexpected error while processing." in training["after"]["text"]   # the run bar's notice
+        assert seen[f"training_{size}"]["focused"] == "shep-train-start"
         assert seen[f"datasets_{size}"]["focused"] == "shep-ds-use"
+        for stop in ("training", "datasets"):
+            assert "Check the job state or refresh the page" in seen[f"{stop}_{size}"]["toasts"][0]["text"]
+
+
+def _placement_blocks():
+    """Two small pages as the shell places toasts on: (a) a header at the top, a control near the
+    top right (under the toasts' place under the header) and a field near the bottom right (under
+    their place on the footer); (b) a page that scrolls, its header chips in the flow at its top
+    and an act at its foot that raises an Error toast (it stays until closed)."""
+    style = ("<style>#shep-brand { position: fixed; top: 0; left: 0; right: 0; height: 56px; "
+             "background: #ddd; z-index: 1; } #t-top { position: fixed !important; top: 90px; "
+             "right: 40px; width: 200px; z-index: 1; } #t-low { position: fixed !important; "
+             "bottom: 70px; right: 40px; width: 300px; z-index: 1; } #runtime_footer { position: "
+             "fixed; bottom: 0; left: 0; right: 0; height: 40px; background: #eee; }</style>")
+    with gr.Blocks() as fixed:
+        gr.HTML(style + "<div>header</div>", elem_id="shep-brand")
+        top = gr.Button("Top act", elem_id="t-top")
+        low = gr.Textbox(label="Low field", elem_id="t-low", lines=1)
+        gr.HTML("<div>footer</div>", elem_id="runtime_footer")
+        top.click(lambda: notify.announce(notify.Event(notify.FINISHED, "Run a")) and None, None, None)
+        low.submit(lambda _v: notify.announce(notify.Event(notify.SAVED, "The note")) and None,
+                   low, None)
+    with gr.Blocks() as scrolled:
+        gr.HTML('<div class="shep-chips" style="height:40px;background:#cde">chips</div>',
+                elem_id="shep-chips")
+        gr.HTML('<div style="height:1600px">the page</div>')
+        foot = gr.Button("Foot act", elem_id="t-foot")
+        foot.click(lambda: notify.announce(notify.Event(notify.FAILED, "Run b")) and None, None, None)
+    return fixed, scrolled
+
+
+#: (a) A control pressed at the top right moves the toast onto the footer; closed, then the field
+#: at the bottom right reached by the keyboard raises the next one. (b) The page scrolled until
+#: its header is gone, its foot act raises an Error toast, then the page is scrolled back.
+PLACED_JS = r"""
+const { chromium } = require('playwright');
+(async () => {
+  const [fixedUrl, scrolledUrl] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const under = `(sel) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect();
+    const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 4, r.top + 4], [r.right - 4, r.bottom - 4]];
+    return pts.some(([x, y]) => document.elementsFromPoint(x, y).some((e) => e.closest('[data-testid="toast-body"]'))); }`;
+  const out = {};
+  let page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })).newPage();
+  await page.goto(fixedUrl, { waitUntil: 'load' });
+  await page.waitForSelector('#t-top');
+  await page.waitForTimeout(1200);
+  await page.click('#t-top');
+  await page.waitForSelector('.toast-wrap [data-testid="toast-body"]');
+  await page.waitForTimeout(1200);
+  out.pressed = await page.evaluate((u) => ({ place: document.documentElement.getAttribute('data-shep-toasts'),
+                                              topUnder: eval(u)('#t-top') }), under);
+  await page.click('.toast-wrap [data-testid="toast-close"]');
+  await page.waitForTimeout(1000);
+  out.closed = await page.evaluate(() => document.documentElement.getAttribute('data-shep-toasts'));
+  await page.focus('#t-low textarea, #t-low input');
+  await page.keyboard.type('x');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.toast-wrap [data-testid="toast-body"]');
+  await page.waitForTimeout(1500);
+  out.keyboard = await page.evaluate((u) => ({ focused: document.activeElement.closest('[id]').id,
+                                               focusedUnder: eval(u)('#t-low textarea, #t-low input') }), under);
+  await page.context().close();
+  page = await (await browser.newContext({ viewport: { width: 760, height: 700 }, deviceScaleFactor: 1 })).newPage();
+  await page.goto(scrolledUrl, { waitUntil: 'load' });
+  await page.waitForSelector('#t-foot');
+  await page.waitForTimeout(1200);
+  await page.locator('#t-foot').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  out.chipsAway = await page.evaluate(() => Math.round(document.querySelector('#shep-chips').getBoundingClientRect().bottom));
+  await page.click('#t-foot');
+  await page.waitForSelector('.toast-wrap [data-testid="toast-body"]');
+  await page.waitForTimeout(1200);
+  await page.mouse.wheel(0, -5000);
+  await page.waitForTimeout(1200);
+  out.back = await page.evaluate((u) => ({ scrolled: Math.round(window.scrollY || document.scrollingElement.scrollTop),
+                                           chipsUnder: eval(u)('#shep-chips .shep-chips'),
+                                           toasts: document.querySelectorAll('.toast-wrap [data-testid="toast-body"]').length }), under);
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_toast_keeps_off_the_focused_control_and_the_header_scrolled_back(tmp_path):
+    """**The regressions** (the review of LR2b, R1-TL-3 and R1-TL-4; both fail on 0d4d1a0).
+    (a) A control pressed long before no longer holds a toast over the one the keyboard
+    focused: closed, the wrap goes back under the header, and the next toast, raised from a
+    field at the bottom right reached by the keyboard, leaves that field clear. (b) A toast
+    raised while the header is scrolled away moves under it again when the page is scrolled
+    back, so it never covers the chips. Served with the dashboard's mount options (the shell's
+    script), in Chromium."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    fixed, scrolled = _placement_blocks()
+    with served(fixed, **mount_options()) as one, served(scrolled, **mount_options()) as two:
+        seen = run_node(PLACED_JS, tmp_path, one[:-len("gradio_api")], two[:-len("gradio_api")])
+    assert seen["pressed"] == {"place": "low", "topUnder": False}, seen
+    assert seen["closed"] is None, seen                                 # back under the header
+    assert seen["keyboard"] == {"focused": "t-low", "focusedUnder": False}, seen
+    assert seen["chipsAway"] < 0 and seen["back"]["scrolled"] == 0, seen
+    assert seen["back"] == {"scrolled": 0, "chipsUnder": False, "toasts": 1}, seen
 
 
 # ---------------------------------------------------------------------------
@@ -520,20 +711,57 @@ def test_a_change_is_announced_once_when_it_has_happened_and_the_reader_is_elsew
     seen, said = notify.changes(marks({"a": "completed", "b": "stopping"}), seen, "models",
                                 page="training", describe=DESCRIBE)
     assert said == []                                                   # a stop asked for: no event
+    seen, said = notify.changes(marks({"a": "completed", "b": "running", "c": "running"}), seen,
+                                "models", page="training", describe=DESCRIBE)
+    assert said == []                                                   # c read live first
     seen, said = notify.changes(marks({"a": "completed", "b": "failed", "c": "completed"}), seen,
                                 "models", page="training", describe=DESCRIBE)
     assert [(e.kind, e.subject) for e in said] == [(notify.FAILED, "Training run b"),
                                                    (notify.FINISHED, "Training run c")]
     again, said = notify.changes(marks(seen), seen, "models", page="training", describe=DESCRIBE)
     assert said == [] and again == seen                                 # read again: nothing
+    seen, said = notify.changes(marks({**seen, "d": "running"}), seen, "models",
+                                page="training", describe=DESCRIBE)
     seen, said = notify.changes(marks({**seen, "d": "completed"}), seen, "training",
                                 page="training", describe=DESCRIBE)
     assert said == [] and seen["d"] == "completed"                      # on its own page
     assert notify.changes("", seen, "models", page="training", describe=DESCRIBE) == (seen, [])
     assert notify.changes("not json", seen, "models", page="training", describe=DESCRIBE)[1] == []
-    stopped = notify.changes(marks({"e": "cancelled"}), {}, "models", page="training",
-                             describe=DESCRIBE)[1]
-    assert [e.kind.level for e in stopped] == [notify.WARNING]
+
+
+def test_a_job_first_read_already_ended_is_no_event():
+    """**The regression** (the review of LR2b, R1-TL-6: on 0d4d1a0 a job this session had never
+    read was announced as soon as it was, so a poll whose list widened to another workspace's
+    runs raised a toast for each old record, its Errors staying until closed). A job first read
+    in any state is a first reading; one that drops out of a reading and comes back is still
+    known."""
+    marks = notify.job_marks
+    seen, said = notify.changes(marks({"a": "running"}), None, "models", page="training",
+                                describe=DESCRIBE)
+    seen, said = notify.changes(marks({"old1": "failed", "old2": "completed", "old3": "failed"}),
+                                seen, "models", page="training", describe=DESCRIBE)
+    assert said == [] and seen["a"] == "running" and seen["old2"] == "completed"
+    seen, said = notify.changes(marks({"a": "completed"}), seen, "models", page="training",
+                                describe=DESCRIBE)
+    assert [(e.kind, e.subject) for e in said] == [(notify.FINISHED, "Training run a")]
+
+
+def test_a_stop_asked_for_is_info_and_a_job_left_behind_a_warning():
+    """**The regression** (the review of LR2b, R1-TL-2: on 0d4d1a0 ``stopped`` and
+    ``cancelled``, the only states an operator's stop ends in, `training_manager`'s
+    ``stopped_status``, were a Warning that stayed until closed, "stopped before it finished";
+    ``interrupted``, a job the service left behind, raised nothing). A stop is the reader's
+    act: Info, timed; a job left behind needs attention: Warning, untimed."""
+    marks = notify.job_marks
+    seen, _ = notify.changes(marks({"t": "running", "x": "stopping", "d": "running"}), None,
+                             "models", page="training", describe=DESCRIBE)
+    _, said = notify.changes(marks({"t": "stopped", "x": "cancelled", "d": "interrupted"}), seen,
+                             "models", page="training", describe=DESCRIBE)
+    assert [(e.subject, e.kind) for e in said] == [("Training run d", notify.ENDED_EARLY),
+                                                   ("Training run t", notify.STOPPED),
+                                                   ("Training run x", notify.STOPPED)]
+    assert notify.STOPPED.level == notify.INFO and notify.ENDED_EARLY.level == notify.WARNING
+    assert notify.words(said[1]) == "Training run t stopped. Open Training to see its state."
 
 
 def test_the_marks_change_only_when_a_state_does():
@@ -629,7 +857,11 @@ const fs = require('fs');
   out.finished = await read();
   await page.waitForTimeout(3000);   // six more polls of the same record
   out.polled = await read();
-  await page.waitForTimeout(8000);   // past the Success's 10 s
+  write('b2', 'running'); await page.waitForTimeout(1500);
+  write('b2', 'completed');          // a second Success joins the first one's group
+  await page.waitForTimeout(1500);
+  out.joined = await read();
+  await page.waitForTimeout(4400);   // past the first Success's 10 s
   out.timed = await read();
   await page.click('#t-go-training'); await page.waitForTimeout(1500);
   await page.click('#t-go-models'); await page.waitForTimeout(2000);
@@ -638,7 +870,7 @@ const fs = require('fs');
   write('c', 'failed');
   await page.waitForTimeout(2000);
   write('d', 'running'); await page.waitForTimeout(1500);
-  write('d', 'stopped');
+  write('d', 'interrupted');
   await page.waitForTimeout(2500);
   await shoot('away_error_and_warning');
   out.failed = await read();
@@ -671,10 +903,13 @@ def test_in_a_browser_a_job_that_changed_elsewhere_is_announced_once(tmp_path):
     record polled by a ``queue=False`` timer, the reader on another page. Nothing at the first
     read (a record already finished when the page loads, then a reload); a finish read while
     away: one Success toast (``role=status``) in the page's words, focus left where it was, no
-    second one over six more polls, closed by itself after 10 s; nothing on a return to the page;
-    a failure: an Error toast and a stop: a Warning, both still there after 10 s; the Warning
-    closed from the keyboard, the record and the page's job line as they were; a change read on
-    the job's own page: no toast; a refresh: nothing."""
+    second one over six more polls, closed by itself after 10 s; a second finish read while the
+    first is shown joins its group and closes with it, so it is shown for less than 10 s (Gradio's
+    timer closes a level's group, the limit PLAN §6 names; the review of LR2b, R1-TL-7);
+    nothing on a return to the page; a failure: an Error toast and a job left behind
+    (``interrupted``): a Warning, both still there after 10 s; the Warning closed from the
+    keyboard, the record and the page's job line as they were; a change read on the job's own
+    page: no toast; a refresh: nothing."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -693,15 +928,17 @@ def test_in_a_browser_a_job_that_changed_elsewhere_is_announced_once(tmp_path):
     assert finished["text"].endswith("Training run b finished. Open Training to see the result.")
     assert seen["finished"]["focused"] == "t-field"
     assert seen["polled"]["seen"] == seen["finished"]["seen"]          # no poll raised it again
-    assert seen["timed"]["shown"] == []                                # Success closed by itself
-    assert seen["returned"]["seen"] == seen["finished"]["seen"]
-    new = seen["failed"]["seen"][1:]
+    (group,) = seen["joined"]["shown"]                                  # one box per level
+    assert "success" in group["cls"] and "Training run b2 finished." in group["text"], group
+    assert seen["timed"]["shown"] == []          # both closed at the first one's 10 s
+    assert seen["returned"]["seen"] == seen["joined"]["seen"]
+    new = seen["failed"]["seen"][len(seen["joined"]["seen"]):]
     assert [s["cls"].split()[1] for s in new] == ["error", "warning"], new
     assert new[0]["text"].endswith("Training run c did not finish. Open Training to see why.")
     assert new[1]["text"].endswith("Training run d stopped before it finished. Open Training to see why.")
     assert sorted(s["cls"].split()[1] for s in seen["stays"]["shown"]) == ["error", "warning"]
     assert seen["closeTab"] >= 0 and seen["recordKept"]
     assert [s["cls"].split()[1] for s in seen["closed"]["shown"]] == ["error"]
-    assert seen["closed"]["job"] == seen["stays"]["job"] == "Job d: stopped"
-    assert len(seen["onItsPage"]["seen"]) == 3                         # read on its own page
+    assert seen["closed"]["job"] == seen["stays"]["job"] == "Job d: interrupted"
+    assert seen["onItsPage"]["seen"] == seen["closed"]["seen"]         # read on its own page
     assert seen["refreshed"]["seen"] == []

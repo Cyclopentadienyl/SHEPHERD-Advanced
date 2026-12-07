@@ -69,15 +69,21 @@ def test_probe_reports_a_status_and_never_raises():
         assert key in report
 
 
-def test_probe_survives_an_unimportable_torch(monkeypatch):
-    """The case this module exists for, using the error a real machine produced."""
+def test_probe_survives_an_unimportable_torch(monkeypatch, caplog):
+    """The case this module exists for, using the error a real machine produced. **The import's
+    own error is in the service log, never in the report** (the review of LR2b, R0-RV-SE-4: the
+    open API, ``GET /api/v1/system/runtime``, returned it as each module's ``error``, a shared
+    library's path among them; fails on eff7330)."""
     _block_imports(monkeypatch, {"torch", "torch_geometric"})
 
-    report = probe_runtime(force=True)  # must not raise
+    with caplog.at_level("INFO", logger=version_checker.__name__):
+        report = probe_runtime(force=True)  # must not raise
 
     assert report["status"] == DEGRADED
     assert report["torch"]["available"] is False
-    assert LIBNCCL_ERROR in report["torch"]["error"]
+    assert report["torch"]["error"] == report["torch_geometric"]["error"] \
+        == version_checker.NOT_IMPORTABLE
+    assert LIBNCCL_ERROR not in repr(report) and LIBNCCL_ERROR in caplog.text
     assert any("torch is not importable" in i for i in report["issues"])
 
 

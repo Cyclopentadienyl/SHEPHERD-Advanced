@@ -662,6 +662,10 @@ def _summary(n_candidates: int, n_received: int, phenotype_input: Any,
 # =============================================================================
 # Endpoints
 # =============================================================================
+#: An unexpected failure of a diagnosis as the caller reads it: no exception text (logged).
+DIAGNOSIS_FAILED = "Diagnosis failed: an unexpected error, written to the service log."
+
+
 @router.post("/diagnose", response_model=DiagnoseResponse)
 def diagnose(request: DiagnoseRequest) -> DiagnoseResponse:
     """
@@ -803,11 +807,14 @@ def diagnose(request: DiagnoseRequest) -> DiagnoseResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e),
         )
-    except Exception as e:
-        logger.exception(f"Diagnosis failed: {e}")
+    except Exception:
+        # **An unexpected failure's text stays in the service log** (the WebUI skill's §9b; the
+        # review of LR2b, R0-RV-SE-3): it may name a server path, a device or a model file, and
+        # this answer reaches every caller, the page included. The caller is told what is known.
+        logger.exception("Diagnosis failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Diagnosis failed: {str(e)}",
+            detail=DIAGNOSIS_FAILED,
         )
 
     return response

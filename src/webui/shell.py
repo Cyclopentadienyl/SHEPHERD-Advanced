@@ -1970,8 +1970,13 @@ _SHELL_JS = r"""
   // view, __TOAST_BOTTOM__) while the control in use, the focused one or the one last pressed
   // (a click does not focus a button in every browser), lies under a toast where it is; back
   // under the header when that control lies under it on the footer. A control under it both
-  // ways keeps it where it is. A toast takes no focus, and its arrival lays nothing out
-  // (`LAYS_NOTHING`): only this is measured again, then once more when its slide-in has ended.
+  // ways keeps it where it is. A press counts only until the focus or the keyboard moves on,
+  // and with no toast shown the wrap goes back under the header, so each toast is judged from
+  // there (the review of LR2b: a control pressed long before held a toast over the focused
+  // one). A toast takes no focus, and its arrival lays nothing out (`LAYS_NOTHING`): only this
+  // is measured again, then once more when its slide-in has ended, and again as the page or a
+  // region scrolls while a toast is shown (the header's bottom moves with it: the same
+  // review, a toast raised with the header scrolled away stayed over it once scrolled back).
   var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap', pressed = null;
   var IN_USE = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [tabindex]';
   function headBottom() {
@@ -2009,7 +2014,7 @@ _SHELL_JS = r"""
     root.style.setProperty('__TOAST_BOTTOM__', room + 'px');
     var wrap = document.querySelector(TOAST_WRAP);
     var items = wrap ? wrap.querySelectorAll('.toast-body') : [];
-    if (!items.length) { return; }
+    if (!items.length) { root.removeAttribute(TOASTS); return; }
     var box = null;
     for (var i = 0; i < items.length; i++) {
       var r = items[i].getBoundingClientRect();
@@ -2035,7 +2040,17 @@ _SHELL_JS = r"""
     var c = e.target && e.target.closest ? e.target.closest(IN_USE) : null;
     if (c && !c.closest(TOAST_WRAP)) { pressed = c; }
   }, true);
-  document.addEventListener('focusin', toastsSoon, true);
+  document.addEventListener('focusin', function (e) {
+    if (pressed && e.target !== pressed && !(e.target.closest && e.target.closest(TOAST_WRAP))
+        && !pressed.contains(e.target)) { pressed = null; }
+    toastsSoon();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (pressed && !(e.target && e.target.closest && e.target.closest(TOAST_WRAP))) { pressed = null; }
+  }, true);
+  document.addEventListener('scroll', function () {
+    if (document.querySelector(TOAST_WRAP + ' .toast-body')) { toastsSoon(); }
+  }, true);
   var queued = false;
   function update() {
     if (queued) { return; }

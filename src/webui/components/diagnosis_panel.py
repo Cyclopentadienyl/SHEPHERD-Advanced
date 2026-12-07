@@ -102,6 +102,7 @@ import logging
 import re
 import time
 from datetime import datetime
+from http import HTTPStatus
 from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
@@ -123,6 +124,7 @@ from src.webui.components import served_status
 from src.webui.components.chips import D8_SHORT
 from src.webui.components.help import (HIT_TARGET, KEY_FIRST_CLASS, REGION_CLASS, help_button,
                                        text_id)
+from src.webui.components.notify import UNEXPECTED_LEAD
 from src.webui.components.renderers import IDENTITY_BANNERS
 from src.webui.components.renderers import NOT_A_MEDICAL_DEVICE as _NOT_A_MEDICAL_DEVICE
 from src.webui.components.renderers import OPTION_CHARS
@@ -374,13 +376,15 @@ def _call_diagnose(
     if reference_cohort is not None:
         payload["reference_cohort"] = reference_cohort
     try:
-        resp = _self_request("POST", "/api/v1/diagnose", json=payload, timeout=30)
+        resp = _self_request("POST", "/api/v1/diagnose", json=payload, timeout=_DIAGNOSE_SECONDS)
         resp.raise_for_status()
         return resp.json()
     except ServerAddressUnknownError as e:
         return {"error": str(e)}
     except requests.ConnectionError:
         return {"error": "API server not reachable. Is uvicorn running?"}
+    except requests.Timeout:
+        return {"error": _TIMED_OUT}
     except requests.HTTPError as e:
         if e.response.status_code == 422:
             return {"error": _describe_refused_request(e.response)}
@@ -389,9 +393,33 @@ def _call_diagnose(
             return {"error": refusal}
         said = _error_words(e.response)
         return {"error": f"API error: {e.response.status_code} — "
-                         f"{said if said is not None else e.response.text}"}
-    except Exception as e:
-        return {"error": f"Unexpected error: {e}"}
+                         f"{said if said is not None else _status_words(e.response.status_code)}"}
+    except Exception:  # noqa: BLE001 - an unexpected error: logged, said in the shared words
+        # The WebUI skill's §9b (the review of LR2b, R0-RV-SE-3): its text, which may name a
+        # server path or the service's own address, goes to the service log, never the page.
+        logger.exception("The diagnosis request failed unexpectedly")
+        return {"error": _UNEXPECTED}
+
+
+#: How long a diagnosis may take before the page stops waiting for it.
+_DIAGNOSE_SECONDS = 30
+#: A diagnosis the service did not answer in time: what is known (no result here), never the
+#: client's own exception text (it names the service's host and port).
+_TIMED_OUT = (f"The API server did not answer within {_DIAGNOSE_SECONDS} seconds. "
+              "No result is shown.")
+#: An unexpected error on the way (§9b): the shared lead, then what is known; its text is logged.
+_UNEXPECTED = (f"{UNEXPECTED_LEAD} No diagnosis result came back. "
+               "The error is written to the service log.")
+
+
+def _status_words(code: int) -> str:
+    """An HTTP status in its standard words ("Internal Server Error"), for a response whose
+    body says nothing this page can read; never the body itself, which may be any server's
+    page (a path, markup, a proxy's own text)."""
+    try:
+        return HTTPStatus(code).phrase
+    except ValueError:
+        return "no reason given"
 
 
 #: The codes the pipeline refuses a result with (`src.core.types.ResultRefused`)

@@ -42,14 +42,20 @@ An Error is sent through Gradio's own message channel, the one ``gr.Info``,
 wire message takes ``"error"``), rather than by raising ``gr.Error``: a raised
 error drops every output of its event, and the entry point's Error comes with
 the page's own state of the same event (`ERROR_CHANNEL`; its test pins the
-wire message).
+wire message). The guard below raises ``gr.Error`` itself only for a listener
+with no line of its own, whose outputs all stay as they were anyway.
 
 Two mechanisms rest on it (the skill's §9b; PLAN §6):
 
 - **Unexpected errors** (`guard_listeners`, run by `app.mount_dashboard`): an
   exception a listener does not catch goes to the service log with its
-  traceback; the event answers with what the page knows (the listener's own
-  line draws `unexpected_html`), and a queued event raises an Error toast.
+  traceback; a listener that declares its own line (`shell.progress_on(line)`)
+  answers with what the page knows there (`unexpected_html`), and a queued one
+  raises an Error toast; any other listener answers as Gradio answers an error
+  (`gr.Error` in the safe words: its Error toast from a queued event, its
+  "Error" mark on the listener's progress target where it has one). The guard
+  never guesses a line from a listener's outputs (the review of LR2b: the
+  header's chips, a table and the resource panel were taken for lines).
 - **Jobs that change while the reader is elsewhere** (`away_notices`): one
   queued listener on a hidden job-marks box that an existing poll writes, run
   only on a change, announcing each change of a job's state once.
@@ -105,9 +111,11 @@ SAVED = Kind("saved", SUCCESS, "saved", "it")
 STARTED = Kind("started", INFO, "started", "its progress")
 #: A request was accepted; its outcome comes later (a stop asked for, not yet done).
 SENT = Kind("sent", INFO, "sent", "its state")
-#: A job stopped as the reader asked: its record says it stopped.
+#: A job stopped as a stop asked: its record says so (training's ``stopped``, the other jobs'
+#: ``cancelled``, `training_manager`'s ``stopped_status``): an operator's act, no problem.
 STOPPED = Kind("stopped", INFO, "stopped", "its state")
-#: A job stopped before it finished, read after the reader was elsewhere: it needs attention.
+#: A job ended before it finished with no stop asked (``interrupted``: the service went away
+#: while it ran): it needs attention.
 ENDED_EARLY = Kind("ended_early", WARNING, "stopped before it finished", "why")
 #: A job ended without finishing: its record says it failed.
 FAILED = Kind("failed", ERROR, "did not finish", "why")
@@ -223,49 +231,56 @@ def unexpected_words(*, page_line: bool) -> str:
 
 
 def _line_of(block_fn: Any) -> Optional[int]:
-    """**The listener's own line**, where the page draws the state it knows at the act: the one
-    component it shows its progress on (the page contract's progress rule, `shell.progress_on`:
-    beside or under the control that starts it), when that is a ``gr.HTML`` among its outputs;
-    else its one ``gr.HTML`` output, where it has exactly one (Training's Start answers in its
-    run bar's notice; a poll in the one line it keeps). None otherwise: every output then stays
-    as it was."""
+    """**The listener's own line, as the listener declares it**, where the page draws the state
+    it knows at the act: the one ``gr.HTML`` it shows its progress on with `shell.progress_on`
+    (``show_progress="minimal"``; the page contract: the act's own line, beside or under the
+    control that starts it, never a region's content), when it is among its outputs. None for
+    every other listener, the guard never guessing a line from its outputs: a region it fills
+    (``"full"``: an act that runs for seconds), the region a read or a poll fills (the header's
+    chips, a table, the resource panel), several HTML outputs or none (the review of LR2b:
+    "its one ``gr.HTML`` output" took the chips of every page, read on every tick, for a line)."""
     outputs = list(block_fn.outputs or [])
     shown = list(getattr(block_fn, "show_progress_on", None) or [])
-    if getattr(block_fn, "show_progress", "hidden") != "hidden" and len(shown) == 1:
-        for index, output in enumerate(outputs):
-            if output is shown[0] and isinstance(output, gr.HTML):
-                return index
-    lines = [index for index, output in enumerate(outputs) if isinstance(output, gr.HTML)]
-    return lines[0] if len(lines) == 1 else None
-
-
-def _kept(outputs: int, line: Optional[int]) -> Any:
-    """What a listener that raised answers: every output as it was (``gr.skip()``), its own
-    line (when it has one) the unexpected-error notice; one value for one output, as Gradio
-    reads a listener's answer."""
-    if outputs == 0:
+    if getattr(block_fn, "show_progress", "hidden") != "minimal" or len(shown) != 1 \
+            or not isinstance(shown[0], gr.HTML):
         return None
+    return next((index for index, output in enumerate(outputs) if output is shown[0]), None)
+
+
+def _kept(outputs: int, line: int) -> Any:
+    """What a listener with its own line answers when it raised: every output as it was
+    (``gr.skip()``), its line the unexpected-error notice; one value for one output, as Gradio
+    reads a listener's answer."""
     values: list = [gr.skip() for _ in range(outputs)]
-    if line is not None:
-        values[line] = unexpected_html()
+    values[line] = unexpected_html()
     return values[0] if outputs == 1 else values
 
 
 def _failed(name: str, queued: bool, outputs: int, line: Optional[int]) -> Any:
-    """An unexpected exception of listener `name` (the one being handled): written to the
-    service log with its traceback, the page's own line drawn, and, from a queued event, the
-    Error toast; never its text, anywhere."""
+    """An unexpected exception of listener `name` (the one being handled), written to the
+    service log with its traceback; never its text, anywhere. With its own line (`_line_of`)
+    the line draws the notice and every other output stays, and a queued event adds the Error
+    toast. Without one, the guard answers as Gradio answers an error, in the safe words
+    (``gr.Error``, untimed, its text not printed): from a queued event Gradio's Error toast, and
+    Gradio's own "Error" on the listener's progress target where it names one (a region it
+    fills, a select it reloads). A listener that shows no progress has none
+    (`shell.no_hidden_progress_targets`): its error is then the toast's alone, or, from a
+    ``queue=False`` event, which raises no toast, the service log's (PLAN §6: each page
+    declares its acts' lines as it moves, LR3 and LR4)."""
     logging.getLogger(__name__).exception("Unexpected error in the listener %s", name)
+    if line is None:
+        raise gr.Error(unexpected_words(page_line=False), duration=None,
+                       print_exception=False) from None
     if queued:
-        toast(ERROR, unexpected_words(page_line=line is not None))
+        toast(ERROR, unexpected_words(page_line=True))
     return _kept(outputs, line)
 
 
 def guarded(block_fn: Any) -> Callable[..., Any]:
     """**Listener `block_fn`'s function, guarded** (§9b): an exception it raises, other than a
     ``gr.Error`` (an error Gradio shows by design), is an unexpected error (`_failed`), so its
-    raw text reaches no toast, footer or Details, and the event still answers: what the page
-    knows stays drawn. The wrapper keeps the function's kind (plain, async, generator), its
+    raw text reaches no toast, footer or Details, and the event answers with what the page
+    knows: its own line where it declares one, else Gradio's error in the safe words. The wrapper keeps the function's kind (plain, async, generator), its
     name and its signature (``functools.wraps``), which Gradio reads for its special arguments
     (a ``gr.Request``)."""
     fn = block_fn.fn
@@ -331,10 +346,13 @@ def guard_listeners(blocks: Any) -> int:
 # ---------------------------------------------------------------------------
 # Jobs that change while the reader is elsewhere (PLAN §6; the skill's §9a)
 # ---------------------------------------------------------------------------
-#: A job record's states (its ``status``, `training_manager`) read as an event that has happened.
-#: Any other state (queued, running, stopping: a stop asked for, not done) is no event.
-EVENT_OF_STATE = {"completed": FINISHED, "failed": FAILED, "stopped": ENDED_EARLY,
-                  "cancelled": ENDED_EARLY}
+#: A job record's states (its ``status``, `training_manager`) read as an event that has happened:
+#: finished, failed, stopped as a stop asked (training's ``stopped``, the other jobs'
+#: ``cancelled``: an operator's act, Info) and ended with no stop asked (``interrupted``, a data
+#: job the service left behind: Warning). Any other state (queued, starting, running, stopping:
+#: a stop asked for, not done) is no event.
+EVENT_OF_STATE = {"completed": FINISHED, "failed": FAILED, "stopped": STOPPED,
+                  "cancelled": STOPPED, "interrupted": ENDED_EARLY}
 
 
 def job_marks(states: Mapping[Any, Any]) -> str:
@@ -370,23 +388,31 @@ def changes(text: Any, seen: Any, here: Any, *, page: str,
             describe: Callable[[str, Optional[str], str], Optional[Event]]):
     """**This session's reading of the marks** (`away_notices`): the marks it has now seen, and
     the events to announce. Nothing on the first reading (a page load or a refresh: the jobs
-    that exist are no event), nothing while the reader is on the job's own page (the page shows
-    the change itself), and each change of a job's state once (the marks seen move on with
-    it). A reading that holds no marks keeps the ones seen."""
+    that exist are no event), nothing for a job this session reads for the first time, whatever
+    its state (a record already ended when a poll first lists it, as when the poll's list widens
+    to another workspace's runs, is a first reading too: the review of LR2b), nothing while the
+    reader is on the job's own page (the page shows the change itself), and each change of a
+    job's state once (the marks seen move on with it). The marks seen keep every job read in
+    this session, so a job that drops out of a reading and comes back is still known. A job that
+    starts and ends between two readings is never read live: its own page shows it. A reading
+    that holds no marks keeps the ones seen."""
     now = read_marks(text)
     if now is None:
         return seen, []
     if not isinstance(seen, dict):
         return now, []
+    known = {**seen, **now}
     if here == page:
-        return now, []
+        return known, []
     found = []
     for key in sorted(now):
-        if now[key] != seen.get(key):
-            event = describe(key, seen.get(key), now[key])
-            if event is not None:
-                found.append(event)
-    return now, found
+        before = seen.get(key)
+        if before is None or now[key] == before:
+            continue
+        event = describe(key, before, now[key])
+        if event is not None:
+            found.append(event)
+    return known, found
 
 
 def away_notices(*, page: str, location: Any,

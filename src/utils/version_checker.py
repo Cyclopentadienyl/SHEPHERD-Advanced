@@ -26,8 +26,10 @@ reader (`kind`, whether it `limits` what can be done here), its lead, the step
 and the technical rows, from which the whole sentence the API keeps (``issues``)
 is built, so the two never drift. **No exception's text is in an issue**: the
 import or probe failure goes to the service log (`logger`, with its traceback),
-and the issue says where it is (the WebUI skill's §9b). The per-module ``error``
-fields stay the probe's data for the API.
+and the issue says where it is (the WebUI skill's §9b). Nor is it in the per-module
+``error`` fields, which an open API returns (``GET /api/v1/system/runtime``): each says
+`NOT_IMPORTABLE`, and the import's own error goes to the service log (the review of LR2b,
+R0-RV-SE-4: it named a shared library or a site-packages path).
 
 Severity levels:
   ok        everything present
@@ -96,6 +98,9 @@ SLOWER = "slower"
 UNKNOWN_STATE = "unknown"
 #: Where an issue's error is (a Details row): never its text, which only the log keeps.
 IN_LOG = "Error: written to the service log"
+#: A module's ``error`` field in the report when it does not import: never the import's own
+#: text (a library or a site-packages path), which goes to the service log.
+NOT_IMPORTABLE = "not importable (the import error is written to the service log)"
 
 #: The failures this probe caught, by import target, for the log (`_logged`): never in the
 #: report, which an open API returns.
@@ -147,8 +152,10 @@ def _probe_module(name: str) -> Dict[str, Any]:
     try:
         module = importlib.import_module(name)
     except Exception as exc:  # noqa: BLE001 — any failure means "not usable"
+        # Its text to the service log, never into the report (an open API returns it).
         _failures[name] = exc
-        return {"available": False, "version": None, "error": str(exc)}
+        logger.info("%s is not importable: %s", name, exc)
+        return {"available": False, "version": None, "error": NOT_IMPORTABLE}
     return {
         "available": True,
         "version": getattr(module, "__version__", None),
@@ -218,14 +225,18 @@ def _build_report(force: bool = False) -> Dict[str, Any]:
     torch_info = _probe_torch()
     pyg_info = _probe_module("torch_geometric")
 
+    statuses = check_pyg_native_extensions(force=force)
     native = {
         name: {
             "available": status.available,
             "version": status.version,
-            "error": status.error,
+            "error": None if status.available else NOT_IMPORTABLE,
         }
-        for name, status in check_pyg_native_extensions(force=force).items()
+        for name, status in statuses.items()
     }
+    for name, status in statuses.items():
+        if not status.available:
+            logger.info("PyG native extension %s is not importable: %s", name, status.error)
     retrieval = {key: _probe_module(target) for key, target in _RETRIEVAL_PROBES.items()}
     # Separately: is cuVS installed at all? Distinguishes "not installed"
     # (optional, silent) from "installed but its neighbors module is broken"
@@ -373,4 +384,4 @@ def format_runtime_line(report: Optional[Dict[str, Any]] = None) -> str:
 
 
 __all__ = ["probe_runtime", "format_runtime_line", "issue_of", "Issue", "OK", "NOTICE",
-           "DEGRADED", "UNAVAILABLE", "SLOWER", "UNKNOWN_STATE", "IN_LOG"]
+           "DEGRADED", "UNAVAILABLE", "SLOWER", "UNKNOWN_STATE", "IN_LOG", "NOT_IMPORTABLE"]
