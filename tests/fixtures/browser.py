@@ -1744,13 +1744,16 @@ UI_PAGES = ("clinical", "datasets", "training", "finetune", "test", "models", "s
 #: stops after it. The walk's browser sends `walk_ui`'s ``headers`` with every request
 #: (`READ_ONLY_HEADERS`: a read-only viewer), at its ``device_scale``.
 UI_WALK_JS = r"""
-const { chromium } = require('playwright');
+// The engine (`WALK_BROWSER_ENV`): Playwright's Chromium unless the caller names Firefox (or
+// WebKit); every verdict uses Playwright's cross-browser API and the page's DOM, no
+// Chromium-only protocol call, so the same walk runs where that engine is installed.
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEADERS = __HEADERS__,
       SCALE = __SCALE__;
 (async () => {
   const stops = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: stops[0].size[0], height: stops[0].size[1] },
                                                  deviceScaleFactor: SCALE,
                                                  ...(HEADERS ? { extraHTTPHeaders: HEADERS } : {}) })).newPage();
@@ -2000,6 +2003,15 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
+
+
+#: **The browser a walk runs in** (`UI_WALK_JS`): ``chromium`` (Playwright's, here) unless this
+#: variable names ``firefox`` (or ``webkit``). Firefox is not installed in the author's environment
+#: ("Firefox: not run"); where Playwright's Firefox is (the review host, the owner's machine) the
+#: walks run in it with, e.g.: ``SHEP_WALK_BROWSER=firefox python -m pytest -q -p no:cacheprovider
+#: tests/unit/test_webui_shell.py -k "every_page_of_every_state or every_page_at_every_size"``. The
+#: rule self-tests on static pages (`run_node` scripts of their own) stay Chromium's.
+WALK_BROWSER_ENV = "SHEP_WALK_BROWSER"
 
 
 #: **A walk's time limit, derived from what it walks** (the L8 close, item 6: E1[configured]
@@ -2593,7 +2605,7 @@ def run_node(script: str, tmp_path: Path, *args: str, timeout: int = 400) -> Any
 
 __all__ = ["LAYOUT_RULES", "LAYOUT_SIZES", "LOOK_JS", "PTR_SIZES", "QUEUE_JS", "READ_ONLY_HEADERS",
            "STAGE_HINTS", "TREE_JS", "TYPE_SIZES", "TYPE_WEIGHTS", "UI_PAGES", "UI_RULES", "UI_SIZES",
-           "UI_WALK_JS", "WALK_MARKS", "WALK_PARTS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
+           "UI_WALK_JS", "WALK_BROWSER_ENV", "WALK_MARKS", "WALK_PARTS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
            "floor_size", "layout_findings", "layout_problems", "layout_stops", "node_with_playwright",
            "repeat_findings", "repeat_problems", "run_node", "state_settings", "ui_findings", "ui_problems",
            "walk_limit", "walk_state", "walk_ui"]
