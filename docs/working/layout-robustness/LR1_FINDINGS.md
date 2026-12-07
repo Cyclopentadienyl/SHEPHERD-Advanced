@@ -2,7 +2,8 @@
 
 *2026-12-07, on `wt/lr`. Old layer: `8d8b9cb`'s `tests/` (before LR1). New layer: the LR1 head (`3fe2ad6`).
 Product code `c52db25`'s in both, unchanged (`git diff c52db25 HEAD -- src` is empty). Chromium only (Playwright's
-bundled build). The PLAN's §7, "LR1's pass condition". Self-checked; not reviewed or accepted.*
+bundled build). The PLAN's §7, "LR1's pass condition". Self-checked; reviewed once (the review of LR1, below: its
+confirmed findings fixed in the test layer, its corrections made here); not accepted.*
 
 The full record, with every finding of both layers by rule and its stops, the counts per stop, the screenshots and
 the scripts that ran, is `evidence/lr1/baseline/` (the step's evidence folder): `tables.json`, `roots.json`,
@@ -17,7 +18,7 @@ the scripts that ran, is `evidence/lr1/baseline/` (the step's evidence folder): 
 | BACKLOG 99 in the visual-review report with its root | Yes: `lead-punct` (visual review), 15 entries in DejaVu Sans with the four-issue footer at 1550 × 830 and 1280 × 720 (G1_grey, G2_parent, M0_live_run, M0_no_transfer, M1_foot, T1_results, ...): `"0 / , recorded"`, the unit before the comma named (`renderers.bound_html`, LR2a) with its block's `text-wrap: balance`. None in IBM Plex; no `punct-split` (the gate's form). The old layer had no rule for it. |
 | BACKLOG 100 (a) no longer reported | Yes: `chain-break` 28 findings old, 0 new (below). |
 | BACKLOG 100 (b): Compare's region nested in `#shep-mp-detail-bd` | Yes, in both fonts: `region-nested` and `regions-per-area` at C1_compare, IBM Plex at 1280 × 640, 1280 × 720, 1366 × 768, 1550 × 830; DejaVu Sans with four issues at 1280 × 720 and 1550 × 830 (not at 1850 × 960 in either: Compare fits). Same as the old layer. |
-| BACKLOG 100 (b): the Results table's sideways frame by the skill's §2 | Judged from the browser (table below): its cue as drawn is the frame's shade on its far side (no words); keyboard: a Details › summary inside it is a focus stop and ArrowRight from it moves the frame; the wheel moves it; the row's identity is kept at the far end (the walk's sideways relation reads each row's name there; the frame's first cells are sticky). Usable by §2's terms, in both fonts, at every window walked. Compare's own frame shows the words "Wider than the panel: scroll sideways. The Field column stays.", is reached as a focus stop by the browser itself (no tabindex; Chromium's keyboard-focusable scroller) and keeps its Field column; its fault is the vertical nesting above. |
+| BACKLOG 100 (b): the Results table's sideways frame by the skill's §2 | Judged from the browser, and **not usable by §2's terms** (corrected by the review of LR1; this row first said "usable"): keyboard: a Details › summary inside it is a focus stop and ArrowRight from it moves the frame; the wheel moves it; but **the row's identity is lost** at its middle and its far end: its name column (`td.shep-rs-name`, "2026-10-16 12:00 UTC · …") is not pinned and scrolls out of the frame (the walk had read a `th[scope=row]` of the table folded into the row's last cell, Details ›, and called the row named), and **no cue shows on its left** at its middle (its shade is on its far side only). Its shade is a cue where it is seen, **1.28:1** against the frame at its darkest (`cue-contrast`, visual review: whether it is enough stays BACKLOG 100 (b)'s open question). Gate findings at T1_results 1850 × 960 and 1280 × 720 and at C1_compare 1280 × 720 (the review's re-walk), roots X1 and X2 below. Compare's own frame shows the words "Wider than the panel: scroll sideways. The Field column stays.", is reached as a focus stop by the browser itself and keeps its Field column; its fault is the vertical nesting above. |
 | The documented false failures gone from the gate | Yes for LR1c's four (their self-tests pass). This step found five more in the walk itself and fixed them in the test layer (below). |
 | The Models stops' `sep-end`, `help-on-page`, `chain-break` | Below: `sep-end` visual review, `help-on-page` still a gate finding (LR3b), `chain-break` gone. |
 | Gate findings left at the base | Each has its root and the step that fixes it (below). They are product defects; none was hidden by weakening a verdict. |
@@ -65,9 +66,9 @@ Under the conditions (new only): Training 50 stops, gate 113, visual 102, copy 1
 | `narrow-box` | 2 (2) | gate | 1 (1) | unchanged; Compare's chooser in the portrait windows (one window differs by run) |
 | `region-nested` | 32 (23) | gate | 32 (23) | unchanged |
 | `regions-per-area` | 6 (6) | gate | 6 (6) | unchanged |
-| `scroll-cue` | 46 (34) | gate | 13 (7) | the cue read as drawn (LR1b): the 33 old "no sideways cue" lines on the Results table read the product's mark and missed the frame's drawn shade; the 13 under-edge findings stay |
+| `scroll-cue` | 46 (34) | gate | 13 (7) | a classification decision of LR1b, corrected in its words by the review of LR1: the old rule read the cue as drawn too (a mask, Compare's words), and LR1b counted the frame's scroll-attached shade (a 14 px gradient at 0.12 alpha) as the sideways cue, so the 33 old "no sideways cue" lines on the Results table left; since the review the shade counts only where it is seen (no opaque cell painted over it) and its contrast is reported (`cue-contrast`); a cue on each side where more lies is held at the frame's middle (new findings, X2); the 13 under-edge findings stay |
 | `scroll-relation` | none | gate | 5 (5) | new (LR1c), real keys and wheel |
-| `sideways-scroll` | 31 (31) | gate | 0 | restated by §2 (LR-D3): a table may scroll sideways in its own frame; what gates is a frame with no cue, out of keyboard reach, or rows losing their names, and the Results frame has none of these |
+| `sideways-scroll` | 31 (31) | gate | 0, then every Results frame (X1) | restated by §2 (LR-D3): a table may scroll sideways in its own frame; what gates is a frame with no cue, out of keyboard reach, rows losing their names or a pinned column of half the frame. The 0 was the walk's misreading (the review of LR1, VH-1): the Results frame loses its rows' names; re-walked, every Results and Compare stop holds it (2 lines a stop: its middle and far end) |
 | `sliver` | none | gate | 66 (25) | new (LR1d), under the fade and the edge cue alike (BACKLOG 101) |
 | `target-size` | none | gate | 20 (20) | new (LR1d), WCAG 2.5.8 |
 | `fingerprint-repeat` | 160 (160) | visual review | 160 (160) | a repeat is reported with its reason (LR-S O2); each is a run id embedding its checkpoint's 12 hex |
@@ -124,7 +125,11 @@ they fit is LR2a's rule and LR3b's move (Compare's own helpers go then).
 | T3 | `target-size` | 0 | 1 | spacing: Import package…'s results box label meets Close | LR3c |
 | P2 | `page-sideways` | 0 | 16 | below 864 CSS px (zoom 150 % to 200 %, reflow 320) the page is drawn wider than its window | LR2g |
 | K1 | `chain-break` | 0 | 4 | doubled type: a fingerprint and its Copy in one nowrap cell over two lines | LR2a |
-| P1 | `condition-produced` | 0 | 11 | Chinese stand-ins at import-many: the state shows no phrase (LR1e's open question) | LR3c to decide |
+| X1 | `sideways-scroll` | every Results/Compare stop | likewise | the Results table's rows lose their names at the frame's middle and far end: its name column is not pinned (the review of LR1, VH-1) | LR2d (the shared frame) and LR3b |
+| X2 | `scroll-cue` | every Results/Compare stop | likewise | the Results frame shows no cue on its left at its middle (its shade on its far side only) | LR2d and LR3b |
+| S4 | `scroll-relation` | 2 | 3 | the wheel's first turn over a region taken by a Gradio checkbox block that scrolls 1 px: the Models export aside over its Results or Ancestors box (M3_choices 1366 × 768, X7_failed 1550 × 830), the import body over its results box (import-many ticked, 1850 × 960, DejaVu, long names, Chinese); kept as a raw fact before the review (CF-2) | LR2d with LR3b and LR3c (S1's root) |
+| F1 | `text-floor` | 0 | 10 stops (about 1,850 texts) | under the browser's 200 % text setting every px size stays put, under the floor read relative to the reader's setting (28 px there); a fixed 14 px passed it (CF-1) | LR2h |
+| O1 | `overlap` | 0 | 1 | doubled type at 1280 × 720: the header's brand drawn over the area switch ("Diagnosis (clinical)", 130 × 36 px); no rule judged words over a control before (CF-3) | LR2g (the shell's header) |
 
 A6, A7, A3, A10: they hang on reading "next in reading order" as "no other control between" (LR1c's open question for
 checkpoint A). Training's notice is the owner's D6 same-bar notice; if checkpoint A reads D6's notice as next to every
@@ -182,16 +187,72 @@ on the walk before the commit); no product code changed.
 - 1280 × 640 and below 864 CSS px: the page drawn larger than its window (LR2g).
 - Doubled type: a fingerprint and its Copy broken over two lines (LR2a).
 - BACKLOG 99 (visual review): a header line led by a comma under DejaVu Sans.
-- Seen in a screenshot and found by no rule: under doubled type at 1280 × 720 the header's brand is drawn over the
-  area switch (`overlap` judges control pairs inside the page only). Open below.
+- Under doubled type at 1280 × 720 the header's brand is drawn over the area switch (O1: seen in a screenshot by
+  LR1's pass condition, found by `overlap` since the review of LR1).
+- The Results table loses its rows' names when scrolled sideways, and shows no cue on its left at its middle (X1,
+  X2; BACKLOG 100 (b)).
+- A region's first wheel turn taken by a Gradio box that scrolls 1 px (S4).
+- Under the browser's 200 % text setting no text follows it (F1, LR2h).
+
+## After the review of LR1
+
+The review's findings were verified against the code and, where they claimed a page's behaviour, against the page
+(its probes under `evidence/lr1/review/`; this round's under `evidence/lr1/review-fix/`). Each confirmed one is
+fixed in the test layer, each rule proven on a usable and a broken arrangement (its self-test fails on the walk
+before the fix: `review-fix/logs/before-old-browser.log`), no product code changed. What changed at the base:
+
+| Rule | Change | At the base |
+|---|---|---|
+| `sideways-scroll` | a row's identity from its own cells, its first line whole in the frame and drawn on top, at its middle and far end; a pinned column under half the frame | X1 at every Results/Compare stop |
+| `scroll-cue` | a cue on each side where more lies at a frame's middle; a shade counts where it is seen | X2 |
+| `cue-contrast` (new, visual review) | a shade under 3:1 against its frame, measured | 1.28:1 at every Results frame |
+| `in-view` | held at every window (it was dropped below the floor's constants); what lies past the right edge is the document's sideways scroll's to reach unless a box that hides its overflow cuts it | from the stored records: no new finding (the 116 dropped entries were all past the right edge where the page scrolls sideways, which `page-sideways` holds: P2) |
+| `scroll-relation` | the wheel's first turn lost to a box, with the box named | S4: 5 stops |
+| `text-floor` | 0.875 of the reader's default size | F1: every text-200 stop |
+| `overlap` | words drawn over a control, the header included | O1 |
+| `tab-reach` (new, gate) | the real Tab from the page's start reaches every enabled control | none at first use (14 stops, every page at 1850 × 960 and 1280 × 720) |
+| `target-size` | WCAG 2.5.8's spacing against every target's box | the first-use re-walk: the one finding LR1d had |
+| `clipped` | a control cut by its box whatever its own ellipsis | none at first use |
+| `unsafe-output` | a path drawn by the renderers (`token_html`, `literal_html`) read whole, by block | none at first use |
+| `reflow-2d` (new, gate) | anything but a table or a picture scrolled sideways at 320 CSS px or less (WCAG 1.4.10); wider it stays `sideways-region` | none in the stored reflow stops |
+
+The base walks were not run again in full: the review's re-walks were targeted (every page at first use at
+1850 × 960 and 1280 × 720 with the focus walk, 14 stops; Models T1_results, C1_compare, M3_choices and X7_failed,
+5 stops; Training at first use under doubled type, 200 % text and the baseline, 3 stops), and the counts above
+that need no browser come from the stored records. The totals and per-rule tables above are the pass condition's
+walk before the review; the next full walk (checkpoint A) counts again.
+
+The tests this round touched, run once: every rule self-test passes (`test_webui_shell`'s rule and walk tests,
+`test_webui_conditions`, `test_webui_review_report` with a `-n 2` run, `test_webui_walk_independence` and the docs
+tests). The four page tests whose exemptions the review removed now record what they find before they assert it,
+and three fail at the base on product defects, as they should:
+
+- `test_webui_finetune_page`'s first use: `hint-order` on `#ft_run` at 1850 × 960 (LR1d's A6, now held instead of
+  filtered out).
+- `test_webui_models_export`'s grey views: `help-on-page` (H1) at G1_grey and G2_parent, no longer filtered.
+- `test_webui_models_export`'s package states (no stop skipped any more): H1, `sliver`, `target-size`, `adjacency`
+  (X8_gone, M0_live_run), `scroll-relation` (M2_aside's PageDown) and `sideways-scroll`/`scroll-cue` at T1_results
+  and T2_results_newest (X1, X2).
+- `test_webui_data_locations`' beside test passes.
 
 ## Not run, limits
 
 - **Firefox: not run** (not installed here). Command: `SHEP_WALK_BROWSER=firefox python -m pytest -q -p
   no:cacheprovider tests/unit/test_webui_shell.py tests/unit/test_webui_conditions.py`. Every verdict uses
-  Playwright's cross-browser API; no CDP.
+  Playwright's cross-browser API; no CDP. Since the review of LR1 the rule self-tests in those two files take the
+  same engine (they launched Chromium whatever was named, so a Firefox run proved no rule there), and each stop
+  and review entry names the engine and its version (`engine`). Other files' page scripts stay Chromium's.
+- **The focus rules were measured at 37 of 618 stops** (Datasets' 21 and the first window of each Training
+  condition, 16): every other walk ran with `focus=False`, so `focus-covered`, `focus-cue`, `focus-sticky` and,
+  since the review, `tab-reach` read zero there because they were not measured, never as a pass (a stop walked
+  without its focus walk now says `measured: false`). The review's first-use re-walk ran it on every page at two
+  windows.
+- **Not built**: anything sticky or fixed over a plot or a table row (the skill's §2; only over a focused control,
+  `focus-sticky`); it comes with LR2d's shared table frame and its sticky header.
+- **A condition not produced**, 11 stops: the Chinese stand-ins at import-many, where the state shows no phrase
+  (LR1e's open question, LR3c to decide); a harness limit, never a product defect.
 - The walks ran once at `e671b98`, before `a8e8106` and `3fe2ad6`; neither changes a base walk's stop except the
   14 in-view stops, walked again.
-- Open: whether `overlap` should judge words over a control and the shell header (the brand over the area switch
-  under doubled type); D6's same-bar notice and "next in reading order" (A6); `sliver` takes 1 px of ink as a cut
-  (some Models findings are 1 to 2 px under the fade's faintest part).
+- Open: D6's same-bar notice and "next in reading order" (A6); `sliver` takes 1 px of ink as a cut (some Models
+  findings are 1 to 2 px under the fade's faintest part); whether the Results frame's shade is enough of a cue
+  (1.28:1, BACKLOG 100 (b)).

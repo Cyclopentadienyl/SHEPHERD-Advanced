@@ -23,8 +23,10 @@ A wording test reports its review findings with `copy_review`.
 walk's tag and drawer; none for a wording test, which names its text in ``where``), the rule
 and its class, the finding's words (``text``), the walk's screenshot of that stop (``shot``),
 and the base revision's screenshot of it (``base``): with a folder of the base's screenshots
-by the same names (`BASE_ENV`), the base's shot, the share of pixels that differ and a diff
-image; without one, `NO_BASE`. The test that found it is ``test``.
+(`BASE_ENV`), each under its stop's state and condition by the walk's name
+(``<state>/<condition>/<page>…_<w>x<h>.png``, `base_shot`), the base's shot, the share of pixels
+that differ and a diff image; without one, `NO_BASE` (a stop's shot is never compared with another
+state's or condition's of the same name). The test that found it is ``test``.
 
 **Where entries go:** the report a walk keeps in its own folder (`browser.walk_ui` names it in
 each stop's ``report``; `walk_review` reads one walk's back), and the run's report
@@ -47,7 +49,8 @@ CLASSES = (GATE, VISUAL, COPY)
 
 #: The run's report (a JSON-lines file every review entry of the run is appended to).
 REPORT_ENV = "SHEP_REVIEW_REPORT"
-#: A folder of the base revision's screenshots, by the walk's names (``<page>…_<w>x<h>.png``).
+#: A folder of the base revision's screenshots, each under its stop's state and condition by the
+#: walk's name (``<state>/<condition>/<page>…_<w>x<h>.png``; a stop with no state, ``none``).
 BASE_ENV = "SHEP_REVIEW_BASE"
 #: What an entry says when no screenshot of the base revision's is at hand.
 NO_BASE = "no base shot"
@@ -57,7 +60,8 @@ NO_BASE = "no base shot"
 RULES: dict[str, tuple[str, str]] = {
     # The layout rules (`browser.layout_problems`, LOOK_JS' ``layout``).
     "narrow-box": (GATE, "an operation: a box too narrow to hold its value (browser.py:446, 751-756)"),
-    "overlap": (GATE, "covered: two controls over each other (446-449, 757-774)"),
+    "overlap": (GATE, "covered: two controls over each other (446-449, 757-774), or words drawn over a control, "
+                      "the shell's header included (the review of LR1)"),
     "clipped": (GATE, "covered or clipped: a control or a text line cut by a box (465-466, 775-790, 1195-1221)"),
     "empty-region": (GATE, "data unreachable: a panel with nothing under its header (869)"),
     "help-on-page": (GATE, "a hint on the wrong target: a help text drawn on the page (875)"),
@@ -72,7 +76,9 @@ RULES: dict[str, tuple[str, str]] = {
                         "into view (LR1c; the skill's §2, When room runs out)"),
     "scroll-relation": (GATE, "the scroll relation: a region the keyboard or the wheel does not scroll, focus "
                               "trapped in it, or a sideways frame in another (LR1c; real keys, wheel and Tab)"),
-    "in-view": (GATE, "data unreachable: drawn past the window in no scroll region (937-941, 1068-1090)"),
+    "in-view": (GATE, "data unreachable: drawn past the window where neither the document nor a region in view "
+                      "scrolls to it, at every window (937-941, 1068-1090; the review of LR1: no longer dropped below "
+                      "the floor's constants)"),
     "scroll-cue": (GATE, "covered: a region with more and no cue, a line under the edge with none (942-950, 1091-1137)"),
     "token-break": (GATE, "data not whole: a token broken against its text role (964, 1294-1333)"),
     "chain-break": (GATE, "data not whole: a chip or a fact of a chain broken (966-969, 1367-1418)"),
@@ -116,6 +122,13 @@ RULES: dict[str, tuple[str, str]] = {
     "reflow-keeps": (GATE, "an operation: a reflow (the window's change) that changes input or a selection or loses "
                            "focus (LR1d)"),
     "focus-sticky": (GATE, "focus lost: anything sticky or fixed over a focused control (LR1d)"),
+    "reflow-2d": (GATE, "data unreachable, WCAG 1.4.10: at the reflow's width (320 CSS px or less) anything but a "
+                        "table or a picture scrolls sideways (the skill's §2: forms and prose reflow; the review of "
+                        "LR1: sideways-region was visual review at every width)"),
+    "cue-contrast": (VISUAL, "shape: a sideways frame's shade under 3:1 against the frame at its darkest (BACKLOG 100 "
+                             "(b)'s question, whether the shade is enough; the cue's presence is scroll-cue's gate)"),
+    "tab-reach": (GATE, "focus lost: an enabled control the real Tab from the page's start never reaches (the "
+                        "review of LR1; the skill's §12)"),
     "sideways-region": (VISUAL, "shape: a region of anything but a table or a picture scrolls sideways (the skill's "
                                 "§2: forms and prose reflow instead; its cue is scroll-cue's and its keys and wheel "
                                 "scroll-relation's, both the gate's; the old sideways-scroll failed on it, "
@@ -138,7 +151,8 @@ RULES: dict[str, tuple[str, str]] = {
     "regions-per-area": (GATE, "the scroll relation: two scroll regions in one area (2046-2048)"),
     "focus-covered": (GATE, "focus lost: a focused control out of view or covered (2049-2050)"),
     "focus-cue": (GATE, "focus lost: a focus cue under 3:1 (2051-2052, 1568-1569)"),
-    "text-floor": (GATE, "accessibility: text under 14 px (2053-2055)"),
+    "text-floor": (GATE, "accessibility: text under the floor, 0.875 of the reader's default size (14 px by "
+                         "default; 2053-2055; the review of LR1: a fixed 14 px passed text that ignores the setting)"),
     "field-border": (GATE, "accessibility: an enabled field's border under 3:1 (2062-2064)"),
     "label-cut": (GATE, "covered: a field label cut by its field (2068-2070)"),
     "stage-hint": (GATE, "a hint on the wrong target: no stage hint, or one in other words, cut, over a tab, in "
@@ -181,7 +195,7 @@ def finding(rule: str, text: str, *, where: str, line: str | None = None,
     stop = stop or {}
     return {"class": cls(rule), "rule": rule, "where": where, "text": text,
             "line": line if line is not None else f"{where}: {rule}: {text}",
-            "stop": {k: stop.get(k) for k in ("page", "state", "size", "tag", "open")}
+            "stop": {k: stop.get(k) for k in ("page", "state", "size", "tag", "open", "engine")}
             | {"condition": stop.get("condition") or ("baseline" if stop else None)},
             "shot": stop.get("shot"), "report": stop.get("report")}
 
@@ -189,14 +203,22 @@ def finding(rule: str, text: str, *, where: str, line: str | None = None,
 _DIFFS: dict[tuple[str, str], Any] = {}
 
 
-def _base(shot: str | None, report: Path | None) -> Any:
-    """The base revision's screenshot of `shot` and how it differs (`BASE_ENV`), else
-    `NO_BASE`: the base's path, the share of pixels that differ, and a diff image beside
-    `report` (the pixels that differ, kept bright)."""
+def base_shot(folder: str | Path, shot: str, stop: dict[str, Any] | None) -> Path:
+    """Where the base revision's screenshot of a stop's `shot` lies in `folder` (`BASE_ENV`): under
+    the stop's state and condition (the review of LR1: by its name alone, a DejaVu Sans stop was
+    compared with the baseline's shot and an empty state's with a configured one's)."""
+    stop = stop or {}
+    return Path(folder) / (stop.get("state") or "none") / (stop.get("condition") or "baseline") / Path(shot).name
+
+
+def _base(shot: str | None, report: Path | None, stop: dict[str, Any] | None = None) -> Any:
+    """The base revision's screenshot of `shot` at its `stop` and how it differs (`BASE_ENV`,
+    `base_shot`), else `NO_BASE`: the base's path, the share of pixels that differ, and a diff
+    image beside `report` (the pixels that differ, kept bright)."""
     folder = os.environ.get(BASE_ENV)
-    if not shot or not folder or not (Path(folder) / Path(shot).name).is_file():
+    if not shot or not folder or not base_shot(folder, shot, stop).is_file():
         return NO_BASE
-    base = Path(folder) / Path(shot).name
+    base = base_shot(folder, shot, stop)
     key = (str(base), shot)
     if key not in _DIFFS:
         from PIL import Image, ImageChops
@@ -210,7 +232,7 @@ def _base(shot: str | None, report: Path | None) -> Any:
                 changed = sum(diff.histogram()[255:]) / (a.size[0] * a.size[1])
                 out = None
                 if changed and report is not None:
-                    out = report.parent / "review-diffs" / Path(shot).name
+                    out = report.parent / "review-diffs" / base.relative_to(folder)
                     out.parent.mkdir(parents=True, exist_ok=True)
                     diff.save(out)
                 _DIFFS[key] = {"shot": str(base), "changed": round(changed, 5),
@@ -236,11 +258,13 @@ def record(found: Iterable[dict[str, Any]], report: str | Path | None = None) ->
         entry = {k: v for k, v in f.items() if k not in ("line", "report")}
         # A diff image beside the walk's own report (its folder holds the walk's shots too).
         place = report or f.get("report") or run
-        entry["base"] = _base(f.get("shot"), Path(place) if place else None)
+        entry["base"] = _base(f.get("shot"), Path(place) if place else None, f.get("stop"))
         entry["test"] = test
         for path in targets:
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as out:
+            # A lone half of a surrogate pair (words a browser cut by code units) is written as its
+            # escape, never refused: a review finding never fails its test (the review of LR1).
+            with path.open("a", encoding="utf-8", errors="backslashreplace") as out:
                 out.write(json.dumps(entry, ensure_ascii=False) + "\n")
         written.append(entry)
     return written
@@ -305,7 +329,8 @@ def review_separators(where: str, texts: Iterable[str], most: int = 1, *, exact:
 
 
 def read(path: str | Path) -> list[dict[str, Any]]:
-    """A report's entries, each once (an entry recorded twice, by two reads of one walk, is one)."""
+    """A report's entries, each once (an entry recorded twice, by two reads of one walk, is one;
+    entries of stops in two states or conditions are two, though their words and place agree)."""
     path = Path(path)
     if not path.is_file():
         return []
@@ -314,7 +339,9 @@ def read(path: str | Path) -> list[dict[str, Any]]:
         if not line.strip():
             continue
         entry = json.loads(line)
-        key = (entry["rule"], entry["where"], entry["text"], entry.get("shot"))
+        stop = entry.get("stop") or {}
+        key = (entry["rule"], entry["where"], entry["text"], entry.get("shot"), stop.get("state"),
+               stop.get("condition"))
         if key not in seen:
             seen.add(key)
             out.append(entry)
@@ -328,6 +355,6 @@ def walk_review(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [e for path in sorted(reports) for e in read(path)]
 
 
-__all__ = ["BASE_ENV", "CLASSES", "COPY", "GATE", "NO_BASE", "REPORT_ENV", "RULES", "VISUAL", "cls",
+__all__ = ["BASE_ENV", "CLASSES", "COPY", "GATE", "NO_BASE", "REPORT_ENV", "RULES", "VISUAL", "base_shot", "cls",
            "copy_review", "finding", "gate_lines", "read", "record", "review_lines", "review_options",
            "review_separators", "visual_review", "walk_review"]

@@ -1759,8 +1759,11 @@ def test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once(tmp_pa
     (Node and Playwright, skipped without), the service at first use (no
     workspaces folder, no registry: `browser.walk_state`), at the owner's
     window, a short laptop and a phone: the setup notice drawn, and the shared layout rules'
-    gate (`browser.layout_problems`). Their shapes are visual review since LR1a and LR1f (the
-    PLAN's §5.2; reported with the stop's screenshot, never failed): no text of 100 characters
+    gate (`browser.layout_problems`, every rule asked: the review of LR1 found only the four
+    shape rules asked, all visual review, so the assertion could never fail, and 1440 x 1600,
+    in no shared walk, had no gate at all). Their shapes are visual review since LR1a and LR1f (the
+    PLAN's §5.2; reported with the stop's screenshot, never failed, recorded before the gate is
+    asserted so a gate failure skips no entry): no text of 100 characters
     or more beside a field or button, no control centred in a row much taller than itself, no
     choice group leaving one option alone, each notice once (``beside``, ``centred``,
     ``orphan``, ``notice-repeat``), and Start at its bar's top with its reason's first line
@@ -1775,18 +1778,15 @@ def test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once(tmp_pa
     seen = walk_state("first_use", tmp_path, layout_stops(("finetune",), FIRST_USE_SIZES),
                       extra_js=_START_ROW_JS)
     assert [stop["size"] for stop in seen] == [f"{w}x{h}" for w, h in FIRST_USE_SIZES]
-    found = layout_problems(seen, rules=("beside", "centred", "orphan", "notice-repeat"),
-                            pages=("finetune",))
-    assert found == [], found
     from tests.fixtures.review import finding, record
 
+    # Where Start and its reason stand is a shape (LR1f): reported, never failed.
+    shapes = []
     for stop in seen:
         at, facts = stop["size"], stop["extra"]
-        assert facts["notices"] == ["workspaces_root"], (at, facts)
         start, bar, first = facts["start"], facts["bar"], facts["first"]
-        assert first is not None, (at, facts)
-        # Where Start and its reason stand is a shape (LR1f): reported, never failed.
-        shapes = []
+        if first is None:
+            continue
         if abs(start["top"] - bar["top"]) > 1:
             shapes.append(finding("shape-pin", f"Start {start['top'] - bar['top']:.1f} px under its bar's top",
                                   where=f"finetune {at}", stop=stop))
@@ -1796,7 +1796,13 @@ def test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once(tmp_pa
         if (on_line and not beside) or (not on_line and first["left"] >= start["right"]):
             shapes.append(finding("reason-place", "Start's reason is neither beside it on its line nor under it",
                                   where=f"finetune {at}", stop=stop))
-        record(shapes)
+    record(shapes)
+    found = layout_problems(seen, pages=("finetune",))
+    for stop in seen:
+        at, facts = stop["size"], stop["extra"]
+        assert facts["notices"] == ["workspaces_root"], (at, facts)
+        assert facts["first"] is not None, (at, facts)
+    assert found == [], found
 
 
 #: **The main flow's windows** (D3/D8/R2, the owner's decisions of 2026-11-24): the owner's two

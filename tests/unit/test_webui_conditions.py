@@ -174,9 +174,13 @@ def test_in_a_browser_each_condition_is_produced_as_its_stop_names_it(tmp_path):
     browser's setting, every declared size doubled under the injected one, WCAG's spacing measured,
     the three stand-ins, the footer's issues), and each stop names how it was produced. Under the
     browser's text setting the page's px sizes stay as they were (a 14 px label stays 14 px: the
-    known defect LR2h fixes, recorded, not failed). The broken variant: a baseline stop's real
-    readback claimed as a zoom step's is found (its device scale and viewport are the baseline's)."""
-    from tests.fixtures.browser import node_with_playwright, walk_state
+    known defect LR2h fixes), and the walk's text floor, read relative to the reader's setting (0.875
+    of the default size: 28 px there), finds it as the gate's ``text-floor`` (the review of LR1: a
+    fixed 14 px passed it); the baseline's 14 px text is at its floor. The broken variant: a baseline
+    stop's real readback claimed as a zoom step's is found (its device scale and viewport are the
+    baseline's)."""
+    from tests.fixtures.browser import node_with_playwright, ui_findings, walk_state
+    from tests.fixtures.review import GATE
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
@@ -190,16 +194,22 @@ def test_in_a_browser_each_condition_is_produced_as_its_stop_names_it(tmp_path):
     by = {s["condition"]: s for s in seen}
     assert by["text-200"]["read"]["medium"] == "32px" and by["text-200"]["read"]["text"]["size"] == \
         by["baseline"]["read"]["text"]["size"]
+    floor = {name: [f for f in ui_findings([by[name]]) if f["rule"] == "text-floor"]
+             for name in ("baseline", "text-200", "text-200-style")}
+    assert floor["text-200"] and all(f["class"] == GATE and "under 28 px" in f["text"] for f in floor["text-200"]), \
+        floor["text-200"]
+    assert by["text-200"]["check"]["type"]["floor"] == 28 and by["baseline"]["check"]["type"]["floor"] == 14
+    assert not floor["baseline"] and not floor["text-200-style"], floor
     assert all(s["produced"].startswith(cf.BY_NAME[s["condition"]].produced) for s in seen)
     claimed = {**by["baseline"], "condition": "zoom-150", "window": "1850x960"}
     assert any("device scale 1, not 1.5" in line for line in cf.condition_problems([claimed]))
 
 
 _WORDS_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
   await page.setContent(`<!doctype html><html><body style="font: 15px sans-serif">
     <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
@@ -230,3 +240,122 @@ def test_the_walk_reads_words_in_any_script(tmp_path):
     found = run_node(_WORDS_PAGE_JS.replace("__LOOK_JS__", json.dumps(LOOK_JS)), tmp_path)
     assert not any("#zh-btn" in line and "no words" in line for line in found), found
     assert any("#mark-btn" in line and "no words" in line for line in found), found
+
+
+#: The doubled type's tokens (the review of LR1): a size in px, in rem, a custom property of each,
+#: a size in em under a px one, and a size set on the element itself.
+_DOUBLE_PAGE_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const LOOK_JS = __LOOK_JS__, CONDITION_JS = __CONDITION_JS__;
+(async () => {
+  const browser = await ENGINE.launch();
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await page.setContent(`<!doctype html><html><head><style>
+    :root { --t-px: 14px; --t-rem: 0.875rem; }
+    body { font-family: sans-serif; }
+    #px { font-size: 14px; } #rem { font-size: 0.875rem; } #var-px { font-size: var(--t-px); }
+    #var-rem { font-size: var(--t-rem); } #em-in span { font-size: 1.25em; }
+  </style></head><body>
+    <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
+    <div id="shep-tab-x"><div class="shep-page"><div class="shep-panel">
+      <p id="px">Pixels</p><p id="rem">Root ems</p><p id="var-px">A token in pixels</p><p id="var-rem">A token in root ems</p>
+      <p id="em-in" style="font-size: 14px">Set here <span id="em">and in ems</span></p>
+    </div></div></div></body></html>`);
+  await page.addScriptTag({ content: LOOK_JS });
+  await page.addScriptTag({ content: CONDITION_JS });
+  const ids = ['px', 'rem', 'var-px', 'var-rem', 'em-in', 'em'];
+  const sizes = () => page.evaluate((all) => Object.fromEntries(all.map((id) =>
+    [id, parseFloat(getComputedStyle(document.getElementById(id)).fontSize)])), ids);
+  const before = await sizes();
+  await page.evaluate(() => window.__shepCondition.apply({ doubleType: true }));
+  const after = await sizes();
+  const read = await page.evaluate(() => window.__shepCondition.read({ doubleType: true }));
+  console.log(JSON.stringify({ before, after, read }));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_the_doubled_type_doubles_each_size_once(tmp_path):
+    """The review of LR1 (`text-200-style`, `browser.CONDITION_JS`): every declared size is doubled
+    once: px, rem, a custom property in px and one in rem (the root's 200 % already doubles it: it
+    was doubled again by its rule, 4x), a size set on the element, and an em under it (it follows its
+    parent). The readback holds each sampled role's sizes (`conditions.condition_problems` judges
+    each); a role doubled twice is found there (the broken variant, the old 4x reading)."""
+    import json
+
+    from tests.fixtures.browser import CONDITION_JS, LOOK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    got = run_node(_DOUBLE_PAGE_JS.replace("__LOOK_JS__", json.dumps(LOOK_JS))
+                   .replace("__CONDITION_JS__", json.dumps(CONDITION_JS)), tmp_path)
+    for key, size in got["before"].items():
+        assert got["after"][key] == pytest.approx(2 * size, abs=0.6), (key, got)
+    roles = got["read"]["doubled"]["roles"]
+    assert roles and all(cf._close(cf._px(r["after"]), 2 * cf._px(r["before"]), 0.6) for r in roles), roles
+    stop = {"page": "x", "size": "1850x960", "condition": "text-200-style", "window": "1850x960",
+            "read": {**got["read"], "dpr": 1, "inner": [1850, 960], "medium": "16px",
+                     "style": True, "footer": "", "text": {"family": "'IBM Plex Sans'", "size": "28px"},
+                     "plex": ["400 loaded"],
+                     "doubled": {**got["read"]["doubled"],
+                                 "roles": [*roles, {"at": "#var-rem", "before": "14px", "after": "56px"}]}}}
+    assert [line for line in cf.condition_problems([stop]) if "#var-rem is 56px" in line], cf.condition_problems([stop])
+
+
+#: The text floor relative to the reader's setting (the review of LR1): one page read in a browser
+#: at its default font size and in one whose default is 32 px (Chromium's profile Preferences, as
+#: the walk's ``text-200``; Firefox's ``font.size`` preferences).
+_FLOOR_PAGE_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const fs = require('fs');
+const LOOK_JS = __LOOK_JS__, PROFILE = __PROFILE__, SOCKETS = __SOCKETS__;
+(async () => {
+  const html = `<!doctype html><html><head><style>button { font: inherit; }</style></head><body>
+    <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="x">X</button></div></div>
+    <div id="shep-tab-x"><div class="shep-page"><p id="px" style="font-size: 14px">Fourteen pixels</p>
+      <p id="rem" style="font-size: 0.875rem">Root relative</p></div></div></body></html>`;
+  const read = async (page) => { await page.setContent(html); await page.addScriptTag({ content: LOOK_JS });
+    return page.evaluate(() => window.__shepLook.typeScale(document.body)); };
+  const plain = await ENGINE.launch();
+  const out = { plain: await read(await plain.newPage()) };
+  await plain.close();
+  let ctx;
+  if ((process.env.SHEP_WALK_BROWSER || 'chromium') === 'chromium') {
+    fs.mkdirSync(`${PROFILE}/Default`, { recursive: true });
+    fs.writeFileSync(`${PROFILE}/Default/Preferences`, JSON.stringify({ webkit: { webprefs: {
+      default_font_size: 32, default_fixed_font_size: 26 } } }));
+    ctx = await ENGINE.launchPersistentContext(PROFILE, { channel: 'chromium', headless: true,
+                                                          env: { ...process.env, TMPDIR: SOCKETS } });
+  } else {
+    ctx = await ENGINE.launchPersistentContext(PROFILE, { firefoxUserPrefs: { 'font.size.variable.x-western': 32 } });
+  }
+  out.large = await read(ctx.pages()[0] || await ctx.newPage());
+  await ctx.close();
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_the_text_floor_is_read_relative_to_the_readers_setting(tmp_path):
+    """The review of LR1 (the PLAN's §5.2: "the 14 px floor read relative to the default size
+    (0.875rem)"; the skill's §12): at the browser's default 16 px the floor is 14 px and neither a
+    14 px nor a 0.875rem text is under it; with the reader's default at 32 px the floor is 28 px, the
+    14 px text, which ignores the setting, is under it (the broken variant, passed by a fixed 14 px)
+    and the 0.875rem one, which follows it, is not (the usable one)."""
+    import json
+    import tempfile
+
+    from tests.fixtures.browser import LOOK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    here = tempfile.gettempdir()
+    script = (_FLOOR_PAGE_JS.replace("__LOOK_JS__", json.dumps(LOOK_JS))
+              .replace("__PROFILE__", json.dumps(str(tmp_path / "profile")))
+              .replace("__SOCKETS__", json.dumps(here if len(here) <= 48 else "/tmp")))
+    got = run_node(script, tmp_path)
+    assert got["plain"]["floor"] == 14 and got["plain"]["small"] == [], got["plain"]
+    assert got["large"]["floor"] == 28, got["large"]
+    assert [t for t in got["large"]["small"] if "Fourteen pixels" in t], got["large"]
+    assert not [t for t in got["large"]["small"] if "Root relative" in t], got["large"]

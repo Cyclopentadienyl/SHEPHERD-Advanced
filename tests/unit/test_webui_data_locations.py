@@ -1633,17 +1633,21 @@ def test_in_a_browser_no_row_of_settings_puts_words_beside_its_fields(dl, tmp_pa
     with served(create_gradio_app(), **mount_options()) as base:
         seen = walk_ui(base[:-len("gradio_api")], tmp_path, stops, extra_js=rows_js)
     rules = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-group", "clipped")
-    assert layout_problems(seen, rules=rules) == []
     from tests.fixtures.review import finding, record
 
+    # The rows' shapes are reported before the gate is asserted (the review of LR1: recorded after
+    # it, a gate failure skipped them).
     for stop in seen:
-        assert len(stop["extra"]) == len(KEYS), stop
         record([finding("shape-pin", f"{row['id']}: " + ", ".join(
                     words for words, off in (("the name's words not above the row's box", not row["above"]),
                                              ("Check and Save not on one line", not row["oneLine"]),
                                              (f"lines with nothing to say drawn: {row['empties']}", row["empties"]))
                     if off), where=f"settings {stop['size']}", stop=stop)
                 for row in stop["extra"] if not (row["above"] and row["oneLine"] and row["empties"] == [])])
+    found = layout_problems(seen, rules=rules)
+    for stop in seen:
+        assert len(stop["extra"]) == len(KEYS), stop
+    assert found == [], found
 
 
 #: Each Data locations row as drawn: its Set-to box, Check, Save and Create (when offered), the

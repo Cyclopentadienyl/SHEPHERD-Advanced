@@ -329,24 +329,37 @@ LOOK_JS = r"""
     const s = getComputedStyle(el);
     return s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05;
   };
+  /* **The text floor, relative to the reader's setting** (the PLAN's §5.2, the skill's §12: "the
+     14 px floor read relative to the default size (0.875rem)"): 0.875 of the browser's default
+     font size, read from a box of ``font-size: medium`` (16 px by default: 14 px; under the
+     browser's 200 % text setting, 28 px). A page whose px sizes ignore the reader's setting is
+     found under it (WCAG 1.4.4; LR2h moves the type to rem), never passed by a fixed 14 px. */
+  const textFloor = () => {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font-size:medium';
+    (document.body || document.documentElement).appendChild(probe);
+    const medium = parseFloat(getComputedStyle(probe).fontSize) || 16;
+    probe.remove();
+    return +(0.875 * medium).toFixed(2);
+  };
   const typeScale = (root) => {
-    const pairs = {}, upper = [], small = [];
+    const pairs = {}, upper = [], small = [], floor = textFloor();
     const walk = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       const t = n.textContent.trim();
       if (!t) { continue; }
       const el = n.parentElement;
       if (!el || !shown(el) || el.closest('.sr-only, .shep-vh, script, style, [hidden]')) { continue; }
-      const s = getComputedStyle(el);
-      if (parseFloat(s.fontSize) < 14) { small.push(s.fontSize + ' ' + t.slice(0, 30)); }
+      const s = getComputedStyle(el), at = byPoints(t, 30);
+      if (parseFloat(s.fontSize) < floor - 0.01) { small.push(s.fontSize + ' ' + at); }
       if (!/[\p{L}\p{N}]/u.test(t)) { continue; }
       const k = parseFloat(s.fontSize) + '/' + s.fontWeight;
       const p = pairs[k] || (pairs[k] = { n: 0, ex: [] });
       p.n += 1;
-      if (p.ex.length < 4 && !p.ex.includes(t.slice(0, 30))) { p.ex.push(t.slice(0, 30)); }
-      if (s.textTransform === 'uppercase') { upper.push(t.slice(0, 30)); }
+      if (p.ex.length < 4 && !p.ex.includes(at)) { p.ex.push(at); }
+      if (s.textTransform === 'uppercase') { upper.push(at); }
     }
-    return { pairs, upper, small };
+    return { pairs, upper, small, floor };
   };
   const FIELDS = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])' +
                  ':not([role=combobox]), textarea, .wrap:has(> .wrap-inner)';
@@ -508,24 +521,67 @@ LOOK_JS = r"""
       return fades.includes(side);
     });
   };
-  const shadeAt = (e, side) => {
+  /* A shade a box declares at `side`'s edge (the Results table's: a gradient layer attached to
+     the box, not its content, so it stays at the edge as the content scrolls), and its darkest
+     colour (the stop of most alpha) laid over the box's background, with that colour's contrast
+     against the background: the cue's contrast is reported (``cue-contrast``, visual review;
+     BACKLOG 100 (b)'s question, whether the shade is enough), never taken as a pass. Whether the
+     shade is seen at all is `shadeShows`'. */
+  const shadeOf = (e, side) => {
     const s = getComputedStyle(e), images = layersOf(s.backgroundImage);
     const at = layersOf(s.backgroundAttachment), xs = layersOf(s.backgroundPositionX);
-    return images.some((img, i) => {
-      if (!/gradient\(/.test(img) || (at[i % at.length] || 'scroll') !== 'scroll') { return false; }
+    for (let i = 0; i < images.length; i++) {
+      const img = images[i];
+      if (!/gradient\(/.test(img) || (at[i % at.length] || 'scroll') !== 'scroll') { continue; }
       const x = (xs[i % xs.length] || '0%').trim();
       const edge = side === 'right' ? /^(100%|right)/.test(x) : /^(0%|0px|left)/.test(x);
-      const shows = (img.match(/rgba?\([^)]*\)/g) || []).map(parse).some((c) => c && c.a > 0.05 && c.a < 1);
-      return edge && shows;
-    });
+      const cs = (img.match(/rgba?\([^)]*\)/g) || []).map(parse).filter((c) => c && c.a > 0.05 && c.a < 1);
+      if (!edge || !cs.length) { continue; }
+      const dark = cs.reduce((a, b) => (b.a > a.a ? b : a)), bg = behind(e);
+      const mix = (k) => dark[k] * dark.a + bg[k] * (1 - dark.a);
+      return { ratio: ratio({ r: mix('r'), g: mix('g'), b: mix('b'), a: 1 }, bg) };
+    }
+    return null;
   };
-  const cueX = (g) => {
+  /* Whether a box's own shade at `side` is seen (the review of LR1: "as drawn" meant declared):
+     at the middle of each of its rows (a table's) or lines in view, just inside its edge, no box
+     with an opaque background or a picture lies between the top of what is drawn there and the
+     box itself (a cell painted over it hides it: the Results table's header cells do). Read with
+     the box brought into view where none of it lies in the window, every scroll put back. */
+  const shadeShows = (g, side) => {
+    const sample = () => {
+      const r = g.getBoundingClientRect(), left = r.left + g.clientLeft, x = side === 'right'
+        ? left + g.clientWidth - 3 : left + 3;
+      const top = Math.max(r.top + g.clientTop, 0), bottom = Math.min(r.top + g.clientTop + g.clientHeight, innerHeight);
+      if (bottom - top < 1 || x < 0 || x > innerWidth) { return null; }
+      const ys = [...g.querySelectorAll('tr')].map((row) => row.getBoundingClientRect())
+        .filter((q) => q.height > 1 && q.top >= top - 0.5 && q.bottom <= bottom + 0.5).map((q) => (q.top + q.bottom) / 2);
+      if (!ys.length) { ys.push((top + bottom) / 2); }
+      return ys.slice(0, 12).some((y) => {
+        for (const e of document.elementsFromPoint(x, y)) {
+          if (e === g) { return true; }
+          if (!g.contains(e)) { return false; }
+          const c = parse(getComputedStyle(e).backgroundColor);
+          if ((c && c.a >= 0.99) || e.matches('img, svg, canvas, video')) { return false; }
+        }
+        return false;
+      });
+    };
+    const now = sample();
+    if (now !== null) { return now; }
+    const back = keepScrolls(g);
+    try { bring(g); return !!sample(); } finally { back(); }
+  };
+  /* The sideways cue on `side` (where more lies from where the frame is scrolled, unless asked),
+     as drawn: the words before the frame (Compare's), a mask fading that side, an inset shadow
+     there, or the frame's own shade where it is seen (`shadeShows`). */
+  const cueX = (g, want) => {
     const before = g.previousElementSibling;
     if (before && before.matches('.shep-rs-cue') && drawn(before) && shown(before)) { return 'words'; }
-    const side = g.scrollLeft < g.scrollWidth - g.clientWidth - 1 ? 'right' : 'left';
+    const side = want || (g.scrollLeft < g.scrollWidth - g.clientWidth - 1 ? 'right' : 'left');
     if (maskAt(g, side)) { return 'mask'; }
     if (insetAt(g, side)) { return 'shadow'; }
-    if (shadeAt(g, side)) { return 'shade'; }
+    if (shadeOf(g, side) && shadeShows(g, side)) { return 'shade'; }
     return null;
   };
   /* The stage hint (the shell's, after the research pages' tablist), when
@@ -614,6 +670,10 @@ LOOK_JS = r"""
     c.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
     return c.measureText('0').width || parseFloat(s.fontSize) * 0.55;
   };
+  /* Rendered at all: not in a subtree the browser skips (a closed disclosure's body, whose boxes a
+     geometry query still lays out and reports: Settings' folded "Advanced: source ›" read as words
+     over the Check under it), by the cross-browser `checkVisibility`. */
+  const rendered = (e) => !e.checkVisibility || e.checkVisibility();
   const textNodes = (root) => {
     const out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -626,7 +686,12 @@ LOOK_JS = r"""
     }
     return out;
   };
-  const clip = (s, n = 60) => s.replace(/\s+/g, ' ').trim().slice(0, n);
+  // By code points, never half of a surrogate pair (an astral mark such as the lock's 🔒 at the
+  // cut reached the report as a lone surrogate, which no UTF-8 file holds: the review of LR1).
+  const byPoints = (s, n) => Array.from(s).slice(0, n).join('');
+  // A cut by code units (an excerpt around a match) with any half pair it left dropped.
+  const whole = (s) => Array.from(s).filter((ch) => !/^[\uD800-\uDFFF]$/.test(ch)).join('');
+  const clip = (s, n = 60) => byPoints(s.replace(/\s+/g, ' ').trim(), n);
   /* How many lines an element's words are drawn on: its text's boxes in order, a box that
      overlaps the line before it by half its own height on that line (a status mark and the
      words after it share one). */
@@ -821,7 +886,7 @@ LOOK_JS = r"""
       split: [], edge: [], clipped: [], empty: [], help: [], notices: {}, tabs: null, inview: [], cue: [],
       wrapEnd: [], disabled: [], token: [], sepEnd: [], chain: [], rowTop: [], rowCtl: [], rowHeight: [],
       sideways: [], edgeHead: [], reasons: {}, pointer: [], dimmed: [], sliver: [], leadPunct: [],
-      punctSplit: [] };
+      punctSplit: [], cueContrast: [] };
     const panelOf = (e) => panels.findIndex((p) => p.contains(e));
     /* A text's region for `beside`: its panel, else the outermost bar it is in (Training's run
        bar is no panel), else none (-1 on a page with no panels). */
@@ -889,8 +954,49 @@ LOOK_JS = r"""
         out.overlap.push(`${named(a)} and ${named(b)} by ${Math.round(w)} x ${Math.round(h)} px`);
       }
     }
+    // overlap, words over a control (the review of LR1: under doubled type at 1280 x 720 the
+    // header's brand was drawn over the area switch, and no rule judged words, nor the shell's
+    // header): a line of words drawn over a control's part in view, anywhere in the page drawn
+    // (the header, the area switch, the chips and the page shown alike), by geometry, since words
+    // that take no pointer (the brand's) are never what a hit test returns. A control's own words
+    // and a control's under an open layer (a drawer, a toast: `underLayer`) aside; words of
+    // another control are the pairs' above.
+    // A text's line cut by its own box first (a chip's words cut to an ellipsis lie, laid out, under
+    // the ⓘ after them; what its box hides is not drawn).
+    const ownPart = (el, q) => {
+      const st = getComputedStyle(el);
+      let L = q.left, T = q.top, R = q.right, B = q.bottom;
+      if (st.overflowX !== 'visible' || st.overflowY !== 'visible') {
+        const p = padOf(el);
+        if (st.overflowX !== 'visible') { L = Math.max(L, p.left); R = Math.min(R, p.right); }
+        if (st.overflowY !== 'visible') { T = Math.max(T, p.top); B = Math.min(B, p.bottom); }
+      }
+      return { left: L, top: T, right: Math.max(L, R), bottom: Math.max(T, B) };
+    };
+    const allCtl = [...document.body.querySelectorAll(INTERACTIVE)].filter((e) => !e.closest(SKIP) && visible(e)
+      && rendered(e) && !underLayer(e));
+    const allText = textNodes(document.body).filter((x) => !x.el.closest(INTERACTIVE) && rendered(x.el));
+    for (const c of allCtl) {
+      const rc = seenRect(c);
+      if (rc.width <= 2 || rc.height <= 2) { continue; }
+      for (const x of allText) {
+        if (c.contains(x.node) || coverOf(c, x.el)) { continue; }
+        const over = x.rects.map((q) => viewPart(x.el, ownPart(x.el, q))).find((q) =>
+          Math.min(q.right, rc.right) - Math.max(q.left, rc.left) > 2 && Math.min(q.bottom, rc.bottom) - Math.max(q.top, rc.top) > 2);
+        if (over) {
+          const w = Math.min(over.right, rc.right) - Math.max(over.left, rc.left);
+          const h = Math.min(over.bottom, rc.bottom) - Math.max(over.top, rc.top);
+          out.overlap.push(`words "${clip(x.t, 30)}" (${named(x.el)}) drawn over ${named(c)} "${clip(c.innerText || c.value
+            || c.getAttribute('aria-label') || '', 24)}" by ${Math.round(w)} x ${Math.round(h)} px`);
+          break;
+        }
+      }
+    }
     // clipped: cut by an ancestor that hides overflow, before any scroll region (what a scroll
-    // region holds beyond its box is scrolled out of view, not cut)
+    // region holds beyond its box is scrolled out of view, not cut). A box cut is cut whatever its
+    // own ``text-overflow`` (the review of LR1: a combobox's ellipsis, its own words', exempted a
+    // select cut in half by its panel); the ellipsis allowance is the text lines' (below), where
+    // the whole words are the element's title.
     for (const e of ctl) {
       const r = e.getBoundingClientRect();
       if (r.width <= 2 || r.height <= 2) { continue; }
@@ -902,7 +1008,7 @@ LOOK_JS = r"""
         const q = a.getBoundingClientRect();
         const cut = (/(hidden|clip)/.test(s.overflowX) && (r.left < q.left - 1 || r.right > q.right + 1))
           || (/(hidden|clip)/.test(s.overflowY) && (r.top < q.top - 1 || r.bottom > q.bottom + 1));
-        if (cut && getComputedStyle(e).textOverflow !== 'ellipsis') { out.clipped.push(`${named(e)} cut by ${named(a)}`); break; }
+        if (cut) { out.clipped.push(`${named(e)} cut by ${named(a)}`); break; }
       }
     }
     // centred
@@ -1198,10 +1304,14 @@ LOOK_JS = r"""
     // inview: what lies under the window's bottom is the document's to reach where the document
     // itself scrolls there (`docScrolls`: its viewport lets it, and its content runs past the
     // window), read from the browser (LR1b, LR-E2), never from the arrangement the layout pass
-    // marks; nothing ever lies past its right edge. Side by side the document never scrolls (the
-    // ``floor`` rule's at-floor branch holds that).
+    // marks. What lies past the right edge is the document's to reach likewise where it scrolls
+    // sideways (the page's sideways scroll is the gate's ``page-sideways``, said once for the
+    // page). Held at every window (the review of LR1: below the floor's constants it was dropped
+    // on the old reasoning that "the document scrolls there", while a finding under the window
+    // only ever arises where it does not). Side by side the document never scrolls (the ``floor``
+    // rule's at-floor branch holds that).
     const outs = new Set(), se = document.scrollingElement;
-    const pageScrolls = docScrolls('y');
+    const pageScrolls = docScrolls('y'), pageScrollsX = docScrolls('x');
     const reachedDown = (a) => {
       if (pageScrolls) { return true; }
       for (let b = a.parentElement; b && b !== document.body; b = b.parentElement) {
@@ -1209,8 +1319,19 @@ LOOK_JS = r"""
       }
       return false;
     };
+    // Cut sideways on its way to the document by a box that hides its overflow and does not
+    // scroll: the document's own sideways scroll never brings it into view.
+    const cutX = (e, r) => {
+      for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+        const ox = getComputedStyle(a).overflowX;
+        if (/(auto|scroll)/.test(ox)) { return false; }
+        if (/(hidden|clip)/.test(ox) && a.getBoundingClientRect().right < r.right - 1) { return true; }
+      }
+      return false;
+    };
     for (const it of items) {
-      const outY = it.r.bottom > innerHeight + past(it.r) && !pageScrolls, outX = it.r.right > innerWidth + 1;
+      const outY = it.r.bottom > innerHeight + past(it.r) && !pageScrolls;
+      const outX = it.r.right > innerWidth + 1 && !(pageScrollsX && !cutX(it.el, it.r));
       if ((!outY && !outX) || outs.has(it.el)) { continue; }
       let reach = false;
       for (let a = it.el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
@@ -1220,7 +1341,8 @@ LOOK_JS = r"""
           // brings it into view (the document's own, or a region's in view), then its own (LR1's
           // pass condition: the Results table stacked under the window at zoom 200 %, doubled type
           // and DejaVu Sans' portrait windows was called out of reach).
-          if ((q.bottom <= innerHeight + 1 || (outX && !outY && reachedDown(a))) && q.right <= innerWidth + 1) {
+          if ((q.bottom <= innerHeight + 1 || (outX && !outY && reachedDown(a)))
+              && (q.right <= innerWidth + 1 || (pageScrollsX && !cutX(a, q)))) {
             reach = true; break;
           }
         }
@@ -1342,6 +1464,15 @@ LOOK_JS = r"""
         if (right.length) {
           out.cue.push(`${named(g)} holds ${Math.round(Math.max(...right.map((it) => it.r.right)) - box.right)} px `
             + `of content past its right edge with no sideways cue (cut: "${clip(right[0].t, 30)}")`);
+        }
+      }
+      // Its contrast where the cue is a shade (the review of LR1; BACKLOG 100 (b)'s question,
+      // "whether that shade is enough"): reported under 3:1 (WCAG 1.4.11's figure), visual review.
+      if (sx && cueX(g) === 'shade') {
+        const side = g.scrollLeft < g.scrollWidth - g.clientWidth - 1 ? 'right' : 'left', sh = shadeOf(g, side);
+        if (sh && sh.ratio < 3) {
+          out.cueContrast.push(`${named(g)}'s sideways cue, a shade on its ${side} side, is ${sh.ratio}:1 against `
+            + 'the frame at its darkest (under 3:1)');
         }
       }
     }
@@ -1728,13 +1859,14 @@ LOOK_JS = r"""
     const t = textNodes(e)[0];
     return t ? t.rects[0] : e.getBoundingClientRect();
   };
-  /* Seen: half its line's height and some of its width in view, and at that part's middle the
-     top element (the help bubble and an open list aside) is its own, or a ⓘ's cover over it. */
+  /* Seen: half its line's height and half its line's width in view (the review of LR1: 4 px of
+     its width once counted as seen), and at that part's middle the top element (the help bubble
+     and an open list aside) is its own, or a ⓘ's cover over it. */
   const seenNow = (e) => {
     const r = lineOf(e);
     if (!r || r.width < 0.5 || r.height < 0.5) { return false; }
     const v = viewPart(e, r);
-    if (v.height < 0.5 * r.height || v.width < Math.min(r.width, 4)) { return false; }
+    if (v.height < 0.5 * r.height || v.width < 0.5 * r.width) { return false; }
     const top = document.elementsFromPoint((v.left + v.right) / 2, (v.top + v.bottom) / 2)
       .find((t) => !t.closest('#shep-help-bubble, ul.option-list'));
     return !!top && (e.contains(top) || top.contains(e) || !!top.closest('.shep-i-cover'));
@@ -1826,7 +1958,7 @@ LOOK_JS = r"""
   const relations = () => {
     const { tab } = shownPage(), scope = tab || document.body;
     const out = { adjacency: [], readBefore: [], reach: [], nextStep: [], sideways: [], sidewaysRegion: [], nestX: [], hintOrder: [],
-                  targets: [] };
+                  targets: [], cueSides: [] };
     // adjacency
     for (const b of dimmedOf(scope)) {
       const what = `${named(b)} "${clip(b.innerText || b.getAttribute('aria-label') || '', 24)}"`;
@@ -1896,9 +2028,11 @@ LOOK_JS = r"""
       }
       if (t.matches('input, select') && getComputedStyle(t).appearance !== 'none') { continue; }
       if (a.name && tlist.some((o) => o !== a && !small(o) && o.name === a.name)) { continue; }
+      // WCAG 2.5.8's spacing: its circle meets no other target's box, small or not (the review of
+      // LR1: a small neighbour's box was never tested, only its circle), nor a small one's circle.
       const c = centre(a);
-      const meets = tlist.find((o) => o !== a && (small(o) ? Math.hypot(c[0] - centre(o)[0], c[1] - centre(o)[1]) < 24
-                                                         : toRect(c, o.r) < 12));
+      const meets = tlist.find((o) => o !== a && (toRect(c, o.r) < 12
+        || (small(o) && Math.hypot(c[0] - centre(o)[0], c[1] - centre(o)[1]) < 24)));
       if (meets) {
         out.targets.push(`${named(t)} "${a.name}" is ${Math.round(r.width)} x ${Math.round(r.height)} px, under 24 x 24, `
           + `and its 24 px circle meets ${named(meets.t)} "${meets.name}"`);
@@ -1968,22 +2102,69 @@ LOOK_JS = r"""
         }
         continue;
       }
+      // The skill's §2 terms, read at two scroll positions, its middle and its far end (the review
+      // of LR1: only the far end was read, by a fixed 24 px of the name cell): the row's identity
+      // known, a cue on each side where more lies, and a pinned column under half the frame.
       const back = keepScrolls(g);
       try {
-        g.scrollLeft = g.scrollWidth;
-        const box = padOf(g);
-        const rows = [...t.rows].filter((r) => !r.closest('thead') && r.cells.length > 1 && visible(r) && drawn(r)
-          && (() => { const q = r.getBoundingClientRect(); return q.bottom > box.top + 1 && q.top < box.bottom - 1; })())
-          .slice(0, 40);
-        const lost = rows.filter((r) => {
-          const id = r.querySelector('th[scope=row]') || r.cells[0], q = id.getBoundingClientRect();
-          const inside = Math.min(q.right, box.right) - Math.max(q.left, box.left);
-          return inside < Math.min(q.width / 2, 24);
-        });
-        if (lost.length) {
-          const id = lost[0].querySelector('th[scope=row]') || lost[0].cells[0];
-          out.sideways.push(`${named(g)} scrolled to its far end leaves ${lost.length} of ${rows.length} rows without `
-            + `their identity in view (first: "${clip(id.innerText || '', 30)}")`);
+        bring(g);
+        // A row's identity: its own row header, else its own first cell; never a cell of a table
+        // folded inside one of its later cells (the Results table's Details › holds a
+        // ``th[scope=row]``, which ``querySelector`` found and called the row's name).
+        const idOf = (r) => [...r.cells].find((c) => c.matches('th[scope=row]')) || r.cells[0];
+        // The rows drawn in the frame and the window, each seen there (no header over it).
+        const rowsNow = () => {
+          const box = padOf(g), x = (Math.max(box.left, 0) + Math.min(box.right, innerWidth)) / 2;
+          return [...t.rows].filter((r) => !r.closest('thead') && r.cells.length > 1 && visible(r) && drawn(r)
+            && (() => {
+              const q = r.getBoundingClientRect(), y = (q.top + q.bottom) / 2;
+              if (!(q.bottom > box.top + 1 && q.top < box.bottom - 1 && y > 0 && y < innerHeight)) { return false; }
+              const hit = document.elementFromPoint(x, y);
+              return !!hit && r.contains(hit);
+            })()).slice(0, 40);
+        };
+        // Known: the first line of its words lies whole inside the frame (what its own cell cuts
+        // to an ellipsis aside), and at that line's middle what is drawn is its own cell (no
+        // other sticky cell over it).
+        const known = (r) => {
+          const id = idOf(r), line = textNodes(id)[0];
+          if (!line) { return true; }
+          const q = line.rects[0], box = padOf(g);
+          let L = q.left, R = q.right;
+          for (let a = line.el; a; a = a.parentElement) {
+            if (getComputedStyle(a).overflowX !== 'visible') { const p = padOf(a); L = Math.max(L, p.left); R = Math.min(R, p.right); }
+            if (a === id) { break; }
+          }
+          const sL = Math.max(L, box.left), sR = Math.min(R, box.right);
+          if (R - L < 1) { return true; }
+          if (sR - sL < R - L - 1) { return false; }
+          const top = document.elementFromPoint((sL + sR) / 2, (q.top + q.bottom) / 2);
+          return !!top && id.contains(top);
+        };
+        const end = g.scrollWidth - g.clientWidth;
+        for (const [at, where] of [[Math.round(end / 2), 'its middle'], [end, 'its far end']]) {
+          g.scrollLeft = at;
+          const rows = rowsNow(), lost = rows.filter((r) => !known(r));
+          if (lost.length) {
+            out.sideways.push(`${named(g)} scrolled to ${where} leaves ${lost.length} of ${rows.length} rows without `
+              + `their identity in view (first: "${clip(idOf(lost[0]).innerText || '', 30)}")`);
+          }
+          if (where === 'its middle') {
+            for (const side of ['left', 'right']) {
+              if (!cueX(g, side)) {
+                out.cueSides.push(`${named(g)} scrolled to its middle shows no cue on its ${side} side, where more `
+                  + 'lies (the skill\'s §2: an edge cue on each side)');
+              }
+            }
+          }
+          const pin = rows.length ? idOf(rows[0]) : null;
+          if (pin && getComputedStyle(pin).position === 'sticky' && where === 'its far end') {
+            const pw = pin.getBoundingClientRect().width, fw = g.clientWidth;
+            if (pw >= fw / 2) {
+              out.sideways.push(`${named(g)}'s pinned column (${named(pin)}) takes ${Math.round(pw)} of its ${fw} px, `
+                + 'half the frame or more');
+            }
+          }
         }
       } finally { back(); }
     }
@@ -2104,7 +2285,34 @@ LOOK_JS = r"""
   };
   const trapRead = (i) => { const [e] = walkRegions[i], a = document.activeElement;
     return { left: !(a && a !== document.body && e.contains(a)), now: a && a !== document.body ? named(a) : 'nothing' }; };
+  /* The boxes under a wheel's point (the top one drawn there and its ancestors) and where each is
+     scrolled, before a turn; after it, `wheelTaken` names the one that moved (put back), the box
+     a turn the region never saw went to (the review of LR1: Chromium latches a gesture to the
+     first box under the pointer that can scroll, one with a pixel to give included). */
+  let wheelChain = [], wheelMoved = [];
+  const wheelSnap = (x, y) => {
+    wheelChain = [];
+    for (let a = document.elementFromPoint(x, y); a; a = a.parentElement) { wheelChain.push([a, a.scrollTop, a.scrollLeft]); }
+    return wheelChain.length;
+  };
+  // Named, and put back with every other scroll (`scrollBack`) after the second turn: put back
+  // at once, it took the second turn too.
+  const wheelTaken = (i) => {
+    const [region] = walkRegions[i] || [];
+    for (const [a, t, l] of wheelChain) {
+      if (a === region) { break; }
+      const dy = a.scrollTop - t, dx = a.scrollLeft - l;
+      if (Math.abs(dy) >= 0.5 || Math.abs(dx) >= 0.5) {
+        wheelMoved.push([a, t, l]);
+        return { name: named(a), by: Math.round(Math.abs(dy) || Math.abs(dx)),
+                 room: Math.round(Math.max(a.scrollHeight - a.clientHeight, a.scrollWidth - a.clientWidth)) };
+      }
+    }
+    return null;
+  };
   const scrollBack = () => {
+    for (const [a, t, l] of wheelMoved) { a.scrollTop = t; a.scrollLeft = l; }
+    wheelMoved = [];
     if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
     if (keyStart && keyStart.isConnected) { keyStart.remove(); }
     if (walkKept) { walkKept(); }
@@ -2119,15 +2327,29 @@ LOOK_JS = r"""
   const UNSAFE = [[/Traceback \(most recent call last\)/, 'a Python traceback'],
                   [/File "[^"]+", line \d+/, 'a traceback frame'],
                   [/\b[A-Z][A-Za-z]*(?:Error|Exception)\b(?=: |\(|:$| \[Errno)/, 'a Python exception\'s class name']];
+  /* The page's text by block (the review of LR1: one text node at a time missed every path the
+     renderers draw, `renderers.token_html` putting each part in its own span with a ``<wbr>``
+     between, `literal_html` parting one at its hyphen): each block's own words joined in order
+     (the text of its inline descendants, a nested block's left to that block), drawn or folded. */
+  const blockTexts = () => {
+    const by = new Map(), w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const el = n.parentElement;
+      if (!el || el.closest('script, style, noscript, template') || !n.data) { continue; }
+      let b = el;
+      while (b !== document.body && b.parentElement && /^(inline|contents)/.test(getComputedStyle(b).display)) { b = b.parentElement; }
+      if (!by.has(b)) { by.set(b, []); }
+      by.get(b).push(n.data);
+    }
+    return [...by].map(([el, parts]) => ({ el, t: parts.join('') })).filter((x) => x.t.trim());
+  };
   const unsafe = () => {
     const out = [], P = window.__shepServerPaths || { server: [], allowed: [] };
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n && out.length < 12; n = w.nextNode()) {
-      const el = n.parentElement, t = n.data;
-      if (!el || el.closest('script, style, noscript, template') || !t.trim()) { continue; }
+    for (const { el, t } of blockTexts()) {
+      if (out.length >= 12) { break; }
       for (const [re, what] of UNSAFE) {
         const m = re.exec(t);
-        if (m) { out.push(`${named(el)} shows ${what}: "${clip(t.slice(Math.max(0, m.index - 20), m.index + 60), 80)}"`); }
+        if (m) { out.push(`${named(el)} shows ${what}: "${clip(whole(t.slice(Math.max(0, m.index - 20), m.index + 60)), 80)}"`); }
       }
       // Settings shows and sets the service's folders (Data locations, its suggested folder).
       if (el.closest('#shep-tab-settings')) { continue; }
@@ -2233,6 +2455,66 @@ LOOK_JS = r"""
     }
     savedScrolls = null;
     return moved;
+  };
+  /* **Tab reaches every enabled control** (the review of LR1; the skill's §12, "focus lost: not
+     reachable by Tab"; the PLAN's §5.2, "Tab reaching every enabled control"): `tabPrep` notes
+     the controls a reader must reach (enabled, drawn, seen, under no open layer: a dimmed one,
+     ``aria-disabled`` included, need not be), puts the focus on a stop of its own at the page's
+     start and records every element focus lands on; the walk presses the real Tab (`TAB_WALK_JS`)
+     as many times as the page holds focus stops, and more; `tabRead` names each control focus
+     never landed on, every scroll put back. A radio group is one stop (its checked radio takes
+     the focus, the arrows the rest), a tablist one (roving focus); a control holding the stop
+     focus landed on (a box around its own input) is reached by it. */
+  let tabSeen = null, tabNote = null, tabStart = null, tabWant = [];
+  const tabGroup = (c) => {
+    if (c.matches('input[type=radio]')) { return c.name ? `radio:${c.name}` : (c.closest('[role=radiogroup], fieldset') || c); }
+    if (c.matches('[role=radio]')) { return c.closest('[role=radiogroup]') || c; }
+    if (c.matches('[role=tab]')) { return c.closest('[role=tablist]') || c; }
+    return c;
+  };
+  const tabPrep = () => {
+    scrollsSave();
+    tabWant = [...document.body.querySelectorAll(INTERACTIVE)].filter((c) => !c.closest(SKIP) && !c.disabled
+      && c.getAttribute('aria-disabled') !== 'true' && !c.matches('.shep-i-cover') && drawn(c) && visible(c)
+      && rendered(c) && c.offsetWidth > 2 && c.offsetHeight > 2 && !underLayer(c));
+    tabSeen = new Set();
+    tabNote = (e) => { if (e.target !== tabStart) { tabSeen.add(e.target); } };
+    document.addEventListener('focusin', tabNote, true);
+    tabStart = document.createElement('span');
+    tabStart.tabIndex = 0;
+    tabStart.setAttribute('aria-hidden', 'true');
+    tabStart.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden';
+    document.body.insertBefore(tabStart, document.body.firstChild);
+    tabStart.focus();
+    const stops = [...document.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]')]
+      .filter((e) => e.tabIndex >= 0 && !e.disabled && drawn(e)).length;
+    return { controls: tabWant.length, presses: Math.min(stops + 12, 400) };
+  };
+  const tabReached = (c) => tabSeen.has(c) || [...tabSeen].some((e) => c.contains(e));
+  const tabMissing = () => {
+    const done = new Set(tabWant.filter(tabReached).map(tabGroup));
+    return tabWant.filter((c) => !done.has(tabGroup(c)));
+  };
+  const tabDone = () => tabMissing().length === 0;
+  const tabRead = () => {
+    const missing = tabMissing(), groups = new Set();
+    const out = [];
+    for (const c of missing) {
+      const g = tabGroup(c);
+      if (groups.has(g)) { continue; }
+      groups.add(g);
+      if (out.length < 12) {
+        out.push(`${named(c)} "${clip(c.innerText || c.value || c.getAttribute('aria-label') || '', 24)}"`
+          + `${c.tabIndex < 0 ? ' (tabindex -1)' : c.closest('[inert]') ? ' (inside an inert box)' : ''}`);
+      }
+    }
+    document.removeEventListener('focusin', tabNote, true);
+    if (document.activeElement && document.activeElement !== document.body) { document.activeElement.blur(); }
+    if (tabStart) { tabStart.remove(); tabStart = null; }
+    const reached = tabSeen.size;
+    tabSeen = null;
+    scrollsRestore();
+    return { controls: tabWant.length, reached, unreached: out, more: Math.max(0, groups.size - out.length) };
   };
   const reflowPrep = () => {
     const { tab } = shownPage(), scope = tab || document.body;
@@ -2417,7 +2699,8 @@ LOOK_JS = r"""
                         words, layout, floorFacts, startOf, sameEdge, docScrolls, sideBySide, relations,
                         cueX, scrollRegions, scrollPos, scrollKeyPrep, wheelPoint, trapPrep, trapRead,
                         scrollBack, unsafe, formState, stateDiff, toggles, toggleAt, toggleMark, toggleFocus, reflowPrep,
-                        reflowRead, scrollsSave, scrollsRestore };
+                        reflowRead, scrollsSave, scrollsRestore, wheelSnap, wheelTaken, textFloor, tabPrep,
+                        tabDone, tabRead };
 })();
 """
 
@@ -2521,14 +2804,18 @@ const scrollWalk = async (page) => {
       // turns the wheel): a wheel sent at once after a move from afar was lost at a first stop.
       await page.mouse.move(pt.x, pt.y, { steps: 4 });
       await frames(2);
+      await L('wheelSnap', pt.x, pt.y);
       await page.mouse.wheel(r.axis === 'x' ? d : 0, r.axis === 'y' ? d : 0);
       let now = await still(r.i);
       seen.wheel = Math.abs(now.at - s0.at) > 1 ? 'moved' : 'still';
       if (seen.wheel === 'still') {
-        // A second turn, after the first gesture has ended: Chromium latches a gesture to the
-        // first box under the pointer that can scroll at all (one with a pixel or less to give
-        // takes the whole turn), and the next gesture goes on to the region. A reader's second
-        // turn moves it, so the region is reached; the lost first turn is kept as a fact.
+        // The box the turn went to instead (put back), then a second turn after the first
+        // gesture has ended: Chromium latches a gesture to the first box under the pointer that
+        // can scroll at all (one with a pixel or less to give takes the whole turn), and the next
+        // gesture goes on to the region. A reader's first turn there is lost: `scroll_lines`
+        // reports it (the review of LR1: it was kept as a raw fact no rule read).
+        const taken = await L('wheelTaken', r.i);
+        if (taken) { seen.wheelTakenBy = taken; }
         await page.waitForTimeout(400);
         await page.mouse.wheel(r.axis === 'x' ? d : 0, r.axis === 'y' ? d : 0);
         now = await still(r.i);
@@ -2615,6 +2902,31 @@ const toggleWalk = async (page, wait, n) => {
 """
 
 
+#: **Tab reaches every enabled control** (the review of LR1; the skill's §12, "focus lost: not
+#: reachable by Tab"): a Node function, ``tabWalk(page)``, the walk runs with a stop's focus walk:
+#: the real Tab pressed from the page's start (`LOOK_JS`' ``tabPrep``) as many times as the page
+#: holds focus stops and a few more, stopping early once every control a reader must reach was
+#: reached (``tabDone``, read every 25 presses); ``tabRead`` names the controls focus never
+#: landed on, every scroll put back. What it returns is the stop's ``focus.tab``; `ui_findings`'
+#: ``tab-reach`` reads it.
+TAB_WALK_JS = r"""
+const tabWalk = async (page) => {
+  const prep = await page.evaluate(() => window.__shepLook.tabPrep());
+  let pressed = 0;
+  while (pressed < prep.presses) {
+    await page.keyboard.press('Tab');
+    pressed += 1;
+    if (pressed % 25 === 0 && await page.evaluate(() => window.__shepLook.tabDone())) { break; }
+  }
+  const got = await page.evaluate(() => window.__shepLook.tabRead());
+  // The overlays a focus opened close on their own (the help bubble's hide, a list's fade).
+  await page.waitForFunction(() => { const b = document.getElementById('shep-help-bubble');
+    return (!b || b.hidden) && !document.querySelector('ul.option-list'); }, null, { timeout: 3000 }).catch(() => {});
+  return { ...got, pressed };
+};
+"""
+
+
 #: The walk (`walk_ui`): one browser, one page, the stops in order (a stop with
 #: ``"focus": false`` records no focus walk: a layout measure's own walks). A stop
 #: sets the window, opens its page if another is shown (a click, the tab
@@ -2679,15 +2991,34 @@ CONDITION_JS = r"""
     s.textContent = css;
     document.head.appendChild(s);
   };
+  /* **Each declared size doubled once** (the review of LR1: a custom property in rem was doubled
+     by its rule and again by the root's 200 %, 4x): the root's size is doubled (200 %), so what
+     follows it (rem) or its parent (em, %) doubles through it; an absolute size (px, pt, a
+     keyword) is doubled where it is declared, a custom property's by what it holds, read on an
+     element its rule draws (custom properties' values are their own scope's). */
+  const RELATIVE = /\d\s*(r?em|%|ex|ch|r?lh|cap|ic)\b|\b(larger|smaller|inherit)\b/;
+  const ABSOLUTE = /\d\s*(px|pt|pc|in|cm|mm|q)\b|^\s*(xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large)\s*$/i;
+  const resolved = (v, el) => {
+    const cs = getComputedStyle(el || document.documentElement);
+    let out = v;
+    for (let k = 0; k < 6 && /var\(/.test(out); k++) {
+      out = out.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g, (m, name, fb) => cs.getPropertyValue(name).trim() || (fb || '').trim());
+    }
+    return out;
+  };
+  const doubles = (v, el) => { const w = /var\(/.test(v) ? resolved(v, el) : v; return !RELATIVE.test(w) && ABSOLUTE.test(w); };
+  const drawnBy = (selector) => {
+    try { return document.querySelector(selector.replace(/::?(before|after|placeholder|marker|selection|first-line|first-letter)\b/g, '')); }
+    catch (e) { return null; }
+  };
   const typeSheet = () => {
     const own = document.getElementById('shep-condition-type'), rules = [];
     const visit = (list) => {
       for (const r of list) {
         if (r.type === CSSRule.MEDIA_RULE && !matchMedia(r.conditionText).matches) { continue; }
         if (r.type === CSSRule.STYLE_RULE) {
-          // A size in px, or a custom property's (the type tokens, Gradio's theme sizes).
           const v = r.style.getPropertyValue('font-size');
-          if (v && /px|var\(/.test(v)) {
+          if (v && doubles(v, drawnBy(r.selectorText))) {
             rules.push(`${r.selectorText} { font-size: calc(2 * (${v}))${r.style.getPropertyPriority('font-size') ? ' !important' : ''}; }`);
           }
         }
@@ -2711,7 +3042,7 @@ CONDITION_JS = r"""
     let styled = 0;
     for (const e of document.querySelectorAll('[style*="font-size"]')) {
       const v = e.style.getPropertyValue('font-size'), was = inline.get(e);
-      if (!/px|var\(/.test(v) || (was && was.to === v)) { continue; }
+      if (!v || (was && was.to === v) || !doubles(v, e)) { continue; }
       const to = `calc(2 * (${v}))`;
       inline.set(e, { from: v, to });
       e.style.setProperty('font-size', to, e.style.getPropertyPriority('font-size'));
@@ -2778,11 +3109,21 @@ CONDITION_JS = r"""
     out.footer = rt ? rt.textContent.replace(/\s+/g, ' ').trim() : null;
     const sheet = document.getElementById('shep-condition-type');
     if (cond && cond.doubleType && sheet && el) {
-      sheet.disabled = true;
-      const before = getComputedStyle(el).fontSize;
-      sheet.disabled = false;
-      out.doubled = { rules: sheet.textContent.split('\n').length, at: out.text.at, before,
-                      after: getComputedStyle(el).fontSize };
+      // The sizes of several roles' text (the review of LR1: one element read could pass while
+      // others were 4x): the page's first words, a field's label, a heading, a button, a table
+      // cell, a reason or a notice, and a code token, each without the sheet and with it.
+      const root = scope(), seen = new Set(), samples = [el];
+      for (const sel of ['[data-testid="block-info"]', 'h1, h2, h3, h4', 'button', 'td, th', '.shep-reason, .shep-nb-text',
+                         'code, .shep-mono']) {
+        const t = [...root.querySelectorAll(sel)].find((e) => drawn(e) && /\p{L}{2}/u.test(e.textContent || ''));
+        if (t) { samples.push(t); }
+      }
+      const at = (e) => (e.id ? '#' + e.id : e.tagName.toLowerCase() + (e.classList[0] ? '.' + e.classList[0] : ''));
+      const sizes = (on) => { sheet.disabled = !on; return samples.map((e) => getComputedStyle(e).fontSize); };
+      const before = sizes(false), after = sizes(true);
+      out.doubled = { rules: sheet.textContent.split('\n').length, at: out.text.at, before: before[0], after: after[0],
+                      roles: samples.map((e, i) => ({ at: at(e), before: before[i], after: after[i] }))
+                        .filter((r) => !seen.has(r.at) && seen.add(r.at)) };
     }
     if (cond && cond.names && cond.names.length) {
       const all = document.body.textContent;
@@ -2805,6 +3146,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEAD
       SCALE = __SCALE__, PATHS = __PATHS__, CONDITION_JS = __CONDITION_JS__, COND = __CONDITION__;
 __SCROLL_WALK__
 __TOGGLE_WALK__
+__TAB_WALK__
 (async () => {
   const stops = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
   const contextOptions = { viewport: { width: stops[0].size[0], height: stops[0].size[1] }, deviceScaleFactor: SCALE,
@@ -2832,6 +3174,10 @@ __TOGGLE_WALK__
     browser = await ENGINE.launch();
     context = await browser.newContext(contextOptions);
   }
+  // The engine and its version each stop names (the review of LR1: a Firefox stop and a
+  // Chromium one were alike in the report).
+  const launched = browser || context.browser();
+  const ENGINE_SEEN = `${ENGINE.name()}${launched ? ' ' + launched.version() : ''}`;
   const page = context.pages()[0] || await context.newPage();
   await page.addInitScript(QUEUE_JS);
   await page.addInitScript(LOOK_JS);
@@ -3063,7 +3409,7 @@ __TOGGLE_WALK__
     if (COND) { await page.evaluate((c) => window.__shepCondition.apply(c), COND); }
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const held = await settle();
-    const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames };
+    const seen = { size: `${w}x${h}`, page: stop.page, frames: held.frames, engine: ENGINE_SEEN };
     if (reflow) { seen.reflow = reflow; }
     if (stop.tag) { seen.tag = stop.tag; }
     if (stop.condition) { seen.condition = stop.condition; }
@@ -3092,8 +3438,12 @@ __TOGGLE_WALK__
       if (stop.focus !== false) {
         await page.keyboard.press('Tab');
         seen.focus = await page.evaluate((scope) => window.__shepLook.focusWalk(scope), stop.open ? stop.open.shown : null);
+        // Tab from the page's start reaches every enabled control (`TAB_WALK_JS`).
+        seen.focus.tab = await tabWalk(page);
       } else {
-        seen.focus = { n: 0, covered: [], cues: [] };
+        // Not measured (the review of LR1: a stop with no focus walk said nothing of focus, and its
+        // empty lists read as a pass): `ui_findings` counts it as not measured.
+        seen.focus = { n: 0, covered: [], cues: [], measured: false };
       }
       await page.evaluate(() => window.scrollTo(0, 0));
       // The relations (LR1c), after the screenshot: each brings parts into view and puts every
@@ -3102,10 +3452,15 @@ __TOGGLE_WALK__
         seen.relations = await page.evaluate(() => window.__shepLook.relations());
         seen.scroll = await scrollWalk(page);
         await page.evaluate(() => window.scrollTo(0, 0));
+      } else {
+        // Not measured: a rule asked of them at this stop is an error (`layout_findings`).
+        seen.relations = null; seen.scroll = null;
       }
       // A fold or a Details toggle keeps input, selection and focus (LR1d, `TOGGLE_WALK_JS`).
       if (stop.toggles !== false) {
         seen.toggles = await toggleWalk(page, async () => { await idle(); await settle(); }, stop.toggles || 3);
+      } else {
+        seen.toggles = null;
       }
     }
     if (stop.options) { seen.options = await options(); }
@@ -3123,8 +3478,11 @@ __TOGGLE_WALK__
 #: variable names ``firefox`` (or ``webkit``). Firefox is not installed in the author's environment
 #: ("Firefox: not run"); where Playwright's Firefox is (the review host, the owner's machine) the
 #: walks run in it with, e.g.: ``SHEP_WALK_BROWSER=firefox python -m pytest -q -p no:cacheprovider
-#: tests/unit/test_webui_shell.py -k "every_page_of_every_state or every_page_at_every_size"``. The
-#: rule self-tests on static pages (`run_node` scripts of their own) stay Chromium's.
+#: tests/unit/test_webui_shell.py tests/unit/test_webui_conditions.py``. The rule self-tests on
+#: static pages in those two files (`run_node` scripts of their own) take the same engine (the
+#: review of LR1: they launched Chromium whatever was named, so a Firefox run proved no rule's
+#: broken and usable variants there); other files' page scripts stay Chromium's. Each stop names
+#: the engine and its version it ran in (``engine``, carried into every review entry's stop).
 WALK_BROWSER_ENV = "SHEP_WALK_BROWSER"
 
 
@@ -3183,6 +3541,7 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
             condition["socketDir"] = here if len(here) <= 48 else "/tmp"
     script = (UI_WALK_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
               .replace("__TOGGLE_WALK__", TOGGLE_WALK_JS)
+              .replace("__TAB_WALK__", TAB_WALK_JS)
               .replace("__PATHS__", json.dumps(server_paths) if server_paths else "null")
               .replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__LOOK_JS__", json.dumps(LOOK_JS))
@@ -3219,7 +3578,7 @@ TYPE_SIZES, TYPE_WEIGHTS = {"14", "15", "20"}, {"400", "600"}
 #: ``label-styles`` and ``option-separators``.
 UI_RULES = ("page-sideways", "region-nested", "regions-per-area", "focus-covered", "focus-cue",
             "text-floor", "type-scale", "upper-case", "field-border", "label-styles", "label-cut",
-            "stage-hint", "option-separators", "focus-sticky")
+            "stage-hint", "option-separators", "focus-sticky", "tab-reach")
 
 
 def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3235,7 +3594,11 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
       own overlay over its centre (`document.elementsFromPoint`);
     - ``focus-sticky`` (LR1d): anything sticky or fixed over any part of a focused control in
       view, read at nine points of it;
-    - ``text-floor``: text under 14 px; ``type-scale`` (copy review): a size or weight outside
+    - ``tab-reach`` (the review of LR1): an enabled control, drawn and under no layer, that the
+      real Tab pressed from the page's start never reached (`TAB_WALK_JS`; a radio group and a
+      tablist one stop each); measured where the stop's focus walk runs;
+    - ``text-floor``: text under the floor relative to the reader's setting (0.875 of the
+      browser's default size: 14 px by default, `LOOK_JS`' ``textFloor``); ``type-scale`` (copy review): a size or weight outside
       the type scale; ``upper-case`` (copy review): text drawn upper case;
     - ``field-border``, ``focus-cue``: an enabled field's border, or a control's focus cue,
       under 3:1;
@@ -3273,9 +3636,16 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
             found("focus-cue", f"focus cue under 3:1: {what}")
         for what in stop["focus"].get("sticky", ()):
             found("focus-sticky", f"focused {what}")
+        tab = stop["focus"].get("tab") or {}
+        for what in tab.get("unreached", ()):
+            found("tab-reach", f"{what} never reached by Tab ({tab.get('pressed')} presses from the page's start)")
+        if tab.get("more"):
+            found("tab-reach", f"and {tab['more']} more controls never reached by Tab")
         type_ = check["type"]
+        floor = type_.get("floor", 14)
         for text in type_["small"]:
-            found("text-floor", f"text under 14 px: {text}")
+            found("text-floor", f"text under {floor:g} px (0.875 of the reader's default size): {text}"
+                  if floor != 14 else f"text under 14 px: {text}")
         for pair, facts in type_["pairs"].items():
             size, weight = pair.split("/")
             if size not in TYPE_SIZES or weight not in TYPE_WEIGHTS:
@@ -3297,7 +3667,7 @@ def ui_findings(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
         elif want is not None and hint is None:
             found("stage-hint", "no stage hint drawn")
         elif hint is not None and (hint["words"] != want or not hint["inRow"] or hint["overTab"]
-                                   or hint["cut"] or hint["inTablist"] or hint["size"] < 14
+                                   or hint["cut"] or hint["inTablist"] or hint["size"] < floor - 0.01
                                    or hint["control"]):
             found("stage-hint", f"stage hint not plain text inside the row, off the tabs, saying {want!r}: {hint}")
         for words in (*check["choices"], *stop.get("options", ())):
@@ -3371,7 +3741,7 @@ LAYOUT_RULES = ("beside", "narrow-box", "overlap", "orphan", "centred", "split-g
                 "chain-break", "row-top", "row-control-top", "row-height", "sideways-scroll", "sideways-region", "floor",
                 "edge-heading", "reason-repeat", "pointer-words", "dimmed-words", "settle", "reach",
                 "next-step", "scroll-relation", "sliver", "lead-punct", "punct-split", "target-size",
-                "hint-order", "unsafe-output", "toggle-keeps", "reflow-keeps")
+                "hint-order", "unsafe-output", "toggle-keeps", "reflow-keeps", "cue-contrast", "reflow-2d")
 _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap", "orphan": "orphan",
                 "centred": "centred", "split-group": "split", "edge": "edge", "clipped": "clipped",
                 "empty-region": "empty", "help-on-page": "help", "scroll-cue": "cue",
@@ -3379,15 +3749,22 @@ _LAYOUT_KEYS = {"beside": "beside", "narrow-box": "narrow", "overlap": "overlap"
                 "sep-end": "sepEnd", "chain-break": "chain", "row-top": "rowTop",
                 "row-control-top": "rowCtl", "row-height": "rowHeight", "edge-heading": "edgeHead",
                 "pointer-words": "pointer", "dimmed-words": "dimmed", "sliver": "sliver",
-                "lead-punct": "leadPunct", "punct-split": "punctSplit"}
-#: The rules held only at or above the display floor (`at_floor`): below it the layout is the
-#: floor's and the document scrolls, so what lies past the window is reached by that scroll.
-_AT_FLOOR_KEYS = {"in-view": "inview"}
+                "lead-punct": "leadPunct", "punct-split": "punctSplit", "in-view": "inview",
+                "cue-contrast": "cueContrast"}
 #: **The relations** (LR1c; `LOOK_JS`' ``relations``, a stop's ``relations``), each a gate rule,
 #: at every window: the key of each, as `layout_problems` names it.
 _RELATION_KEYS = {"adjacency": "adjacency", "reach": "reach", "next-step": "nextStep",
-                  "sideways-scroll": "sideways", "sideways-region": "sidewaysRegion", "hint-order": "hintOrder",
-                  "target-size": "targets"}
+                  "sideways-scroll": "sideways", "hint-order": "hintOrder", "target-size": "targets"}
+#: **The reflow's width** (WCAG 1.4.10's: content reflows at 320 CSS px, a table or a picture
+#: excepted): at a stop this wide or narrower, anything but a table or a picture scrolled
+#: sideways is the gate's ``reflow-2d``; wider, its shape (``sideways-region``, visual review).
+REFLOW_WIDTH = 320
+#: The data each rule reads from a stop's probes (the review of LR1): a stop the walk measured
+#: without them (``relations``, ``toggles`` turned off: `UI_WALK_JS` records them as ``None``)
+#: cannot pass a rule that reads them, so asking for it there is an error, never a silent pass.
+_PROBES = {"relations": ("adjacency", "reach", "next-step", "sideways-scroll", "sideways-region", "reflow-2d",
+                         "hint-order", "target-size", "reason-place"),
+           "scroll": ("scroll-relation",), "toggles": ("toggle-keeps",)}
 
 
 def scroll_lines(stop: dict[str, Any]) -> list[str]:
@@ -3411,6 +3788,13 @@ def scroll_lines(stop: dict[str, Any]) -> list[str]:
             out.append(f"{what} lies {region['wheel']}: the wheel cannot reach it")
         if region.get("trap"):
             out.append(f"{what}: {region['trap']}")
+        # A reader's first turn of the wheel over it lost to a box under the pointer (the review of
+        # LR1: kept as a raw fact, ``wheelFirstLost``, that no rule read).
+        if region.get("wheelFirstLost"):
+            taken = region.get("wheelTakenBy")
+            by = (f"taken by {taken['name']} (it scrolls {taken['by']} of its {taken['room']} px)" if taken
+                  else "taken by no box the walk sees move")
+            out.append(f"{what}: the wheel's first turn over it is {by}; only a second turn moves it")
     out += list((stop.get("relations") or {}).get("nestX", ()))
     return out
 
@@ -3474,8 +3858,17 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``scroll-relation`` (`scroll_lines`): a region the keyboard or the wheel does not scroll,
       one Tab does not leave, or a sideways frame inside another;
     - ``sideways-scroll`` (the skill's §2 sideways frame, restated): a table in a frame that
-      scrolls sideways that loses its rows' identity at the frame's far end (its cue is
-      ``scroll-cue``'s, as drawn; its keys ``scroll-relation``'s).
+      scrolls sideways whose rows lose their identity at its middle or its far end (a row's own
+      header, else its own first cell, its first line whole in the frame and drawn on top), or
+      whose pinned column takes half the frame or more (its cue is ``scroll-cue``'s, as drawn, on
+      each side where more lies at its middle; its keys ``scroll-relation``'s);
+    - ``reflow-2d`` (WCAG 1.4.10, the review of LR1): at `REFLOW_WIDTH` CSS px or less, anything
+      but a table or a picture scrolled sideways; wider it is ``sideways-region``, visual review;
+    - ``cue-contrast`` (visual review; BACKLOG 100 (b)'s question): a sideways frame's shade drawn
+      under 3:1 against the frame at its darkest.
+
+    A rule that reads a probe a stop was walked without (`_PROBES`: its ``relations``, ``scroll``
+    or ``toggles`` turned off) is an error, never a silent pass.
 
     **LR1d's rules** (the PLAN's §7): ``hint-order``, any control's drawn hint not next to it in
     reading order; ``target-size``, a pointer target under 24 x 24 CSS px with none of WCAG
@@ -3496,7 +3889,8 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       (or of its bar, outside every panel);
     - ``narrow-box``: a text box or select holding fewer than 10 of its own "0";
     - ``overlap``: two controls overlapping by more than 2 x 2 px (one an open drawer lies over
-      aside);
+      aside); and words drawn over a control's part in view by more than 2 x 2 px, the shell's
+      header included (the review of LR1: the brand over the area switch under doubled type);
     - ``orphan``: a choice group whose last line holds one option, its first more;
     - ``centred``: a control centred in a row over two and a half times its own height;
     - ``split-group``: the controls of one ``.shep-grp`` on more than one line (a ⓘ, a Copy and a
@@ -3511,9 +3905,9 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     - ``tab-groups``: anything but a tab in the tablist, a focus stop that is not a tab, or the
       tabs out of `RESEARCH_PAGES`' order; and, as ``tab-lines`` (visual review, also asked
       alone), the research tabs on more than one line or a separator drawn at a line's start;
-    - ``in-view`` (at every window at or above the display floor, `at_floor`): a control or a
-      text line of the page drawn past the window's bottom or right edge that no scroll region in
-      view holds;
+    - ``in-view`` (at every window, below the floor's constants too: the review of LR1): a
+      control or a text line of the page drawn past the window's bottom or right edge that neither
+      the document's own scroll in that axis nor a scroll region in view reaches;
     - ``scroll-cue``: a scroll region whose drawn content runs past its edge with no cue: below
       it, no R-73 scroll cue (``shep-scroll-cue``'s mask, or R-CUE's edge cue where the edge
       falls in a gap) or a fade over no line of text it fades out (a gap, a box's border, a
@@ -3583,17 +3977,30 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
             out.append(finding(rule, what, where=where, stop=stop))
 
         layout = stop["check"]["layout"]
+        for key, needs in _PROBES.items():
+            asked = [r for r in needs if r in rules]
+            if asked and key in stop and stop[key] is None:
+                raise ValueError(f"{where}: {asked} asked of a stop walked without its {key!r} (the walk's "
+                                 f"stop turned it off): no rule passes on data it never measured")
         relations = stop.get("relations") or {}
         for rule in rules:
             if rule in _LAYOUT_KEYS:
                 for what in layout.get(_LAYOUT_KEYS[rule], ()):
                     found(rule, what)
-            if rule in _AT_FLOOR_KEYS and at_floor(stop["size"]):
-                for what in layout.get(_AT_FLOOR_KEYS[rule], ()):
-                    found(rule, what)
             if rule in _RELATION_KEYS:
                 for what in relations.get(_RELATION_KEYS[rule], ()):
                     found(rule, what)
+        if "scroll-cue" in rules:
+            for what in relations.get("cueSides", ()):
+                found("scroll-cue", what)
+        # Anything but a table or a picture scrolled sideways: at the reflow's width a gate finding
+        # (WCAG 1.4.10, the skill's §2: forms and prose reflow), wider its shape (the review of LR1).
+        narrow = int(stop["size"].split("x")[0]) <= REFLOW_WIDTH
+        for what in relations.get("sidewaysRegion", ()):
+            if narrow and "reflow-2d" in rules:
+                found("reflow-2d", f"at {REFLOW_WIDTH} CSS px or less: {what}")
+            elif not narrow and "sideways-region" in rules:
+                found("sideways-region", what)
         if "scroll-relation" in rules:
             for what in scroll_lines(stop):
                 found("scroll-relation", what)

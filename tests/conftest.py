@@ -34,17 +34,52 @@ def _suite_gpu_lock(tmp_path_factory):
         yield
 
 
-#: The run's review report (`tests.fixtures.review`), once the session has named it.
+#: The run's review report (`tests.fixtures.review`), once the run has named it.
 _REVIEW_REPORT: list = []
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config):
+    """**The run's review report is named once, by the run's controlling process** (the review of
+    LR1): under pytest-xdist each worker's session named a file in its own temporary folder, and
+    the controller, which prints the summary, knew none, so a run with ``-n`` said nothing of its
+    review entries. Here, before any worker starts, the controller names one file in the run's
+    temporary folder (unless the caller named one: a delivery's evidence folder) and puts it in
+    the environment the workers inherit; each worker appends its entries to it, one short line at
+    a time. A worker's own configure leaves it as it is."""
+    import os
+
+    from tests.fixtures.review import REPORT_ENV
+
+    if hasattr(config, "workerinput"):
+        return
+    if not os.environ.get(REPORT_ENV):
+        factory = getattr(config, "_tmp_path_factory", None)
+        if factory is None:
+            return
+        os.environ[REPORT_ENV] = str(factory.getbasetemp() / "review-report.jsonl")
+        config._shep_review_env = True
+    _REVIEW_REPORT[:] = [os.environ[REPORT_ENV]]
+
+
+def pytest_unconfigure(config):
+    """The report's name taken back from the environment where this run set it."""
+    import os
+
+    from tests.fixtures.review import REPORT_ENV
+
+    if getattr(config, "_shep_review_env", False):
+        os.environ.pop(REPORT_ENV, None)
 
 
 @pytest.fixture(autouse=True, scope="session")
 def _review_report(tmp_path_factory):
     """**The run's review report** (LR1a; the WebUI skill's §12): every visual-review and
     copy-review finding of the run is written to the file `review.REPORT_ENV` names, never
-    failing a test and never dropped. A caller that named one (a delivery's evidence folder)
-    keeps it; otherwise it is a file in the run's temporary folder. The run's summary counts
-    its entries and names it (`pytest_terminal_summary`)."""
+    failing a test and never dropped. The run's controller names it (`pytest_configure`); a
+    session that finds none named (a run that loaded this file late) names a file in its own
+    temporary folder. The run's summary counts its entries and names it
+    (`pytest_terminal_summary`)."""
     import os
 
     from tests.fixtures.review import REPORT_ENV
@@ -52,7 +87,8 @@ def _review_report(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         if not os.environ.get(REPORT_ENV):
             patch.setenv(REPORT_ENV, str(tmp_path_factory.getbasetemp() / "review-report.jsonl"))
-        _REVIEW_REPORT[:] = [os.environ[REPORT_ENV]]
+        if not _REVIEW_REPORT:
+            _REVIEW_REPORT[:] = [os.environ[REPORT_ENV]]
         yield
 
 

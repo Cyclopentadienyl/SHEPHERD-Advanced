@@ -710,10 +710,10 @@ def test_the_grey_views_keep_the_package_fact_whole_under_wider_type_and_zoom_in
                 with use_state(state, world, after):
                     seen += walk_ui(page, folder, stops, shots=shots, extra_js=lines,
                                     device_scale=scale)
-    # Older than this item, exempt as in `test_every_models_package_state_has_no_layout_finding`:
-    # Recorded results' mode note is the measurement's help text drawn on the page.
-    found = [p for p in layout_problems(seen, pages=("models",)) + ui_problems(seen)
-             if not ("help-on-page" in p and "A score from the finetuned model's disea" in p)]
+    # No gate line is filtered out (the review of LR1: Recorded results' mode note, the
+    # measurement's help text drawn on the page, was excused here by its words; it is the known base
+    # defect H1 of LR1_FINDINGS.md, LR3b's to fix, and fails this test until then).
+    found = layout_problems(seen, pages=("models",)) + ui_problems(seen)
     (shots / "findings-wider-type.txt").write_text("\n".join(found), encoding="utf-8")
     assert found == [], "\n".join(found)
     whole = "Measured on another server · package demo-disease-20261202"
@@ -1752,7 +1752,7 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
         walk_ui,
     )
     from tests.fixtures import package_states as ps
-    from tests.fixtures.models_states import FT2, VIEWS, build_world, use_state
+    from tests.fixtures.models_states import VIEWS, build_world, use_state
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
@@ -1811,46 +1811,33 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
                                             "tag": "R1_readonly", "focus": False}
                                            for size in sizes],
                             shots=shots, headers=READ_ONLY_HEADERS)
-    # Older than this lane, and drawn here only because this world keeps results (no walk drew a
-    # Models record or a Results table with rows before): Recorded results' mode note is the
-    # measurement's help text drawn on the page (`models_page.records_block_html`); the selected
-    # model's 12 hex is said again inside the run ids the records and the Results table name
-    # (a run id embeds its checkpoint's digest); the Results table scrolls sideways in its own
-    # wrap, its result names break after their " · " and its rows are as tall as their longest
-    # cell (`results_segment`, "as built" in the mockups' README); newest first, the list's own
-    # Fingerprint column names each save, the selected one too (`model_list`). Each is an open
-    # point of the lane's report, never one of its findings.
-    model = world["shas"][(FT2, "last.pt")][:12]
+    # No gate line is filtered out (the review of LR1): the old exemption dropped every line naming
+    # the Results table's frame (``shep-rs-wrap``, ``td.shep-rs-name``), written for the old
+    # sideways-scroll and row-height lines, and so hid the frame's restated gate rules (its rows'
+    # identity, its cue, its keys and wheel, its slivers) on the one unit test that walks it, and
+    # Recorded results' mode note drawn on the page (H1, LR3b). Each is a known base defect listed
+    # in LR1_FINDINGS.md, and fails this test until its step fixes it. The repeats with their
+    # reasons are visual review (`repeat_problems` returns no gate line and reports them).
+    # Each box opens a group 16 to 24 px under the line above it: a shape (the PLAN's §5.2,
+    # LR1f), reported with its stop's screenshot before the gate is asserted (the review of LR1:
+    # recorded after it, a gate failure skipped the report); that the form's boxes are drawn and
+    # measured stays asserted.
+    from tests.fixtures.review import finding, record
 
-    def older(problem):
-        return (("help-on-page" in problem
-                 and "A score from the finetuned model's disea" in problem)
-                or "shep-rs-wrap" in problem or "td.shep-rs-name" in problem
-                or problem.endswith(f"fingerprint {model} said 2 times")
-                or (" T1_results: " in problem and problem.endswith(f"{model} said 3 times"))
-                or (" T2_results_newest: " in problem
-                    and problem.endswith(f"{model} said 4 times")))
-
-    found = [p for p in (layout_problems(seen, pages=("models",)) + ui_problems(seen)
-                         + repeat_problems(seen)) if not older(p)]
+    gaps = [(s, g) for s in seen if s.get("tag", "").startswith(("M2", "M3"))
+            for g in (s["extra"].get("gaps") or [])]
+    record([finding("shape-pin", f"a box {g} px under the line above it (16 to 24 px pinned)",
+                    where=f"models {s.get('tag')} {s['size']}", stop=s)
+            for s, g in gaps if g is not None and not 15.5 <= g <= 24.5])
+    found = layout_problems(seen, pages=("models",)) + ui_problems(seen) + repeat_problems(seen)
     (shots / "findings.txt").write_text("\n".join(found), encoding="utf-8")
     assert found == [], "\n".join(found)
+    assert gaps, seen
     grey = [s["extra"] for s in seen if s.get("tag", "").startswith("G")]
     assert grey and all(g["gone"] for g in grey)
     assert all(node == [-1, 0, "default", "dotted"] for g in grey for node in g["gone"])
     form = [s["extra"]["boxes"] for s in seen if s.get("tag", "").startswith(("M2", "M3"))]
     assert form and all(boxes == [[True, True, True]] * 2 for boxes in form), form
-    # Each box opens a group 16 to 24 px under the line above it: a shape (the PLAN's §5.2,
-    # LR1f), reported with its stop's screenshot, never failed; that the form's boxes are drawn
-    # and measured stays asserted.
-    from tests.fixtures.review import finding, record
-
-    gaps = [(s, g) for s in seen if s.get("tag", "").startswith(("M2", "M3"))
-            for g in (s["extra"].get("gaps") or [])]
-    assert gaps, seen
-    record([finding("shape-pin", f"a box {g} px under the line above it (16 to 24 px pinned)",
-                    where=f"models {s.get('tag')} {s['size']}", stop=s)
-            for s, g in gaps if g is not None and not 15.5 <= g <= 24.5])
     # The integration's FS-1 and its review's R1 to R3 (2026-12-02). The foot never scrolls
     # sideways (R2: a row 12 px wider than its cell did, in every state). Load's reason starts
     # right under Load (R1, R3: Export's line drawn between them pushed it 30 to 50 px down, past

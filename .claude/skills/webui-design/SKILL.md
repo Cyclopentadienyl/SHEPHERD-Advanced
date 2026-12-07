@@ -694,9 +694,10 @@ rules (`layout_problems`) are measured in the same walk and, with the **first-us
 × 768, 1280 × 720, 2560 × 1440, 1280 × 640 under the floor, 1100 × 1050 a landscape window that stacks and 1050 × 1100
 the same window turned, 1080 × 1920, 1440 × 2560 and 1850 × 960 again) in all three states, first use, empty and
 configured, and configured as a read-only viewer (`test_every_page_of_every_state_has_no_layout_finding`); a page's
-change runs them on its own pages at first use and configured. **Gate rules**, held at zero: narrow-box, overlap,
-clipped, empty-region, help-on-page, pointer-words, dimmed-words, tab-groups' order and content, in-view, scroll-cue
-(its cue read as drawn in each axis), the relations (LR1c, read after the stop's screenshot, every scroll put back):
+change runs them on its own pages at first use and configured. **Gate rules**, held at zero: narrow-box, overlap
+(controls over each other, and words drawn over a control, the header included), clipped, empty-region,
+help-on-page, pointer-words, dimmed-words, tab-groups' order and content, in-view (at every window), scroll-cue
+(its cue read as drawn and seen in each axis, on each side where more lies), the relations (LR1c, read after the stop's screenshot, every scroll put back):
 adjacency (a dimmed control's `aria-describedby` words exist, are drawn and worded, next in reading order with no other
 control between, seen with it when either is brought into view, its phrase pointing at a reason that is there), reach
 (a folded fact one activation away, its toggle drawn), next-step (a primary action and its line seen together when either
@@ -708,16 +709,20 @@ shown by less than half above a region's edge with its ink, under the fade or th
 exception's text or server path in the page's text, folded or not; punct-split: no number parted at its own
 punctuation; focus-sticky: nothing sticky or fixed over any part of a focused control), token-break, chain-break (units
 read from the renderer's markup, `shep-unit`, `shep-fact`, `shep-nowrap` and the chips, never inferred
-from " · "), the sideways rule restated by §2 (a table's rows keep their identity at the frame's far end), floor (at or above the floor the page never scrolls sideways and, side by
+from " · "), the sideways rule restated by §2 (a table's rows keep their identity, read from their own cells, at the
+frame's middle and far end; a pinned column under half the frame), reflow-2d (at 320 CSS px, anything but a table or
+a picture scrolled sideways), floor (at or above the floor the page never scrolls sideways and, side by
 side, the frame never scrolls; its old branch below the floor is retired, and "no window drawn larger than itself", §1.1,
 is LR2g's), and settle (a stop is measured once three frames in a row are the same, read at every frame, and one that
 never holds still is a finding); and of the shared UI check, the page's sideways scroll, nested or doubled regions,
-focus covered or under 3:1, text under the floor, field borders under 3:1, a label its field cuts and the stage hint.
+focus covered or under 3:1, a control the real Tab never reaches (tab-reach, where the focus walk runs), text under
+the floor (0.875 of the reader's default size), field borders under 3:1, a label its field cuts and the stage hint.
 **Visual-review rules**, reported: beside, orphan, centred, split-group, edge, wrap-end, row-top, row-control-top,
 row-height, tab-lines (the tabs on one line, a separator at a line's start), reason-place (a dimmed control's reason
 not on its line or under it, or just before it: the old disabled-reason's reading by place), shape-pin (a page test's
-pinned arrangement, LR1c and LR1f), sideways-region (anything but a table or a picture scrolled sideways: §2 says
-forms and prose reflow instead; its cue and its keys are the gate's), edge-heading, notice-repeat,
+pinned arrangement, LR1c and LR1f), sideways-region (anything but a table or a picture scrolled sideways wider than
+320 CSS px: §2 says forms and prose reflow instead; its cue and its keys are the gate's), cue-contrast (a sideways
+frame's shade under 3:1, measured), edge-heading, notice-repeat,
 reason-repeat, sep-end and lead-punct (LR1d: a line led by closing punctuation, named with its shared root where the
 markup shows it), its mirror (each a gate finding where it misleads, above: punct-split), and `repeat_problems`'
 repeats with their reasons; §6's toast checks wait for LR2b's shared entry point (`LOOK_JS`' `toastFacts`, a named

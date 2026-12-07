@@ -42,7 +42,10 @@ _GATE = {"narrow-box", "overlap", "clipped", "empty-region", "help-on-page", "po
          "adjacency", "reach", "next-step", "scroll-relation",
          # LR1d's new gate rules.
          "sliver", "punct-split", "target-size", "hint-order", "unsafe-output", "toggle-keeps",
-         "reflow-keeps", "focus-sticky"}
+         "reflow-keeps", "focus-sticky",
+         # The review of LR1: Tab reaching every enabled control; at the reflow's width, anything but
+         # a table or a picture scrolled sideways (WCAG 1.4.10).
+         "tab-reach", "reflow-2d"}
 _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "row-top",
            "row-control-top", "row-height", "tab-lines", "edge-heading", "notice-repeat",
            "reason-repeat", "sep-end", "fingerprint-repeat",
@@ -52,7 +55,9 @@ _VISUAL = {"beside", "orphan", "centred", "split-group", "edge", "wrap-end", "ro
            "lead-punct",
            # LR1's pass condition: anything but a table or a picture scrolled sideways (the skill's
            # §2: forms and prose reflow instead), the part of the old sideways-scroll LR1c left out.
-           "sideways-region"}
+           "sideways-region",
+           # The review of LR1: a sideways frame's shade under 3:1 (BACKLOG 100 (b)'s question).
+           "cue-contrast"}
 _COPY = {"type-scale", "upper-case", "label-styles", "option-separators", "help-budget", "semicolons",
          "banned-words", "lengths", "option-length",
          # LR1f: a page test's pinned separator count on a line or a cell.
@@ -113,7 +118,7 @@ def test_a_review_finding_is_written_to_the_report_and_a_gate_finding_fails(tmp_
     entry = beside[0]
     assert entry["class"] == review.VISUAL and entry["text"] == '#p "Words on two lines" beside #b'
     assert entry["stop"] == {"page": "training", "state": "first_use", "size": "1850x960",
-                             "tag": None, "open": None, "condition": "baseline"}
+                             "tag": None, "open": None, "engine": None, "condition": "baseline"}
     assert entry["shot"] == stop["shot"] and entry["base"] == review.NO_BASE
     assert entry["test"] and "test_a_review_finding_is_written" in entry["test"]
     assert [e["rule"] for e in review.read(run)] == ["beside"]
@@ -131,15 +136,93 @@ def test_a_review_entry_carries_the_base_revisions_shot_and_its_diff(tmp_path, m
     same = _stop(tmp_path, size="1280x720", layout={"orphan": ["#g: 3 + 1 options a line"]})
     new = _stop(tmp_path, size="2560x1440", layout={"centred": ["#b in #row (120 px tall)"]})
     _png(Path(changed["shot"]), "white")
-    _png(base / Path(changed["shot"]).name, "black")
+    _png(review.base_shot(base, changed["shot"], changed), "black")
     _png(Path(same["shot"]), "white")
-    _png(base / Path(same["shot"]).name, "white")
+    _png(review.base_shot(base, same["shot"], same), "white")
     _png(Path(new["shot"]), "white")
     assert layout_problems([changed, same, new]) == []
     entries = {e["rule"]: e for e in review.walk_review([changed])}
     assert entries["edge"]["base"]["changed"] == 1.0 and Path(entries["edge"]["base"]["diff"]).is_file()
     assert entries["orphan"]["base"]["changed"] == 0 and entries["orphan"]["base"]["diff"] is None
     assert entries["centred"]["base"] == review.NO_BASE
+
+
+def test_a_base_shot_is_its_own_states_and_conditions(tmp_path, monkeypatch):
+    """The review of LR1: two stops of one page and window, the baseline and DejaVu Sans, take shots
+    of one name in their walks' folders; the base's shots lie under their state and condition
+    (`review.base_shot`). The baseline's entry is compared with the base's baseline shot; the
+    DejaVu Sans stop, of which the base has none, says "no base shot" (by its name alone it was
+    compared with the baseline's, every pixel "changed"). Read back, the two entries are two,
+    though their words and place agree (`review.read` kept the first only)."""
+    base = tmp_path / "base"
+    monkeypatch.setenv(review.BASE_ENV, str(base))
+    run = tmp_path / "run.jsonl"
+    monkeypatch.setenv(review.REPORT_ENV, str(run))
+    plain = _stop(tmp_path / "baseline", layout={"edge": ["#x +3 px off #h"]})
+    dejavu = {**_stop(tmp_path / "dejavu", layout={"edge": ["#x +3 px off #h"]}), "condition": "dejavu"}
+    assert Path(plain["shot"]).name == Path(dejavu["shot"]).name
+    _png(Path(plain["shot"]), "white")
+    _png(Path(dejavu["shot"]), "black")
+    _png(review.base_shot(base, plain["shot"], plain), "white")
+    assert layout_problems([plain, dejavu]) == []
+    entries = {e["stop"]["condition"]: e for e in review.read(run)}
+    assert set(entries) == {"baseline", "dejavu"}, entries
+    assert entries["baseline"]["base"]["changed"] == 0
+    assert entries["dejavu"]["base"] == review.NO_BASE
+    # The same two without shots (a page walk that takes none): two entries still.
+    bare = [{k: v for k, v in s.items() if k != "shot"} for s in (plain, dejavu)]
+    run.unlink()
+    layout_problems(bare)
+    assert sorted(e["stop"]["condition"] for e in review.read(run)) == ["baseline", "dejavu"]
+
+
+def test_a_finding_cut_at_half_a_pair_is_reported_and_read_back(tmp_path):
+    """The review of LR1: a finding whose words end in half a surrogate pair (a browser's cut by code
+    units, before `LOOK_JS` cut by code points) made `review.record` raise, a review finding failing
+    its test and the rest of its batch unwritten. It is written (its half pair as its escape) and
+    read back, and the next entry with it."""
+    report = tmp_path / "r.jsonl"
+    found = [review.finding("sep-end", "Locked \ud83d", where="x"), review.finding("orphan", "after it", where="x")]
+    written = review.record(found, report)
+    assert [e["rule"] for e in written] == ["sep-end", "orphan"]
+    assert [e["rule"] for e in review.read(report)] == ["sep-end", "orphan"]
+
+
+def test_the_relations_rules_read_their_stop_and_a_probe_turned_off_is_no_pass(tmp_path, monkeypatch):
+    """The review of LR1, at the Python verdicts:
+
+    - anything but a table or a picture scrolled sideways is the gate's ``reflow-2d`` at 320 CSS px
+      or less (WCAG 1.4.10) and visual review's ``sideways-region`` wider;
+    - a reader's first turn of the wheel lost to a box with a pixel to give is a ``scroll-relation``
+      finding naming that box (it was kept as a raw fact no rule read);
+    - a sideways frame with no cue on one side at its middle is a ``scroll-cue`` finding;
+    - a rule that reads a probe a stop was walked without (its relations or toggles turned off,
+      recorded as ``None``) raises, never passes on data never measured; a stop with no such key
+      (made up by a test) is read as it is."""
+    from tests.fixtures.browser import scroll_lines
+
+    monkeypatch.setenv(review.REPORT_ENV, str(tmp_path / "run.jsonl"))
+    region = ['#p scrolls 40 px sideways and holds no table or picture: forms and prose reflow instead']
+    rel = {"sidewaysRegion": region, "cueSides": ["#f scrolled to its middle shows no cue on its left side"]}
+    narrow = {**_stop(tmp_path, size="320x180"), "relations": rel, "scroll": []}
+    wide = {**_stop(tmp_path, size="1850x960"), "relations": rel, "scroll": []}
+    found = layout_findings([narrow, wide], rules=("reflow-2d", "sideways-region", "scroll-cue"))
+    got = {(f["stop"]["size"], f["rule"], f["class"]) for f in found}
+    assert got == {("320x180", "reflow-2d", review.GATE), ("1850x960", "sideways-region", review.VISUAL),
+                   ("320x180", "scroll-cue", review.GATE), ("1850x960", "scroll-cue", review.GATE)}, got
+    lost = {"name": "#body", "axis": "y", "keys": "moved", "wheel": "moved", "wheelFirstLost": True,
+            "wheelTakenBy": {"name": "#ancestors", "by": 1, "room": 1}}
+    lines = scroll_lines({"scroll": [lost]})
+    assert lines == ["#body (down): the wheel's first turn over it is taken by #ancestors (it scrolls 1 of its "
+                     "1 px); only a second turn moves it"], lines
+    assert scroll_lines({"scroll": [{**lost, "wheelFirstLost": False}]}) == []
+    off = {**_stop(tmp_path), "relations": None, "scroll": None, "toggles": None}
+    with pytest.raises(ValueError, match="adjacency"):
+        layout_findings([off])
+    with pytest.raises(ValueError, match="toggle-keeps"):
+        layout_findings([off], rules=("toggle-keeps",))
+    assert layout_findings([off], rules=("edge",)) == []
+    assert layout_findings([_stop(tmp_path)]) == []
 
 
 def test_the_ui_checks_and_the_repeat_count_report_their_review_findings(tmp_path, monkeypatch):
@@ -216,3 +299,18 @@ def test_in_a_real_run_a_review_finding_passes_and_is_summed_up_and_a_gate_findi
     entries = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
     assert [(e["rule"], e["class"]) for e in entries] == [("beside", review.VISUAL)], entries
     assert "test_shape_only" in entries[0]["test"]
+    # Under pytest-xdist (the review of LR1): the controller names the one report before its
+    # workers start, they write to it, and its summary counts them (each worker named its own, and
+    # the summary said nothing).
+    pytest.importorskip("xdist")
+    env = {k: v for k, v in os.environ.items() if k != review.REPORT_ENV}
+    basetemp = tmp_path / "bt"
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
+                           "-n", "2", "--basetemp", str(basetemp), "--rootdir", str(tmp_path), str(inner)],
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+    said = done.stdout + done.stderr
+    assert "1 failed, 1 passed" in said, said
+    assert "review report: 1 entries, not failing" in said and "visual-review beside: 1" in said, said
+    named = basetemp / "review-report.jsonl"
+    assert f"in {named}" in said, said
+    assert [e["rule"] for e in review.read(named)] == ["beside"]

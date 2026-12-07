@@ -29,7 +29,7 @@ Line numbers are at this commit. All moved pins report to the review report; non
 | test_webui_shell.py `test_at_first_use_trainings_resources_line_ends_its_run_view` (≈4859) | the resources line within 1 px of the run view's foot (§5.2: 4829) | visual review, `shape-pin` | the line not under the panel's content bottom |
 | test_webui_model_list.py `test_back_to_the_list_…` (≈1104) | Back to the list's box 32 px tall (§5.2: 992) | visual review, `shape-pin` | its words on one line, whole and inside its box; nothing past the drawer |
 | test_webui_models_export.py `test_every_models_package_state_has_no_layout_finding` (≈1850) | each box 15.5 to 24.5 px under the line above (§5.2: 1843-1845) | visual review, `shape-pin`, per stop with its screenshot | the form's boxes drawn and measured |
-| test_webui_finetune_page.py `test_at_first_use_start_stands_on_its_bar_…` | Start within 1 px of its bar's top; its reason beside it on its line or under it | visual review, `shape-pin` and `reason-place` | the setup notice drawn; the layout gate |
+| test_webui_finetune_page.py `test_at_first_use_start_stands_on_its_bar_…` | Start within 1 px of its bar's top; its reason beside it on its line or under it | visual review, `shape-pin` and `reason-place` | the setup notice drawn; the layout gate, every rule (the review of LR1: only the four shape rules were asked, all visual review, so it could not fail, and 1440 × 1600 had no gate at all) |
 | test_webui_data_locations.py `test_in_a_browser_no_row_of_settings_…` | the name's words above the row's box; Check and Save on one line; no empty line drawn | visual review, `shape-pin` | one row per location; the layout gate |
 | test_diagnosis_panel.py `test_in_a_browser_the_input_column_…` | docstring only: a control centred in a tall row, beside, orphan and edge are visual review since LR1a | (none moved) | the asserts as they are |
 
@@ -110,5 +110,16 @@ Not decided by the owner, so judged by product review:
   - `test_webui_models_export.py::test_every_models_package_state_has_no_layout_finding` fails at base on LR1c's
     and LR1d's gate rules, as LR1d listed: `sliver`, `target-size`, `adjacency` and `scroll-relation` on the
     Models states.
-  - It fails before the box gaps are read, so in a real run the gaps' report path is not reached until those are
-    fixed (LR2d, LR3b).
+  - Since the review of LR1 the box gaps are recorded before the gate is asserted, so their report entries are
+    written whether or not the gate fails (the same order in the Fine-tune first-use and Data locations tests).
+
+## Exemptions removed (the review of LR1)
+
+- `test_webui_models_export.py`: the test's `older()` dropped every gate line naming the Results table's frame
+  (`shep-rs-wrap`, `td.shep-rs-name`) and a fingerprint said twice or more, and both Models walks dropped the
+  Recorded results note drawn on the page (H1). Written for the old sideways-scroll, row-height and repeat lines,
+  since LR1 they hid only gate findings of the restated rules on the one unit test that walks the Results frame
+  (its rows' identity, cue, keys, wheel, slivers). Removed: nothing is filtered. Their lines are the known base
+  defects of LR1_FINDINGS.md (H1 and the Results frame's, LR3b and LR2d), and
+  `test_the_grey_views_keep_the_package_fact_whole_under_wider_type_and_zoom_in_a_browser` fails at base on H1
+  until LR3b, as `test_every_models_package_state_has_no_layout_finding` already did.

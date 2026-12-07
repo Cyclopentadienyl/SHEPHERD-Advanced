@@ -295,9 +295,9 @@ def test_a_listener_that_shows_progress_shows_the_running_mark_where_it_shows(bu
 
 
 _RUNNING_MARK_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#t-go-text');
@@ -406,9 +406,9 @@ def test_while_an_act_runs_its_line_draws_the_running_mark(tmp_path):
 
 
 _RUNNING_LINE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const out = {};
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
@@ -1210,9 +1210,9 @@ _CHIPS_ANSWERED_JS = (
 #: itself or something inside it, or what covers it; each header chip's edges and words; and
 #: the frame's width.
 _HEADER_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1850, height: 960 } })).newPage();
   await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#shep-chips .shep-chips', { timeout: 60000 });
@@ -1312,9 +1312,9 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
 #: each its own ``/run/predict``) answered no sooner than `ms` after the page's first one was
 #: sent, so the chips' first answer comes that late.
 _WRAPPED_HEADER_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const hold = process.argv[4] ? JSON.parse(process.argv[4]) : null;
   const out = {};
   for (const [w, h] of JSON.parse(process.argv[3])) {
@@ -1467,11 +1467,11 @@ def _where_page():
 #: Diagnosis. Each says which tabs are selected after the load, what the
 #: session's location is on the server, and what this browser tab keeps.
 _RELOAD_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1850, height: 960 } })).newPage();
   await page.addInitScript(QUEUE_JS);
   const tab = (nav, id) => `#${nav} > .tab-wrapper [role="tab"][data-tab-id="${id}"]`;
@@ -1596,11 +1596,11 @@ def _stage_page():
 #: needs for the tabs and the hint side by side (as drawn: the tablist with
 #: its right padding, the hint with its right margin), then a few wider.
 _STAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const ready = async (page) => {
     await page.addInitScript(QUEUE_JS);
     await page.goto(base, { waitUntil: 'load' });
@@ -1952,11 +1952,11 @@ def test_the_stage_hint_takes_a_line_of_its_own_exactly_when_the_row_has_no_room
 #: (the server answers it late), then the session's location asked once every
 #: request has been answered.
 _MOUNT_RACE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext()).newPage();
   await page.addInitScript(QUEUE_JS);
   const cfg = await (await fetch(base + 'config')).json();
@@ -2023,11 +2023,11 @@ def test_diagnosis_mount_select_never_writes_over_a_page_opened_after_it(tmp_pat
 #: Models is opened and answered, then let go: what the server's location is
 #: once every request is answered.
 _MOUNT_LATE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext()).newPage();
   await page.addInitScript(QUEUE_JS);
   const cfg = await (await fetch(base + 'config')).json();
@@ -2147,11 +2147,11 @@ def _picks_page():
 #: sent counted (`QUEUE_JS`: counted when asked, so a second request one act
 #: sends is counted before the first one's answer is drawn).
 _PICKS_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext()).newPage();
   await page.addInitScript(QUEUE_JS);
   await page.goto(base, { waitUntil: 'networkidle' });
@@ -2260,11 +2260,11 @@ def test_one_stage_mapping_names_the_tablist_and_feeds_the_hint_and_the_captions
 #: drawn (`tests/fixtures/browser.py`, LOOK_JS). It waits for the page's own
 #: events to be answered (QUEUE_JS), never for a fixed time.
 _SHELL_LOOK_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1850, height: 960 } })).newPage();
   await page.addInitScript(QUEUE_JS);
   await page.addInitScript(LOOK_JS);
@@ -2377,10 +2377,10 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__;
 #: (`scrollIntoView` nearest): how far below the reason it is and whether
 #: both are wholly on screen (inside the window and every box that clips).
 _READ_ONLY_LOOK_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const out = { sizes: {} };
   for (const [w, h] of [[1850, 960], [1280, 720]]) {
     const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
@@ -2590,10 +2590,10 @@ def test_a_read_only_viewer_sees_disabled_fields_and_the_read_only_lozenge(tmp_p
 #: reader's scrolling can leave it, then focused as a keyboard focuses it:
 #: where the box is and what is over its centre, at each overlap.
 _PARTLY_HIDDEN_FOCUS_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
   await page.addInitScript(QUEUE_JS);
   await page.goto(process.argv[2], { waitUntil: 'load' });
@@ -2907,10 +2907,10 @@ def _layout_walk_stops(configured: bool):
 #: transition, the first the walk's first Tab press lands on, and one that
 #: draws no cue; the walk run after that one Tab press, as `UI_WALK_JS` runs it.
 _FOCUS_WALK_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await page.setContent(`<!doctype html><html><head><style>
     body { background: #fff; }
@@ -3430,10 +3430,10 @@ def test_a_read_only_viewers_walk_passes_the_ui_measurement_check(acceptance_wal
 #: status tracker in Change model's reason block shows its timer: the reader's
 #: facts, the block's whole ``innerText`` and the reason the page drew in it.
 _HELD_POLL_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, FACTS = __FACTS_JS__, VIEWERS = __VIEWERS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const out = {};
   for (const [viewer, headers] of Object.entries(VIEWERS)) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 },
@@ -3571,10 +3571,10 @@ def test_the_walks_reader_never_reads_gradios_status_tracker_as_a_blocks_words(t
 #: event failed, Gradio's red "Error" in its tracker. Each block's tracker (its
 #: ``hide`` class, opacity, box) and what ``words`` reads of the block.
 _DRAWN_TRACKER_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   await page.addInitScript(QUEUE_JS);
   await page.addInitScript(LOOK_JS);
@@ -3657,10 +3657,10 @@ def test_each_fingerprint_is_said_once_with_twenty_results_and_for_a_read_only_v
 #: picker and Test's Run, at 1850 x 960 and at 1440 x 900 (where Fine-tune's
 #: two selects wrap, Checkpoint under Run).
 _ROWS_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1850, height: 960 } })).newPage();
   await page.addInitScript(QUEUE_JS);
   const idle = () => page.waitForFunction(() => window.__shepQueue && window.__shepQueue.inflight === 0
@@ -3795,10 +3795,10 @@ def test_every_button_link_and_disclosure_takes_the_focus_tokens_ring():
 #: a region with more below says so until its end; a Compare taller and wider
 #: than the detail's body keeps its sideways scrollbar in view.
 _CUE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
   const [css, js] = [process.argv[2], process.argv[3]].map((p) => require('fs').readFileSync(p, 'utf8'));
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
   const rows = Array.from({ length: 300 }, (_, i) => `<tr><th scope="row">Field ${i}</th><td>${i}</td><td>${i}</td></tr>`).join('');
   const lines = Array.from({ length: 60 }, (_, i) => `<p style="margin: 0">Line ${i} of a region taller than its box.</p>`).join('');
@@ -3982,10 +3982,10 @@ def test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach(tmp
 #: whole, under a label alone (``lt-boxlabel``) and under a label under a heading
 #: (``lt-boxhead``): UI-SW-ER2, its label (and the heading) going under with it.
 _LONE_TITLE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
   const [css, js, look] = [process.argv[2], process.argv[3], process.argv[4]].map((p) => require('fs').readFileSync(p, 'utf8'));
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 1640 } })).newPage();
   const lines = (n) => Array.from({ length: n }, (_, i) => `<p class="lt-line" style="margin: 0; line-height: 20px">Line ${i} of the form.</p>`).join('');
   const panel = (id, left, top, body, footer = true) => `
@@ -4128,10 +4128,10 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
 #: and on that way back (H01's review, R2: measured 1 px up from its top, the cut came out 1 px more
 #: at 1 px and was set again at 0).
 _CHEVRON_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
   const [css, js] = [process.argv[2], process.argv[3]].map((p) => require('fs').readFileSync(p, 'utf8'));
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1700, height: 1420 } })).newPage();
   const lines = (n) => Array.from({ length: n }, (_, i) => `<p class="lt-line" style="margin: 0; line-height: 20px">Line ${i} of the form.</p>`).join('');
   const panel = (id, left, top, body, height = 300) => `
@@ -4627,11 +4627,11 @@ def _groups_page():
 
 
 _GROUPS_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const base = process.argv[2];
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1850, height: 960 } });
   await page.addInitScript(QUEUE_JS);
   await page.goto(base, { waitUntil: 'load' });
@@ -4846,8 +4846,10 @@ def _state_walk_holds_the_shells_rules(seen, gpu_words):
         # stacked arrangement's floor, the owner's decision of 2026-11-23) has its chips and
         # Settings on the header's second line, the header's own wrap. One line is a preference
         # of shape (the PLAN's §5.2, LR1f): a header that wraps is reported, with its stop's
-        # screenshot, never failed; its chips each whole and nothing over them are the gate's
-        # (`layout_problems`, the shared UI check).
+        # screenshot, never failed; nothing drawn over its controls, words included, is the gate's
+        # (``overlap``, which judges the header since the review of LR1: under doubled type the
+        # brand was drawn over the area switch and no rule saw it), and so is each chip whole
+        # (``chain-break``, read from the chips' markup).
         if effective_size(s["size"])[0] >= floor_size()[0] and s["extra"]["wrapped"]:
             record([finding("shape-pin", "the header is not on one line at or above the display floor's width",
                             where=f"{s['page']} {s['size']}", stop=s)])
@@ -5121,10 +5123,10 @@ def _pieces_page():
 #: width and no wider than tall, so stacked: the page itself scrolls) with the panel held to 640 px, the squeezed column to 240 px with its body a scroll region, and the field row's and
 #: grid's floors set (16rem, 12rem).
 _PIECES_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 1280 } });
   await page.addInitScript(QUEUE_JS);
   await page.goto(process.argv[2], { waitUntil: 'load' });
@@ -5872,10 +5874,10 @@ def test_the_layout_pass_keeps_a_fit_boxs_sideways_scroll_and_the_pages_scroll(p
 #: contents``) that hides its overflow, a drawer (absolute, over the panel) whose button lies over
 #: a control of the panel, and one button drawn over another.
 _LAYOUT_RULES_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   const words = 'Words that explain the button beside them at length, more than a hundred characters, '
     + 'as a long refusal once stood beside Start in the run bar.';
@@ -5981,10 +5983,10 @@ def test_the_layout_rules_read_a_bar_a_link_a_box_of_no_box_and_an_open_drawer(t
 #: width, and the line's grid still stretches the column to 1em, its words 21 px in) and one set
 #: 3em wide (``--shep-nb-mark-w``, its shape centred well off the edge).
 _EDGE_RULE_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   await page.setContent(`<!doctype html><html><head><style>
     body { margin: 0; font: 15px sans-serif; background: #fff; }
@@ -6106,10 +6108,10 @@ def test_the_edge_rule_reads_where_a_texts_words_start_and_passes_one_placed_at_
 #: ``layout``, `seeAll`): one page shown as the shell shows one, in panels placed side by side, each
 #: rule's bad case beside its good one (each named in the test).
 _LAYOUT_L7_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const lines = [1, 2, 3, 4, 5, 6].map((i) => `<p>Line ${i} of a region taller than its box.</p>`).join('');
   const wide = '<table style="width: 420px; table-layout: fixed"><tr><td>Name</td><td>Fingerprint</td>'
@@ -6253,6 +6255,25 @@ const LOOK_JS = __LOOK_JS__;
     document.documentElement.style.overflow = 'visible';
     return window.__shepLook.check().layout.inview;
   });
+  // The review of LR1: the reflow's 320 x 180, a window under the floor's constants, the page drawn
+  // wider than it. The document scrolls sideways (the gate's page-sideways says so, once) and not
+  // down: what lies past the right edge is that scroll's to reach, what lies under the window is
+  // out of reach; with the document scrolling in neither axis, what lies past its right edge is
+  // out of reach too.
+  await page.setViewportSize({ width: 320, height: 180 });
+  layout.reflowInview = await page.evaluate(() => {
+    const h = document.documentElement.style; h.overflow = ''; h.overflowX = 'auto'; h.overflowY = 'hidden';
+    return window.__shepLook.check().layout.inview;
+  });
+  // As narrow and tall enough to hold the page: only what lies past the right edge can be out.
+  await page.setViewportSize({ width: 320, height: 2000 });
+  layout.reflowSideways = await page.evaluate(() => window.__shepLook.check().layout.inview);
+  layout.reflowClipped = await page.evaluate(() => {
+    const h = document.documentElement.style; h.overflowX = 'hidden'; h.overflowY = 'hidden';
+    return window.__shepLook.check().layout.inview;
+  });
+  await page.evaluate(() => { document.documentElement.style.overflow = 'visible'; });
+  await page.setViewportSize({ width: 1400, height: 900 });
   // The floor rule's facts (LR1b): the panels as drawn against the arrangement the root claims,
   // side by side under a stacked claim, then one under the other under a side-by-side claim.
   layout.floorFacts = await page.evaluate(() => {
@@ -6314,11 +6335,13 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     claimed = found["claimedInview"]
     assert _hits({"s": claimed}, "s", "#iv-out") and _hits({"s": claimed}, "s", "#iv-nobox"), claimed
     # Stacked (the owner's decision of 2026-11-23 on portrait windows) the page flows and the
-    # document scrolls down to what lies under the window, so that is in view; what lies past
-    # its right edge never is.
+    # document scrolls down to what lies under the window, so that is in view. What lies past its
+    # right edge is the document's sideways scroll's to reach (the review of LR1; that the page
+    # scrolls sideways at all is the gate's ``page-sideways``, said once for the page), unless a
+    # box that hides its overflow cuts it on the way (``#iv-xclip``, below).
     stacked = found["stackedInview"]
     assert not _hits({"s": stacked}, "s", "#iv-out") and not _hits({"s": stacked}, "s", "#iv-nobox"), stacked
-    assert [h for h in _hits({"s": stacked}, "s", "#iv-right") if "right of the window" in h], stacked
+    assert not _hits({"s": stacked}, "s", "#iv-right"), stacked
     # A sideways frame under the window (LR1's pass condition: the Results table stacked under it)
     # is reached by the document's scroll and then its own: not out of view once the document
     # scrolls, out of reach while it cannot; a box that clips without scrolling never reaches it.
@@ -6365,6 +6388,14 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     # and found it), and the mark with nothing drawn is no cue (``#cue-edge-mark``).
     assert not _hits(found, "cue", "#cue-edge-drawn"), found["cue"]
     assert _hits(found, "cue", "#cue-edge-mark holds"), found["cue"]
+    # The review of LR1, at the reflow's 320 x 180: what lies past the right edge is the document's
+    # sideways scroll's to reach, what lies under the window, where the document does not scroll
+    # down, is found; with no sideways scroll either, what lies past the right edge is found too.
+    reflow, sideways, clipped = found["reflowInview"], found["reflowSideways"], found["reflowClipped"]
+    assert [x for x in reflow if "under the window" in x], reflow
+    assert [x for x in sideways if "right of the window" in x] == \
+        [x for x in sideways if "right of the window" in x and "#iv-xclip" in x], sideways
+    assert [x for x in clipped if "right of the window" in x and "#iv-xclip" not in x], clipped
 
 
 def test_the_clipped_rule_finds_words_a_box_cuts(l7_rules_seen):
@@ -6450,10 +6481,10 @@ def test_the_row_rules_find_labels_off_one_line_and_a_row_a_hidden_cell_sets(l7_
 #: ``has-info``, with less room under it than a plain one), each beside a plain field in a row of
 #: fields, measured as drawn and again with the shell's style sheet (`style.SHELL_CSS`).
 _ROW_CONTROL_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__, SHELL_CSS = __SHELL_CSS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   const plain = (id) => `<div class="block" id="${id}"><label class="container"><span data-testid="block-info">Run name</span>`
     + '<div class="input-container"><input type="text"></div></label></div>';
@@ -6535,10 +6566,10 @@ def test_the_row_rules_find_a_note_between_a_label_and_its_control(tmp_path):
 #: ``info=``, `.info-text`) against its field's box (the `.block`, which hides what runs past
 #: it), under its control, and in a row of fields its control's top against its neighbour's.
 _NOTE_IN_FIELD_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const [,, url, sizes] = process.argv;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const out = {};
   for (const [w, h] of JSON.parse(sizes)) {
     const page = await browser.newPage({ viewport: { width: w, height: h } });
@@ -6619,10 +6650,10 @@ def test_a_selects_note_is_drawn_whole_inside_its_field(tmp_path):
 #: a header D8 chip refusing a forwarded request, then one page in panels, each rule's bad case
 #: beside its good one (each named in its test).
 _REASON_RULES_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   await page.setContent(`<!doctype html><html data-shep-layout="side"><head><style>
     body { margin: 0; font: 15px sans-serif; background: #fff; }
@@ -6732,11 +6763,13 @@ def test_the_dimmed_words_rule_finds_disabled_said_beside_or_describing_a_dimmed
     assert _hits(found, "disabled", "#dim-other"), found["disabled"]
 
 
-def test_the_layout_problems_hold_in_view_at_and_above_the_floor_and_tab_groups_whole(monkeypatch, tmp_path):
-    """``in-view`` is held at every window at or above the display floor (`browser.at_floor`;
-    the owner's decision of 2026-11-23), not only at the owner's two: a laptop's 1366 x 768 and
-    the floor's 1280 x 720 are found as the owner's are; below the floor the document scrolls to
-    what lies past the window, so it is not. ``tab-groups`` (the gate's: the tabs' order and the
+def test_the_layout_problems_hold_in_view_at_every_window_and_tab_groups_whole(monkeypatch, tmp_path):
+    """``in-view`` is held at every window, not only at the owner's two: a laptop's 1366 x 768
+    and the floor's 1280 x 720 are found as the owner's are, and so is every window under the
+    floor's constants, 1280 x 640, the zoom steps' equivalent windows and the 320 x 180 reflow
+    (the review of LR1: they were dropped on the reasoning that the document scrolls there, while
+    the walk reports what lies under the window only where the document does not scroll to it,
+    `LOOK_JS`' ``docScrolls``). ``tab-groups`` (the gate's: the tabs' order and the
     tablist's content) also finds, as ``tab-lines`` (visual review, LR1a; the PLAN's §5.2: tabs
     on one line are a preference of shape), the research tabs on more than one line and a
     separator drawn at a line's start: reported, never failing."""
@@ -6761,9 +6794,11 @@ def test_the_layout_problems_hold_in_view_at_and_above_the_floor_and_tab_groups_
     held = [f"{w}x{h}" for w, h in ((1850, 960), (1550, 830), (1366, 768), (fw, fh), (2560, 1440),
                                     (1080, 1920), (1440, 2560), (sw, sw), (1100, 1050), (1024, 640),
                                     (fw - 1, fh))]
-    below = [f"{fw}x{fh - 1}", f"{fw}x640", f"{sw - 1}x{2 * sw}", "800x600"]
+    below = [f"{fw}x{fh - 1}", f"{fw}x640", f"{sw - 1}x{2 * sw}", "800x600", "853x480", "640x360", "320x180"]
     found = layout_problems([stop(size, cut) for size in held + below], rules=("in-view",))
-    assert found == [f"{size} settings: in-view: {cut[0]}" for size in held], found
+    assert found == [f"{size} settings: in-view: {cut[0]}" for size in held + below], found
+    # A stop whose walk found nothing past the window passes at every window alike.
+    assert layout_problems([stop(size) for size in held + below], rules=("in-view",)) == []
     one = layout_problems([stop(f"{fw}x{fh}", lines=[["datasets", "training", "finetune", "test", "models"]])],
                           rules=("tab-groups",))
     assert one == [], one
@@ -6885,11 +6920,11 @@ def test_the_sideways_rule_is_the_frames_relation_at_every_window():
 #: wheel, Tab, a sideways frame inside another) and sideways frames (their cue as drawn, the row's
 #: identity at the far end).
 _RELATIONS_PAGE_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 __SCROLL_WALK__
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   const lines = (n, w = 'Line') => Array.from({ length: n }, (_, i) => `<p>${w} ${i + 1} of a region taller than its box.</p>`).join('');
   const rows = (n) => Array.from({ length: n }, (_, i) => `<tr><td class="id">model-${i + 1}</td><td>0.${i}1</td><td>0.${i}2</td><td>0.${i}3</td><td>0.${i}4</td></tr>`).join('');
@@ -6901,7 +6936,8 @@ __SCROLL_WALK__
     .shep-panel { position: absolute; width: 330px; border: 1px solid #ccc; padding: 4px; }
     .rg { overflow: auto; height: 90px; border: 1px solid #eee; margin-bottom: 6px; }
     .fr { overflow-x: auto; width: 220px; margin-bottom: 6px; }
-    .fr table { width: 640px; border-collapse: collapse; }
+    .fr table { width: 640px; border-collapse: collapse; table-layout: fixed; }
+    .fr td.id { width: 80px; }
     .fr td { padding: 2px 8px; white-space: nowrap; }
     .sticky td.id { position: sticky; left: 0; background: #fff; }
     .masked { -webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent); }
@@ -6955,6 +6991,7 @@ __SCROLL_WALK__
           <div class="rg" id="sc-covered">${lines(6)}</div>
           <div style="position: relative; z-index: 2; margin-top: -96px; height: 96px; background: #fff">A box drawn over the region</div>
         </div>
+        <div class="rg" id="sc-latch"><div id="sc-latch-inner" style="overflow: auto; height: 60px"><div style="height: 61px">A box with a pixel to give</div></div>${lines(6)}</div>
         <textarea rows="2" id="sc-native">${'a native text area\n'.repeat(8)}</textarea>
         <div class="fr" id="sc-outer-x"><div class="fr" id="sc-inner-x" style="width: 300px"><table><tr><td class="id">wide</td><td>${'x'.repeat(60)}</td></tr></table></div></div>
         <button type="button" id="after-all">After the regions</button>
@@ -6989,6 +7026,48 @@ __SCROLL_WALK__
   // Every scroll put back as it was, and nothing left focused.
   out.after = await page.evaluate(() => ({ active: document.activeElement === document.body,
     moved: [...document.querySelectorAll('.rg, .fr')].filter((e) => e.scrollTop || e.scrollLeft).map((e) => e.id) }));
+  // The review of LR1's sideways frames, on a page of their own: the row's identity read from its
+  // own cells, whole, at the frame's middle and far end; a pinned column under half the frame; a
+  // cue on each side at the middle; a shade seen and its contrast.
+  const q = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  const cells = (n, w = 128) => Array.from({ length: n }, (_, i) => `<td style="width: ${w}px">0.${i}1</td>`).join('');
+  const table = (rows, cls = '') => `<table class="${cls}">${rows.join('')}</table>`;
+  const named = (k, extra = '') => Array.from({ length: 3 }, (_, i) =>
+    `<tr><td class="id">${k}${i + 1}</td>${cells(3)}${extra}</tr>`);
+  await q.setContent(`<!doctype html><html><head><style>
+    html { overflow: hidden; }
+    body { margin: 0; font: 15px sans-serif; background: #fff; }
+    .shep-panel { position: absolute; width: 380px; border: 1px solid #ccc; padding: 4px; }
+    .fr { overflow-x: auto; width: 300px; margin-bottom: 10px; background: #fff; }
+    .fr table { border-collapse: collapse; }
+    .fr td, .fr th { padding: 2px 8px; white-space: nowrap; }
+    .sticky td.id { position: sticky; left: 0; background: #fff; }
+    .both { box-shadow: inset 10px 0 8px -8px rgba(20, 24, 40, .5), inset -10px 0 8px -8px rgba(20, 24, 40, .5); }
+    .weak { background: linear-gradient(to left, #fff 14px, transparent) right / 28px 100% no-repeat local,
+      linear-gradient(to left, rgba(20, 24, 40, .12), transparent) right / 14px 100% no-repeat scroll, #fff; }
+    .dark { background: linear-gradient(to left, #fff 14px, transparent) right / 28px 100% no-repeat local,
+      linear-gradient(to left, rgba(20, 24, 40, .6), transparent) right / 14px 100% no-repeat scroll, #fff; }
+    .opaque td { background: #fff; }
+    .fr table.wide { width: 560px; }
+  </style></head><body>
+    <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="z">Z</button></div></div>
+    <div id="shep-tab-z"><div class="shep-page"><div class="shep-panel" style="left: 0; top: 40px; height: 900px">
+      <div class="fr" id="sw-nested">${table(Array.from({ length: 3 }, (_, i) => `<tr><td class="name">run-${i + 1}</td>${cells(3)}`
+        + `<td><details open><summary>Details ›</summary><table><tr><th scope="row">Training</th><td>evidence</td></tr></table></details></td></tr>`))}</div>
+      <div class="fr" id="sw-tail">${table(Array.from({ length: 3 }, (_, i) =>
+        `<tr><td class="name" style="width: 252px">alpha-disease-run-2026120${i}-name</td><td>a measured score of 0.0${i}</td></tr>`))}</div>
+      <div class="fr sticky" id="sw-widepin">${table(Array.from({ length: 3 }, (_, i) =>
+        `<tr><td class="id" style="min-width: 200px">model-${i + 1}</td>${cells(3)}</tr>`))}</div>
+      <div class="fr sticky both" id="sw-both">${table(named('m-'), 'wide')}</div>
+      <div class="fr sticky dark" id="sw-darkshade">${table(named('d-'), 'wide')}</div>
+      <div class="fr sticky weak" id="sw-weakshade">${table(named('w-'), 'wide')}</div>
+      <div class="fr sticky weak opaque" id="sw-hidshade">${table(named('h-'), 'wide')}</div>
+      <div style="width: 90px; overflow: hidden; white-space: nowrap"><button type="button" id="sn-btn" disabled aria-describedby="sn-why">Go</button> <span id="sn-why">Needs a dataset to be chosen first</span></div>
+      <div style="white-space: nowrap"><button type="button" id="sn-ok" disabled aria-describedby="sn-ok-why">Go</button> <span id="sn-ok-why">Needs a dataset to be chosen first</span></div>
+    </div></div></div></body></html>`);
+  await q.addScriptTag({ content: LOOK_JS });
+  out.second = await q.evaluate(() => { const c = window.__shepLook.check().layout;
+    return { cue: c.cue, cueContrast: c.cueContrast, relations: window.__shepLook.relations() }; });
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -7074,6 +7153,18 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
     assert "stays in it" in (scroll["#sc-trap"].get("trap") or ""), scroll["#sc-trap"]
     assert scroll["#sc-covered"]["wheel"].startswith("covered"), scroll["#sc-covered"]
     assert "#sc-native" not in scroll and not [n for n in scroll if "textarea" in n], list(scroll)
+    # The review of LR1: a reader's first turn of the wheel taken by a box under the pointer with a
+    # pixel to give (the Models export aside's Ancestors block) is found and names that box; the
+    # second turn moves the region (it is reached), and a region whose first turn moves it is not.
+    latch = scroll["#sc-latch"]
+    assert latch["wheel"] == "moved" and latch.get("wheelFirstLost"), latch
+    assert "#sc-latch-inner" in latch["wheelTakenBy"]["name"] and latch["wheelTakenBy"]["by"] == 1, latch
+    assert not scroll["#sc-good"].get("wheelFirstLost"), scroll["#sc-good"]
+    from tests.fixtures.browser import scroll_lines
+
+    lines = scroll_lines({"scroll": [latch, scroll["#sc-good"]]})
+    assert [x for x in lines if "#sc-latch" in x and "first turn" in x and "#sc-latch-inner" in x], lines
+    assert not [x for x in lines if "#sc-good" in x], lines
     assert [n for n in rel["nestX"] if "#sc-inner-x" in n and "#sc-outer-x" in n], rel["nestX"]
     # LR1's pass condition: a box that scrolls nothing to read or use (a second scrollbar kept in
     # step with a frame, Compare's top bar) is no region; a frame out of view in its region is
@@ -7115,15 +7206,64 @@ def test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangemen
         [f["line"] for f in found if f["class"] == GATE]
 
 
+def test_the_sideways_frame_is_judged_by_all_its_terms_and_its_cue_as_seen(relations_seen):
+    """The review of LR1, the skill's §2 sideways frame by each of its terms, from the browser:
+
+    - the row's identity is its own row header, else its own first cell (``#sw-nested``: a
+      ``th[scope=row]`` of a table folded into a later cell was taken for it, and the Results
+      table passed while its name column scrolled out), and it is known only with its first line
+      whole in the frame at its middle and its far end (``#sw-tail``: 24 px of a name whose runs
+      differ in their tails passed);
+    - a pinned column takes less than half the frame (``#sw-widepin`` is found);
+    - an edge cue on each side where more lies, at the frame's middle (``#sw-weakshade``, a shade on
+      its right only, is found on its left; ``#sw-both``, an inset shadow on each side, passes);
+    - a shade is a cue where it is seen (``#sw-hidshade``: cells painted over it, no cue), and its
+      contrast is reported under 3:1 (``cue-contrast``, visual review: ``#sw-weakshade`` at its
+      Results table's 0.12 alpha; ``#sw-darkshade`` passes); the first page's ``#sw-shade`` too.
+
+    ``#sw-both`` is usable by every term and gives no finding. And a dimmed control's words are seen
+    with it only with half their line in view (``#sn-btn``'s, cut to a few letters, are not;
+    ``#sn-ok``'s are)."""
+    from tests.fixtures.browser import layout_findings
+    from tests.fixtures.review import GATE, VISUAL
+
+    second = relations_seen["second"]
+    rel, cue, contrast = second["relations"], second["cue"], second["cueContrast"]
+
+    def hits(found, element):
+        return [line for line in found if element in line]
+
+    assert [w for w in hits(rel["sideways"], "#sw-nested") if "identity" in w], rel["sideways"]
+    assert [w for w in hits(rel["sideways"], "#sw-tail") if "identity" in w], rel["sideways"]
+    assert [w for w in hits(rel["sideways"], "#sw-widepin") if "pinned column" in w], rel["sideways"]
+    assert not [w for w in hits(rel["sideways"], "#sw-widepin") if "identity" in w], rel["sideways"]
+    assert [c for c in hits(rel["cueSides"], "#sw-weakshade") if "left side" in c], rel["cueSides"]
+    assert not [c for c in hits(rel["cueSides"], "#sw-weakshade") if "right side" in c], rel["cueSides"]
+    assert [c for c in hits(cue, "#sw-hidshade") if "no sideways cue" in c], cue
+    assert not hits(cue, "#sw-weakshade") and not hits(cue, "#sw-darkshade"), cue
+    assert hits(contrast, "#sw-weakshade") and not hits(contrast, "#sw-darkshade"), contrast
+    assert hits(relations_seen["layout"]["cueContrast"], "#sw-shade"), relations_seen["layout"]["cueContrast"]
+    for found in (rel["sideways"], rel["cueSides"], cue, contrast, rel["sidewaysRegion"]):
+        assert not hits(found, "#sw-both"), found
+    # Seen means half its line in view (the review of LR1: 4 px of its width counted as seen): a reason
+    # whose line its box cuts to a few letters is not seen with its button; one drawn whole is.
+    assert [a for a in hits(rel["adjacency"], "#sn-btn") if "not seen together" in a], rel["adjacency"]
+    assert not hits(rel["adjacency"], "#sn-ok"), rel["adjacency"]
+    stop = {"size": "1400x1000", "page": "z", "check": {"layout": {"cue": cue, "cueContrast": contrast}},
+            "relations": rel}
+    by = {(f["rule"], f["class"]) for f in layout_findings([stop], rules=("sideways-scroll", "scroll-cue", "cue-contrast"))}
+    assert {("sideways-scroll", GATE), ("scroll-cue", GATE), ("cue-contrast", VISUAL)} <= by, by
+
+
 #: **The page's own scroll by the keyboard** (LR1's pass condition; `SCROLL_WALK_JS`): a document
 #: taller than the window holding a region, walked after a real click inside that region (as the
 #: walk's fold toggles and steps click); once as it is, and once with the page eating PageDown.
 _PAGE_KEYS_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const LOOK_JS = __LOOK_JS__;
 __SCROLL_WALK__
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const out = {};
   for (const eaten of [false, true]) {
     const page = await browser.newPage({ viewport: { width: 900, height: 500 } });
@@ -7188,11 +7328,12 @@ def test_the_page_is_scrolled_by_its_own_keys_whatever_the_walk_clicked_before(t
 #: parts are acted on by the Node script: the folds (`TOGGLE_WALK_JS`) and a window's change (the
 #: reflow, as `UI_WALK_JS` runs it between two stops of a page).
 _LR1D_PAGE_JS = r"""
-const { chromium } = require('playwright');
-const LOOK_JS = __LOOK_JS__;
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const LOOK_JS = __LOOK_JS__, RENDERED = __RENDERED__;
 __TOGGLE_WALK__
+__TAB_WALK__
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   await page.setContent(`<!doctype html><html><head><style>
     html { overflow: hidden; }
@@ -7318,6 +7459,50 @@ __TOGGLE_WALK__
   await page.evaluate(() => { document.getElementById('rf-input').value = 'kept'; });
   out.reflowKept = await window_(false);
   out.reflowLost = await window_(true);
+  // The review of LR1's variants, on a page of their own (none moves the first page's geometry):
+  // WCAG 2.5.8's spacing against a small target's box; a server path as the renderers draw it
+  // (`token_html`, `literal_html`) under a hyphenated root, and an allowed folder drawn the same
+  // way; a lock mark at a clip's end; words drawn over a control; a select cut in half by its box;
+  // controls the real Tab never reaches.
+  const q = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  await q.setContent(`<!doctype html><html><head><style>
+    html { overflow: hidden; }
+    body { margin: 0; font: 15px sans-serif; background: #fff; }
+    p { margin: 0 0 4px; }
+    button, input { font: inherit; }
+    .shep-panel { position: absolute; width: 460px; border: 1px solid #ccc; padding: 4px; }
+    .tiny { width: 16px; height: 16px; padding: 0; border: 1px solid #666; }
+    .shep-tok span { white-space: nowrap; }
+  </style></head><body>
+    <div id="shep-nav"><div class="tab-wrapper" role="tablist"><button role="tab" aria-selected="true" data-tab-id="y">Y</button><button role="tab" aria-selected="false" tabindex="-1">Z</button></div></div>
+    <div id="shep-tab-y"><div class="shep-page">
+      <div class="shep-panel" id="qa" style="left: 0; top: 50px; height: 700px">
+        <div style="display: flex; align-items: center"><button type="button" class="tiny" id="ts2-icon" aria-label="Info"></button><button type="button" id="ts2-long" style="margin-left: 2px; width: 100px; height: 20px; padding: 0; border: 1px solid #666">Show more</button></div>
+        <div style="display: flex; align-items: center; margin-top: 16px"><button type="button" class="tiny" id="ts2-clear" aria-label="Help"></button><button type="button" id="ts2-far" style="margin-left: 16px; width: 100px; height: 20px; padding: 0; border: 1px solid #666">Show all</button></div>
+        <p id="us2-token" style="margin-top: 16px">Saved to ${RENDERED.token}.</p>
+        <p id="us2-literal">${RENDERED.literal}</p>
+        <p id="us2-allowed">Workspaces folder: ${RENDERED.allowed}</p>
+        <p id="sg-small" style="font-size: 12px">aaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u{1F512} locked</p>
+        <div style="position: relative; height: 40px; margin-top: 8px"><button type="button" id="ov-btn" style="height: 32px; width: 180px">Diagnosis (clinical)</button>
+          <span id="ov-words" style="position: absolute; left: 40px; top: 6px; white-space: nowrap; pointer-events: none; font-weight: 600">SHEPHERD-Advanced</span></div>
+        <div style="display: flex; gap: 12px; margin-top: 8px; align-items: center"><span id="ov-beside">Words beside</span><button type="button" id="ov-ok" style="height: 32px">Start</button></div>
+        <details id="ov-fold"><summary>Advanced ›</summary><dl><dt>Set by</dt><dd>not set</dd></dl></details><button type="button" id="ov-under" style="height: 32px">Check</button>
+        <div style="display: flex; width: 200px; align-items: center"><span id="ov-ell" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0">Operator controls: on (this machine)</span><button type="button" id="ov-ell-i" aria-label="Help" style="flex: none; width: 24px; height: 24px; padding: 0">i</button></div>
+        <div id="cl2-box" style="width: 120px; overflow: hidden; margin-top: 8px"><input role="combobox" id="cl2-combo" value="disease-tuned GATv2" style="width: 240px; height: 32px; text-overflow: ellipsis"></div>
+        <div id="cl2-fit" style="width: 260px; overflow: hidden; margin-top: 8px"><input role="combobox" id="cl2-ok" value="disease-tuned GATv2" style="width: 240px; height: 32px; text-overflow: ellipsis"></div>
+        <div style="margin-top: 8px"><button type="button" id="kb-neg" tabindex="-1" style="height: 32px">Start (tabindex -1)</button></div>
+        <div inert style="margin-top: 8px"><button type="button" id="kb-inert" style="height: 32px">Export (inert)</button></div>
+        <div role="button" id="kb-div" style="margin-top: 8px; padding: 6px; border: 1px solid #666; width: 200px">A button with no focus stop</div>
+        <div role="radiogroup" style="margin-top: 8px"><label><input type="radio" name="kb-r" value="a" checked> One</label>
+          <label><input type="radio" name="kb-r" value="b"> Two</label></div>
+        <button type="button" id="kb-ok" style="margin-top: 8px; height: 32px">Reached</button>
+      </div>
+    </div></div></body></html>`);
+  await q.addScriptTag({ content: LOOK_JS });
+  await q.evaluate((paths) => { window.__shepServerPaths = paths; }, RENDERED.paths);
+  out.second = await q.evaluate(() => { const c = window.__shepLook.check();
+    return { layout: c.layout, unsafe: c.unsafe, type: c.type, relations: window.__shepLook.relations() }; });
+  out.second.tab = await tabWalk(q);
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -7327,13 +7512,21 @@ __TOGGLE_WALK__
 @pytest.fixture(scope="module")
 def lr1d_seen(tmp_path_factory):
     """`_LR1D_PAGE_JS`' findings, once for the module."""
-    from tests.fixtures.browser import LOOK_JS, TOGGLE_WALK_JS, node_with_playwright, run_node
+    from tests.fixtures.browser import LOOK_JS, TAB_WALK_JS, TOGGLE_WALK_JS, node_with_playwright, run_node
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
-    script = (_LR1D_PAGE_JS.replace("__TOGGLE_WALK__", TOGGLE_WALK_JS)
-              .replace("__LOOK_JS__", json.dumps(LOOK_JS)))
-    return run_node(script, tmp_path_factory.mktemp("lr1d"), timeout=180)
+    from src.webui.components.renderers import literal_html, token_html
+
+    # A server root as `walk_state` names one (a test's own folder, hyphens and all), a path under
+    # it as the renderers draw it, and a folder under it the reader may see (the review of LR1).
+    root = "/tmp/pytest-of-root/pytest-12/test_every_page0"
+    job, allowed = f"{root}/service/state/jobs/job-7.json", f"{root}/workspaces"
+    rendered = {"token": token_html(job), "literal": literal_html(f"Saved to {job}."), "allowed": token_html(allowed),
+                "paths": {"server": [root], "allowed": [allowed]}}
+    script = (_LR1D_PAGE_JS.replace("__TOGGLE_WALK__", TOGGLE_WALK_JS).replace("__TAB_WALK__", TAB_WALK_JS)
+              .replace("__RENDERED__", json.dumps(rendered)).replace("__LOOK_JS__", json.dumps(LOOK_JS)))
+    return run_node(script, tmp_path_factory.mktemp("lr1d"), timeout=240)
 
 
 def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen):
@@ -7420,7 +7613,7 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
     # Their classes: every one the gate's but the closing punctuation's shape (visual review).
     stop = {"size": "1400x1000", "page": "x", "check": {"layout": layout, "unsafe": unsafe},
             "relations": rel, "toggles": seen["toggles"], "reflow": {**seen["reflowLost"], "from": "1350x1000"},
-            "focus": seen["focus"]}
+            "focus": seen["focus"], "scroll": []}
     found = layout_findings([stop])
     keeps = [f["text"] for f in found if f["rule"] == "toggle-keeps"]
     assert [t for t in keeps if "#tg-stuck" in t and "neither it nor Escape" in t], keeps
@@ -7434,6 +7627,72 @@ def test_lr1ds_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen)
                          labels=[], stage=None, choices=[])
     assert [f for f in ui_findings([stop]) if f["rule"] == "focus-sticky" and f["class"] == GATE], \
         ui_findings([stop])
+
+
+def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d_seen):
+    """The review of LR1, each rule with a broken arrangement that fails and a usable one that
+    passes, on `_LR1D_PAGE_JS`' second page:
+
+    - ``target-size`` (WCAG 2.5.8's spacing): a 16 px button whose 24 px circle reaches 2 px into a
+      small long target's box is found (``#ts2-icon``: only the two circles were compared, their
+      centres 60 px apart); one 16 px clear of its neighbour passes (``#ts2-clear``);
+    - ``unsafe-output``: a server path under a hyphenated root drawn as the renderers draw it, by
+      `renderers.token_html` (``#us2-token``) and in a sentence by `literal_html` (``#us2-literal``),
+      is found (one text node at a time never held the root whole); an allowed folder drawn by
+      `token_html` passes (``#us2-allowed``);
+    - a lock mark at the 30th character of a finding's words is cut whole, never half a pair (the
+      text-floor's ``#sg-small``: a lone surrogate made `review.record` raise);
+    - ``overlap``: words drawn over a control are found (``#ov-words`` over ``#ov-btn``, the brand
+      over the area switch under doubled type), words beside one are not (``#ov-beside``), nor a
+      closed disclosure's body laid out over the control after it (``#ov-under``), nor words
+      their own box cuts to an ellipsis before a control (``#ov-ell``);
+    - ``clipped``: a select's box cut in half by its box is found whatever its own ellipsis
+      (``#cl2-combo``); one its box holds passes (``#cl2-ok``);
+    - ``tab-reach``: an enabled control the real Tab from the page's start never reaches is found:
+      ``tabindex=-1`` (``#kb-neg``), inside an ``inert`` box (``#kb-inert``), a ``role=button``
+      with no focus stop (``#kb-div``); a radio group reached by its checked radio, a tablist by
+      its selected tab and a plain button pass."""
+    from tests.fixtures.browser import layout_findings, ui_findings
+    from tests.fixtures.review import GATE
+
+    second = lr1d_seen["second"]
+    rel, layout, unsafe, tab = second["relations"], second["layout"], second["unsafe"], second["tab"]
+
+    def hits(found, element):
+        return [line for line in found if element in line]
+
+    assert [t for t in rel["targets"] if t.startswith("#ts2-icon")], rel["targets"]
+    assert not [t for t in rel["targets"] if t.startswith("#ts2-clear")], rel["targets"]
+    assert hits(unsafe, "#us2-token") and hits(unsafe, "#us2-literal"), unsafe
+    assert [u for u in hits(unsafe, "#us2-token") if "job-7.json" in u], unsafe
+    assert not hits(unsafe, "#us2-allowed"), unsafe
+    small = [t for t in second["type"]["small"] if "aaaa" in t]
+    assert small and small[0].endswith("\U0001F512"), second["type"]["small"]
+
+    assert not any("\ud800" <= ch <= "\udfff" for ch in json.dumps(second, ensure_ascii=False))
+    assert [o for o in layout["overlap"] if "#ov-words" in o and "#ov-btn" in o], layout["overlap"]
+    assert not hits(layout["overlap"], "#ov-beside") and not hits(layout["overlap"], "#ov-ok"), layout["overlap"]
+    # A closed disclosure's body is not drawn, though a geometry query lays it out over what follows
+    # (Settings' folded "Advanced: source ›" over its row's Check at first use, a false finding).
+    assert not hits(layout["overlap"], "#ov-under"), layout["overlap"]
+    # Words cut to an ellipsis by their own box are not drawn under the control after them (a
+    # header chip's words before its ⓘ under doubled type, a false finding).
+    assert not hits(layout["overlap"], "#ov-ell"), layout["overlap"]
+    assert hits(layout["clipped"], "#cl2-combo") and not hits(layout["clipped"], "#cl2-ok"), layout["clipped"]
+    unreached = tab["unreached"]
+    for broken in ("#kb-neg", "#kb-inert", "#kb-div"):
+        assert hits(unreached, broken), (broken, tab)
+    assert hits(unreached, "#kb-neg")[0].endswith("(tabindex -1)") and "inert" in hits(unreached, "#kb-inert")[0]
+    # Nothing else: the second radio of a group whose checked one Tab reached, the tablist's other
+    # tab (roving focus), and every plain control pass.
+    assert len(unreached) == 3 and not tab["more"], tab
+    # Their classes: each the gate's, tab-reach the shared UI check's.
+    stop = {"size": "1000x800", "page": "y", "check": {"layout": layout, "unsafe": unsafe, "overX": 0, "regions": [],
+            "type": second["type"], "fields": [], "labels": [], "stage": None, "choices": []},
+            "relations": rel, "scroll": [], "toggles": [], "focus": {"n": 0, "covered": [], "cues": [], "tab": tab}}
+    by = {(f["rule"], f["class"]) for f in layout_findings([stop]) + ui_findings([stop])}
+    for rule in ("target-size", "unsafe-output", "overlap", "clipped", "tab-reach"):
+        assert (rule, GATE) in by, (rule, by)
 
 
 #: R-ARR's windows and what each takes (the owner's D11 of 2026-11-24, the spec's table): the
@@ -7917,10 +8176,10 @@ def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp
 #: status tracker and a change of a block's own content
 #: (`test_a_status_trackers_change_lays_nothing_out_again`).
 _TRACKER_PASS_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
   const head = require('fs').readFileSync(process.argv[2], 'utf8');
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
   await page.setContent(`<!doctype html><html><head></head><body>
     <div class="block" id="out">
@@ -8263,11 +8522,11 @@ def test_the_walks_wait_never_ends_while_an_acts_own_request_is_unanswered(walk_
 #: flight, and every join of the step its tick chains, of a click and of the step the click
 #: chains, and of the page's load; then whether the walk's wait holds while the timer polls on.
 _TOLD_APART_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 (async () => {
   const ids = JSON.parse(process.argv[3]);
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage();
   await page.addInitScript(QUEUE_JS);
   await page.goto(process.argv[2], { waitUntil: 'load' });
@@ -8403,10 +8662,10 @@ def test_a_state_said_as_a_sentence_and_a_note_in_a_span_keep_the_measure():
 #: its role in a row and in a column (Gradio's row, column and the form it wraps a row's fields
 #: in, whose direction is its parent's).
 _ROLE_BOX_JS = r"""
-const { chromium } = require('playwright');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
   const css = require('fs').readFileSync(process.argv[2], 'utf8');
-  const browser = await chromium.launch();
+  const browser = await ENGINE.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   const field = (id, role) => `<div class="block ${role}" id="${id}"><label>Box</label><input type="text"></div>`;
   await page.setContent(`<!doctype html><html><head><style>${css}

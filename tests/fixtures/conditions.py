@@ -339,6 +339,14 @@ def condition_problems(seen: list[dict[str, Any]]) -> list[str]:
             before, after = _px(doubled.get("before")), _px(doubled.get("after"))
             if not doubled.get("rules") or before is None or after is None or not _close(after, 2 * before, 0.6):
                 out.append(f"{where}: the type is not doubled: {doubled}")
+            # Every role read doubled once, never twice (the review of LR1: a custom property in
+            # rem was doubled by its rule and the root's 200 % alike, 4x, while the one element
+            # read was right).
+            for role in doubled.get("roles") or ():
+                b, a = _px(role.get("before")), _px(role.get("after"))
+                if b is None or a is None or not _close(a, 2 * b, 0.6):
+                    out.append(f"{where}: {role.get('at')} is {role.get('after')} under the doubled type, "
+                               f"not twice its {role.get('before')}")
         said, unsaid = footer_words(cond.footer)
         footer = read.get("footer")
         if footer is None:
