@@ -3013,7 +3013,7 @@ def ui_walk(ui_world):
     root = ui_world["root"]
     (root / "shots").mkdir()
     return walk_ui(ui_world["page"], root, _walk_stops(), extra_js=_LAYOUT_FACTS_JS,
-                   shots=root / "shots")
+                   shots=root / "shots", state="configured")
 
 
 @pytest.fixture(scope="module")
@@ -3027,7 +3027,7 @@ def ui_walk_configured(ui_world):
 
     root = ui_world["root"] / "layout"
     (root / "shots").mkdir(parents=True)
-    return walk_ui(ui_world["page"], root, _layout_walk_stops(True), shots=root / "shots")
+    return walk_ui(ui_world["page"], root, _layout_walk_stops(True), shots=root / "shots", state="configured")
 
 
 @pytest.fixture(scope="module")
@@ -3043,7 +3043,7 @@ def ui_walk_read_only(ui_world):
     root = ui_world["root"] / "read-only"
     (root / "shots").mkdir(parents=True)
     return walk_ui(ui_world["page"], root, layout_stops(UI_PAGES, LAYOUT_SIZES), shots=root / "shots",
-                   headers=READ_ONLY_HEADERS)
+                   headers=READ_ONLY_HEADERS, state="read_only")
 
 
 def test_one_layout_decision_at_every_size_and_back(ui_walk):
