@@ -17,17 +17,25 @@ guidance, except the 14 px floor and the WCAG values.
   a lock file and a guide section inside sentences; one cause in 3 places; `.shepherd-gpu.lock` broken at its hyphen;
   text left of its label.
 
-## 1. Message shape (reasons, refusals, notices, warnings, first use)
+## 1. Message shape (reasons, refusals, notices, warnings, first use, toasts)
+- **Three layers, in this order** (skill §2, the owner's LR-D7 of 2026-12-07): what happened and what it means for me,
+  then what I can do, then technical details. The producer returns them as parts (`server_settings.Notice`); one
+  renderer draws them (`renderers.notice_block`); nothing is cut mid-sentence to fit.
 - **Lead:** one sentence of 20 words or fewer with the consequence (what cannot happen, or what is true now), then the
   next step or who can act, as a second short sentence or one button. Nothing else stays in the flow.
-- **Why and how** go in term rows or behind `Details ›`; env vars, lock files, guide sections and codes only there or in Ref.
+- **Why and how** go in term rows or behind `Details ›`; env vars, lock files, guide sections, codes, versions and
+  exception text only there or in Ref.
+- **A toast** (skill §9a) carries the first two layers only, in at most two sentences, the second saying where to look;
+  its technical layer stays with the inline record.
 - **Errors and refusals:** what happened, why (only if known and short), what to do; never invent a cause. No "please",
   "sorry", "oops", "invalid", "an error occurred", "we", "Note:", "Warning:" (the status mark says it).
 - **Build each message whole:** never glue a sentence from fragments around a variable; a variable fills a row value.
 - **Placement:** a refusal stays inline beside what it dims (skill §3, §9), but beside the control stands only its
   cause's phrase (five words at most, opening the one place its whole reason is said) or one line in the page's words
-  led by the need (R-WHY); anything longer takes the full width under the group it explains, from the group's left
-  edge, capped by the measure. Never a narrow text column between fields.
+  led by the need (R-WHY), and only while one line holds the group and the words; otherwise the words go whole to a
+  line of their own under the group, start-aligned. Anything longer takes the full width under the group it explains,
+  from the group's left edge, capped by the measure. Never a narrow text column between fields, never a right-aligned
+  reason that wraps. The control's `aria-describedby` names the words.
 
 ## 2. Paragraphs and sentences
 - One idea per paragraph, at most 3 sentences (skill §5). Running prose past 2 rendered lines at its measure gets
@@ -54,7 +62,8 @@ guidance, except the 14 px floor and the WCAG values.
   a page. A status mark keeps its own column (`.shep-reason` flex: mark, then text), so wrapped lines align with the text.
 - **Alignment:** `text-align: start` for anything that can wrap; never `justify`; right only for numbers in columns and
   one-line meta (stage hint). Centre a box, not lines (an empty plot's message box). `text-indent: 0`; `hyphens: manual`;
-  `text-wrap: pretty` on paragraphs and bubble bodies, `balance` on leads and headings (progressive enhancement).
+  `text-wrap: pretty` on paragraphs and bubble bodies, `balance` on leads and headings (progressive enhancement: a
+  unit never depends on them, and closes with its trailing punctuation so no break lands before it, skill §2).
 
 ## 5. Measure
 - Prose takes `max-width: var(--shep-measure)` = `56ch` (about 73 characters a line, 78 at most): `.shep-reason`,
@@ -93,9 +102,14 @@ guidance, except the 14 px floor and the WCAG values.
 - Long tokens break only at their own separators and never look hyphenated: `renderers.token_html` escapes the token
   and breaks it only before a `/ . _ -` that follows a non-separator, each piece kept on one line with a `<wbr>` between
   pieces; a command-line option (a word that starts with "-") is one piece, so a command breaks at the space before it
-  (since 2026-11-23). Never `word-break: break-all` on text with words (`.shep-full` on a lone hex string is fine);
-  never U+200B (copied with the path). Bubbles use `textContent`: keep Ref tokens short. In a narrow column prefer a
-  middle ellipsis plus Copy.
+  (since 2026-11-23). As a last resort a piece wider than its box breaks anywhere inside it rather than overflow.
+  Compare's run ids and every other view follow the same rule (the owner's LR-D1 of 2026-12-07). Never
+  `word-break: break-all` on text with words (`.shep-full` on a lone hex string is fine); never U+200B, U+2011 or a
+  soft hyphen (each changes what is copied). Bubbles use `textContent`: keep Ref tokens short. Only in a list, an
+  option or a chip may a name or fingerprint take a middle ellipsis that keeps what tells it apart, its full value
+  one activation away with Copy (skill §2, Text roles); anywhere else it wraps and is never cut.
+- A date and its time stay whole while the line holds them; when it does not, they part between the date and the
+  time and nowhere else. A number keeps its sign and unit (skill §2).
 
 ## 9. Numbers
 - `font-variant-numeric: tabular-nums` on numeric cells, value tiles, live counters; default figures in sentences.
@@ -162,31 +176,34 @@ their description. On Fine-tune the notice stands at the top of the form, away f
 - First-line indents, `<br><br>` spacing, justified text, centred or right-aligned text that wraps, fixed text heights;
   all caps beyond codes, italics, bold mid-sentence, underlined non-links, colour as emphasis.
 - Walls of text (over 3 sentences, or prose past 2 lines); a message over one line beside a button; the same message
-  in several columns or panels of one screen (skill §1.2); env vars, paths or codes in sentences; U+200B; `break-all`.
+  in several columns or panels of one screen (skill §1.2); env vars, paths or codes in sentences; U+200B; `break-all`;
+  `nowrap` on a sentence; a line led by a comma or full stop; a character count that cuts a message.
 - Semicolons, two colons in a sentence, clause-long parentheses, " · " chains, a dash joining two facts in a lead, a
   colon after a heading, ● ○ ▲ ✕ as list markers, nested lists, 2-item bullets, numbers that are not steps.
 
 ## 14. Checks (judgement first, then the scan; folded into `ui_problems`, `layout_problems`, `repeat_problems`, `budget_problems`)
 Reviewer, before any script: blur a screenshot, then read only the leads of each panel and bubble; if the leads alone do
-not say what is true and what to do next, the text is not done. Then the scan: 1–5, 7, 12 pass or fail for text the
-change touches; 6, 8's "> 78" note, 9, 10, 11 list findings for the delivery. Findings outside the task are recorded, not
-fixed. No new gate.
+not say what is true and what to do next, the text is not done. Then the scan, each check in the class the last column
+gives (the skill's §12, the owner's LR-D4 of 2026-12-07): a wording check (W) gates as before; a visual-review check
+(V) never fails the suite but is delivered with its screenshot and diff for the owner; a gate check (G) blocks
+delivery; a listed check (L) is a finding for the delivery. Findings outside the task are recorded, not fixed. This
+brief adds no gate and drops none: the gate list is the skill's §12.
 
-| # | Check | Measured by | Pass |
-|---|---|---|---|
-| 1 | Measure | computed `max-width` of prose, or characters per rendered line (`Range.getClientRects`) | ≤ 56ch, or average ≤ 75 and max ≤ 80 |
-| 2 | Left edges | per region column: `left` of each label, help, reason, note, empty text (markers, mark columns excluded) | one value ±1 px |
-| 3 | Alignment | computed `text-align`, `text-indent`, line count | no `justify`; `center`/`right`/`end` only on one-line text and numeric cells; indent 0 |
-| 4 | Line height | `line-height / font-size` of elements of 3+ lines | ≥ 1.4; no px line height on wrapping text |
-| 5 | Spacing order | gaps of items, paragraphs, headings | item < paragraph < above heading; below < above |
-| 6 | Paragraph size | sentences and rendered lines per paragraph or reason | ≤ 3 sentences; prose ≤ 2 lines, else structured (skill §4); sentences ≤ 25 words |
-| 7 | Tokens in prose | prose outside Ref, Details, `code`, key-value rows: `SHEPHERD_\w+`, `§\d`, `[\w.-]+\.(lock\|json\|pt)\b`, `/\w+/`; mono size; `word-break` | none; mono ≥ 14 px; no `break-all` on mixed text |
-| 8 | Bubble strings | `help_lines` over every registered text (`budget_problems`) | lead ≤ 90 (note > 78); 0 or 2–4 items, each ≤ 76; ≤ 80 words; one item form; Ref last |
-| 9 | Bubble render | every registered text and every header chip's bubble at 320 px (`test_webui_help.py`, since 2026-11-23; a note since 2026-11-24, R-HELP) | listed, not asserted: the lead, each paragraph, the Ref line and each item ≤ 2 lines, parts kept verbatim from a source or governed named as exempt; nothing clipped |
-| 10 | Repeats | normalised sentences of 6+ words in one screen's visible text | each once |
-| 11 | Words | regex over UI strings | no `please\|sorry\|oops\|invalid\|an error occurred\|\bwe\b`; no `;` |
-| 12 | Figures | computed `font-variant-numeric` of numeric cells, tiles, counters | includes `tabular-nums` |
-| 13 | Text spacing (broad layout changes only) | WCAG 1.4.12 style sheet injected | no `scrollHeight > clientHeight` outside scroll regions; no overlap |
+| # | Check | Measured by | Pass | Class |
+|---|---|---|---|---|
+| 1 | Measure | computed `max-width` of prose, or characters per rendered line (`Range.getClientRects`) | ≤ 56ch, or average ≤ 75 and max ≤ 80 | V |
+| 2 | Left edges | per region column: `left` of each label, help, reason, note, empty text (markers, mark columns excluded) | one value ±1 px | V |
+| 3 | Alignment | computed `text-align`, `text-indent`, line count | no `justify`; `center`/`right`/`end` only on one-line text and numeric cells; indent 0 | V |
+| 4 | Line height | `line-height / font-size` of elements of 3+ lines | ≥ 1.4; no px line height on wrapping text | V |
+| 5 | Spacing order | gaps of items, paragraphs, headings | item < paragraph < above heading; below < above | V |
+| 6 | Paragraph size | sentences and rendered lines per paragraph or reason | ≤ 3 sentences; prose ≤ 2 lines, else structured (skill §4); sentences ≤ 25 words | L |
+| 7 | Tokens in prose | prose outside Ref, Details, `code`, key-value rows: `SHEPHERD_\w+`, `§\d`, `[\w.-]+\.(lock\|json\|pt)\b`, `/\w+/`; mono size; `word-break` | none; mono ≥ 14 px; no `break-all` on mixed text | W |
+| 8 | Bubble strings | `help_lines` over every registered text (`budget_problems`) | lead ≤ 90 (note > 78); 0 or 2–4 items, each ≤ 76; ≤ 80 words; one item form; Ref last | W |
+| 9 | Bubble render | every registered text and every header chip's bubble at 320 px (`test_webui_help.py`, since 2026-11-23; a note since 2026-11-24, R-HELP) | listed, not asserted: the lead, each paragraph, the Ref line and each item ≤ 2 lines, parts kept verbatim from a source or governed named as exempt; nothing clipped | L |
+| 10 | Repeats | normalised sentences of 6+ words in one screen's visible text; a short in-place line at an action (skill §1.2) is not a repeat | each once | L (notices and reasons: G, by the walk's `notice-repeat` and `reason-repeat`) |
+| 11 | Words | regex over UI strings | no `please\|sorry\|oops\|invalid\|an error occurred\|\bwe\b`; no `;` | W |
+| 12 | Figures | computed `font-variant-numeric` of numeric cells, tiles, counters | includes `tabular-nums` | W |
+| 13 | Text spacing (the three pilots, then every layout change once LR1 adds it to the walk's standard conditions) | the full WCAG 1.4.12 style sheet injected (line height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) | no text or control clipped, covered or lost outside scroll regions; no overlap | G |
 
 ## Sources (each opened during the sweep, 2026-11-22)
 - Apple HIG: https://developer.apple.com/design/human-interface-guidelines/writing · https://developer.apple.com/design/human-interface-guidelines/offering-help · https://developer.apple.com/design/human-interface-guidelines/layout · https://developer.apple.com/design/human-interface-guidelines/typography · https://developer.apple.com/design/human-interface-guidelines/design-principles — Ive: https://www.apple.com/newsroom/2013/06/10Apple-Unveils-iOS-7/ · https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive — Rams: https://www.vitsoe.com/us/about/good-design
