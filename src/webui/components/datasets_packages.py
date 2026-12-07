@@ -577,11 +577,17 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     """**Add its test results and test data** (I.6.3; owner question Q3: unticked by default):
     drawn only for a record that carries test results; with no usable results registry,
     unticked and dimmed, beside the registry notice's phrase; without the room its check
-    needs, unticked and dimmed with the ▲ line saying so; otherwise its info (what it adds
-    and where), a ▲ line for results that cannot be added, their causes behind "Details ›",
-    ticked with something to add the ▲ duty line, unticked "○ Left out: the model is
-    imported without them.", and then which results and data versions it would add
-    (`results_named_html`, the owner's D1 of 2026-12-06)."""
+    needs, unticked and dimmed with the ▲ line saying so; otherwise, first, what the box does
+    as it stands (ticked with something to add, the ▲ duty line; unticked, "○ Left out: the
+    model is imported without them."), then its info (what it adds and where), a ▲ line for
+    results that cannot be added, their causes behind "Details ›", and then which results and
+    data versions it would add (`results_named_html`, the owner's D1 of 2026-12-06).
+
+    Codex's recheck of 36c4f4d (item 1, 2026-12-07): the state line stood under the counts,
+    so where the footer's environment warnings took two lines or more the box was in the
+    form's first view and the line saying whether the results go was under its edge. The box
+    and its state line are now read together, the counts and the named list after them,
+    which the body scrolls to; nothing is made taller, hidden or held in place for it."""
     results = list(preview.results)
     if not results and not int(getattr(preview.item, "results", 0) or 0):
         return pp.Box(False, False, "")
@@ -607,18 +613,18 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
             info += f", on {_plural(vhere, 'data version')} already here"
     if add and preview.results_bytes:
         info += f": {size_words(preview.results_bytes)} in the results registry"
-    lines = f'<p class="shep-pk-sub">{r.e(info)}</p>'
+    # The box's state first, the line under the box (the counts under it, then which they are).
+    lines = ""
+    if ticked and add:
+        lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
+    elif not ticked and (add or off):
+        lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
+    lines += f'<p class="shep-pk-sub">{r.e(info)}</p>'
     if off:
         causes = dict(preview.results_causes or {})
         rows = [(str(label), r.e(str(why))) for label, why in sorted(causes.items())]
         lines += r.marked_line("warn", f"{_plural(off, 'test result')} "
                                        f"{'is' if off == 1 else 'are'} not added here.", rows=rows)
-    if ticked and add:
-        lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
-    elif not ticked and (add or off):
-        lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
-    # Which they are, after the box's own lines: its state stays in view under the counts at
-    # the display floor (the walk's rule while Import package is enabled), the names under it.
     return pp.Box(True, True, lines + results_named_html(preview))
 
 

@@ -3992,12 +3992,16 @@ server's desktop before unplugging it.", then "On the other server: Datasets ›
   without opening their files; choosing one previews what it adds here, and nothing is copied until
   **Import package**. When the package carries test results, the box **Add its test results and test
   data** is unticked by default (the owner's D1 of 2026-12-06: receiving a model is not receiving its test
-  data), and beside it the form names what ticking it would add: **Data versions**, the names of those to
-  add, and **Test results**, each under its model (its run and file) with its data version and when it was
-  measured, the first four named and the rest behind "Details ›". Unticked: "○ Left out: the model is
+  data). The first line under the box says what it does as it stands. Unticked: "○ Left out: the model is
   imported without them."; ticked, they are added to the results registry here, under the same duty
   line ("… Keeping it safe here is the hospital's and your responsibility."); with no usable
-  registry here, or too little room in it, they are ▲ not added and the rest is imported. The import hashes every file the package lists against its record before
+  registry here, or too little room in it, they are ▲ not added and the rest is imported. Under that
+  line the form says how many, and names what ticking it would add: **Data versions**, the names of those
+  to add, and **Test results**, each under its model (its run and file) with its data version and when it
+  was measured, the first four named and the rest behind "Details ›". *(2026-12-07, Codex's recheck of
+  `36c4f4d`: the box's line now comes first and the counts and names after it, so the box and what it does
+  are read together where the footer's environment warnings leave the form less room; the form scrolls
+  to the rest.)* The import hashes every file the package lists against its record before
   anything is copied, and checks what it adds with the readers the server already has (the
   workspace's fingerprint, each checkpoint, each source against the workspace's dataset record, each
   test result by the registry's own readers). **One file that does not match fails the whole

@@ -3846,11 +3846,14 @@ the server's desktop before unplugging it.」，然後「On the other server: Da
 - **Datasets › Workspaces › Import package…**（清單的頁尾）列出 Transfer folder 中的套件及其狀態（Complete、
   Incomplete、Not readable、Newer format），判斷時不打開它們的檔案；選擇一個即可預覽它在這裡會加入什麼，按下
   **Import package** 之前不會複製任何東西。套件帶有測試結果時，勾選框 **Add its test results and test data** 預設
-  不勾選（擁有者 2026-12-06 的 D1：接收模型不等於接收它的測試資料），旁邊列出勾選後會加入什麼：**Data
+  不勾選（擁有者 2026-12-06 的 D1：接收模型不等於接收它的測試資料）。勾選框下方第一行說明它目前的作用。不勾選
+  時：「○ Left out: the model is imported without them.」；勾選時，它們會加入這裡的 results registry，並顯示同樣的
+  責任說明（「… Keeping it safe here is the hospital's and your responsibility.」）；這裡沒有可用的 registry 或空間
+  不足時，它們會 ▲ 不被加入，其餘照常匯入。在這一行之下，表單說明數量，並列出勾選後會加入什麼：**Data
   versions**，要加入的資料版本名稱；**Test results**，每個結果列在它的模型（run 與檔案）之下，附上資料版本與測量
-  時間，前四個列出，其餘在「Details ›」後。不勾選時：「○ Left out: the model is imported without them.」；勾選時，它們會加入這裡的
-  results registry，並顯示同樣的責任說明（「… Keeping it safe here is the hospital's and your
-  responsibility.」）；這裡沒有可用的 registry 或空間不足時，它們會 ▲ 不被加入，其餘照常匯入。匯入在複製任何
+  時間，前四個列出，其餘在「Details ›」後。*（2026-12-07，Codex 對 `36c4f4d` 的複查：勾選框的說明行現在排在最前，
+  數量與名稱接在後面；頁尾的環境警告讓表單空間較少時，勾選框與它的作用仍一起被讀到，其餘內容在表單中捲動閱讀。）*
+  匯入在複製任何
   東西之前，先依套件記錄雜湊它列出的每個檔案，並以伺服器既有的讀取器檢查它要加入的內容（workspace 的指紋、每個
   checkpoint、每個來源檔案對照 workspace 的 dataset record、每個測試結果以 registry 自己的讀取器）。**只要有一個
   檔案不符，整個匯入就失敗**，指出是哪個檔案與哪項檢查（「… was damaged on the way.」），且什麼都不加入；只有這台

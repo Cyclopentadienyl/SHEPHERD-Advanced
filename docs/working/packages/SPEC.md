@@ -1463,6 +1463,86 @@ unchanged. Where a line here differs from it, the line here is what the code doe
   browser cases under the lanes' slot): 786 passed. `lint-imports` 5 kept, 0 broken; `ruff` on the changed files: no
   new finding but the files' own `typing` annotations (UP006, UP045).
 
+- **2026-12-07, Codex's recheck of `36c4f4d` (item 1; I.6.3, the owner's D1): the import's results box says what it does
+  first.** With the footer's environment warnings on two lines (Codex's host), the import form's box was in the body's
+  first view at 1280 x 720 and "○ Left out: the model is imported without them." was under the body's edge, under the
+  counts (the box 506 to 527 px, the line 556 to 577, the edge at 566; the same at `aadf4a8`, so older than D1's list).
+  A product problem in the form's order, reproduced here with the footer stood in by the test. As built
+  (`datasets_packages.results_box`), the box's state is the first line under it: unticked "○ Left out: …", ticked the
+  ▲ duty line, and a box that cannot add says its ▲ or ○ line as before; then the counts, the results that cannot be
+  added, and which results and data versions it would add (D1's list, which the body scrolls to). The box stays unticked
+  by default, its words and what Import package sends are unchanged, and nothing is made taller, hidden, held in place
+  or asked of the reader before Import package. Tests: the footer's warnings are the test's (`RUNTIME_FOOTERS`: none,
+  one line, two lines, several), never the host's; the package walk draws the one-line footer;
+  `test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser` walks the floor under none, one
+  line and several, unticked, ticked and a package whose results cannot be added, judged by the box's state being its
+  first line (nearer to it than the box to what is above it, and seen with it when brought into view), the box focused
+  in view and uncovered, every line and the body's end reached by the body's own scroll, Import package in the window
+  and uncovered, the shared UI and layout rules, and the form sent carrying the results exactly when the line said so;
+  36c4f4d's order (`_old_order`, under the two-line footer) and 36c4f4d's own `results_box` fail it. Not asked: that
+  the state line is in the form's first view whatever the footer. Under four warnings at the floor the box is the last
+  line of the first view and its state line the first under the edge, one scroll away (a visual trade-off left to the
+  owner, `shots/after/item1_footer-several_*`).
+- **2026-12-07, Codex's recheck of `36c4f4d` (item 2): "package" and its name are one unit.** Under type wider than this
+  host's (IBM Plex Sans spaced 0.02em, or DejaVu Sans, a host without Plex), Models' grey views G1 and G2 drew "package
+  demo" / "-disease-20261202": the line broke inside the name though the fact fitted a line of its own (the walk's
+  `chain-break`, 247 of 446 px at 1280 x 720). A product problem in the shared renderer. As built,
+  `renderers.package_html(name, after)` draws "package" and the name as one `shep-unit` (the comma after it inside), so
+  it moves to the next line whole where it fits a line and breaks only after "package" or before its name's own
+  separators where it does not; never a blanket nowrap. Used by `measured_html` (the line and the row: Models' records
+  block, the Test page's Measured row, Compare's Measured field) and Models' Recorded by; Results' Result cell draws the
+  line without its package, unchanged. "Measured on another server" and the package's name are kept, no word changed.
+  Tests: every direct user's drawing swept 200 to 640 px wide in IBM Plex Sans and DejaVu Sans at 100 % and 125 %
+  zoom, judged by completeness, nothing past the box or over the next line, no line led by punctuation and the unit
+  whole where it fits (36c4f4d's markup fails each); the grey views walked in wider type at 1850 x 960, 1280 x 720 and
+  125 % zoom with the shared rules at zero (fails at 36c4f4d). Whether the break at the floor ("Measured on another
+  server" / "package demo-disease-20261202") reads naturally is the owner's call on the real screen.
+- **2026-12-07, Codex's recheck of `36c4f4d` (item 3; test only): the Load drawer's check accepts any usable
+  arrangement.** `test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser` asked that, with the tree's
+  words 0.04em wider at 1280 x 900, the list's region grow or the tree switch to its narrow form from its wide one. On
+  Codex's host the tree was narrow before and after, and whole both times (the rows 528 of 528 px, the details 352),
+  so the test failed on a usable drawer; reproduced here by drawing the tree's words wider before that step (the same
+  figures). A test problem: no product defect was reproduced, and no product layout changed. The test now judges
+  every step by its content against its regions (`_drawer_findings`): the wheel over each region scrolls it alone,
+  Load stays in the window uncovered, each region's end is reached in it, the chosen row and Load focused are in view
+  uncovered; at each step of the tree's type, walked from whatever form the host draws across the tree's fit and a
+  step past it, then far past (letter spacing standing in for other hosts' metrics), the drawer's body is never cut,
+  the details are whole and never under their own `min-width`, the tree is whole, or scrolls sideways in its own
+  region only while the details are at their minimum, and its wide form is drawn only where it is whole; the walk must
+  cross the fit and never go wide again as the words widen; stacked, choosing a file and Back to the list keep the
+  focus. The figure 222 is gone (the details' minimum is read from their style). It still fails on broken drawers
+  (`BROKEN_DRAWERS`: the two regions one box that scrolls whole, and the list a fixed width with its overflow cut).
+- **2026-12-07, Codex's recheck of `36c4f4d` (item 4; BACKLOG 98; E.6): Export again's form names the model its export
+  recorded.** After a failed, cancelled or interrupted export, with another model selected, nothing selected or
+  another workspace listed, the form with Export again said only "Model: Its whole run: 2 saved files and its training
+  logs", so the selected row was the only model named on the screen; Export again did retry the recorded one. As built,
+  the form opens "Retrying the previous export" (`package_panel.RETRYING`), then **Model**: the recorded model by its
+  run's words and its file (the format of the import form's models and the best-weights line), its whole run as what
+  goes, and **Workspace**, all from the job's record through `model_export.job_model`'s one read, never the selection;
+  where its plan cannot be read here now (the file or the workspace gone), the record's words and "○ Cannot be verified
+  here now: as the export recorded it" (`RETRY_UNVERIFIED`) above the existing why line, Export again dimmed as before.
+  No second state, no confirmation, no need to select the model again. E.6 named no model in the ended form. Open for
+  the owner: a file rewritten under the same name since the export is retried as it is now (the service's existing
+  rule; the record's sha256 is not compared).
+
+- **2026-12-07, Codex's recheck of `36c4f4d`: the checks as run.** Reproduced first, each with its conditions controlled
+  in the test: item 1 under the two-line footer (the figures above, the same as Codex's), item 2 in spaced Plex and
+  DejaVu Sans (`chain-break` 247 of 446 px), item 3 with the tree's words wider before the fit step (Codex's figures).
+  Items 2 and 4 (`3877158`): their six related test files once, 421 passed and 1 failed, a pin of `job_model`'s old
+  shape updated and rerun alone (1 passed); both item 2 browser tests fail against `36c4f4d`'s product code. Items 1
+  and 3 (the commit after it): `test_webui_datasets_packages.py`, `test_webui_model_list.py` and
+  `test_webui_package_panel.py` once, the browser cases under the lanes' slot: 202 passed in 351 s, pytest's own
+  summary reached; item 1's new test run with `36c4f4d`'s own `results_box` fails on every unticked and ticked stop
+  (the counts the first line under the box), and its broken variant inside it fails as written; item 3's judgement
+  on a host stood in as Codex's (the tree narrow at the fit step) finds nothing and crosses the fit the other way,
+  and its two broken drawers fail (one region: the list moved with the details' wheel; clipped: the tree cut in its
+  region). Codex's three walks, as they stand now: the Datasets package walk and the drawer test in the 202, the
+  Models walk in the 421. `lint-imports` 5 kept, 0 broken. Seen and recorded, not fixed (outside the items): with
+  four footer warnings at 1850 x 960 and the box ticked, the shared walk's `scroll-cue` rule and the shared cue pass
+  disagree by 2 px at the import form's edge (the same at `36c4f4d`); under DejaVu Sans, G2_parent's grey generation
+  scrolls the detail body 12 px sideways at 1280 x 720 (the same before item 2). Not run: the full suite, Firefox,
+  the real launcher, GB10/CUDA, the owner's machine.
+
 ---
 
 # Package export and import of datasets and models: the spec

@@ -354,26 +354,66 @@ def _diagnosis_page(root, monkeypatch):
 _DRAWER_JS = r"""
 const { chromium } = require('playwright');
 const QUEUE_JS = __QUEUE_JS__;
-const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts';
+const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts',
+      LOAD = '#shep-models-clinical-load';
+// What this run draws (argv[3], JSON): `broken`, a style sheet a broken variant adds to the page
+// ('' for the product as it is); `sweep`, whether the tree's type is walked across its fit;
+// `stacked`, whether the stacked arrangement is walked.
+const CFG = JSON.parse(process.argv[3]);
 (async () => {
   const browser = await chromium.launch();
   const page = await (await browser.newContext({ viewport: { width: 1850, height: 960 } })).newPage();
   await page.addInitScript(QUEUE_JS);
   const idle = () => page.waitForFunction(() => window.__shepQueue && window.__shepQueue.idle(), null, { timeout: 30000 });
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const geometry = () => page.evaluate(([R, F]) => {
+  const geometry = () => page.evaluate(([R, F, L]) => {
     const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
     const rows = document.querySelector(R), facts = document.querySelector(F);
-    const load = document.querySelector('#shep-models-clinical-load'), lb = load.getBoundingClientRect();
+    const load = document.querySelector(L), lb = load.getBoundingClientRect();
     const top = document.elementsFromPoint(lb.left + lb.width / 2, lb.top + lb.height / 2)[0];
+    const title = facts.querySelector('[data-facts-key]');
     return { layout: document.documentElement.getAttribute('data-shep-layout'),
              rows: [...rows.querySelectorAll('[data-key], tr.shep-tree-run')].filter((t) => !t.hidden)
                .slice(0, 4).map((t) => Math.round(t.getBoundingClientRect().top)),
              list: box(rows), facts: box(facts), load: box(load), loadOnTop: !!top && load.contains(top),
+             title: title ? Math.round(title.getBoundingClientRect().top) : null,
              factsScroll: facts.scrollTop, factsScrolls: facts.scrollHeight > facts.clientHeight + 1,
+             listScroll: rows.scrollTop, listScrolls: rows.scrollHeight > rows.clientHeight + 1,
              innerH: innerHeight };
-  }, [ROWS, FACTS]);
+  }, [ROWS, FACTS, LOAD]);
+  // A region's content reached in it: scrolled to its end, the foot of the last line it draws
+  // against the foot of what it shows (its client box, within the window); its scroll put back.
+  const reach = (sel) => page.evaluate(async (S) => {
+    const el = document.querySelector(S), was = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+    const lines = [...el.querySelectorAll('tr, dt, dd, p, li, h3, button, .shep-facts-title')].filter(shown);
+    const view = el.getBoundingClientRect();
+    const foot = Math.min(view.top + el.clientTop + el.clientHeight, innerHeight);
+    const last = lines.length ? Math.max(...lines.map((e) => e.getBoundingClientRect().bottom)) : view.top;
+    el.scrollTop = was;
+    return { last: Math.round(last * 10) / 10, foot: Math.round(foot * 10) / 10, lines: lines.length };
+  }, sel);
+  // A control focused as a keyboard would bring it: in view in its region and the window, and
+  // nothing but itself under its centre.
+  const focused = (sel) => page.evaluate(async (S) => {
+    const el = document.querySelector(S);
+    if (!el) { return null; }
+    el.focus();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const b = el.getBoundingClientRect();
+    let inView = b.top >= -0.5 && b.bottom <= innerHeight + 0.5;
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (/(auto|scroll|hidden)/.test(s.overflowY)) { const q = a.getBoundingClientRect();
+        if (b.top < q.top + a.clientTop - 0.5 || b.bottom > q.top + a.clientTop + a.clientHeight + 0.5) { inView = false; } }
+    }
+    const top = document.elementsFromPoint(b.left + b.width / 2, b.top + b.height / 2)[0];
+    return { focused: document.activeElement === el, inView, onTop: !!top && el.contains(top) };
+  }, sel);
   await page.goto(process.argv[2], { waitUntil: 'load' });
+  if (CFG.broken) { await page.addStyleTag({ content: CFG.broken }); }
   await page.waitForSelector('#shep-dx-change-btn:not([disabled])', { timeout: 60000 });
   await idle();
   await page.click('#shep-dx-change-btn');
@@ -386,123 +426,250 @@ const ROWS = '#shep-models-clinical-rows', FACTS = '#shep-models-clinical-facts'
   await page.waitForSelector(`${FACTS} .shep-facts-title`, { timeout: 30000 });
   await idle(); await frames();
   out.before = await geometry();
-  const at = await page.$eval(FACTS, (e) => { const b = e.getBoundingClientRect();
-    return [b.left + b.width / 2, b.top + Math.min(b.height, innerHeight - b.top) / 2]; });
+  const middle = (sel) => page.$eval(sel, (e) => { const b = e.getBoundingClientRect();
+    return [b.left + b.width / 2, Math.max(b.top, 0) + (Math.min(b.bottom, innerHeight) - Math.max(b.top, 0)) / 2]; });
+  let at = await middle(FACTS);
   await page.mouse.move(at[0], at[1]);
   await page.mouse.wheel(0, 400);
   await page.waitForFunction((F) => { const f = document.querySelector(F);
     return f.scrollTop > 0 || f.closest('.shep-model-body').scrollTop > 0; }, FACTS, { timeout: 10000 });
   await frames();
   out.after = await geometry();
-  // Side by side at 1280 x 900, the narrowest pair asked for: the tree whole in its region.
+  // Then the wheel over the list, every run unfolded so it holds more than its view: the list
+  // scrolls on its own, the details stay where the reader left them.
+  await page.$$eval(`${ROWS} tr.shep-tree-run button.shep-fold[aria-expanded="false"]`,
+                    (bs) => bs.forEach((b) => b.click()));
+  await idle(); await frames();
+  const listed = { before: await geometry() };
+  at = await middle(ROWS);
+  await page.mouse.move(at[0], at[1]);
+  await page.mouse.wheel(0, 400);
+  await frames(); await frames();
+  listed.after = await geometry();
+  out.listed = listed;
+  out.reach = { list: await reach(ROWS), details: await reach(FACTS) };
+  // The chosen row, focused from the list's end (brought back into its view), and Load.
+  await page.$eval(ROWS, (e) => { e.scrollTop = e.scrollHeight; });
+  await frames();
+  out.focus = { row: await focused(`${ROWS} tr[data-key="${first}"]`), load: await focused(LOAD) };
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  // Side by side in a narrower window, the tree's type walked across its fit (letter spacing, a
+  // stand-in for another host's metrics): from the type as served, step by step toward the
+  // other form until the arrangement changes, a step past it, and far past (wider words than
+  // any room the details leave). Each step measured once it holds still.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForFunction(() => document.documentElement.getAttribute('data-shep-layout') === 'side');
   await frames();
-  const fit = () => page.evaluate(([R, F]) => { const rows = document.querySelector(R), facts = document.querySelector(F);
+  const fit = () => page.evaluate(([R, F]) => {
+    const rows = document.querySelector(R), facts = document.querySelector(F), body = rows.parentElement;
     return { rows: [rows.clientWidth, rows.scrollWidth], facts: [facts.clientWidth, facts.scrollWidth],
-             body: [rows.parentElement.clientWidth, rows.parentElement.scrollWidth],
-             narrow: !!rows.querySelector('[data-shep-narrow]') }; }, [ROWS, FACTS]);
-  out.fit = await fit();
-  // Another host's text metrics, standing in: the tree's words a little wider (WIDER_TREE).
-  await page.addStyleTag({ content: process.argv[3] });
-  await frames();
-  out.wider = await fit();
-  out.widerFacts = await page.$eval(FACTS, (f) => f.getBoundingClientRect().width);
-  await page.addStyleTag({ content: process.argv[3].replace(/letter-spacing:[^;}]*/, 'letter-spacing: normal') });
-  await frames();
+             body: [body.clientWidth, body.scrollWidth], narrow: !!rows.querySelector('[data-shep-narrow]'),
+             factsWidth: Math.round(facts.getBoundingClientRect().width * 10) / 10,
+             factsMin: parseFloat(getComputedStyle(facts).minWidth) || 0,
+             listScrollsX: /(auto|scroll)/.test(getComputedStyle(rows).overflowX) }; }, [ROWS, FACTS]);
+  const settled = async () => {
+    let last = null;
+    for (let i = 0; i < 30; i++) {
+      await frames();
+      const now = await fit();
+      if (last && JSON.stringify(now) === JSON.stringify(last)) { return now; }
+      last = now;
+    }
+    return { ...last, restless: true };
+  };
+  const spacing = async (em) => {
+    await page.evaluate(([R, e]) => {
+      let s = document.getElementById('shep-test-spacing');
+      if (!s) { s = document.createElement('style'); s.id = 'shep-test-spacing'; document.head.appendChild(s); }
+      s.textContent = e === null ? '' : `${R} table { letter-spacing: ${e}em; }`; }, [ROWS, em]);
+    return { em: em === null ? 0 : em, ...(await settled()) };
+  };
+  out.fit = [await spacing(null)];
+  if (CFG.sweep) {
+    const start = out.fit[0].narrow, dir = start ? -1 : 1;
+    let em = 0;
+    for (let n = 1; n <= 30; n++) {
+      em = Math.round(dir * 2 * n) / 100;
+      const got = await spacing(em);
+      out.fit.push(got);
+      if (got.narrow !== start) { out.fit.push(await spacing(Math.round((em + dir * 0.02) * 100) / 100)); break; }
+    }
+    out.fit.push(await spacing(0.4));
+    await spacing(null);
+  }
   // Measured in the dashboard's own type: its fonts' faces, as the page loaded them.
   out.font = await page.evaluate(() => [...document.fonts]
     .filter((f) => f.family.replace(/["']/g, '') === 'IBM Plex Sans').map((f) => f.status));
-  // Stacked: the list, the details, Load, in that order; a file chosen brings its
-  // details into view, "Back to the list" the row.
-  await page.setViewportSize({ width: 1280, height: 1280 });
-  await page.waitForFunction(() => document.documentElement.getAttribute('data-shep-layout') === 'stack');
-  await frames();
-  out.stacked = await geometry();
-  await page.click(`${ROWS} tr.shep-tree-run button.shep-fold[aria-expanded="false"]`);
-  const second = await page.$eval(`${ROWS} tr[data-key]:not([hidden])`, (r) => r.getAttribute('data-key'));
-  await page.click(`${ROWS} tr[data-key="${second}"]`);
-  await page.waitForFunction(([F, k]) => { const t = document.querySelector(F + ' [data-facts-key]');
-    if (!t || t.getAttribute('data-facts-key') !== k) { return false; }
-    const b = t.getBoundingClientRect(); return b.top >= -1 && b.top < innerHeight / 2; },
-    [FACTS, second], { timeout: 30000 });
-  await idle();
-  out.picked = await page.evaluate(() => !!document.activeElement.closest('[data-facts-key]'));
-  await page.click(`${FACTS} button.shep-back-list`);
-  await page.waitForFunction(([R, k]) => { const b = document.querySelector(`${R} tr[data-key="${k}"]`).getBoundingClientRect();
-    return b.top >= 0 && b.bottom <= innerHeight; }, [ROWS, second], { timeout: 10000 });
-  out.back = await page.evaluate(([R, k]) => document.activeElement === document.querySelector(`${R} tr[data-key="${k}"]`), [ROWS, second]);
+  if (CFG.stacked) {
+    // Stacked (a window no wider than tall): the list, the details, Load, in that order; a file
+    // chosen brings its details into view, "Back to the list" the row.
+    await page.setViewportSize({ width: 1280, height: 1280 });
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-shep-layout') === 'stack');
+    await frames();
+    out.stacked = await geometry();
+    const second = await page.$eval(`${ROWS} tr[data-key]:not([hidden]):not([data-key="${first}"])`,
+                                    (r) => r.getAttribute('data-key'));
+    await page.click(`${ROWS} tr[data-key="${second}"]`);
+    await page.waitForFunction(([F, k]) => { const t = document.querySelector(F + ' [data-facts-key]');
+      if (!t || t.getAttribute('data-facts-key') !== k) { return false; }
+      const b = t.getBoundingClientRect(); return b.top >= -1 && b.top < innerHeight / 2; },
+      [FACTS, second], { timeout: 30000 });
+    await idle();
+    out.picked = await page.evaluate(() => !!document.activeElement.closest('[data-facts-key]'));
+    await page.click(`${FACTS} button.shep-back-list`);
+    await page.waitForFunction(([R, k]) => { const b = document.querySelector(`${R} tr[data-key="${k}"]`).getBoundingClientRect();
+      return b.top >= 0 && b.bottom <= innerHeight; }, [ROWS, second], { timeout: 10000 });
+    out.back = await page.evaluate(([R, k]) => document.activeElement === document.querySelector(`${R} tr[data-key="${k}"]`), [ROWS, second]);
+  }
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
 
 
-#: Another host's text metrics, standing in: the model tree's words a little
-#: wider than this host draws them (OPS-FIX-R2; the reviewer's host drew the
-#: tree 620 px where this one draws it 599 px).
-WIDER_TREE = "#shep-models-clinical-rows table { letter-spacing: 0.04em; }"
+#: **Broken drawers the check must fail on** (Codex's recheck of 36c4f4d, item 3: a test made to
+#: accept any usable arrangement must still fail where the drawer is not usable), each a style
+#: sheet added to the page: the two regions one box that scrolls as a whole (the list dragged by
+#: the details' wheel, as at ba6e85e), and the list a fixed width with its overflow cut (a
+#: region's size fitted to one host and the tree clipped in it, as at d7ebfc3, where it was
+#: 616 px for a 640 px tree). Their selectors outweigh the page's own rules (`diagnosis_panel`'s
+#: drawer rules, `!important` under ``#shep-tab-clinical``), so the break is drawn.
+_BODY = "#shep-tab-clinical #shep-dx-change .shep-model-list > .shep-model-body"
+BROKEN_DRAWERS = {
+    "one-region": (f"{_BODY} {{ overflow: auto !important; }} "
+                   f"{_BODY} > .shep-model-rows, {_BODY} > .shep-model-facts "
+                   "{ overflow: visible !important; max-height: none !important; }"),
+    "clipped": (f"{_BODY} > .shep-model-rows {{ min-width: 0 !important; "
+                "flex: 0 0 300px !important; overflow-x: hidden !important; }"),
+}
+
+
+def _drawer_findings(seen):
+    """What is not usable in a walk of the Load drawer (`_DRAWER_JS`), one line each; judged by
+    what the drawer draws against its own regions and the window, never by a pixel figure or a
+    window's size: side by side the two regions stand side by side, the wheel over the details
+    scrolls the details alone (the list's rows stay) and the wheel over the list the list alone
+    (the details stay where the reader left them), Load stays where it was, in the window, with
+    nothing over it; each region's last line is reached in it; the chosen row and Load, focused,
+    are in their view with nothing over them. At each step of the type the tree is drawn in: the
+    drawer's body never cut sideways, the details whole and never under their own minimum width
+    (their style's ``min-width``), the tree whole in its region, or, where it is wider than any
+    room the details leave, scrolling sideways in its own region while the details are at their
+    minimum (they had nothing more to give), and its wide form drawn only where it is whole.
+    Across the steps: both forms drawn (the walk crossed the fit), and never wide again once
+    narrow as the words widen. Stacked: the list, the details and Load in that order, a file
+    chosen brings its details into view with the focus on their title, "Back to the list" the row
+    with the focus on it."""
+    found = []
+    before, after = seen["before"], seen["after"]
+    if before["layout"] != "side" or after["list"][0] != after["facts"][0]:
+        found.append(f"the list and the details are not side by side: {before} {after}")
+    if not (before["factsScrolls"] and after["factsScroll"] > 0):
+        found.append(f"the details did not scroll in their own region: {before} {after}")
+    if after["rows"] != before["rows"]:
+        found.append(f"the list moved when the details scrolled: {before['rows']} to {after['rows']}")
+    listed = seen["listed"]
+    was, now = listed["before"], listed["after"]
+    if (now["title"], now["factsScroll"], now["facts"]) != (was["title"], was["factsScroll"],
+                                                            was["facts"]):
+        found.append(f"the details moved when the list scrolled: {was} {now}")
+    if was["listScrolls"] and not now["listScroll"] > 0:
+        found.append(f"the list did not scroll in its own region: {was} {now}")
+    for name, got in (("the details' wheel", after), ("the list's wheel", now)):
+        if not got["loadOnTop"] or got["load"][1] > got["innerH"] or got["load"] != before["load"]:
+            found.append(f"Load moved, left the window or was covered after {name}: {got}")
+    for region, got in seen["reach"].items():
+        if not got["lines"] or got["last"] > got["foot"] + 0.5:
+            found.append(f"the {region}' last line not reached in its region: {got}")
+    for name, got in seen["focus"].items():
+        if not got or not (got["focused"] and got["inView"] and got["onTop"]):
+            found.append(f"the {name}, focused, is not in view or is covered: {got}")
+    steps = seen["fit"]
+    for step in steps:
+        where = f"at {step['em']} em"
+        client, scroll = step["body"]
+        if scroll > client:
+            found.append(f"{where}: the drawer's body is cut sideways: {step}")
+        client, scroll = step["facts"]
+        if scroll > client or step["factsWidth"] + 0.5 < step["factsMin"]:
+            found.append(f"{where}: the details are cut or under their minimum: {step}")
+        client, scroll = step["rows"]
+        whole = scroll <= client
+        if not whole and not (step["listScrollsX"] and step["factsWidth"] <= step["factsMin"] + 1):
+            found.append(f"{where}: the tree is cut in its region, or scrolls there while the "
+                         f"details have room to give: {step}")
+        if not whole and not step["narrow"]:
+            found.append(f"{where}: the wide tree is drawn where it is not whole: {step}")
+        if step.get("restless"):
+            found.append(f"{where}: the drawer never held still: {step}")
+    if len(steps) > 1:
+        forms = [step["narrow"] for step in sorted(steps, key=lambda step: step["em"])]
+        if len(set(forms)) < 2:
+            found.append(f"the type walked never crossed the tree's fit: {steps}")
+        elif forms != sorted(forms):
+            found.append(f"the tree went wide again as its words widened: {steps}")
+    if "stacked" in seen:
+        stacked = seen["stacked"]
+        if stacked["layout"] != "stack" or not (
+                stacked["list"][1] <= stacked["facts"][0] < stacked["load"][0]):
+            found.append(f"stacked, not the list, the details, then Load: {stacked}")
+        if seen.get("picked") is not True or seen.get("back") is not True:
+            found.append(f"stacked, choosing or going back left the focus elsewhere: "
+                         f"{seen.get('picked')} {seen.get('back')}")
+    return found
 
 
 def test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser(
         root, serving, monkeypatch, tmp_path):
-    """UI-07 (RC-C) as drawn (Node and Playwright, skipped without), the
-    Diagnosis page with its Load for inference drawer open for an operator:
-    side by side at 1850 x 960, the details of the chosen model longer than
-    their region scroll on their own under the wheel and the list's rows stay
-    where they were (they moved with the details: one region held both, 216
-    px at ba6e85e), Load in view under both, nothing over it; stacked at 760
-    x 1000, the list, the details and Load in that order, a file chosen
-    brings its details into view with the focus on their title, and "↑ Back
-    to the list" brings the row back into view and focuses it. At 1280 x 900,
-    still side by side, the tree of every task's models (614 px) is whole in
-    its region and the details in theirs: the list was 524 px there, its tree
-    cut at the Fingerprint column, before the shared tree took 7 px a side
-    and the regions their measured minimums. Measured in the dashboard's own
-    type (IBM Plex Sans, served beside the page as the API serves it): the
-    test server served no fonts, so the page was drawn in the host's fallback
-    and the tree, 612.9 px at its narrowest in this host's Inter, was 617 px
-    in its 616 px region on the reviewer's host (the review of 6a2d52e) and
-    655 px where no Inter is installed (DejaVu Sans); in IBM Plex Sans it is
-    599.2 px. Fails on 6a2d52e (the fonts did not load).
+    """UI-07 (RC-C) as drawn (Node and Playwright, skipped without), the Diagnosis page with its
+    Load for inference drawer open for an operator, judged by `_drawer_findings`: side by side at
+    the owner's window the details of the chosen model scroll on their own under the wheel and
+    the list's rows stay where they were (they moved with the details: one region held both, 216
+    px at ba6e85e), and the list scrolls on its own with the details staying; Load in view under
+    both, nothing over it; each region's end reached in it; the chosen row and Load focused in
+    view and uncovered. Stacked, the list, the details and Load in that order, a file chosen
+    brings its details into view with the focus on their title, and "↑ Back to the list" brings
+    the row back into view and focuses it. Measured in the dashboard's own type (IBM Plex Sans,
+    served beside the page as the API serves it; the review of 6a2d52e: the test server served
+    no fonts, and the tree was drawn in each host's fallback).
 
-    OPS-FIX-R2 (the recheck of d7ebfc3): with IBM Plex Sans loaded the tree
-    was still 620 px in its 616 px region on the reviewer's host: the region's
-    minimum was a number fitted to this host's text. It now takes the tree's
-    own narrowest, as far as the details' minimum leaves room, so with the
-    tree's words a little wider (`WIDER_TREE`, a stand-in for another host's
-    metrics) the tree is still whole in its region and the details keep their
-    minimum. Fails on d7ebfc3 (the tree 640 px in 616)."""
+    OPS-FIX-R2 (the recheck of d7ebfc3): the list's region had a minimum fitted to this host's
+    text, and on the reviewer's host the tree was 620 px in it. The region now takes the tree's
+    own narrowest as far as the details' minimum leaves room, and the tree drops its optional
+    columns where it does not fit. Codex's recheck of 36c4f4d (item 3, 2026-12-07): this test
+    asked that, with the words 0.04em wider at 1280 x 900, the list grow or switch to its narrow
+    form from a wide one; on Codex's host the tree was narrow before and after and whole both
+    times (the rows 528 of 528 px, the details 352), so the test failed on a usable drawer
+    (reproduced here by drawing the tree's words wider before that step: the same figures). The
+    test now accepts any usable arrangement: the type is walked across the tree's fit from
+    whatever form the host draws (`_DRAWER_JS`' sweep) and every step is judged by its content
+    against its regions, and the walk must cross the fit, so both forms are judged on every
+    host. The details' minimum is read from their style, never a figure here. The check still
+    fails on a broken drawer (`BROKEN_DRAWERS`: one region dragging the other, and a list cut
+    at a fixed width), run here after the drawer as it is."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
+    script = _DRAWER_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    broken = {}
     with served(_diagnosis_page(root, monkeypatch), **mount_options()) as base:
-        seen = run_node(_DRAWER_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
-                        base[:-len("gradio_api")], WIDER_TREE)
-    before, after = seen["before"], seen["after"]
-    assert before["layout"] == "side"
-    assert after["rows"] == before["rows"], seen                  # the list stays
-    assert before["factsScrolls"] and after["factsScroll"] > 0, seen
-    assert after["load"] == before["load"] and after["loadOnTop"], seen
-    assert after["load"][1] <= after["innerH"], seen
-    assert after["list"][0] == after["facts"][0], seen            # side by side
+        page = base[:-len("gradio_api")]
+        seen = run_node(script, tmp_path, page,
+                        json.dumps({"broken": "", "sweep": True, "stacked": True}))
+        for name, sheet in BROKEN_DRAWERS.items():
+            (tmp_path / name).mkdir()
+            broken[name] = run_node(script, tmp_path / name, page,
+                                    json.dumps({"broken": sheet, "sweep": False, "stacked": False}))
+    assert not _drawer_findings(seen), "\n".join(_drawer_findings(seen))
     assert seen["font"] and all(state == "loaded" for state in seen["font"]), seen["font"]
-    fit = seen["fit"]                         # at 1280 x 900, nothing cut or scrolled sideways
-    assert all(scroll <= client for client, scroll in (fit["rows"], fit["facts"], fit["body"])), fit
-    # The same with the tree's words wider, the details at least their minimum: the region took
-    # the tree's own narrowest (it grew), or, where the details' minimum leaves less, the tree
-    # dropped its optional columns (the shell's fit) and is whole in what is left.
-    wider = seen["wider"]
-    assert all(scroll <= client for client, scroll in (wider["rows"], wider["facts"], wider["body"])), wider
-    assert wider["rows"][0] > fit["rows"][0] or (wider["narrow"] and not fit["narrow"]), (fit, wider)
-    assert seen["widerFacts"] >= 222, seen["widerFacts"]
-    stacked = seen["stacked"]
-    assert stacked["layout"] == "stack"
-    assert stacked["list"][1] <= stacked["facts"][0] < stacked["load"][0], stacked
-    assert seen["picked"] is True and seen["back"] is True, seen
+    dragged = _drawer_findings(broken["one-region"])
+    assert any(line.startswith("the list moved when the details scrolled") for line in dragged), \
+        dragged
+    cut = _drawer_findings(broken["clipped"])
+    assert any("the tree is cut in its region" in line for line in cut), cut
 
 
 def _both_pages(root, monkeypatch):
