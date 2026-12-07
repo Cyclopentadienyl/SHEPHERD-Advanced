@@ -3381,7 +3381,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-pad {{ padding: var(--shep-space-3) var(--shep-inset); display: flex; flex-direction: column; gap: 10px; }}
 {_PAGE} .shep-test-reason {{ margin: 2px 0; }}
 {_PAGE} .shep-test-actions {{ gap: 10px !important; align-items: center !important; flex-wrap: wrap !important; }}
-{_PAGE} .shep-test-ident {{ font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }}
+{_PAGE} .shep-test-ident {{ font-size: var(--shep-body-size); line-height: 1.5; overflow-wrap: anywhere; }}
 {_PAGE} .shep-test-ident > div {{ margin: 1px 0; }}
 {_PAGE} #shep-test-model-why:not(:has(.shep-reason)) {{ display: none !important; }}
 {_PAGE} .shep-test-checks, {_PAGE} .shep-test-checks > .form {{ gap: 4px 18px !important; flex-wrap: wrap !important; }}
@@ -3395,7 +3395,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-reps td.shep-test-rep-name {{ white-space: nowrap; }}
 {_PAGE} .shep-test-reps tr[aria-disabled="true"] td {{ cursor: default; background: var(--shep-panel-2); }}
 {_PAGE} .shep-test-res-hd {{ display: flex; align-items: baseline; gap: 10px; }}
-{_PAGE} .shep-test-res-hd h3 {{ margin: 0; font-size: 15px; font-weight: 600; }}
+{_PAGE} .shep-test-res-hd h3 {{ margin: 0; font-size: var(--shep-body-size); font-weight: 600; }}
 {_PAGE} .shep-test-vd-why {{ margin-top: 6px; }}
 {_PAGE} .shep-test-handed {{ margin: 0 0 var(--shep-space-1); }}
 {_PAGE} .shep-test-job {{ border: 1px solid var(--shep-border); border-radius: 10px; background: var(--shep-panel-2); padding: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }}
@@ -3403,14 +3403,14 @@ PAGE_CSS = f"""
 {_PAGE} #shep-test-job-head {{ --shep-grp-basis: 12rem; min-width: 0; }}
 {_PAGE} #shep-test-cancel {{ flex: none !important; white-space: nowrap; }}
 {_PAGE} .shep-test-job-hd {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
-{_PAGE} .shep-test-job-hd h3, {_PAGE} .shep-test-job-title {{ margin: 0; font-size: 15px; font-weight: 600; }}
+{_PAGE} .shep-test-job-hd h3, {_PAGE} .shep-test-job-title {{ margin: 0; font-size: var(--shep-body-size); font-weight: 600; }}
 {_PAGE} .shep-test-job-title {{ padding: 10px 14px 4px; }}
 {_PAGE} .shep-test-job-bd {{ padding: 0 14px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }}
 {_PAGE} .shep-test-job-ft {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 14px 0; }}
-{_PAGE} .shep-test-log {{ margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--shep-border); border-radius: 6px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }}
-{_PAGE} .shep-test-fail {{ color: var(--shep-red-700); font-size: 15px; }}
+{_PAGE} .shep-test-log {{ margin: 0; padding: 8px 10px; background: #fff; border: 1px solid var(--shep-border); border-radius: 6px; font-size: var(--shep-key-size); white-space: pre-wrap; overflow-wrap: anywhere; }}
+{_PAGE} .shep-test-fail {{ color: var(--shep-red-700); font-size: var(--shep-body-size); }}
 {r.version_units_css(_PAGE)}
-{_PAGE} .shep-test-outcome {{ display: flex; flex-direction: column; gap: 6px; font-size: 15px; }}
+{_PAGE} .shep-test-outcome {{ display: flex; flex-direction: column; gap: 6px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-test-chips {{ display: flex; flex-wrap: wrap; gap: 6px 8px; }}
 {_PAGE} .shep-test-noteform {{ padding: 10px 16px 8px !important; gap: 6px !important; border-top: 1px solid var(--shep-border); }}
 {_PAGE} .shep-test-noterow {{ gap: 10px !important; flex-wrap: wrap !important; align-items: flex-start !important; }}
@@ -3422,7 +3422,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-all .shep-test-more-fewer {{ display: inline-flex !important; }}
 {_PAGE} .shep-test-all .shep-test-more-all {{ display: none !important; }}
 {_PAGE} .shep-test-more {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0 0; }}
-{_PAGE} .shep-test-more button {{ font: inherit; font-size: 15px; color: var(--shep-accent-text); background: none; border: 0; padding: 2px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }}
+{_PAGE} .shep-test-more button {{ font: inherit; font-size: var(--shep-body-size); color: var(--shep-accent-text); background: none; border: 0; padding: 2px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }}
 {_PAGE} .shep-panel-ft > .block:not(.shep-beside):not(.shep-bar-note) {{ flex: 1 1 200px !important; min-width: 0 !important; }}
 {_PAGE} #shep-test-cohort {{ --shep-panel-basis: 22rem; --shep-panel-grow: 1; --shep-panel-min: 19.7rem; }}
 {_PAGE} #shep-test-run {{ --shep-panel-basis: 24rem; --shep-panel-grow: 1; --shep-panel-min: 22.5rem; }}

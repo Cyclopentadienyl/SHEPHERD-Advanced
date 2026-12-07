@@ -213,9 +213,14 @@ def test_the_token_and_the_payload():
 
 
 def test_no_chart_text_is_under_14px():
-    sizes = re.findall(r"font-size:\s*([0-9.]+)px", charts.CHART_CSS)
-    assert sizes and all(float(s) >= 14 for s in sizes)
-    assert "FONT = \"14px" in MODULE_JS                      # the axes, drawn on the canvas
+    """Every chart text takes the type scale's tokens (LR2h: in rem, 14 px and up at the browser's
+    default font size); the axes, drawn on the canvas, take the key size from the plot's own box,
+    and the room the axes keep for their labels grows with it."""
+    sizes = re.findall(r"font-size:\s*([^;]+);", charts.CHART_CSS)
+    assert sizes and set(sizes) <= {"var(--shep-key-size)", "var(--shep-body-size)"}
+    assert "font-size: var(--shep-key-size)" in re.search(r"\.shep-chart-plot \{[^}]*\}", charts.CHART_CSS).group(0)
+    assert "getComputedStyle(st.plot).fontSize" in MODULE_JS
+    assert 'font: px + "px " + FACE' in MODULE_JS and "14px" not in MODULE_JS
 
 
 # --------------------------------------------------------------------------- the module
@@ -454,7 +459,7 @@ def test_the_epoch_axis_and_zoom_note_name_whole_epochs():
     assert res["incrs"] and res["incrs"][0] == 1 and all(float(v).is_integer() for v in res["incrs"])
     assert res["font"] == "f" and res["ticks"] == ["1", "2", "10"]
     assert res["labels"] == ["1", "3", "60", ""]
-    assert "epochAxis(axis)," in MODULE_JS                    # the chart's epoch axis
+    assert "epochAxis(axis, k)," in MODULE_JS                 # the chart's epoch axis
     assert '"zoomed: epochs " + wholeEpoch(inst.x[0])' in MODULE_JS
 
 
@@ -514,6 +519,8 @@ REPLY_SCENARIOS = [
     # a legend key hides its series and shows it again, kept when the chart is rebuilt (R-33);
     # a chart of one series its title names draws no key (R-54)
     "legend_key_hides_and_shows_its_series", "a_chart_of_one_series_draws_no_key",
+    # the axes' labels at the type scale's key size, their room growing with it (LR2h)
+    "axes_take_the_key_size_from_the_plot",
 ]
 
 

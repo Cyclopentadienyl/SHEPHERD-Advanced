@@ -264,9 +264,12 @@ DASHBOARD_HEAD = dashboard_head()
 #: Text sizes of the theme: nothing under 14 px, body 15 px (the approved look),
 #: and only the type scale's three sizes (the WebUI skill's §2, R-17): keys and
 #: meta 14, body and values 15 (a large button's text, Gradio's ``lg``, too),
-#: a region's title 20 (a Markdown heading's ``xl`` and ``xxl``).
-TEXT_SIZE = gr.themes.Size(name="shepherd", xxs="14px", xs="14px", sm="14px", md="15px",
-                           lg="15px", xl="20px", xxl="20px")
+#: a region's title 20 (a Markdown heading's ``xl`` and ``xxl``). In rem, as the
+#: style sheet's tokens are (`style.SHELL_CSS`' ``--shep-*-size``; LR-S O4, LR2h):
+#: those sizes at the browser's default 16 px, and every Gradio text the theme
+#: sizes (labels, inputs, buttons, prose) follows the reader's setting with them.
+TEXT_SIZE = gr.themes.Size(name="shepherd", xxs="0.875rem", xs="0.875rem", sm="0.875rem",
+                           md="0.9375rem", lg="0.9375rem", xl="1.25rem", xxl="1.25rem")
 
 
 #: The monospace faces Gradio's own pieces name (its ``--font-mono``): the

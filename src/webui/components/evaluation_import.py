@@ -1442,7 +1442,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ds-preview {{ display: flex; flex-direction: column; gap: var(--shep-space-2); }}
 {_PAGE} .shep-ds-preview .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}
 {_PAGE} .shep-ds-preview p {{ margin: 0; }}
-{_PAGE} .shep-ds-preview .shep-more p {{ margin: 4px 0 0; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-ds-preview .shep-more p {{ margin: 4px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-ds-stale {{ margin: 0; max-width: var(--shep-measure); }}
 """
 

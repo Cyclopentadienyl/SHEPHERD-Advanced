@@ -843,14 +843,16 @@ def test_the_head_carries_the_style_sheets_and_both_scripts():
 
 
 def test_no_text_size_is_under_14px():
+    """The theme's text sizes are the type scale's, in rem (LR2h): 14 px and up at the
+    browser's default 16 px, following the reader's setting."""
     from src.webui.app import TEXT_SIZE, _dashboard_theme
 
     sizes = [TEXT_SIZE.xxs, TEXT_SIZE.xs, TEXT_SIZE.sm, TEXT_SIZE.md, TEXT_SIZE.lg]
-    assert all(int(s.rstrip("px")) >= 14 for s in sizes)
-    assert TEXT_SIZE.md == "15px"
+    assert all(s.endswith("rem") and float(s[:-3]) * 16 >= 14 for s in sizes)
+    assert TEXT_SIZE.md == "0.9375rem"
     theme = _dashboard_theme()
     assert (theme.text_xxs, theme.text_xs, theme.text_sm, theme.text_md) == (
-        "14px", "14px", "14px", "15px")
+        "0.875rem", "0.875rem", "0.875rem", "0.9375rem")
     css_sizes = re.findall(r"font-size:\s*([0-9.]+)(px|rem)", shell.SHELL_HEAD)
     assert css_sizes == []           # the shell's script sets no size
 

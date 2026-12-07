@@ -85,7 +85,11 @@ function makeHost(modulePath, initialToken) {
   const store = new Map();
   const win = { uPlot: UPlot, matchMedia: () => ({ matches: false }),
                 sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) } };
+  // A plot's computed font size: the type scale's key size, 14 px at the browser's default (LR2h);
+  // a scenario sets another (`h.setKeyFont`) to stand for the reader's setting.
+  let keyFont = "14px";
   const ctx = { window: win, document: { createElement: (t) => el(t) }, console, JSON, Object, Array, Math, String,
+                getComputedStyle: () => ({ fontSize: keyFont }),
                 Promise, Error, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
                 AbortController, requestAnimationFrame: () => 0, cancelAnimationFrame() {},
                 ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } };
@@ -138,6 +142,7 @@ function makeHost(modulePath, initialToken) {
       return btn;
     },
     win, calls, msg, zoom, store, setToken, advance, root,
+    setKeyFont(v) { keyFont = v; },
     series() { return calls.filter((c) => c.fn === "series"); },
     last() { const s = h.series(); return s[s.length - 1]; },
     exports() { return calls.filter((c) => c.fn === "csv").map((c) => c.token.run); },
@@ -641,6 +646,29 @@ S.a_chart_of_one_series_draws_no_key = async () => {
   return { ok: first.loss === 2 && first.lr === 0 && one("Loss") === "" && one("Loss (train)") === "" &&
                named === "" && lossKeys === "",
            first, one: [one("Loss"), one("Loss (train)")], named, lossKeys };
+};
+
+S.axes_take_the_key_size_from_the_plot = async () => {
+  // LR2h: the axes' labels are drawn on the canvas at the type scale's key size, read from the
+  // plot's box when a chart is drawn (14 px at the browser's default font size), and the room
+  // the axes keep for them grows with it: at a doubled setting (28 px) both double. (A chart
+  // takes the size when it is drawn: a setting changed while it is shown applies on its next
+  // drawing, a reload included.)
+  const read = (h) => {
+    const u = h.win.ShepCharts._inst.training.charts.loss.u, ax = u.opts.axes;
+    return { font: ax[0].font, yFont: ax[1].font, x: ax[0].size, y: ax[1].size,
+             space: [ax[1].space(u, 1, 0, 1, 100), ax[1].space(u, 1, 0, 1, 300)] };
+  };
+  const at14 = read(await shown("ws/A", 2, 2));
+  const h = makeHost(MODULE, tok("ws/A", 2));
+  h.setKeyFont("28px"); await settle();
+  await h.answer(h.series()[0], payload("ws/A", 2, 2));
+  const at28 = read(h);
+  const face = "'IBM Plex Sans', system-ui, sans-serif";
+  return { ok: at14.font === "14px " + face && at14.yFont === at14.font && at14.x === 30 && at14.y === 64 &&
+               at14.space[0] === 22 && at14.space[1] === 32 &&
+               at28.font === "28px " + face && at28.x === 60 && at28.y === 128 &&
+               at28.space[0] === 44 && at28.space[1] === 64, at14, at28 };
 };
 
 (async () => {

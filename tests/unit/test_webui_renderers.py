@@ -1408,10 +1408,10 @@ def test_a_summary_lists_values_keep_their_regions_size():
         assert found, selector
         return found.group(1)
 
-    assert "font-size: 15px" in body(SHELL_CSS, ".shep-kv")
+    assert "font-size: var(--shep-body-size)" in body(SHELL_CSS, ".shep-kv")
     assert "font-size" not in body(SHELL_CSS, ".shep-more > .shep-kv")
     assert "font-size: inherit" in body(tc.PAGE_CSS, ".shep-check .shep-kv")
-    assert "font-size: 15px" in body(tc.PAGE_CSS, ".shep-cmp, " + tc._PAGE + " .shep-check")
+    assert "font-size: var(--shep-body-size)" in body(tc.PAGE_CSS, ".shep-cmp, " + tc._PAGE + " .shep-check")
 
 
 def test_every_details_lists_validation_row_reads_the_one_way():

@@ -1788,7 +1788,7 @@ PAGE_CSS = f"""
    check, C5: from the row's start it ended 330 px left of Refresh at 1366 x 768). */
 {_PAGE} #ft_bases_note .shep-ft-reasons {{ display: flex; justify-content: flex-end; }}
 {_PAGE} #ft_run, {_PAGE} #ft_checkpoint {{ flex: 1 1 18rem !important; min-width: 0 !important; }}
-{_PAGE} .shep-ft-ds {{ font-size: 15px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }}
+{_PAGE} .shep-ft-ds {{ font-size: var(--shep-body-size); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }}
 {_PAGE} .shep-ft-ds-row {{ align-items: flex-end !important; flex-wrap: wrap !important; gap: var(--shep-space-2) var(--shep-space-3) !important; }}
 {_PAGE} .shep-ft-ds-row > .form:has(#ft_dataset) {{ flex: 1 1 17.5rem !important; min-width: 0 !important; }}
 /* The dataset's identity beside its select only while it is one line (the shared `shep-beside`). */
@@ -1797,7 +1797,7 @@ PAGE_CSS = f"""
    line, a group's gap between them and no " · " chain, then its one "Details ›" closing the line
    (one unit, moved to the next line whole where the line has no room for it); opened, its one
    summary list goes under the line, on the line's edge, with no box of its own (the skill's §2). */
-{_PAGE} .shep-ft-tags {{ margin: 0; font-size: 15px; line-height: var(--shep-lh-prose); }}
+{_PAGE} .shep-ft-tags {{ margin: 0; font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); }}
 {_PAGE} .shep-ft-tag {{ display: inline-block; margin-inline-end: var(--shep-space-5); }}
 {_PAGE} .shep-ft-tag > .shep-st + .shep-st {{ margin-inline-start: var(--shep-space-3); }}
 {_PAGE} .shep-ft-tags > .shep-more {{ display: inline; }}
@@ -1805,13 +1805,13 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-tags > .shep-more::details-content {{ display: none; }}
 {_PAGE} .shep-ft-tags > .shep-more[open]::details-content {{ display: block; }}
 {_PAGE} .shep-ft-tags > .shep-more[open] > summary + * {{ margin-top: var(--shep-space-item); }}
-{_PAGE} .shep-ft-base .shep-kv {{ font-size: 14px; gap: 2px 14px; }}
+{_PAGE} .shep-ft-base .shep-kv {{ font-size: var(--shep-key-size); gap: 2px 14px; }}
 /* Lines that say nothing take no room (and no gap of their column). */
 {_PAGE} #ft_identity:not(:has(.shep-ft-ds, p)), {_PAGE} #ft_bases_note:not(:has(p, .shep-ft-reason)), {_PAGE} #ft_base:not(:has(.shep-ft-base)), {_PAGE} #ft_tasks_note:not(:has(p)), {_PAGE} #ft_freeze_note:not(:has(p)), {_PAGE} #ft_hops_note:not(:has(p)), {_PAGE} #ft_several_note:not(:has(p)) {{ display: none !important; }}
 /* The line on what the operator set and Reset to reference: the shared row of words beside a
    control only while they are one line (`shep-beside-row`; its text the shared `.shep-setby`). */
-{_PAGE} .shep-ft-why {{ margin: 0; font-size: 14px; line-height: var(--shep-lh-prose); color: var(--shep-text-2); }}
-{_PAGE} .shep-ft-why > .shep-ft-each {{ margin-top: var(--shep-space-1); font-size: 14px; gap: var(--shep-space-1) 12px; }}
+{_PAGE} .shep-ft-why {{ margin: 0; font-size: var(--shep-key-size); line-height: var(--shep-lh-prose); color: var(--shep-text-2); }}
+{_PAGE} .shep-ft-why > .shep-ft-each {{ margin-top: var(--shep-space-1); font-size: var(--shep-key-size); gap: var(--shep-space-1) 12px; }}
 /* The hop list, its note under it the row's width (`hops_note_html`): a sentence never stands as a
    column beside the field. */
 {_PAGE} .shep-ft-hops-row > .form:has(#ft_num_neighbors) {{ flex: 0 1 20rem !important; }}
@@ -1819,7 +1819,7 @@ PAGE_CSS = f"""
 /* The settings under an accordion in columns of one width (the shared grid of fields,
    ``shep-field-grid``), as the base form's grid lays them. */
 {_PAGE} .shep-ft-grid {{ --shep-field-min: 14rem; }}
-{_PAGE} .shep-ft-hops {{ margin: 0; font-size: 14px; overflow-wrap: anywhere; }}
+{_PAGE} .shep-ft-hops {{ margin: 0; font-size: var(--shep-key-size); overflow-wrap: anywhere; }}
 /* Start and Stop (`shep-bar`): the reason beside each on the button's first line (baselines
    aligned, so the button stands at the bar's top whatever follows), under it when the row cannot
    hold both; a note (what Start would refuse, a refusal) the bar's width under them. Each button is
@@ -1831,15 +1831,15 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-start-why, {_PAGE} #ft_stop_reason {{ gap: var(--shep-space-1) !important; }}
 {_PAGE} .shep-ft-start-why:not(:has(.shep-ft-reason, .shep-nb-rel, .shep-ft-hops-warn)) {{ display: none !important; }}
 {_PAGE} #ft_hops_warn:not(:has(.shep-ft-hops-warn)), {_PAGE} #ft_reason:not(:has(.shep-ft-reason, .shep-nb-rel)), {_PAGE} #ft_refused:not(:has(.shep-ft-refused)) {{ display: none !important; }}
-{_PAGE} #ft_hops_warn {{ font-size: 14px; line-height: var(--shep-lh-prose); }}
-{_PAGE} #ft_refused {{ font-size: 15px; line-height: var(--shep-lh-prose); }}
+{_PAGE} #ft_hops_warn {{ font-size: var(--shep-key-size); line-height: var(--shep-lh-prose); }}
+{_PAGE} #ft_refused {{ font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); }}
 {_PAGE} .shep-ft-reason > svg {{ flex: none; margin-top: 3px; }}
 {_PAGE} .shep-ft-reason > .shep-nb-mark {{ flex: none; }}
 /* Start's and Stop's notices, each a note under its button: a refusal carries the shared mark of
    a refusal (`training_console.notice_html`); an empty one takes no room. */
-{_PAGE} #ft_notice, {_PAGE} #ft_stop_notice {{ font-size: 15px; overflow-wrap: anywhere; }}
+{_PAGE} #ft_notice, {_PAGE} #ft_stop_notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
 {_PAGE} #ft_notice:not(:has(.shep-notice-t, .shep-nb)), {_PAGE} #ft_stop_notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
-{_PAGE} .shep-ft-card {{ display: flex; flex-direction: column; gap: 10px; font-size: 15px; }}
+{_PAGE} .shep-ft-card {{ display: flex; flex-direction: column; gap: 10px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-ft-empty {{ margin: 0; color: var(--shep-text-2); }}
 {_PAGE} .shep-ft-from {{ margin: 0; overflow-wrap: anywhere; }}
 {_PAGE} .shep-ft-k {{ font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); margin-right: 8px; }}
@@ -1852,8 +1852,8 @@ PAGE_CSS = f"""
    the shared identifier does (`renderers.ident_html`: before its own separators, inside a piece
    as the last resort), never cut and never widening the table (the review of a6aae90; LR2a: it
    ended in an ellipsis). */
-{_PAGE} .shep-ft-table {{ width: 100%; border-collapse: collapse; font-size: 15px; }}
-{_PAGE} .shep-ft-table th {{ text-align: left; font-size: 14px; font-weight: 600; color: var(--shep-text-2); padding: 6px; border-bottom: 1px solid var(--shep-border); vertical-align: bottom; }}
+{_PAGE} .shep-ft-table {{ width: 100%; border-collapse: collapse; font-size: var(--shep-body-size); }}
+{_PAGE} .shep-ft-table th {{ text-align: left; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); padding: 6px; border-bottom: 1px solid var(--shep-border); vertical-align: bottom; }}
 {_PAGE} .shep-ft-table td {{ padding: 8px 6px; border-bottom: 1px solid var(--shep-border); vertical-align: top; min-width: 0; }}
 {_PAGE} .shep-ft-table :is(th, td):first-child {{ padding-left: 0; }}
 {_PAGE} .shep-ft-table :is(th, td):last-child {{ padding-right: 0; }}
@@ -1870,14 +1870,14 @@ PAGE_CSS = f"""
 {_PAGE} .shep-ft-card[{NARROW_ATTR}] .shep-ft-children {{ display: flex; flex-direction: column; }}
 {_PAGE} .shep-ft-child {{ padding: 8px 0; border-bottom: 1px solid var(--shep-border); }}
 {_PAGE} .shep-ft-child:first-child {{ border-top: 1px solid var(--shep-border); }}
-{_PAGE} .shep-ft-child-t {{ margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--shep-text); }}
+{_PAGE} .shep-ft-child-t {{ margin: 0 0 6px; font-size: var(--shep-body-size); font-weight: 600; color: var(--shep-text); }}
 {_PAGE} .shep-ft-run {{ display: grid; grid-template-columns: minmax({RUN_FLOOR}, max-content); }}
 {_PAGE} .shep-ft-links {{ margin: 0; }}
-{_PAGE} .shep-link {{ border: 0; background: none; padding: 0; color: var(--shep-accent-text); font-size: 15px; cursor: pointer; font-weight: 400; }}
+{_PAGE} .shep-link {{ border: 0; background: none; padding: 0; color: var(--shep-accent-text); font-size: var(--shep-body-size); cursor: pointer; font-weight: 400; }}
 {_PAGE} .shep-link:hover {{ text-decoration: underline; }}
 {_PAGE} #ft_confirm_row {{ align-items: center !important; flex-wrap: wrap !important; gap: 8px 14px !important; }}
 {_PAGE} #ft_stop_text {{ flex: 1 1 320px !important; }}
-{_PAGE} .shep-rb-confirm-q {{ background: var(--shep-red-50); border: 1px solid var(--shep-red-200); border-radius: 8px; padding: 8px 12px; font-size: 15px; }}
+{_PAGE} .shep-rb-confirm-q {{ background: var(--shep-red-50); border: 1px solid var(--shep-red-200); border-radius: 8px; padding: 8px 12px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-html svg {{ display: inline-block; vertical-align: -2px; }}
 {SIDE} {{
   {_PAGE} > .column {{ height: 100%; min-height: 0 !important; }}

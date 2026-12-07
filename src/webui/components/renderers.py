@@ -3847,7 +3847,7 @@ def version_units_css(scope: str) -> str:
     them (Test's version, Datasets › Evaluation data's details), scoped to the page
     (`scope`, its page's selector): its key-and-meta size, and its disclosure's title a
     24 px target as wide as its words."""
-    return (f"{scope} .shep-version-units {{ font-size: 14px; color: var(--shep-text-2); }}\n"
+    return (f"{scope} .shep-version-units {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}\n"
             f"{scope} .shep-version-units > summary {{ cursor: pointer; min-height: 24px; "
             "line-height: 24px; width: max-content; max-width: 100%; }")
 

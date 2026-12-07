@@ -81,7 +81,11 @@
   var KEY_ZOOM = 0.8;
   var KEY_PAN = 0.1;
   var STORE_PREFIX = "shep-charts-view-v2:", STORE_RUNS = 20;
-  var FONT = "14px 'IBM Plex Sans', system-ui, sans-serif";
+  // The axes' labels are drawn on the canvas, so they take the type scale's key size from the
+  // plot's own box (`.shep-chart-plot`'s `--shep-key-size`: 14 px at the browser's default font
+  // size, LR2h) when a chart is drawn, and the room the axes keep for them grows with it.
+  var FACE = "'IBM Plex Sans', system-ui, sans-serif", KEY_PX = 14;
+  function keyPx(st) { return parseFloat(getComputedStyle(st.plot).fontSize) || KEY_PX; }
   var INK = "#434a58", GRID = "#e6e8ee";
   var RETRY_MS = 3000, RETRY_MAX = 20;
 
@@ -103,8 +107,8 @@
   function wholeEpoch(v) { return v == null || !isFinite(v) ? "" : String(Math.round(v)); }
   var EPOCH_INCRS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
                      10000, 20000, 25000, 50000, 100000];
-  function epochAxis(axis) {
-    return Object.assign({}, axis, { size: 30, incrs: EPOCH_INCRS,
+  function epochAxis(axis, k) {
+    return Object.assign({}, axis, { size: Math.round(30 * (k || 1)), incrs: EPOCH_INCRS,
                                      values: function (u, ticks) { return ticks.map(wholeEpoch); } });
   }
 
@@ -494,7 +498,8 @@
       if (dash) { s.dash = dash; }
       series.push(s);
     });
-    var axis = { stroke: INK, font: FONT, grid: { stroke: GRID, width: 1 },
+    var px = keyPx(st), k = px / KEY_PX;
+    var axis = { stroke: INK, font: px + "px " + FACE, grid: { stroke: GRID, width: 1 },
                  ticks: { stroke: GRID, width: 1, size: 4 } };
     var opts = {
       width: Math.max(120, Math.floor(width)),
@@ -503,9 +508,10 @@
       scales: { x: { time: false, auto: false },
                 y: st.yLog ? { auto: false, distr: 3, log: 10 } : { auto: false } },
       axes: [
-        epochAxis(axis),
+        epochAxis(axis, k),
         // Short plots (a laptop's 760 px) keep at least two or three labels.
-        Object.assign({}, axis, { size: 64, space: function (u, i, min, max, dim) { return dim < 140 ? 22 : 32; },
+        Object.assign({}, axis, { size: Math.round(64 * k),
+                                  space: function (u, i, min, max, dim) { return (dim < 140 ? 22 : 32) * k; },
                                   values: function (u, ticks) {
           return ticks.map(function (v) { return v == null ? "" : fmt(v); });
         } }, st.yLog ? { splits: logSplits } : {}),

@@ -1065,9 +1065,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dstbl button.shep-copy {{ margin: -2px 0; }}
 {_PAGE} .shep-dstbl .shep-tag {{ height: auto; min-height: 24px; white-space: normal; border-radius: 12px; }}
 {_PAGE} .shep-dstbl th .shep-i {{ margin-left: 4px; }}
-{_PAGE} .shep-compare {{ margin: 0; font-size: 15px; color: var(--shep-text-2); overflow-wrap: anywhere; }}
+{_PAGE} .shep-compare {{ margin: 0; font-size: var(--shep-body-size); color: var(--shep-text-2); overflow-wrap: anywhere; }}
 {_PAGE} .shep-ds-versions {{ display: flex; flex-direction: column; gap: 6px; }}
-{_PAGE} .shep-ds-vt {{ font-size: 15px; font-weight: 600; }}
+{_PAGE} .shep-ds-vt {{ font-size: var(--shep-body-size); font-weight: 600; }}
 {_PAGE} .shep-ds-versions .shep-sub {{ margin: 0; }}
 {_PAGE} .shep-ds-versions .shep-tbl-wrap {{ margin: 0; }}
 {_PAGE} .shep-ds-versions .shep-ds-src-next {{
@@ -1075,7 +1075,7 @@ PAGE_CSS = f"""
   max-width: var(--shep-measure);
 }}
 {_PAGE} .shep-dsvtbl td {{ overflow-wrap: break-word; }}
-{_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} #shep-ds-details .shep-v, {_PAGE} #shep-ds-details .shep-panel-hd h2 {{ overflow-wrap: anywhere; min-width: 0; }}
 /* The selected row's Built and Sources, said by its details only while the table drops those
    columns (the shell's fit marks the table's box, `{NARROW_ATTR}`): each fact once on the screen. */

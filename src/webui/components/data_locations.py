@@ -1087,7 +1087,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dl-head > .shep-dl-left {{ flex: 1 1 {NAME_LEAST} !important; max-width: {NAME_MOST} !important; min-width: min(16em, 100%) !important; }}
 {_PAGE} .shep-dl-head > .shep-dl-facts {{ flex: 1 1 18em !important; min-width: min-content !important; gap: 4px !important; }}
 {_PAGE} #shep-dl-bd:has(.shep-dl-facts .shep-dl-path) .shep-dl-head > .shep-dl-facts {{ min-width: min(28em, 100%) !important; }}
-{_PAGE} .shep-dl-name h3 {{ margin: 0 0 var(--shep-space-head-below); font-size: 15px; font-weight: 600; }}
+{_PAGE} .shep-dl-name h3 {{ margin: 0 0 var(--shep-space-head-below); font-size: var(--shep-body-size); font-weight: 600; }}
 {_PAGE} .shep-dl-name p {{ margin: 0; }}
 {_SHARED} {{ display: grid !important; grid-template-columns: var({NAME_WIDTH}) minmax(0, 1fr); gap: 4px 24px !important; align-items: start; }}
 {_SHARED} :is(.shep-dl-head, .shep-dl-facts, .shep-dl-main) {{ display: contents !important; }}
@@ -1098,20 +1098,20 @@ PAGE_CSS = f"""
 {_SHARED} [id^="dl_result_"] {{ grid-area: 3 / 1 / auto / -1; margin-top: 2px; }}
 {_PAGE} .shep-dl-main {{ gap: 6px !important; }}
 {_PAGE} .shep-dl-set {{ gap: 8px 12px !important; align-items: baseline; flex-wrap: wrap; }}
-{_PAGE} .shep-dl-key {{ font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-dl-key {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-dl-set:has(.shep-dl-change:not([aria-expanded="true"])) > .shep-dl-field {{ display: none !important; }}
 {_PAGE} .shep-dl-set:has(.shep-dl-change:not([aria-expanded="true"])) > .block.shep-dl-keycell {{ flex: 1 1 100% !important; }}
 {_PAGE} .shep-dl-chg {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-inline-start: calc(8em + 12px); }}
 {_PAGE} .shep-dl-chg:has(> .shep-dl-change[aria-expanded="true"]) {{ padding-inline-start: 0; }}
-{_PAGE} button.shep-dl-change {{ flex: none; display: inline-flex; align-items: center; min-height: 24px; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--shep-accent-text); cursor: pointer; white-space: nowrap; }}
+{_PAGE} button.shep-dl-change {{ flex: none; display: inline-flex; align-items: center; min-height: 24px; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--shep-body-size); color: var(--shep-accent-text); cursor: pointer; white-space: nowrap; }}
 {_PAGE} button.shep-dl-change:hover {{ text-decoration: underline; }}
 {_PAGE} button.shep-dl-change[aria-expanded="true"] {{ display: none; }}
 {_PAGE} button.shep-dl-change:disabled {{ color: var(--shep-disabled-text); cursor: default; text-decoration: none; }}
-{_PAGE} .shep-dl-set > .block.shep-dl-keycell {{ flex: 0 0 8em !important; min-width: 8em !important; font-size: 14px; }}
+{_PAGE} .shep-dl-set > .block.shep-dl-keycell {{ flex: 0 0 8em !important; min-width: 8em !important; font-size: var(--shep-key-size); }}
 {_PAGE} .shep-dl-set > .shep-dl-field {{ flex: 1 1 16em !important; min-width: min(16em, 100%) !important; gap: 8px !important; align-items: flex-start !important; flex-wrap: wrap; container-type: inline-size; }}
 {_PAGE} .shep-dl-field > .block {{ flex: 1 1 16em !important; min-width: min(16em, 100%) !important; margin-inline: 0 !important; }}
 {_PAGE} .shep-dl-field > .shep-dl-acts {{ flex: none !important; width: auto !important; gap: 8px !important; flex-wrap: nowrap !important; }}
-{_PAGE} .shep-dl-set input, {_PAGE} .shep-dl-set textarea {{ border: 1px solid var(--shep-control-border) !important; border-radius: 6px !important; padding: 8px 12px !important; font-size: 15px; }}
+{_PAGE} .shep-dl-set input, {_PAGE} .shep-dl-set textarea {{ border: 1px solid var(--shep-control-border) !important; border-radius: 6px !important; padding: 8px 12px !important; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-dl-set input:focus-visible, {_PAGE} .shep-dl-set textarea:focus-visible {{ outline: 2px solid var(--shep-accent-600) !important; outline-offset: 1px; }}
 {_PAGE} .shep-dl-set input:disabled, {_PAGE} .shep-dl-set textarea:disabled {{ background: var(--shep-grey-50) !important; border-color: var(--shep-grey-200) !important; }}
 {_PAGE} .shep-dl-acts > button, {_PAGE} .shep-dl-create > button {{ flex: none !important; min-width: max-content !important; }}
@@ -1129,10 +1129,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-dl-kv {{ gap: 4px 12px; grid-template-columns: max-content minmax(min-content, 1fr); }}
 {_PAGE} .shep-dl-kv > dt {{ width: 8em; }}
 {_PAGE} .shep-dl-v {{ margin-right: 8px; }}
-{_PAGE} .shep-dl-src {{ font-size: 14px; color: var(--shep-text-2); white-space: nowrap; }}
-{_PAGE} .shep-dl-problem {{ color: var(--shep-text-2); font-size: 14px; }}
-{_PAGE} .shep-dl-adv {{ font-size: 14px; margin-top: 2px; }}
-{_PAGE} .shep-dl-holds {{ margin: 2px 0 0; font-size: 14px; color: var(--shep-text-2); }}
+{_PAGE} .shep-dl-src {{ font-size: var(--shep-key-size); color: var(--shep-text-2); white-space: nowrap; }}
+{_PAGE} .shep-dl-problem {{ color: var(--shep-text-2); font-size: var(--shep-key-size); }}
+{_PAGE} .shep-dl-adv {{ font-size: var(--shep-key-size); margin-top: 2px; }}
+{_PAGE} .shep-dl-holds {{ margin: 2px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} [id^="dl_result_"]:has(.shep-html:empty), {_PAGE} #dl_status:has(.shep-html:empty),
 {_PAGE} [id^="dl_suggest_"]:has(.shep-html:empty),
 {_PAGE} [id^="dl_lock_"]:has(.shep-html:empty) {{ display: none !important; }}

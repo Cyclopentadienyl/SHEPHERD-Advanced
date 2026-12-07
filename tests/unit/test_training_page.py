@@ -3306,7 +3306,7 @@ def test_with_the_drawer_open_the_run_bar_draws_no_action_and_the_drawer_one_clo
     assert [f.targets for f in closers] == [[(by_id["shep-train-drawer-close"]._id, "click")]]
     assert by_id["shep-train-drawer-close"].value == "Close"
     (rule,) = [body for sel, body in _rules(tc.PAGE_CSS, ".shep-x-btn") if sel.endswith(".shep-x-btn")]
-    assert "font-size: 15px" in rule and "flex: none !important" in rule
+    assert "font-size: var(--shep-body-size)" in rule and "flex: none !important" in rule
     assert not _rules(tc.PAGE_CSS, ".shep-x-btn::before")
     # The source: a radio kept out of view, set by the link beside the note.
     source, link = by_id["continue_source"], by_id["shep-train-source-link"]

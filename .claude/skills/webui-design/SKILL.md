@@ -82,8 +82,13 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   no text smaller than that relative to the reader's setting); weights 400 and 600. The shared font-size tokens and
   the controls that inherit them carry the relative unit, never a page of its own; borders, gaps and other sizes are
   not converted mechanically. At the default size the hierarchy is today's; at a larger setting the layout reflows
-  and no text is shrunk to offset it; there is no second font-size preference or setting path. *(LR2h; until then
-  every `font-size` in `style.py` is px, so only page zoom enlarges the text.)* At most two large elements per page,
+  and no text is shrunk to offset it; there is no second font-size preference or setting path. The tokens are
+  `style.py`'s `--shep-title-size`, `--shep-body-size`, `--shep-key-size` and `--shep-label-size`, in rem, and Gradio's
+  theme text sizes (`app.TEXT_SIZE`) are the same three; every style sheet's `font-size` is one of them (or `inherit`),
+  nothing sets the root's size, and text drawn on a canvas (the charts' axes) takes the key size from its own box.
+  Only a close glyph (×) drawn in a px hit box stays px (`test_webui_type_scale.KEPT_PX`). *Sizes tied to text but
+  still in px (the header's row and tab heights, a field row's measures, a fixed-height button) do not grow with it
+  yet: the PLAN's LR2h entry lists what breaks at 32 px and the step that owns each.* At most two large elements per page,
   the primary one largest. Squint test: blur a screenshot 5–10 px; the main region (results, charts, table) must
   still dominate.
 - **One spacing scale** (2/4/8/12/16/24/32 px): 8 px or less inside a group, 16–24 px between groups; a heading sits

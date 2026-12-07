@@ -333,7 +333,7 @@ the existing real data or models; tests and walkthroughs use independent test da
 |---|---|---|
 | Page zoom 100, 110, 125, 150, 175 and 200 % of 1850 × 960 and of 1280 × 720 | the CSS viewport is the window divided by the zoom, with that device scale factor (Playwright cannot set a browser's zoom) | 1850 × 960 at 150 % is 1233 × 640 CSS px, which stacks; reported as an equivalent window, never as real browser zoom (LR-S O4) |
 | Reflow at 320 CSS px | a 320 × 180 viewport (1280 × 720 at 400 %), scale factor 4 | stacked, one column; only §2's sideways frames scroll sideways; reported as an equivalent window, never as real browser zoom (LR-S O4) |
-| 200 % text | the browser's default font size doubled where it can be set (Firefox's text-only zoom on the Firefox host; in Chromium, LR1e's question), otherwise an injected style that doubles every font size, reported as an injection | a pass of its own, never stood in for by reflow; the browser setting scales today's px sizes only once LR2h puts the type in rem; each report names how the condition was produced (LR-S O4) |
+| 200 % text | the browser's default font size doubled where it can be set (Firefox's text-only zoom on the Firefox host; in Chromium, LR1e's question), otherwise an injected style that doubles every font size, reported as an injection | a pass of its own, never stood in for by reflow; since LR2h the browser setting scales the type, which is in rem; each report names how the condition was produced (LR-S O4) |
 | Text spacing | the full WCAG 1.4.12 style sheet injected | +0.04em letters alone is an extra stress only |
 | Chinese | stand-ins for one label, one phrase and one message per pilot | real CJK rendering depends on the host's fonts |
 | Long names | run and dataset names stretched about 40 %, with visible delimiters | a cut shows at a glance |
@@ -622,7 +622,7 @@ evidence.
   (no Chromium-only protocol calls), and LR1's delivery gives the command that runs the Firefox stops; they run where
   Playwright's Firefox is installed (Codex's review host or the owner's machine), and until a run is recorded every
   delivery says "Firefox: not run"; it blocks no other work, and no AA claim is made. Chromium has no text-only zoom,
-  and its font-size setting does not scale today's px sizes until LR2h; how 200 % text is produced there is LR1e's
+  and its font-size setting scales the type since LR2h moved it to rem; how 200 % text is produced there is LR1e's
   question.
 - **Rests on:** [LR-D4](#lr-d4-test-classes), [LR-D6](#lr-d6-zoom-and-wcag), [LR-E2](#lr-e1-to-lr-e4-engineering-constraints).
 
@@ -737,6 +737,37 @@ the item that finds it.
   path. A `font-size` left in px is listed with its reason. *Regression:* the tokens' computed sizes at a default size
   of 16 and 32 px, the 14 px floor read as 0.875rem of the setting, and the pilots' screenshots at the default size
   matching today's type.
+  *Built (2026-12-07, `wt/lr-roots`).* The four tokens (`--shep-title-size`, `--shep-body-size`, `--shep-key-size`,
+  `--shep-label-size`) and the theme's text sizes (`app.TEXT_SIZE`) are rem. The 190 page and shared `font-size`
+  declarations are routed through the tokens: style.py 66, training_console 34, diagnosis_panel 28, finetune_page 15,
+  charts 11, models_page 11, data_locations 9, test_page 7, help 4, datasets_page 3, renderers 1, evaluation_import 1.
+  The charts' canvas axes take the key size from the plot's own box when a chart is drawn, and their room grows with
+  it; a setting changed while a chart is shown applies when it is next drawn. **Left in px:** the close glyph ×
+  drawn in a px hit box, an icon sized with its box (`test_webui_type_scale.KEPT_PX`): Diagnosis' change-notice
+  dismiss and drawer close, Training's dataset details close (28 px square), the help bubble's close (26 px box).
+  **JS checked at 32 px:** the shell's layout pass reads rem through the root's computed size and every text measure
+  from the browser (it runs, stacks every pilot, no sideways scroll at 1850 × 960 or 1280 × 720); the help bubble
+  opens and places (below); the charts as above. *Regression:* `tests/unit/test_webui_type_scale.py`, under
+  Chromium's own default-font-size preference: at 16 px today's sizes, at 32 px the tokens, the theme's sizes, a
+  label, an input, a button, a tab, a table cell, the bubble's text and every text on Models doubled, none under
+  0.875rem of the setting; and `chart_host.cjs`' axes scenario. On the pilots at 16 px, 480 texts compared with
+  0d4d1a0: no size or line height differs.
+  **What breaks at 32 px**, as listed by the evidence harness (text out of its own box, or drawn over another),
+  for the step that owns it:
+  - *Every page's header (LR2g):* the brand's reserved width is px (`style.BRAND_WIDTH`, 156 px), so
+    "SHEPHERD-Advanced" runs under the area switch's first tab; the level-2 tabs and Settings keep a 32 px box
+    (`--shep-tab-h`) and their words stand out of it; the two header chips draw over each other.
+  - *Training's run bar (LR3a):* Start and Continue… keep the field row's 41 px box (`--shep-field-box-h`) and their
+    words stand out of it, as do the ▼ markers of More training settings and Model.
+  - *Models, detail and Results (LR3b):* Copy (`button.shep-copy`, 28 px tall) and ↑ Back to the list stand out of
+    their boxes, over the "·" and the row below; Details › summaries (`line-height: 24px`) run over the line under
+    them; the marks (synthetic, not in use) and the Results table's Train/test overlap (R10) summary stand out of
+    their boxes.
+  - *Datasets › Import package… (LR3c):* the import body's Copy runs over its row's mark and model line; stacked, the
+    panel lies under the Workspaces list, below the first view at 1280 × 720.
+  - *The help bubble, every page (LR4, the help bubble's move):* its width is still a px measure
+    (`help.BUBBLE_MAX_WIDTH`, 320 px), so at 30 px text the operator chip's bubble is 944 px tall and runs 33 px past
+    the window's foot at 1850 × 960; its close × stays 20 px beside a 28 px Esc keycap.
 - **Pass condition:** each item's regression reproduces its defect first and passes after; LR1's gate is zero for the
   touched pages and states under the conditions the item touches; no page-specific code is added.
 - **Verified:** Chromium, the unit tests of each renderer and helper. **Not verified:** Firefox, until the Firefox
