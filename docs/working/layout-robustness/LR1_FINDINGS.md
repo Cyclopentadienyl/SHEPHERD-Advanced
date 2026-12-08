@@ -290,7 +290,7 @@ only the real Tab shows), each a product defect at the base:
 | G1 | `left-open` | every Gradio select: its option list stays drawn after the real Tab leaves it (row G1 above) | LR2 (proposed) |
 | G2 | `tab-reach` | Training with its Continue drawer open: the Dataset select's blur re-reads its choice even when nothing was chosen (`shell.picked`: a Dropdown's choice is its blur), which draws the run view anew and dims the drawer's "▸ Continue Training" (`probe_resume.py`: enabled for 12 s with no input, dimmed as Tab left the select) | LR3a (Training), its root `shell.picked` shared (LR2, proposed) |
 | T-A | `adjacency` | Test: "↻", "Register this report" and "▶ Start test" dimmed with nothing tied; read-only, the locked "↻" with a control between it and its phrase | LR4 |
-| S-A | `adjacency` | Settings' Data locations, read-only: the locked Check and Save with a control between them and their phrase | LR4 |
+| S-A | `adjacency` | Settings' Data locations, read-only: the locked Check and Save and their phrase "Operator controls only" not seen together when the control is brought into view (the walk's line since LR1; this row said "a control between", corrected by the recheck of the integration, RC-GATE-2) | LR4 |
 | T4 | `target-size` | Diagnosis' Options (Explanations' label, 20 px tall, and "Details ›" meet each other or a notice's link at 1280 × 720 and under), Settings' torch.compile row, the Start phrases of Fine-tune and Test, Settings' Apply phrase read-only | LR4 (the phrases' style with LR2c) |
 | L5 | `sliver` | Settings' Data locations body cuts "Advanced: source ›" at its edge at first use | LR2d and LR4 |
 | S5 | `scroll-relation` | Test read-only at 1366 × 768 and under: its body scrolls with no focus stop in it, so the keyboard cannot scroll it | LR2d and LR4 |
@@ -915,7 +915,9 @@ the cohort's pick and cleared the result). It would count the pick the shell rec
 move (LR4). `build_form.build_reason`'s traceback branch meets no traceback in a tail any more (the one line is the
 reason a failed build shows); it goes with Datasets' move (LR4). `cohort_registry._read_checkpoint_record` refuses a KG
 edge set's checkpoint torch cannot parse with torch's text in its words, which Datasets › Evaluation data import shows
-in process (not a job, so not the tail's rule); it would say `refusal_line`'s words (PLAN §6, R-INT1-2).
+in process (not a job, so not the tail's rule); it would say `refusal_line`'s words (PLAN §6, R-INT1-2). *(Both fixed
+by the recheck of the integration, 2026-12-08: the cohort refusal in `refusal_line`'s words, RC-LEAK-1; the
+traceback branch gone, a record read back by the tail's rule, RC-LEAK-2; below.)*
 
 **Not run, limits.** Firefox. The real launcher's flow (the service log's handler was exercised by importing
 `src.api.main` with stderr a file, as the launcher leaves it). A real job dying on a real loader error through the
@@ -1012,8 +1014,10 @@ and a shared panel hide nothing of it. PLAN §3.1's LR-D6 row still names `STACK
 is superseded: left to the integrator (this lane adds notes under its own items only).
 
 **LR2G-A11Y-1.** `aria-expanded` stays `true` on a select whose list G1's rule hides while the focus is elsewhere
-(Gradio's own attribute): on checkpoint A's list, as before. A side-by-side window shorter than 1280 × 640 is now
-walked (1280 × 540, every page at first use): no line.
+(Gradio's own attribute). *Fixed since, at the integration (`b2596ee`, `shell.SELECT_EXPANDED_HEAD`), and so not on
+checkpoint A's questions; a screen reader is not verified, which checkpoint A lists among what was not verified (this
+line said "on checkpoint A's list, as before" until the recheck of the integration, RC-CPA-1).* A side-by-side window
+shorter than 1280 × 640 is now walked (1280 × 540, every page at first use): no line.
 
 **The walks the stacked change can reach, one run each on the fix** (`logs/runlists-fix3.log`; lines by
 `integrate1/tools/faillines.py`, compared with the lane's after run, `lr2g/logs/lines-after.json`, by `compare.py`):
@@ -1109,3 +1113,34 @@ the layout walks above cover the Datasets page at their sizes); the acceptance-s
 shared UI walk ran, above). The `target-size` fix can only remove lines; the other walks' `target-size` lines (the
 Datasets and package states) were not re-run on it. The gate's `sliver` rule is unchanged (LR2d-GATE-1, a question at
 checkpoint A).
+
+## The recheck of the integration (`wt/lr`, 2026-12-08)
+
+*The independent recheck of the integration at `6d718b9`: two P1 (RC-TS-1, RC-LEAK-1), two P2 (RC-LEAK-2, RC-CPA-1)
+and three P3 (RC-DR4-1, RC-DR3-1, RC-GATE-2). Each verified first, then fixed at its root with a regression that fails
+without the fix, or recorded under a named step. Chromium only, each verdict from one completed run; the evidence is
+the scratchpad's `evidence/integrate2/` (`rcfix/`, `logs/rcfix-*`, `logs/*rcf*`, `PROGRESS-rcfix.md`). PLAN §6, §7's
+LR2 note, LR3a, checkpoint A and LR4.*
+
+| Finding | Verified | Outcome | Regression and runs |
+|---|---|---|---|
+| RC-TS-1 (P1) | reproduced: the recheck's probe (`recheck/ts/`), two 16 px targets 4 px apart under one region's fold, found before `a9da91b` and not at `6d718b9` (relations are read once, at a stop's top state) | **fixed** (`1298b6d`): the walk's `target-size` keeps a scrolled-out target and measures a pair where both are drawn, or where the same nearest box that scrolls or clips moves both; a pair across a region's edge is not measured | self-test `#ts2-fold-a` and `#ts2-fold-b` found, failing with `a9da91b`'s rule (`logs/rcfvar-rcf-self.log`), `#ts2-hidden` against `#ts2-foot` still not; the probe on the fix (`rcfix/ts/result.txt`): both of its pairs found, its cross-region lines not; the four layout walks give the fix tree's lines exactly, first use 76, empty 144, configured 78, read-only 33 (`logs/lines-rcfix-a.json`, `lines-rcfix-b.json` against `lines-fixC`, `-fixD`, `-fixB2`, a Gradio `#html-…` id aside), so the 21 lines `a9da91b` removed were all across a region's edge; the shared UI walk passes |
+| RC-LEAK-1 (P1) | reproduced (`recheck/nb-probe-leaks.txt`; the regression at `6d718b9`: the page said torch's whole text, its link included) | **fixed** (`f34edca`): `cohort_registry._read_checkpoint_record` says `refusal_line`'s words, torch's text logged once | `test_evaluation_import.py::test_a_checkpoint_torch_cannot_read_is_refused_in_our_words_and_logged` fails at `6d718b9` (`logs/rcfix-leak1-variant.log`); the import, KG edge set and import CLI files, 122 passed (`logs/rcfix-leak1-fix.log`) |
+| RC-LEAK-2 (P2) | reproduced (the probe; the regression with the record read as it was: the traceback's frames, device, address and path in the message) | **fixed** (`6d83e96`): the record view reads a record's message by the tail's one rule (`training_manager.stored_output`), `build_reason`'s legacy branch gone | `test_job_records.py::test_a_record_an_older_service_kept_with_a_traceback_is_read_by_the_tail_rule` fails with the record read raw (`logs/rcfix-leak2-variant.log`); the related files 384 passed, the three failures their known browser lines (Sources' view 6, Datasets' build 4, controls 4 `adjacency`, the Datasets dimmed list, LR4), `test_job_slots.py` 24 passed (`logs/rcfix-leak2-fix*.log`) |
+| RC-CPA-1 (P2) | confirmed, (a) to (d) | **docs**: checkpoint A's question 2 reworded with both readings and what each means; question 8, H01's look; question 9, DR-2 as a known defect at a standard condition with its LR4 timing; DR-4's read-only pair and A11Y-1's screen reader in checkpoint A's material; the LR2G-A11Y-1 line above corrected | none (documents) |
+| RC-DR4-1 (P3) | confirmed from the recheck's capture (`recheck/kvcap/`): read-only Settings › Data locations at 1280 × 720, 668 px to 277 px, stacked; Import package…'s inline Details at 320, 90 to 254 px | **recorded** (PLAN, LR2's note): the container also sizes a list by its content; both read as well or better; the read-only pair goes to checkpoint A's screenshots. The regression keeps its synthetic boxes: the real export aside and Import package… at 320 are held by the layout walks' gate | none |
+| RC-DR3-1 (P3) | reproduced: the header test at `1298b6d` reads the second line at 320 starting 20 px in (`[0, 20]`, `logs/rcfix-dr3-rcf-dr3v.log`) | **fixed** (`055de2b`): a wrapped line led by a group's first tab has its tabs drawn moved back by the gap (`data-shep-tab-pull`, a transform: no layout changes); the leading gap stays, so the row wraps where a group starts. `22e8985` had made the gap the earlier group's trailing margin, which its after shot showed splitting the Training group at 320 ("Datasets Training" / "Fine-tune Test Models"); replaced | the header test, the static tab-group test and the 320 reflow test pass (`logs/rcfix-dr3-pull.log`); shots `rcfix/dr3after/header_firstuse_320x568.png` (against `redesign/after/` of the integration) and `_1850x960.png` (unchanged) |
+| RC-GATE-2 (P3) | confirmed: no LR1 rule reads a control drawn in a state where it must be hidden (LR2f's L2 variant: Training's "Stop training / Keep training" at first use); S-A's row said "a control between" | **recorded** as an open gate item under LR3a (a state-to-visibility check on the pilot's known hidden controls, by the browser's own hit test; LR4 for the other pages); S-A's row aligned with its line | none |
+
+**Found while fixing, recorded (older than LR, D7):** Datasets › Evaluation data import's refusals name server paths,
+a KG edge set's checkpoint by its whole path and a source the intake directory does not list with the directory's
+path. `redact_server` over the whole refusal was tried and dropped: a source name echoed cut (`'…...`) has no closing
+quote, so the scan took the rest of the sentence (`test_only_a_listed_case_file_and_a_listed_checkpoint_are_read`
+failed on it). With the Datasets views' move (LR4; PLAN §6's recheck note).
+
+**Deviation.** One non-browser run of RC-LEAK-2's related files (`-n 2`) also ran those files' three browser tests
+outside the slot lock; their lines were the known ones above.
+
+**Not run, limits.** Firefox; a screen reader (A11Y-1); real browser zoom; GB10. On the pair rule: the Datasets
+states, package states, build, controls and Sources' walks (at the merged head they ran with the rule that measured
+every drawn pair, so the pair rule can only take cross-region lines from them).

@@ -688,6 +688,22 @@ in the job scripts** (lane G's review): an interpreter's traceback that no scrip
 at exit) still ends only at a line in the job scripts' exact log formats or a line led by a script's name, so a plain
 print after such a traceback, in a process that goes on, would be held as the exception's message and said as the one
 line; the job scripts print through their logging, and no such print is known.)*
+*(2026-12-08, the recheck of the integration. **RC-LEAK-1, fixed** (`f34edca`): `cohort_registry._read_checkpoint_record`
+says `refusal_line`'s words ("<path>: the file cannot be read as a checkpoint; Ref: UnpicklingError") and logs
+torch's text once where it catches it, so Datasets › Evaluation data import no longer shows torch's "Weights only load
+failed …" and its link (`test_evaluation_import.py::test_a_checkpoint_torch_cannot_read_is_refused_in_our_words_and_logged`).
+**RC-LEAK-2, fixed** (`6d83e96`): a data job's record stays on disk, and one an older service wrote may hold a raw
+traceback in its last output, which `build_form.build_reason`'s "older record" branch gave as the reason (its
+exception's text) to "Not built: …", a package's refusal and Sources' Why row. The record view reads a record's
+message by the tail's one rule (`training_manager.stored_output`; the kept window may begin inside a traceback, read as
+one), and the branch is gone (`test_job_records.py::test_a_record_an_older_service_kept_with_a_traceback_is_read_by_the_tail_rule`).
+In such a record, words printed after an interpreter's traceback with no log record's form are read as its message, as
+the live tail reads them. **Found, recorded, older than LR (D7), for Datasets' move (LR4):** Evaluation data import's
+refusals name server paths, a KG edge set's checkpoint by its whole path (the registry's other checkpoint refusals
+too) and a source the intake directory does not list with the directory's path (`server_lists.resolve_intake_file`).
+`redact_server` over the whole refusal is not the fix (tried: a source name echoed cut, `'…...`, has no closing quote,
+so the scan takes the rest of the sentence); the registry's and the listing's words would name the file under its
+server directory as the page shows it.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -1159,6 +1175,21 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   A11Y-1, `shell.SELECT_EXPANDED_HEAD`; a screen reader not verified); the shared walk measures each stop with the
   pointer at rest and no help bubble open (WALK-POINTER-1: Test's "↻" line at 1280 × 640 shows again, T-A, LR4). The
   gate's `sliver` rule is unchanged (LR2d-GATE-1, a question at checkpoint A).
+- **The recheck of the integration** (2026-12-08; LR1_FINDINGS, "The recheck of the integration"). Fixed at their
+  roots, each with a regression that fails first: the walk's `target-size` rule keeps a target its own region has
+  scrolled out of view and measures a pair only where both are drawn or the same region moves both (RC-TS-1: the
+  integration's rule had taken every scrolled-out target out of the set, so two meeting under one region's fold were
+  measured at no stop; the four layout walks give the fix tree's lines exactly, so the 21 lines it removed were all
+  across a region's edge); a KG edge set's checkpoint torch refuses is said in `refusal_line`'s words (RC-LEAK-1, §6);
+  a data job's record an older service kept is read back by the tail's one rule (RC-LEAK-2, §6); a wrapped line of
+  the research tabs led by a group's first tab is drawn on the row's edge (RC-DR3-1: the group's leading gap kept, so
+  the row still wraps where a group starts, and that line's tabs moved back by the gap with a transform, which changes
+  no layout). **DR-4's container also sizes its list by its content** (RC-DR4-1, beyond "only lists under 330 px"):
+  on read-only Settings › Data locations at 1280 × 720 the "In effect" list moved from a 668 px row under its
+  description into a 277 px right column, stacked (the arrangement 1366 × 768 and 1550 × 830 already had), and
+  Import package…'s inline Details list at 320 widened from 90 to 254 px; both read as well or better, the read-only
+  pair is in checkpoint A's screenshots, and DR-4's regression keeps its synthetic 288, 351 and 720 px boxes (the
+  export aside and Import package… at 320 are held by the layout walks' gate, not by that regression).
 - **Pass condition:** each item's regression reproduces its defect first and passes after; LR1's gate is zero for the
   touched pages and states under the conditions the item touches; no page-specific code is added.
 - **Verified:** Chromium, the unit tests of each renderer and helper. **Not verified:** Firefox, until the Firefox
@@ -1205,6 +1236,11 @@ after the owner confirms the pilots' direction** there.
   run bar is drawn past its panel at 640 × 360 by 17 px (the display floor at 200 % zoom, a common condition; the
   accepted interim LR2G-CUT-1, LR2g's note): deleting the run bar's own minimum (5522-5527, above) here clears it
   before checkpoint A.)*
+  *(2026-12-08, the recheck of the integration, RC-GATE-2: **an open gate item.** No LR1 rule reads a control drawn in
+  a state where it must be hidden: LR2f's L2 variant drew Training's "Stop training / Keep training" at first use and
+  no walk line said so (LR2f's note). This step adds a state-to-visibility check on the pilot's known hidden controls
+  (each control a state hides, such as the stop pair with no run, read as not drawn at the walk's stops in that state,
+  by the browser's own hit test, never by a mark the page sets); LR4 extends it to the pages it moves.)*
 - **LR3b, Models search and detail, Results and Compare.** Exercises: the tools bar's search group
   (models_page.py:2332-2342; model_list.py:3792-3816) with Order wrapping whole and the declared stack; the detail
   header built by `model_name_html` (BACKLOG 99); the export aside's best-weights line (package_panel.py:1050-1076; 100
@@ -1287,17 +1323,27 @@ visual rollout does not start. The submission carries the checkpoint delivery li
 drawn past its panel's border at stacked widths and the document scrolls sideways to it (Training at 640 CSS px and
 below, Models and Diagnosis at 320; smaller overflows on Fine-tune, Settings and Datasets › Import package…); nothing
 is cut or out of reach. Checkpoint A shows it explicitly, with before and after screenshots at 640 × 360 and 320 × 568
-(the design review of LR2's `evidence/integrate2/design/`, DR-5), and asks the owner about it (below).
+(the design review of LR2's `evidence/integrate2/design/`, DR-5), and asks the owner about it (below). *Also shown
+(the recheck of the integration, 2026-12-08):* DR-4's read-only Settings › Data locations at 1280 × 720, before and
+after (the "In effect" list a 668 px row under its description, then a 277 px right column, stacked:
+`evidence/integrate2/design/after/settings_readonly_1280x720.png`,
+`evidence/integrate2/recheck/kvcap/settings_readonly_1280x720.png`);
+DR-2's Diagnosis under 200 % text (question 9); and, among what was not verified, a screen reader for A11Y-1 (the
+select's `aria-expanded`, read from the DOM in Chromium only).
 
 **Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission):
 
 1. **LR1c's adjacency reading** (A6, A3; LR1_FINDINGS): is D6's same-bar notice read as next to every control it
    names? If so, Training's Start and Continue… with Run name between them and their notice (A6, 124 findings) and
    Models' read-only Export (A3) move from the gate's `adjacency` to `reason-place`.
-2. **LR2d-GATE-1, the sliver rule in a scrolled region**: is `sliver` read at a region's top state only, as H01 makes the
-   cut the top state only ("scrolled down by any means … content passing its edge with the fade or the edge cue")?
-   About 28 lines stand known under this root (the Models detail scrolled by the walk's reveal, the family rows); if
-   every scroll state is to be read instead, the family rows go to LR3b. The gate's rule is unchanged until then.
+2. **LR2d-GATE-1, the sliver rule in a scrolled region**: the gate's `sliver` rule reads every scroll state a walk
+   reaches, and H01 cuts a region at its top state only ("scrolled down by any means … content passing its edge with
+   the fade or the edge cue"). Two readings, with what each means: (a) `sliver` at a region's top state only: the
+   about 28 lines known under this root (the Models detail scrolled by the walk's reveal, the family rows scrolled by
+   the tree's own `locate`) leave the gate, and a scrolled region's edge is read by the cue rule alone; (b) `sliver`
+   in every scroll state: those lines stay gate lines, and a scroll a page makes itself must land on a line, so the
+   family rows' fix goes to LR3b. The gate's rule is unchanged until the owner chooses (2026-12-08, reworded neutrally
+   by the recheck of the integration, RC-CPA-1).
 3. **LR2G-CUT-1's interim look** (the design review's DR-5): the unmoved pages drawn past their panel at 640 × 360 and
    320 × 568 (above), acceptable until LR3a, LR3b and LR4? The review recommends LR3a clearing Training's run bar at
    640 × 360 (17 px) before checkpoint A, Models in LR3b and the rest in LR4.
@@ -1318,6 +1364,17 @@ is cut or out of reach. Checkpoint A shows it explicitly, with before and after 
    right-aligned on a line of their own). It is not sticky. The review's polish proposal: one shared width for the two
    area buttons when stacked, Settings and the Stage hint on the left edge; and whether the two chips may fold into one
    summary line at 320 is the owner's call.
+8. **H01's look** (the skill's §2: "the new look, and what a band under the least should show, await the owner";
+   question 6 is the band under its least only; added by the recheck of the integration, RC-CPA-1): the band under a
+   region that holds the chevron, the chevron's mark and the fade over the last line, as LR2d draws them, shown at the
+   owner's windows (1850 × 960, 1550 × 830) and the floor (1280 × 720), each region at its top state and scrolled.
+   Accept the look, or name what changes.
+9. **DR-2, a known defect at a standard test condition, older than LR2** (added by the recheck of the integration,
+   RC-CPA-1): Diagnosis (clinical) under the browser's 200 % text at 1280 × 720 (WCAG 1.4.4) stays side by side in
+   three columns, its Patient phenotypes input region a sliver of about 20 px, the model line cut and Run Diagnosis out
+   of view; its panel minimums are px (diagnosis_panel.py:4385-4387), so `sideFits()` never sees them grow with the
+   text. Shown with its screenshot. Its fix is planned with Diagnosis' move in LR4, after the owner confirms the
+   pilots (LR4's note); being a confirmed defect, it could instead be fixed while checkpoint A waits. Which order?
 
 ### LR4: rollout and deletion
 
@@ -1339,7 +1396,8 @@ is cut or out of reach. Checkpoint A shows it explicitly, with before and after 
   *(2026-12-07, at the integration of LR1 and LR2: the gate's lines on pages outside the pilots, found by LR1's
   recheck walks (LR1_FINDINGS), go here with their pages: **T-A** (Test's ↻, Register this report and Start test dimmed
   with nothing tied; read-only, the locked ↻ with a control between it and its phrase), **S-A** (Settings' Data
-  locations read-only: Check and Save with a control between them and their phrase), **T4** (targets under 24 px
+  locations read-only: the locked Check and Save and their phrase not seen together when the control is brought into
+  view, the walk's line since LR1), **T4** (targets under 24 px
   meeting another: Diagnosis' Options, Settings' torch.compile row and Apply phrase, the Start phrases of Fine-tune
   and Test; the phrases' style with LR2c), **L5** (Settings' Data locations body cuts "Advanced: source ›" at its
   edge) and **S5** (Test read-only at 1366 × 768 and under: a body that scrolls with no focus stop in it); L5's and
@@ -1368,6 +1426,9 @@ is cut or out of reach. Checkpoint A shows it explicitly, with before and after 
   Settings' allocator and torch.compile rows (1280 × 640 to 1550 × 830) were the walk's `target-size` misjudgement, a
   target under its region's edge, gone since the integration's rule fix; Diagnosis' "Details ›" meeting the notice's
   link stays here.)*
+  *(2026-12-08, the recheck of the integration: **Datasets › Evaluation data import's refusals name server paths**
+  (D7, older than LR; §6's recheck note), a KG edge set's checkpoint by its whole path and the intake directory's
+  path: with the Datasets views' move.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
