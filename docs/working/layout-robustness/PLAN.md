@@ -851,6 +851,23 @@ the item that finds it.
   frame is focusable, its cue set by the pass, its row identity kept, its name column pinned only under §2's terms; the
   sticky header's room moves into the pass from model_list.py:2783-2795; `NOT_REGION`'s `.shep-rs-*` go
   (shell.py:1294-1295). The pass also observes `toggle` events.
+  *(Done 2026-12-08 on `wt/lr2cd`: `cutOf` asks, beside its title and box rules, for a text or value line the edge
+  would cut with less than half of it above (`sliverTop`, the line and any beside it go under whole) and for a
+  control seen above the edge whose tied words (`aria-describedby`, or the words' `data-for`) start right under it and
+  are not (`unitTop`, its field box goes under with them); brought into view by the browser's own scroll, the shared
+  caret room already brings such a line with its control (measured in the regression; no scroll margin of the pass's
+  was kept, none being reproduced as needed). The one frame: the pass reads each frame's table against its width and
+  marks its form (`data-shep-tbl`: `fit`, side by side `overflow: clip` with the header sticky to the area's region;
+  `x`, sideways with no height cap and a header that is not sticky; `region`, a frame that scrolls down too, the
+  declared `shep-tbl-region` or a page's own capped box); a sideways frame with no focus stop of its own is one (a
+  named region); the identity column is pinned only while under half the frame; a left cue (`data-shep-more-l`, after
+  a pinned column) joins the right one, the mask one layer per edge; the header's room is the pass's on every frame
+  and every focus stop in a table's rows takes it, so model_list's own script went. `NOT_REGION` keeps `.shep-rs-top`
+  only: Compare's own bar, deleted with Compare's box in LR3b; `.shep-rs-wrap` is a region again. A Details opened or
+  closed lays the page out (`toggle`). No page code added; the model list's header-room script is the one page copy
+  deleted, as this item says. Regression:
+  `test_a_regions_edge_never_leaves_a_sliver_keeps_a_unit_together_and_frames_its_tables`; the gate on the touched
+  pages: LR1_FINDINGS, "LR2d on `wt/lr2cd`".)*
 - **LR2e, the footer summary** (LR-D2, LR-S O10). `app._runtime_footer` (app.py:72-102) joins every issue into one
   mark (96-99): instead, an issue that limits what the reader can do keeps its consequence line, the others merge into
   one summary naming their kinds with a way to view each, and the versions go under its Details. No exception's raw

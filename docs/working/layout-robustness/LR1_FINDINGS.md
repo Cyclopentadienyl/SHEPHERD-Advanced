@@ -542,3 +542,112 @@ and DejaVu conditions are the regression's own stops, produced as an equivalent 
 and an injected style respectively); the other browser tests of `test_webui_shell` (headers, tables, cues and
 drawers that no rule of this item touches). The page "before" screenshots were not kept: the base's gate lines are
 the before record (`integrate1/logs/lines-final.json`).
+
+## LR2d on `wt/lr2cd` (2026-12-08)
+
+LR2d, scroll and cue (PLAN §7; LR-D3; R3, R13, R20, R21; the skill's §2 R-CUE, scroll regions and the sideways frame,
+§8), built on `wt/lr2cd` after LR2c (`d9b06af`), Chromium only. Commits: `ca20f54` (the shared cut, the unit, the
+table frame, the toggle, the regression), `a708985` (BACKLOG 101's walk, the skill), and the docs commit. Evidence:
+the lane's `evidence/lr2cd/` (`README.txt`, `logs/lr2d-*`, `shots/lr2d-*`). The gate's lines are compared line by line
+with the integration's (`integrate1/logs/lines-final.json`, `f660010`), pixel counts and generated ids normalised.
+
+**What the shared mechanism does now** (no page code added; one page copy deleted, as the item says):
+
+- *The text-line cut* (`shell.py` `cutOf`, beside `boxTop`, with `shows` and `lowestLine`): at a region's top, a text
+  or value line the edge would cut with less than half of it above goes under the edge whole, with any line beside it
+  the edge cuts so (`sliverTop`), under the fade or the edge cue alike (R-CUE "never a sliver"). The rules are asked in
+  turn until none moves the edge (`CUT_STEPS` 12), never past half the region.
+- *The control and its state line* (BACKLOG 101; Codex's recheck of `36c4f4d`, item 1): a control seen above the edge
+  whose tied words (`aria-describedby`, or the words' `data-for`) start right under it and are not seen goes under
+  with its field box (`unitTop`): the two are seen together, or neither. Brought into view by the browser's own scroll,
+  the shared caret room (`--shep-caret-room`) already brings that line with its control, at every offset the
+  regression walks, so no scroll margin of the pass's was kept (tried and dropped: not reproduced as needed).
+- *One table frame in two forms* (`.shep-tbl-wrap`; R20): the pass reads each frame's table against its width and marks
+  the form, `data-shep-tbl`: `fit` (side by side `overflow: clip`, no scroll container, so the header sticks to the
+  area's region), `x` (sideways, `overflow-y: hidden`, no height cap, its header not sticky; stacked, every table),
+  `region` (a frame that scrolls down too: the declared `shep-tbl-region`, the area's one region with its header sticky
+  in it, or a page's own capped box, Compare's, until LR3b). A sideways frame holding no focus stop of its own is one
+  (`tabindex`, a named `region`). Its identity column (a row's own header cell, else its first cell) is pinned only
+  while it takes less than half the frame (§2), opaque, with a hairline (X1).
+- *A cue on each side* (X2): a region scrolled sideways keeps `data-shep-more-l` while more lies on its left, drawn
+  after a pinned column (`--shep-tbl-pin-w`); the mask is one layer per edge, composed, so the foot's fade, the right's
+  and the left's hold together.
+- *The header's room* (R21): the pass keeps `--shep-tbl-head-h` on every frame (the header's height where it sticks,
+  else 0); rows, the tree's fold toggles and every focus stop in a table's rows take it as their scroll margin. The
+  model list's own script that set it (`model_list.py`, the `headRoom` lines) is deleted.
+- *`NOT_REGION`*: `.shep-rs-wrap` goes (the frame covers it: Results and Compare are cued and pinned by the pass);
+  `.shep-rs-top` stays, Compare's own sideways bar, which is no frame and goes with Compare's box in LR3b.
+- *`toggle`*: a native Details opened or closed lays the page out again (it changes no class and resizes nothing the
+  pass watched, so a region it grew kept no cue).
+
+**Regression.**
+`test_webui_shell.py::test_a_regions_edge_never_leaves_a_sliver_keeps_a_unit_together_and_frames_its_tables`: a page of
+the shared sheet and head script read by the gate's own rules (`sliver`, `scroll-cue`, `adjacency`, `sideways-scroll`,
+`scroll-relation`, `in-view`, `clipped`, and `region-nested` / `regions-per-area` over the walk's region list), at
+1280 × 720: three bodies whose content is moved past the edge a pixel (or three) at a stop, 48 stops, with prose, a
+summary list, a checkbox tied to its state line and a dimmed button with its phrase; a Details opened by a click; and
+a fitting table, a Results-like sideways table, one whose identity column is half its frame or more, and a frame
+declared its area's region. At `f660010` it fails (`logs/lr2d-regression-at-f660010.log`): 27 `sliver` lines, the box
+seen with its state line under the edge at 11 stops, no cue after the toggle, no left cue on three frames, rows'
+names lost sideways, the fitting table's header gone with its frame, the wide frame sticky and capped. After, it passes
+(`logs/lr2d-regression-after.log`). Screenshots: `shots/lr2d-harness-f660010/`, `shots/lr2d-harness-after/`.
+
+**The gate on the touched pages and states, line by line** (`tools/compare.py`):
+
+| Walk | Base | Now | Lines that changed, classified |
+|---|---|---|---|
+| layout walk, first use | 88 | 81 | gone: three `sliver` lines (Training's parameters "Set by you", L3; `#shep-settings-bd`'s field note at 1366 × 768, an integration sliver; `#shep-dl-bd`'s "Advanced: source ›" at 1550 × 830): **fixed** by the text-line cut; and LR2c's four (T4's phrases, the masked ↻) |
+| layout walk, empty | 148 | 146 | gone: Training's parameters and `#shep-settings-bd` slivers: **fixed** |
+| layout walk, configured | 83 | 80 | gone: `#shep-models-clinical-facts` "Disease" (the Load drawer at 1280 × 720, an integration sliver), `#shep-settings-bd`, Training's parameters: **fixed** |
+| layout walk, read-only | 38 | 34 | gone: `#shep-dl-bd` "Ontology and annotation files" at 1366 × 768 (the third integration sliver), Training's parameters: **fixed**; and LR2c's two phrase lines |
+| Import package…: the results box under any footer (BACKLOG 101, C3/L1) | 19 | **0, passes** | all 17 `sliver` and 2 `scroll-cue` lines gone: **fixed** by the shared cut, no page change. Its broken variant's last assertion is rewritten (`a708985`): Codex's own symptom, the box in view with its state line under the edge, was the old cut's sliver and no longer occurs in either order |
+| Import package…'s states | 17 | 15 | gone: the import body's two slivers at 1280 × 720: **fixed**; A8, A9, A10 stay (LR3c) |
+| Models' package states | 62 | 32 | gone: X1's eight `sideways-scroll` lines (the Results name column pinned) and X2's four left-cue lines: **fixed**; eighteen `sliver` lines of the detail body and the export aside at their top (L2): **fixed**; LR2c's three phrase lines. **New, moved:** two `sliver` lines at T1_results 1280 × 720 in the detail body ("CUDA, deterministic algorithms", a Results row), a stop its act scrolls to the Results (`reveal`): scrolled, the region gives its top cut back (H01) and its edge lands where the scroll puts it (`probes`: scrollTop 1010, no cut), here on a row the base stop's edge missed. Left: the family rows' ten slivers (`#shep-models-research-rows`, the tree scrolled to the chosen row by its own `locate`: a scrolled state too), S1 (below), A1/A5/H1 (LR3b) |
+| Models' grey views | 6 | 6 | none |
+| Datasets' states (partial and building, operator and read-only) | 76, 43, 15, 14 | 65, 41, 14, 12 | gone: every `sliver` line (the evaluation fields, the build body, the Sources side body): **fixed**; no new line (the rest is the assertion's summary line) |
+| Diagnosis' two short-window walks; the stop question | 3, 2; passes | 3, 2; passes | none (G1 on `#dx_reference_cohort`, LR2g's) |
+| The shared UI check at every page and size; the layout decision | 91; passes | 91; passes | the same G1 and G2 lines; five G1 lines name another thing under the list left open, as at the integration and in LR2c (G1, LR2g's) |
+| `test_webui_shell`'s region, cue, table and title walks, the two footer sweeps among them (22) | passed | passed | none |
+
+**The gate for this item.** Of the lines whose root is LR2d's: C3/L1 (BACKLOG 101) is gone and its test green; every
+top-state `sliver` line on the touched pages (L1, L2's detail and aside, L3/L4, the three integration slivers, the
+Datasets bodies) is gone; X1 and X2 are gone on every Results stop walked. No line of the item's rules is left at a
+region's top. **Left, each with its root:**
+
+- *Slivers in a scrolled region* (the Models family rows, ten lines, unchanged; T1_results, two lines, moved): the
+  region was scrolled by a page script (the tree's `locate`) or by the walk's own act (`reveal`), so its edge lies
+  where that scroll put it; the shared cut is the top state only (H01, the owner's direction of 2026-11-28: scrolled,
+  the region takes its room back and content passes its edge). The gate's `sliver` rule asks every state. **Open, for
+  the planner:** whether a scrolled region's edge must also never cut a line (the scroll that brings a row into view
+  stopping on a line, a page's `locate` in LR3b; or a shared rule), or the rule is the top state's.
+- *S1 and S4* (a Gradio checkbox block whose own box scrolls 1 px, taking PageDown and the wheel's first turn): neither
+  the frame nor the cut is its root; S1's line is unchanged. It waits for LR3b (the export aside) and LR3c (the import
+  body), or a shared rule for Gradio's blocks, which is not this item's.
+- *Test's read-only body* (`div.column.shep-test-bd` at 1366 × 768, 1280 × 720 and 1280 × 640: no focus stop the
+  keyboard scrolls it by): three `scroll-relation` lines, unchanged; a page region with no control in it, not a table
+  frame, so the frame's focus stop does not reach it (the known defect "Test's read-only body scrolling with no focus
+  stop in it", LR4).
+- *C1, C2, R2/R3, S3* (Compare): not walked by this lane's runs (the unit layer walks no Compare stop; LR1's
+  pass-condition walk does). Inferred from the code and the regression's region-form frame: Compare's box is cued
+  again by the pass (C2's "rows under its edge with no cue"), its rows' identity pinned; C1 (the detail's fade over a
+  gap at Compare) is unverified. R2/R3 and S3 are Compare's box itself, a second vertical region height-capped by its
+  page inside the detail's (`models_page.py:2557, 2628`): LR3b moves it onto the declared region form.
+
+**Page copies the shared frame replaces**, left in place and deleted with their pages (LR3, LR4): Results' shade
+(`models_page.py:2499-2502`, now under the shared cue), Compare's capped box, its words and bar and observers
+(`results_segment.py:1435-1476`, `models_page.py:2543-2553, 2625`) (LR3b); the pages' `overflow: visible` overrides of
+the frame (`models_page.py:2627` the tree, LR3b; `diagnosis_panel.py:4694`, `datasets_page.py:1116`, LR4), which the
+`fit` form now draws for them.
+
+**Ran once** (Chromium; `evidence/lr2cd/logs/lr2d-*`, each failure written as it happened, `tools/int1_eachfail.py`):
+the non-browser layer of the nine touched test files (424 passed, 166 browser tests skipped); the regression at
+`f660010` (fails) and after (passes); `test_webui_shell`'s 22 region, cue, table and title browser tests (passed);
+the layout walk in its four states; the shared UI check and the layout decision; the Models, Models export, model list
+browser tests (31 passed, 2 failed as above); Import package…'s states and the results box under any footer
+(the latter twice: once before its broken variant's assertion was rewritten, once after, passing); Diagnosis' three
+short-window walks (2 failed with the base's G1 lines, 1 passed); the Datasets states partial and building, operator
+and read-only. The first runs of the layout and UI walks in `-q` printed truncated lists and were run again in `-vv`.
+
+**Not run, and why:** Firefox (not installed here); LR1's pass-condition walk (Compare's stops, the conditions on the
+pilots); the Datasets states other than partial and building (no line of this item's rules at the base); the
+acceptance-size and read-only UI walks (the shared UI check's rules, run above).
