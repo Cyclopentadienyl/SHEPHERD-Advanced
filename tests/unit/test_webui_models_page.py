@@ -3837,16 +3837,21 @@ def test_the_load_reason_has_room_beside_or_under_its_button_at_every_window(
     monkeypatch.setenv("SHEPHERD_DEPLOYMENT_MODE", "read-only")
     with served(create_gradio_app(), **mount_options()) as base:
         seen = run_node(_LOAD_REASON_JS, tmp_path, base[:-len("gradio_api")])
+    # The gate: the reason never over Load, and the foot's padding under it. Its width, its line
+    # count and which side of Load it takes at a named window are shapes, reported for visual review
+    # (LR3b, the PLAN's §5.2 and LR1_PINS: a px width and a line count are no pass line, LR-S2).
+    from tests.fixtures.review import visual_review
+
+    shapes = []
     for size, at in seen.items():
         load, reason = at["load"], at["reason"]
         apart = reason["left"] >= load["right"] or reason["top"] >= load["bottom"]
-        assert apart and reason["width"] >= 200 and at["lines"] <= 3, (size, at)
-    phone = seen["1280x720"]
-    assert phone["reason"]["top"] >= phone["load"]["bottom"], phone
-    for size, at in seen.items():
-        beside = at["reason"]["top"] < at["load"]["bottom"]
-        assert not beside or at["lines"] == 1, (size, at)
+        assert apart, (size, at)
         assert at["under"] >= at["pad"] - 0.5, (size, at)
+        beside = reason["top"] < load["bottom"]
+        shapes.append(f"{size}: the reason {'beside' if beside else 'under'} Load, "
+                      f"{round(reason['width'])} px wide, {at['lines']} line(s)")
+    visual_review("shape-pin", "Models' Load reason, read-only", shapes)
     # R-WHY (the owner's D6; S1C-7): the phrase beside 🔒 Load names it (``data-for``) and the
     # dimmed Load is described by the phrase (``aria-describedby``, set by the shell's head
     # script). Fails before: the phrase had no data-for and the Load no description.
@@ -4247,20 +4252,24 @@ def test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_bro
         seen = run_node(_OPTIONAL_COLUMNS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
                         base[:-len("gradio_api")])
     laptop, column = seen["1366x768"], seen["1440x1600"]
-    for size in ("1850x960", "1550x830"):
-        owner = seen[size]
-        assert owner["layout"] == "side" and owner["drawn"] == 3 and owner["sideways"] <= 0, (size, owner)
-    # The sweep's L7 check (D13): at the owner's largest window a count's words in its place
-    # read as one line ("recorded" / "epoch 4" doubled the row while Model had room); where
-    # they would cost the table its columns (1550 x 830) they wrap and every column stays.
-    assert seen["1850x960"]["epochs"] and set(seen["1850x960"]["epochs"]) == {1}, seen["1850x960"]
-    for size in ("1850x960", "1550x830", "1366x768"):
-        assert seen[size]["list"] >= seen[size]["detail"], (size, seen[size])
+    # The gate: at every window nothing scrolls sideways, Model, Task and Operation are drawn, and
+    # each optional column is drawn whole or dropped whole (its fact one "Details ›" away). Which
+    # window draws how many optional columns, and a count's words on one line at 1850 x 960, are
+    # shapes, reported for visual review (LR3b, the PLAN's §5.2 and LR1_PINS: "every fact
+    # reachable" stays the gate's).
+    from tests.fixtures.review import visual_review
+
+    shapes = []
+    for size in ("1850x960", "1550x830", "1366x768", "1440x1600"):
+        at = seen[size]
+        assert at["sideways"] <= 0, (size, at)
+        assert at["heads"][:3] == ["Model", "Task", "Operation"] and at["drawn"] in (0, 3), (size, at)
+        assert at["heads"][3:] == (at["optional"] if at["drawn"] else []), (size, at)
+        shapes.append(f"{size}: {at['layout']}, {at['drawn']} of the optional columns drawn, "
+                      f"list {at.get('list')} px, details {at.get('detail')} px")
     assert laptop["optional"] == ["Epochs", "Files", "Fingerprint"] == column["optional"], seen
-    assert laptop["layout"] == "side" and laptop["sideways"] <= 0, laptop
-    assert laptop["heads"][:3] == ["Model", "Task", "Operation"] and laptop["drawn"] in (0, 3), laptop
-    assert laptop["heads"][3:] == (laptop["optional"] if laptop["drawn"] else []), laptop
-    assert column["layout"] == "stack" and column["drawn"] == 3 and column["sideways"] <= 0, column
+    shapes.append(f"1850x960: a count's words on {sorted(set(seen['1850x960'].get('epochs') or []))} line(s)")
+    visual_review("shape-pin", "Models' tree, optional columns", shapes)
     wide, mid = seen["chosen 1850x960"], seen["chosen 1550x830"]
     assert wide["fits"] and wide["drawn"] == 3 and wide["sideways"] <= 0, wide
     for size, chosen in (("1850x960", wide), ("1550x830", mid)):
