@@ -8704,6 +8704,38 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
         assert (rule, GATE) in by, (rule, by)
 
 
+#: Each stop's help bubble and the pointer as the walk measures it (`walk_ui`'s ``extra``).
+_AT_REST_JS = r"""() => { const b = document.getElementById('shep-help-bubble');
+  return { bubble: !!b && !b.hidden && b.style.visibility !== 'hidden',
+           hovered: [...document.querySelectorAll(':hover')].map((e) => e.id || e.className).filter(Boolean).slice(-1)[0] || null }; }"""
+
+
+def test_each_stop_is_measured_with_the_pointer_at_rest_and_no_help_bubble_open(tmp_path):
+    """LR1's WALK-POINTER-1 (the planner of 2026-12-08): a stop was measured wherever the last
+    click left the pointer, so a ⓘ or a phrase under it had its bubble open over the controls
+    around it, and a gate line under the bubble went unseen (Test's "↻" adjacency at 1280 x 640 at
+    first use, masked by the Run bubble). A stop whose step pins a chip's bubble by a click (the
+    walk waits for it drawn) is measured with the pointer at the window's corner and the bubble
+    closed, and the next stop too. Without the walk's rest step this stop's ``extra`` reads the
+    bubble open (shown by a variant of the walk, LR1_FINDINGS)."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import node_with_playwright, walk_ui
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    pin = [{"click": "#shep-chips button.shep-i"}, {"wait": "#shep-help-bubble:not([hidden])"}]
+    stops = [{"size": [1850, 960], "page": "training", "act": pin, "focus": False, "relations": False,
+              "toggles": False},
+             {"size": [1280, 640], "page": "test", "act": pin, "focus": False, "relations": False,
+              "toggles": False}]
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = walk_ui(base[:-len("gradio_api")], tmp_path, stops, extra_js=_AT_REST_JS)
+    for stop in seen:
+        assert stop["extra"]["bubble"] is False, stop["extra"]
+        assert "shep-i" not in str(stop["extra"]["hovered"]), stop["extra"]
+
+
 #: Each key-value list of `_kv_page`: its width, and each row's key and value boxes.
 _KV_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];

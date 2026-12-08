@@ -3626,6 +3626,18 @@ __TAB_WALK__
     if (stop.act) { await act(stop.act); }
     if (stop.diagnose) { await diagnose(stop.diagnose); }
     if (stop.open) { await drawer(stop.open, true); }
+    // **Each stop is measured with the pointer at rest and no help bubble open** (LR1's
+    // WALK-POINTER-1, the planner of 2026-12-08): the pointer a tab's or a step's click left on a
+    // ⓘ or a phrase opened its bubble over the controls around it (Test's Run bubble over "↻" at
+    // 1280 x 640 at first use), and the stop was measured with the bubble masking what it covered
+    // (the adjacency line of "↻"). The pointer goes to the window's top left corner (the brand: no
+    // control, nothing that hovers), a bubble its hover or a focus opened closes on its own, and
+    // one still drawn (pinned by a click) is closed by Escape, the bubble's own key, which goes no
+    // further while the bubble is drawn.
+    await page.mouse.move(1, 1);
+    const closed = (ms) => page.waitForFunction(() => { const b = document.getElementById('shep-help-bubble');
+      return !b || b.hidden || b.style.visibility === 'hidden'; }, null, { timeout: ms }).then(() => true, () => false);
+    if (!(await closed(1500))) { await page.keyboard.press('Escape'); await closed(3000); }
     // The condition applied once the stop's steps are taken (an injected style kept last, the
     // doubled type, the Chinese stand-ins), and the served fonts loaded before it settles.
     if (COND) { await page.evaluate((c) => window.__shepCondition.apply(c), COND); }

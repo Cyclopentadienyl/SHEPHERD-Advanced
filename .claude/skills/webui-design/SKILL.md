@@ -796,7 +796,8 @@ frame's middle and far end; a pinned column under half the frame), reflow-2d (at
 a picture scrolled sideways), floor (at or above the floor the page never scrolls sideways and, side by
 side, the frame never scrolls; its old branch below the floor is retired, and "no window drawn larger than itself", §1.1,
 is LR2g's), and settle (a stop is measured once three frames in a row are the same, read at every frame, and one that
-never holds still is a finding); and of the shared UI check, the page's sideways scroll, nested or doubled regions,
+never holds still is a finding; each stop is measured with the pointer at the window's corner and no help bubble open,
+so a bubble a click left open masks no line, WALK-POINTER-1); and of the shared UI check, the page's sideways scroll, nested or doubled regions,
 focus covered or under 3:1, a control the real Tab never reaches once the focus has gone round the page from its
 start (tab-reach, where the focus walk runs; a walk whose focus never goes round says it was not measured, never
 "never reached"), a select's option list the real Tab leaves drawn after the focus left it (left-open, at the stop
