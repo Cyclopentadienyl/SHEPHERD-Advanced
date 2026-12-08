@@ -473,7 +473,7 @@ def sources_words(preview: Any) -> str:
     words = f"{add} to add" + (f", {kept} already kept here" if kept else "")
     if preview.sources_bytes:
         words += f": {size_words(preview.sources_bytes)} in the source files folder"
-    return r.e(words)
+    return r.bound_html(words)
 
 
 def copy_words(preview: Any) -> str:
@@ -486,11 +486,11 @@ def copy_words(preview: Any) -> str:
     item = preview.item
     if preview.into and isinstance(item.size_bytes, int) and preview.need_bytes < item.size_bytes:
         words += ", the rest already here"
+    # Each size and its unit one piece, the line free to wrap after it (`renderers.bound_html`;
+    # DR-6: plain words parted "18" / "MB", and a ``nowrap`` phrase ran past the panel at 320).
     if isinstance(preview.free_bytes, int):
-        # The size and its unit one piece, the line free to wrap after it (`renderers.bound_html`;
-        # DR-6: a ``nowrap`` phrase ran past the panel at 320).
-        return r.e(words) + r.SEP + r.bound_html(f"{size_words(preview.free_bytes)} free here")
-    return r.e(words)
+        return r.bound_html(words) + r.SEP + r.bound_html(f"{size_words(preview.free_bytes)} free here")
+    return r.bound_html(words)
 
 
 def exported_html(preview: Any) -> str:
@@ -644,7 +644,7 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
         lines, not_added = _tied(not_added), ""
     elif not ticked and (add or off):
         lines += _tied(r.marked_line("neutral", pp.RESULTS_LEFT_OUT))
-    lines += (f'<p class="shep-pk-sub">{r.e(info)}</p>' if info else "") + not_added
+    lines += (f'<p class="shep-pk-sub">{r.bound_html(info)}</p>' if info else "") + not_added
     return pp.Box(True, True, lines + results_named_html(preview))
 
 

@@ -467,8 +467,9 @@ def _started(stamp: Any) -> str:
 
 
 def _sub(words: str) -> str:
-    """A note in the secondary text, at the measure."""
-    return f'<p class="shep-pk-sub">{r.e(words)}</p>'
+    """A note in the secondary text, at the measure, as a line draws words (`renderers.bound_html`:
+    a size and its unit, a date and its time, one unit each; DR-6)."""
+    return f'<p class="shep-pk-sub">{r.bound_html(words)}</p>'
 
 
 def _wrap(inner: str) -> str:
@@ -567,7 +568,7 @@ def _bytes_html(job: Optional[Mapping[str, Any]]) -> str:
             or not isinstance(done, int):
         return ""
     return (f'<div class="shep-pk-prog">{r.progress_bar_html(done, total)}'
-            f'<span class="shep-pk-sub">{r.e(size_words(done))} of {r.e(size_words(total))}'
+            f'<span class="shep-pk-sub">{r.bound_html(f"{size_words(done)} of {size_words(total)}")}'
             f"</span></div>")
 
 
@@ -1035,7 +1036,7 @@ def size_row(plan: Any, *, sources: bool, ancestors: bool = True,
     they are (`ExportPlan.total_bytes`, without the drive's margin), "674 MB, with the source
     files" while that box is ticked."""
     total = plan.total_bytes(sources, ancestors, results)
-    return ("Size", r.e(size_words(total) + (", with the source files" if sources else "")))
+    return ("Size", r.bound_html(size_words(total) + (", with the source files" if sources else "")))
 
 
 def sources_box(plan: Any, *, control: str) -> Box:

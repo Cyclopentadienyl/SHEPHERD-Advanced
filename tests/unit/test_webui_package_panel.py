@@ -599,9 +599,12 @@ def test_what_always_goes_is_said_by_each_form():
 
 
 def test_size_follows_the_boxes_as_they_are():
-    assert pp.size_row(_plan(), sources=False) == ("Size", "582 MB")
-    assert pp.size_row(_plan(), sources=True) == ("Size", "994 MB, with the source files")
-    assert pp.size_row(_plan(), sources=False, ancestors=False) == ("Size", "442 MB")
+    """The size the boxes as they are hold, the size and its unit one unit (DR-6, LR3c)."""
+    for kw, words in (({"sources": False}, "582 MB"), ({"sources": True}, "994 MB, with the source files"),
+                      ({"sources": False, "ancestors": False}, "442 MB")):
+        key, value = pp.size_row(_plan(), **kw)
+        assert (key, _plain(value)) == ("Size", words)
+        assert any(unit.startswith(words.split(",")[0]) for unit in _units(value)), value
 
 
 def test_the_source_files_box_says_its_files_or_why_it_cannot_be_ticked(monkeypatch):

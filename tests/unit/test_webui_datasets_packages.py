@@ -1524,17 +1524,6 @@ def _old_order(results_box):
     return drawn
 
 
-#: **The page untied, stood in** (TEST-VARIANT-1, lane CD's review: the results-box test had no
-#: positive broken variant): a head script served with the dashboard that takes the tie off the
-#: box's state line (its ``data-for``) wherever the page draws it, so the shared cut reads the box
-#: and its line as two things, as the page drew them before LR3c.
-UNTIED_HEAD = """<script>(() => {
-  const untie = () => document.querySelectorAll('.shep-pk-state[data-for]')
-    .forEach((e) => e.removeAttribute('data-for'));
-  new MutationObserver(untie).observe(document.documentElement, { childList: true, subtree: true });
-})();</script>"""
-
-
 def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser(
         tmp_path, monkeypatch):
     """Codex's recheck of 36c4f4d, item 1: with the footer's environment warnings on two lines
@@ -1556,10 +1545,12 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     one-issue footer. A box with nothing it can add, each result for its own cause (RV-C2), is
     judged by its markup (`test_the_results_box_by_case_unticked_by_default`).
 
-    Two broken variants, each one finding the walk must report: the box drawn in 36c4f4d's
-    order (`_old_order`, two issues): the first line under the box is the counts; and the page
-    untied (`UNTIED_HEAD`, four issues): the box in the form's view with its state line under
-    the body's edge."""
+    The broken variant, one finding the walk must report: the box drawn in 36c4f4d's order
+    (`_old_order`, two issues): the first line under the box is the counts. (TEST-VARIANT-1, a
+    variant with the tie taken off, stays open: a stood-in head script that unties the line, or that
+    moves the content so the body's edge falls between the box and its line, is not recut by the
+    shared pass when the walk measures, so it parts the box from its line tied or not and tells
+    nothing; PLAN §7, LR3c's note.)"""
     from src.api.services import packages
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
@@ -1617,12 +1608,10 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     shots = Path(os.environ.get("SHEP_PKG_SHOTS") or tmp_path / "shots") / "results-box"
     findings, problems, broken = [], [], {}
 
-    def walk(issues, folder, walked, head=""):
-        options = mount_options()
-        options["head"] = options.get("head", "") + head
+    def walk(issues, folder, walked):
         folder = tmp_path / folder
         folder.mkdir()
-        with served(stood_in_app(issues, monkeypatch), **options) as base, \
+        with served(stood_in_app(issues, monkeypatch), **mount_options()) as base, \
                 _install(state, world, mp):
             return walk_ui(base[:-len("gradio_api")], folder, walked,
                            extra_js=_BOX_JS, shots=shots / folder.name)
@@ -1641,9 +1630,6 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
                                           stop["extra"])
             assert [form.include_results for form in sent] == [False, True, False], (issues, sent)
             assert [form.package for form in sent] == [ps.LAB_A, ps.LAB_A, lab_b], (issues, sent)
-        # The broken variants. The page untied (a stood-in head script), under four issues.
-        broken["untied"] = [_box_findings(f"untied {stop['tag']}", stop["tag"], stop["extra"])
-                            for stop in walk(4, "untied", unchecked, UNTIED_HEAD)]
         # 36c4f4d's order, under two issues.
         mp.setattr(dp, "results_box", _old_order(dp.results_box))
         broken["old order"] = [_box_findings(f"old order {stop['tag']}", stop["tag"],
@@ -1651,23 +1637,26 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
                                for stop in walk(2, "old-order", unchecked)]
     assert not problems, "\n".join(problems)
     assert not findings, "\n".join(findings)
-    assert len(broken["old order"]) == 2 and len(broken["untied"]) == 2, broken
+    assert len(broken["old order"]) == 2, broken
     for lines in broken["old order"]:
         assert any("the first line under the box is not its state" in line for line in lines), lines
-    assert any("its state line is not" in line for lines in broken["untied"] for line in lines), \
-        broken["untied"]
 
 
 #: **What the package forms keep together at a narrow window** (the walk's ``extra``): each size
 #: with its unit in the panel's words (a number and "kB", "MB", "GB" or "TB" in one text node)
 #: whether both are on one line, each date with its time whether the date is whole on one line,
-#: and each of the panel's text lines that ends past the panel's inner edge.
+#: and each of the panel's text lines that ends past the panel's inner edge, but for a table's
+#: inside a frame that scrolls sideways (LR-S2: a table may keep its columns in a local sideways
+#: scroll; the shared walk's sideways rules judge that frame: its rows' identity in view, its cue).
 _NARROW_JS = r"""() => {
   const panel = document.querySelector('#shep-ds-pkg-panel');
   if (!panel || !panel.getClientRects().length) { return null; }
   const pr = panel.getBoundingClientRect(), edge = pr.right - 1;
   const rects = (node, at, end) => { const rg = document.createRange(); rg.setStart(node, at);
     rg.setEnd(node, end); return [...rg.getClientRects()].filter((x) => x.width > 0.5); };
+  const sideways = (el) => { for (let a = el; a && a !== panel; a = a.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(a).overflowX) && a.scrollWidth > a.clientWidth + 1) { return true; } }
+    return false; };
   const out = { sizes: [], dates: [], past: [] };
   const wk = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
   for (let n = wk.nextNode(); n; n = wk.nextNode()) {
@@ -1684,7 +1673,7 @@ _NARROW_JS = r"""() => {
       const r = rects(n, m.index, m.index + m[0].length);
       if (r.length) { out.dates.push({ words: m[0], oneLine: new Set(r.map((x) => Math.round(x.top))).size === 1 }); }
     }
-    for (const r of rects(n, 0, n.data.length)) {
+    for (const r of sideways(p) ? [] : rects(n, 0, n.data.length)) {
       if (r.right > edge) { out.past.push({ words: n.data.trim().slice(0, 40), right: r.right, edge }); }
     }
   }
@@ -1699,7 +1688,10 @@ def test_in_a_browser_the_package_forms_reflow_at_320_css_px(tmp_path, monkeypat
     the page never sideways) and the relations a reader needs: every size with its number and its
     unit on one line ("6.2" / "GB free" before), every date whole on a line (a ``nowrap`` date and
     time ran past the panel), and no line of the panel past its edge (the panel's own 10em key
-    column, the packages table's column floors)."""
+    column). The packages table keeps no column floor of its own: where its columns do not fit
+    it scrolls sideways in its frame with its rows' identity in view (the shared walk's
+    ``sideways-scroll``, a finding at df0c96d: the name's 9em floor took half the frame and the
+    name went out of view)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
         UI_RULES_UNFOCUSED,
