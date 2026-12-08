@@ -590,9 +590,14 @@ LOOK_JS = r"""
      cut, sits in the tablist, or could be taken for a control (a role, a
      focus stop, a link or button, a live region, the pointer's hand). */
   const stageHint = () => {
-    const row = document.querySelector('#shep-research-nav > .tab-wrapper');
-    const hint = row && row.querySelector(':scope > .shep-stage');
-    if (!hint || !drawn(hint) || !shown(hint)) { return null; }
+    let row = document.querySelector('#shep-research-nav > .tab-wrapper');
+    let hint = row && row.querySelector(':scope > .shep-stage');
+    if (!hint || !drawn(hint) || !shown(hint)) {
+      // The compact navigation (the shell's LR2i) says the stage beside its control, in its bar.
+      row = document.querySelector('#shep-cnav .shep-cnav-bar');
+      hint = row && row.querySelector(':scope > .shep-cnav-stage');
+      if (!hint || !drawn(hint) || !shown(hint)) { return null; }
+    }
     const r = hint.getBoundingClientRect(), w = row.getBoundingClientRect();
     const tabs = [...row.querySelectorAll('[role="tab"]')].filter(drawn).map((t) => t.getBoundingClientRect());
     const CONTROL = 'a, button, input, select, textarea, [role], [tabindex], [aria-live], [contenteditable]';
@@ -3396,7 +3401,8 @@ UI_WALK_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, EXTRA = __EXTRA_JS__, HEADERS = __HEADERS__,
-      SCALE = __SCALE__, PATHS = __PATHS__, CONDITION_JS = __CONDITION_JS__, COND = __CONDITION__;
+      SCALE = __SCALE__, PATHS = __PATHS__, CONDITION_JS = __CONDITION_JS__, COND = __CONDITION__,
+      TAB_LABELS = __TAB_LABELS__;
 __SCROLL_WALK__
 __TOGGLE_WALK__
 __TAB_WALK__
@@ -3548,8 +3554,24 @@ __TAB_WALK__
   // opener is (LR2g: the header reflows with the window since no floor draws it 864 px wide, and a
   // forced click right after a resize from 320 x 180 to 462 x 240 landed where the layout pass was
   // about to move Settings from, so Settings was never opened).
+  // **In the compact navigation** (the shell's LR2i: the header's full rows kept laid out but hidden
+  // where it has no room for them), the page is opened as a reader opens it there: the control,
+  // then its list's item, named as its tab is (`shell.LABELS`), which works the same tab button
+  // (`shell.COMPACT_NAV`).
+  const tabShown = (sel) => page.$eval(sel, (b) => b.getClientRects().length > 0
+    && getComputedStyle(b).visibility === 'visible').catch(() => false);
   const open = async (id) => {
     await settle();
+    if (!(await tabShown(button(id))) && !(await tabShown('#shep-tab-research-button'))
+        && await tabShown('#shep-cnav-btn')) {
+      if (!(await page.$(button(id) + '[aria-selected="true"]'))) {
+        if (!(await page.$('#shep-cnav-btn[aria-expanded="true"]'))) { await page.click('#shep-cnav-btn'); }
+        await page.locator('#shep-cnav-list').getByRole('button', { name: TAB_LABELS[id], exact: true }).click();
+        await page.waitForSelector(button(id) + '[aria-selected="true"]', { state: 'attached' });
+      }
+      await idle();
+      return;
+    }
     if (!(id === 'clinical' || id === 'settings')
         && !(await page.$('#shep-tab-research-button[aria-selected="true"]'))) {
       await page.click('#shep-tab-research-button', { force: true });
@@ -3843,6 +3865,8 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
             condition["profile"] = str(Path(tmp_path) / "profile")
             here = tempfile.gettempdir()
             condition["socketDir"] = here if len(here) <= 48 else "/tmp"
+    from src.webui.shell import LABELS as TAB_LABELS  # the tabs' names: the compact list's items
+
     script = (UI_WALK_JS.replace("__SCROLL_WALK__", SCROLL_WALK_JS)
               .replace("__TOGGLE_WALK__", TOGGLE_WALK_JS)
               .replace("__TAB_WALK__", TAB_WALK_JS)
@@ -3853,7 +3877,8 @@ def walk_ui(page_url: str, tmp_path: Path, stops: list[dict[str, Any]], *,
               .replace("__HEADERS__", json.dumps(headers) if headers else "null")
               .replace("__SCALE__", json.dumps(device_scale))
               .replace("__CONDITION_JS__", json.dumps(CONDITION_JS))
-              .replace("__CONDITION__", json.dumps(condition)))
+              .replace("__CONDITION__", json.dumps(condition))
+              .replace("__TAB_LABELS__", json.dumps(TAB_LABELS)))
     plan = tmp_path / "stops.json"
     plan.write_text(json.dumps(shot_dirs(stops, shots, state, condition)), encoding="utf-8")
     args = [page_url, str(plan)] + ([str(shots)] if shots else [])
@@ -4071,6 +4096,8 @@ WALK_PARTS = {
     "the walk's steps": ("shep-chips", "shep-chip", "shep-dx-results-body", "shep-dx-run-btn"),
     "the conditions (LR1e, `CONDITION_JS`)": ("shep-rt", "shep-condition-style", "shep-condition-type",
                                               "shep-condition-none"),
+    "the compact navigation (LR2i): its control, its list and the stage beside it": (
+        "shep-cnav", "shep-cnav-btn", "shep-cnav-list", "shep-cnav-bar", "shep-cnav-stage"),
 }
 
 

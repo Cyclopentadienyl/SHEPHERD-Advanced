@@ -231,9 +231,6 @@ SHELL_CSS = """
   --shep-tab-selected-line: var(--shep-accent); --shep-tab-selected-text: var(--shep-accent-text);
   --shep-focus-ring: var(--shep-accent-600);
   --shep-control-border: var(--shep-grey-500); --shep-control-border-hover: var(--shep-grey-600);
-  /* The chevron in a cut band (H01; the edge cue below): a non-text mark, 3:1 on every surface
-     a scroll region stands on. */
-  --shep-more-mark: var(--shep-grey-500);
   --shep-disabled-bg: var(--shep-grey-50); --shep-disabled-border: var(--shep-grey-200);
   --shep-disabled-text: var(--shep-grey-600);
   /* The one type scale (the WebUI skill's §2): a region's title, body and
@@ -253,9 +250,14 @@ SHELL_CSS = """
   /* A field row's two measures (D03, `.shep-field-row`): a select's or text box's box, 39 px and
      its 1 px border each side, and the room Gradio's padded block leaves under it. */
   --shep-field-box-h: 41px; --shep-field-pad-b: 10px;
-  /* The room every scroll region keeps under what it brings into view (R-25): a line of a text
-     box (21 px) and a little more. */
-  --shep-caret-room: 32px;
+  /* The room every scroll region keeps under what it brings into view (R-25; LR2j): one and a
+     half of a region's lines (Gradio's line height, 1.5 of the body size), the most the region's
+     fade reaches over its last lines (R-CUE, the shell's `fadeAt`), and a step of the spacing
+     scale more: a text box's next line has room (R-25), and a control the focus brings into view
+     is never under the cue (LR-S2 §3). In the body size, so it grows with the reader's text (LR-S
+     O4): 38 px at the default 16 px; the fixed 32 px it was left a focused control under a fade of
+     about 68 px at the browser's 32 px text. */
+  --shep-caret-room: calc(2.25 * var(--shep-body-size) + var(--shep-space-1));
   /* **The spacing scale and the text layout** (the WebUI skill's §2; the text brief's §6): one
      scale; a panel's one content edge; the gap inside a group and between groups; the measure
      of prose (56 characters of its own size: about 73 a line); unitless line heights for text
@@ -498,6 +500,137 @@ body { color: var(--shep-text); }
 #shep-research-nav > .tab-wrapper > .shep-stage > .shep-stage-v {
   font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); color: var(--shep-text);
 }
+
+/* ---------------------------------------------------------------- the compact navigation (LR2i) */
+/* **The same navigation, presented compactly** (LR-S2 §2; the shell's `layout()` sets
+   ``shep-nav-compact`` while the header has no room for its full form, from that form's own
+   widths): one control (``#shep-cnav-btn``) names the area and the page shown, the stage hint beside
+   it, and opens the list of every area and page (``#shep-cnav-list``), whose items work the same tab
+   buttons. The header is then one grid over the page: the brand, the control and the chips on one
+   row while it holds them (the pass's ``shep-cnav-brand-alone`` and ``shep-cnav-chips-alone`` give
+   the brand, then the chips, a line of their own where it does not), the open list under them in
+   the flow, so it covers nothing, and the page shown in the rest (side by side the frame keeps the
+   window's height, LR2g, and the page's row takes what the header leaves). Its sizes are the full
+   form's: the 16 px inset, the 36 px least control and the tokens. */
+#shep-cnav { display: none; }
+#shep-shell.shep-nav-compact {
+  display: grid !important; grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas: "brand nav chips" "list list list" "page page page";
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+#shep-shell.shep-nav-compact.shep-cnav-brand-alone {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "brand brand" "nav chips" "list list" "page page";
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+#shep-shell.shep-nav-compact.shep-cnav-chips-alone {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "brand nav" "chips chips" "list list" "page page";
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+#shep-shell.shep-nav-compact.shep-cnav-brand-alone.shep-cnav-chips-alone {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "brand" "nav" "chips" "list" "page";
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+}
+/* The header's ground under every row above the list (a box of the grid's own, no node). */
+#shep-shell.shep-nav-compact::before {
+  content: ""; grid-column: 1 / -1; grid-row: 1 / list-start;
+  background: var(--shep-panel); border-bottom: 1px solid var(--shep-border);
+}
+#shep-shell.shep-nav-compact > #shep-nav, #shep-shell.shep-nav-compact #shep-cnav { display: contents; }
+#shep-shell.shep-nav-compact #shep-nav > .tabitem { grid-area: page; }
+#shep-shell.shep-nav-compact #shep-brand {
+  grid-area: brand; align-self: center; position: static; height: auto; min-height: var(--shep-row1-h);
+  padding: 0 0 0 16px !important; background: none !important;
+}
+#shep-shell.shep-nav-compact .shep-cnav-bar {
+  grid-area: nav; align-self: center; display: flex; flex-wrap: wrap; align-items: center;
+  column-gap: 12px; row-gap: 2px; min-width: 0; padding: 5px 0 5px 16px;
+}
+#shep-shell.shep-nav-compact #shep-chips {
+  grid-area: chips; align-self: center; justify-self: end; position: static; height: auto;
+  max-width: 100%; padding: 5px 16px !important;
+}
+/* On a line of its own the chips start on the header's edge (D10), under the control. */
+#shep-shell.shep-nav-compact.shep-cnav-chips-alone #shep-chips { justify-self: start; padding-top: 0 !important; }
+#shep-shell.shep-nav-compact .shep-chips { flex-wrap: wrap; row-gap: 4px; }
+/* **The chips' short words** (`chips.Chip`'s ``short``): the state's words with the chip's mark
+   and its ⓘ, the whole words kept for a screen reader (the shared visually hidden box, `.shep-vh`'s),
+   still laid out, so the pass reads their width; a short word wraps inside its chip before it
+   would run past the line. */
+.shep-chip-short { display: none; }
+#shep-shell.shep-nav-compact .shep-chip { white-space: normal; }
+#shep-shell.shep-nav-compact .shep-chip-short { display: inline; min-width: 0; overflow-wrap: anywhere; line-height: var(--shep-lh-compact); }
+#shep-shell.shep-nav-compact .shep-chip-text {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* **The full form's rows, kept laid out and hidden** (sight, pointer, keyboard and assistive
+   technology): their tabs stay the ones the list's items work, and the pass reads their widths,
+   each tab as wide as its words, in a box that clips them so they widen nothing. */
+#shep-shell.shep-nav-compact #shep-nav > .tab-wrapper,
+#shep-shell.shep-nav-compact #shep-research-nav > .tab-wrapper {
+  position: absolute !important; top: 0; left: 0; width: 1px; height: 1px !important; overflow: hidden;
+  visibility: hidden; pointer-events: none;
+}
+#shep-shell.shep-nav-compact #shep-nav > .tab-wrapper > .tab-container,
+#shep-shell.shep-nav-compact #shep-research-nav > .tab-wrapper > .tab-container {
+  flex: none !important; width: max-content !important; min-width: max-content !important;
+  flex-wrap: nowrap !important; white-space: nowrap;
+}
+#shep-shell.shep-nav-compact :is(#shep-nav, #shep-research-nav) > .tab-wrapper button[role="tab"] { flex: none !important; }
+/* The control: the area's name over the page's, a mark that turns while its list is open; a
+   box of the level-1 switch's border and radius, so it reads as the header's own control. */
+#shep-shell .shep-cnav-btn {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 36px; padding: 3px 12px;
+  border: 1px solid var(--shep-border-2); border-radius: 9px; background: #fff; color: var(--shep-text);
+  text-align: start; cursor: pointer;
+}
+#shep-shell .shep-cnav-btn:hover { background: var(--shep-tab-hover-bg); }
+#shep-shell .shep-cnav-btn:focus-visible, #shep-shell .shep-cnav-item:focus-visible {
+  outline: 2px solid var(--shep-focus-ring) !important; outline-offset: 2px; box-shadow: none;
+}
+#shep-shell .shep-cnav-words { display: flex; flex-direction: column; min-width: 0; line-height: var(--shep-lh-compact); }
+#shep-shell .shep-cnav-area { font-size: var(--shep-key-size); color: var(--shep-muted); }
+#shep-shell .shep-cnav-area:empty { display: none; }
+#shep-shell .shep-cnav-page { font-size: var(--shep-body-size); font-weight: 600; overflow-wrap: anywhere; }
+#shep-shell .shep-cnav-mark {
+  flex: none; width: 0.45em; height: 0.45em; margin: 0 0.15em 0.25em; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(45deg);
+}
+#shep-shell .shep-cnav-btn[aria-expanded="true"] .shep-cnav-mark { margin: 0.25em 0.15em 0; transform: rotate(-135deg); }
+/* The stage beside the control, in the full form's hint's look: plain text, no control. */
+#shep-shell .shep-cnav-stage {
+  margin: 0; font-size: var(--shep-key-size); color: var(--shep-muted); line-height: var(--shep-lh-compact); cursor: default;
+}
+#shep-shell .shep-cnav-stage > .shep-stage-v { font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); color: var(--shep-text); }
+/* The open list, in the flow under the header: the areas, Research's stages and each stage's
+   groups side by side while a line holds them, one under another where it does not (the
+   browser's wrap); the research area and its stages labels, the items full width of their
+   column, the page shown marked by the accent bar, the accent text and the strong weight
+   (``aria-current``). */
+#shep-shell.shep-nav-compact .shep-cnav-list:not([hidden]) {
+  grid-area: list; display: block; padding: 8px 16px 12px; background: var(--shep-panel);
+  border-bottom: 1px solid var(--shep-border);
+}
+#shep-shell .shep-cnav-list ul { list-style: none; margin: 0; padding: 0; }
+#shep-shell .shep-cnav-areas { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 32px; }
+#shep-shell .shep-cnav-stages { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 24px; }
+#shep-shell .shep-cnav-group + .shep-cnav-group { margin-top: 8px; }
+#shep-shell .shep-cnav-label, #shep-shell .shep-cnav-sublabel {
+  margin: 0; padding: 8px 12px 2px; font-size: var(--shep-key-size); color: var(--shep-muted); line-height: var(--shep-lh-compact);
+}
+#shep-shell .shep-cnav-label { font-weight: var(--shep-weight-strong); color: var(--shep-text-2); }
+#shep-shell .shep-cnav-item {
+  display: block; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 6px;
+  background: none; color: var(--shep-text-2); font-size: var(--shep-body-size); font-weight: 400;
+  line-height: var(--shep-lh-compact); text-align: start; cursor: pointer;
+}
+#shep-shell .shep-cnav-item:hover:not([aria-current="page"]):not(:disabled) { background: var(--shep-tab-hover-bg); color: var(--shep-text); }
+#shep-shell .shep-cnav-item[aria-current="page"] {
+  color: var(--shep-tab-selected-text); font-weight: 600; box-shadow: inset 3px 0 0 var(--shep-tab-selected-line);
+}
+#shep-shell .shep-cnav-item:disabled { color: var(--shep-muted); cursor: default; }
 
 /* ---------------------------------------------------------------- tab panels */
 #shep-nav > .tabitem, #shep-research-nav > .tabitem { padding: 0 !important; border: 0 !important; background: none !important; }
@@ -1685,8 +1818,11 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
    gap above it instead (``data-shep-more-cut``: the shell's ``recut`` gives its foot that much, a
    footer after it staying put) and draws this cue; so does one whose edge falls in a gap a field's
    box starts in, above that box (its ground would hide the cue). The cut is the region's top
-   state only: scrolled down, the region gives that room back and is its column's whole height
-   (the chevron below goes with it). A fade sideways
+   state only: scrolled down, the region gives that room back and is its column's whole height.
+   **Nothing of the cue lies outside the region** (LR-S2 §3, 2026-12-08; LR2j): no row is kept for
+   a cue and no chevron is drawn in the room a cut gives up (H01's chevron, retired); the fade and
+   this edge cue are the region's own layers (its mask, its inset shadow), so they cover nothing
+   beside it, and its own scrollbar is never hidden here. A fade sideways
    stays. The cue is drawn on whatever region ``fadeOf`` marks, whatever else styles it: a
    ``gr.HTML`` block's container rule (Gradio's ``.hide-container…:not(.fullscreen)``, three classes)
    clears every block's shadow, so the cue's shadow is ``!important`` (it was never drawn on a
@@ -1696,24 +1832,6 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
   box-shadow: inset 0 -1px 0 var(--shep-border-2), inset 0 -16px 12px -12px rgba(20, 24, 40, .16) !important;
 }
 [data-shep-more][data-shep-more-edge]:not([data-shep-more-x]):not([data-shep-more-l]) { -webkit-mask-image: none; mask-image: none; }
-/* **A chevron in the band a cut gives up** (H01, the owner's direction of 2026-11-28: in the
-   blank band under the edge cue's shadow, a downward chevron; scrolled down, it goes and the band's
-   room shows content). The shell's cue pass draws it where a region at its top has a cut that
-   holds it, its height with ``--shep-more-gap`` (a step of the spacing scale) clear above and
-   below it (6 + 2 x 4 = 14 px; H01's review, R1, 2026-11-28: no longer the spacing scale's 16 px),
-   and more below, in the middle of the band, as background layers of the box the band lies in
-   (``data-shep-more-host``; the region's own box cannot paint its margin, and a scroll region
-   clips what it holds): two strokes of the one mark colour, 12 px by 6 px, at 45 degrees, no
-   plate, no motion, nothing to press. Its place is the pass's; its look is here. */
-:root {
-  --shep-more-gap: var(--shep-space-1);
-  --shep-more-mark-w: 12px; --shep-more-mark-h: 6px;
-  --shep-more-chev:
-    linear-gradient(to top right, transparent calc(50% - 1.5px), var(--shep-more-mark) calc(50% - .5px),
-                    var(--shep-more-mark) calc(50% + .5px), transparent calc(50% + 1.5px)),
-    linear-gradient(to top left, transparent calc(50% - 1.5px), var(--shep-more-mark) calc(50% - .5px),
-                    var(--shep-more-mark) calc(50% + .5px), transparent calc(50% + 1.5px));
-}
 /* **A box folded** (`FOLD`, OPS-FIX-N1): its column has not the room for it whole beside the region
    at its floor (`FOLD_FLOOR`), so its long parts are not drawn; the box's own details hold them. */
 [__FOLDED__] .__FOLD_PART__ { display: none !important; }

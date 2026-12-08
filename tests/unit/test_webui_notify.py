@@ -513,7 +513,11 @@ def test_in_a_browser_an_unexpected_exception_shows_no_text_of_its_own(tmp_path)
         (toast,) = seen[id_]["toasts"]
         assert "error" in toast["cls"] and toast["role"] == "status", toast
         assert _said(toast["text"]).endswith(f"Unexpected error while processing. {words}"), toast
-    assert _said(seen["t-act"]["line"]).startswith("✕ Unexpected error while processing."), seen["t-act"]
+    # The line leads with the shared mark of an error (`renderers.STATUS_MARKS`), whatever its shape.
+    from src.webui.components.renderers import STATUS_MARKS
+
+    error = STATUS_MARKS["error"][0]
+    assert _said(seen["t-act"]["line"]).startswith(f"{error} Unexpected error while processing."), seen["t-act"]
     assert seen["t-solo"]["other"] == "other" and seen["t-many"]["other"] == "other"
     assert seen["t-many"]["line"] == seen["t-act"]["line"]           # no line: as it was
     assert seen["t-poll"]["toasts"] == [] and seen["t-poll"]["other"] == "other"

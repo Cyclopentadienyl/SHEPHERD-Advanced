@@ -375,17 +375,22 @@ def test_the_footer_keeps_what_limits_the_reader_and_summarises_the_rest(monkeyp
     if count == 0:
         assert lines == [webui_app.RUNTIME_OK] and "shep-st" not in html
         return
+    # Each line leads with the shared mark of a condition to watch (`renderers.STATUS_MARKS`, the
+    # one every status line draws), whatever its shape (LR-S2's test rule: no symbol pinned).
+    from src.webui.components.renderers import STATUS_MARKS
+
+    warn = STATUS_MARKS["warn"][0]
     cuda = "No CUDA device visible: GPU training is unavailable. Check the driver and CUDA libraries."
-    assert lines[0] == f"▲ {cuda}", lines
+    assert lines[0] == f"{warn} {cuda}", lines
     assert "torch is built for CUDA 13.0." in details
     if count == 1:
         assert len(lines) == 1
         return
     assert len(lines) == 2, lines
     if count == 2:
-        assert lines[1] == "▲ Also: slower PyG kernels.", lines
+        assert lines[1] == f"{warn} Also: slower PyG kernels.", lines
     else:
-        assert lines[1] == ("▲ Also: slower PyG kernels, the CPU vector index and the GPU vector "
+        assert lines[1] == (f"{warn} Also: slower PyG kernels, the CPU vector index and the GPU vector "
                             "backend unavailable."), lines
         for name in ("Slower PyG kernels", "The CPU vector index", "The GPU vector backend"):
             assert f">{name}</dt>" in details, name

@@ -1054,6 +1054,12 @@ const SIZES = [[1850, 960], [1280, 1280], [1440, 1600]];
       return { layout: document.documentElement.getAttribute('data-shep-layout'),
                shown: getComputedStyle(back).display !== 'none',
                backLines: back.offsetParent ? lines(back) : 0,
+               // Its words' one-line width and the room the title gives it: read with its own
+               // wrap held off for the measure alone, put back before anything is painted.
+               backOne: (() => { const was = back.style.whiteSpace; back.style.whiteSpace = 'nowrap';
+                 const w = back.scrollWidth; back.style.whiteSpace = was; return w; })(),
+               backRoom: title.clientWidth - parseFloat(getComputedStyle(title).paddingLeft)
+                 - parseFloat(getComputedStyle(title).paddingRight),
                backWhole: back.scrollWidth <= back.clientWidth && back.scrollHeight <= back.clientHeight,
                backIn: bb.left >= tb.left - 0.5 && bb.right <= tb.right + 0.5,
                backHeight: Math.round(bb.height), past,
@@ -1077,7 +1083,8 @@ def test_back_to_the_list_keeps_its_words_on_one_line_in_a_stacked_drawer(
     lines at 1280 x 1280. In a real browser (skipped without Node and
     Playwright), the drawer open for an operator and a file chosen: stacked
     (1280 x 1280, the display floor's width, and 1440 x 1600; 760 x 1000 and
-    390 x 844, where it was found, are below the floor) the button keeps its words on one line, whole,
+    390 x 844, where it was found, are below the floor) the button's words wrap only where no line
+    of the title can hold them (LR-S2, 2026-12-08: never a line count pinned), whole,
     inside its box and the title, taking a line of its own when the name and
     chip leave it no room; every word of the title inside it; nothing scrolls
     sideways. Side by side at 1850 x 960, unchanged: no button, the chip
@@ -1097,7 +1104,10 @@ def test_back_to_the_list_keeps_its_words_on_one_line_in_a_stacked_drawer(
     assert set(seen) == {"1280x1280", "1440x1600"}
     for size, got in seen.items():
         assert got["layout"] == "stack" and got["shown"], (size, got)
-        assert got["backLines"] == 1 and got["backWhole"] and got["backIn"], (size, got)
+        # Its words wrap only where no line of the title can hold them (LR-S2's test rule: no line
+        # count pinned; V-23's defect was a button squeezed beside the name, three lines in 57 px).
+        assert got["backLines"] == 1 or got["backOne"] > got["backRoom"] + 0.5, (size, got)
+        assert got["backWhole"] and got["backIn"], (size, got)
         assert got["past"] == [], (size, got)
         # Its 32 px box is a shape (the PLAN's §5.2, LR1f): reported, never failed; its words
         # whole and inside it are the gate's (above).

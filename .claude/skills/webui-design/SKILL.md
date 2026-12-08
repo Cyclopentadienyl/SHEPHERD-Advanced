@@ -5,6 +5,9 @@ description: Design rules and the review workflow for the SHEPHERD-Advanced Grad
 
 # WebUI design rules
 
+**LR-S2 is in force** (2026-12-08, the owner's second supplement agreed with Codex, PLAN §2); where a line below differs,
+LR-S2 wins.
+
 The rules every WebUI change follows, the author's and the reviewer's alike. They come from the owner's
 requirements (BACKLOG 27), the GB10 WebUI acceptance and recheck (2026-10-24/25), and a research pass over design
 systems, Gradio, ML tools, clinical decision-support guidance and agent review workflows
@@ -148,14 +151,27 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   neither. Words kept for a screen reader are no line. Where its last line in view would be a title (a
   heading or a field's label) with every control it heads under the edge, the region ends in the gap above that
   title, with the edge cue. A group title is drawn as a heading so that rule can see it. That cut is the region's
-  top state only (H01, the owner's direction of 2026-11-28): a band that holds the chevron, its height with a step
-  of the spacing scale clear above and below it (`--shep-more-gap`; 14 px, a least of the mark's own, never a
-  figure of its own), shows a small downward chevron in its middle, under the region, while more lies below (one
-  mark token at 3:1, no plate, no motion, nothing to press or focus; drawn on the band's own ground by the shared
-  pass, never a node); scrolled down by any means, the chevron goes and the region takes the band's room back in
-  the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or the edge
-  cue; back at its top the cut is measured again from what it holds now, read as at its top (a scrollTop of 1 px
-  sets the same cut as 0, once). The new look, and what a band under the least should show, await the owner.
+  top state only (H01, the owner's direction of 2026-11-28): scrolled down by any means, the region takes the room
+  back in the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or
+  the edge cue; back at its top the cut is measured again from what it holds now, read as at its top (a scrollTop
+  of 1 px sets the same cut as 0, once). **No row is reserved for the cue** (LR-S2 §3, the owner's second
+  supplement of 2026-12-08, retiring H01's chevron and the band that held it; LR2j): the cue is the region's own
+  fade or edge cue, drawn inside its box, and nothing of it lies outside the region; the room a cut gives up is the
+  cut rule's alone (a line, a title, a box or a control with its words kept whole), never widened for a mark, and
+  holds nothing; no field is squeezed to fit a cue. The cue follows the real state: drawn while more lies below,
+  gone at the bottom and when nothing overflows, and laid out again when the content changes (a toggle, new
+  content, a resize, the text size). It covers no text in use, no control and no focus: at a region's top state no
+  fade is drawn where it would reach a control or a field's own words (its label, its note, the words tied to a
+  control), the cue there being the edge cue, drawn under the content, and a control or a line of a field's own
+  words the edge cuts going under it whole (`shell.py` `covered`, `cutOf`; LR2j's review); scrolled, content passes
+  the edge under the fade, and the room every region keeps under what it brings into view (`--shep-caret-room`, in
+  the body size) is more than the fade's reach, so a control the focus brings into view is never under it. The room
+  a cut gives up is blank at the top state and given back on scroll; whether it stays is the owner's (checkpoint A,
+  question 10). Where a clearer cue is needed, the owner judges from real screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
+  set proves nothing) and, only if asked, an arrow along the existing edge that covers no text, control or focus
+  ring (aria-hidden and not focusable, or, if it can be pressed, named and operable by the keyboard). None is
+  built yet. Tests check these relations (content reachable by wheel, keys and Tab; the cue present or gone with
+  the state; nothing in use covered), never a symbol.
 - **A message never shares a row with fields or buttons.** Beside a dimmed control stands only its reason's short
   phrase or one line in the page's words (R-WHY, §9: "Needs a workspaces folder", "Choose a dataset to start."), and
   only while one line holds the control's group and the words; otherwise the words go whole to a line of their own
@@ -289,12 +305,30 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
   unchanged.
 - **One row while it holds them.** Tabs, the header's items and a bar's facts sit on one row while it holds them and
   otherwise wrap whole (`overflow_behavior="wrap"`); one row is a visual-review preference (§12), never kept by
-  squeezing.
+  squeezing. That holds at normal widths, the owner's windows among them, where the tabs stay direct to click.
+- **The same navigation, compact when the header has no room for it** (LR-S2 §2, 2026-12-08; LR2i): where the
+  brand, the area switch and Settings no longer fit one line, the research tabs with their groups' gaps no longer
+  fit theirs, or in a short window (`style.SHORT`) row 1 would need D10's second line even with the chips in their
+  short words, the shell presents the same two `gr.Tabs` compactly, decided from the full form's own widths as drawn,
+  never a ratio of the window. A chip's whole words never decide it (they carry a job's details, so a job stopping
+  turned the navigation over); where only they overflow, the full form takes D10's second line. One control (a disclosure button, `aria-expanded`) names the area and the page shown, the stage beside it
+  as plain text, and opens a list of every area and page in the flow under the header (it covers nothing): the
+  research pages in their groups (`shell.TAB_GROUPS`) under the stage words, the research area and the stages
+  labels, never items; the full descriptions and Settings fold into it (`shell.COMPACT_NAV`). An item works the
+  same tab buttons a click would (no second navigation, page state, event or request; a pick sends exactly what the
+  same tab clicks send for its path, and of two choices the last wins), is disabled exactly while its tab is, and the
+  page shown carries `aria-current`; opening the list brings that item into view, and Esc closes it and gives the
+  focus back to the control, in view. The chips keep their mark and their short words (`chips.Chip`'s `short`),
+  their whole words for a screen reader and their ⓘ one click away; a refusal's reason stays beside its control
+  on the page, never only in the list. A switch between the forms keeps the page, input and selections and moves a
+  focus the hidden form held to the form drawn. No separator starts or ends a line in either form; the wide form
+  keeps the groups.
 - **The research stage is a hint, not a tier of labels.** The research page tabs sit in one row with no group captions
   above them; the stage of the page shown is plain text at the right of that row ("Stage: Prepare", "Stage: Evaluate"),
   from the one mapping `shell.STAGES`. It is no control: no tab box, hover, underline, pointer, focus stop, role or live
   region. It follows the page shown however it was opened, never a running job, and none shows off the research pages.
-  When the row has no room it takes a right-aligned line of its own; nothing is shrunk to fit.
+  When the row has no room it takes a right-aligned line of its own; nothing is shrunk to fit. In the compact
+  navigation (above) the same words stand beside its control.
 - **Labels are text, not chips.** Field labels are plain 14 px/600 text; a tinted pill reads as a tag or a button.
   Static headings get no background.
 - **A lock means "refused".** A gated button shows no lock while the operator may use it; when D8 refuses, the button
@@ -660,7 +694,11 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
 - Theme variables reach Gradio's own pieces: `--block-title-background-fill` (label chips), `--input-border-color`,
   `--block-info-text-color`, `--input-placeholder-color`.
 - `gr.Sidebar` is a fixed full-height overlay: not for page navigation. Keep page navigation in `gr.Tabs`
-  (`overflow_behavior="wrap"`, Settings with `alignment="right"`).
+  (`overflow_behavior="wrap"`, Settings with `alignment="right"`); when the header has no room for them, the shell
+  presents the same `gr.Tabs` compactly (§3, LR2i), never through `gr.Sidebar` or a second navigation. Gradio's own
+  `overflow_behavior="menu"` was evaluated first (2026-12-08) and not used: one "More tabs" button per `gr.Tabs`
+  (two for our two levels), no `aria-expanded`, Esc or group labels, and a selected tab in its menu is not named,
+  only the button marked.
 - A third-party `gradio_*` component is judged on its merits: it must work offline (no CDN, no Google Fonts), be
   pinned, be maintained and render safely (escape what it shows). Otherwise build the small widget as `gr.HTML` with
   `js_on_load`, event delegation on `element`, and every value escaped in Python.

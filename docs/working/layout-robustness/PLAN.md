@@ -225,6 +225,107 @@ owner wrote it in Chinese; this is a close English summary, section by section, 
   old special cases are actually retired, and the tests tell a usable result from an unusable one; not more rules, and
   not a suite that is green only on the surface.
 
+### LR-S2: the owner's second supplement (2026-12-08, agreed with Codex)
+
+The owner's answer to checkpoint A's open questions. Words alone could not show the effect, so the owner had Codex draw
+a concept mock-up (「模擬界面」) and judged from it together with Codex; the owner notes that the mock-up may be imprecise
+and lead to a wrong judgement, but that the basic design principles below are detailed enough, and asked to be told of
+any conflict with the existing layout and typography skill (the three found, and how they are reconciled: the end of
+this section). Codex: the owner has seen the concept sketch and agrees with the direction below; that is agreement to
+go on building in this direction, and the real layout and feel are still for the owner to accept in person, from real
+screenshots, once the three pilots are done (「實際版面與使用手感，仍須在三個試點完成後，由使用者看真實截圖並親自驗收」). It
+supplements the LR plan and opens no second layout system. It is binding, and where it differs from an earlier line of
+this plan, LR-S, the skill or its references, it wins. The owner and Codex wrote it in Chinese (kept verbatim with the
+planner's records); this is a close English rendering, section by section.
+
+1. **Overflow on pages not yet moved, in the interim.** The state may exist for a time while the work goes on; it is no
+   reason to stop other shared fixes or to ask the owner page by page. But "all the content can be scrolled to"
+   (「所有內容都捲得到」) is not enough to mark a page done.
+   - Problems inside the three pilots' scope are fixed before the pilots are delivered; each other page's is mapped to
+     LR4 and tracked explicitly.
+   - Ordinary forms, explanations, search bars and "label: value" content wrap or stack with the room they have
+     (「隨可用空間換行或上下排列」); a whole-page sideways scroll is not the remedy for ordinary content pushing a panel
+     wide.
+   - A data table that truly must keep its columns' relation may keep the agreed local sideways scroll (LR-D3), with its
+     cue and keyboard operation.
+   - Fixed from the shared containers, text units and arrangement rules; never closed by hiding content, shrinking text
+     or stacking per-page overrides.
+
+   Acceptance looks at whether the content still belongs to a clear region, the text is readable, the controls operate
+   and the full information is reachable; a normal wrap or a stacking is not a failure.
+2. **Narrow and short windows: a compact navigation first.** A header that keeps squeezing the main work is not
+   accepted (「不接受頁首長期擠壓主要工作內容的狀態」). The pilots adopt a compact navigation first; normal widths keep
+   today's navigation, picked directly.
+   - Where room is short, the area and page switches may collapse into a compact menu; the normal state's full
+     explanations and the settings entry may fold within reason.
+   - The current area, page and Prepare / Evaluate stage stay identifiable. Why an operation is refused, and an
+     important state that needs action now, stay visible where they concern, never all hidden in the menu.
+   - The compact form uses the existing selected state, switch events and permission mechanism: another presentation of
+     the same navigation (「同一套導覽的另一種呈現」), with no page state of its own and no switch request sent twice.
+   - Changing form keeps the current page, input and job state; a reflow never resets a form or loses focus.
+   - The wide form keeps the agreed grouping, `Datasets | Training Fine-tune | Test Models`; wrapped or compact, no
+     separator is left alone at a line's start or end.
+
+   Acceptance: the reader knows where they are, finds the way to switch, and has room enough for the work in hand. No
+   share of the window for the header and no least content height is a pass line. The concept sketch is not a finished
+   spec to copy point by point.
+3. **Short windows: a fade only, no chevron.** "Every region must show a chevron" is no longer a hard condition
+   (「不再把『每個區域都必須出現 chevron』當成硬性條件」); whether the fade is enough is judged by real discoverability and
+   the result of operating it.
+   - The shared scroll-cue mechanism stays; where a clearer cue is needed, a scrollbar or an arrow drawn along the
+     existing edge may be used.
+   - No whole line's height is reserved for the cue, and no field is compressed to fit an arrow
+     (「不為提示另外保留一整行高度，也不為了塞入箭頭壓縮欄位」).
+   - The cue never covers text, an operable area or the keyboard focus. An arrow that can be clicked has a clear
+     accessible name and keyboard operation.
+   - At the bottom, with nothing left to overflow, or when the content changes, the cue reflects the real state and
+     never implies content that does not exist.
+   - Systems may hide scrollbars automatically, so "a scrollbar is set" never proves the reader can tell it scrolls.
+
+   Automated checks prove that the content is reachable, scrolling works, and the focus and the main operations are not
+   covered; whether the cue is intuitive stays with the owner, judged from real screens.
+
+**Shared rules for the build and its self-check:**
+- Fixes are made inside the existing shared components; once the callers move, the special cases they replace retire
+  naturally. No parallel navigation, no parallel settings, no second set of measuring rules.
+- No fixed pixel, fixed ratio or screenshot-difference percentage is an acceptance threshold. The build may use the
+  CSS sizes and breakpoints it needs, but must be able to explain each by its content's need, never the other way
+  round, bending the product to pass a number.
+- The scenarios stay: the normal working window, narrow and short windows, enlarged text, long names, Chinese and
+  multi-line warnings. The existing sizes are samples, not the only screens supported.
+- Tests verify real operation and content relations, and avoid hard-coding a specific line count, an arrangement
+  direction or whether a symbol appears (「避免把特定行數、排列方向、是否出現某個符號寫死」).
+- A new regression is never renamed a "visual trade-off" (「視覺取捨」) to skip it; a purely aesthetic preference keeps
+  its screenshots, for the owner to decide.
+
+**The work and the next delivery.** The necessary shared integration goes on, and the three pilots: (1) first-run,
+unconfigured Training; (2) Models search and detail, with the related problems LR3b already covers; (3) Datasets'
+import panel. Small fixes are not stopped for external review one by one. Once the three pilots are done, self-checked
+and their regressions handled, checkpoint A is delivered at once, with LR-S2's screenshot rules (§7, checkpoint A).
+After the pilots the owner first looks at real screenshots; as before, LR4's site-wide rollout starts only once the
+owner confirms the pilots' direction. Passing automated tests is neither the owner's acceptance of the screens nor the
+GB10 acceptance on the real machine.
+
+**Three conflicts with the skill, and how they are reconciled** (the owner asked to be told; reported to the owner
+2026-12-08):
+
+- **(A) H01's chevron band** (the skill's §2, R-CUE: at its top state a region gives up a band under it that holds the
+  chevron) is retired by §3: no row is reserved for a cue, and no chevron is required. *(As built, LR2j's review,
+  Q-BAND-1: the chevron and the least band H01 kept for it are retired; the room a content rule's cut gives up at a
+  region's top state, D4's lone title among them, stays as blank room under the edge cue until the region scrolls:
+  checkpoint A, question 10.)* The shared fade and edge cue
+  stay; where a clearer cue is needed, the region's own scrollbar or an arrow along the existing edge that covers
+  nothing; the cue follows the real state (gone at the bottom, gone when nothing overflows, updated when the content
+  changes). Built by LR2j (§7).
+- **(B) The navigation.** The skill's "tabs wrap whole" (`overflow_behavior="wrap"`) and its §11's "keep page
+  navigation in `gr.Tabs`" stay for normal widths; where room is short, the same navigation (the same `gr.Tabs`, their
+  selected state, change events and permissions) is presented compactly (§2): no `gr.Sidebar`, no second navigation,
+  no second page state, no switch request sent twice. The header is shared by every page, so it is built in the shared
+  shell and judged on the pilots' pages (LR2i).
+- **(C) The tests** check operation and content relations, not a line count, an arrangement direction or a symbol's
+  presence (the shared rules above); visual preferences stay screenshots for the owner, and a new regression is never
+  renamed a visual trade-off.
+
 ## 3. Where each rule now lives
 
 ### 3.1 The new rules
@@ -379,7 +480,8 @@ From the audit of `tests/fixtures/browser.py` and the page walks at `c52db25`.
 - **Gate.** Covered or clipped: `overlap` (browser.py:446-449, 757-774), `clipped` (465-466, 775-790, 1195-1221), a
   label cut by its field (2062-2070), focus covered or out of view (2049-2052), anything sticky over a focused control,
   a plot or a row, `scroll-cue`'s "a region with more shows a cue" and "no line partly under the edge without one"
-  (942-950, 1091-1137; its fade arithmetic and the chevron's look are visual review), a help bubble over the field it
+  (942-950, 1091-1137; its fade arithmetic is visual review, and the chevron's look went with the chevron,
+  LR2j), a help bubble over the field it
   explains. Data reachable and intact: `overX` at every condition (2039-2040), `in-view` (937-941, 1068-1090) and the
   new Reachability relation, `empty-region` (869), `token-break` (964, 1294-1333), `chain-break` read from markup
   (966-969), an identifier cut with no full value, the sideways frame's conditions, no loss under 200 % text, the
@@ -985,7 +1087,8 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   `::test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_view` and
   `::test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_usable`, and `test_webui_shell.py`'s
   two sweeps that grow the footer: `::test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_changes`
-  and `::test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll`).
+  and `::test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll`, since LR2j
+  `::test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll`).
   **Two shell sweeps stand in a footer LR2e no longer draws (the recheck of the LR2 roots lane, NEW-6), recorded as
   found:** they replace the footer's lead with `status_mark('warn', '')` (their comment calls it the product's own
   warning mark) and grow its `.shep-st-w`, where LR2e draws each line as a `marked_line` (the mark in its own column).
@@ -1160,6 +1263,122 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   - *The help bubble, every page (LR4, the help bubble's move):* its width is still a px measure
     (`help.BUBBLE_MAX_WIDTH`, 320 px), so at 30 px text the operator chip's bubble is 944 px tall and runs 33 px past
     the window's foot at 1850 × 960; its close × stays 20 px beside a 28 px Esc keycap.
+- **LR2i, compact navigation** (LR-S2 §2). *Built (2026-12-08, `wt/lr2i` from `df0c96d`; LR1_FINDINGS, "The LR2i lane,
+  compact navigation").* When the header has no room for its full form, the shell presents the same two `gr.Tabs`
+  compactly; at normal widths nothing changes (at 1850 × 960, 1550 × 830 and 1280 × 640 the header is drawn as at
+  `df0c96d`, its classes and its 84 px the same; with a long chip, 1280 × 640 takes D10's second line as it did then,
+  since the review fix below). **Gradio's own form first:** `overflow_behavior="menu"` was read from
+  Gradio 6.30's built Tabs and not used: one "More tabs" button per `gr.Tabs` (two for the two levels), no
+  `aria-expanded`, Esc or group labels, and a selected tab moved into its menu is not named, only the button marked.
+  **When** (the head script's `layout()`, from the full form's own widths as the browser draws them, never from the form
+  it sets, so it never flips back and forth): the brand, the area switch and Settings no longer fit one line (the line
+  the full form gives them, with its 16 px insets and 24 px gaps), or the research tabs with their groups' gaps no
+  longer fit theirs, or, in a short window (`style.SHORT`, the shell's existing mark for denser headers, under
+  `SHORT_BELOW`), row 1 would need D10's second line even with the chips in their short words (a chip's whole words,
+  a job's details, never decide it: the review fix below); no share of the window decides it. The tall
+  windows of D10 (1080 × 1920, 1100 × 1050) keep the full form, two header lines. **What:** one control
+  (`#shep-cnav-btn`, a disclosure button with `aria-expanded` and `aria-controls`, its accessible name "Areas and
+  pages: Research, Training" since the review fix) names the area and the page shown, the stage beside it as the hint's plain words (its `aria-describedby`),
+  and opens a list in the flow under the header (`nav` "Areas and pages", covering nothing): Diagnosis (clinical),
+  Research (pre-clinical) and its stages as labels with the pages in `TAB_GROUPS` under them, ⚙ Settings
+  (`shell.COMPACT_NAV`, built from `LABELS`, `STAGES` and `TAB_GROUPS` alone, drawn by `createElement` and
+  `textContent`); the page shown `aria-current="page"` with the accent bar, text and weight. Esc closes the list and
+  gives the focus back to the control, the arrows, Home and End move between items, the focus leaving it or a click
+  elsewhere closes it. An item works the same tab button a click would (`ShepShell.go`, the cross-links' own path;
+  disabled exactly while its tab is): a pick sends exactly the requests the same tab clicks send for its path: one
+  select for a page of the area shown; from Diagnosis, Research's select, then the page's (and the first page's as
+  Research first opens; Research's select briefly names the last research page shown); no page state, event or request of its own, D8
+  unchanged. **Research's first opening** (found here, at the shared root a notice's link takes too): Gradio draws the
+  research tabs, then sends the page they show its select and renders that page, and a click on another page's tab
+  before that render was undone by it (Models asked from Diagnosis, by a pick or by `ShepShell.go`, landed on Training);
+  `goTo` now clicks once both location writers have been sent and a frame drawn after them (`sent`'s count; a second
+  after the tab is drawn should they not come). The chips keep their marks and short words (`chips.Chip`'s `short`:
+  "Operator controls: on", "Read-only", "GPU job: training", "GPU: in use"; the whole words a screen reader's, the ⓘ one
+  click away); a refusal's phrase stays beside its control on the page. The full rows stay laid out, hidden from sight,
+  pointer, keyboard and assistive technology in a clipped box, so the pass reads their widths in either form; a focus
+  they held goes to the control, and back to the selected tab when the full form returns; nothing of the page is
+  remounted, so input, selections and job state stay. **Measured** (Research › Training, the stood-in footer): the
+  header's foot at 640 × 360 167 → 89 px, at 320 × 568 361 → 167, at 320 × 180 361 → 167 (there the selected tab and the
+  stage lay below the window at `df0c96d`, and the control and the stage are in view now). *Tests:*
+  `tests/unit/test_webui_compact_nav.py` (new: the list from the shell's mappings, the chips' short words, and in a
+  browser at 640 × 360, 320 × 568, 320 × 180 and the owner's two windows: where the reader is named in view, no
+  separator at a header line's ends, the groups apart, the header's controls inside and uncovered, the primary action
+  reached and its refusal beside it, the control by the real Tab, Enter, Esc and the pointer, picks counted in location
+  requests, a window's change keeping page, input and focus, Research's first opening landing on the page asked; at
+  `df0c96d` 16 of 25 fail, among them the 320 × 180 window's "where" relation and the shell's own path landing on
+  Training); `test_no_header_element_covers_a_tab_at_any_width` restated as relations (its pins of the header wrapped at
+  1280, the brand beside, the chips alone at 320, the tabs' line counts and separator counts, and the 19 px gap figure,
+  retired to visual review); `_HEAD_JS` reads the compact form's parts; the shared walk opens a page through the control
+  where the tabs are hidden (its item named as its tab, `shell.LABELS`), and reads the stage beside it
+  (`tests/fixtures/browser.py`). *For the owner (checkpoint A):* the brand is kept visible in the compact form (a line
+  of its own at 320); in a short window a chip naming a long GPU holder (the lock's command, at its cap) or a job
+  stopping takes D10's second line at the display floor while it lasts, as at `df0c96d`, the tabs kept (the review fix
+  below; before it, those states turned the header compact up to about 1450 CSS px); side by side and compact
+  (Diagnosis under 200 % text at 1280 × 720), the open list pushes the page's regions down while it is open. *Not
+  run:* Firefox, a screen reader. *Review fix (2026-12-08, `e4e368f`, `ee861cc`; LR1_FINDINGS, "The LR2i review's findings,
+  fixed"):* the list opened brings the page shown's item into view (at 320 × 180 it opened below the window), and Esc
+  or a pick gives the focus back to the control in view; in a short window the compact form is decided on the chips'
+  short words, so a job stopping or a long GPU holder no longer turns the tabs into the control (the header at the
+  owner's windows, 1440 × 800, 1366 × 768 and the floor is now as at `df0c96d` in every chip state compared); the
+  chips are measured the same way in either form (no width depends on the path to it); of two choices the last wins;
+  the control is named "Areas and pages: …"; the header test holds all three area switches and the separator inside
+  its gap. Left, with reasons: the Tab order of the chips' ⓘ before the control (the shared header's DOM, with a
+  screen reader run, at integration); question 7 below (DR-10) describes the header before LR2i and LR2i's questions
+  ("For the owner" above) are not yet in that list, which is shared with the other lane, so both are for the merge;
+  the help bubble opening over the compact control at 640 × 360 (`help.py`'s placement, its own item).
+- **LR2j, the scroll cue without a reserved band** (LR-S2 §3). *(Built 2026-12-08 on `wt/lr2j` from `df0c96d`.)*
+  **Measured first** (first use, the walk's stood-in footer, `df0c96d`): no code widened a cut for the chevron. The
+  band was the room a content rule's cut gives up at a region's top state (a lone title, a line or a box the edge would
+  cut, a control parted from its tied words), and H01 drew its chevron there where that room held 14 px: Diagnosis'
+  fields at 1280 × 640 (21 px, over "Patient ID (optional)"), Runtime settings at 1280 × 720 (41 px, over "Memory
+  allocator"), Data locations at 1550 × 830 (14 px). DR-9's own case, Runtime settings at 1280 × 640, had no cut, its
+  fade over its last line. **Built:** the chevron retired with its least band (`shell.py`'s `mark()`, the box layers
+  it set and `owners`; `style.py`'s `--shep-more-gap`, `--shep-more-mark-w`, `-h`, `--shep-more-chev` and
+  `--shep-more-mark`): nothing of the cue lies outside the region, its fade or edge cue being its own layers; the cut
+  rules and their top-state-only room stay, given back as soon as the region scrolls (H01's give-back kept); the
+  region's own scrollbar is never hidden by the shared style; no arrow is built (a clearer cue is the owner's to ask
+  for from real screens). **Found and fixed at the same root** (the cue covering the focus, LR-S2 §3): the room every
+  region keeps under what it brings into view was a fixed 32 px while the fade reaches over one and a half of the
+  region's lines, so under the browser's 32 px text Settings › Data locations' Check and Save, brought into view by the
+  Tab at 2560 × 1440, sat 11 px under the fade (its folder box's first line 1.5 px); `--shep-caret-room` is now
+  `calc(2.25 * var(--shep-body-size) + var(--shep-space-1))`, one and a half of a region's lines (Gradio's line height,
+  1.5) and a step: 37.75 px at the default 16 px, 71.5 px at 32 px (the body size 30 px there, `--shep-space-1` a
+  fixed 4 px: 4 px over the fade's 67.5 px reach; Q-DOC-1 of the review). **Regressions** (relations, each failing at
+  `df0c96d` and passing after): `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls` (a stand-in
+  page: no ink or layer in the room a cut gives up, a region with no cut as tall at its top as scrolled, the cue drawn
+  while more lies below and gone at its end, after a toggle that shuts what overflowed, emptied or grown, what lies
+  past the edge reached by the wheel, Page Down and End and Tab, the focused field above the cue, under the browser's
+  32 px text too, and the cut's top-state lifecycle H01's tests held),
+  `test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden` (the style sheet),
+  `test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll` (the real app at 1280 × 720 and
+  1280 × 640) and `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text` (the real
+  app, LR1e's `text-200` at 2560 × 1440). They replace H01's two chevron tests, the real-app chevron test and the
+  chevron token's contrast case. Screenshots (before and after, top, middle and bottom): `evidence/lr2j/shots/`.
+  LR1_FINDINGS, "LR2j".
+  *After the independent review of lane Q (2026-12-08; LR1_FINDINGS, "LR2j: the review's fixes").* **Q-COVER-1
+  (P2), fixed at the shared root:** LR-S2 §3's "the cue covers no text in use, no operable area and no focus" was met
+  for the focus only; at a region's top the fade lay over controls and a field's note, at the owner's windows too
+  (Runtime settings' "What each allocator does" wholly in it at 1550 × 830, Data locations' "Advanced: source ›"
+  19 px into it at 1850 × 960, Display's choices, Training's Model disclosure at 1280 × 720 and its Device note,
+  "Choose cpu." faded almost out, at 1280 × 640, Fine-tune's Reset to reference and fields, Test's R10 evidence
+  help). `shell.py`: at a region's top state no fade is drawn where it would reach a control or a line of a field's
+  own words (its label, its note, the words tied to a control; `covered`), the region drawing the edge cue (under
+  its content) instead, and the cut sends a control or a field's words its edge cuts under it whole at each step
+  (`sliverTop`'s `every`); a line of reading text shown by half or more stays, as over the edge cue anywhere.
+  Scrolled, content passes the edge under the fade as before. Regressions, each failing at `d3a9968`: the stand-in's
+  `cu-ctl`, `cu-cutb` and `cu-note` in `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls`,
+  and `test_at_its_top_no_regions_fade_covers_a_control_or_a_fields_own_words` (the real app, five pages at the
+  owner's two windows, 1280 × 720 and 1280 × 640). New cuts it gives: Fine-tune 1280 × 640 55 px, Runtime settings
+  1550 × 830 26 px, Fine-tune 1280 × 720 19 px, Training 1280 × 720 18 px and 1280 × 640 12 px (question 10).
+  **Q-BAND-1 (P2), documents:** reconciliation (A) and questions 6 and 8 said the band was retired; the chevron and
+  the band kept for it are, the room a content cut gives up is not: corrected, and put to the owner as question 10.
+  **P3s:** Q-DOC-1 (71.5 px, above), Q-DOC-2 (the style test's docstring), Q-TEST-1 (the real-app focus check
+  takes a text area again, judged by its first line), Q-TEST-2 (the cue's reach read from the page: the fade from
+  the pass's length, the edge cue from its computed inset shadow; one token for `fadeAt` and the caret room is left,
+  the focus tests at 1x and 2x text checking their outcome), Q-TEST-3 (the new real-app test fails on a band
+  reserved on every region: no region would still fade over its reading text), Q-PROOF-1 (the first-use and empty
+  layout walks on this fix, line for line the recheck fix tree's record: 76 and 144, LR1_FINDINGS); Q-DOC-3 (`UI_LEDGER.md`'s OWN-SW10/H01 row) is left to the integration, to keep the
+  merge clean.
 - **The integration of LR2c/d/g and LR2f** (on `wt/lr`, 2026-12-08; LR1_FINDINGS, "The integration of LR2c/d/g
   and LR2f"). The merged head `b4a9b9b` checked once: the non-browser layer of every unit file changed since `f660010`
   and the shell's, no failure; 226 browser tests, 200 passed and 26 failed, each failing line a base or lane line but
@@ -1340,7 +1559,17 @@ One submission, once the three pilots pass the author's self-check (LR-S):
 - **to Codex:** the shared root causes (LR2's items and what each replaced), the test classification (LR1), the toast
   and status wiring, and the regression evidence;
 - **to the owner:** the three pilots' before and after screenshots, short recordings where a behaviour needs them,
-  and the trade-offs to judge. This is the first time the owner is asked to look at screens.
+  and the trade-offs to judge. This is the first time the owner is asked to look at screens. *The screenshots follow
+  LR-S2's rules (§2, 2026-12-08):*
+  - the real app under the normal launcher, before and after, each showing the header, the footer and the main
+    actions, never local crops alone;
+  - representative states in the normal working window, narrow and short windows; the navigation collapsed and
+    expanded; regions scrolled to their top, middle and bottom;
+  - each set labelled with its product commit, browser, font, window, zoom and warning state; pictures taken under
+    different conditions are never presented as a direct comparison;
+  - the results of LR-S2's three items (the interim overflow, the compact navigation, the scroll cue without a
+    chevron), their known limits and the trade-offs still for the owner to judge;
+  - short recordings for interaction questions.
 
 While it waits, only work that needs no visual decision goes on (tests, documents, confirmed defects); LR4's site-wide
 visual rollout does not start. The submission carries the checkpoint delivery list below.
@@ -1357,7 +1586,8 @@ after (the "In effect" list a 668 px row under its description, then a 277 px ri
 DR-2's Diagnosis under 200 % text (question 9); and, among what was not verified, a screen reader for A11Y-1 (the
 select's `aria-expanded`, read from the DOM in Chromium only).
 
-**Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission):
+**Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission; 3, 6, 7
+and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10 added by LR2j's review, open):
 
 1. **LR1c's adjacency reading** (A6, A3; LR1_FINDINGS): is D6's same-bar notice read as next to every control it
    names? If so, Training's Start and Continue… with Run name between them and their notice (A6, 124 findings) and
@@ -1373,6 +1603,9 @@ select's `aria-expanded`, read from the DOM in Chromium only).
 3. **LR2G-CUT-1's interim look** (the design review's DR-5): the unmoved pages drawn past their panel at 640 × 360 and
    320 × 568 (above), acceptable until LR3a, LR3b and LR4? The review recommends LR3a clearing Training's run bar at
    640 × 360 (17 px) before checkpoint A, Models in LR3b and the rest in LR4.
+   *Decided by LR-S2 §1 (2026-12-08): the interim may stand while the work goes on, but a page is not done because
+   its content can be scrolled to; the pilots' problems are fixed before they are delivered, the other pages' mapped
+   to LR4.*
 4. **R-INT1-2, accepted under LR-S 三** (§6): a traceback in a job's output is one line in its tail ("An unexpected
    error, written to the service log with this job's whole output (job <id>); Ref: <Type>"), the job's own refusals
    and results kept whole, every line of the output in the service log. Decided by the planner; the owner may object.
@@ -1385,22 +1618,45 @@ select's `aria-expanded`, read from the DOM in Chromium only).
    over a line at 68 %; at `f660010` the frame was 720 tall and the chevron band showed. Keep the band at a reduced
    height, or let the region drop it and rely on the fade and the hairline? (The skill's open question "what a band
    under the least should show"; no code change until decided.)
+   *Decided by LR-S2 §3 (2026-12-08): no band for the cue at any height (the room a content cut gives up stays:
+   question 10); the region relies on the shared fade and edge cue, a
+   scrollbar or an edge arrow only where a clearer cue is needed (LR2j).*
 7. **The header's first view at 320 × 568** (DR-10): before any content the header takes 350 of 568 px (the brand; the
    area switch as two stacked boxes of different widths; two chips one a line; ⚙ Settings and "Stage: …" each
    right-aligned on a line of their own). It is not sticky. The review's polish proposal: one shared width for the two
    area buttons when stacked, Settings and the Stage hint on the left edge; and whether the two chips may fold into one
    summary line at 320 is the owner's call.
+   *Decided by LR-S2 §2 (2026-12-08): where room is short, the header presents the same navigation compactly, the
+   current area, page and stage still identifiable; no header share is a pass line (LR2i).*
 8. **H01's look** (the skill's §2: "the new look, and what a band under the least should show, await the owner";
    question 6 is the band under its least only; added by the recheck of the integration, RC-CPA-1): the band under a
    region that holds the chevron, the chevron's mark and the fade over the last line, as LR2d draws them, shown at the
    owner's windows (1850 × 960, 1550 × 830) and the floor (1280 × 720), each region at its top state and scrolled.
    Accept the look, or name what changes.
+   *Decided by LR-S2 §3 (2026-12-08): the chevron and the band kept for it are retired, no chevron required (a content
+   cut's room stays: question 10); the fade over the last
+   line and the edge cue stay, and whether they are clear enough is the owner's to judge from real screens (LR2j).*
 9. **DR-2, a known defect at a standard test condition, older than LR2** (added by the recheck of the integration,
    RC-CPA-1): Diagnosis (clinical) under the browser's 200 % text at 1280 × 720 (WCAG 1.4.4) stays side by side in
    three columns, its Patient phenotypes input region a sliver of about 20 px, the model line cut and Run Diagnosis out
    of view; its panel minimums are px (diagnosis_panel.py:4385-4387), so `sideFits()` never sees them grow with the
    text. Shown with its screenshot. Its fix is planned with Diagnosis' move in LR4, after the owner confirms the
    pilots (LR4's note); being a confirmed defect, it could instead be fixed while checkpoint A waits. Which order?
+   *Planner, 2026-12-08: fixed while checkpoint A waits, as a confirmed defect (LR-S: work that needs no visual
+   decision).*
+10. **The room a content cut gives up at a region's top** (added by LR2j's review, Q-BAND-1, 2026-12-08). With the
+   chevron retired (questions 6 and 8), where a content rule cuts a region at its top state, the room it gives up is
+   blank under the region's hairline and soft shadow until the region scrolls, when it comes back. Shown before and
+   after: Runtime settings at 1280 × 720 (41 px, about two lines, over the lone title "Memory allocator"),
+   Diagnosis' fields at 1280 × 640 (21 px, over "Patient ID (optional)"), Data locations at 1550 × 830 (14 px), and,
+   since the review's fix for the cue over controls (the fade no longer drawn over a control or a field's label or
+   note at a region's top), Fine-tune's form at 1280 × 640 (55 px: Epochs, Seed and Graph backbone go under the edge
+   whole), Runtime settings at 1550 × 830 (26 px) and Training's Parameters at 1280 × 720 and 1280 × 640 (18 and
+   12 px) (`evidence/lr2j/shots/` and `evidence/lr2j/fix/shots/`, first use, the walk's stood-in footer). Two
+   readings: (a) keep the room, the region ending on whole content over its edge cue; (b) let the region run to its
+   foot, a lone title faded or masked over its edge (D4 withdrawn for titles). Under LR-S2 §3, (b) cannot apply to a
+   control, a field's label or note or the focus (the cue covers none of them), so it changes the lone-title cuts
+   only. No code change until decided.
 
 ### LR4: rollout and deletion
 
