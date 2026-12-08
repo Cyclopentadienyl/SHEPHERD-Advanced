@@ -434,3 +434,78 @@ kept. A test runner's limit, not a product line: under `pytest-xdist`, a test wh
 surrogate (`test_a_refused_read_is_listed_with_its_message_escaped_and_bounded[lone-surrogate]`, since its read's text
 is logged) stops the worker when it hands the report back, at `7c732fe` as after; run without `-n` it passes. The
 refused-read sites the recheck found outside `src/webui` and `src/api` are in PLAN §6, "Unexpected errors, as built".
+
+## LR2c on `wt/lr2cd` (2026-12-08)
+
+LR2c, the overflow strategy (PLAN §7; R1, R4, R5; the skill's §2 "When room runs out"), built on `wt/lr2cd` from
+`f660010`, Chromium only. Commits: `1eafe7f` (the shared rules and the regression), `327cb42` (the regression also
+reads `reason-place`), `e90b850` (the skill's text). Evidence: the lane's `evidence/lr2cd/` (`README.txt`, `logs/`,
+`shots/`).
+
+**What the shared rules do now** (no page code added, none deleted):
+
+- *A group gives way whole, then stacks inside itself* (R1): a bar's group is no longer `nowrap`; it moves to the bar's
+  next line whole and wraps its own items by flex-wrap only when a whole line cannot hold it. The pass marks a group
+  the browser wrapped so (`data-shep-narrow`, read with the mark off, as a choice group's) and the sheet draws the
+  declared stacked form: one item a line in reading order, the primary first as the markup gives it; a field with its
+  buttons on one line where they fit ("Search" above its box, Clear on the box's line).
+- *A button and a phrase give way whole* (R1, R5's phrase part): neither is `nowrap` or held at its `max-content`;
+  each moves to the next line whole and wraps at its spaces only where no line of its own holds it, never past its
+  box. A dimmed control's phrase is a 24 CSS px target on its own (a line of 1.5rem, at least 24 px).
+- *Words beside a control in any row* (R5): words of the shared kind (`shep-beside`) are the last item of any wrapping
+  row after the control they explain (a `shep-beside-row`, a foot, a bar, a group, a `gr.Row`); the browser moves them
+  whole under the control, and `besides()` now measures every container's words for the one case CSS cannot express
+  (words that fit beside only as two lines take their own line).
+- *Height* (R4): no new code. `FOLD`/`FOLD_PART` already fold any box by class, a foot included; notices and the
+  footer already keep each consequence line with the technical layer under Details › (LR2b, LR2e); a foot scrolling
+  with its content exists only in a window drawn under its floor height, which LR2g's shell draws first. No gate
+  line at the base has its root there, so no patch for it (the supplement's O11/O12).
+
+**Regression.** `test_webui_shell.py::test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standard_conditions`:
+a page of the shared sheet and head script (Gradio's row, column and button stood in, every phrase by
+`renderers.reason_phrase`) read by the gate's rules (`page-sideways`, `clipped`, `in-view`, `overlap`, `adjacency`,
+`reason-place`, `target-size`) at the baseline (1280 × 720), the reflow at 320 CSS px (an equivalent window) and the
+browser's 200 % text setting, DejaVu Sans at each, then the reflow's keeping of a typed and selected search and the
+focus. At `f660010` it fails (`logs/regression-at-f660010.log`: the phrase 20 px tall meeting a ⓘ; at 320 the search
+box, Clear and "Export with its workspace…" cut by their panel and drawn past the window; under 200 % text "Export
+with its workspace…" cut); after, it passes (`logs/regression-after.log`). Screenshots: `shots/harness-f660010/`,
+`shots/harness-after/`.
+
+**The gate on the touched pages and states, line by line against `integrate1/logs/lines-final.json`**
+(`tools/compare.py`; ids and pixel counts normalised):
+
+| Walk | Base | Now | Lines that changed, classified |
+|---|---|---|---|
+| layout walk, first use | 88 | 84 | gone: Test's "Needs a results registry" phrase at 1280 × 640 and 1280 × 720 and Fine-tune's "Needs a workspaces folder" at 1366 × 768 meeting a ⓘ or a label (`target-size`: T4's phrase part, **fixed** by the phrase style); Test's "↻" dimmed with nothing tied at 1280 × 640 (`adjacency`, T-A): **masked, not fixed**, the Run help bubble a focus left open at that stop covers it (`shots/pages-after/first_use-test_1280x640.png`) and the walk skips a control under a layer; the line stands at the other ten sizes (LR4) |
+| layout walk, empty | 148 | 148 | none; A7's 22 lines stay (below) |
+| layout walk, configured | 83 | 83 | none |
+| layout walk, read-only | 38 | 35 | gone: Fine-tune's and Settings' Apply "Operator controls only" phrases meeting a label or a disclosure (`target-size`, T4's phrase part: **fixed**); Data locations' body cutting "Ontology and annotation files" at 1366 × 768 (`sliver`, L5's region): **moved**, the rows' heights changed with the phrase's line, the text-line cut is LR2d's and stays |
+| Models' package states (`test_every_models_package_state_has_no_layout_finding`) | 62 | 50 | gone: Load's "No usable GPU here" meeting the Validation ⓘ at G1_grey, M0_no_transfer and M1_foot, 1280 × 720 (`target-size`, T1's phrase part: **fixed** by the phrase style; Models' own placement stays LR3b's); nine `sliver` lines of the detail body at five stops (L2): **moved**, the foot's phrase line grew to 24 px and the body's edge rose with it, so those lines now lie wholly under the edge; L2's root, LR2d's text-line cut, stays. The eight `sideways-scroll` lines (X1) are the same lines, their row named by a run whose generated hash differs per world |
+| Import package…'s states, its results box under any footer, the grey views | 19, 21, 6 | 19, 21, 6 | none |
+
+**A7, the rule and the bar.** A7 (Datasets' workspace foot: New workspace…, Import package…, then both phrases) stays
+22 lines: its root is the bar's markup, which draws both buttons before both phrases (datasets_page.py:816-838), so
+the first phrase stands beside Import package… and reads as its (`shots/pages-after/empty-datasets_1280x720.png`).
+The shared rule now gives the bar its form once LR4 draws each control's words right after it: each phrase the next
+item in reading order (no control between), on its control's line while one line holds both, else whole on a line of
+its own under it from the row's start, and a 24 px target. The regression's foot (`gw-foot`, and the aside's) is that
+form, held at the three conditions; nothing more of the bar is LR2c's.
+
+**T1 and T4.** The phrase style's part is done: no `target-size` line on a phrase is left in the walks above (T4's
+four phrase lines and T1's three are gone). What remains of T4 is not a phrase: Diagnosis' Explanations label and its
+"Details ›", Settings' torch.compile row (LR4); of T1, nothing on the gate.
+
+**The page copies the shared rules replace**, each left in place and deleted with its page (PLAN §7: LR3 pilots, LR4
+the rest), never in LR2:
+
+| Page copy (file:line at `e90b850`) | Replaced by | Deleted in |
+|---|---|---|
+| Training's run bar: `.shep-rb-grp` and the FIT bar `nowrap` (training_console.py:5536, 5571, 5576-5577), `.shep-rb-grp > button` at `max-content`, `nowrap` (5608), the phrase link `nowrap` (5633), the run name's and the check prompt's flex bases (5558, 5574, 5778) | the group, button and phrase rules; `shep-beside` | LR3a |
+| Models' foot grid areas and the Export words' slot chosen by `:has(.shep-why-line)` (models_page.py:2362, 2383-2392), its phrase link `nowrap` (2393) | `shep-beside` in a wrapping row, `besides()`; the phrase style | LR3b |
+| model_export's slot chosen in Python, `.shep-pk-beside` / `.shep-pk-ftline` (model_export.py:541-543; style.py:1737-1740) | `shep-beside`, the shared own-line mark | LR3b (the export aside), and the `shep-pk-ft` feet of Datasets with their pages (LR3c, LR4) |
+| Import package… and the workspace feet's `:has(.shep-why-line)` predicates (datasets_packages.py:1571-1578) | `shep-beside`, `besides()` | LR3c |
+| Datasets' bar: both buttons then both phrases (datasets_page.py:816-838, A7) and the words' flex base (1148) | each control's words right after it, `shep-beside` | LR4 |
+| Diagnosis: the Load drawer's foot grid areas (diagnosis_panel.py:4643-4649) and the right-aligned reasons (4465, 4486-4487) | `shep-beside`, start-aligned words under the group | LR4 |
+| Fine-tune's Start and Stop reason slots (finetune_page.py:1828-1833) | `shep-beside` | LR4 |
+| Test's foot flex bases (test_page.py:3422, 3431) | `shep-beside`; buttons that give way whole | LR4 |
+| Settings' flex bases (runtime_settings.py:826, 833) and Data locations' measuring script and its base (data_locations.py:430-513, 1073, 1077) | `shep-beside`, `besides()` | LR4 |

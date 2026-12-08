@@ -829,6 +829,17 @@ the item that finds it.
   Clear on the box's line; actions one a line, primary first), by flex-wrap where it can, else by the pass's mark as
   `CHOICE` is set. Height folds secondary content (`style.FOLD`, `FOLD_PART`): a foot's and the footer's technical
   layers, each consequence line kept; an action foot may scroll with its content under the Next-step relation.
+  *(Done 2026-12-08 on `wt/lr2cd`, browser first: a bar's group is no longer `nowrap` and wraps by flex-wrap only when
+  a whole line cannot hold it, the pass marking a group it wrapped (`data-shep-narrow`, read with the mark off, as
+  `CHOICE` is) for the declared stacked form; a button and a dimmed control's phrase are no longer `nowrap` (R1, R5's
+  phrase part): each moves whole and wraps at its spaces only where no line of its own holds it, and the phrase is a
+  24 CSS px target on its own (T1's and T4's phrase part); words of the shared kind (`shep-beside`) are the last item
+  of any wrapping row, `besides()` measuring every container's. Height needed no new code: `FOLD`/`FOLD_PART` already
+  fold any box by class, a foot included, and notices and the footer already keep their consequence line with the
+  technical layer under Details › (LR2b, LR2e); a foot scrolling with its content exists only in a window drawn under
+  its floor height, which LR2g's shell draws first; no gate line at the base has its root there. No page copy deleted:
+  each goes with its page (LR1_FINDINGS, "LR2c on `wt/lr2cd`"). Regression:
+  `test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standard_conditions`.)*
 - **LR2d, scroll and cue** (LR-D3, R13, R20, R21). `cutOf` gains the text-line cut (shell.py:1502-1530, beside its box
   rule `boxTop`, 1474-1486, with `shows()` and `lastLine`, 1319-1358) and the "control and its state line" unit tied by
   `aria-describedby` or `data-for` (BACKLOG 101; Codex's 36c4f4d item 1). One table frame (`.shep-tbl-wrap`,
