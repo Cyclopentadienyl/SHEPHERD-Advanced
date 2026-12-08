@@ -4231,7 +4231,12 @@ const WHOLE = __WORDS_WHOLE__;
       const chosen = document.querySelector('#shep-rs-chosen'), c = chosen.getBoundingClientRect();
       const chips = [...chosen.querySelectorAll('.token')].map((t) => { const r = t.getBoundingClientRect();
         return [r.left, r.right]; });
-      return { order, differences, chosen: [c.left, c.right], chips,
+      // The Order group's items: in its stacked form each starts on the group's edge.
+      const edge = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left, r.top, r.bottom]; };
+      const group = document.querySelector('#shep-mp-controls'), gs = getComputedStyle(group);
+      const items = { group: group.getBoundingClientRect().left + parseFloat(gs.paddingLeft),
+                      label: edge('#shep-mp-order-lbl'), seg: edge('#shep-mp-order'), info: edge('#shep-mp-order-i') };
+      return { order, differences, chosen: [c.left, c.right], chips, items,
                chosenClipped: chosen.scrollWidth > chosen.clientWidth + 1,
                page: document.documentElement.scrollWidth, window: innerWidth };
     }, [WHOLE]);
@@ -4249,7 +4254,8 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
     its block shrank to 15 px and the segmented control covered "der"). RV-B3: each chosen chip
     lies inside the select and the select cuts nothing, and "Differences only" is whole inside its
     block (at 320 its chips ran under the select's edge and the checkbox read "Differen" in a box
-    that scrolled sideways); the page never scrolls sideways."""
+    that scrolled sideways); the page never scrolls sideways. Where the Order group stacks, each of its
+    items starts on the group's edge (they were centred in it at 320)."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.models_states import FT1, build_world, use_state
@@ -4270,6 +4276,13 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
         for left, right in at["chips"]:
             assert at["chosen"][0] - 0.5 <= left and right <= at["chosen"][1] + 0.5, (size, at)
         assert at["page"] <= at["window"], (size, at)
+        # Where the Order group stacks (its label on a line above its control), every item starts
+        # on the group's edge, one a line, never centred in it (LR3b review: the bar label's
+        # centring rule held in the stacked form too, "Order" and its ⓘ mid-line at 320).
+        items = at["items"]
+        if items["label"][2] <= items["seg"][1] + 0.5:
+            for part in ("label", "seg", "info"):
+                assert abs(items[part][0] - items["group"]) <= 0.5, (size, part, items)
 
 
 #: Newest first at a laptop's window and a wide column: the tree's frame, its optional

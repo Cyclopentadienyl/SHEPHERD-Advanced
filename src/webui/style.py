@@ -1702,8 +1702,10 @@ button.shep-row {
 }
 /* In a bar (whose groups stand on one bottom line) "Search" and Clear stay on the box's middle
    line, and any group's bar label (``shep-bar-lbl``: Models' "Order") on its control's: a label
-   beside its control is no label above it. */
-.shep-bar > .shep-grp:is(.shep-search-row, :has(.shep-bar-lbl)) { align-items: center !important; }
+   beside its control is no label above it. A group with a bar label that the layout pass stacked
+   keeps the declared stack (each item on the group's edge): centred, "Order" and its ⓘ stood
+   mid-line over the segment at 320 CSS px (LR3b review). */
+.shep-bar > .shep-grp.shep-search-row, .shep-bar > .shep-grp:has(.shep-bar-lbl):not([data-shep-narrow]) { align-items: center !important; }
 /* **A bar's label** (D14): a search row's "Search" and any other group's label in the same bar
    ("Order" on Models) read as one label style, every field label's tokens. */
 .shep-search-lbl, .shep-bar-lbl { font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); white-space: nowrap; }
