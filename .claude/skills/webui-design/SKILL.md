@@ -5,6 +5,9 @@ description: Design rules and the review workflow for the SHEPHERD-Advanced Grad
 
 # WebUI design rules
 
+**LR-S2 is in force** (2026-12-08, the owner's second supplement agreed with Codex, PLAN §2); where a line below differs,
+LR-S2 wins.
+
 The rules every WebUI change follows, the author's and the reviewer's alike. They come from the owner's
 requirements (BACKLOG 27), the GB10 WebUI acceptance and recheck (2026-10-24/25), and a research pass over design
 systems, Gradio, ML tools, clinical decision-support guidance and agent review workflows

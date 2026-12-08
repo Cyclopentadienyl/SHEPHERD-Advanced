@@ -225,6 +225,104 @@ owner wrote it in Chinese; this is a close English summary, section by section, 
   old special cases are actually retired, and the tests tell a usable result from an unusable one; not more rules, and
   not a suite that is green only on the surface.
 
+### LR-S2: the owner's second supplement (2026-12-08, agreed with Codex)
+
+The owner's answer to checkpoint A's open questions. Words alone could not show the effect, so the owner had Codex draw
+a concept mock-up (「模擬界面」) and judged from it together with Codex; the owner notes that the mock-up may be imprecise
+and lead to a wrong judgement, but that the basic design principles below are detailed enough, and asked to be told of
+any conflict with the existing layout and typography skill (the three found, and how they are reconciled: the end of
+this section). Codex: the owner has seen the concept sketch and agrees with the direction below; that is agreement to
+go on building in this direction, and the real layout and feel are still for the owner to accept in person, from real
+screenshots, once the three pilots are done (「實際版面與使用手感，仍須在三個試點完成後，由使用者看真實截圖並親自驗收」). It
+supplements the LR plan and opens no second layout system. It is binding, and where it differs from an earlier line of
+this plan, LR-S, the skill or its references, it wins. The owner and Codex wrote it in Chinese (kept verbatim with the
+planner's records); this is a close English rendering, section by section.
+
+1. **Overflow on pages not yet moved, in the interim.** The state may exist for a time while the work goes on; it is no
+   reason to stop other shared fixes or to ask the owner page by page. But "all the content can be scrolled to"
+   (「所有內容都捲得到」) is not enough to mark a page done.
+   - Problems inside the three pilots' scope are fixed before the pilots are delivered; each other page's is mapped to
+     LR4 and tracked explicitly.
+   - Ordinary forms, explanations, search bars and "label: value" content wrap or stack with the room they have
+     (「隨可用空間換行或上下排列」); a whole-page sideways scroll is not the remedy for ordinary content pushing a panel
+     wide.
+   - A data table that truly must keep its columns' relation may keep the agreed local sideways scroll (LR-D3), with its
+     cue and keyboard operation.
+   - Fixed from the shared containers, text units and arrangement rules; never closed by hiding content, shrinking text
+     or stacking per-page overrides.
+
+   Acceptance looks at whether the content still belongs to a clear region, the text is readable, the controls operate
+   and the full information is reachable; a normal wrap or a stacking is not a failure.
+2. **Narrow and short windows: a compact navigation first.** A header that keeps squeezing the main work is not
+   accepted (「不接受頁首長期擠壓主要工作內容的狀態」). The pilots adopt a compact navigation first; normal widths keep
+   today's navigation, picked directly.
+   - Where room is short, the area and page switches may collapse into a compact menu; the normal state's full
+     explanations and the settings entry may fold within reason.
+   - The current area, page and Prepare / Evaluate stage stay identifiable. Why an operation is refused, and an
+     important state that needs action now, stay visible where they concern, never all hidden in the menu.
+   - The compact form uses the existing selected state, switch events and permission mechanism: another presentation of
+     the same navigation (「同一套導覽的另一種呈現」), with no page state of its own and no switch request sent twice.
+   - Changing form keeps the current page, input and job state; a reflow never resets a form or loses focus.
+   - The wide form keeps the agreed grouping, `Datasets | Training Fine-tune | Test Models`; wrapped or compact, no
+     separator is left alone at a line's start or end.
+
+   Acceptance: the reader knows where they are, finds the way to switch, and has room enough for the work in hand. No
+   share of the window for the header and no least content height is a pass line. The concept sketch is not a finished
+   spec to copy point by point.
+3. **Short windows: a fade only, no chevron.** "Every region must show a chevron" is no longer a hard condition
+   (「不再把『每個區域都必須出現 chevron』當成硬性條件」); whether the fade is enough is judged by real discoverability and
+   the result of operating it.
+   - The shared scroll-cue mechanism stays; where a clearer cue is needed, a scrollbar or an arrow drawn along the
+     existing edge may be used.
+   - No whole line's height is reserved for the cue, and no field is compressed to fit an arrow
+     (「不為提示另外保留一整行高度，也不為了塞入箭頭壓縮欄位」).
+   - The cue never covers text, an operable area or the keyboard focus. An arrow that can be clicked has a clear
+     accessible name and keyboard operation.
+   - At the bottom, with nothing left to overflow, or when the content changes, the cue reflects the real state and
+     never implies content that does not exist.
+   - Systems may hide scrollbars automatically, so "a scrollbar is set" never proves the reader can tell it scrolls.
+
+   Automated checks prove that the content is reachable, scrolling works, and the focus and the main operations are not
+   covered; whether the cue is intuitive stays with the owner, judged from real screens.
+
+**Shared rules for the build and its self-check:**
+- Fixes are made inside the existing shared components; once the callers move, the special cases they replace retire
+  naturally. No parallel navigation, no parallel settings, no second set of measuring rules.
+- No fixed pixel, fixed ratio or screenshot-difference percentage is an acceptance threshold. The build may use the
+  CSS sizes and breakpoints it needs, but must be able to explain each by its content's need, never the other way
+  round, bending the product to pass a number.
+- The scenarios stay: the normal working window, narrow and short windows, enlarged text, long names, Chinese and
+  multi-line warnings. The existing sizes are samples, not the only screens supported.
+- Tests verify real operation and content relations, and avoid hard-coding a specific line count, an arrangement
+  direction or whether a symbol appears (「避免把特定行數、排列方向、是否出現某個符號寫死」).
+- A new regression is never renamed a "visual trade-off" (「視覺取捨」) to skip it; a purely aesthetic preference keeps
+  its screenshots, for the owner to decide.
+
+**The work and the next delivery.** The necessary shared integration goes on, and the three pilots: (1) first-run,
+unconfigured Training; (2) Models search and detail, with the related problems LR3b already covers; (3) Datasets'
+import panel. Small fixes are not stopped for external review one by one. Once the three pilots are done, self-checked
+and their regressions handled, checkpoint A is delivered at once, with LR-S2's screenshot rules (§7, checkpoint A).
+After the pilots the owner first looks at real screenshots; as before, LR4's site-wide rollout starts only once the
+owner confirms the pilots' direction. Passing automated tests is neither the owner's acceptance of the screens nor the
+GB10 acceptance on the real machine.
+
+**Three conflicts with the skill, and how they are reconciled** (the owner asked to be told; reported to the owner
+2026-12-08):
+
+- **(A) H01's chevron band** (the skill's §2, R-CUE: at its top state a region gives up a band under it that holds the
+  chevron) is retired by §3: no row is reserved for a cue, and no chevron is required. The shared fade and edge cue
+  stay; where a clearer cue is needed, the region's own scrollbar or an arrow along the existing edge that covers
+  nothing; the cue follows the real state (gone at the bottom, gone when nothing overflows, updated when the content
+  changes). Built by LR2j (§7).
+- **(B) The navigation.** The skill's "tabs wrap whole" (`overflow_behavior="wrap"`) and its §11's "keep page
+  navigation in `gr.Tabs`" stay for normal widths; where room is short, the same navigation (the same `gr.Tabs`, their
+  selected state, change events and permissions) is presented compactly (§2): no `gr.Sidebar`, no second navigation,
+  no second page state, no switch request sent twice. The header is shared by every page, so it is built in the shared
+  shell and judged on the pilots' pages (LR2i).
+- **(C) The tests** check operation and content relations, not a line count, an arrangement direction or a symbol's
+  presence (the shared rules above); visual preferences stay screenshots for the owner, and a new regression is never
+  renamed a visual trade-off.
+
 ## 3. Where each rule now lives
 
 ### 3.1 The new rules
@@ -1314,7 +1412,17 @@ One submission, once the three pilots pass the author's self-check (LR-S):
 - **to Codex:** the shared root causes (LR2's items and what each replaced), the test classification (LR1), the toast
   and status wiring, and the regression evidence;
 - **to the owner:** the three pilots' before and after screenshots, short recordings where a behaviour needs them,
-  and the trade-offs to judge. This is the first time the owner is asked to look at screens.
+  and the trade-offs to judge. This is the first time the owner is asked to look at screens. *The screenshots follow
+  LR-S2's rules (§2, 2026-12-08):*
+  - the real app under the normal launcher, before and after, each showing the header, the footer and the main
+    actions, never local crops alone;
+  - representative states in the normal working window, narrow and short windows; the navigation collapsed and
+    expanded; regions scrolled to their top, middle and bottom;
+  - each set labelled with its product commit, browser, font, window, zoom and warning state; pictures taken under
+    different conditions are never presented as a direct comparison;
+  - the results of LR-S2's three items (the interim overflow, the compact navigation, the scroll cue without a
+    chevron), their known limits and the trade-offs still for the owner to judge;
+  - short recordings for interaction questions.
 
 While it waits, only work that needs no visual decision goes on (tests, documents, confirmed defects); LR4's site-wide
 visual rollout does not start. The submission carries the checkpoint delivery list below.
@@ -1331,7 +1439,8 @@ after (the "In effect" list a 668 px row under its description, then a 277 px ri
 DR-2's Diagnosis under 200 % text (question 9); and, among what was not verified, a screen reader for A11Y-1 (the
 select's `aria-expanded`, read from the DOM in Chromium only).
 
-**Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission):
+**Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission; 3, 6, 7
+and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open):
 
 1. **LR1c's adjacency reading** (A6, A3; LR1_FINDINGS): is D6's same-bar notice read as next to every control it
    names? If so, Training's Start and Continue… with Run name between them and their notice (A6, 124 findings) and
@@ -1347,6 +1456,9 @@ select's `aria-expanded`, read from the DOM in Chromium only).
 3. **LR2G-CUT-1's interim look** (the design review's DR-5): the unmoved pages drawn past their panel at 640 × 360 and
    320 × 568 (above), acceptable until LR3a, LR3b and LR4? The review recommends LR3a clearing Training's run bar at
    640 × 360 (17 px) before checkpoint A, Models in LR3b and the rest in LR4.
+   *Decided by LR-S2 §1 (2026-12-08): the interim may stand while the work goes on, but a page is not done because
+   its content can be scrolled to; the pilots' problems are fixed before they are delivered, the other pages' mapped
+   to LR4.*
 4. **R-INT1-2, accepted under LR-S 三** (§6): a traceback in a job's output is one line in its tail ("An unexpected
    error, written to the service log with this job's whole output (job <id>); Ref: <Type>"), the job's own refusals
    and results kept whole, every line of the output in the service log. Decided by the planner; the owner may object.
@@ -1359,22 +1471,30 @@ select's `aria-expanded`, read from the DOM in Chromium only).
    over a line at 68 %; at `f660010` the frame was 720 tall and the chevron band showed. Keep the band at a reduced
    height, or let the region drop it and rely on the fade and the hairline? (The skill's open question "what a band
    under the least should show"; no code change until decided.)
+   *Decided by LR-S2 §3 (2026-12-08): no band at any height; the region relies on the shared fade and edge cue, a
+   scrollbar or an edge arrow only where a clearer cue is needed (LR2j).*
 7. **The header's first view at 320 × 568** (DR-10): before any content the header takes 350 of 568 px (the brand; the
    area switch as two stacked boxes of different widths; two chips one a line; ⚙ Settings and "Stage: …" each
    right-aligned on a line of their own). It is not sticky. The review's polish proposal: one shared width for the two
    area buttons when stacked, Settings and the Stage hint on the left edge; and whether the two chips may fold into one
    summary line at 320 is the owner's call.
+   *Decided by LR-S2 §2 (2026-12-08): where room is short, the header presents the same navigation compactly, the
+   current area, page and stage still identifiable; no header share is a pass line (LR2i).*
 8. **H01's look** (the skill's §2: "the new look, and what a band under the least should show, await the owner";
    question 6 is the band under its least only; added by the recheck of the integration, RC-CPA-1): the band under a
    region that holds the chevron, the chevron's mark and the fade over the last line, as LR2d draws them, shown at the
    owner's windows (1850 × 960, 1550 × 830) and the floor (1280 × 720), each region at its top state and scrolled.
    Accept the look, or name what changes.
+   *Decided by LR-S2 §3 (2026-12-08): the chevron and its band are retired, no chevron required; the fade over the last
+   line and the edge cue stay, and whether they are clear enough is the owner's to judge from real screens (LR2j).*
 9. **DR-2, a known defect at a standard test condition, older than LR2** (added by the recheck of the integration,
    RC-CPA-1): Diagnosis (clinical) under the browser's 200 % text at 1280 × 720 (WCAG 1.4.4) stays side by side in
    three columns, its Patient phenotypes input region a sliver of about 20 px, the model line cut and Run Diagnosis out
    of view; its panel minimums are px (diagnosis_panel.py:4385-4387), so `sideFits()` never sees them grow with the
    text. Shown with its screenshot. Its fix is planned with Diagnosis' move in LR4, after the owner confirms the
    pilots (LR4's note); being a confirmed defect, it could instead be fixed while checkpoint A waits. Which order?
+   *Planner, 2026-12-08: fixed while checkpoint A waits, as a confirmed defect (LR-S: work that needs no visual
+   decision).*
 
 ### LR4: rollout and deletion
 
