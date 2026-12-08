@@ -2079,11 +2079,17 @@ LOOK_JS = r"""
     // browser draws it, ``appearance`` not ``none``).
     const TARGETS = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], '
       + '[role=radio], [role=checkbox], [role=switch], [role=link]';
-    // A target its own region scrolls wholly out of view (past the padding box of an ancestor that
-    // clips or scrolls it; the page's own scroll is not one) is no target where its box lies: its
-    // box there is under what the region's edge shows instead (the integration of LR2c/d/g,
-    // 2026-12-08: Test's "Register when the run ends", below the Run region's edge at 1280 x 640,
-    // "met" the foot's Start phrase drawn where its box lay). Brought into view it is a stop's own.
+    // Relations are read once, at the stop's top state, so a target its own region scrolls wholly
+    // out of view (past the padding box of an ancestor that clips or scrolls it; the page's own
+    // scroll is not one) stays a target, and a pair is measured where its geometry is real: both
+    // drawn at the stop, or both moved by the same nearest box that scrolls or clips (`mover`),
+    // so they keep their places to each other however it scrolls (two under one region's fold
+    // meet once it brings them into view). A pair across a region's edge, one out of view and the
+    // other moved by another box, is not measured: the out one's box there lies under what the
+    // edge shows instead (the integration of LR2c/d/g, 2026-12-08: Test's "Register when the run
+    // ends", below the Run region's edge at 1280 x 640, "met" the foot's Start phrase drawn where
+    // its box lay; its recheck, RC-TS-1: that fix took every scrolled-out target out of the set,
+    // so two meeting under one fold were measured at no stop).
     const scrolledOut = (e) => {
       const r = e.getBoundingClientRect();
       for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
@@ -2096,15 +2102,30 @@ LOOK_JS = r"""
       }
       return false;
     };
+    // The box whose scroll moves `e` apart from what lies outside it: its nearest ancestor that
+    // holds more than it shows in an axis it does not let overflow, or a fixed box; null for the
+    // page's own scroll.
+    const mover = (e) => {
+      for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.display === 'contents') { continue; }
+        if ((s.overflowY !== 'visible' && a.scrollHeight > a.clientHeight + 1)
+            || (s.overflowX !== 'visible' && a.scrollWidth > a.clientWidth + 1)
+            || s.position === 'fixed') { return a; }
+      }
+      return null;
+    };
     const tset = new Set();
     for (const t of scope.querySelectorAll(TARGETS)) {
-      if (t.closest(SKIP) || !visible(t) || !drawn(t) || off(t) || underLayer(t) || scrolledOut(t)) { continue; }
+      if (t.closest(SKIP) || !visible(t) || !drawn(t) || off(t) || underLayer(t)) { continue; }
       const lab = t.matches('input[type=checkbox], input[type=radio]') ? t.closest('label') : null;
       tset.add(lab || t);
     }
     const tlist = [...tset].filter((t) => !t.parentElement || ![...tset].some((o) => o !== t && o.contains(t)))
-      .map((t) => ({ t, r: t.getBoundingClientRect(), name: clip(t.getAttribute('aria-label') || t.innerText || t.value || '', 30) }))
+      .map((t) => ({ t, r: t.getBoundingClientRect(), out: scrolledOut(t), by: mover(t),
+                     name: clip(t.getAttribute('aria-label') || t.innerText || t.value || '', 30) }))
       .filter(({ r }) => r.width >= 1 && r.height >= 1);
+    const paired = (a, o) => (!a.out && !o.out) || a.by === o.by;
     const small = ({ r }) => r.width < 23.95 || r.height < 23.95;
     const centre = ({ r }) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
     const toRect = ([x, y], r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
@@ -2122,7 +2143,7 @@ LOOK_JS = r"""
       // WCAG 2.5.8's spacing: its circle meets no other target's box, small or not (the review of
       // LR1: a small neighbour's box was never tested, only its circle), nor a small one's circle.
       const c = centre(a);
-      const meets = tlist.find((o) => o !== a && (toRect(c, o.r) < 12
+      const meets = tlist.find((o) => o !== a && paired(a, o) && (toRect(c, o.r) < 12
         || (small(o) && Math.hypot(c[0] - centre(o)[0], c[1] - centre(o)[1]) < 24)));
       if (meets) {
         out.targets.push(`${named(t)} "${a.name}" is ${Math.round(r.width)} x ${Math.round(r.height)} px, under 24 x 24, `
