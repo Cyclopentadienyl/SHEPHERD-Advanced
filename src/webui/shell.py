@@ -1453,13 +1453,23 @@ _SHELL_JS = r"""
       } else if (!options || !drawn(group)) { continue; }
       if (group.hasAttribute(NARROW) !== stack) { group.toggleAttribute(NARROW, stack); }
     }
+    // A group is judged by how its items wrap by themselves: its words' own line (`besides`, which
+    // runs after this and reads the stacked form) is taken off too, so neither mark measures the
+    // other's. Measured with it on, a group whose words stand beside its control on two lines took
+    // the stacked form for the line the words were given, `besides` then found them under the
+    // control and took that line back, and each pass undid the last: the page never held still
+    // (checkpoint A's browser regression: Datasets' Workspaces side foot, Use for training and its
+    // words, at 1100 x 1050, 1050 x 1100, 1080 x 1920 and 1440 x 2560).
     var bars = document.querySelectorAll(GROUP);
     for (var b = 0; b < bars.length; b++) {
       var grp = bars[b], wrapped = false;
       if (drawn(grp)) {
         var marked = grp.hasAttribute(NARROW);
+        var given = grp.querySelectorAll(':scope > .shep-beside[' + OWN_LINE + ']');
         if (marked) { grp.removeAttribute(NARROW); }
+        for (var o = 0; o < given.length; o++) { given[o].removeAttribute(OWN_LINE); }
         wrapped = rowsOf(grp) > 1;
+        for (var p = 0; p < given.length; p++) { given[p].setAttribute(OWN_LINE, ''); }
         if (marked) { grp.setAttribute(NARROW, ''); }
       }
       if (grp.hasAttribute(NARROW) !== wrapped) { grp.toggleAttribute(NARROW, wrapped); }

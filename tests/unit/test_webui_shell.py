@@ -4845,6 +4845,88 @@ def test_a_regions_cut_is_measured_on_its_foot_as_the_pass_leaves_it(tmp_path):
         assert all(shown >= height / 2 - 0.5 for _, shown, height in case["cut"]), case
 
 
+#: A page of its own for a bar's group whose words stand beside its control on two lines: action
+#: feet as Datasets' Workspaces side draws its own (a ``shep-panel-ft shep-bar`` of two groups, an
+#: action and its words, then another action), at bar widths from where the group's line holds its
+#: words beside the action on two lines to where it holds them on one. Each foot is laid out by the
+#: pass (`ShepShell.layOut`) six times over, with nothing else changed between passes.
+_GROUP_WORDS_PASSES_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const fs = require('fs');
+(async () => {
+  const [css, js] = [fs.readFileSync(process.argv[2], 'utf8'), fs.readFileSync(process.argv[3], 'utf8')];
+  const browser = await ENGINE.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+  // Each foot's words: a sentence longer than its measure (16em, as a panel's paragraph is capped),
+  // which stands beside the action on two lines wherever the group's line holds the measure, and,
+  // in the last foot, a short one that stands beside it on one.
+  const long = 'Choose a workspace that holds a built version first', short = 'Not built yet';
+  const widths = [360, 440, 480, 520, 560, 600, 640, 720, 900, 900];
+  const foot = (w, i) => `
+    <div id="gp-${i}" class="shep-panel-ft shep-bar" style="width: ${w}px; margin: 0 0 24px 20px; background: #fff">
+      <div class="shep-grp" style="display: flex"><button type="button" class="lg">Use for training ›</button>
+        <div class="shep-beside"><p class="shep-reason" style="max-width: 16em">${i === widths.length - 1 ? short : long}</p></div></div>
+      <div class="shep-grp" style="display: flex"><button type="button" class="lg">Export…</button></div></div>`;
+  // Each group a flex row, as Gradio draws a ``gr.Row``.
+  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body style="margin: 0; font: 15px/20px sans-serif; background: #f3f4f7">
+    ${widths.map(foot).join('')}<script>${js}</script></body></html>`);
+  const read = () => page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const grp = document.querySelector('#gp-' + i + ' > .shep-grp'), words = grp.querySelector('.shep-beside');
+    const b = grp.querySelector('button').getBoundingClientRect(), w = words.getBoundingClientRect();
+    return { narrow: grp.hasAttribute('data-shep-narrow'), own: words.hasAttribute('data-shep-own-line'),
+             under: w.top >= b.bottom - 0.5, height: Math.round(document.getElementById('gp-' + i).getBoundingClientRect().height) };
+  }), widths.length);
+  // Before any pass: the words beside the action, and on how many lines (the case each width is).
+  const lines = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const p = document.querySelector('#gp-' + i + ' .shep-reason'), r = document.createRange();
+    r.selectNodeContents(p); const tops = new Set([...r.getClientRects()].map((q) => Math.round(q.top)));
+    const b = document.querySelector('#gp-' + i + ' button').getBoundingClientRect(), w = p.getBoundingClientRect();
+    return { beside: w.top < b.bottom - 1 && w.bottom > b.top + 1, lines: tops.size };
+  }), widths.length);
+  const passes = [];
+  for (let k = 0; k < 6; k++) { await page.evaluate(() => window.ShepShell.layOut()); passes.push(await read()); }
+  console.log(JSON.stringify({ widths, lines, passes }));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_bar_groups_words_on_two_lines_take_their_own_line_once_and_hold_still(tmp_path):
+    """**One layout, pass after pass** (checkpoint A's browser regression, 2026-12-08): a bar's group
+    is marked stacked by the pass where its items wrap (`fits`), and the words beside a control take
+    their row's next line where they stand beside it on two lines (`besides`); the group was judged
+    with its words' own line on, so a group whose words stood beside its action on two lines was
+    marked stacked for the line the words were given, `besides` then found the words under the
+    action and took the line back, and each pass undid the last: Datasets' Workspaces side foot (Use
+    for training and its words) never held still at 1100 x 1050, 1050 x 1100, 1080 x 1920 and
+    1440 x 2560 (the Datasets walk's ``settle`` lines, partial-workspaces and partial-served). On a
+    page of its own (`_GROUP_WORDS_PASSES_JS`; Node and Playwright, skipped without), at every bar
+    width the pass gives the same marks and the same foot on each of six passes; where the words
+    stood beside the action on two lines they are on their own line under it, the group not stacked
+    (it fits its line); where one line held them, nothing is marked.
+    Fails at ``3baab1a`` (the marks alternate from the second pass on)."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    css_path, js_path = tmp_path / "page.css", tmp_path / "head.js"
+    css_path.write_text(SHELL_CSS, encoding="utf-8")
+    js_path.write_text(_page_shell_js(), encoding="utf-8")
+    seen = run_node(_GROUP_WORDS_PASSES_JS, tmp_path, str(css_path), str(js_path))
+    lines, passes = seen["lines"], seen["passes"]
+    # The page holds both cases: words beside the action on two lines, and on one.
+    assert any(c["beside"] and c["lines"] >= 2 for c in lines), lines
+    assert any(c["beside"] and c["lines"] == 1 for c in lines), lines
+    for i, width in enumerate(seen["widths"]):
+        each = [p[i] for p in passes]
+        assert all(p == each[0] for p in each), (width, lines[i], each)
+        if lines[i]["beside"] and lines[i]["lines"] >= 2:
+            assert each[0]["own"] and each[0]["under"] and not each[0]["narrow"], (width, each[0])
+        elif lines[i]["beside"]:
+            assert not each[0]["own"] and not each[0]["narrow"], (width, each[0])
+
+
 def test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden():
     """LR-S2 §3 (2026-12-08; LR2j) in the style sheet: every rule drawn for a region's scroll cue
     (a selector naming one of the pass's cue marks, ``data-shep-more…``) draws on the region itself,
