@@ -546,33 +546,57 @@ def test_no_control_stands_between_a_foots_act_and_its_words():
     """LR1's A9 and A10 (LR3c's finish, 2026-12-08; PLAN's DR-8): an action foot read in order
     (the order the page draws its blocks in, a screen reader's and the Tab key's) reaches each
     act, then its words (why it is dimmed, what it does, how it went), with no other control
-    between them: Close, navigation only, comes after the words, a group of its own. Every
-    such foot on the Datasets page and Models' export aside, on the shared action foot. Fails
-    at `d2998fc`: Close stood between Import package or Cancel and its words (the package
-    walk's 8 lines), and between Build, Import, Export package and theirs."""
+    between them: Close, navigation only, comes after the words, a group of its own. The test
+    finds the feet itself: every panel foot on the Datasets page and Models' export aside that
+    holds words of the shared kind (``shep-beside``) is listed here with its acts, so a new foot
+    is never left unchecked (the finish review's F2: Sources' Save foot, Save, Close, then
+    Save's words, was not in a hand-picked list). Fails at `d2998fc`: Close stood between
+    Import package or Cancel and its words (the package walk's 8 lines), and between Build,
+    Import, Export package and theirs; and at `bef8a5f`, between Save and its words."""
     import gradio as gr
 
     from src.webui.app import create_gradio_app
     from src.webui.components import evaluation_import as ei
     from src.webui.components import model_export as me
+    from src.webui.components import sources_view as sv
 
-    order = []
+    order, feet = [], []
 
-    def walk(block):
+    def walk(block, page):
         for child in getattr(block, "children", None) or []:
             order.append(child)
-            walk(child)
+            here = page or (getattr(child, "elem_id", None) == "shep-page-datasets")
+            classes = set(getattr(child, "elem_classes", None) or [])
+            if "shep-panel-ft" in classes and (here or "shep-mp-aside-ft" in classes):
+                feet.append(child)
+            walk(child, here)
 
-    walk(create_gradio_app())
+    def inside(block):
+        out = []
+        for child in getattr(block, "children", None) or []:
+            out += [child, *inside(child)]
+        return out
+
+    walk(create_gradio_app(), False)
     ids = [getattr(b, "elem_id", None) for b in order]
-    feet = {(dp.GO_ID, dp.CANCEL_ID): dp.NOTE_ID, (me.GO_ID, me.CANCEL_ID): "shep-mp-export-line",
-            (bf.BUILD_ID, bf.CANCEL_ID): "shep-ds-build-note", (ei.IMPORT_ID,): "shep-ds-ev-import-note",
-            (dsp.USE_ID,): "shep-ds-use-note", (dp.EXPORT_ID,): dp.EXPORT_NOTE_ID}
-    for acts, words in feet.items():
+    # Each foot's words, by the acts they follow (Go and Cancel are one act's two forms,
+    # never drawn together).
+    acts_of = {dp.NOTE_ID: (dp.GO_ID, dp.CANCEL_ID), "shep-mp-export-line": (me.GO_ID, me.CANCEL_ID),
+               "shep-ds-build-note": (bf.BUILD_ID, bf.CANCEL_ID),
+               "shep-ds-ev-import-note": (ei.IMPORT_ID,), "shep-ds-use-note": (dsp.USE_ID,),
+               dp.EXPORT_NOTE_ID: (dp.EXPORT_ID,), "shep-ds-src-save-note": (sv.SAVE_ID,),
+               "shep-ds-src-note": (sv.GET_ID, sv.CANCEL_ID), "shep-ds-ev-open-why": (ei.OPEN_ID,),
+               "shep-ds-ev-test-note": (ei.TEST_ID,)}
+    # Workspaces' list foot (New workspace…, Import package…, then their lines, one line for a
+    # cause both share) is LR1's A7, the bar's own question for LR4, not an act and its words.
+    elsewhere = {"shep-ds-new-note", dp.IMPORT_NOTE_ID}
+    found = {b.elem_id for foot in feet for b in inside(foot)
+             if "shep-beside" in (getattr(b, "elem_classes", None) or [])}
+    assert found == set(acts_of) | elsewhere, found ^ (set(acts_of) | elsewhere)
+    for words, acts in acts_of.items():
         assert ids.count(words) == 1, words
         for act in acts:
             first, last = sorted((ids.index(act), ids.index(words)))
-            # Go and Cancel are one act's two forms, never drawn together.
             between = [b.elem_id for b in order[first + 1:last]
                        if isinstance(b, gr.Button) and b.elem_id not in acts]
             assert between == [], (act, words, between)
