@@ -1223,7 +1223,7 @@ def _marked(kind: str, inner: str, classes: str, attrs: str = "", *, tag: str = 
             f'</{tag}>')
 
 
-def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
+def _with_details(kind: str, inner: str, classes: str, more: str, attrs: str = "") -> str:
     """**R-DETAILS: a notice's line with its "Details ›" on its last line**
     (the owner's C of 2026-11-24: "Details ›" stood on a line of its own
     under a one-line notice): the disclosure closes the line's words, so its
@@ -1232,12 +1232,13 @@ def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
     line, on the words' edge (the words' column). Shared by every notice
     (`notice_block`, `notices_block`); without rows, the plain line."""
     if not more:
-        return _marked(kind, inner, classes)
-    return _marked(kind, f"{inner} {more}", classes, tag="div")
+        return _marked(kind, inner, classes, attrs)
+    return _marked(kind, f"{inner} {more}", classes, attrs, tag="div")
 
 
 def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = False,
-                rows: Sequence[Tuple[str, str]] = (), keep: str = "") -> str:
+                rows: Sequence[Tuple[str, str]] = (), keep: str = "",
+                control: Optional[str] = None) -> str:
     """**A state said as a sentence** (more than a state's word: "Nothing is
     set yet. …"): a reason line (``shep-reason``, at the measure) led by the
     state's mark in a column of its own (`_marked`), so a long sentence wraps
@@ -1249,12 +1250,17 @@ def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = Fa
     line's words. `rows` (term rows, HTML these renderers built): the line's
     why, behind the "Details ›" that closes its last line (R-DETAILS, as a
     notice's: "▲ 1 source file was not kept. Details ›"), kept open as the
-    reader left it while it shows the same thing (`keep`)."""
+    reader left it while it shows the same thing (`keep`). `control`: the element id(s)
+    of the dimmed control(s) the line says why of (a cause in the page's words,
+    `need_words`): the line names them (R-WHY's ``data-for``), so each is described by
+    it (``aria-describedby``, the shell's head script), as by a phrase (LR3b, LR1's A1
+    and A5: Export's own cause and Export again's said beside them, tied to nothing)."""
     inner = (str(words) if words_html else e(words)) + (f" {after}" if after else "")
+    attrs = f' id="{e(control.split()[0])}-why" data-for="{e(control)}"' if control else ""
     if rows:
         return _with_details(kind, inner, "shep-reason",
-                             _details((), lead=summary_list(rows), keep=keep))
-    return _marked(kind, inner, "shep-reason")
+                             _details((), lead=summary_list(rows), keep=keep), attrs)
+    return _marked(kind, inner, "shep-reason", attrs)
 
 
 def more_line(words: Any, inner: str, *, keep: str = "") -> str:

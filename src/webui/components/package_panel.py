@@ -1257,8 +1257,9 @@ def export_need(problems: Mapping[str, str], *, access: Mapping[str, Any],
     notice's, R-WHY, keyed to `control`); the workspace's and the model's own words; the name
     ("Name the package first." / "Choose a new name first." / "Correct the name first."); the
     space ("Needs 674 MB free there, 512 MB is free."); the folder the service cannot write;
-    the source files, test results and ancestors' words; the data slot's need. Usable with
-    nothing beside it otherwise."""
+    the source files, test results and ancestors' words; the data slot's need, each a line
+    that names `control` (R-WHY's ``data-for``, so the dimmed button is described by it). Usable
+    with nothing beside it otherwise."""
     if not (access or {}).get("allowed"):
         return False, r.phrase_line("d8", control=control, lock=True)
     transfer = problems.get(packages.TRANSFER)
@@ -1268,21 +1269,22 @@ def export_need(problems: Mapping[str, str], *, access: Mapping[str, Any],
             return False, r.phrase_line(notice, control=control)
     for key in (packages.WORKSPACE, packages.MODEL):
         if problems.get(key):
-            return False, r.marked_line("neutral", r.need_words(problems[key]))
+            return False, r.marked_line("neutral", r.need_words(problems[key]), control=control)
     if problems.get(packages.NAME):
         # A well-formed name the service still refuses is one the transfer folder holds.
         words = ("name the package first" if not name else
                  "choose a new name first" if package_name_problem(name) is None
                  else "correct the name first")
-        return False, r.marked_line("neutral", r.need_words(words))
+        return False, r.marked_line("neutral", r.need_words(words), control=control)
     for key in (packages.SPACE, packages.TRANSFER, packages.SOURCES, packages.RESULTS,
                 packages.ANCESTORS):
         if problems.get(key):
-            return False, r.marked_line("neutral", r.need_words(problems[key]))
+            return False, r.marked_line("neutral", r.need_words(problems[key]), control=control)
     if slot:
-        return False, r.marked_line("neutral", slot_need(slot))
+        return False, r.marked_line("neutral", slot_need(slot), control=control)
     if problems:
-        return False, r.marked_line("neutral", r.need_words(next(iter(problems.values()))))
+        return False, r.marked_line("neutral", r.need_words(next(iter(problems.values()))),
+                                    control=control)
     return True, ""
 
 

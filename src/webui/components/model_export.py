@@ -176,7 +176,8 @@ def foot_state(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]], *,
     elif _live(item):
         cause = packages.LIVE_RUN
     if cause is not None:
-        return gated(pp.EXPORT_MODEL, True, interactive=False), r.marked_line("neutral", cause)
+        return (gated(pp.EXPORT_MODEL, True, interactive=False),
+                r.marked_line("neutral", cause, control=EXPORT_ID))
     # The opener's own rule, Datasets' Export…'s too: a drive only unplugged dims nothing (the
     # aside says it with Look again, review P5-R4).
     notice = pp.transfer_notice()
@@ -189,7 +190,7 @@ def foot_state(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]], *,
             show = (f'<button type="button" class="shep-link shep-pk-link" '
                     f'data-act="{SHOW_ACT}">{r.e(SHOW_IT)}</button>')
         return (gated(pp.EXPORT_MODEL, True, interactive=False),
-                r.marked_line("neutral", pp.slot_need(slot), after=show))
+                r.marked_line("neutral", pp.slot_need(slot), after=show, control=EXPORT_ID))
     return gated(pp.EXPORT_MODEL, True), ""
 
 
@@ -310,7 +311,8 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
         out["name"] = {"visible": False}
         out["go"] = {**gated(pp.EXPORT_AGAIN if again else pp.EXPORT_GO, allowed,
                              interactive=False), "visible": True}
-        out["beside"], out["ftline"] = "", r.marked_line("error", why or r.UNKNOWN)
+        out["beside"], out["ftline"] = "", r.marked_line("error", why or r.UNKNOWN,
+                                                         control=GO_ID)
         return out
     workspace = str(model.get("workspace") or "")
     ancestors = values.get("ancestors") is not False
@@ -347,7 +349,7 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
     out["go"] = {**gated(label, allowed, interactive=usable), "visible": True,
                  "variant": variant}
     if said:
-        out["beside"], out["ftline"] = "", r.marked_line("error", said)
+        out["beside"], out["ftline"] = "", r.marked_line("error", said, control=GO_ID)
     elif "shep-why" in line:
         out["beside"], out["ftline"] = line, ""
     else:

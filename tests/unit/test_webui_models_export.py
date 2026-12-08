@@ -787,6 +787,27 @@ def test_the_foot_says_a_run_being_trained_and_a_running_export(monkeypatch):
     assert "Show it" not in line
 
 
+def test_a_dimmed_exports_own_line_names_its_button(monkeypatch):
+    """LR3b (LR1's A1 and A5): a cause in the page's words dims Export with its workspace… (its
+    run being trained, the data slot's need) or Export again (the export's model gone, a start
+    refused): its line names that button (R-WHY's ``data-for``), so the button is described by
+    it (the shell's head script reads every line that names a control)."""
+    monkeypatch.setattr(pp, "transfer_notice", lambda environ=None: None)
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs",
+                        lambda: (Path("/w/lab-a/runs/gatv2") / FT2_RUN,))
+    listing = {"workspace": "lab-a", "items": [ITEM]}
+    _button, line = me.foot_state(listing, ITEM, allowed=True, slot=None, place=me.CLOSED)
+    assert f'data-for="{me.EXPORT_ID}"' in line, line
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: ())
+    slot = {"kind": "build", "noun": "A dataset build", "job_id": "j", "status": "running"}
+    _button, line = me.foot_state(listing, ITEM, allowed=True, slot=slot, place=me.CLOSED)
+    assert f'data-for="{me.EXPORT_ID}"' in line, line
+    gone = me.form_parts(MODEL, None, "The model is not listed here now.", {}, allowed=True,
+                         slot=None, touched=False, said=None, again={"id": "j1"})
+    assert gone["go"]["interactive"] is False and f'data-for="{me.GO_ID}"' in gone["ftline"]
+    assert gone["beside"] == ""
+
+
 def test_the_foot_says_the_transfer_folders_phrase(monkeypatch, tmp_path):
     """E.7 and review P5-R4: unset (or not usable), its phrase keyed to the opener; a drive
     only unplugged (the folder not there now) dims nothing, as Datasets' Export… (one rule,
