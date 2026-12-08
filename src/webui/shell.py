@@ -40,13 +40,32 @@ them from Python, and Gradio's tablist semantics and keyboard stay):
 - In-page tabs use a third style: give a ``gr.Radio`` the class ``shep-seg``
   (a grey track with a raised white segment), never a ``gr.Tabs``. A form's
   own radio is a fourth look, a tinted option with its filled dot.
-- Both levels use ``overflow_behavior="wrap"``: no tab ever goes into an overflow
-  menu. Row 1 holds the brand, the D8 chip, the GPU chip and Settings: the brand
+- Both levels use ``overflow_behavior="wrap"``: no tab ever goes into Gradio's
+  overflow menu. Row 1 holds the brand, the D8 chip, the GPU chip and Settings: the brand
   and the chips are drawn over the level-1 tab row, and when they do not fit on
   one row (the head script measures them) the chips and Settings move onto a
-  second line, so nothing overlaps or is cut. Narrower, or at a larger text
-  setting (LR2g), the brand takes a line of its own above the area switch, and
-  the chips the second line whole with Settings under them.
+  second line, so nothing overlaps or is cut (D10, the owner's of 2026-11-24).
+- **The compact navigation** (LR-S2 §2, the owner's and Codex's supplement of
+  2026-12-08; LR2i): when the header has no room for its full form, the same two
+  ``gr.Tabs`` are presented compactly. The head script's pass decides it from the
+  full form's own widths as the browser draws them, never from the form it sets:
+  the brand, the area switch and Settings no longer fit one line, or the research
+  pages' tabs (with their groups' gaps) no longer fit theirs, or, in a short window
+  (``style.SHORT``, the mark that already makes headers denser), the full header
+  would need a line more than its two (D10's second line). Then one control
+  (``#shep-cnav-btn``, a disclosure button with ``aria-expanded``) names the area
+  and the page shown, the stage beside it, and opens a list of every area and page
+  in the flow under the header (it covers nothing), grouped by `TAB_GROUPS` under
+  the stage words (`STAGES`) and the research area as labels, never items, with
+  the full descriptions and Settings (`COMPACT_NAV`). An item works the same tab
+  button a click would (`ShepShell.go`, the cross-links' own path): no page state,
+  event or request of its own, so a pick is the tab's one select. Esc closes the
+  list and gives the focus back to the control; a switch between the forms keeps
+  the page, every input and selection, and moves a focus the hidden form held to
+  the form drawn. The chips keep their marks and their short words (`chips.Chip`'s
+  ``short``), their ⓘ one click away. The full rows stay laid out, hidden from
+  sight, the pointer, the keyboard and assistive technology, so the pass reads
+  their widths in either form.
 - **The browser title follows the location**: "Diagnosis · Clinical —
   SHEPHERD-Advanced", "Training · Research — SHEPHERD-Advanced", "Settings —
   SHEPHERD-Advanced" (`TITLES`).
@@ -711,6 +730,33 @@ def page_elem_id(page: str) -> str:
 #: (`app.dashboard_head`).
 TAB_GROUP_CSS = _tab_group_css()
 
+#: **The compact navigation's words** (LR2i; the module docstring): each area's name in the
+#: control, the full descriptions ("Diagnosis (clinical)", `LABELS`) folding into its list.
+AREA_WORDS = {CLINICAL: "Diagnosis", RESEARCH: "Research", SETTINGS: "Settings"}
+#: The list's name for a screen reader.
+COMPACT_NAV_LABEL = "Areas and pages"
+
+
+def _compact_nav() -> dict:
+    """What the compact navigation's list holds, from the shell's own mappings only: the
+    areas in their tab order, the research pages in `TAB_GROUPS` under the stage each group
+    belongs to (`STAGES`, its label the stage hint's words), every item named by `LABELS`."""
+    stages: list = []
+    for group in TAB_GROUPS:
+        stage = STAGES[group[0]]
+        assert all(STAGES[page] == stage for page in group), group
+        if not stages or stages[-1]["stage"] != stage:
+            stages.append({"stage": stage, "label": f"{STAGE_WORD}: {stage}", "groups": []})
+        stages[-1]["groups"].append([{"id": page, "label": LABELS[page]} for page in group])
+    return {"label": COMPACT_NAV_LABEL, "words": AREA_WORDS, "labels": LABELS,
+            "areas": [{"id": CLINICAL, "label": LABELS[CLINICAL]},
+                      {"id": RESEARCH, "label": LABELS[RESEARCH], "stages": stages},
+                      {"id": SETTINGS, "label": LABELS[SETTINGS]}]}
+
+
+#: The compact navigation's list (`_compact_nav`), for the head script.
+COMPACT_NAV = _compact_nav()
+
 
 @dataclass
 class PageContext:
@@ -1132,7 +1178,10 @@ _SHELL_JS = r"""
   }
   // What a location writer hands over as it is sent (`SENT_JS`): the page
   // shown now and when, by this page's clock.
-  function sent() { return shownKey() + ' ' + performance.now(); }
+  // Each location writer's send (SENT_JS) is counted: goTo waits for Research's first opening by
+  // it (below).
+  var sends = 0;
+  function sent() { sends += 1; return shownKey() + ' ' + performance.now(); }
   function title() {
     var key = shownKey();
     var want = TITLES[key];
@@ -2298,6 +2347,181 @@ _SHELL_JS = r"""
       }
     }
   }
+  // **The compact navigation** (LR-S2 §2; LR2i; the module docstring): the same two tablists
+  // presented as one control that names the area and the page shown, with the stage beside it,
+  // and opens a list of every area and page (COMPACT_NAV), drawn while the header has no room for
+  // its full form (layout(), below). Built once with createElement and textContent, kept right
+  // after the area switch's own row in #shep-nav (put back when Gradio draws it again), and
+  // written from the tabs selected on every pass. Its items own no state: a pick works the same
+  // tab button a click would (goTo, the cross-links' path), so a switch is that tab's one
+  // select, and an item is disabled exactly while its tab is.
+  var NAV = __NAV__, COMPACT = 'shep-nav-compact', CN_BRAND = 'shep-cnav-brand-alone';
+  var CN_CHIPS = 'shep-cnav-chips-alone', CNAV_ITEM = '#shep-cnav-list button[data-shep-nav]';
+  var cnavOpen = false;
+  function make(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text) { e.textContent = text; }
+    return e;
+  }
+  function navItem(id, label) {
+    var li = make('li'), b = make('button', 'shep-cnav-item', label);
+    b.type = 'button';
+    b.setAttribute('data-shep-nav', id);
+    li.appendChild(b);
+    return li;
+  }
+  function buildCnav() {
+    var root = make('div');
+    root.id = 'shep-cnav';
+    var bar = make('div', 'shep-cnav-bar'), btn = make('button', 'shep-cnav-btn');
+    btn.type = 'button';
+    btn.id = 'shep-cnav-btn';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', 'shep-cnav-list');
+    var words = make('span', 'shep-cnav-words');
+    words.appendChild(make('span', 'shep-cnav-area'));
+    words.appendChild(make('span', 'shep-vh shep-cnav-comma', ', '));
+    words.appendChild(make('span', 'shep-cnav-page'));
+    btn.appendChild(words);
+    var mark = make('span', 'shep-cnav-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    btn.appendChild(mark);
+    bar.appendChild(btn);
+    // The stage, as the full form's hint says it: plain text beside the control, no control.
+    var hint = make('p', 'shep-cnav-stage');
+    hint.id = 'shep-cnav-stage';
+    hint.appendChild(make('span', 'shep-stage-k', STAGE_WORD + ':'));
+    hint.appendChild(document.createTextNode(' '));
+    hint.appendChild(make('span', 'shep-stage-v'));
+    bar.appendChild(hint);
+    root.appendChild(bar);
+    var list = make('nav', 'shep-cnav-list');
+    list.id = 'shep-cnav-list';
+    list.setAttribute('aria-label', NAV.label);
+    list.hidden = true;
+    var top = make('ul', 'shep-cnav-areas');
+    NAV.areas.forEach(function (a) {
+      if (!a.stages) { top.appendChild(navItem(a.id, a.label)); return; }
+      // An area with pages: its name and its stages are labels, never items.
+      var li = make('li', 'shep-cnav-area-group'), head = make('p', 'shep-cnav-label', a.label);
+      head.id = 'shep-cnav-l-' + a.id;
+      li.appendChild(head);
+      var stages = make('div', 'shep-cnav-stages');
+      a.stages.forEach(function (st, i) {
+        var g = make('div', 'shep-cnav-stage-group'), sub = make('p', 'shep-cnav-sublabel', st.label);
+        sub.id = head.id + '-' + i;
+        g.setAttribute('role', 'group');
+        g.setAttribute('aria-labelledby', head.id + ' ' + sub.id);
+        g.appendChild(sub);
+        st.groups.forEach(function (grp) {
+          var ul = make('ul', 'shep-cnav-group');
+          grp.forEach(function (p) { ul.appendChild(navItem(p.id, p.label)); });
+          g.appendChild(ul);
+        });
+        stages.appendChild(g);
+      });
+      li.appendChild(stages);
+      top.appendChild(li);
+    });
+    list.appendChild(top);
+    root.appendChild(list);
+    return root;
+  }
+  function setText(el, text) { if (el && el.textContent !== text) { el.textContent = text; } }
+  function setHidden(el, hidden) { if (el && el.hidden !== hidden) { el.hidden = hidden; } }
+  function setAttr(el, name, value) {
+    if (!el) { return; }
+    if (value === null) { if (el.hasAttribute(name)) { el.removeAttribute(name); } }
+    else if (el.getAttribute(name) !== value) { el.setAttribute(name, value); }
+  }
+  function cnav() {
+    var nav = document.getElementById('shep-nav');
+    var wrapper = nav ? nav.querySelector(':scope > .tab-wrapper') : null;
+    if (!wrapper) { return null; }
+    var root = document.getElementById('shep-cnav') || buildCnav();
+    if (root.parentElement !== nav || root.previousElementSibling !== wrapper) { wrapper.after(root); }
+    var outer = selected('shep-nav') || 'clinical', key = shownKey(), research = outer === RESEARCH;
+    setText(root.querySelector('.shep-cnav-area'), research ? NAV.words[RESEARCH] : '');
+    setHidden(root.querySelector('.shep-cnav-comma'), !research);
+    setText(root.querySelector('.shep-cnav-page'), research ? (NAV.labels[key] || '') : (NAV.words[outer] || ''));
+    var stageWords = STAGES[key] || '', hint = root.querySelector('.shep-cnav-stage');
+    setText(hint.querySelector('.shep-stage-v'), stageWords);
+    setHidden(hint, !stageWords);
+    setAttr(document.getElementById('shep-cnav-btn'), 'aria-describedby', stageWords ? hint.id : null);
+    var items = root.querySelectorAll('button[data-shep-nav]');
+    for (var i = 0; i < items.length; i++) {
+      var id = items[i].getAttribute('data-shep-nav'), tab = tabButton(id);
+      setAttr(items[i], 'aria-current', id === key ? 'page' : null);
+      if (items[i].disabled !== !!(tab && tab.disabled)) { items[i].disabled = !!(tab && tab.disabled); }
+    }
+    return root;
+  }
+  function cnavSet(open, focusButton) {
+    var btn = document.getElementById('shep-cnav-btn'), list = document.getElementById('shep-cnav-list');
+    if (!btn || !list) { return; }
+    cnavOpen = open;
+    setAttr(btn, 'aria-expanded', open ? 'true' : 'false');
+    setHidden(list, !open);
+    if (focusButton) { btn.focus({preventScroll: true}); }
+  }
+  // The control opens and closes the list; an item closes it, gives the focus back to the
+  // control and opens its page as a click on its tab does; a click anywhere else closes it.
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) { return; }
+    if (t.closest('#shep-cnav-btn')) { cnavSet(!cnavOpen, false); return; }
+    var item = t.closest(CNAV_ITEM);
+    if (item) {
+      e.preventDefault();
+      cnavSet(false, true);
+      restoring = false;
+      // A research page's tabs mount on Research's first opening, which a busy page may take a
+      // few seconds to draw: the pick waits for its tab that long (about 20 s of frames).
+      if (item.getAttribute('aria-current') !== 'page') { goTo(item.getAttribute('data-shep-nav'), '', 1200); }
+      return;
+    }
+    if (cnavOpen && !t.closest('#shep-cnav-list')) { cnavSet(false, false); }
+  });
+  // Keys inside it: Esc closes the list and gives the focus back to the control; the arrows,
+  // Home and End move between the items (Tab and Shift+Tab as everywhere).
+  document.addEventListener('keydown', function (e) {
+    if (!cnavOpen || !e.target || !e.target.closest || !e.target.closest('#shep-cnav')) { return; }
+    if (e.key === 'Escape') { e.preventDefault(); cnavSet(false, true); return; }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(e.key) < 0) { return; }
+    var items = Array.prototype.filter.call(document.querySelectorAll(CNAV_ITEM), function (b) { return !b.disabled; });
+    if (!items.length) { return; }
+    var at = items.indexOf(document.activeElement), n = items.length;
+    var to = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1
+      : e.key === 'ArrowDown' ? (at + 1) % n : (at <= 0 ? n - 1 : at - 1);
+    e.preventDefault();
+    items[to].focus();
+  }, true);
+  // The focus leaving it for another element closes the list (a click elsewhere is the click's).
+  document.addEventListener('focusout', function (e) {
+    var root = document.getElementById('shep-cnav');
+    if (!cnavOpen || !root || !root.contains(e.target)) { return; }
+    if (e.relatedTarget && !root.contains(e.relatedTarget)) { cnavSet(false, false); }
+  });
+  // The tab button of the page shown, where a focus the compact form held goes when the full
+  // form is drawn again.
+  function shownTabButton() {
+    var outer = selected('shep-nav') || 'clinical';
+    return outer === RESEARCH ? tabButton(shownKey()) : tabButton(outer);
+  }
+  // **A box's one-line width** (the compact navigation's parts, LR2i): laid out on one line at
+  // its widest for the measure alone, by its own inline style, put back before anything is
+  // painted (a style change is no mutation this pass listens to), as fits() measures its forms.
+  var ONE_LINE = 'position:absolute !important;visibility:hidden !important;width:max-content !important;'
+    + 'max-width:none !important;min-width:0 !important;flex-wrap:nowrap !important;white-space:nowrap !important;';
+  function lineWidth(el) {
+    if (!el) { return 0; }
+    var kept = el.getAttribute('style');
+    el.setAttribute('style', (kept ? kept + ';' : '') + ONE_LINE);
+    var w = el.getBoundingClientRect().width;
+    if (kept === null) { el.removeAttribute('style'); } else { el.setAttribute('style', kept); }
+    return w;
+  }
   function layout() {
     orientation();
     fits();
@@ -2315,6 +2539,7 @@ _SHELL_JS = r"""
     var brand = document.querySelector('#shep-brand .shep-brand');
     var right = row ? row.querySelector('.right-tab-group') : null;
     if (!shell || !row || !chips || !right) { return; }
+    var compactNav = cnav();
     var left = 0;
     var buttons = row.querySelectorAll(':scope > button');
     for (var i = 0; i < buttons.length; i++) { left += buttons[i].offsetWidth; }
@@ -2338,17 +2563,72 @@ _SHELL_JS = r"""
         oneLine = Math.max(oneLine, words.scrollWidth);
       }
       var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
+      // The words the chip draws in its box now: the whole words, or, in the compact form, its
+      // short words, the whole ones then kept for a screen reader out of the flow (LR2i).
+      var short = chip.querySelector('.shep-chip-short');
+      var shown = words && getComputedStyle(words).position !== 'absolute' ? words.clientWidth
+        : (short ? short.offsetWidth : 0);
       chipsW += chip.offsetWidth + (c ? chipGap : 0)
-        + (words ? Math.min(oneLine, isNaN(cap) ? oneLine : cap) - words.clientWidth : 0);
+        + (words ? Math.min(oneLine, isNaN(cap) ? oneLine : cap) - shown : 0);
     }
     var need = 16 + brandW + 24 + left + 24 + chipsW + 16 + settings + 16;
     shell.style.setProperty('--shep-brand-w', brandW + 'px');
     shell.style.setProperty('--shep-settings-w', settings + 'px');
-    // The brand beside the area switch while one line holds both, else on a line of its own.
-    shell.classList.toggle('shep-brand-beside', 16 + brandW + 16 + left + 16 <= room);
-    shell.classList.toggle('shep-nav-wrapped', need > room);
-    // Wrapped, the chips beside Settings while their line holds both, else on that line alone.
-    shell.classList.toggle('shep-chips-alone', need > room && 16 + chipsW + 32 + settings + 16 > room);
+    // **Which form the header takes** (the compact navigation, LR2i; the module docstring), read
+    // from the full form's own widths, which neither form changes (the full rows stay laid out,
+    // hidden, in the compact form; the tabs are summed one by one, each as wide as its words,
+    // with the gaps and insets drawn): compact while the brand, the area switch and Settings do
+    // not fit one line (the line the full form gives them; 16 px insets, 24 px between parts, as
+    // `need`), or while the research pages' tabs with their groups' gaps do not fit theirs, or,
+    // in a short window (the SHORT mark: the header drawn denser), while the full row 1 needs a
+    // second line for its chips (`need`, D10). No size of the window decides it, only what the
+    // header holds in its words as drawn.
+    var navNeed = 16 + brandW + 24 + left + 24 + settings + 16;
+    var rnav = document.getElementById('shep-research-nav');
+    var rrow = rnav ? rnav.querySelector(':scope > .tab-wrapper > .tab-container') : null;
+    var tabsOver = false;
+    if (rrow && drawn(rnav) && rnav.clientWidth > 0) {
+      var rs = getComputedStyle(rrow), tabsNeed = (parseFloat(rs.paddingLeft) || 0) + (parseFloat(rs.paddingRight) || 0);
+      var rtabs = rrow.querySelectorAll(':scope > button[role="tab"]');
+      for (var q = 0; q < rtabs.length; q++) {
+        var ts = getComputedStyle(rtabs[q]);
+        tabsNeed += rtabs[q].offsetWidth + (parseFloat(ts.marginLeft) || 0) + (parseFloat(ts.marginRight) || 0)
+          + (q ? parseFloat(rs.columnGap) || 0 : 0);
+      }
+      tabsOver = tabsNeed > rnav.clientWidth + 0.5;
+    }
+    var compact = !!compactNav && (navNeed > room || tabsOver
+      || (document.documentElement.hasAttribute(SHORT) && need > room));
+    var focused = document.activeElement;
+    if (compact !== shell.classList.contains(COMPACT)) {
+      if (!compact) { cnavSet(false, false); }
+      shell.classList.toggle(COMPACT, compact);
+      // A reflow never loses the focus: a tab the hidden form held hands it to the control drawn,
+      // and the control or an item of its list to the tab of the page shown.
+      var moveTo = null;
+      if (compact && focused && focused.closest && focused.closest('#shep-nav > .tab-wrapper, #shep-research-nav > .tab-wrapper')) {
+        moveTo = document.getElementById('shep-cnav-btn');
+      } else if (!compact && focused && focused.closest && focused.closest('#shep-cnav')) {
+        moveTo = shownTabButton();
+      }
+      if (moveTo) { moveTo.focus({preventScroll: true}); }
+    }
+    // The full form: the brand beside the area switch while one line holds both, else on a line
+    // of its own; wrapped, the chips beside Settings while their line holds both, else on that
+    // line alone. The compact form: the brand, the control and the chips on one row while it
+    // holds them (each part's one-line width, measured with the compact form drawn), else the
+    // brand on a line of its own, and the chips on theirs.
+    shell.classList.toggle('shep-brand-beside', !compact && 16 + brandW + 16 + left + 16 <= room);
+    shell.classList.toggle('shep-nav-wrapped', !compact && need > room);
+    shell.classList.toggle('shep-chips-alone', !compact && need > room && 16 + chipsW + 32 + settings + 16 > room);
+    var brandAlone = false, chipsAlone = false;
+    if (compact) {
+      var navW = lineWidth(compactNav.querySelector('.shep-cnav-bar')), shortW = lineWidth(chips);
+      brandAlone = 16 + brandW + 16 + navW + 16 > room;
+      chipsAlone = (brandAlone ? 16 : 16 + brandW + 16) + navW + 24 + shortW + 16 > room;
+    }
+    shell.classList.toggle(CN_BRAND, brandAlone);
+    shell.classList.toggle(CN_CHIPS, chipsAlone);
     shell.style.setProperty('--shep-chips-h', chips.offsetHeight + 'px');
     var line = Math.round(right.getBoundingClientRect().top - shell.getBoundingClientRect().top);
     shell.style.setProperty('--shep-chips-top', line + 'px');
@@ -2398,11 +2678,13 @@ _SHELL_JS = r"""
   var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap', pressed = null;
   var IN_USE = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [tabindex]';
   function headBottom() {
-    var parts = document.querySelectorAll('#shep-brand, #shep-chips, #shep-nav > .tab-wrapper, #shep-research-nav > .tab-wrapper');
+    var parts = document.querySelectorAll('#shep-brand, #shep-chips, #shep-nav > .tab-wrapper, '
+      + '#shep-research-nav > .tab-wrapper, #shep-cnav .shep-cnav-bar, #shep-cnav-list');
     var bottom = 0;
     for (var i = 0; i < parts.length; i++) {
       var r = parts[i].getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) { bottom = Math.max(bottom, r.bottom); }
+      // The full form's rows kept laid out but hidden in the compact form are no part of it.
+      if (r.width > 1 && r.height > 1 && getComputedStyle(parts[i]).visibility !== 'hidden') { bottom = Math.max(bottom, r.bottom); }
     }
     return Math.max(0, Math.round(bottom));
   }
@@ -2552,13 +2834,27 @@ _SHELL_JS = r"""
     head.scrollIntoView({block: 'start'});
     head.focus({preventScroll: true});
   }
-  function goTo(page, focusId, tries) {
+  // **Research's first opening** (LR2i): Gradio draws the research tabs, then sends the page they
+  // show its select and renders that page's content; a click on another page's tab before that
+  // render is undone by it (the page shown goes back to Training, its select sent twice). So where
+  // goTo opens Research before its tabs were ever drawn, it clicks the page's tab once two
+  // location writers have been sent since (Research's select and the shown page's) and a frame
+  // has been drawn after them, or, should they not come, a second after the tab was drawn.
+  function mounted(m) {
+    m.drawn += 1;
+    if (sends >= m.sends) { m.after += 1; }
+    return m.after > 1 || m.drawn > 60;
+  }
+  function goTo(page, focusId, tries, mount) {
     var research = page !== 'settings' && page !== 'clinical';
     var outer = tabButton(research ? RESEARCH : page);
-    if (research && outer && outer.getAttribute('aria-selected') !== 'true') { outer.click(); }
+    if (research && outer && outer.getAttribute('aria-selected') !== 'true') {
+      if (!tabButton(page)) { mount = {sends: sends + 2, drawn: 0, after: 0}; }
+      outer.click();
+    }
     var tab = tabButton(page);
-    if (!tab || !drawn(tab)) {
-      if (tries > 0) { requestAnimationFrame(function () { goTo(page, focusId, tries - 1); }); }
+    if (!tab || !drawn(tab) || (mount && !mounted(mount))) {
+      if (tries > 0) { requestAnimationFrame(function () { goTo(page, focusId, tries - 1, mount); }); }
       return;
     }
     if (tab.getAttribute('aria-selected') !== 'true') { tab.click(); }
@@ -2664,6 +2960,7 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__RESEARCH_LABEL__", as_json_for_script(RESEARCH_TABLIST_LABEL))
               .replace("__STAGES__", as_json_for_script(STAGES))
               .replace("__STAGE_WORD__", as_json_for_script(STAGE_WORD))
+              .replace("__NAV__", as_json_for_script(COMPACT_NAV))
               .replace("__LAYOUT__", LAYOUT_ATTR).replace("__SHORT__", SHORT_ATTR)
               .replace("__SHORT_BELOW__", str(SHORT_BELOW))
               .replace("__FLOOR_W__", str(FLOOR_WIDTH))
@@ -2683,7 +2980,10 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
 
 __all__ = [
     "BRAND",
+    "AREA_WORDS",
     "CLINICAL",
+    "COMPACT_NAV",
+    "COMPACT_NAV_LABEL",
     "DATASETS",
     "DEFAULT_RESEARCH_PAGE",
     "FINETUNE",

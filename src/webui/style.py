@@ -499,6 +499,137 @@ body { color: var(--shep-text); }
   font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); color: var(--shep-text);
 }
 
+/* ---------------------------------------------------------------- the compact navigation (LR2i) */
+/* **The same navigation, presented compactly** (LR-S2 §2; the shell's `layout()` sets
+   ``shep-nav-compact`` while the header has no room for its full form, from that form's own
+   widths): one control (``#shep-cnav-btn``) names the area and the page shown, the stage hint beside
+   it, and opens the list of every area and page (``#shep-cnav-list``), whose items work the same tab
+   buttons. The header is then one grid over the page: the brand, the control and the chips on one
+   row while it holds them (the pass's ``shep-cnav-brand-alone`` and ``shep-cnav-chips-alone`` give
+   the brand, then the chips, a line of their own where it does not), the open list under them in
+   the flow, so it covers nothing, and the page shown in the rest (side by side the frame keeps the
+   window's height, LR2g, and the page's row takes what the header leaves). Its sizes are the full
+   form's: the 16 px inset, the 36 px least control and the tokens. */
+#shep-cnav { display: none; }
+#shep-shell.shep-nav-compact {
+  display: grid !important; grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas: "brand nav chips" "list list list" "page page page";
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+#shep-shell.shep-nav-compact.shep-cnav-brand-alone {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "brand brand" "nav chips" "list list" "page page";
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+#shep-shell.shep-nav-compact.shep-cnav-chips-alone {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "brand nav" "chips chips" "list list" "page page";
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+#shep-shell.shep-nav-compact.shep-cnav-brand-alone.shep-cnav-chips-alone {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "brand" "nav" "chips" "list" "page";
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+}
+/* The header's ground under every row above the list (a box of the grid's own, no node). */
+#shep-shell.shep-nav-compact::before {
+  content: ""; grid-column: 1 / -1; grid-row: 1 / list-start;
+  background: var(--shep-panel); border-bottom: 1px solid var(--shep-border);
+}
+#shep-shell.shep-nav-compact > #shep-nav, #shep-shell.shep-nav-compact #shep-cnav { display: contents; }
+#shep-shell.shep-nav-compact #shep-nav > .tabitem { grid-area: page; }
+#shep-shell.shep-nav-compact #shep-brand {
+  grid-area: brand; align-self: center; position: static; height: auto; min-height: var(--shep-row1-h);
+  padding: 0 0 0 16px !important; background: none !important;
+}
+#shep-shell.shep-nav-compact .shep-cnav-bar {
+  grid-area: nav; align-self: center; display: flex; flex-wrap: wrap; align-items: center;
+  column-gap: 12px; row-gap: 2px; min-width: 0; padding: 5px 0 5px 16px;
+}
+#shep-shell.shep-nav-compact #shep-chips {
+  grid-area: chips; align-self: center; justify-self: end; position: static; height: auto;
+  max-width: 100%; padding: 5px 16px !important;
+}
+/* On a line of its own the chips start on the header's edge (D10), under the control. */
+#shep-shell.shep-nav-compact.shep-cnav-chips-alone #shep-chips { justify-self: start; padding-top: 0 !important; }
+#shep-shell.shep-nav-compact .shep-chips { flex-wrap: wrap; row-gap: 4px; }
+/* **The chips' short words** (`chips.Chip`'s ``short``): the state's words with the chip's mark
+   and its ⓘ, the whole words kept for a screen reader (the shared visually hidden box, `.shep-vh`'s),
+   still laid out, so the pass reads their width; a short word wraps inside its chip before it
+   would run past the line. */
+.shep-chip-short { display: none; }
+#shep-shell.shep-nav-compact .shep-chip { white-space: normal; }
+#shep-shell.shep-nav-compact .shep-chip-short { display: inline; min-width: 0; overflow-wrap: anywhere; line-height: var(--shep-lh-compact); }
+#shep-shell.shep-nav-compact .shep-chip-text {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* **The full form's rows, kept laid out and hidden** (sight, pointer, keyboard and assistive
+   technology): their tabs stay the ones the list's items work, and the pass reads their widths,
+   each tab as wide as its words, in a box that clips them so they widen nothing. */
+#shep-shell.shep-nav-compact #shep-nav > .tab-wrapper,
+#shep-shell.shep-nav-compact #shep-research-nav > .tab-wrapper {
+  position: absolute !important; top: 0; left: 0; width: 1px; height: 1px !important; overflow: hidden;
+  visibility: hidden; pointer-events: none;
+}
+#shep-shell.shep-nav-compact #shep-nav > .tab-wrapper > .tab-container,
+#shep-shell.shep-nav-compact #shep-research-nav > .tab-wrapper > .tab-container {
+  flex: none !important; width: max-content !important; min-width: max-content !important;
+  flex-wrap: nowrap !important; white-space: nowrap;
+}
+#shep-shell.shep-nav-compact :is(#shep-nav, #shep-research-nav) > .tab-wrapper button[role="tab"] { flex: none !important; }
+/* The control: the area's name over the page's, a mark that turns while its list is open; a
+   box of the level-1 switch's border and radius, so it reads as the header's own control. */
+#shep-shell .shep-cnav-btn {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 36px; padding: 3px 12px;
+  border: 1px solid var(--shep-border-2); border-radius: 9px; background: #fff; color: var(--shep-text);
+  text-align: start; cursor: pointer;
+}
+#shep-shell .shep-cnav-btn:hover { background: var(--shep-tab-hover-bg); }
+#shep-shell .shep-cnav-btn:focus-visible, #shep-shell .shep-cnav-item:focus-visible {
+  outline: 2px solid var(--shep-focus-ring) !important; outline-offset: 2px; box-shadow: none;
+}
+#shep-shell .shep-cnav-words { display: flex; flex-direction: column; min-width: 0; line-height: var(--shep-lh-compact); }
+#shep-shell .shep-cnav-area { font-size: var(--shep-key-size); color: var(--shep-muted); }
+#shep-shell .shep-cnav-area:empty { display: none; }
+#shep-shell .shep-cnav-page { font-size: var(--shep-body-size); font-weight: 600; overflow-wrap: anywhere; }
+#shep-shell .shep-cnav-mark {
+  flex: none; width: 0.45em; height: 0.45em; margin: 0 0.15em 0.25em; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(45deg);
+}
+#shep-shell .shep-cnav-btn[aria-expanded="true"] .shep-cnav-mark { margin: 0.25em 0.15em 0; transform: rotate(-135deg); }
+/* The stage beside the control, in the full form's hint's look: plain text, no control. */
+#shep-shell .shep-cnav-stage {
+  margin: 0; font-size: var(--shep-key-size); color: var(--shep-muted); line-height: var(--shep-lh-compact); cursor: default;
+}
+#shep-shell .shep-cnav-stage > .shep-stage-v { font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); color: var(--shep-text); }
+/* The open list, in the flow under the header: the areas, Research's stages and each stage's
+   groups side by side while a line holds them, one under another where it does not (the
+   browser's wrap); the research area and its stages labels, the items full width of their
+   column, the page shown marked by the accent bar, the accent text and the strong weight
+   (``aria-current``). */
+#shep-shell.shep-nav-compact .shep-cnav-list:not([hidden]) {
+  grid-area: list; display: block; padding: 8px 16px 12px; background: var(--shep-panel);
+  border-bottom: 1px solid var(--shep-border);
+}
+#shep-shell .shep-cnav-list ul { list-style: none; margin: 0; padding: 0; }
+#shep-shell .shep-cnav-areas { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 32px; }
+#shep-shell .shep-cnav-stages { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 24px; }
+#shep-shell .shep-cnav-group + .shep-cnav-group { margin-top: 8px; }
+#shep-shell .shep-cnav-label, #shep-shell .shep-cnav-sublabel {
+  margin: 0; padding: 8px 12px 2px; font-size: var(--shep-key-size); color: var(--shep-muted); line-height: var(--shep-lh-compact);
+}
+#shep-shell .shep-cnav-label { font-weight: var(--shep-weight-strong); color: var(--shep-text-2); }
+#shep-shell .shep-cnav-item {
+  display: block; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 6px;
+  background: none; color: var(--shep-text-2); font-size: var(--shep-body-size); font-weight: 400;
+  line-height: var(--shep-lh-compact); text-align: start; cursor: pointer;
+}
+#shep-shell .shep-cnav-item:hover:not([aria-current="page"]):not(:disabled) { background: var(--shep-tab-hover-bg); color: var(--shep-text); }
+#shep-shell .shep-cnav-item[aria-current="page"] {
+  color: var(--shep-tab-selected-text); font-weight: 600; box-shadow: inset 3px 0 0 var(--shep-tab-selected-line);
+}
+#shep-shell .shep-cnav-item:disabled { color: var(--shep-muted); cursor: default; }
+
 /* ---------------------------------------------------------------- tab panels */
 #shep-nav > .tabitem, #shep-research-nav > .tabitem { padding: 0 !important; border: 0 !important; background: none !important; }
 #shep-nav > .tabitem > .column, #shep-research-nav > .tabitem > .column { gap: var(--layout-gap); }
