@@ -310,7 +310,7 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
         out["name"] = {"visible": False}
         out["go"] = {**gated(pp.EXPORT_AGAIN if again else pp.EXPORT_GO, allowed,
                              interactive=False), "visible": True}
-        out["beside"], out["ftline"] = "", r.marked_line("error", why or r.UNKNOWN)
+        out["line"] = r.marked_line("error", why or r.UNKNOWN, control=GO_ID)
         return out
     workspace = str(model.get("workspace") or "")
     ancestors = values.get("ancestors") is not False
@@ -346,12 +346,9 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
     variant = ("primary" if again is None or pp.retry_primary(again) else "secondary")
     out["go"] = {**gated(label, allowed, interactive=usable), "visible": True,
                  "variant": variant}
-    if said:
-        out["beside"], out["ftline"] = "", r.marked_line("error", said)
-    elif "shep-why" in line:
-        out["beside"], out["ftline"] = line, ""
-    else:
-        out["beside"], out["ftline"] = "", line
+    # Export package's words, beside it while one line holds both, else under its group (the
+    # shared ``shep-beside``, measured by the layout pass, never guessed here).
+    out["line"] = r.marked_line("error", said) if said else line
     return out
 
 
@@ -379,7 +376,7 @@ def recorded_values(job: Mapping[str, Any]) -> Dict[str, Any]:
 #: The aside's parts every drawing writes, in this order (`create_model_export`).
 PARTS = ("panel", "hd", "lead", "goes", "anc", "anc_lines", "res", "res_lines", "src",
          "src_lines", "size", "name", "name_note", "transfer", "go", "cancel", "close",
-         "beside", "ftline", "shown")
+         "line", "shown")
 
 
 def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Mapping[str, Any]],
@@ -455,14 +452,13 @@ def draw(place: str, listing: Mapping[str, Any], selected: Any, job: Optional[Ma
         for name in ("anc", "res", "src", "name"):
             out[name] = gr.update(visible=False)
         for name in ("goes", "anc_lines", "res_lines", "src_lines", "size", "name_note",
-                     "transfer", "beside", "ftline"):
+                     "transfer", "line"):
             out[name] = ""
         out["go"] = gr.update(visible=False)
     if running:
-        # The job's one footer, Datasets' too: Cancel, Close, Cancel's note under them (UX-12).
-        cancel, out["ftline"] = pp.job_foot(job, allowed=allowed, control=CANCEL_ID)
+        # The job's one footer, Datasets' too: Cancel and its words, then Close.
+        cancel, out["line"] = pp.job_foot(job, allowed=allowed, control=CANCEL_ID)
         out["cancel"] = gr.update(**cancel)
-        out["beside"] = ""
     else:
         out["cancel"] = gr.update(visible=False)
     out["close"] = gr.update(visible=True)
@@ -498,8 +494,8 @@ def build_aside() -> Dict[str, Any]:
     """**The aside's components, inside the shared list's aside column** (called by
     `model_list.create_model_list` as its ``aside`` builder): a header, one scroll
     region (the job's lead, what always goes, the three boxes each with its lines,
-    Size, Package name and its rule, Transfer folder) and a footer (Export package,
-    Cancel export, Close, the line beside them and the line under them)."""
+    Size, Package name and its rule, Transfer folder) and a footer, the shared action foot
+    (Export package or Cancel export and its words, then Close in a group of its own)."""
     parts: Dict[str, Any] = {}
     parts["handoff"] = gr.JSON(value=None, visible=False, elem_id=HANDOFF_ID)
     parts["shown"] = gr.JSON(value=None, visible=False, elem_id=SHOWN_ID)
@@ -532,15 +528,16 @@ def build_aside() -> Dict[str, Any]:
         parts["transfer"] = plain_html("", elem_id="shep-mp-export-transfer",
                                        elem_classes=["shep-pk-kvb", "shep-pk-group"],
                                        js_on_load=r.TRIGGER_JS)
-    with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft", "shep-mp-aside-ft"]):
-        parts["go"] = gr.Button(pp.EXPORT_GO, variant="primary", interactive=False,
-                                elem_id=GO_ID, scale=0)
-        parts["cancel"] = gr.Button(pp.CANCEL_EXPORT, visible=False, elem_id=CANCEL_ID, scale=0)
-        parts["close"] = gr.Button(pp.CLOSE, elem_id=CLOSE_ID, scale=0)
-        parts["beside"] = plain_html("", elem_id="shep-mp-export-beside",
-                                     elem_classes=["shep-pk-beside"])
-        parts["ftline"] = plain_html("", elem_id="shep-mp-export-line",
-                                     elem_classes=["shep-pk-ftline"])
+    with gr.Row(elem_classes=["shep-panel-ft", "shep-bar", "shep-mp-aside-ft"]):
+        with gr.Row(elem_classes=["shep-grp"]):
+            parts["go"] = gr.Button(pp.EXPORT_GO, variant="primary", interactive=False,
+                                    elem_id=GO_ID, scale=0)
+            parts["cancel"] = gr.Button(pp.CANCEL_EXPORT, visible=False, elem_id=CANCEL_ID,
+                                        scale=0)
+            parts["line"] = plain_html("", elem_id="shep-mp-export-line",
+                                       elem_classes=["shep-beside"])
+        with gr.Row(elem_classes=["shep-grp"]):
+            parts["close"] = gr.Button(pp.CLOSE, elem_id=CLOSE_ID, scale=0)
     return parts
 
 

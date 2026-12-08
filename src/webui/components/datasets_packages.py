@@ -289,7 +289,7 @@ def import_state(data: Mapping[str, Any], slot: Optional[Mapping[str, Any]],
     if slot:
         line = pp.slot_need(slot) if data.get("sources_notice") else ""
         return gated(pp.IMPORT, True, interactive=False), (
-            r.marked_line("neutral", line) if line else "")
+            r.marked_line("neutral", line, control=IMPORT_ID) if line else "")
     return gated(pp.IMPORT, True), ""
 
 
@@ -311,7 +311,8 @@ def export_state(data: Mapping[str, Any], name: Optional[str], slot: Optional[Ma
         return (gated(pp.EXPORT, True, interactive=False),
                 r.phrase_line(data["transfer_notice"], control=EXPORT_ID))
     if slot:
-        return gated(pp.EXPORT, True, interactive=False), bf.slot_line(slot, job, place)
+        return gated(pp.EXPORT, True, interactive=False), bf.slot_line(slot, job, place,
+                                                                       control=EXPORT_ID)
     return gated(pp.EXPORT, True), ""
 
 
@@ -339,12 +340,6 @@ def _link(words: str, act: str) -> str:
 
 #: **Look again** on a line of its own (I.12 item 29).
 LOOK_AGAIN_LINE = f'<p class="shep-pk-next">{_link(pp.LOOK_AGAIN, "look")}</p>'
-
-
-def _gui(words: str) -> str:
-    """`words` escaped, "Settings › Data locations" in them one unit."""
-    place = "Settings › Data locations"
-    return r.e(words).replace(r.e(place), f'<span class="shep-unit">{r.e(place)}</span>')
 
 
 def empty_html(read: Mapping[str, Any]) -> str:
@@ -375,7 +370,7 @@ def empty_html(read: Mapping[str, Any]) -> str:
         rest = skipped - len(names)
         more = f" and {rest} more" if rest > 0 else ""
         lines.append(f"<p>{r.e(pp.not_packages_words(skipped))} {tokens}{r.e(more)}</p>")
-        lines.append(f"<p>{_gui(pp.NOT_PACKAGES_NEXT)}</p>")
+        lines.append(f"<p>{pp.place_words(pp.NOT_PACKAGES_NEXT, server_settings.DATA_LOCATIONS)}</p>")
     else:
         lines.append(f"<p>{r.e(pp.EMPTY_OWN_DISK_NEXT if own else pp.EMPTY_DRIVE_NEXT)}</p>")
     return f'<div class="shep-empty shep-pk-empty">{"".join(lines)}{LOOK_AGAIN_LINE}</div>'
@@ -479,7 +474,7 @@ def sources_words(preview: Any) -> str:
     words = f"{add} to add" + (f", {kept} already kept here" if kept else "")
     if preview.sources_bytes:
         words += f": {size_words(preview.sources_bytes)} in the source files folder"
-    return r.e(words)
+    return r.bound_html(words)
 
 
 def copy_words(preview: Any) -> str:
@@ -492,10 +487,11 @@ def copy_words(preview: Any) -> str:
     item = preview.item
     if preview.into and isinstance(item.size_bytes, int) and preview.need_bytes < item.size_bytes:
         words += ", the rest already here"
+    # Each size and its unit one piece, the line free to wrap after it (`renderers.bound_html`;
+    # DR-6: plain words parted "18" / "MB", and a ``nowrap`` phrase ran past the panel at 320).
     if isinstance(preview.free_bytes, int):
-        return (r.e(words) + r.SEP + '<span class="shep-nowrap">'
-                + r.e(f"{size_words(preview.free_bytes)} free here") + "</span>")
-    return r.e(words)
+        return r.bound_html(words) + r.SEP + r.bound_html(f"{size_words(preview.free_bytes)} free here")
+    return r.bound_html(words)
 
 
 def exported_html(preview: Any) -> str:
@@ -514,7 +510,9 @@ def exported_html(preview: Any) -> str:
             ("Exported by", by), ("Format", r.e(FORMAT))]
     if len(preview.same_as) > 1:
         rows.append(("Also here as", r.e(", ".join(preview.same_as[1:]))))
-    return (f'<span class="shep-pk-exported"><span class="shep-nowrap">{r.e(when)}</span> '
+    # The date and its time one unit that parts only between them (`renderers.bound_html`): a
+    # ``nowrap`` time ran past the panel at 320.
+    return (f'<span class="shep-pk-exported">{r.bound_html(when)} '
             f"{r.details_list(rows, of=f'pkg-{item.name}')}</span>")
 
 
@@ -573,6 +571,13 @@ def results_named_html(preview: Any) -> str:
     return r.summary_list(rows, classes="shep-pk-kv") if rows else ""
 
 
+def _tied(line: str) -> str:
+    """The results box's state line tied to the box by data (``data-for``: the skill's §2, words
+    and their control tied by data, never by a position), so the shared cut and the walk read
+    them as one unit (`shell`'s ``units``)."""
+    return f'<div class="shep-pk-state" data-for="{RESULTS_ID}">{line}</div>' if line else ""
+
+
 def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     """**Add its test results and test data** (I.6.3; owner question Q3: unticked by default):
     drawn only for a record that carries test results; with no usable results registry,
@@ -583,11 +588,12 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     results that cannot be added, their causes behind "Details ›", and then which results and
     data versions it would add (`results_named_html`, the owner's D1 of 2026-12-06).
 
-    Codex's recheck of 36c4f4d (item 1, 2026-12-07): the state line stood under the counts,
-    so where the footer's environment warnings took two lines or more the box was in the
-    form's first view and the line saying whether the results go was under its edge. The box
-    and its state line are now read together, the counts and the named list after them,
-    which the body scrolls to; nothing is made taller, hidden or held in place for it.
+    **The box and its state line are one unit** (LR3c; Codex's recheck of 36c4f4d, item 1:
+    under a footer of several lines the box was the body's last line in view and the line
+    saying whether the results go under its edge): the state line is the first under the box
+    and names it (``data-for``, `_tied`), so the shared cut never parts them at the body's top
+    (both in view, or both under its edge) and a scroll that brings either brings the other;
+    the counts and the named list follow, which the body scrolls to.
 
     The review of 0b1ce7c (RV-C2, RV-5): a box with nothing it can add (each result not added
     here for its own cause, no cause of the registry's) says so first too: ticked, its ▲ line
@@ -599,10 +605,10 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
         return pp.Box(False, False, "")
     notice = setting_notice(registry) if registry is not None and not registry.available else None
     if notice is not None:
-        return pp.Box(True, False, r.phrase_line(notice, control=RESULTS_ID))
+        return pp.Box(True, False, _tied(r.phrase_line(notice, control=RESULTS_ID)))
     if preview.results_cause:
-        return pp.Box(True, False, r.marked_line(
-            "warn", RESULTS_NOT_ADDED.format(cause=str(preview.results_cause).rstrip("."))))
+        return pp.Box(True, False, _tied(r.marked_line(
+            "warn", RESULTS_NOT_ADDED.format(cause=str(preview.results_cause).rstrip(".")))))
     states = [state for _label, _run, state in results]
     add, here, off = states.count("to_add"), states.count("already_here"), states.count("not_added")
     vadd = sum(1 for _label, state in preview.results_versions if state == "to_add")
@@ -634,12 +640,12 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     # ticked, the ▲ duty line, or, with nothing it can add, the ▲ line of those not added.
     lines = ""
     if ticked and add:
-        lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
+        lines += _tied(r.marked_line("warn", pp.RESULTS_DUTY_HERE))
     elif ticked and off:
-        lines, not_added = not_added, ""
+        lines, not_added = _tied(not_added), ""
     elif not ticked and (add or off):
-        lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
-    lines += (f'<p class="shep-pk-sub">{r.e(info)}</p>' if info else "") + not_added
+        lines += _tied(r.marked_line("neutral", pp.RESULTS_LEFT_OUT))
+    lines += (f'<p class="shep-pk-sub">{r.bound_html(info)}</p>' if info else "") + not_added
     return pp.Box(True, True, lines + results_named_html(preview))
 
 
@@ -711,30 +717,34 @@ def import_need(preview: Any, problems: Mapping[str, str], values: Mapping[str, 
     changed since it was shown; the name ("Name the workspace first." / "Choose a new name
     first." / "Correct the name first."); another run of its name here; a fixture that
     differs; nothing to add; the room where the workspaces are; the data slot's need."""
+    def need(words: str) -> Tuple[bool, str]:
+        """Dimmed, its need line beside it naming it (``data-for``)."""
+        return False, r.marked_line("neutral", words, control=GO_ID)
+
     if not access.get("allowed"):
         return False, r.phrase_line("d8", control=GO_ID, lock=True)
     if problems.get(packages.WORKSPACES_ROOT) and data.get("notice"):
         return False, r.phrase_line(data["notice"], control=GO_ID)
     if problems.get(packages.PACKAGE):
-        return False, r.marked_line("neutral", r.need_words(problems[packages.PACKAGE]))
+        return need(r.need_words(problems[packages.PACKAGE]))
     if problems.get(packages.NAME):
         name = str(values.get("target") or "")
         words = ("name the workspace first" if not name
                  else "choose a new name first" if "Choose a new name" in problems[packages.NAME]
                  else "correct the name first")
-        return False, r.marked_line("neutral", r.need_words(words))
+        return need(r.need_words(words))
     if problems.get(packages.RUNS):
-        return False, r.marked_line("neutral", r.need_words("another run of this name is here"))
+        return need(r.need_words("another run of this name is here"))
     if problems.get(packages.FIXTURE):
-        return False, r.marked_line("neutral", r.need_words(
+        return need(r.need_words(
             f"its gene fixture differs from {preview.into}'s"))
     for key in (packages.HERE, packages.SPACE, packages.TRANSFER):
         if problems.get(key):
-            return False, r.marked_line("neutral", r.need_words(problems[key]))
+            return need(r.need_words(problems[key]))
     if slot:
-        return False, r.marked_line("neutral", pp.slot_need(slot))
+        return need(pp.slot_need(slot))
     if problems:
-        return False, r.marked_line("neutral", r.need_words(next(iter(problems.values()))))
+        return need(r.need_words(next(iter(problems.values()))))
     return True, ""
 
 
@@ -971,7 +981,7 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
                          else read.get("problem") or NOT_LISTED_NOW)
                 lead += LOOK_AGAIN_LINE
             foot = (r.phrase_line("d8", control=GO_ID, lock=True) if not allowed
-                    else r.marked_line("neutral", r.need_words(first)))
+                    else r.marked_line("neutral", r.need_words(first), control=GO_ID))
         go = {"visible": listed, "variant": "secondary" if again and not pp.retry_primary(job)
               else "primary",
               **gated(pp.IMPORT_AGAIN if again else pp.IMPORT_GO, allowed, interactive=usable)}
@@ -1179,15 +1189,18 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
                 name_note = plain_html("", elem_id=f"{NAME_ID}-note")
             rest = plain_html("", elem_id="shep-ds-pkg-rest", js_on_load=ACTS_JS,
                               elem_classes=["shep-pk-group"])
-        with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
-            go = gr.Button(pp.IMPORT_GO, variant="primary", visible=False, interactive=False,
-                           elem_id=GO_ID, scale=0)
-            cancel = gr.Button(pp.CANCEL_IMPORT, variant="secondary", visible=False,
-                               elem_id=CANCEL_ID, scale=0)
-            close = gr.Button(pp.CLOSE, variant="secondary", visible=False, elem_id=CLOSE_ID,
-                              scale=0)
-            foot = plain_html("", elem_id=NOTE_ID,
-                              elem_classes=["shep-ds-ftnote", "shep-pk-ftline"])
+        # The shared action foot (`style.py`'s ``shep-beside``, PLAN's DR-8): Go or Cancel and
+        # its words one group, Close, navigation only, a group of its own after it.
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                go = gr.Button(pp.IMPORT_GO, variant="primary", visible=False, interactive=False,
+                               elem_id=GO_ID, scale=0)
+                cancel = gr.Button(pp.CANCEL_IMPORT, variant="secondary", visible=False,
+                                   elem_id=CANCEL_ID, scale=0)
+                foot = plain_html("", elem_id=NOTE_ID, elem_classes=["shep-beside"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                close = gr.Button(pp.CLOSE, variant="secondary", visible=False, elem_id=CLOSE_ID,
+                                  scale=0)
 
     fields = [target, results, sources, name]
     drawn_outputs = [host.details, panel, head, lead, import_fields, target, target_note,
@@ -1564,29 +1577,6 @@ PAGE_CSS = f"""
    mark (`datasets_page.table_html`'s `marked`). */
 {_PAGE} .shep-datasets:has(#shep-ds-pkg-hd [data-pkg="import"], #shep-ds-pkg-hd [data-pkg="job"]) #shep-ds-table tr.shep-on td {{ background: transparent; }}
 {_PAGE} .shep-datasets:has(#shep-ds-pkg-hd [data-pkg="import"], #shep-ds-pkg-hd [data-pkg="job"]) #shep-ds-table tr.shep-on td:first-child {{ box-shadow: none; }}
-/* The footers' lines (SPEC E.0, I.12 item 22): a dimmed opener's phrase beside the buttons it
-   names (`.shep-pk-beside`), a need line (the data slot's) a row of its own under them; Use's
-   note a row of its own under the buttons. */
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft, {_PAGE} #shep-ds-ws-side > .shep-panel-ft {{ flex-wrap: wrap !important; row-gap: var(--shep-space-2) !important; }}
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-ds-ftnote:not(:has(.shep-why-line)),
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-export-note:not(:has(.shep-why-line)) {{
-  flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important;
-}}
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-ds-ftnote:has(.shep-why-line),
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-export-note:has(.shep-why-line) {{
-  flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center;
-}}
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-use-note {{ order: 1; flex: 1 1 100% !important; max-width: 100%; }}
-/* A running job's footer, Models' too (`package_panel.job_foot`, review UX-12): Cancel and Close,
-   then what a cancel removes on a row of its own under them (a message never shares a row with
-   buttons). */
-{_PAGE} #shep-ds-pkg-panel > .shep-panel-ft > #shep-ds-pkg-note:has(.shep-pk-jobnote) {{
-  flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important;
-}}
-/* A footer's line with nothing to say takes no row of its own (`style.SAYS_NOTHING`). */
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-html{SAYS_NOTHING},
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft .shep-reason, {_PAGE} #shep-ds-ws-main > .shep-panel-ft .shep-reason {{ margin: 0; }}
 /* The panel's form: a column of blocks on the panel's one content edge; each group of fields a
    column of its own (the import's, the export's), its notes close under its control. */
 {_PAGE} .shep-ds-form.shep-pk-form {{ gap: var(--shep-space-2) !important; }}
@@ -1606,14 +1596,15 @@ PAGE_CSS = f"""
 {_PAGE} .shep-pk-form .shep-pk-lead {{ margin-top: var(--shep-space-2); }}
 {_PAGE} .shep-pk-form :is(.shep-nb, .shep-pk) + :is(.shep-kv, .shep-pk-listhd) {{ margin-top: var(--shep-space-3); }}
 /* The packages: a title with Look again (or Choose another) at its row's end, then the
-   single-select table (the workspaces table's row pattern), on the form's one content edge. */
+   single-select table (the workspaces table's row pattern), on the form's one content edge. Its
+   columns keep no floor of their own (LR3c): the shared frame (`FIT`) drops Size first and the
+   name and Holds wrap; where they still do not fit (320 CSS px) the table scrolls sideways in its
+   frame with its rows' names pinned. */
 .shep-pk-listhd {{ display: flex; align-items: baseline; justify-content: space-between; gap: var(--shep-space-3); }}
 .shep-pk-listhd > h3 {{ margin: 0; }}
 {_PAGE} .shep-pk-form .shep-tbl-wrap {{ margin: var(--shep-space-2) 0 0; }}
 .shep-pk-tbl td {{ padding-top: 7px; padding-bottom: 7px; vertical-align: top; }}
 .shep-pk-tbl th .shep-i {{ margin-left: 4px; }}
-.shep-pk-tbl td.shep-pk-name {{ min-width: 9em; }}
-.shep-pk-tbl td.shep-pk-holds {{ min-width: 12em; }}
 .shep-pk-tbl tr[data-key] {{ cursor: pointer; }}
 .shep-pk-empty > p + p, .shep-pk-empty > .shep-reason + p, .shep-pk-empty > p + .shep-reason {{ margin-top: var(--shep-space-para); }}
 /* The record's "Details ›" closes its Exported (UTC) value's line; its rows open under it. */

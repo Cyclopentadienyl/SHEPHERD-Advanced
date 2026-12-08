@@ -441,7 +441,7 @@ def test_an_end_names_no_server_path_and_escapes_its_words():
     job["roots"] = pp.job_roots(job)
     html = pp.export_ended_html(job)
     assert "/media/op" not in html and "&lt;transfer&gt;/.incoming/x" in html
-    assert HOSTILE not in html and "Settings › Data locations</span>" in html
+    assert HOSTILE not in html and "Settings › Data locations.</span>" in html
 
 
 def test_an_export_cancelled_or_interrupted_says_no_package_was_written(fixture_day):
@@ -599,9 +599,12 @@ def test_what_always_goes_is_said_by_each_form():
 
 
 def test_size_follows_the_boxes_as_they_are():
-    assert pp.size_row(_plan(), sources=False) == ("Size", "582 MB")
-    assert pp.size_row(_plan(), sources=True) == ("Size", "994 MB, with the source files")
-    assert pp.size_row(_plan(), sources=False, ancestors=False) == ("Size", "442 MB")
+    """The size the boxes as they are hold, the size and its unit one unit (DR-6, LR3c)."""
+    for kw, words in (({"sources": False}, "582 MB"), ({"sources": True}, "994 MB, with the source files"),
+                      ({"sources": False, "ancestors": False}, "442 MB")):
+        key, value = pp.size_row(_plan(), **kw)
+        assert (key, _plain(value)) == ("Size", words)
+        assert any(unit.startswith(words.split(",")[0]) for unit in _units(value)), value
 
 
 def test_the_source_files_box_says_its_files_or_why_it_cannot_be_ticked(monkeypatch):
@@ -754,6 +757,58 @@ def test_the_transfer_folder_is_shown_by_its_names_never_its_path(monkeypatch):
         "Folder shepherd · 31.2 GB free"
     monkeypatch.setattr(pp, "SHOW_FOLDER_NAMES", False)          # the one-line change
     assert _plain(pp.folder_words(facts)) == "31.2 GB free"
+
+
+def _units(html: str) -> list:
+    """The words of each outermost unit a line never breaks inside (``shep-unit``), in order."""
+    out, depth, at = [], 0, None
+    for found in re.finditer(r"<(/?)span\b([^>]*)>", html):
+        closing, attrs = found.group(1), found.group(2)
+        if not closing:
+            depth += 1
+            if at is None and 'class="shep-unit' in attrs:
+                at = (depth, found.end())
+        else:
+            if at is not None and depth == at[0]:
+                out.append(_plain(html[at[1]:found.start()]))
+                at = None
+            depth -= 1
+    return out
+
+
+def test_the_free_space_and_a_next_steps_place_are_each_one_unit():
+    """LR3c (the design review of LR2, DR-6, the package panel's part): at 320 CSS px the folder's
+    free space broke between its number and its unit ("transfer · 6.2" / "GB free"), drawn as
+    plain words; it is one unit now (`renderers.bound_html`). A next step's GUI place is one unit
+    given by the step's own data (`package_panel.NEXT_PLACES`, `renderers.place_unit`), closed by
+    the stop after it, never found in the words by a search (`_place` and Datasets' `_gui`)."""
+    facts = packages.FolderFacts(1, 6_200_000_000, True, False, "STICK", "shepherd")
+    assert any(unit.startswith("6.2 GB") for unit in _units(pp.folder_words(facts))), \
+        _units(pp.folder_words(facts))
+    failed = pp.export_ended_html(_failed("package_export", "not_writable", "the folder cannot "
+                                                                            "be written."))
+    assert "Settings › Data locations." in _units(failed), _units(failed)
+    assert "Datasets › Sources," in _units(pp.export_ended_html(
+        _failed("package_export", "kept_source", "a source is not kept.")))
+
+
+def test_a_failures_lead_says_its_plain_words_and_its_reference_only_under_details():
+    """LR3c (the skill's §5: plain words first, a code only in a trailing Ref, consistent with
+    Models' rows, `renderers.reason_lead`): an import or export that failed on a checkpoint it
+    cannot read led with the whole first sentence, "Not imported: …: the file cannot be read as
+    a checkpoint; Ref: UnpicklingError."; the lead now ends with the plain words, and the
+    reference is a Ref row of its own under Details, never the loader's text."""
+    words = ("the run gatv2 2026-12-01 08:00, best.pt: the file cannot be read as a checkpoint; "
+             "Ref: UnpicklingError.")
+    for kind, ended, verb in (("package_import", pp.import_ended_html, "Not imported"),
+                              ("package_export", pp.export_ended_html, "Not exported")):
+        said = _plain(ended(_failed(kind, "unreadable", words)))
+        lead = said.split(" Details ›")[0]
+        assert lead.startswith(f"✕ {verb}: the run gatv2 2026-12-01 08:00, best.pt: the file "
+                               "cannot be read as a checkpoint. "), said
+        assert "Ref" not in lead and "UnpicklingError" not in lead and ";" not in lead, said
+        assert "Why The run gatv2 2026-12-01 08:00, best.pt: the file cannot be read as a " \
+               "checkpoint. Ref UnpicklingError Job" in said, said
 
 
 def test_the_transfer_folder_row_warns_on_the_servers_own_disk_and_never_refuses():
@@ -979,7 +1034,7 @@ def test_the_roomy_cell_draws_no_name_break_and_the_package_pieces_are_unscoped(
     assert f".{FIT}[{ROOMY_ATTR}] .shep-tbl :is(td, th) .{CELL_ROOMY} wbr {{ display: none; }}" \
         in SHELL_CSS
     for selector in (".shep-ds-stages {", ".shep-ds-prog {", ".shep-pk-prog {", ".shep-measured {",
-                     "button.shep-pk-link {", ".shep-panel-ft.shep-pk-ft {"):
+                     "button.shep-pk-link {"):
         assert selector in SHELL_CSS, selector
     from src.webui.components import build_form as bf
     from src.webui.components import sources_view as sv
@@ -1146,11 +1201,11 @@ def test_the_close_record_keeps_each_jobs_close_apart():
 
 def test_the_running_jobs_one_footer_on_both_pages():
     """Review UX-12: Cancel (gated; dimmed while a cancel is under way) and what a cancel
-    removes, a row of its own under the buttons (``shep-pk-jobnote``), or D8's phrase keyed to
-    Cancel for a request it refuses."""
+    removes (its words, the shared action foot's), or D8's phrase keyed to Cancel for a
+    request it refuses."""
     cancel, line = pp.job_foot(_job(status="running"), allowed=True, control="c")
     assert cancel == {"visible": True, "value": pp.CANCEL_EXPORT, "interactive": True}
-    assert line == f'<p class="shep-note shep-pk-jobnote">{r.e(pp.CANCEL_EXPORT_NOTE)}</p>'
+    assert line == f'<p class="shep-note">{r.e(pp.CANCEL_EXPORT_NOTE)}</p>'
     cancel, line = pp.job_foot(_job(kind="package_import", status="running"), allowed=True,
                                control="c")
     assert cancel["value"] == pp.CANCEL_IMPORT and pp.CANCEL_IMPORT_NOTE in line

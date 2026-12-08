@@ -1586,3 +1586,40 @@ non-browser files 408 passed, 35 skipped, the 2 node-script tests passing with N
 5 kept. The hidden-controls check failed once on the merge: it clicked Research's tab, which the compact navigation
 (LR2i) hides at 320 × 568; it now works the tab with no pointer, as the compact list does, and passes
 (`merged-browser-3.log`).
+
+## LR3c: Datasets › Import package… (`wt/lr3c`, 2026-12-08)
+
+*The pilot's defects, each reproduced at `df0c96d` with the narrowest check, fixed at the shared root or on the page,
+and caught by a regression that fails at `df0c96d` (its tests copied onto a `git archive` of it) and passes after.
+Chromium only, each verdict from one completed run; the evidence is the scratchpad's `evidence/lr3c/` (`PROGRESS.md`,
+`logs/`, `walk-base/`, `walk-after/`, `shots/before`, `shots/after`). PLAN §7, LR3c's as-built note.*
+
+| Defect at `df0c96d` | Fix | Regression: at `df0c96d` → after |
+|---|---|---|
+| The results box in the body's view and its state line under the edge, four-issue footer, 1280 × 720 (unticked and "cannot") | the line names the box by data (`data-for`); the shared cut keeps the unit | `test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser`: fails → passes; its broken variants under two issues, 36c4f4d's order and TEST-VARIANT-1 (the tie taken off, LR3C-R1), each reported |
+| The packages table at 320 CSS px: scrolled sideways, its row's name out of view (`sideways-scroll`, gate; LR1's walk at reflow-320 and the 320 test) | the table's own column floors deleted; it scrolls in the shared frame with its identity in view | `test_in_a_browser_the_package_forms_reflow_at_320_css_px`: fails → passes |
+| A size parted from its unit at 320 ("18" / "MB" in the results box's counts; DR-6's "6.2" / "GB free"; To copy, Size, the boxes' info and a job's progress drawn the same plain way) | `bound_html` for every size the panel draws | the same test (its first run after the free space's fix still found "18 MB"); `test_the_free_space_and_a_next_steps_place_are_each_one_unit` and `test_size_follows_the_boxes_as_they_are`: fail → pass |
+| A failure's lead ending "; Ref: UnpicklingError." | `reason_lead`; the Ref a row under Details | `test_a_failures_lead_says_its_plain_words_and_its_reference_only_under_details`: fails → passes |
+| Use for training's error toast said "Check the job state…": no line declared | `progress_on(use_note)` | `test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use`: fails → passes |
+| The box's state line not tied in the markup | `_tied` | `test_the_results_boxs_state_line_is_tied_to_the_box_in_every_case`: fails → passes |
+| A9, A8: Import package dimmed beside "Choose a package first." and the bar's New workspace… and Import package… beside the data slot's line, nothing tied (LR3C-R2) | `marked_line(control=)`'s `data-for`, read by the shell's R-WHY script | `test_a_dimmed_package_control_names_the_need_line_beside_it`: fails untied → passes |
+| At 320 CSS px the chosen package row lost its mark under the frame's pin (LR3C-R3) | the pinned first cell of a chosen row draws both (style.py) | the 320 test's chosen-row check: fails at `cae8354` → passes |
+
+**LR1's walk on the pilot** (`pilot_conditions.py datasets`, import-many with its box ticked, nine conditions, 11
+stops; `walk-base/` at `df0c96d`, `walk-after/` at the LR3c head): at `df0c96d` 4 gate lines, `sideways-scroll` at
+reflow-320 (2: the packages table's row without its name scrolled sideways) and `chain-break` under 200 % text (2:
+the Workspaces list's fingerprint cell, "… Copy" in a `td.shep-nowrap`); after, the second pair only, which is the
+Workspaces list's (LR4). No `sliver` or cut line at the body's edge at either, under any footer of 0 to 4 issues.
+
+**For the owner's look** (`shots/before`, `shots/after`, the same plan): at 1280 × 640 the packages table now
+shows Size and its Holds cell wraps to four lines (at `df0c96d` Size was dropped and Holds took two); at 320 CSS px the
+table scrolls sideways in its frame with each row's name pinned, the frame's fade the cue.
+
+**Left** (the package walk, `test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is`; 16 lines at
+`df0c96d` and at `cae8354`, 8 after, each "Close between" a dimmed button and its words): A8 and A9's "nothing tied"
+are fixed (above). A10 (read-only Cancel: Close between it and
+its phrase) stays, and A9's need line, now tied, is read after Close (the footer is Go, Close, then the line): the
+footers' reading order, with the footer classes on LR3c's Deleted list not done (they serve every Datasets footer and
+Models' aside, which LR3b moves): one shared step with LR4, its deferral for Codex and the owner to accept at
+checkpoint A, and question 1. S4 (the results checkbox block scrolling by 1 px) is not fixed; the box's tie rests on
+it (PLAN §7, LR3c's note).

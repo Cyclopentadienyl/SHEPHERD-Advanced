@@ -655,23 +655,26 @@ def new_state(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
         return (gated(NEW, True, interactive=False),
                 r.phrase_line(data["sources_notice"], control=NEW_ID))
     if slot:
-        return gated(NEW, True, interactive=False), slot_line(slot, job, place)
+        return gated(NEW, True, interactive=False), slot_line(
+            slot, job, place, control=NEW_ID if data.get("transfer_notice") else both)
     return gated(NEW, True), ""
 
 
-def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: Any) -> str:
+def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: Any, *,
+              control: Optional[str] = None) -> str:
     """**The data slot's need line** (A09: "A package import is running."), closed by "Show
     it ›" where the job holding the slot is drawn in the details' place and that place shows
     something else: a build (``data-act="show"``) or a package job (``"show-package"``,
     `datasets_packages`). Marked ``shep-slot-line``: the empty list's next step gives way to
-    it (`datasets_page.BUILD_NEXT`)."""
+    it (`datasets_page.BUILD_NEXT`). `control`: the dimmed controls it says the need of, which
+    it names (`renderers.marked_line`'s ``data-for``)."""
     show = ""
     if slot.get("kind") == JOB_KIND and _busy(job) and place != JOB:
         show = f'<button type="button" class="shep-link" data-act="show">{SHOW_BUILD}</button>'
     elif slot.get("kind") in PACKAGE_KINDS and place != PACKAGE_JOB:
         show = (f'<button type="button" class="shep-link" data-act="show-package">'
                 f"{SHOW_BUILD}</button>")
-    line = r.marked_line("neutral", _slot_need(slot), after=show)
+    line = r.marked_line("neutral", _slot_need(slot), after=show, control=control)
     return f'<div class="shep-slot-line">{line}</div>'
 
 
@@ -940,12 +943,17 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                                                  precision=precision, elem_id=number_id(key),
                                                  elem_classes=["shep-w-num"]))
                 samples_note = plain_html("", elem_id="shep-ds-build-samples-note")
-        with gr.Row(elem_classes=["shep-panel-ft"]):
-            build = gr.Button(BUILD, variant="primary", interactive=False, elem_id=BUILD_ID, scale=0)
-            cancel = gr.Button(CANCEL_BUILD, variant="secondary", visible=False, elem_id=CANCEL_ID,
-                               scale=0)
-            close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
-            foot = plain_html("", elem_id="shep-ds-build-note", elem_classes=["shep-ds-ftnote"])
+        # The shared action foot (PLAN's DR-8): Build or Cancel and its words one group, Close,
+        # navigation only, a group of its own after it.
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                build = gr.Button(BUILD, variant="primary", interactive=False, elem_id=BUILD_ID,
+                                  scale=0)
+                cancel = gr.Button(CANCEL_BUILD, variant="secondary", visible=False,
+                                   elem_id=CANCEL_ID, scale=0)
+                foot = plain_html("", elem_id="shep-ds-build-note", elem_classes=["shep-beside"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
 
     fields = [name, *picks, *numbers]
     drawn_outputs = [host.details, panel, head, lead, box, *fields, name_note, *pick_notes,

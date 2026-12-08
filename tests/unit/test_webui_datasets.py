@@ -462,14 +462,22 @@ def test_use_for_training_selects_the_workspace_in_this_session_and_opens_traini
     _serving(monkeypatch, None)
     _demo, ctx, fns = _page()
     use = fns["_use"]
-    assert use.outputs == [ctx.training_workspace, *ctx.nav_outputs]
+    # Its own line (`use_note`) is among its outputs, kept as drawn: the line its progress and an
+    # unexpected error are drawn in (`shell.progress_on`; LR3c).
+    assert _use_outputs(use) == [ctx.training_workspace, "shep-ds-use-note", *ctx.nav_outputs]
     data = dsp.read_datasets()
-    name, outer, inner, shown = use.fn(data, "resampled")
-    assert name == "resampled" and shown == "training"
+    name, note, outer, inner, shown = use.fn(data, "resampled")
+    assert name == "resampled" and note == gr.update() and shown == "training"
     assert outer.selected == "research" and inner.selected == "training"
     # a workspace that is not trainable is not put in the run bar
-    unchanged, *nav = use.fn(data, "scratch_ws")
-    assert unchanged == gr.update() and nav == [gr.update()] * 3
+    unchanged, note, *nav = use.fn(data, "scratch_ws")
+    assert unchanged == gr.update() and note == gr.update() and nav == [gr.update()] * 3
+
+
+def _use_outputs(use):
+    """Use for training's outputs, its own line named by its id."""
+    return [getattr(block, "elem_id", None) if getattr(block, "elem_id", None) == "shep-ds-use-note"
+            else block for block in use.outputs]
 
 
 def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monkeypatch):
@@ -1463,9 +1471,12 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
 #: read where a font draws the notice's mark): in the title's panel, drawn under
 #: it, and on its edge as the shared edge rule reads both (`sameEdge`: the
 #: notice by its mark's column, the title by its words); whether a command-line
-#: build is drawn (retired, the Datasets round: a token naming a script); and
-#: the gap between the Use for training relation's mark and its words, in ems
-#: of its line.
+#: build is drawn (retired, the Datasets round: a token naming a script); the
+#: gap between the Use for training relation's mark and its words, in ems of its
+#: line; and the Workspaces side foot (Use for training ›, its words, Export…):
+#: whether the three fit one line of the foot (their own widths, the words' lines
+#: summed, and the gaps the foot draws), and whether the words and Export… are
+#: drawn on Use's line.
 _FIRST_USE_JS = r"""() => {
   const q = (s) => document.querySelector(s), look = window.__shepLook;
   const drawn = (e) => !!e && e.getClientRects().length > 0;
@@ -1477,13 +1488,38 @@ _FIRST_USE_JS = r"""() => {
     return [...r.getClientRects()].filter((x) => x.width > 0); };
   const shape = mark ? ink(mark)[0] : null, text = words ? ink(words)[0] : null;
   const em = words ? parseFloat(getComputedStyle(words).fontSize) : null;
+  const use = q('#shep-ds-use'), exp = q('#shep-ds-export'), says = q('#shep-ds-use-note');
+  // Its words' own boxes, a line each (a range over an element also returns the boxes of
+  // the elements in it, as wide as the foot).
+  const glyphs = [];
+  if (says) {
+    const wk = document.createTreeWalker(says, NodeFilter.SHOW_TEXT);
+    for (let n = wk.nextNode(); n; n = wk.nextNode()) { if (n.data.trim()) { glyphs.push(...ink(n)); } }
+  }
+  const lines = [];
+  for (const g of glyphs.sort((a, b) => a.top - b.top)) {
+    const at = lines.find((l) => g.top < l.b && g.bottom > l.t);
+    if (at) { at.l = Math.min(at.l, g.left); at.r = Math.max(at.r, g.right); }
+    else { lines.push({ t: g.top, b: g.bottom, l: g.left, r: g.right }); }
+  }
+  let foot = null;
+  if (drawn(use) && drawn(exp) && lines.length) {
+    const ft = use.closest('.shep-panel-ft'), cs = getComputedStyle(ft);
+    const room = ft.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const u = use.getBoundingClientRect(), x = exp.getBoundingClientRect();
+    const need = u.width + (parseFloat(getComputedStyle(use.parentElement).columnGap) || 0)
+      + lines.reduce((n, l) => n + l.r - l.l, 0) + (parseFloat(cs.columnGap) || 0) + x.width;
+    const onUse = (t, b) => (t + b) / 2 > u.top && (t + b) / 2 < u.bottom;
+    foot = { fits: need <= room, need, room, wordsOnUse: onUse(lines[0].t, lines[0].b),
+             exportOnUse: onUse(x.top, x.bottom) };
+  }
   return { notices: [...page.querySelectorAll('[data-notice]')].filter(drawn).length,
            notice: nb && head ? { drawn: drawn(nb),
                                   panel: !!nb.closest('.shep-panel') && nb.closest('.shep-panel') === head.closest('.shep-panel'),
                                   under: nb.getBoundingClientRect().top >= head.getBoundingClientRect().bottom,
                                   edge: look.sameEdge(nb, head) } : null,
            build: [...page.querySelectorAll('.shep-tok')].filter(drawn).some((t) => /\.py\b/.test(t.textContent)),
-           markGap: shape && text ? (text.left - shape.right) / em : null };
+           markGap: shape && text ? (text.left - shape.right) / em : null, foot };
 }"""
 
 
@@ -1495,7 +1531,10 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
     started 16 px left of it), no command-line build is drawn (the GUI builds:
     New workspace…), the page's layout rules find nothing, and the relation
     beside Use for training keeps its mark beside its words, closer than an em
-    of its line (it grew to the footer's width, its mark 56 px from them).
+    of its line (it grew to the footer's width, its mark 56 px from them), and
+    while one line of the side foot holds Use for training ›, its words and
+    Export…, the three share it (at bef8a5f a page rule put the words on a row
+    of their own and Export… on a third, at the owner's windows).
 
     Said in the design's terms, not pixel figures (the Codex review of 88bbccd:
     the edge was read at the mark's glyph, and a host whose fallback font draws
@@ -1505,9 +1544,11 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
-    sizes = ([1850, 960], [1366, 768], [1280, 720], [1440, 1600])
+    sizes = ([1850, 960], [1550, 830], [1366, 768], [1280, 720], [1440, 1600])
     stops = [{"size": size, "page": "datasets", "focus": False} for size in sizes]
-    seen = walk_state("first_use", tmp_path, stops, extra_js=_FIRST_USE_JS)
+    shots = os.environ.get("SHEP_FIRST_USE_SHOTS")
+    seen = walk_state("first_use", tmp_path, stops, extra_js=_FIRST_USE_JS,
+                      shots=Path(shots) if shots else None)
     assert layout_problems(seen, pages=("datasets",)) == []
     for stop in seen:
         got = stop["extra"]
@@ -1515,6 +1556,13 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
         assert got["notice"] == {"drawn": True, "panel": True, "under": True, "edge": True}, stop
         assert got["build"] is False, stop
         assert got["markGap"] is not None and 0 < got["markGap"] < 1, stop
+        # The side foot by the shared rules alone (LR3c's finish review, F1): while one line
+        # of the foot holds Use for training ›, its words and Export…, they share it; a page
+        # rule gave the words a row of their own and dropped Export… to a third.
+        foot = got["foot"]
+        assert foot is not None, stop
+        if foot["fits"]:
+            assert foot["wordsOnUse"] and foot["exportOnUse"], (stop["size"], foot)
 
 
 # --------------------------------------------------------------------------- the selection (G4)
@@ -2151,7 +2199,8 @@ def test_a_published_build_selects_its_workspace_and_changes_nothing_served(buil
                  "_redraw", "_use"):
         for fn in (f for f in demo.fns.values() if f.name == name):
             assert ctx.served_model_changed not in fn.outputs, name
-    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+    assert _use_outputs(fns["_use"]) == [ctx.training_workspace, "shep-ds-use-note",
+                                         *ctx.nav_outputs]
 
 
 def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tmp_path,
@@ -2450,7 +2499,8 @@ def test_the_three_views_share_one_workspace_and_no_act_changes_what_is_served()
             assert serving not in source, (module.__name__, serving)
     readers = {fn.name for fn in demo.fns.values() if selected in fn.inputs}
     assert {"_select", "_pick_workspace", "_refresh", "_switch", "_use", "_to_test"} <= readers
-    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+    assert _use_outputs(fns["_use"]) == [ctx.training_workspace, "shep-ds-use-note",
+                                         *ctx.nav_outputs]
 
 
 #: Search, clear and paste in a select of the build form (A18), as a reader types: MONDO's

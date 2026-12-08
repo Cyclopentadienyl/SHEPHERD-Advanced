@@ -1095,10 +1095,12 @@ def test_saves_note_is_placed_by_the_shared_beside_rule_with_no_class_of_its_own
     test_a_row_is_one_line_and_in_use_is_no_input_box` holds the sheet free of it. The note
     is drawn as the page draws its notes now: its parts as the foot's lines
     (``shep-ds-ftline``, as beside Get), placed by the shared rule for words beside a control
-    (``shep-beside`` in a ``shep-beside-row``: beside Save and Close while it is one line,
-    else a line of its own under them, as the layout pass measures it), never by a class set
-    from a guess at its length. Fails on 5a66600: the wrapper class, and the note a
-    ``shep-ds-ftnote``. In a browser:
+    (``shep-beside``: beside Save while it is one line, else a line of its own under it, as
+    the layout pass measures it), never by a class set from a guess at its length. Fails on
+    5a66600: the wrapper class, and the note a page class of its own. Since LR3c's finish
+    (its review's F2, 2026-12-08) the foot is the shared action foot: Save and its words one
+    group, Close a group of its own after them, so no control stands between Save and what it
+    was answered. In a browser:
     `test_in_a_browser_saves_note_stands_beside_save_only_while_it_is_one_line`."""
     saved = sv.save_outcome_html("07:44 UTC", {"unfetched": ("http://127.0.0.1:1/x.obo",)})
     lines = re.findall(r'<div class="shep-ds-ftline">(<p class="shep-reason">.*?</p>)</div>',
@@ -1111,21 +1113,25 @@ def test_saves_note_is_placed_by_the_shared_beside_rule_with_no_class_of_its_own
     assert "shep-ds-wide" not in sv.PAGE_CSS and "shep-ds-wide" not in dsp.PAGE_CSS
     demo, _ctx, _fns = _page()
     (note,) = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-ds-src-save-note"]
-    assert "shep-beside" in note.elem_classes and "shep-ds-ftnote" not in note.elem_classes
+    assert "shep-beside" in note.elem_classes
+    group = next(b for b in demo.blocks.values()
+                 if isinstance(b, gr.Row) and note in getattr(b, "children", []))
     foot = next(b for b in demo.blocks.values()
-                if isinstance(b, gr.Row) and note in getattr(b, "children", []))
-    assert {"shep-panel-ft", "shep-beside-row"} <= set(foot.elem_classes), foot.elem_classes
-    assert [getattr(b, "elem_id", None) for b in foot.children] == [
-        sv.SAVE_ID, "shep-ds-src-close", "shep-ds-src-save-note"]
+                if isinstance(b, gr.Row) and group in getattr(b, "children", []))
+    assert {"shep-panel-ft", "shep-bar"} <= set(foot.elem_classes), foot.elem_classes
+    assert [[getattr(b, "elem_id", None) for b in g.children] for g in foot.children] == [
+        [sv.SAVE_ID, "shep-ds-src-save-note"], ["shep-ds-src-close"]]
+    assert all("shep-grp" in g.elem_classes for g in foot.children)
 
 
 def test_in_a_browser_saves_note_stands_beside_save_only_while_it_is_one_line(
         store, tmp_path, monkeypatch):
     """PKUX-R1 measured at the owner's window and at the display floor (1280 × 720): Save's
     note with a warning (an address the server will not fetch, BACKLOG 83) is more than a
-    line, so it stands on a line of its own under Save and Close, from the foot's edge; the
-    one-line note of a public address stands beside Close (the shared ``shep-beside``
-    rule, as the layout pass measures it). The page never scrolls sideways."""
+    line, so it stands on a line of its own under Save, from the foot's edge; the one-line
+    note of a public address stands beside Save (the shared ``shep-beside`` rule, as the
+    layout pass measures it). Close, a group of its own, comes after the words, never between
+    Save and them (LR3c's finish review, F2). The page never scrolls sideways."""
     import json
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1146,14 +1152,17 @@ def test_in_a_browser_saves_note_stands_beside_save_only_while_it_is_one_line(
             save, close, note = got["save"], got["close"], got["note"]
             assert got["sideways"] == 0, (kind, size, got)
             assert note["right"] <= got["foot"]["right"] + 1, (kind, size, got)
+            # Close after the words: on a line under them, or on their line after them.
+            assert close["top"] >= note["bottom"] - 1 or (
+                close["left"] >= note["right"] and close["top"] < note["bottom"]), (kind, size, got)
             if kind == "long":
                 assert "Will not be fetched" in got["words"] and got["lines"] >= 2, (kind, size, got)
-                assert note["top"] >= max(save["bottom"], close["bottom"]) - 1, (kind, size, got)
+                assert note["top"] >= save["bottom"] - 1, (kind, size, got)
                 assert abs(note["left"] - save["left"]) <= 1, (kind, size, got)
             else:
                 assert "Will not be fetched" not in got["words"] and got["lines"] == 1, (
                     kind, size, got)
-                assert note["left"] >= close["right"], (kind, size, got)
+                assert note["left"] >= save["right"], (kind, size, got)
                 assert note["top"] < save["bottom"] and note["bottom"] > save["top"], (
                     kind, size, got)
 
@@ -1231,7 +1240,7 @@ const QUEUE_JS = __QUEUE_JS__;
         for (const q of rects) {
           if (q.top > bottom - q.height / 2) { lines += 1; bottom = q.bottom; } else { bottom = Math.max(bottom, q.bottom); }
         }
-        const foot = note.parentElement.getBoundingClientRect();
+        const foot = note.closest('.shep-panel-ft').getBoundingClientRect();
         return { save: box('#shep-ds-src-save'), close: box('#shep-ds-src-close'),
                  note: box('#shep-ds-src-save-note'), foot: { left: foot.left, right: foot.right },
                  lines, words: note.textContent.replace(/\s+/g, ' ').trim(),

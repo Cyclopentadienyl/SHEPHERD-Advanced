@@ -553,7 +553,7 @@ const { chromium } = require('playwright');
       await page.waitForSelector(`#shep-page-${p}-button[aria-selected="true"]`);
       await page.waitForTimeout(2500);
     };
-    const stop = async (name, raiser, act) => {
+    const stop = async (name, raiser, act, line) => {
       await act();
       await page.waitForSelector('.toast-wrap [data-testid="toast-body"]', { timeout: 30000 });
       await page.waitForTimeout(1500);
@@ -577,8 +577,10 @@ const { chromium } = require('playwright');
       await close.focus();
       await page.keyboard.press('Enter');
       await page.waitForTimeout(900);
-      seen.after = await page.evaluate(() => ({ toasts: document.querySelectorAll('.toast-wrap [data-testid="toast-body"]').length,
-                                                text: document.body.innerText }));
+      seen.after = await page.evaluate((lineSel) => ({ toasts: document.querySelectorAll('.toast-wrap [data-testid="toast-body"]').length,
+                                                       text: document.body.innerText,
+                                                       line: lineSel ? (document.querySelector(lineSel) || {}).innerText || '' : null }),
+                                        line || null);
       out[`${name}_${w}x${h}`] = seen;
     };
     await open('training');
@@ -592,7 +594,7 @@ const { chromium } = require('playwright');
     await open('datasets');
     await page.click('#shep-ds-table tbody tr >> nth=0').catch(() => {});
     await page.waitForTimeout(2000);
-    await stop('datasets', '#shep-ds-use', () => page.click('#shep-ds-use'));
+    await stop('datasets', '#shep-ds-use', () => page.click('#shep-ds-use'), '#shep-ds-use-note');
     await open('models');
     await stop('models', '#shep-models-research-search textarea, #shep-models-research-search input',
                async () => { await page.click('#shep-models-research-search textarea, #shep-models-research-search input');
@@ -629,10 +631,10 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
     page's words, no exception text on the page; under it no header chip, no Settings, not
     the control that raised it and not the focused one (each point of theirs read with
     `elementsFromPoint`); the focus where the reader left it; its Close button in the tab
-    order and working from the keyboard; Training's Start declares its line (LR3a), so its toast
-    says the page shows what is known and, closed, the run bar's notice still says it.
-    (Datasets' Use for training declares no line of its own yet: its toast carries the step,
-    and its page declares it as it moves, LR3c; PLAN §6.)"""
+    order and working from the keyboard. Training's Start (LR3a) and Datasets' Use for training
+    (LR3c) declare their lines (`shell.progress_on`): each toast says the page shows what is
+    known, and once the toast is closed the page still says it (the run bar's notice; the use
+    line's unexpected-error notice; PLAN §6)."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.operator_access import operator_mode
@@ -666,8 +668,9 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
         assert training["toasts"][0]["text"].endswith(notify.UNEXPECTED_SEE_PAGE), training
         assert "Unexpected error while processing." in training["after"]["text"]
         assert seen[f"datasets_{size}"]["focused"] == "shep-ds-use"
-        for stop in ("datasets",):
-            assert "Check the job state or refresh the page" in seen[f"{stop}_{size}"]["toasts"][0]["text"]
+        used = seen[f"datasets_{size}"]
+        assert used["toasts"][0]["text"].endswith(notify.unexpected_words(page_line=True)), used
+        assert _said(used["after"]["line"]).startswith("✕ Unexpected error while processing."), used["after"]
 
 
 def _placement_blocks():

@@ -1554,7 +1554,7 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             get = gr.Button(GET, variant="primary", interactive=False, elem_id=GET_ID, scale=0)
             cancel = gr.Button(CANCEL_DOWNLOAD, variant="secondary", visible=False,
                                elem_id=CANCEL_ID, scale=0)
-            note = plain_html("", elem_id="shep-ds-src-note", elem_classes=["shep-ds-ftnote"])
+            note = plain_html("", elem_id="shep-ds-src-note", elem_classes=["shep-beside"])
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
                    elem_id="shep-ds-src-side") as side:
         plain_html(f'<div class="shep-panel-hd"><h2>{DETAILS_TITLE}</h2></div>',
@@ -1571,14 +1571,18 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             urls = gr.Textbox(label=URLS_LABEL, lines=MAX_URLS_PER_ROLE, max_lines=MAX_URLS_PER_ROLE,
                               elem_id=URLS_ID, elem_classes=["shep-w-path"])
             urls_note = plain_html("", elem_id="shep-ds-src-urls-note")
-        # What Save was answered stands beside Save and Close only while it is one line, else
-        # on a line of its own under them, from the foot's edge (the shared ``shep-beside``
-        # row: the layout pass measures it; a warning of BACKLOG 83 is more than a line).
-        with gr.Row(elem_classes=["shep-panel-ft", "shep-beside-row"]):
-            save = gr.Button(SAVE, variant="secondary", elem_id=SAVE_ID, scale=0)
-            close = gr.Button(CLOSE, variant="secondary", elem_id="shep-ds-src-close", scale=0)
-            save_note = plain_html("", elem_id="shep-ds-src-save-note",
-                                   elem_classes=["shep-beside"])
+        # The shared action foot (`style.py`, PLAN's DR-8): Save and what it was answered one
+        # group, the words beside Save only while they are one line, else on a line of their
+        # own under it (the layout pass measures them; a warning of BACKLOG 83 is more than a
+        # line); Close, navigation only, a group of its own after them.
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                save = gr.Button(SAVE, variant="secondary", elem_id=SAVE_ID, scale=0)
+                save_note = plain_html("", elem_id="shep-ds-src-save-note",
+                                       elem_classes=["shep-beside"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                close = gr.Button(CLOSE, variant="secondary", elem_id="shep-ds-src-close",
+                                  scale=0)
 
     drawn_outputs = [table, get, cancel, note, details, add_box, pick, add, add_note, drawn]
     assert len(drawn_outputs) == DRAWN
