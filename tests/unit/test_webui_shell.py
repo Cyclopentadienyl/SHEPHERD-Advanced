@@ -4774,8 +4774,9 @@ def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standar
     - **the gate holds**: no page sideways scroll (``page-sideways``), nothing cut by its panel
       (``clipped``) or drawn past the window where nothing scrolls to it (``in-view``), nothing over
       another (``overlap``), every dimmed control's words next to it in reading order and seen with
-      it (``adjacency``), every pointer target at WCAG 2.5.8's size or spaced (``target-size``).
-      At ``f660010`` the reflow cut the actions, Clear, the search box and every foot's phrases
+      it (``adjacency``) and on its line or within its height under it (``reason-place``, the
+      visual class's reading by place, held here because this page draws nothing else), every
+      pointer target at WCAG 2.5.8's size or spaced (``target-size``). At ``f660010`` the reflow cut the actions, Clear, the search box and every foot's phrases
       (buttons and groups ``nowrap``, R1; the phrase ``nowrap``, R5), 200 % text cut "Export with
       its workspace…", and the baseline's phrase (19 px tall) met the ⓘ over it (T1, T4);
     - **words drop whole under their group** (by the browser's own wrap): each phrase stands on its
@@ -4792,7 +4793,7 @@ def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standar
     from tests.fixtures.browser import layout_findings
 
     seen = give_way_seen
-    gate = ("clipped", "in-view", "overlap", "adjacency", "target-size")
+    gate = ("clipped", "in-view", "overlap", "adjacency", "reason-place", "target-size")
     lines = []
     for name in ("baseline", "reflow-320", "text-200"):
         stop = seen[name]
