@@ -1755,8 +1755,15 @@ html[__TOASTS__="low"] .toast-wrap {
 }
 /* Stacked: the regions stack, the page scrolls, nothing scrolls inside; a
    table wider than its panel scrolls sideways in its own box (it was cut by
-   the panel, out of reach: Datasets at 760 x 1000). */
+   the panel, out of reach: Datasets at 760 x 1000). **The shell cuts nothing a page draws**
+   (the review of lane G, LR2G-CUT-1): the frame is the window's width (no draw floor, LR2g), and
+   what a page that has not moved yet still lays out wider than that (a row its own style sheet
+   keeps on one line, a field's own minimum) is drawn past it, the document scrolling sideways
+   around that page alone until it moves (LR3, LR4), never hidden out of reach by Gradio's own
+   ``.gradio-container`` (``overflow: hidden``) or by a panel's corners (``.shep-panel``). */
 __STACK__ {
+  .gradio-container { overflow: visible !important; }
+  .shep-panel { overflow: visible; }
   .shep-page { flex-direction: column !important; }
   .shep-page > .shep-panel { width: 100% !important; }
   .shep-tbl-wrap { overflow-x: auto; overflow-y: hidden; }

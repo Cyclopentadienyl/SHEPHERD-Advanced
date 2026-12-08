@@ -2797,6 +2797,12 @@ def test_no_minimum_size_draws_the_page_larger_than_its_window():
     assert "& { height: 100%; overflow: auto; }" in frame and "& body { height: 100%; overflow: visible; }" in frame
     assert "& gradio-app { height: 100vh;" in frame and ".gradio-container { height: 100vh;" in frame
     assert "max(100vh" not in SHELL_CSS
+    # Stacked, the frame and a shared panel cut nothing a page draws wider than the window (the
+    # review of lane G, LR2G-CUT-1): Gradio's ``.gradio-container`` hides its overflow, and so
+    # does ``.shep-panel`` for its corners; the document scrolls sideways around such a page.
+    stacked = stack(SHELL_CSS)
+    assert ".gradio-container { overflow: visible !important; }" in stacked
+    assert ".shep-panel { overflow: visible; }" in stacked
     head = dashboard_head()
     assert not re.search(r"@media[^{]*(width|height)", head), re.findall(r"@media[^{]*", head)
     assert not re.search(r"@media[^{]*orientation", head), re.findall(r"@media[^{]*", head)
@@ -8130,27 +8136,125 @@ def _head_problems(seen):
     return out
 
 
+#: **What the shell cuts of a page** (the review of lane G, LR2G-CUT-1): a control, or a line of a
+#: page's own words, that a box hiding its overflow cuts before any scroll region would reach it
+#: (the gate's ``clipped``, read the same way: either axis, at any window), when that box is the
+#: shell's: the app's frame (`#shep-shell` or a box around it; Gradio's own ``.gradio-container``
+#: hides its overflow) or a shared panel (`style.SHELL_CSS`'s ``.shep-panel``). A page's own box
+#: that cuts is the page's (the gate's ``clipped`` and ``in-view``, listed with the page's step).
+_CUT_JS = r"""() => {
+  const shell = document.getElementById('shep-shell');
+  if (!shell) { return []; }
+  const frame = new Set();
+  for (let a = shell; a; a = a.parentElement) { frame.add(a); }
+  const drawn = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const named = (e) => (e.id ? '#' + e.id : (e.closest('[id]') ? '#' + e.closest('[id]').id + ' ' : '')
+    + e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim()
+      ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''));
+  const control = 'input:not([type=hidden]), textarea, button, select, a[href], summary, [role=combobox]';
+  const boxes = (e) => {
+    if (e.matches(control)) { return [e.getBoundingClientRect()]; }
+    const rects = [];
+    for (const n of e.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) { continue; }
+      const g = document.createRange(); g.selectNodeContents(n);
+      rects.push(...[...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0));
+    }
+    return rects;
+  };
+  // What a closed <details> holds is not drawn (only its summary is), whatever boxes it reports.
+  const folded = (e) => {
+    for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) {
+      const summary = d.querySelector(':scope > summary');
+      if (!d.open && !(summary && summary.contains(e))) { return true; }
+    }
+    return false;
+  };
+  const out = [];
+  for (const e of shell.querySelectorAll('*')) {
+    if (!drawn(e) || e.closest('#shep-help-texts, [hidden], .shep-vh, .sr-only') || folded(e)) { continue; }
+    for (const r of boxes(e)) {
+      if (r.width <= 2 || r.height <= 2) { continue; }
+      let cut = null;
+      for (let a = e.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.display === 'contents') { continue; }
+        if (s.position === 'fixed' || /(auto|scroll)/.test(s.overflowX + ' ' + s.overflowY)) { break; }
+        const q = a.getBoundingClientRect();
+        const byX = /(hidden|clip)/.test(s.overflowX) ? Math.max(q.left - r.left, r.right - q.right) : 0;
+        const byY = /(hidden|clip)/.test(s.overflowY) ? Math.max(q.top - r.top, r.bottom - q.bottom) : 0;
+        if (byX > 1 || byY > 1) { cut = [a, byX > 1 ? Math.round(byX) + ' px sideways' : Math.round(byY) + ' px at its foot']; break; }
+      }
+      if (cut && (frame.has(cut[0]) || cut[0].matches('.shep-panel'))) {
+        out.push(`${named(e)} "${(e.innerText || e.value || '').trim().replace(/\s+/g, ' ').slice(0, 30)}" cut ${cut[1]} `
+                 + `by ${named(cut[0])}${frame.has(cut[0]) ? ' (the frame)' : ' (a shared panel)'}`);
+        break;
+      }
+      if (cut) { break; }
+    }
+  }
+  return out;
+}"""
+#: Both measures at a reflow stop: the header and footer (`_HEAD_JS`) and what the shell cuts (`_CUT_JS`).
+_REFLOW_JS = "() => Object.assign((" + _HEAD_JS + ")(), { cut: (" + _CUT_JS + ")() })"
+
+
+def _shell_cuts(seen):
+    """What `_CUT_JS` found at each stop, one line each."""
+    return [f"{stop['size']} {stop['page']} [{stop.get('condition', 'baseline')}]: {line}"
+            for stop in seen for line in stop["extra"]["cut"]]
+
+
+def _frame_problems(seen):
+    """The walk's ``floor`` lines that are the shell's: the frame larger than its window, the
+    document scrolling side by side, a fixed or sticky box over half the window. The document's
+    sideways scroll is the shell's only while the frame is wider than the window; with the frame
+    at the window's width it is a page's content past it, which that scroll reaches (the gate's
+    ``page-sideways``, the page's step: LR2G-CUT-1)."""
+    from tests.fixtures.browser import layout_problems
+
+    lines = []
+    for stop in seen:
+        facts = stop["check"]["floor"]
+        wider = facts["frame"][0] > facts["window"][0] + 1
+        lines += [line for line in layout_problems([stop], rules=("floor",))
+                  if wider or "the document scrolls sideways" not in line]
+    return lines
+
+
 #: LR2g's conditions and the windows each stands for (`conditions.stops`: the viewport is the
-#: window divided by the zoom): the short side-by-side window 1280 x 640 after the owner's (a
-#: reflow from one to the other), page zoom 200 % of the owner's window and of the display floor
-#: (925 x 480, 640 x 360), and 400 % (462 x 240, then the 320 x 180 reflow).
-_SHELL_CONDITIONS = (("baseline", ((1850, 960), (1280, 640))), ("zoom-200", ((1850, 960), (1280, 720))),
-                     ("reflow-320", ((1850, 960), (1280, 720))))
+#: window divided by the zoom): the short side-by-side windows 1280 x 640 and 1280 x 540 after the
+#: owner's (a reflow from one to the next; 540 the review of lane G's LR2G-A11Y-1), page zoom 200 %
+#: of the owner's window and of the display floor (925 x 480, 640 x 360), and 400 % (462 x 240,
+#: then the 320 x 180 reflow).
+_SHELL_CONDITIONS = (("baseline", ((1850, 960), (1280, 640), (1280, 540))),
+                     ("zoom-200", ((1850, 960), (1280, 720))), ("reflow-320", ((1850, 960), (1280, 720))))
 
 
 def test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height(tmp_path):
-    """**No minimum size draws a page larger than its window** (LR2g; LR-S O3, O5; LR1's roots R1
-    and P2). Every page at first use, in a real browser, under `_SHELL_CONDITIONS` (each produced as
-    its stop names it, `conditions.condition_problems`): the frame is the window's own size (the
-    walk's ``floor``: no wider than the window, side by side no taller; the document never scrolls
-    sideways and side by side never at all; nothing fixed or sticky over half the window), the
-    page never scrolls sideways (``page-sideways``) and no region scrolls inside another, the page
-    included (``region-nested``); the header and the footer reflow: every part inside the window,
-    none over another, each one's words in its box (`_head_problems`); and the reflow from one
-    window to the next keeps what was entered and the focus (``reflow-keeps``). At ``f660010`` the
-    1280 x 640 window was drawn 720 px tall with its document scrolling 80 px around every page's
-    regions (R1), and every window under 864 CSS px was drawn 864 px wide and scrolled sideways
-    (P2: 544 px at 320 x 180, 224 px at 640 x 360)."""
+    """**No minimum size draws a page larger than its window, and the shell cuts nothing of a
+    page** (LR2g; LR-S O3, O5; LR1's roots R1 and P2; the review of lane G, LR2G-CUT-1 and
+    LR2G-GATE-1). Every page at first use, in a real browser, under `_SHELL_CONDITIONS` (each
+    produced as its stop names it, `conditions.condition_problems`): the frame is the window's own
+    size (`_frame_problems`, the walk's ``floor``: no wider than the window, side by side no taller
+    and the document still; nothing fixed or sticky over half the window), no region scrolls
+    inside another, the page included (``region-nested``); nothing of a page lies past the window
+    cut by the frame or a shared panel where no scroll reaches it (`_shell_cuts`); the header and
+    the footer reflow: every part inside the window, none over another, each one's words in its box
+    (`_head_problems`); and the reflow from one window to the next keeps what was entered and the
+    focus (``reflow-keeps``). At ``f660010`` the 1280 x 640 window was drawn 720 px tall with its
+    document scrolling 80 px around every page's regions (R1), and every window under 864 CSS px
+    was drawn 864 px wide and scrolled sideways (P2: 544 px at 320 x 180, 224 px at 640 x 360).
+    At ``80b0f7d`` (the floor gone) Gradio's ``.gradio-container`` and the shared panel hid what a
+    page that has not moved still draws wider than the window: Training's Run name, Models' Export
+    and Clear, Datasets' "Settings › Data locations", cut and out of reach.
+
+    **The gate's rules on the pages' own content** are asked at the same stops and listed, by root
+    and step, in LR1_FINDINGS ("The LR2g lane, the review's fixes"), never this item's: a page
+    whose content still needs more width than the window scrolls the document sideways around it
+    (``page-sideways``), and a page's own box that cuts, a box squeezed or two drawn over each
+    other (``in-view``, ``clipped``, ``narrow-box``, ``overlap``) go with the page's move (LR3,
+    LR4). They are printed with the test's output."""
     from tests.fixtures import conditions as cf
     from tests.fixtures.browser import UI_PAGES, layout_problems, node_with_playwright, ui_findings, walk_state
 
@@ -8162,15 +8266,20 @@ def test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height(tmp
         stops = [stop for page in UI_PAGES
                  for stop in cf.stops(cond, page, windows=windows, focus=False, relations=False, toggles=False)]
         seen += walk_state("first_use", tmp_path / name, stops, condition=cf.walk_options(cond),
-                           footer=cond.footer, extra_js=_HEAD_JS)
-    assert len(seen) == 6 * len(UI_PAGES)
+                           footer=cond.footer, extra_js=_REFLOW_JS)
+    assert len(seen) == 7 * len(UI_PAGES)
     assert cf.condition_problems(seen) == []
-    assert {s["size"] for s in seen} == {"1850x960", "1280x640", "925x480", "640x360", "462x240", "320x180"}
-    found = [f["line"] for f in ui_findings(seen, rules=("page-sideways", "region-nested"))]
-    found += layout_problems(seen, rules=("floor", "reflow-keeps")) + _head_problems(seen)
+    assert {s["size"] for s in seen} == {"1850x960", "1280x640", "1280x540", "925x480", "640x360", "462x240",
+                                         "320x180"}
+    found = [f["line"] for f in ui_findings(seen, rules=("region-nested",))]
+    found += layout_problems(seen, rules=("reflow-keeps",)) + _frame_problems(seen) + _shell_cuts(seen)
+    found += _head_problems(seen)
     assert found == [], "\n".join(found)
-    short = [s for s in seen if s["size"] == "1280x640"]
+    short = [s for s in seen if s["size"] in ("1280x640", "1280x540")]
     assert all(s["check"]["floor"]["layout"] == "side" for s in short), [s["check"]["floor"] for s in short]
+    pages = [f["line"] for f in ui_findings(seen, rules=("page-sideways",))]
+    pages += layout_problems(seen, rules=("in-view", "clipped", "narrow-box", "overlap"))
+    print(f"The pages' own lines at these stops ({len(pages)}; their steps: LR1_FINDINGS):", *pages, sep="\n")
 
 
 def test_the_header_holds_its_words_at_the_browsers_doubled_text_size(tmp_path):
@@ -8221,8 +8330,13 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
   await page.evaluate(() => { const s = document.createElement('span'); s.tabIndex = 0; s.id = 'start';
                               document.body.prepend(s); s.focus(); });
   for (const at of ['onA', 'onB', 'off']) { await page.keyboard.press('Tab'); await page.waitForTimeout(500); out[at] = await read(); }
-  await page.click('#dd_a input'); await page.waitForTimeout(400); out.clicked = await read();
-  await page.click('#dd_a ul.option-list li:has-text("three")'); await page.waitForTimeout(1000); out.picked = await read();
+  // The pointer's pick, once the Tab states are read: a list left drawn over the option takes the
+  // click (f660010: dd_b's list over dd_a's), which is said, not thrown, so those states are judged.
+  try {
+    await page.click('#dd_a input', { timeout: 5000 }); await page.waitForTimeout(400); out.clicked = await read();
+    await page.click('#dd_a ul.option-list li:has-text("three")', { timeout: 5000 });
+    await page.waitForTimeout(1000); out.picked = await read();
+  } catch (e) { out.pointer = String(e.message || e).split('\n')[0]; }
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -8237,7 +8351,9 @@ def test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select(tmp_path)
     (`style.SHELL_CSS`) the list is drawn only while the focus is in its select: after Tab leaves
     no list is drawn, the focus is where Tab put it, no value changed and no change or select
     event was sent; the pointer's pick still works (the list drawn while its select has the
-    focus, one change and one select). Fails at ``f660010``: both lists drawn on the button."""
+    focus, one change and one select). Fails at ``f660010`` on its Tab states, judged one by one
+    before the pointer's pick (the review of lane G, LR2G-PROOF-1): Tab onto the second select
+    leaves the first one's list drawn, and both are drawn on the button."""
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -8257,6 +8373,7 @@ def test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select(tmp_path)
     assert seen["onA"] == {"active": "dd_a", "values": ["one", "red"], "drawn": ["dd_a"]}, seen
     assert seen["onB"] == {"active": "dd_b", "values": ["one", "red"], "drawn": ["dd_b"]}, seen
     assert seen["off"] == {"active": "after", "values": ["one", "red"], "drawn": []}, seen
+    assert "pointer" not in seen, seen
     assert seen["clicked"]["drawn"] == ["dd_a"] and seen["picked"]["values"] == ["three", "red"], seen
     assert sorted(events) == [("a", "change", "three"), ("a", "select", "three")], events
 
