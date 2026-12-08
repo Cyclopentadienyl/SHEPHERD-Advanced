@@ -8109,7 +8109,8 @@ def test_diagnosis_options_title_never_ends_its_column_alone(tmp_path):
 #: UI-SW-ER2 (the external review of ffb1483): Diagnosis' fields region (``#shep-dx-fields``) as
 #: its room changes, with controlled facts rather than this host's own: the footer drawn as the
 #: product draws an environment warning since LR2e, one line of `renderers.marked_line('warn', …)`
-#: (``__WARN_LEAD__``, the mark in a column of its own) in place of whatever lines this host's
+#: closed by its "Details ›" as `app._runtime_footer` closes its last line (rows: at least the
+#: Versions; R-INT1-4) (``__WARN_LEAD__``, the mark in a column of its own) in place of whatever lines this host's
 #: runtime reports (a host with no issue draws its quiet line, no mark), its words read through
 #: the footer box (``.shep-rt``: the rows its words are drawn on, the mark aside), the warning
 #: stood in on one line and then on two (the product's own sentences, as many as make that many
@@ -8123,6 +8124,13 @@ def test_diagnosis_options_title_never_ends_its_column_alone(tmp_path):
 #: then focused as a keyboard would: the region scrolls it whole into its view, uncovered, the
 #: caret drawn, and gives its cut back (H01): taller by exactly its cut, the block after it
 #: (``#shep-dx-sticky``) where it was. Everything stood in is put back after.
+def _FOOTER_LAST_LINE(marked_line) -> str:  # noqa: N802 - a constant's shape, built late
+    """The footer's last line as `app._runtime_footer` draws it (R-INT1-4): a warning line
+    closed by its "Details ›", whose rows hold at least the Versions; its words empty, for a
+    sweep to fill."""
+    return marked_line("warn", "", rows=[("Versions", "Python 3.12 · torch 2.9 · Gradio 5")])
+
+
 _DX_FIELDS_SWEEP_JS = r"""async () => {
   const region = document.getElementById('shep-dx-fields'), foot = document.querySelector('.shep-rt');
   const label = document.getElementById('shep-lbl-dx_patient_id');
@@ -8134,6 +8142,9 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
   const keptFoot = foot.innerHTML;
   foot.innerHTML = __WARN_LEAD__;
   const words = foot.querySelector('.shep-nb-text');
+  // The sentences go in the words' own text, before the line's "Details ›", as the product draws them.
+  const said = words.firstChild && words.firstChild.nodeType === Node.TEXT_NODE ? words.firstChild
+    : words.insertBefore(document.createTextNode(''), words.firstChild);
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const pass = async () => { window.ShepShell.layOut(); await frames(); await frames(); };
   const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
@@ -8178,8 +8189,8 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
   const out = { lines: [], steps: [] };
   for (const want of [1, 2]) {
     let k = 1;
-    words.textContent = SAID.slice(0, k).join(' ');
-    while (lines() < want && k < SAID.length) { k += 1; words.textContent = SAID.slice(0, k).join(' '); }
+    said.data = SAID.slice(0, k).join(' ') + ' ';
+    while (lines() < want && k < SAID.length) { k += 1; said.data = SAID.slice(0, k).join(' ') + ' '; }
     out.lines.push(lines());
     for (let room = 0; room <= 72; room += 3) {
       foot.style.setProperty('padding-bottom', room + 'px');
@@ -8236,7 +8247,8 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
     the gap, a title and the field it labels under the edge together.
 
     Controlled facts (`_DX_FIELDS_SWEEP_JS`): the footer drawn on every host as the product draws
-    a warning since LR2e, one `renderers.marked_line('warn', …)` line in place of the host's own
+    a warning since LR2e, one `renderers.marked_line('warn', …)` line closed by its "Details ›"
+    (`_FOOTER_LAST_LINE`, as `app._runtime_footer` closes its last line) in place of the host's own
     (a host whose runtime has no issue draws its quiet line, which the sweep first needed to find:
     the review of this test; until the integration of LR1 and LR2, the sweep stood in the lead
     `status_mark` drew before LR2e and read its ``.shep-st-w``), its lines read through the footer
@@ -8258,7 +8270,7 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
              {"size": [1280, 720], "page": "clinical", "check": False, "open": _LOAD_DRAWER}]
     from src.webui.components.renderers import marked_line
 
-    sweep = _DX_FIELDS_SWEEP_JS.replace("__WARN_LEAD__", json.dumps(marked_line("warn", "")))
+    sweep = _DX_FIELDS_SWEEP_JS.replace("__WARN_LEAD__", json.dumps(_FOOTER_LAST_LINE(marked_line)))
     seen = walk_state("first_use", tmp_path, stops, extra_js=sweep)
     for stop in seen:
         got, where = stop["extra"], stop.get("open", "shut")
@@ -8286,7 +8298,8 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
 #: and scrolled to its end (the cut's attribute counted over 20 frames after). On every page the
 #: footer's environment warning is stood in, on one line and then on two, as `_DX_FIELDS_SWEEP_JS`
 #: does (the footer's lines replaced by one warning line the product draws since LR2e,
-#: `renderers.marked_line('warn', …)`, ``__WARN_LEAD__``, with its own sentences, the lines read
+#: `renderers.marked_line('warn', …)` closed by its "Details ›", `_FOOTER_LAST_LINE`,
+#: ``__WARN_LEAD__``, with its own sentences before that Details, the lines read
 #: through the footer box), each region read under each, and the footer put back after: whether a
 #: region's edge falls in a gap, and how wide, follows
 #: from the room the footer leaves it, which on a host's own warning is the host's (the external
@@ -8308,6 +8321,9 @@ _CHEVRON_REAL_JS = r"""async () => {
   const kept = foot.innerHTML;
   foot.innerHTML = __WARN_LEAD__;
   const words = foot.querySelector('.shep-nb-text');
+  // The sentences go in the words' own text, before the line's "Details ›", as the product draws them.
+  const said = words.firstChild && words.firstChild.nodeType === Node.TEXT_NODE ? words.firstChild
+    : words.insertBefore(document.createTextNode(''), words.firstChild);
   const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
     'Check the driver and CUDA libraries.', 'The GPU vector backend cannot be constructed: cuVS is installed but',
     'cupy is missing (Voyager on the CPU is unaffected).', 'The CPU vector-index backend is unavailable:',
@@ -8326,8 +8342,8 @@ _CHEVRON_REAL_JS = r"""async () => {
   // The warning's own sentences, as many as make it `want` lines (one: its first sentence).
   const say = (want) => {
     let k = 1;
-    words.textContent = SAID[0];
-    while (count() < want && k < SAID.length) { k += 1; words.textContent = SAID.slice(0, k).join(' '); }
+    said.data = SAID[0] + ' ';
+    while (count() < want && k < SAID.length) { k += 1; said.data = SAID.slice(0, k).join(' ') + ' '; }
     return count();
   };
   const one = async (region) => {
@@ -8458,7 +8474,7 @@ def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp
     stops = [{"size": [1280, 720], "page": "clinical", "check": False},
              {"size": [1280, 720], "page": "clinical", "check": False, "open": _LOAD_DRAWER},
              {"size": [1280, 720], "page": "settings", "check": False}]
-    script = _CHEVRON_REAL_JS.replace("__WARN_LEAD__", json.dumps(marked_line("warn", "")))
+    script = _CHEVRON_REAL_JS.replace("__WARN_LEAD__", json.dumps(_FOOTER_LAST_LINE(marked_line)))
     seen = walk_state("first_use", tmp_path, stops, extra_js=script)
     assert [(s["page"], [(g["lines"], g["region"]) for g in (s["extra"] or {}).get("regions", [])]) for s in seen] == [
         ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
