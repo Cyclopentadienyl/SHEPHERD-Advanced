@@ -1163,25 +1163,28 @@ integration after them, on `wt/lr`: the note at the end of this list.*
 - **LR2i, compact navigation** (LR-S2 §2). *Built (2026-12-08, `wt/lr2i` from `df0c96d`; LR1_FINDINGS, "The LR2i lane,
   compact navigation").* When the header has no room for its full form, the shell presents the same two `gr.Tabs`
   compactly; at normal widths nothing changes (at 1850 × 960, 1550 × 830 and 1280 × 640 the header is drawn as at
-  `df0c96d`, its classes and its 84 px the same). **Gradio's own form first:** `overflow_behavior="menu"` was read from
+  `df0c96d`, its classes and its 84 px the same; with a long chip, 1280 × 640 takes D10's second line as it did then,
+  since the review fix below). **Gradio's own form first:** `overflow_behavior="menu"` was read from
   Gradio 6.30's built Tabs and not used: one "More tabs" button per `gr.Tabs` (two for the two levels), no
   `aria-expanded`, Esc or group labels, and a selected tab moved into its menu is not named, only the button marked.
   **When** (the head script's `layout()`, from the full form's own widths as the browser draws them, never from the form
   it sets, so it never flips back and forth): the brand, the area switch and Settings no longer fit one line (the line
   the full form gives them, with its 16 px insets and 24 px gaps), or the research tabs with their groups' gaps no
   longer fit theirs, or, in a short window (`style.SHORT`, the shell's existing mark for denser headers, under
-  `SHORT_BELOW`), the full row 1 needs D10's second line for its chips; no share of the window decides it. The tall
+  `SHORT_BELOW`), row 1 would need D10's second line even with the chips in their short words (a chip's whole words,
+  a job's details, never decide it: the review fix below); no share of the window decides it. The tall
   windows of D10 (1080 × 1920, 1100 × 1050) keep the full form, two header lines. **What:** one control
-  (`#shep-cnav-btn`, a disclosure button with `aria-expanded` and `aria-controls`, its accessible name "Research,
-  Training") names the area and the page shown, the stage beside it as the hint's plain words (its `aria-describedby`),
+  (`#shep-cnav-btn`, a disclosure button with `aria-expanded` and `aria-controls`, its accessible name "Areas and
+  pages: Research, Training" since the review fix) names the area and the page shown, the stage beside it as the hint's plain words (its `aria-describedby`),
   and opens a list in the flow under the header (`nav` "Areas and pages", covering nothing): Diagnosis (clinical),
   Research (pre-clinical) and its stages as labels with the pages in `TAB_GROUPS` under them, ⚙ Settings
   (`shell.COMPACT_NAV`, built from `LABELS`, `STAGES` and `TAB_GROUPS` alone, drawn by `createElement` and
   `textContent`); the page shown `aria-current="page"` with the accent bar, text and weight. Esc closes the list and
   gives the focus back to the control, the arrows, Home and End move between items, the focus leaving it or a click
   elsewhere closes it. An item works the same tab button a click would (`ShepShell.go`, the cross-links' own path;
-  disabled exactly while its tab is): a page of the area shown is one select, as its tab's click; Diagnosis to a
-  research page the same requests the full form's Research click sends; no page state, event or request of its own, D8
+  disabled exactly while its tab is): a pick sends exactly the requests the same tab clicks send for its path: one
+  select for a page of the area shown; from Diagnosis, Research's select, then the page's (and the first page's as
+  Research first opens; Research's select briefly names the last research page shown); no page state, event or request of its own, D8
   unchanged. **Research's first opening** (found here, at the shared root a notice's link takes too): Gradio draws the
   research tabs, then sends the page they show its select and renders that page, and a click on another page's tab
   before that render was undone by it (Models asked from Diagnosis, by a pick or by `ShepShell.go`, landed on Training);
@@ -1205,9 +1208,21 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   retired to visual review); `_HEAD_JS` reads the compact form's parts; the shared walk opens a page through the control
   where the tabs are hidden (its item named as its tab, `shell.LABELS`), and reads the stage beside it
   (`tests/fixtures/browser.py`). *For the owner (checkpoint A):* the brand is kept visible in the compact form (a line
-  of its own at 320); in a short window a chip naming a long GPU holder (the lock's command, at its cap) turns the
-  header compact at 1280 to 1366 CSS px while that job runs; side by side and compact (Diagnosis under 200 % text at
-  1280 × 720), the open list pushes the page's regions down while it is open. *Not run:* Firefox, a screen reader.
+  of its own at 320); in a short window a chip naming a long GPU holder (the lock's command, at its cap) or a job
+  stopping takes D10's second line at the display floor while it lasts, as at `df0c96d`, the tabs kept (the review fix
+  below; before it, those states turned the header compact up to about 1450 CSS px); side by side and compact
+  (Diagnosis under 200 % text at 1280 × 720), the open list pushes the page's regions down while it is open. *Not
+  run:* Firefox, a screen reader. *Review fix (2026-12-08, `e4e368f`, `ee861cc`; LR1_FINDINGS, "The LR2i review's findings,
+  fixed"):* the list opened brings the page shown's item into view (at 320 × 180 it opened below the window), and Esc
+  or a pick gives the focus back to the control in view; in a short window the compact form is decided on the chips'
+  short words, so a job stopping or a long GPU holder no longer turns the tabs into the control (the header at the
+  owner's windows, 1440 × 800, 1366 × 768 and the floor is now as at `df0c96d` in every chip state compared); the
+  chips are measured the same way in either form (no width depends on the path to it); of two choices the last wins;
+  the control is named "Areas and pages: …"; the header test holds all three area switches and the separator inside
+  its gap. Left, with reasons: the Tab order of the chips' ⓘ before the control (the shared header's DOM, with a
+  screen reader run, at integration); question 7 below (DR-10) describes the header before LR2i and LR2i's questions
+  ("For the owner" above) are not yet in that list, which is shared with the other lane, so both are for the merge;
+  the help bubble opening over the compact control at 640 × 360 (`help.py`'s placement, its own item).
 - **The integration of LR2c/d/g and LR2f** (on `wt/lr`, 2026-12-08; LR1_FINDINGS, "The integration of LR2c/d/g
   and LR2f"). The merged head `b4a9b9b` checked once: the non-browser layer of every unit file changed since `f660010`
   and the shell's, no failure; 226 browser tests, 200 passed and 26 failed, each failing line a base or lane line but

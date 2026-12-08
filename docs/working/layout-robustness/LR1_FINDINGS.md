@@ -1169,8 +1169,10 @@ into the menu is not named, only the button marked (`overflow-item-selected`). N
 - *When:* the head script's layout pass decides from the full form's own widths as the browser draws them (the full
   rows stay laid out while hidden, at their own widths, so the measure is the same in either form and never flips):
   the brand, the area switch and ⚙ Settings no longer fit one line; or the research tabs with their groups' gaps no
-  longer fit theirs; or, in a short window (`style.SHORT`), the full row 1 needs a second line for its chips. No
-  ratio, breakpoint or window size decides it. The owner's windows and the display floor keep the full form.
+  longer fit theirs; or, in a short window (`style.SHORT`), row 1 would need a second line even with the chips in
+  their short words (since the review fix below: a chip's whole words, a job's details, never decide it). No ratio,
+  breakpoint or window size decides it. The owner's windows and the display floor keep the full form in every chip
+  state tried (the review fix below).
 - *What:* one disclosure button (`#shep-cnav-btn`, `aria-expanded`, `aria-controls`) names the area and the page
   shown ("Research, Training"), with the stage's plain words beside it (its `aria-describedby`), and opens a list in
   the flow under the header (`nav` "Areas and pages", covering nothing): Diagnosis, the research stages as labels
@@ -1240,7 +1242,9 @@ walk's parts list names the compact parts (`WALK_PARTS`), and it reads none of t
   outside the slot lock (Node stayed on the path); both were stopped and are no verdict.
 
 **For the owner (checkpoint A):** the brand kept visible in the compact form (a line of its own at 320); in a short
-window a chip naming a long GPU holder turns the header compact at 1280 to 1366 CSS px while that job runs; side by
+window a chip naming a long GPU holder, or a job stopping, takes D10's second line at the display floor while it
+lasts, as at `df0c96d`, the tabs kept (before the review fix those states turned the header compact up to about
+1450 CSS px); side by
 side and compact (Diagnosis under 200 % text at 1280 × 720), the open list pushes the page's regions down while it
 is open. Screenshots before and after (`shots/before`, `shots/after`): 1850 × 960, 1550 × 830, 1280 × 640,
 640 × 360, 320 × 568 and 1280 × 720 at 200 % text; the list closed and open; Training at first use, Models detail,
@@ -1248,3 +1252,78 @@ Datasets › Import package… and Diagnosis.
 
 **Not run, limits.** Firefox; a screen reader (the control's name, `aria-expanded` and the list's `aria-current` are
 read from the DOM, not heard); real browser zoom; GB10.
+
+### The LR2i review's findings, fixed (2026-12-08, `e4e368f`, `ee861cc` on `wt/lr2i`)
+
+*The independent review of `df0c96d..08c5a33` found no P1, three P2s and eight P3s. Each was checked first; the
+evidence is the scratchpad's `evidence/lr2i/fix/` (`logs/`, `tools/`, `shots/after-fix` under `evidence/lr2i/shots`)
+and the review's own `evidence/lr2i/review/`. Chromium only; each verdict from one completed run.*
+
+- **N-LIST-1 (P2), the list opened out of view at 320 × 180.** Confirmed (the review's `p2_head.json`: the list's top
+  at 167 of 180 px, no item in view). Opening the list now brings as much of it as the window holds into view from
+  its top, the page shown's item with it; where that item is in view already nothing moves (640 × 360, 320 × 568).
+  Closing it with the focus given back (Esc, a pick) brings the control into view, so the focus is never left off
+  screen. Relation: the page shown's item in view and uncovered after the pointer opens the list at the top state.
+- **N-ESC-1 (P2), Esc from an item untested.** Confirmed. The test now puts the focus on an item with the arrow first,
+  then Esc: the focus on the control, the list closed, the control in view. At `08c5a33` the 320 × 180 case already
+  failed it (the arrow had scrolled the control away and Esc gave it the focus off screen).
+- **N-TRIGGER-1 (P2), a chip's words turned the navigation over.** Confirmed by its root (`fix/logs/terms_app_*.json`:
+  with operator controls on and a training job stopping, the full row 1 needs 1280.3 px at a 1280 px window). In a
+  short window the compact form is now decided on the chips' short words (the state without its details); a chip's
+  whole words never decide it, and where only they overflow, the full form takes D10's second line, as at `df0c96d`.
+  A stopping job's short words now name the stop ("GPU job: stopping", the job in its whole words), so they keep the
+  running job's width. Measured (`fix/logs/hdr_fix_*.json`, the review's own probe): at 1850 × 960, 1550 × 830,
+  1440 × 800, 1366 × 768, 1280 × 800 and 1280 × 640 the header's form and foot are those of `df0c96d` in every chip
+  state compared (default; a long GPU holder 133 px wrapped at 1440 × 800 and under, as then; read-only with a job
+  stopping 133 px at 1280; operator with a job running 84 px). Width sweeps 1500 → 600 → 1500 at 800 tall: compact at
+  1000 px and under with the default chips, 950 with a long holder, 1050 with a job stopping (`08c5a33`: up to 1440 to
+  1450 with a long holder). Relation: at the display floor in a short window, the chips drawn as the server draws
+  them for a long holder and for a job stopping leave the header's switching parts as the page's own chips drew them.
+  *For the owner:* pressing Stop at 1280 × 640 with operator controls on now adds D10's second line for the seconds of
+  the stop (84 → 133 px), as it did at `df0c96d`; the tabs stay.
+- **N-HYST-1 (P3), the form depended on the path to a width.** Root found (`fix/logs/terms_app_default.json`): in the
+  compact form the chips' whole words were read from their clipped one-pixel box, whose scroll width came out 9 to
+  10 px wider per chip than the same words drawn, so `need` was about 18 px larger there. Each words' box is now laid
+  out on one line for the measure alone, the same in either form (the wider of that and the box as drawn, so a box
+  given a width counts as drawn). The sweeps above found no width where the form differs going down and going up,
+  and no flip while settled.
+- **N-RACE-1 (P3), the first of two choices won.** Reproduced: at `08c5a33`, Models asked by the shell's own path and
+  then Test asked the moment the research tabs were drawn landed on Models with 4 location requests. Each `goTo` is
+  now a choice of its own (the reader's own tab click is one too); one still waiting when a later one is made stops,
+  and the later one waits for the same opening. Relation: Test shown, with the 3 requests the tabs' own clicks send.
+- **N-A11Y-1 (P3), the control's name.** Fixed: "Areas and pages: Research, Training" (the list's name, never drawn,
+  before its words, `aria-labelledby`); relation: one button by that exact name. Left: the chips' ⓘ come before the
+  control in the Tab order in the compact form (the inherited DOM order); moving `#shep-cnav` before the chips moves
+  the shared header's DOM for every page and is left to the integration, with a screen reader run.
+- **N-DOC-1 (P3), "a pick is the tab's one select".** Reworded in the shell's docstring, the skill's §3 and the PLAN
+  bullet: a pick sends exactly what the same tab clicks send for its path (one select within the area shown;
+  Research's select, then the page's, across the areas).
+- **N-TEST-1 (P3), the header test had loosened.** It now asks for all three area switches drawn and uncovered, or the
+  compact control, and for each drawn group separator inside its gap with at least a group's own gap clear on each
+  side. Running it found the measure's first form (`e4e368f`) counting the test's stood-in GPU chip short (a words'
+  box given a width): fixed in `ee861cc` (above).
+- **N-EVID-1 (P3), the evidence's navopen and header shots.** The capture tool (`evidence/lr2i/tools/cap.py`) now
+  opens the list at the top state, and takes the header crop with the list closed and the control's bar in it;
+  recaptured at `ee861cc` into `shots/after-fix/` (Training at first use with its header and footer crops, Diagnosis,
+  Models detail and Datasets › Import package… at the five windows and 1280 × 720 under 200 % text, the list open at
+  640 × 360, 320 × 568 and 200 % text; 48 files), with the shell's test page's list opened at 320 × 180
+  (`compactpage_list_open_320x180.png`: Research's stages and Training, the page shown, in view).
+- **N-DOC-2 (P3), checkpoint A's question 7 (DR-10).** It still describes the header before LR2i (350 of 568 px at
+  320 × 568; 167 px after LR2i). The list is shared with the other lane, so it is left for the merge: mark question 7
+  as answered by LR2i and add LR2i's questions (PLAN §7's LR2i bullet, "For the owner").
+- **N-DESIGN-1 (P3), for the owner's screenshots:** (a) in the open list "Datasets" and "Training, Fine-tune" are set
+  apart by 8 px only; (b) the compact D8 chip reads "Read-only", its cause behind ⓘ (the refusal's phrase stays beside
+  Start); (c) at 640 × 360 the D8 why-bubble opened from the page's "Operator controls only" opens upward over the
+  compact control until the pointer leaves: the help bubble's placement (`help.py`), a separate item, not changed here.
+
+**Runs** (`evidence/lr2i/fix/logs/`): `test_webui_compact_nav.py` 28 passed (`cn-after1.log`, again after `ee861cc`
+`cn-after2.log`); the same tests at `08c5a33`: 6 failed, 22 passed (`cn-base-08c5a33.log`: the control's name at
+640 × 360 and 320 × 568, the list and Esc's focus out of view at 320 × 180, the two choices, both chip states); broken
+variants of the fix: Esc giving no focus back fails the control test in all three windows (`variant_vesc.log`), no
+list scroll fails it at 320 × 180 (`variant_vscroll.log`); the shell's header tests 6 passed and the cover test failed
+at 1280 (`shell-header.log`), then passed (`shell-header-3.log`); the non-browser layer of `test_webui_chips.py` and
+`test_webui_shell.py`: one pin failed (`window.innerHeight` read once more; the check now uses `viewBottom`) and then
+passed (`nonbrowser-chips-shell.log`); the first-use header and tab groups walk (every page at the layout sizes, the compact list opened where the tabs
+are hidden): passed (`walk-firstuse.log`); the review's probe of the opened list (`p2_fix.json`): at 320 × 180 four of
+seven items fully in view with the page shown, at 320 × 568 and 640 × 360 all seven and no scroll, and Esc from an
+item gives the focus to the control in all three.
