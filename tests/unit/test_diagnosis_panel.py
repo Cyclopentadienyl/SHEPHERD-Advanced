@@ -5079,7 +5079,7 @@ const { chromium } = require('playwright');
   const read = () => page.evaluate(() => {
     const bd = document.querySelector('#shep-dx-identity-bd'), box = bd.getBoundingClientRect();
     const at = (s) => (s ? Math.round(s.getBoundingClientRect().top - box.top) : null);
-    return { top: Math.round(bd.scrollTop), room: bd.scrollHeight - bd.clientHeight,
+    return { top: Math.round(bd.scrollTop), room: bd.scrollHeight - bd.clientHeight, view: bd.clientHeight,
              evidence: at(document.querySelector('#shep-dx-id-model [data-sec="evidence"]')),
              first: at(document.querySelector('#shep-dx-id-model [data-sec]')) };
   });
@@ -5126,6 +5126,7 @@ const { chromium } = require('playwright');
   // (its time's markup changes with each read) moves nothing.
   await page.evaluate(() => { const bd = document.querySelector('#shep-dx-identity-bd'); bd.scrollTop = bd.scrollHeight; });
   await still();
+  seen.at_the_end = await read();
   const time = await page.evaluate(() => document.querySelector('#shep-dx-card-time .shep-dx-checked').outerHTML);
   await page.waitForFunction((h) => { const el = document.querySelector('#shep-dx-card-time .shep-dx-checked');
                                       return el && el.outerHTML !== h; }, time, { timeout: 30000 });
@@ -5178,7 +5179,13 @@ def test_details_opens_model_in_use_at_its_top_and_recorded_results_at_evidence(
         drawn = seen[step]
         assert drawn["top"] > 0, (step, seen)
         assert abs(drawn["evidence"]) <= 2 or drawn["top"] == drawn["room"], (step, seen)
-    assert seen["after_a_read"]["top"] == room, seen      # a redraw is no new opening
+    # A redraw is no new opening: the region stays at the end the reader scrolled to. Its room is
+    # read there, not at its top state: scrolled, the region takes back the room of H01's band
+    # (the skill's §2 R-CUE), so it is taller, and its room smaller, than at its top (the
+    # integration of LR2c/d/g, 2026-12-08: 60 px of room at the top, 51 at the end).
+    end = seen["at_the_end"]
+    assert end["top"] == end["room"] > 0, seen
+    assert seen["after_a_read"]["top"] == end["top"] and seen["after_a_read"]["room"] == end["room"], seen
 #: fixture: the real application and pipeline, explanations on): a query run;
 #: then what one screen says, view by view, with the counts a reader sees
 #: (`innerText`, so a closed disclosure's words are not counted).
