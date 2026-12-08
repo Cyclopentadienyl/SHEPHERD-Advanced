@@ -382,3 +382,46 @@ question for the lead.
 - Open: D6's same-bar notice and "next in reading order" (A6); `sliver` takes 1 px of ink as a cut (some Models
   findings are 1 to 2 px under the fade's faintest part); whether the Results frame's shade is enough of a cue
   (1.28:1, BACKLOG 100 (b)).
+
+## At the integration with the LR2 shared roots (411001d, 2026-12-07)
+
+The gate at the merged head (`411001d`: LR1 to `78f6605` with the roots lane to `5698c4e`), Chromium only. Ran: the
+37 unit-test files either branch changed (`git diff 8d8b9cb..411001d -- tests/`), on a `git archive` of `411001d`;
+the non-browser layer once (1871 passed, 1 failed, 260 browser tests skipped), then those 260 browser tests, the
+four shared walks and the page tests LR1's fix rounds did not run among them. Each browser test's verdict is from one
+completed run; the failing walks and page tests ran up to three times, because the first run printed no full
+assertions and the second was stopped before its summary (the evidence folder's `README` says which run holds
+which). 222 passed, 38 failed. Evidence: the integration's `evidence/integrate1/` (`logs/`, `logs/lines-final.json`,
+`probes/`, `tools/`).
+
+| Failed at 411001d | Class | Root and step |
+|---|---|---|
+| `test_the_test_pages_shell_script_fills_every_placeholder` and the three shell pages built on it | merge break | LR2b's toast placeholders unfilled by LR1b's `_page_shell_js`; fixed (`d001f6e`), the four pass |
+| `test_in_a_browser_each_condition_is_produced_as_its_stop_names_it` | merge break | it pinned F1, which LR2h fixed; it now holds the type doubling with the 200 % text setting and no `text-floor` finding there (`d001f6e`); passes |
+| `test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll` | merge break | NEW-6's stand-in and the controlled case's reliance on the old footer's height (LR2e's two lines are 42 px); fixed (`03e2cd5`); passes. `test_diagnosis_fields_never_end_at_a_title…` passed at 411001d and after |
+| the layout walk, four states | known lines, and one new kind | first use 88 (base 87), empty 148 (147), configured 83 (81), read-only 38 (37): every base line again, and the new lines below |
+| the shared UI, acceptance and read-only walks | known | the same 91, 55 and 49 lines: G1 (`left-open`) and G2's two `tab-reach` lines; only what lies under a list left open differs |
+| `test_every_datasets_state_at_every_layout_size_has_no_finding` (16 of 17) | known | 487 lines: G1's 52 and 435 on the Datasets roots LR1 listed (429 at fix2: the same subjects, the counts of edge cuts moved with the footer) |
+| Diagnosis' two short-window walks | known | G1 on `#dx_reference_cohort` (5 lines); nothing of the footer they stand in |
+| Datasets' build and Sources' view | known | G1 |
+| Datasets' controls | known | Add and Build workspace dimmed with nothing tied (the Datasets list, LR4) |
+| Import package…: package states; the results box under any footer | known | A8, A9, A10, BACKLOG 101's cut (C3, L1; R2-TR-1), now under the two-line footer too (LR2d, LR3c) |
+| Fine-tune at first use | known | `hint-order` on `#ft_run` |
+| Models' grey views and package states | known | H1, L2, T1, A1, A5, S1, X1, X2 (LR3b, LR2d) |
+
+**New lines, one root:** a line cut at a region's edge (`sliver`) on Settings › Runtime (`#shep-settings-bd`,
+1366 × 768, first use, empty and configured), Data locations read-only (`#shep-dl-bd`, 1366 × 768: L5's region at
+another stop) and Diagnosis' Load drawer facts (`#shep-models-clinical-facts`, 1280 × 720, configured). They follow
+from the room LR2e's shorter footer and LR2h's type leave these bodies; the root is LR2d's text-line cut, each page's
+part in LR4 (PLAN §7).
+
+**LR2's pages under the gate.** Models' detail header: no gate line of LR2a's (its comma test passes; the walks' Models
+lines are all base roots); the DejaVu four-issue walk that found BACKLOG 99 is LR1's pass-condition walk, not part of
+the unit layer, so not walked again. Datasets' names and versions, Test's result identity, Fine-tune's job card and
+Diagnosis' card: no new line (their page tests pass; their walks hold the base roots only). The notices and the toasts'
+place: `test_webui_notify`'s four browser tests pass. The footer at 0, 1, 2 and 4 issues: produced and walked
+(`footer-0`, `footer-4`; Diagnosis' two-warning walks; `test_runtime_status`), with no line of its own; the Import
+body's cut is BACKLOG 101's. The rem type scale under the 200 % text setting: **F1 is gone where walked** (Training at
+first use: its first words 28 px, twice the baseline's 14, and no text under the 28 px floor); Models' type is held by
+`test_webui_type_scale`, and the conditions walk on the other pilots is not part of the unit layer. O1 (doubled type)
+was not walked.

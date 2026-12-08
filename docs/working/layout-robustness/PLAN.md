@@ -843,7 +843,12 @@ the item that finds it.
   They read the lead they drew, so they pass, but sweep the room under a footer shape the product no longer has. Left
   to LR1's lane, which owns `test_webui_shell.py`'s walks: stand the lead in with `marked_line('warn', …)` or with the
   footer `app._runtime_footer` draws from an `issue_parts` report, read its words through the footer box, and correct
-  the two comments.
+  the two comments. *(Done at the integration of LR1 and LR2, 2026-12-07: both sweeps replace the footer's lines with
+  one `renderers.marked_line('warn', …)` line, the shape LR2e draws, and count its lines through the footer box
+  (`.shep-rt`'s words, the mark aside), putting the footer back after. The chevron sweep's controlled case also leaned
+  on the old footer's height: LR2e's two lines are 42 px at 1280 × 720 and leave Patient ID's field whole above the
+  fields region's edge, so no cut and no chevron, at 411001d with either stand-in; the sweep now pads the footer until
+  the region's uncut edge lies inside Patient ID's input, as the fields sweep steps it.)*
   **Three Diagnosis walks red since 85828a3 (the recheck of the LR2 roots lane, NEW-1), recorded as found:** not the
   product's: they counted the footer's lines through `.shep-rt .shep-st-w`, which LR2e's footer no longer draws (its
   lines are `marked_line`s), so they read 0 lines, and their stand-in report held only `issues`, the shape before
@@ -862,6 +867,15 @@ the item that finds it.
   The shell's part is built here; each page drops its old floor as it moves (LR3, LR4), and until a page moves its code
   keeps the old floor. The walk's `floor` rule below the floor and its stacked branch, and test_webui_shell.py:6817-6823,
   are rewritten; 1280 × 640 is the short stop that shows it.
+  *(2026-12-07, at the integration of LR1 and LR2: **G1 joins LR2g** as one shared shell fix, not a page's: a Gradio
+  6.30 select's option list stays drawn after the real Tab leaves the select, over what lies under it (reproduced in a
+  bare Gradio app: Gradio's own behaviour, the gate's `left-open` on every page with a select); the shell closes a
+  select's list when the focus leaves it. **G2 joins LR2 beside LR2g** as a shared root in `shell.picked`, which wires a
+  Dropdown's blur as its choice event, so a focus that chose nothing still sends a request (on Training it redraws the
+  run view and dims the Continue drawer's "▸ Continue Training", the gate's `tab-reach`): a blur that chose nothing
+  sends nothing, while every pick stays one event
+  (`test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick`); LR3a confirms Training. Neither is built
+  yet.)*
 - **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
   theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
   browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted
@@ -1004,6 +1018,17 @@ visual rollout does not start. The submission carries the checkpoint delivery li
   toasts of Fine-tune, Test and Data locations (§6), each with its page, and every other job on LR2b's mechanism for
   jobs that change elsewhere; the inventory of the AA criteria this round did not verify; the old floors
   (`STACK_FLOOR_WIDTH`, and drawing a short side-by-side window at the floor's height) retired everywhere.
+  *(2026-12-07, at the integration of LR1 and LR2: the gate's lines on pages outside the pilots, found by LR1's
+  recheck walks (LR1_FINDINGS), go here with their pages: **T-A** (Test's ↻, Register this report and Start test dimmed
+  with nothing tied; read-only, the locked ↻ with a control between it and its phrase), **S-A** (Settings' Data
+  locations read-only: Check and Save with a control between them and their phrase), **T4** (targets under 24 px
+  meeting another: Diagnosis' Options, Settings' torch.compile row and Apply phrase, the Start phrases of Fine-tune
+  and Test; the phrases' style with LR2c), **L5** (Settings' Data locations body cuts "Advanced: source ›" at its
+  edge) and **S5** (Test read-only at 1366 × 768 and under: a body that scrolls with no focus stop in it); L5's and
+  S5's scroll part comes with LR2d's frame and cut. Of the same kind, found at the merged head by the layout walk: a
+  line cut at a region's edge on Settings › Runtime (`#shep-settings-bd` at 1366 × 768, every state), Data locations
+  read-only (`#shep-dl-bd` at 1366 × 768) and Diagnosis' Load drawer facts (`#shep-models-clinical-facts` at
+  1280 × 720, configured): the root is LR2d's text-line cut, each page's part with its page here.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
