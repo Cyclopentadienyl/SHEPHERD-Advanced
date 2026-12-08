@@ -2533,12 +2533,18 @@ _SHELL_JS = r"""
     fits();
     tables();
     folds();
+    // The words beside a control take their row's next line (`besides`) and an action spans its
+    // area (`spans`) before any region's cut is measured (`cues`): either grows a foot under a
+    // region, and a cut measured first was the one for the foot before it grew, its edge then
+    // cutting a line to a sliver until some other change laid the page out (checkpoint A's
+    // browser regression: Models' detail at 1850 x 960 with no transfer folder, Load's reason
+    // moved to its own line after the detail's cut). Neither reads a region's height.
+    besides();
+    spans();
     cues();
     seps();
     ends();
     tabLines();
-    besides();
-    spans();
     var shell = document.getElementById('shep-shell');
     var row = document.querySelector('#shep-nav > .tab-wrapper > .tab-container');
     var chips = document.querySelector('#shep-chips .shep-chips');

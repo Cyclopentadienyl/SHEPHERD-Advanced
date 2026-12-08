@@ -4766,6 +4766,85 @@ def test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls(t
         assert f["view"][0] - 0.5 <= f["top"] and f["bottom"] <= f["cue"] + 0.5, (f, text)
 
 
+#: A page of its own for the cut measured on the foot as the pass leaves it: ten panels, 2 px apart
+#: in height (every place a 20 px line can meet the edge), each a region of lines over a foot that is
+#: a row of a button and its words (``shep-beside``): one line beside the button while the page rests,
+#: then two (a reason does when a phrase arrives beside the next control), so the pass (`besides`)
+#: gives them the row's next line and the foot grows.
+_CUT_AFTER_BESIDE_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const fs = require('fs');
+(async () => {
+  const [css, js] = [fs.readFileSync(process.argv[2], 'utf8'), fs.readFileSync(process.argv[3], 'utf8')];
+  const browser = await ENGINE.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1700, height: 1100 } })).newPage();
+  const lines = Array.from({ length: 40 }, (_, i) => `<p style="margin: 0; line-height: 20px">Line ${i} of the detail.</p>`).join('');
+  const panel = (i) => `
+    <div id="cb-${i}-panel" style="position: absolute; left: ${20 + (i % 3) * 560}px; top: ${20 + Math.floor(i / 3) * 260}px; width: 520px; height: ${200 + 2 * i}px; display: flex; flex-direction: column; background: #fff">
+      <div id="cb-${i}" style="flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 16px">${lines}</div>
+      <div id="cb-${i}-ft" class="shep-beside-row" style="display: flex; flex: 0 0 auto; padding: 6px 16px; border-top: 1px solid #ccc">
+        <button type="button" style="height: 37px">Load</button>
+        <div class="shep-beside" style="line-height: 20px">No usable GPU here</div></div></div>`;
+  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body style="margin: 0; font: 15px/20px sans-serif; background: #f3f4f7">
+    ${Array.from({ length: 10 }, (_, i) => panel(i)).join('')}<script>${js}</script></body></html>`);
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // The page laid out and at rest (each region watched since), then the words grow to two lines,
+  // as a reason does when a phrase arrives beside the next control: the page's own change, one pass.
+  await page.evaluate(() => window.ShepShell.update());
+  for (let k = 0; k < 6; k++) { await frames(); }
+  const before = await page.evaluate(() => [...document.querySelectorAll('.shep-beside')].map((w) => w.hasAttribute('data-shep-own-line')));
+  await page.evaluate(() => { for (const w of document.querySelectorAll('.shep-beside')) { w.innerHTML = 'No usable GPU here,<br>so this model is not loaded'; } });
+  for (let k = 0; k < 6; k++) { await frames(); }
+  const out = await page.evaluate(() => Array.from({ length: 10 }, (_, i) => {
+    const el = document.getElementById('cb-' + i), r = el.getBoundingClientRect();
+    const edge = r.top + el.clientTop + el.clientHeight, words = document.querySelector('#cb-' + i + '-ft .shep-beside');
+    const button = document.querySelector('#cb-' + i + '-ft button').getBoundingClientRect(), w = words.getBoundingClientRect();
+    // The text line boxes the edge cuts, each with how much of it shows over the edge.
+    const cut = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.data.trim()) { continue; }
+      range.selectNodeContents(n);
+      for (const q of range.getClientRects()) {
+        if (q.top < edge - 0.5 && q.bottom > edge + 0.5) { cut.push([n.data.trim(), edge - q.top, q.height]); }
+      }
+    }
+    return { i, scrollTop: el.scrollTop, cutAttr: el.getAttribute('data-shep-more-cut'), own: words.hasAttribute('data-shep-own-line'),
+             under: w.top >= button.bottom - 0.5, cut };
+  }));
+  console.log(JSON.stringify({ before, out }));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_regions_cut_is_measured_on_its_foot_as_the_pass_leaves_it(tmp_path):
+    """**A cut measured on the foot as drawn** (checkpoint A's browser regression, 2026-12-08): the
+    pass (`layout`) gives the words beside a foot's control the row's next line (`besides`) and
+    measures each region's cut (`cues`); measured first, the cut was the one for the foot before
+    its words moved, the foot grew under the region, and nothing in that pass looked at the region
+    again, so its edge cut a line showing a sliver of it until some other change laid the page out
+    (Models' detail at 1850 x 960 with no transfer folder: Load's reason on its own line, the
+    detail's warning line 4 of its 18 px over the edge, in the Models package walk). On a page of
+    its own (`_CUT_AFTER_BESIDE_JS`; Node and Playwright, skipped without), the page at rest, then the
+    words beside each foot's button grown to two lines and nothing else: in each of ten panels (every
+    place a line can meet the edge) the words took their own line under the button, and no line the
+    region's edge cuts shows less than half of itself.
+    Fails at ``936208f`` (the cut measured before the words moved)."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    css_path, js_path = tmp_path / "page.css", tmp_path / "head.js"
+    css_path.write_text(SHELL_CSS, encoding="utf-8")
+    js_path.write_text(_page_shell_js(), encoding="utf-8")
+    seen = run_node(_CUT_AFTER_BESIDE_JS, tmp_path, str(css_path), str(js_path))
+    assert seen["before"] == [False] * 10 and len(seen["out"]) == 10, seen
+    for case in seen["out"]:
+        assert case["scrollTop"] == 0 and case["own"] and case["under"], case
+        assert all(shown >= height / 2 - 0.5 for _, shown, height in case["cut"]), case
+
+
 def test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden():
     """LR-S2 §3 (2026-12-08; LR2j) in the style sheet: every rule drawn for a region's scroll cue
     (a selector naming one of the pass's cue marks, ``data-shep-more…``) draws on the region itself,
