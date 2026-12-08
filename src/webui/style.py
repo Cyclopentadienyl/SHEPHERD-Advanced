@@ -530,7 +530,7 @@ body { color: var(--shep-text); }
    label would end in an ellipsis (LR3b: Models' Order read "New…" / "By fa…" at 1550 x 830 once
    the page's own no-shrink row was deleted); in a line narrower than it, one label a line (above). */
 .shep-bar > .shep-grp > :is(fieldset.shep-seg.__SEG_WHOLE__, .form:has(> fieldset.shep-seg.__SEG_WHOLE__)) {
-  flex: none !important; max-width: 100%;
+  flex: none !important; width: auto !important; max-width: 100%;
 }
 
 /* ---------------------------------------------------------------- primary buttons */
