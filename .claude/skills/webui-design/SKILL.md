@@ -152,11 +152,13 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
 - **A message never shares a row with fields or buttons.** Beside a dimmed control stands only its reason's short
   phrase or one line in the page's words (R-WHY, §9: "Needs a workspaces folder", "Choose a dataset to start."), and
   only while one line holds the control's group and the words; otherwise the words go whole to a line of their own
-  under the group, start-aligned, by the browser's own wrap first. Anything longer is the full-width note under its
-  group (`.shep-bar-note`), from the group's left edge, at the measure. Words and their control are tied by data, not
-  by a position: the control's `aria-describedby` (or the words' `data-for`) names them, they come next in reading
-  order, and they are in view with it. A phrase wraps at its spaces only when its own line cannot hold it; it is never
-  cut and never right-aligned.
+  under the group, start-aligned, by the browser's own wrap first. The words are the last item of the control's own
+  wrapping row (`shep-beside`, in a foot, a bar, a group or any row), right after the control they explain, never with
+  another control between; two controls with words each are two such pairs in reading order (LR2c). Anything longer
+  is the full-width note under its group (`.shep-bar-note`), from the group's left edge, at the measure. Words and
+  their control are tied by data, not by a position: the control's `aria-describedby` (or the words' `data-for`)
+  names them, they come next in reading order, and they are in view with it. A phrase wraps at its spaces only when
+  its own line cannot hold it; it is never cut and never right-aligned.
 - **Side-by-side groups share their first lines and their first controls' tops** (R-ALIGN, the owner's A of
   2026-11-24): a note one field alone has (its `info=`) follows its control, never between its label and its control,
   and a title with a note keeps a plain label's room; bottoms may be ragged, with no spacer, `min-height` or stretched
@@ -165,11 +167,13 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   group moves to the next line whole, and a text box keeps its floor (`--shep-input-floor`): its group wraps
   first, never a squeezed box. A group wider than a whole line stacks inside itself, in reading order, the primary
   action first and one action a line; "a phrase under its actions" and "a group stacked inside itself" are declared
-  group forms that the shared pass sets, never an overflow *(LR2c; until then buttons and groups are `nowrap`, the
-  PLAN's R1)*. Choice groups are whole too: one line, or one option per
-  line when a whole line cannot hold them (the layout pass's mark), never one option alone. In a row of fields a
-  choice group takes its one-line width; in a column it keeps the column's width, on its edge. A segmented control
-  whose labels must stay whole (`style.SEG_WHOLE`) is a choice group too: one row, or one label a line.
+  group forms, never an overflow: the browser wraps the group's items first, and the shared pass marks a group it
+  wrapped so (`data-shep-narrow`, as it marks a choice group) for the stacked form: one item a line, a field with its
+  buttons on one line where they fit, its label above them (LR2c). Neither a group nor a button is `nowrap`. Choice
+  groups are whole too: one line, or one option per line when a whole line cannot hold them (the layout pass's
+  mark), never one option alone. In a row of fields a choice group takes its one-line width; in a column it keeps the
+  column's width, on its edge. A segmented control whose labels must stay whole (`style.SEG_WHOLE`) is a choice group
+  too: one row, or one label a line.
 - **One content edge per panel.** Every heading, text, label and field of a panel column starts on one edge
   (`--shep-inset`; Gradio blocks in a panel pad vertically only, so a form's row keeps
   `--shep-gap-between` between its fields and draws no ground of its own). Indent only for subordination:
@@ -214,8 +218,9 @@ focus, the pointer or an edit), never changes input or a selection and never los
 control, never take focus away). **The browser lays out first** (LR-E3): wrap and reflow come from CSS (flex-wrap,
 intrinsic sizes, grid `minmax`, container queries); the shared layout pass (FIT, FOLD, the cut) measures only what CSS
 cannot express, never text glyph by glyph and never by moving things back and forth in a loop, and no page has a
-measuring script of its own. *(LR2c to LR4 remove the page placement mechanisms that remain, Data locations' measuring
-script among them; the PLAN's R5 lists them.)*
+measuring script of its own. *(LR2c built the shared rules: words in any row, a group's stacked mark, no `nowrap`
+group, button or phrase; LR3 and LR4 remove the page placement mechanisms that remain as their pages move, Data
+locations' measuring script among them; the PLAN's R5 lists them.)*
 
 ### Text layout
 
@@ -597,7 +602,8 @@ borders, focus rings, selected indicators and chart lines 3:1; every interactive
 24 × 24 px by 2.5.8 with its exceptions: an undersized target passes when a 24 px circle centred on it meets no other
 target or its circle (spacing), when another control on the page does the same thing and meets the size
 (equivalent), when it sits in a sentence or a block of text, as a notice's GUI-path link does (inline), or when it is
-the browser's own; the ⓘ and Copy buttons are not inline and meet the size; correct roles (tablist/tab,
+the browser's own; the ⓘ and Copy buttons are not inline and meet the size, and so does a dimmed control's phrase
+(§2: it stands beside its control, not in a sentence; LR2c); correct roles (tablist/tab,
 listbox/option, dialog for a pinned bubble); a control and its hint in the same reading order as they are drawn; a
 status message announced
 without moving focus (`role=status`, `alert` only for an important error: every notice `renderers.notice_block` draws
