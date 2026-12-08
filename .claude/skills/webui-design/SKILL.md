@@ -627,7 +627,10 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
 - `gr.Dropdown` options are plain text: no per-option description, no grouping, no two-line options. Use
   `(label, value)` tuples, cascade with `.change` (or `.select`, which carries the index), and put the chosen item's
   facts in `info=` (markdown; HTML escaped) or a summary list. The options list fades out for 200 ms on blur and
-  reopens on focus: screenshots and tests wait for it to detach, and Print Screen catches it half-transparent.
+  reopens on focus: screenshots and tests wait for it to detach, and Print Screen catches it half-transparent. Gradio
+  keeps the list (and `aria-expanded="true"`) after the real Tab has left the select: the shell draws the list only
+  while the focus is in its select (G1, `style.SHELL_CSS`) and its box says collapsed while the focus is out
+  (`shell.SELECT_EXPANDED_HEAD`, putting back what Gradio said when the focus returns; Gradio's own state unchanged).
 - Gradio writes inline styles on blocks (e.g. `overflow: visible`): a scroll region needs `!important`.
 - **Cascade layers** (LR-E1): `@layer` may be adopted only with one explicit order for Gradio's unlayered CSS, the
   shared rules and the page rules together, because unlayered rules beat every layer, inline styles beat normal rules,

@@ -9174,12 +9174,17 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     return { active: block ? block.id : act.tagName,
              values: [...document.querySelectorAll('input[role="combobox"]')].map((i) => i.value),
              drawn: [...document.querySelectorAll('ul.option-list')]
-               .filter((u) => u.getClientRects().length > 0).map((u) => u.closest('.block[id]').id) };
+               .filter((u) => u.getClientRects().length > 0).map((u) => u.closest('.block[id]').id),
+             expanded: Object.fromEntries([...document.querySelectorAll('input[role="combobox"]')]
+               .map((i) => [i.closest('.block[id]').id, i.getAttribute('aria-expanded')])) };
   });
   const out = {};
   await page.evaluate(() => { const s = document.createElement('span'); s.tabIndex = 0; s.id = 'start';
                               document.body.prepend(s); s.focus(); });
   for (const at of ['onA', 'onB', 'off']) { await page.keyboard.press('Tab'); await page.waitForTimeout(500); out[at] = await read(); }
+  // Shift+Tab back onto the second select (its list Gradio still holds), then Tab off again.
+  await page.keyboard.press('Shift+Tab'); await page.waitForTimeout(500); out.backOnB = await read();
+  await page.keyboard.press('Tab'); await page.waitForTimeout(500); out.offAgain = await read();
   // The pointer's pick, once the Tab states are read: a list left drawn over the option takes the
   // click (f660010: dd_b's list over dd_a's), which is said, not thrown, so those states are judged.
   try {
@@ -9203,7 +9208,12 @@ def test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select(tmp_path)
     event was sent; the pointer's pick still works (the list drawn while its select has the
     focus, one change and one select). Fails at ``f660010`` on its Tab states, judged one by one
     before the pointer's pick (the review of lane G, LR2G-PROOF-1): Tab onto the second select
-    leaves the first one's list drawn, and both are drawn on the button."""
+    leaves the first one's list drawn, and both are drawn on the button. **What the box says**
+    (LR2G-A11Y-1; the planner of 2026-12-08): Gradio keeps ``aria-expanded="true"`` on a box whose
+    list the style sheet no longer draws; with the shell's `SELECT_EXPANDED_HEAD` a box says
+    expanded exactly while its list is drawn, back on the select and off it again (fails without
+    that script: both boxes say "true" on the button)."""
+    from src.webui.shell import SELECT_EXPANDED_HEAD
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -9218,11 +9228,16 @@ def test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select(tmp_path)
         for name, select in (("a", a), ("b", b)):
             select.change(lambda v, n=name: events.append((n, "change", v)), select, None)
             select.select(lambda v, n=name: events.append((n, "select", v)), select, None)
-    with served(demo, head=f"<style>{SHELL_CSS}</style>") as base:
+    with served(demo, head=f"<style>{SHELL_CSS}</style>{SELECT_EXPANDED_HEAD}") as base:
         seen = run_node(_TAB_OFF_JS, tmp_path, base[:-len("gradio_api")])
+    expanded = {at: seen[at].pop("expanded") for at in ("onA", "onB", "off", "backOnB", "offAgain")}
     assert seen["onA"] == {"active": "dd_a", "values": ["one", "red"], "drawn": ["dd_a"]}, seen
     assert seen["onB"] == {"active": "dd_b", "values": ["one", "red"], "drawn": ["dd_b"]}, seen
     assert seen["off"] == {"active": "after", "values": ["one", "red"], "drawn": []}, seen
+    assert seen["backOnB"]["active"] == "dd_b" and seen["offAgain"]["drawn"] == [], seen
+    for at, says in expanded.items():
+        drawn = seen[at]["drawn"]
+        assert says == {box: ("true" if box in drawn else "false") for box in ("dd_a", "dd_b")}, (at, says, drawn)
     assert "pointer" not in seen, seen
     assert seen["clicked"]["drawn"] == ["dd_a"] and seen["picked"]["values"] == ["three", "red"], seen
     assert sorted(events) == [("a", "change", "three"), ("a", "select", "three")], events

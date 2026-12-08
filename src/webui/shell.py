@@ -555,6 +555,54 @@ PICKS_HEAD = "<script>" + r"""
 })();
 """ + "</script>"
 
+#: **A select's list the focus has left says it is closed** (G1's state for
+#: assistive technology, LR2G-A11Y-1; the planner of 2026-12-08). The shell
+#: draws a select's option list only while the focus is in its select
+#: (`style.SHELL_CSS`, G1), and Gradio 6.30 keeps its own ``show_options``
+#: (``aria-expanded="true"`` on the box) after the real Tab has left, so a
+#: screen reader heard an open list that was not drawn. While the focus is out
+#: of its select, a box Gradio says is expanded is said collapsed; when the
+#: focus comes back to a select whose list Gradio still holds (its listbox in
+#: the select), what Gradio said is put back. Gradio's own state is never
+#: changed: a box it opens or closes itself takes Gradio's word, and this only
+#: says what the style sheet draws.
+SELECT_EXPANDED_HEAD = "<script>" + r"""
+(function () {
+  if (window.ShepExpanded) { return; }
+  var BOX = ':scope > .wrap-inner input[role="combobox"]', said = new WeakSet();
+  function wrapOf(el) {
+    var w = el && el.closest ? el.closest('.wrap') : null;
+    return w && w.querySelector(BOX) ? w : null;
+  }
+  function settle(w) {
+    var box = w.querySelector(BOX);
+    if (box && box.getAttribute('aria-expanded') === 'true' && !w.matches(':focus-within')) {
+      said.add(box); box.setAttribute('aria-expanded', 'false');
+    }
+  }
+  new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var w = wrapOf(records[i].target);
+      if (w) { settle(w); }
+    }
+  }).observe(document.documentElement, {subtree: true, attributes: true, attributeFilter: ['aria-expanded']});
+  document.addEventListener('focusout', function (e) {
+    var w = wrapOf(e.target);
+    if (w && !w.contains(e.relatedTarget)) { setTimeout(function () { settle(w); }, 0); }
+  }, true);
+  document.addEventListener('focusin', function (e) {
+    var w = wrapOf(e.target), box = w ? w.querySelector(BOX) : null;
+    if (box && said.has(box)) {
+      said.delete(box);
+      if (w.querySelector(':scope > .options') && box.getAttribute('aria-expanded') === 'false') {
+        box.setAttribute('aria-expanded', 'true');
+      }
+    }
+  }, true);
+  window.ShepExpanded = true;
+})();
+""" + "</script>"
+
 #: The select's blur step (in the browser only, no request): its pick count
 #: one up when the blur ended a pick (`PICKS_HEAD`), else the same count,
 #: which Gradio does not take as a change. On a page served without the
@@ -2588,7 +2636,8 @@ __DESCRIBED_BY__
 """
 
 #: The shell's scripts, for the mount's ``head=`` (with the help script): its
-#: own, then a single select's picks (`PICKS_HEAD`).
+#: own, then a single select's picks (`PICKS_HEAD`) and the state its list's
+#: box says (`SELECT_EXPANDED_HEAD`).
 SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__TITLES__", as_json_for_script(TITLES))
               .replace("__DEFAULT__", DEFAULT_RESEARCH_PAGE)
@@ -2610,7 +2659,7 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS)
               .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR)
               .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
-              + "</script>" + PICKS_HEAD)
+              + "</script>" + PICKS_HEAD + SELECT_EXPANDED_HEAD)
 
 
 __all__ = [
@@ -2630,6 +2679,7 @@ __all__ = [
     "RESEARCH",
     "RESEARCH_PAGES",
     "RESEARCH_TABLIST_LABEL",
+    "SELECT_EXPANDED_HEAD",
     "SETTINGS",
     "SHELL_HEAD",
     "STAGES",
