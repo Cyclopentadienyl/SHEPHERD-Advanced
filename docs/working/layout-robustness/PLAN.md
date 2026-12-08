@@ -1304,6 +1304,35 @@ after the owner confirms the pilots' direction** there.
   remainder**: the shared key-value list draws each key above its value when narrow since the integration (LR2's
   integration note); the package panel's own fixed 10em key column (`.shep-pk-kv`, style.py) is deleted when this
   step moves the panel.)*
+  *(2026-12-08, as built (`wt/lr3c`): **the results box and its state line are one unit**: the line names the box by
+  data (`data-for`, `datasets_packages._tied`), which the shared cut's tied unit (LR2d, `shell`'s `units`) reads, so
+  under footers of 0 to 4 issues the box and its line are in view together or under the edge together; the
+  several-line waiver is deleted, the `first_view` placement and each box's gap go to visual review with the stop's
+  screenshot (`shape-pin`), and the RUNTIME_FOOTERS stand-in is the shared walk's (`conditions.stood_in_app`). The tie
+  itself is pinned by the markup (`test_the_results_boxs_state_line_is_tied_to_the_box_in_every_case`), and the
+  browser test's broken variant is 36c4f4d's order (the counts first under the box), which it reports.
+  **TEST-VARIANT-1 is left open**: a variant with the tie taken off needs the body's edge between the box and its
+  line, which no footer of 0 to 4 issues gives at 1280 × 720 at this head; a stood-in head script that unties the line
+  or moves the edge there is not recut by the shared pass before the walk measures (a probe saw the cut 1.5 s later),
+  so it parted the box from its line tied or untied and told nothing. **DR-6**: the folder's free space, "N GB free
+  here" and the Exported date through `bound_html` (two `shep-nowrap` phrases deleted). **DR-4's remainder**:
+  `.shep-pk-kv`'s 10em column deleted onto the shared key-value list (the class stays the panel's list hook), and the
+  packages table's own column floors (9em, 12em) deleted onto the shared frame: Size goes first, and at 320 CSS px the
+  table scrolls in its frame with its rows' names in view (the walk's `sideways-scroll` at `df0c96d`: the name's floor
+  took half the frame, so it was not pinned). Every size the panel draws (To copy, Size, the boxes' info, the results'
+  counts, a job's progress) is one unit too. **Units by role**: `_place`, `_named` and `_gui` (word searches) replaced
+  by `renderers.place_unit` with the place from the message's data (`package_panel.NEXT_PLACES`, a notice's target);
+  the page-made unit round `token_html` was already `ident_html` (LR2a). **Use for training** declares its line
+  (`progress_on(use_note)`); `test_webui_notify`'s pilots test has its assertion back. **Wording**: a failed import or
+  export leads with its plain words, the Ref on a row of its own under Details (`reason_lead`, as Models' rows). **The
+  body** `#shep-ds-pkg-body`: LR1's walk finds no cut or sliver at base or after under the conditions walked. **Left,
+  and why**: the footer classes (`shep-pk-ft`, `-ftline`, `-beside`, `shep-ds-ftnote`: their rules in style.py and in
+  datasets_packages' and datasets_page's page CSS, and model_export's aside footer) serve every Datasets footer and
+  Models' aside, whose walks are outside this pilot and whose page LR3b moves: one shared step (onto `.shep-beside`
+  and a footer note rule) with LR4, with LR1's A8, A9 and A10 (a footer's need line tied to the dimmed buttons it
+  explains and next to them in reading order; A10 waits on checkpoint A's question 1), which the package walk still
+  reports as at `df0c96d`; the Workspaces list's fingerprint cell drawing "… Copy" over two lines under 200 % text
+  (`td.shep-nowrap`, LR1's walk at base and after) is the Datasets list's, LR4.)*
 - **Verified:** Chromium under the whole matrix; Firefox only if the Firefox host has run. **Rests on:** every
   decision of §2.
 

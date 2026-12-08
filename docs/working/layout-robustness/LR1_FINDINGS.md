@@ -1144,3 +1144,36 @@ outside the slot lock; their lines were the known ones above.
 **Not run, limits.** Firefox; a screen reader (A11Y-1); real browser zoom; GB10. On the pair rule: the Datasets
 states, package states, build, controls and Sources' walks (at the merged head they ran with the rule that measured
 every drawn pair, so the pair rule can only take cross-region lines from them).
+
+## LR3c: Datasets › Import package… (`wt/lr3c`, 2026-12-08)
+
+*The pilot's defects, each reproduced at `df0c96d` with the narrowest check, fixed at the shared root or on the page,
+and caught by a regression that fails at `df0c96d` (its tests copied onto a `git archive` of it) and passes after.
+Chromium only, each verdict from one completed run; the evidence is the scratchpad's `evidence/lr3c/` (`PROGRESS.md`,
+`logs/`, `walk-base/`, `walk-after/`, `shots/before`, `shots/after`). PLAN §7, LR3c's as-built note.*
+
+| Defect at `df0c96d` | Fix | Regression: at `df0c96d` → after |
+|---|---|---|
+| The results box in the body's view and its state line under the edge, four-issue footer, 1280 × 720 (unticked and "cannot") | the line names the box by data (`data-for`); the shared cut keeps the unit | `test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser`: fails → passes; its broken variant, 36c4f4d's order, reported; TEST-VARIANT-1 (the tie taken off) left open, PLAN §7 |
+| The packages table at 320 CSS px: scrolled sideways, its row's name out of view (`sideways-scroll`, gate; LR1's walk at reflow-320 and the 320 test) | the table's own column floors deleted; it scrolls in the shared frame with its identity in view | `test_in_a_browser_the_package_forms_reflow_at_320_css_px`: fails → passes |
+| A size parted from its unit at 320 ("18" / "MB" in the results box's counts; DR-6's "6.2" / "GB free"; To copy, Size, the boxes' info and a job's progress drawn the same plain way) | `bound_html` for every size the panel draws | the same test (its first run after the free space's fix still found "18 MB"); `test_the_free_space_and_a_next_steps_place_are_each_one_unit`: fails → passes |
+| A failure's lead ending "; Ref: UnpicklingError." | `reason_lead`; the Ref a row under Details | `test_a_failures_lead_says_its_plain_words_and_its_reference_only_under_details`: fails → passes |
+| Use for training's error toast said "Check the job state…": no line declared | `progress_on(use_note)` | `test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use`: fails → passes |
+| The box's state line not tied in the markup | `_tied` | `test_the_results_boxs_state_line_is_tied_to_the_box_in_every_case`: fails → passes |
+
+**LR1's walk on the pilot** (`pilot_conditions.py datasets`, import-many with its box ticked, nine conditions, 11
+stops; `walk-base/` at `df0c96d`, `walk-after/` at the LR3c head): at `df0c96d` 4 gate lines, `sideways-scroll` at
+reflow-320 (2: the packages table's row without its name scrolled sideways) and `chain-break` under 200 % text (2:
+the Workspaces list's fingerprint cell, "… Copy" in a `td.shep-nowrap`); after, the second pair only, which is the
+Workspaces list's (LR4). No `sliver` or cut line at the body's edge at either, under any footer of 0 to 4 issues.
+
+**For the owner's look** (`shots/before`, `shots/after`, the same plan): at 1280 × 640 the packages table now
+shows Size and its Holds cell wraps to four lines (at `df0c96d` Size was dropped and Holds took two); at 320 CSS px the
+table scrolls sideways in its frame with each row's name pinned, the frame's fade the cue.
+
+**Left, known at `df0c96d`** (the package walk,
+`test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is`, fails at both on these lines only, 16
+after): A8 (Datasets' bar while a package job runs: New workspace… and Import package… dimmed with nothing tied), A9
+(Import package dimmed with nothing tied while no complete package is chosen) and A10 (read-only Cancel: Close between
+it and its phrase). They are the footers' tie and reading order, the step the footer classes are left to (PLAN §7,
+LR3c's note); A10 waits on checkpoint A's question 1.
