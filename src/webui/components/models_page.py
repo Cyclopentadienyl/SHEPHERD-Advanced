@@ -2478,8 +2478,8 @@ PAGE_CSS = f"""
    name wraps only after its " · " (`results_segment._name_html`).
    Compare's prose, JSON and reasons may break anywhere, so its long values
    never set its columns' widths; a number never breaks (a raw value split
-   mid-digit read as two numbers), nor does a run id between its hyphens
-   (`results_segment._run_id_html`). Five columns of raw values can be wider
+   mid-digit read as two numbers), and a run id breaks only before its own
+   separators (`renderers.name_pieces_html`). Five columns of raw values can be wider
    than the panel: the table then scrolls sideways inside the one shared table
    frame (`.shep-tbl-wrap`, its form, cue, focus stop and identity pin the shell's
    layout pass's: LR3b), never the page, the words of its group and sub-heading
@@ -2512,9 +2512,9 @@ PAGE_CSS = f"""
    its column's least width, which its content then sets. */
 {_PAGE} .shep-rs-tbl td.shep-rs-name {{ width: 1px; }}
 {_PAGE} .shep-rs-unread td {{ overflow-wrap: anywhere; vertical-align: top; }}
-/* Compare's cells break at a value's spaces and its tokens' own separators
-   only (B72-C4: `results_segment._breakable` puts a <wbr> after each), never
-   inside a token; a long value is one folded line until opened (`_fold`). */
+/* Compare's cells break at a value's spaces and before its tokens' own separators only (B72-C4;
+   the shared token pieces, `renderers.name_pieces_html` and `token_html`), never inside a token
+   but as their last resort; a long value is one folded line until opened (`_fold`). */
 {_PAGE} .shep-rs-cmp td {{ overflow-wrap: normal; word-break: normal; vertical-align: top; }}
 /* Compare is read row by row: 32 px rows (the skill's §8 floor). */
 {_PAGE} .shep-rs-cmp td, {_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ padding-top: 6px; padding-bottom: 6px; }}

@@ -758,13 +758,14 @@ def test_both_arms_are_measured_registered_listed_and_exported_with_their_freeze
     assert shown["full"][("Training settings", "Learning setting · Graph backbone")] == "none"
     # Its cells say the field's words, then the value as recorded (review of
     # A2: "Graph backbone: none" read as no graph backbone).
+    from src.webui.components import renderers
     from src.webui.components.results_segment import compare_html
 
     # Shown under Differences only (the default view), the two arms differing;
-    # a code breaks only after its own separators (B72-C4: "graph_<wbr>side").
+    # a code breaks only before its own separators (B72-C4; the shared token, LR3b).
     markup = compare_html([rows["control"], rows["full"]], True)
-    assert ("Graph backbone</th><td>Frozen (<code>graph_<wbr>side</code>)</td>"
-            "<td>Trained (<code>none</code>)</td></tr>") in markup
+    assert (f"Graph backbone</th><td>Frozen ({renderers.token_html('graph_side')})</td>"
+            f"<td>Trained ({renderers.token_html('none')})</td></tr>") in markup
     assert shown["decoded"][(
         "Training settings", "Effective setting · Loaders › Train › Recipe › Decoded from parent "
         "› Graph backbone")] == recipe["decoded_from_parent"]["frozen_parts"]

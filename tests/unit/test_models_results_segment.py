@@ -45,11 +45,30 @@ from tests.unit.test_results_export import (  # noqa: E402,F401  (the fixture)
 HOSTILE = "<img src=x onerror=alert(1)>"
 
 
+def _joined(markup: str) -> str:
+    """A token or a name drawn in pieces (`renderers.token_html`, `name_pieces_html`: inline
+    spans between its own separators) as its characters, one word."""
+    out, at = [], 0
+    start = re.compile(r'<(span) class="shep-brk">|<(code) class="shep-tok[^"]*"[^>]*>')
+    while (found := start.search(markup, at)) is not None:
+        out.append(markup[at:found.start()])
+        tag = found.group(1) or found.group(2)
+        depth, end, inner_end = 1, found.end(), found.end()
+        for tok in re.finditer(rf"<(/?){tag}\b[^>]*>", markup[found.end():]):
+            depth += -1 if tok.group(1) else 1
+            if depth == 0:
+                inner_end, end = found.end() + tok.start(), found.end() + tok.end()
+                break
+        out.append(re.sub(r"<[^>]+>", "", markup[found.end():inner_end]))
+        at = end
+    return "".join(out) + markup[at:]
+
+
 def _text(markup: str) -> str:
     """What a reader sees: each tag a space, but a line-break opportunity
-    (``<wbr>``, Compare's token separators) none, every run of white space
-    one space."""
-    markup = markup.replace("<wbr>", "")
+    (``<wbr>``) none and a token or a name drawn in pieces one word (`_joined`); every run
+    of white space one space."""
+    markup = _joined(markup.replace("<wbr>", ""))
     return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", markup))).strip()
 
 
@@ -1154,8 +1173,8 @@ def test_compare_goes_down_into_nested_settings_and_says_the_spec_once(world, mo
         "Effective setting · Loaders › Train › Recipe › Reference filled › Graph backbone"]
     # A closed value under the Fine-tune field's label reads in its words and
     # then as recorded (review of A2: a bare "none" read as no graph backbone).
-    assert _cells(markup, training[-1]) == ["Trained ( none )", "○ Not recorded"]
-    assert "<td>Trained (<code>none</code>)</td>" in markup
+    assert _cells(markup, training[-1]) == ["Trained (none)", "○ Not recorded"]
+    assert f"<td>Trained ({r.token_html('none')})</td>" in markup
     assert _cells(markup, training[1]) == ['["frozen_parts", "seed"]', '["seed"]']
     assert [label for label in _labels(markup) if label.startswith("Content references")] == [
         "Content references · split.json › SHA-256"]
@@ -1204,7 +1223,7 @@ def test_compare_rows_are_named_in_the_segments_words(world, monkeypatch):
     labels = _labels(markup)
     # Its value in the field's words, then as recorded; another setting's
     # value as recorded alone.
-    assert _cells(markup, "Learning setting · Graph backbone")[0] == "Trained ( none )"
+    assert _cells(markup, "Learning setting · Graph backbone")[0] == "Trained (none)"
     assert _cells(markup, "Learning setting · Top-k saves kept")[0] == "1"
     for label in ("Learning setting · Learning rate", "Learning setting · Top-k saves kept",
                   "Learning setting · Graph backbone",
@@ -1365,13 +1384,10 @@ def test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper(
     assert '<td class="shep-num">0.29166666666666663</td>' in markup
     number = _css_rule("#shep-page-models .shep-rs-cmp td.shep-num")
     assert "white-space: nowrap" in number and "overflow-wrap: normal" in number
-    # A report's run id: each part to and with its hyphen kept whole, a break
-    # allowed only between them.
+    # A report's run id by the shared token pieces (LR3b: Compare's own copy broke after each
+    # hyphen, against the shared rule): a break only before one of its own separators.
     run = re.search(r'title="run_id">Run</th>(.*?)</tr>', markup).group(1)
-    assert run.startswith(
-        '<td><span class="shep-nowrap">20261110T110716Z-</span><wbr>'
-        '<span class="shep-nowrap">31ab26b3b0fe-</span><wbr>'
-        '<span class="shep-nowrap">45ad9e27</span></td>')
+    assert run.startswith(f'<td>{r.name_pieces_html(finetune["run_id"])}</td>'), run
 
     def whole(cells):  # a cell's text, its parts joined as the line reads them
         return [html_lib.unescape(re.sub(r"<[^>]+>", "", cell))
@@ -1385,28 +1401,24 @@ def test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper(
     for ref, value in (("model.parent_run", "20261110-110512_probe-base_d4e3e7"),
                        ("model.family_id", "20261110-110512_probe-base_d4e3e7")):
         cells = re.search(rf'title="{re.escape(ref)}">[^<]*</th>(.*?)</tr>', every).group(1)
-        assert cells.startswith(f'<td title="{value}">probe-base · 2026-11-10 11:05</td>'), ref
-        assert value not in whole(cells)[0]
+        assert cells.startswith(f'<td title="{value}">{r.run_words_html(None, value)}</td>'), ref
+        assert whole(cells)[0].replace("\xa0", " ") == "probe-base · 2026-11-10 11:05", ref
     # A run id's missing value keeps its own word ("none", recorded as null).
     assert _cells(markup, "Parent run")[1] == "none"
-    assert "<img" not in rs._run_id_html(f"{HOSTILE}-{HOSTILE}")
-    assert rs._run_id_html("a-b-") == ('<span class="shep-nowrap">a-</span><wbr>'
-                                       '<span class="shep-nowrap">b-</span>')
-    # A code token breaks only at its own separators (B72-C4: Compare broke
-    # 'patient_represent|ation' and 'distmult_raw_scor|e'): no break inside a
-    # token, a <wbr> after each "/", "_" and "@", and a long value folded to
-    # one line (`_fold`; relook-1: break-word on every cell made a five-column
-    # Compare 2,699 px wide, so its long JSON and prose stay narrow folded).
+    # A code token breaks only before its own separators (B72-C4: Compare broke
+    # 'patient_represent|ation' and 'distmult_raw_scor|e'), by the shared token pieces (LR3b),
+    # and a long value folded to one line (`_fold`; relook-1: break-word on every cell made a
+    # five-column Compare 2,699 px wide, so its long JSON and prose stay narrow folded).
     rule = _css_rule("#shep-page-models .shep-rs-cmp td")
     assert "overflow-wrap: normal" in rule and "word-break: normal" in rule
     assert "anywhere" not in rule
-    assert rs._breakable("patient_disease/v1@x <b>") == (
-        "patient_<wbr>disease/<wbr>v1@<wbr>x &lt;b&gt;")
+    assert rs._fold("patient_disease/v1 <b>") == r.name_pieces_html("patient_disease/v1 <b>")
+    assert "&lt;b&gt;" in rs._fold("patient_disease/v1 <b>")
+    assert rs._fold("short_value", code=True) == r.token_html("short_value")
     long = "mims-harvard/SHEPHERD@e95433a disease run_*.sh script (lr 1e-5; README U3, U8)"
     folded = rs._fold(long, skip=len("mims-harvard/SHEPHERD@e95433a "))
     assert folded.startswith('<details class="shep-rs-fold"><summary>…disease run_')
-    assert folded.endswith(rs._breakable(long) + "</details>")
-    assert rs._fold("short_value") == "short_<wbr>value"
+    assert folded.endswith(r.name_pieces_html(long) + "</details>")
     # Wider than the panel: the table scrolls sideways in the one shared frame (its form, cue,
     # focus stop and identity pin the shell's layout pass's, LR3b: Compare's own box, bar and
     # pinned column are gone), the group and sub-heading words kept in view.

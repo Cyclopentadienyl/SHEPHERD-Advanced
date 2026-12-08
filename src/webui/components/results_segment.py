@@ -73,8 +73,9 @@ or a loss weight two fields record under one name, `_ONE_FACT`) says "same
 as <that row>" (`_same_as`); the
 parent's and the family's training runs read in run words, the id their
 title (RC-D). A long value is one folded line (`_fold`), its summary after
-what the row's values share; a value breaks only at a space or after its
-own separators, never inside a token (B72-C4, `_breakable`). A nested value is one row per entry, so a difference
+what the row's values share; a value breaks only at a space or before its
+own separators, never inside a token (B72-C4; the shared token pieces,
+`renderers.name_pieces_html` and `token_html`, LR3b). A nested value is one row per entry, so a difference
 inside a nested setting is its own row (`_tree`), named by the entry's own
 words under a sub-heading row that says its path once. **Values side by
 side, as recorded; no difference is computed;** a number and a run id are
@@ -122,7 +123,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -1196,8 +1196,8 @@ def _compare_value(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=True, default=str)
 
 
-#: The row whose values are the report store's run ids: each shown whole
-#: between its own hyphens (`_run_id_html`).
+#: The row whose values are the report store's run ids: each broken only before its own
+#: separators (`renderers.name_pieces_html`).
 _RUN_IDS = ("run_id",)
 #: The rows whose values are training runs (the parent's and the family's
 #: root run): named in the run words every page names a run by
@@ -1212,30 +1212,6 @@ _TRAINING_RUNS = ("model.parent_run", "model.family_id")
 FOLD_CHARS = 48
 #: How much of a folded value its summary shows, cut after a separator.
 FOLD_PREVIEW = 24
-#: The characters a code token breaks after (B72-C4): its own separators,
-#: each followed by an explicit ``<wbr>``; Compare's cells never break inside
-#: a token otherwise (``overflow-wrap: normal``, Models' Results CSS).
-_TOKEN_BREAKS = re.compile(r"([/_@])")
-
-
-def _run_id_html(value: str) -> str:
-    """A run id as its Compare cell shows it: each part up to and with its
-    hyphen kept whole, a line breaking only after a hyphen (an explicit
-    ``<wbr>``: the line-break rules give no break between a hyphen and a
-    digit), so a run id never reads as two values; escaped."""
-    pieces = value.split("-")
-    parts = [f"{piece}-" for piece in pieces[:-1]] + ([pieces[-1]] if pieces[-1] else [])
-    return "<wbr>".join(f'<span class="shep-nowrap">{r.e(part)}</span>' for part in parts)
-
-
-def _breakable(text: str) -> str:
-    """`text` escaped, a line break offered after each of a token's own
-    separators (`_TOKEN_BREAKS`) and at its spaces, never inside a token
-    (B72-C4: 'patient_represent|ation' broke mid-word)."""
-    return "".join(f"{r.e(piece)}<wbr>" if _TOKEN_BREAKS.fullmatch(piece) else r.e(piece)
-                   for piece in _TOKEN_BREAKS.split(text) if piece)
-
-
 #: Where a folded value's summary may start or end: after a space or one of
 #: a token's separators.
 _PREVIEW_CUTS = " /_,@-"
@@ -1245,13 +1221,13 @@ def _fold(text: str, *, code: bool = False, skip: int = 0) -> str:
     """A long value as one line until opened (`FOLD_CHARS`): a closed native
     disclosure, its summary `FOLD_PREVIEW` characters of the value (cut after
     a space or a separator) and "…", the whole value under it, breakable at
-    its own separators only (`_breakable`). `skip` is how much of its start
+    its spaces and before its own separators only (`renderers.name_pieces_html`, a code value
+    `renderers.token_html`: B72-C4, 'patient_represent|ation' broke mid-word). `skip` is how
+    much of its start
     every value of its row shares (`_shared_start`): the summary begins after
     it ("…disease run_*.sh…"), so folded values that differ show where. A
     value that is short is shown whole."""
-    body = _breakable(text)
-    if code:
-        body = f"<code>{body}</code>"
+    body = r.token_html(text) if code else r.name_pieces_html(text)
     if len(text) <= FOLD_CHARS:
         return body
     start = skip if 0 < skip < len(text) else 0
@@ -1296,7 +1272,8 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     why only as the title where its field's first row says it,
     `_SaidAbove`); a value a shared renderer drew (`drawn`: Measured, `_DRAWN`) as
     drawn; "none" for a value recorded as null; a run id (`run`)
-    whole between its hyphens (`_run_id_html`); a digest by its 12 hex digits
+    broken only before its own separators (`renderers.name_pieces_html`: a break after a hyphen
+    read as two values, LR3b); a digest by its 12 hex digits
     (all of them when its row's 12 do not tell it apart), the full value as
     its title; a list as compact JSON; a number unrounded, never broken
     (``shep-num``: its cell does not wrap, Models' Results CSS); text as
@@ -1306,9 +1283,10 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     recorded: "Frozen (graph_side)", "Trained (none)", since its row is named
     by that field's label ("Graph backbone", `renderers.field_words`), under
     which the bare value would read as another fact. A training run
-    (`training_run`: a parent's or a family's) in run words, its id the title.
+    (`training_run`: a parent's or a family's) in run words (`renderers.run_words_html`: a
+    date never broken inside, LR3b's DR-6), its id the title.
     A list, a mapping or text longer than `FOLD_CHARS` is folded (`_fold`);
-    every text breaks only at its own separators (`_breakable`)."""
+    every text breaks only at its spaces and before its own separators."""
     if value is OTHER_PROTOCOL:
         return '<td class="shep-muted">another protocol</td>'
     if value is NOT_APPLICABLE:
@@ -1325,9 +1303,9 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     if drawn and isinstance(value, str):
         return f"<td>{value}</td>"
     if run and isinstance(value, str):
-        return f"<td>{_run_id_html(value)}</td>"
+        return f"<td>{r.name_pieces_html(value)}</td>"
     if training_run and isinstance(value, str) and value:
-        return f'<td title="{r.e(value)}">{r.e(r.run_words(None, value, fit=False))}</td>'
+        return f'<td title="{r.e(value)}">{r.run_words_html(None, value)}</td>'
     if r.is_digest(value):
         return f'<td>{r.fingerprint_value(value, full=full, copy=False)}</td>'
     if isinstance(value, bool) or isinstance(value, (dict, list, tuple)):
@@ -1339,7 +1317,7 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     if isinstance(value, str) and name in r.SETTING_CHOICE_WORDS:
         words = r.setting_words(name, value)
         if words != value:
-            return f"<td>{r.e(words)} (<code>{_breakable(value)}</code>)</td>"
+            return f"<td>{r.e(words)} ({r.token_html(value)})</td>"
     return f"<td>{_fold(str(value), skip=skip)}</td>"
 
 
