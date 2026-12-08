@@ -5632,7 +5632,10 @@ const QUEUE_JS = __QUEUE_JS__;
     const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 })).newPage();
     await page.addInitScript(QUEUE_JS);
     await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
-    await page.click('#shep-tab-research-button', { timeout: 60000 });
+    // Research's tab worked with no pointer, as the compact navigation's item works it where the
+    // header's rows fold into it (the shell's LR2i: at 320 x 568 the tab is laid out but hidden).
+    await page.waitForSelector('#shep-tab-research-button', { state: 'attached', timeout: 60000 });
+    await page.$eval('#shep-tab-research-button', (el) => el.click());
     await page.waitForFunction(() => {
       const msg = document.querySelector('#shep-train-charts .shep-charts-msg');
       return msg && !/loading/i.test(msg.textContent) && window.__shepQueue.idle();

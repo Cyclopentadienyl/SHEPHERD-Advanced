@@ -1536,13 +1536,16 @@ after shots then showed Run name's label 8 px from the Dataset select, as near a
 a bar's gaps (a shared rule, `style.py`); the run bar test now reads that proximity (label and ⓘ nearer their box
 than the select before them), failing at `666bc31` in three cases (`logs/gap-before.log`) and passing after.
 
-**Tests rewritten to relations** (the markup they pinned is gone; no assertion of operation or content dropped):
+**Tests rewritten to relations** (the markup they pinned is gone; one browser proof dropped, below):
 `test_webui.py`'s three banner tests, the refusal tests of `test_training_console_config.py` and
 `test_webui_finetune_page.py`, the two stop notices of `test_training_console_resume.py` (read as text), the poll's
 outputs (the job's marks added) in `test_training_page.py`; R-38's "one line at 1850 × 960" and "two lines
 elsewhere" of the run bar test to visual review (PLAN's *Deleted*); the two window-default tests of a failed run's
 tail and `test_webui_shell.py`'s check of the banner script's window gate deleted with that default (the tail is
-under the notice's one Details, kept as the reader left it).
+under the notice's one Details, kept as the reader left it). One of those two deleted tests also proved, in the
+browser, that the reader's open or closed choice of the tail survives a redraw of the same failed job and resets for
+another (V-16); on Training only a markup check of the notice's `data-keep` replaces it (the review of pilot A,
+DOC-V16).
 
 **Related runs** (final code `969167b`): the related non-browser files (`-n 2`, Node hidden): 353 passed, 35
 skipped; the 2 node-script tests (no browser) pass with Node (`logs/unit-step6.log`, `unit-fix1.log`). In the
@@ -1562,3 +1565,24 @@ Parameters panel at 1850 × 960 (one at `df0c96d`): the shared field grid's choi
 
 **Not run, limits.** Firefox; the shared walks (acceptance, layout, read-only, Datasets) are the integration's; the
 failure and PyG notices are checked by unit tests, not shot (first use has neither).
+
+**The review of pilot A, fixed (2026-12-08, on `f5b3757`; Chromium; the before runs on a `git archive` of
+`f5b3757` with the new tests):**
+
+| Finding | Regression | At `f5b3757` | After |
+|---|---|---|---|
+| RB-WRAP-1 (P2) | the run bar test's new relation: where the inputs, the gap and the actions' own width fit the bar's line, Start stands on Dataset's line | 3 of 3 cases fail at 1280 × 720: Start at y 198, Dataset at 109 (`logs/rbwrap-before.log`) | passes with the narrow, short and enlarged walk and the hidden-controls check (`review-browser-1.log`) |
+| TOAST-FT-1 (P2) | `test_a_fine_tune_childs_change_is_no_notice_of_trainings` | a Fine-tune child's end read on Fine-tune gives Training's "finished" toast | none for the child; a base run's end still announced |
+| RAW-STOP-1 (P2) | `test_a_stop_that_cannot_reach_the_process_says_so_in_words_its_type_the_ref` | "Not stopped: [Errno 13] Permission denied: '/srv/x'", kept as the job's error | the words with "Ref: PermissionError", no errno, path or message in the notice or the record |
+| FAILED-NEXT-1, LAST-ERR-1 (P3) | cases in the failed notice's and the last error line's tests | "Read its output under Details" with no Details; "Training failed" as the last error | "Start again."; the tail's one exception line (`logs/review-unit-before.log`) |
+
+After, on the fix (`dfb3aff`): the related non-browser files (`-n 2`, Node hidden) 408 passed, 35 skipped
+(`review-unit-after.log`); the run bar test, the narrow, short and enlarged walk and the hidden-controls check, 5
+passed (`review-browser-1.log`); ruff: no new finding in the changed files. **Merged with `wt/lr` at `6a9044b`**
+(`READY-shared`; merge `7f9575b`, the findings' two appended sections both kept) and run once more there: the
+non-browser files 408 passed, 35 skipped, the 2 node-script tests passing with Node (`merged-unit.log`,
+`merged-node-scripts.log`); in the slot the run bar test, the walk and `test_webui_notify`'s pilots test 5 passed
+(`merged-browser-1.log`), Training's fold and automatic-choice tests 21 passed (`merged-browser-2.log`); lint-imports
+5 kept. The hidden-controls check failed once on the merge: it clicked Research's tab, which the compact navigation
+(LR2i) hides at 320 × 568; it now works the tab with no pointer, as the compact list does, and passes
+(`merged-browser-3.log`).

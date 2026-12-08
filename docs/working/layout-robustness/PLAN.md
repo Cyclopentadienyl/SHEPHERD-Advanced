@@ -1485,7 +1485,19 @@ after the owner confirms the pilots' direction** there.
   as the one adapter Fine-tune calls (LR4 moves that page); the drawer's label-beside-choices for Operation and Device
   (a density of the page's own, kept for step 3 at 1850 × 960 until its walk is rerun); the in-place line at Start
   for a slower run (allowed, not built); Device's hint wraps to two lines in the Parameters panel (the shared field
-  grid's choice row; visual review).)*
+  grid's choice row; visual review). **After pilot A's review**: a group that is a bar of its own draws its note as
+  wide as its groups (`contain: inline-size`, shared; it replaces the page's containment of the facts slot) and the
+  run group grows into its line's room from its actions' width (the shared grow group), so the actions stand beside
+  the inputs wherever they fit (RB-WRAP-1: at 1280 × 720 and 1280 × 640 the state note's one line, 510 px, put Start
+  and Continue… on a third row and took about 100 px from the panels); Training's poll marks only the jobs Training
+  starts (`job_state` names a Fine-tune child, whose state and notices are Fine-tune's, LR4; TOAST-FT-1); a stop the
+  system refuses is said in words with the exception's type as its Ref, its text in the service log only
+  (RAW-STOP-1); a failed run with nothing under Details says "Start again."; "Last error printed" reads the tail's
+  one exception line; Fine-tune's dead `.shep-notice-t` selector is gone. Left: DR-11's browser proof (its test reads
+  the markup; the review's capture at 1850 × 960 shows the prompt under Check checkpoint), the browser proof that the
+  tail's Details keeps the reader's choice per job (now a markup check of its `data-keep`), the common settings'
+  7.5rem label floor set by hand (its comment says so), and for visual review Dataset's and Run name's boxes on
+  different left edges when stacked under doubled text. Checked again after merging `wt/lr` at `6a9044b`.)*
 - **LR3b, Models search and detail, Results and Compare.** Exercises: the tools bar's search group
   (models_page.py:2332-2342; model_list.py:3792-3816) with Order wrapping whole and the declared stack; the detail
   header built by `model_name_html` (BACKLOG 99); the export aside's best-weights line (package_panel.py:1050-1076; 100
