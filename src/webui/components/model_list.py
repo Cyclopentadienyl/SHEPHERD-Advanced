@@ -3697,6 +3697,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       head: Optional[Callable[[], Any]] = None,
                       tools: Optional[Callable[[], Any]] = None,
                       foot: Optional[Callable[[], Any]] = None,
+                      body: Optional[Callable[[], Any]] = None,
                       on_loading: Optional[Mapping[str, Any]] = None,
                       close_while_loading: Optional[Mapping[str, Any]] = None,
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
@@ -3709,7 +3710,9 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     refreshed and its ``served_model_changed`` trigger set after a Load.
     `elem_id` defaults to ``shep-models-<preset>``, so both presets can sit in
     one page. `head` and `foot`, when given, are called inside the list's
-    header and footer rows to place the page's own components there; `tools`
+    header and footer rows to place the page's own components there (on a
+    page, `foot` inside the foot's bar of actions, after Load's group, and
+    `body` above that bar, in the foot's panel: Models' detail); `tools`
     inside its tools row, after the search group: on a page (the ``page``
     layout) the tools row is one bar (`style.py`'s ``.shep-bar``) whose
     groups wrap whole, the search group (label, box, Clear) growing from its
@@ -3828,12 +3831,32 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                 facts = plain_html(facts_html(empty_listing(), None),
                                    elem_id=f"{elem_id}-facts", js_on_load=FACTS_JS,
                                    elem_classes=["shep-model-facts", "shep-area"])
-        with gr.Row(elem_classes=["shep-model-foot"]):
-            load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
-                             elem_id=f"{elem_id}-load", scale=0)
-            reason = plain_html("", elem_id=f"{elem_id}-reason")
-            note = plain_html("", elem_id=f"{elem_id}-note")
-            foot_extra = foot() if foot is not None else None
+        if chosen.layout == "page":
+            # **The page's foot** (LR3b, the E.7 foot): what the page draws above its actions
+            # (`body`: Models' detail), then its actions as one bar (`style.py`'s ``.shep-bar``):
+            # Load with its reason one group, the reason beside it while one line holds both,
+            # else under it (``shep-beside``), and the page's own groups after it (`foot`:
+            # Models' Export with its phrase), each group moving to the next line whole; then
+            # what Load does, a line of its own. The drawer keeps its grid until Diagnosis
+            # moves (LR4).
+            with gr.Column(elem_classes=["shep-model-foot"]):
+                if body is not None:
+                    body()
+                with gr.Row(elem_classes=["shep-bar", "shep-model-acts"]):
+                    with gr.Row(elem_classes=["shep-grp", "shep-model-load"]):
+                        load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
+                                         elem_id=f"{elem_id}-load", scale=0)
+                        reason = plain_html("", elem_id=f"{elem_id}-reason",
+                                            elem_classes=["shep-beside"])
+                    foot_extra = foot() if foot is not None else None
+                note = plain_html("", elem_id=f"{elem_id}-note")
+        else:
+            with gr.Row(elem_classes=["shep-model-foot"]):
+                load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
+                                 elem_id=f"{elem_id}-load", scale=0)
+                reason = plain_html("", elem_id=f"{elem_id}-reason")
+                note = plain_html("", elem_id=f"{elem_id}-note")
+                foot_extra = foot() if foot is not None else None
         with gr.Column(visible=False, elem_id=f"{elem_id}-confirm-box",
                        elem_classes=["shep-model-confirm-box"]) as confirm:
             confirm_html = plain_html("", elem_id=f"{elem_id}-confirm", js_on_load=MODEL_LIST_JS,

@@ -646,15 +646,16 @@ body { color: var(--shep-text); }
 .shep-seg .wrap label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 /* One row, always (M5-3: the candidate details' "Paths 5" wrapped onto a second
    row at 1536 x 760). The segments are grid columns sized up to their text: when
-   the row is short of room, the short labels stay whole and the longest gives
-   way, ending in an ellipsis with its whole text as its title (the shell's head
-   script). */
+   the row is short of room, a label wraps at its spaces inside its segment, never
+   narrower than its longest word, and none is cut (LR3b, RV-B2: Models' "Recorded
+   results · 1 (1 where …" ended in an ellipsis 6 to 15 px past a 320 px window;
+   LR-S2 hides no words). */
 .shep-seg .wrap {
-  display: inline-grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content);
+  display: inline-grid !important; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content);
   max-width: 100%; box-sizing: border-box;
 }
 .shep-seg .wrap label { min-width: 0 !important; }
-.shep-seg .wrap label span { margin-left: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shep-seg .wrap label span { margin-left: 0 !important; white-space: normal; }
 /* A segment whose labels stay whole (`SEG_WHOLE`): one row while it fits, one label a line when
    the layout pass marks it narrow (as a choice group), never one alone under the others. */
 .shep-seg.__SEG_WHOLE__ .wrap { display: inline-flex !important; flex-wrap: nowrap !important; }
@@ -1003,10 +1004,7 @@ span.shep-note { display: inline-block; }
 .shep-beside { flex: 1 1 max-content !important; min-width: 0 !important; }
 /* Words that would stand beside the control on two lines or more (their sentence longer than the
    measure that caps it, in a row wide enough to hold the measure and the control: 2560 px) take
-   the row's next line: the shell's layout pass marks them (``data-shep-own-line``). A grid's
-   cell of words beside its controls (``shep-beside-cell``) is marked alike, and also where its
-   words run past it (a cell cannot wrap them under the controls); its page's grid places the
-   marked cell on its own line (Models' foot, `models_page.PAGE_CSS`). **Any wrapping row is such
+   the row's next line: the shell's layout pass marks them (``data-shep-own-line``). **Any wrapping row is such
    a row** (LR2c): words of the shared kind (``shep-beside``), the last item after the control
    they explain, in a panel's foot, a bar, a group or a ``gr.Row``, give way alike, with no row
    class of a page's own (the pass measures every one). */

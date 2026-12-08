@@ -178,15 +178,11 @@ import gradio as gr
 from src.evaluation import protocols
 from src.evaluation.caveats import (
     MEASUREMENT_NAMES,
-    TASK_NAMES,
-    mode_label,
-    mode_note,
     version_words,
 )
 from src.webui.components import renderers as r
 from src.webui.components.chips import LOCK, chips_on_change, gated
 from src.webui.components.evaluation_import import case_free, said
-from src.webui.components.help import help_button, sentence_items
 from src.webui.components import model_list as ml
 from src.webui.components.model_list import item_key
 from src.webui.components.workspaces import (
@@ -227,15 +223,10 @@ SELECTION_CONCURRENCY = "shep-test-selection"
 #: normal name whole.
 NOTE_FIELD_MIN_WIDTH = 240
 
-#: Each measurement this build describes, as this page names its result: from
-#: the one vocabulary (`caveats.MEASUREMENT_NAMES`), a task's measurement by
-#: its task's name and "task" ("Disease task"), the KG link-prediction
-#: measurement by its own words ("KG link prediction").
-_RESULT_WORDS = {mode: f"{name} task" if mode in TASK_NAMES else name
-                 for mode, name in MEASUREMENT_NAMES.items()}
-#: The ⓘ beside a described measurement's label, holding its note
-#: (`caveats.mode_note`).
-_MODE_HELP = {mode: f"test-mode-{mode}" for mode in _RESULT_WORDS}
+#: Each measurement this build describes, as this page names its result, and the ⓘ holding its
+#: note: the shared ones (`renderers.RESULT_WORDS`, `renderers.MODE_HELP`).
+_RESULT_WORDS = r.RESULT_WORDS
+_MODE_HELP = r.MODE_HELP
 #: The job's statuses, as its pill shows them: never green for failed,
 #: stopped or cancelled.
 _PILLS = {
@@ -322,12 +313,10 @@ FIELD_HELP = {
     ),
 }
 #: Help a rendered ⓘ names. A described measurement's result note is the
-#: governed caveat's own text (`caveats.mode_note`, shown on Models and
-#: Results too), laid out by `sentence_items` (its first sentence the lead),
-#: never reworded here.
+#: governed caveat's own text behind the ⓘ beside its label, here as on Models
+#: and Results (`renderers.MODE_HELP_TOPICS`), never reworded here.
 TOPIC_HELP = {
-    **{_MODE_HELP[mode]: (f"{words} result", sentence_items(mode_note(mode)))
-       for mode, words in _RESULT_WORDS.items()},
+    **r.MODE_HELP_TOPICS,
     "test-batch": (
         "Batch size",
         "Cases scored at once, fixed by the job runner.\n"
@@ -2200,8 +2189,6 @@ def _record_html(record: Mapping[str, Any], run: Mapping[str, Any],
     identity_rows = result_identity_rows(record, view, selection, models or {}, workspaces,
                                          measured=run.get("measured"))
     identity = r.summary_list(identity_rows, classes="shep-test-ident-rows")
-    topic = _MODE_HELP.get(mode)
-    mode_help = help_button(topic, TOPIC_HELP[topic][0]) if topic else ""
     # The dataset is the identity's row (its origin there when it is not the
     # selected workspace's record); the version's counts are Data's when it
     # is the selected version (R-70, BACKLOG 51 (c)); the run id, which names
@@ -2210,7 +2197,7 @@ def _record_html(record: Mapping[str, Any], run: Mapping[str, Any],
     body = r.record_html(view, metrics, registration=_registration_html(state),
                          version_counts=not selected_version,
                          details=[("Run id", r.ident_html(run.get("run_id")))])
-    return (f'{identity}<div class="shep-rec-label">{e(mode_label(mode))}{mode_help}</div>'
+    return (f'{identity}<div class="shep-rec-label">{r.mode_label_html(mode)}</div>'
             f'{body}')
 
 

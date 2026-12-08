@@ -69,6 +69,8 @@ from src.evaluation.caveats import (
     task_list_text,
     label_words,
     metric_text,
+    mode_label,
+    mode_note,
     recorded_metric_lines,
     recorded_value_text,
     version_words,
@@ -78,7 +80,7 @@ from src.utils.run_environment import native_identity_lines
 from src.utils.run_plan import recorded_frozen_parts
 from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 from src.webui.components.chips import CHIP_TITLES, D8_WHY_ID, GPU_TEXT_ID, LOCK, OPERATOR_ONLY
-from src.webui.components.help import copy_button, help_button, text_id
+from src.webui.components.help import copy_button, help_button, sentence_items, text_id
 
 #: Hex digits of a digest shown by default.
 SHORT_HEX = 12
@@ -1678,6 +1680,29 @@ def reason_phrase(cause: Any, *, control: Optional[str] = None) -> str:
                   f'data-why-focus="{e(focus)}"']
     return (f'<button type="button" class="shep-why" {" ".join(attrs)}>'
             f'{e(reason.phrase)}</button>')
+
+
+#: **A described measurement's result, by its name** (`caveats.MEASUREMENT_NAMES`): a task's
+#: measurement by its task's name and "task" ("Disease task"), the KG link-prediction
+#: measurement by its own words ("KG link prediction"), on every page that shows one.
+RESULT_WORDS = {mode: f"{name} task" if mode in TASK_NAMES else name
+                for mode, name in MEASUREMENT_NAMES.items()}
+#: The ⓘ key of each described measurement's note (first the Test page's keys, kept).
+MODE_HELP = {mode: f"test-mode-{mode}" for mode in RESULT_WORDS}
+#: **A described measurement's note is its help** (the skill's §7; LR3b, H1): the governed
+#: caveat's own text (`caveats.mode_note`) behind the ⓘ beside the measurement's label, laid
+#: out by `help.sentence_items` (its first sentence the lead), never reworded and never drawn
+#: on the page as well. Each page that shows the label registers these topics.
+MODE_HELP_TOPICS = {MODE_HELP[mode]: (f"{words} result", sentence_items(mode_note(mode)))
+                    for mode, words in RESULT_WORDS.items()}
+
+
+def mode_label_html(mode: Optional[str], tail: str = "") -> str:
+    """A measurement mode's label (`caveats.mode_label`, escaped) with `tail` (escaped) and,
+    for a described measurement, the ⓘ holding its note (`MODE_HELP_TOPICS`)."""
+    key = MODE_HELP.get(mode or "")
+    words = e(mode_label(mode) + tail)
+    return f"{words}{help_button(key, MODE_HELP_TOPICS[key][0])}" if key else words
 
 
 def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False) -> str:

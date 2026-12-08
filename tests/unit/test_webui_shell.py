@@ -1134,7 +1134,7 @@ def test_a_select_value_cut_to_an_ellipsis_carries_its_whole_text_as_title():
 
     assert "text-overflow: ellipsis" in _rule(SHELL_CSS, '.gradio-container .wrap-inner input[role="combobox"]')
     head = shell.SHELL_HEAD
-    assert "var TITLED = 'input[role=\"combobox\"], .shep-seg label, .shep-chip-text';" in head
+    assert "var TITLED = 'input[role=\"combobox\"], .shep-chip-text';" in head
     assert "box.scrollWidth > box.clientWidth + 1 ? text : ''" in head
     assert "el.removeAttribute('title')" in head
     for event in ("mouseover", "focusin", "input"):
@@ -1152,15 +1152,17 @@ def test_an_accordion_arrow_turns_inside_a_square_box():
 
 def test_a_segmented_control_keeps_one_row():
     """M5-3: the candidate details' "Paths 5" wrapped to a second row. The
-    segments are grid columns up to their text: short labels stay whole, the
-    longest ends in a (titled) ellipsis."""
+    segments are grid columns up to their text, never narrower than a label's
+    longest word; a label short of room wraps at its spaces and is never cut
+    (LR3b, RV-B2: the browser regression is Models' detail segment at 320 wide,
+    `test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser`)."""
     from src.webui.style import SHELL_CSS
 
     rule = _last_rule(SHELL_CSS, ".shep-seg .wrap")
     assert "display: inline-grid !important" in rule and "grid-auto-flow: column" in rule
-    assert "grid-auto-columns: minmax(0, max-content)" in rule
+    assert "grid-auto-columns: minmax(min-content, max-content)" in rule
     span = _last_rule(SHELL_CSS, ".shep-seg .wrap label span")
-    assert "text-overflow: ellipsis" in span and "white-space: nowrap" in span
+    assert "ellipsis" not in span and "white-space: normal" in span
 
 
 def test_a_panels_header_sticks_to_the_top_of_the_region_that_scrolls():
@@ -4825,12 +4827,9 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
     ``shep-beside-row`` that stand beside a control on two lines or more
     (``data-shep-own-line``), measured with the mark off (put back before anything is painted),
     and they take the row's next line. What the browser draws is the layout walk's
-    (`test_every_page_of_every_state_has_no_layout_finding` at 2560 x 1440). **A grid's cell
-    of words beside its controls** (``shep-beside-cell``, Models' foot) is measured alike, and
-    its words also take their own line where they run past the cell (`past`), since a cell
-    cannot wrap them under the controls as a row does; only a cell is measured so (the package
-    round's integration, FS-1 and its review's R1, 2026-12-02: Export's phrase ran past the
-    page's edge in the cell beside the buttons). Its walk is
+    (`test_every_page_of_every_state_has_no_layout_finding` at 2560 x 1440). Models' foot is
+    such a row since LR3b (its grid's cell of words, ``shep-beside-cell``, and its own measure
+    went with the grid); its walk is
     `test_webui_models_export.py::test_every_models_package_state_has_no_layout_finding`."""
     from src.webui.style import SHELL_CSS
 
@@ -4840,11 +4839,8 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
                           besides.index("box.setAttribute(OWN_LINE, '')"))
     assert off < measure < back
     # Every container's words, never one row class's (LR2c).
-    assert "'.shep-beside, .shep-beside-cell'" in besides
-    assert ("own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));"
-            in besides)
-    past = head[head.index("function past(el)"):head.index("function besides()")]
-    assert "rects[j].right > edge" in past and "paddingRight" in past
+    assert "document.querySelectorAll('.shep-beside')" in besides
+    assert "own = beside && lines(box) > 1;" in besides
     assert "    besides();" in head[head.index("function layout()"):]
     assert (".shep-beside-row > .shep-beside[data-shep-own-line],\n"
             ":is(.row, .shep-bar, .shep-grp, .shep-panel-ft) > .shep-beside[data-shep-own-line] "

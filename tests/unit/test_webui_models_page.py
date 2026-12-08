@@ -627,7 +627,7 @@ def _kept_c_and_d_records(*more):
 def _table(raw, mode_label_text):
     """The records of the mode `mode_label_text` names: from its label's line
     (said once above them) to the next mode's, or the block's closing note."""
-    start = raw.index(f'<p class="shep-mp-p"><b>{e(mode_label_text)}.</b>')
+    start = raw.index(f'<p class="shep-mp-p"><b>{e(mode_label_text)}.')
     ends = [at for at in (raw.find('<p class="shep-mp-p"><b>', start + 1),
                           raw.find('<p class="shep-note">', start + 1)) if at > 0]
     return raw[start:min(ends)]
@@ -758,6 +758,34 @@ def test_a_mode_never_seen_before_is_shown_as_recorded_with_no_list_of_modes():
     assert "zz_new_metric@7 0.123456789" in _words(table) and "pooled_mrr 0.5" in _words(table)
     assert "Score semantics zz: a new score" in _words(table)
     assert raw.count('<p class="shep-mp-p"><b>') == 4 and len(_sections(raw)) == 4
+
+
+
+def test_a_described_measurements_note_is_its_help_never_drawn_on_the_page():
+    """LR3b, H1 (`help-on-page` at every Models stop): the note of a described measurement
+    (`caveats.mode_note`) was drawn on the page after its label in Recorded results and in
+    Results while it is also the label's registered help text. Now the label is drawn with an
+    ⓘ naming that one text, the help the Models page registers, and the note's words are not
+    on the page; a mode this build does not describe has no note and no ⓘ. (Results' table
+    label is drawn by the same `renderers.mode_label_html`.)"""
+    from src.evaluation.caveats import mode_note
+    from src.webui.components.help import HelpRegistry, help_lines, registered_keys_in
+    from tests.unit.test_evaluation_sidecar import registered_report
+
+    records = _kept_c_and_d_records((registered_report(), "f" * 64))
+    views = [mp.record_view(record) for record in records]
+    note = mode_note("disease")
+    raw = mp.records_block_html(views, {})
+    assert note.split(". ")[0] not in _text(raw)
+    help = HelpRegistry()
+    help.topics(r.MODE_HELP_TOPICS)
+    keys = [k for k in registered_keys_in(raw) if k in help]
+    assert keys == [r.MODE_HELP["disease"]], keys
+    entry = next(x for x in help.entries() if x.key == keys[0])
+    assert " ".join(line.text for line in help_lines(entry.text)) == note
+    # Modes C and D: neither a note nor an ⓘ.
+    plain = mp.records_block_html(views[:2], {})
+    assert not set(registered_keys_in(plain)) & set(r.MODE_HELP.values())
 
 
 def test_a_task_record_keeps_its_columns_and_shows_every_metric_one_click_away():
@@ -4009,14 +4037,10 @@ def test_the_load_note_is_a_row_under_load_and_results_actions_follow_their_fiel
     wide as its words, on the boxes' bottom line) and Export's two choices as
     wide as their options, so the button follows them."""
     css = mp.PAGE_CSS
-    # The package round's P5-M: Export with its workspace… stands beside Load (two buttons,
-    # no message between them); Load's reason is still a row of its own right under them,
-    # Export's own phrase beside Export while the buttons' row holds it, else, as a longer line
-    # of its own always is, under Load's reason from Export's edge (review UX-9; the
-    # integration's FS-1 and its review, 2026-12-02: never between Load and Load's reason).
-    assert ('grid-template-areas: "detail detail detail" "load export xbeside" '
-            '"reason reason reason"\n                       ". xreason xreason" '
-            '"note note note";') in css
+    # LR3b: the foot's actions are the shared bar (Load with its reason, Export with its phrase,
+    # each a group; `test_webui_models_export.py::test_the_foot_is_the_shared_bar_and_the_aside_hides_it`),
+    # what Load does a row of the foot's own after the bar; no grid of the page's places them.
+    assert "grid-template-areas" not in css[css.index("The detail's foot"):css.index("The export aside")]
     assert "@media" not in css and "@container" not in css
     assert ".shep-rs-row > .form:has(> fieldset.block) { flex: 0 1 auto !important;" in css
     from src.webui.components import results_segment as rs
@@ -4236,7 +4260,29 @@ const WHOLE = __WORDS_WHOLE__;
       const group = document.querySelector('#shep-mp-controls'), gs = getComputedStyle(group);
       const items = { group: group.getBoundingClientRect().left + parseFloat(gs.paddingLeft),
                       label: edge('#shep-mp-order-lbl'), seg: edge('#shep-mp-order'), info: edge('#shep-mp-order-i') };
-      return { order, differences, chosen: [c.left, c.right], chips, items,
+      // RV-B2: each label of the detail's segmented control whole, inside its segment and the window.
+      const segCut = [...document.querySelectorAll('#shep-mp-seg label span')].filter((x) => x.getClientRects().length)
+        .map((x) => { const r = document.createRange(); r.selectNodeContents(x); const q = r.getBoundingClientRect();
+          return { text: x.textContent, cut: x.scrollWidth > x.clientWidth + 1, right: q.right,
+                   label: x.closest('label').getBoundingClientRect().right }; })
+        .filter((x) => x.cut || x.right > innerWidth + 0.5 || x.right > x.label + 0.5);
+      // The E.7 foot (LR3b): each button with its words, and whether a button's words wrap while
+      // the bar's line would hold them on one (LR2c: a button wraps only where no line holds it).
+      const rect = (e) => { if (!e || !e.getClientRects().length) { return null; }
+        const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; };
+      // The line the actions stand on: the foot's bar (the foot itself before it was one).
+      const bar = document.querySelector('.shep-model-foot .shep-model-acts') || document.querySelector('.shep-model-foot');
+      const barRoom = bar.clientWidth - parseFloat(getComputedStyle(bar).paddingLeft) - parseFloat(getComputedStyle(bar).paddingRight);
+      const wraps = (b) => { const r = document.createRange(); r.selectNodeContents(b);
+        const tops = new Set([...r.getClientRects()].filter((q) => q.width > 0.5).map((q) => Math.round(q.top)));
+        const kept = b.style.whiteSpace; b.style.whiteSpace = 'nowrap'; const one = b.scrollWidth; b.style.whiteSpace = kept;
+        return tops.size > 1 && one <= barRoom; };
+      const foot = { load: rect(document.querySelector('#shep-models-research-load')),
+        reason: rect(document.querySelector('#shep-models-research-reason:has(.shep-reason)')),
+        export: rect(document.querySelector('#shep-mp-export')),
+        phrase: rect(document.querySelector('#shep-mp-export-note:has(.shep-reason)')),
+        wrapped: ['#shep-models-research-load', '#shep-mp-export'].filter((s) => wraps(document.querySelector(s))) };
+      return { order, differences, chosen: [c.left, c.right], chips, items, segCut, foot,
                chosenClipped: chosen.scrollWidth > chosen.clientWidth + 1,
                page: document.documentElement.scrollWidth, window: innerWidth };
     }, [WHOLE]);
@@ -4247,6 +4293,13 @@ const WHOLE = __WORDS_WHOLE__;
 """
 
 
+
+def _tied(button, words):
+    """A button's words beside it on its line, or under it from its edge ([l, t, r, b] boxes)."""
+    beside = words[0] >= button[2] - 0.5 and words[1] < button[3] and words[3] > button[1]
+    under = words[1] >= button[3] - 0.5 and abs(words[0] - button[0]) <= 0.5
+    return beside or under
+
 def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser(tmp_path):
     """LR3b review (skipped without Node and Playwright), Models By family, a disease fine-tune
     chosen, two of its results chosen and Compared, at 320 x 568, 640 x 720 and 1550 x 830.
@@ -4255,7 +4308,12 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
     lies inside the select and the select cuts nothing, and "Differences only" is whole inside its
     block (at 320 its chips ran under the select's edge and the checkbox read "Differen" in a box
     that scrolled sideways); the page never scrolls sideways. Where the Order group stacks, each of its
-    items starts on the group's edge (they were centred in it at 320)."""
+    items starts on the group's edge (they were centred in it at 320). RV-B2: every label of the
+    detail's segmented control is whole, inside its segment and the window (at 320 "Recorded results
+    · 1 (1 where …" ended in an ellipsis past the window). LR3b's E.7 foot: each button's words
+    beside it or under it from its edge, Export's group never between Load and its reason, and no
+    button's words wrapping while the bar's line holds them (the page's grid squeezed Load and
+    Export into columns narrower than their words at 320)."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.models_states import FT1, build_world, use_state
@@ -4276,6 +4334,19 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
         for left, right in at["chips"]:
             assert at["chosen"][0] - 0.5 <= left and right <= at["chosen"][1] + 0.5, (size, at)
         assert at["page"] <= at["window"], (size, at)
+        assert not at["segCut"], (size, at["segCut"])
+        # The E.7 foot on the shared bar (LR3b): each button's words beside it on its line or
+        # under it from its edge; Export's group never between Load and its reason; no button's
+        # words wrap while the bar's line holds them (at 320 the page's grid squeezed Load and
+        # Export into columns narrower than their words).
+        foot = at["foot"]
+        assert not foot["wrapped"], (size, foot)
+        for button, words in (("load", "reason"), ("export", "phrase")):
+            if foot[words]:
+                assert _tied(foot[button], foot[words]), (size, button, foot)
+        if foot["reason"]:
+            after = foot["export"][0] >= foot["reason"][2] - 0.5 and foot["export"][1] < foot["reason"][3]
+            assert after or foot["export"][1] >= foot["reason"][3] - 0.5, (size, foot)
         # Where the Order group stacks (its label on a line above its control), every item starts
         # on the group's edge, one a line, never centred in it (LR3b review: the bar label's
         # centring rule held in the stacked form too, "Order" and its ⓘ mid-line at 320).

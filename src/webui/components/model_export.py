@@ -513,22 +513,18 @@ def build_aside() -> Dict[str, Any]:
                                    elem_classes=["shep-pk-kvb"])
         parts["anc"] = gr.Checkbox(label=pp.ANCESTORS_LABEL, value=True, elem_id=ANCESTORS_ID,
                                    elem_classes=["shep-pk-box"])
-        parts["anc_lines"] = plain_html("", elem_id=f"{ANCESTORS_ID}-lines",
-                                        elem_classes=["shep-ds-words"])
+        parts["anc_lines"] = plain_html("", elem_id=f"{ANCESTORS_ID}-lines")
         parts["res"] = gr.Checkbox(label=pp.RESULTS_LABEL, value=False, elem_id=RESULTS_ID,
                                    elem_classes=["shep-pk-box"])
-        parts["res_lines"] = plain_html("", elem_id=f"{RESULTS_ID}-lines",
-                                        elem_classes=["shep-ds-words"])
+        parts["res_lines"] = plain_html("", elem_id=f"{RESULTS_ID}-lines")
         parts["src"] = gr.Checkbox(label=pp.SOURCES_LABEL, value=False, elem_id=SOURCES_ID,
                                    elem_classes=["shep-pk-box"])
-        parts["src_lines"] = plain_html("", elem_id=f"{SOURCES_ID}-lines",
-                                        elem_classes=["shep-ds-words"])
+        parts["src_lines"] = plain_html("", elem_id=f"{SOURCES_ID}-lines")
         parts["size"] = plain_html("", elem_id="shep-mp-export-size",
                                    elem_classes=["shep-pk-kvb", "shep-pk-group"])
         parts["name"] = gr.Textbox(label=pp.NAME_LABEL, max_lines=1, elem_id=NAME_ID,
                                    elem_classes=["shep-w-name", "shep-pk-group"])
-        parts["name_note"] = plain_html("", elem_id=f"{NAME_ID}-note",
-                                        elem_classes=["shep-ds-words"])
+        parts["name_note"] = plain_html("", elem_id=f"{NAME_ID}-note")
         parts["transfer"] = plain_html("", elem_id="shep-mp-export-transfer",
                                        elem_classes=["shep-pk-kvb", "shep-pk-group"],
                                        js_on_load=r.TRIGGER_JS)

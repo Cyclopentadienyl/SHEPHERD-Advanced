@@ -154,7 +154,6 @@ from src.evaluation.caveats import (
     TASK_NAMES,
     metric_text,
     mode_label,
-    mode_note,
     recorded_value_text,
     version_words,
 )
@@ -952,9 +951,8 @@ def records_block_html(views: Sequence[Mapping[str, Any]], contest: Mapping[str,
             parts.append('<p class="shep-mp-p">Dataset of every record below: '
                          f'{r.dataset_origin_html(next(iter(origins)))}.</p>')
         for mode, group in _by_mode(views):
-            note = mode_note(mode)
-            parts.append(f'<p class="shep-mp-p"><b>{r.e(mode_label(mode))}.</b>'
-                         + (f" {r.e(note)}" if note else "") + "</p>")
+            # The label with its note behind its ⓘ (`renderers.mode_label_html`, H1).
+            parts.append(f'<p class="shep-mp-p"><b>{r.mode_label_html(mode, ".")}</b></p>')
             for view in group:
                 key = view.get("key")
                 state = contest.get(key_text(key)) if key else None
@@ -1947,6 +1945,7 @@ def create_models_page(ctx: Any) -> None:
 
     ctx.help.topics(PAGE_HELP)
     ctx.help.topics(rs.SEGMENT_HELP)
+    ctx.help.topics(r.MODE_HELP_TOPICS)
     data_state = gr.State({"readonly": False, "listing_key": None, "versions": [], "ledgers": {},
                            "contest": {}, "usage": {}})
     #: True from "Reload with …" until the page reads its data after that Load.
@@ -1981,7 +1980,7 @@ def create_models_page(ctx: Any) -> None:
         plain_html(PENDING_HTML, elem_id="shep-mp-pending", js_on_load=PENDING_JS,
                    elem_classes=["shep-bar-note"])
 
-    def foot() -> Any:
+    def body() -> Any:
         with gr.Column(elem_id="shep-mp-detail", elem_classes=["shep-mp-detail", "shep-edge"]) \
                 as column:
             parts["detail_hd"] = plain_html(detail_parts({}, {}, None, {})["header"],
@@ -2000,15 +1999,19 @@ def create_models_page(ctx: Any) -> None:
                                               js_on_load=r.TRIGGER_JS)
                 parts["usage"] = plain_html("", elem_id="shep-mp-usage", visible=False)
                 parts["results"] = rs.create_results_segment()
-        # Export with its workspace… beside Load; its own phrase beside it on the buttons' row
-        # while that row holds it on one line, else (and a longer line always) under Load's
-        # reason, from Export's edge (SPEC E.7's foot grid, `PAGE_CSS`: the shell's
-        # ``shep-beside-cell`` measure); the causes it shares with Load are Load's line's.
-        parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False, elem_id=me.EXPORT_ID,
-                                    scale=0)
-        parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS,
-                                          elem_classes=["shep-beside-cell"])
         return column
+
+    def foot() -> Any:
+        # Export with its workspace… after Load's group (SPEC E.7), one group of the foot's bar
+        # (`model_list.create_model_list`'s page foot): its own phrase beside it while one line
+        # holds both, else under it (``shep-beside``); the group moves under Load's whole where
+        # the line does not hold both. The causes it shares with Load are Load's line's.
+        with gr.Row(elem_classes=["shep-grp", "shep-mp-export-grp"]) as group:
+            parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False,
+                                        elem_id=me.EXPORT_ID, scale=0)
+            parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS,
+                                              elem_classes=["shep-beside"])
+        return group
 
     def aside() -> Dict[str, Any]:
         parts["aside"] = me.build_aside()
@@ -2016,7 +2019,7 @@ def create_models_page(ctx: Any) -> None:
 
     with gr.Row(elem_classes=["shep-page", "shep-models"], equal_height=False):
         # The details' "Saved files" pick through the list's one selection.
-        handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot,
+        handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot, body=body,
                                        picks=lambda: [parts["detail_top"]], aside=aside,
                                        also_described=(me.EXPORT_ID,))
 
@@ -2352,58 +2355,27 @@ PAGE_CSS = f"""
    the browser's scroll anchoring would scroll the rows by what a pick takes away above it. */
 {_PAGE} #shep-models-research-rows:has(.shep-fam) {{ overflow-anchor: none; }}
 {_PAGE} #shep-models-research-facts {{ display: none !important; }}
-/* The detail's foot: Load, then why it is off (`model_list.load_reason_html`) on a row of its
-   own under it, then what Load does (the view's note, two sentences), each from the panel's
-   edge, at every width: a reason beside its button is one line or none (the layout rules'
-   "beside"), and Load's reasons ("disabled: choose a model in the list first.", a read-only
-   viewer's) need more than the line a detail column leaves beside Load (the sweep's L7: two
-   lines beside it at 1550, 1366 and 1280; V-RB2-4: never a squeezed column). */
+/* **The detail's foot** (`model_list.create_model_list`'s page foot; SPEC E.7): the detail, the
+   region that takes the panel's height, then the actions as the shared bar (``.shep-bar``: Load
+   with its reason one group, Export with its phrase another, each group moving to the next line
+   whole and each phrase beside its button while one line holds both, else under it), then what
+   Load does, the panel's last line. Nothing here places a button or a reason by itself (LR3b: the
+   page's grid areas and its own measure, ``shep-beside-cell``, deleted; under 200 % text Load and
+   "No usable GPU here" were drawn two grid rows apart). The bar's border marks the actions off
+   from the detail; its inset is the panel's. */
 {_PAGE} {_LIST} > .shep-model-foot {{
-  grid-area: foot; min-height: 0; display: grid !important; margin: 0 !important;
-  /* Load and Export as wide as their words where the foot holds them, else narrower, their words
-     wrapping inside them (LR3b: as max-content columns they set the foot's least width, 396 px, and
-     the whole page scrolled sideways by 92 px at 320 CSS px). */
-  grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
-  grid-template-areas: "detail detail detail" "load export xbeside" "reason reason reason"
-                       ". xreason xreason" "note note note";
-  align-items: center; gap: 0 !important; padding: 0 0 12px !important;
+  grid-area: foot; min-height: 0; display: flex !important; flex-direction: column !important;
+  flex-wrap: nowrap !important; margin: 0 !important; gap: 0 !important; padding: 0 0 12px !important;
   background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px;
 }}
-/* The foot's last line, whichever it is (Load, its reason or the note), keeps the panel's padding
-   from the bottom border: the foot pads its end, its lines only their tops (the sweep's L7 LOOK3:
-   the reason line sat 3-6 px from the border, the note alone padded under itself). */
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-detail {{ grid-area: detail; align-self: stretch; min-height: 0; gap: 0 !important; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-load {{ grid-area: load; justify-self: start; margin: 12px 0 0 16px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason {{ grid-area: reason; padding: 0 16px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason:has(.shep-reason) {{ padding-top: 8px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ grid-area: note; padding: 0 16px; }}
-/* Export with its workspace… beside Load (SPEC E.7), as wide as its words; its own line names it
-   alone (a cause Load shares is said once, by Load's line), so it is drawn by Export, never from
-   Load's edge (review UX-9): its reason's short phrase beside it, on the buttons' row, as
-   Datasets' footers draw theirs, while that row holds it on one line; else, as a longer line
-   always is, under Load's reason, from Export's edge, so Load's reason stays right under Load
-   (the shell's ``shep-beside-cell`` measure marks the phrase that would run past the foot:
-   ``data-shep-own-line``). *The integration's FS-1 and its review, 2026-12-02: in the cell
-   beside the buttons, "Needs a transfer folder" ran 56 to 76 px past the page's edge at 1550,
-   1366 and 1280 wide; drawn under Export instead, a line of Export's pushed Load's reason 30 to
-   50 px below Load, and the export row, 12 px wider than its cell, ran past the foot's edge.* */
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export {{ grid-area: export; justify-self: start; margin: 12px 0 0 12px; }}
-{_PAGE} {_LIST} > .shep-model-foot > :is(#shep-models-research-load, #shep-mp-export) {{ white-space: normal; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{
-  grid-area: xreason; padding: 0 16px 0 12px;
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-detail {{ flex: 1 1 auto !important; min-height: 0; gap: 0 !important; }}
+{_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts {{
+  flex: none !important; margin: 0 !important; padding: 12px 16px 0 !important; border-top: 1px solid var(--shep-border);
 }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-reason) {{ padding-top: 8px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-why-line):not([data-shep-own-line]) {{
-  grid-area: xbeside; align-self: center; padding: 12px 16px 0 12px;
-}}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ flex: none !important; padding: 0 16px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 8px; }}
 {_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 4px; }}
 {_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: var(--shep-key-size); }}
-{_PAGE} {_LIST} > .shep-model-foot::after {{
-  content: ""; grid-row: 2; grid-column: 1 / -1; border-top: 1px solid var(--shep-border);
-  align-self: start; pointer-events: none;
-}}
 /* **The export aside** (SPEC E.7, `model_export`): in the foot's place while it is shown, the foot
    hidden, as the confirmation's box is drawn over it; a header, one scroll region and a footer. Its
    boxes stand on the form's edge, each box's info and lines close under it (8 px in a group, 16 px
@@ -2430,7 +2402,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-mp-aside-bd .shep-reason {{ margin: 0; }}
 {_PAGE} .shep-mp-aside-bd .shep-nb + .shep-reason {{ margin-top: var(--shep-space-2) !important; }}
 {_PAGE} .shep-mp-aside-bd .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
-{_PAGE} .shep-mp-aside-bd .shep-ds-words {{ min-width: 0 !important; }}
 {_PAGE} .shep-pk-box input[type="checkbox"] {{ order: -1; width: 18px; height: 18px; margin: 0; accent-color: var(--shep-accent); }}
 {_PAGE} .shep-pk-box input[type="checkbox"]:disabled {{ accent-color: var(--shep-grey-500); }}
 {_PAGE} .shep-mp-aside-ft {{ flex: none !important; padding: 12px 16px !important; border-top: 1px solid var(--shep-border); gap: 12px !important; }}

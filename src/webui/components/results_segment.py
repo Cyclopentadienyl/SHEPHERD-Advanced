@@ -138,7 +138,6 @@ from src.evaluation.caveats import (
     label_words,
     metric_text,
     mode_label,
-    mode_note,
     recorded_value_text,
     version_words,
 )
@@ -651,10 +650,10 @@ def protocol_table_html(protocol: Any, rows: Sequence[Mapping[str, Any]],
         f'<td>{_state_cell(row)}</td><td>{_exposure_cell(row)}</td>'
         f'<td>{_environment_cell(row)}</td></tr>' for row, name in zip(rows, names))
     label = mode_label(protocol)
-    note = mode_note(protocol)
     count = len(rows)
-    return (f'<p class="shep-mp-p"><b>{r.e(label)} · {count} result{"s" if count != 1 else ""}'
-            f'.</b>{" " + r.e(note) if note else ""}</p>'
+    # The label and the count, the measurement's note behind its ⓘ (H1).
+    return (f'<p class="shep-mp-p"><b>{r.mode_label_html(protocol, f" · {count} result"
+                                                         + ("s" if count != 1 else "") + ".")}</b></p>'
             '<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl shep-rs-tbl" '
             f'aria-label="{r.e("Results, " + label)}"><thead><tr>'
             '<th scope="col">Result</th><th scope="col">Model</th><th scope="col">Data</th>'

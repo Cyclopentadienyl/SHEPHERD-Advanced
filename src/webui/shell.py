@@ -2083,12 +2083,8 @@ _SHELL_JS = r"""
   // row: Training's "Set by you" line at 2560 px) are marked OWN_LINE and take the row's next line,
   // from its start. The browser moves words that do not fit beside on one line to the next line
   // whole by itself (their basis is their one line); this measure is only for what CSS cannot
-  // express: words that fit beside as a box capped at the measure, but on two lines. **A grid's
-  // cell of words beside its controls** (``shep-beside-cell``: Models' foot, whose own line for
-  // Export's words is under Load's reason) is measured alike, and its words also take their own
-  // line where they run past the cell (a phrase in less room than its words): a row wraps
-  // words that do not fit onto its next line, a cell cannot, and the page's grid says where its
-  // own line is (the package round's integration, FS-1 and its review's R1, 2026-12-02). Each
+  // express: words that fit beside as a box capped at the measure, but on two lines (Models'
+  // foot is such a row since LR3b: its grid's cell of words and their measure are gone). Each
   // is measured with its mark off (put back before anything is painted), so the mark never
   // changes what it measured.
   var OWN_LINE = 'data-shep-own-line';
@@ -2110,22 +2106,8 @@ _SHELL_JS = r"""
     }
     return n;
   }
-  // Whether an element's words run past its own box's inner edge (its text's own boxes).
-  function past(el) {
-    var b = el.getBoundingClientRect(), s = getComputedStyle(el);
-    var edge = b.right - (parseFloat(s.borderRightWidth) || 0) - (parseFloat(s.paddingRight) || 0) + 1;
-    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (var t = walk.nextNode(); t; t = walk.nextNode()) {
-      if (!t.data.trim()) { continue; }
-      var range = document.createRange();
-      range.selectNodeContents(t);
-      var rects = range.getClientRects();
-      for (var j = 0; j < rects.length; j++) { if (rects[j].width > 0.5 && rects[j].right > edge) { return true; } }
-    }
-    return false;
-  }
   function besides() {
-    var all = document.querySelectorAll('.shep-beside, .shep-beside-cell');
+    var all = document.querySelectorAll('.shep-beside');
     for (var i = 0; i < all.length; i++) {
       var box = all[i], own = false;
       if (drawn(box)) {
@@ -2137,7 +2119,7 @@ _SHELL_JS = r"""
           var q = k.getBoundingClientRect();
           if (q.height >= 1 && q.top < b.bottom - 1 && q.bottom > b.top + 1) { beside = true; }
         }
-        own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));
+        own = beside && lines(box) > 1;
         if (was) { box.setAttribute(OWN_LINE, ''); }
       }
       if (box.hasAttribute(OWN_LINE) !== own) { box.toggleAttribute(OWN_LINE, own); }
@@ -2656,12 +2638,13 @@ _SHELL_JS = r"""
     shell.style.setProperty('--shep-chips-left', edge + 'px');
   }
   // The layout rule's titled ellipsis, on every page: a select's value or a
-  // segmented control's label cut to an ellipsis has its whole text as its
-  // title, and loses the title when it fits again. Gradio sets a select's
+  // chip's words cut to an ellipsis have their whole text as their title, and
+  // lose the title when they fit again (a segmented control's label wraps,
+  // never cut: style.py's `.shep-seg`). Gradio sets a select's
   // value without an event to listen for, so each element is looked at again
   // on each layout pass (after the page changes) and when the pointer or the
   // focus reaches it.
-  var TITLED = 'input[role="combobox"], .shep-seg label, .shep-chip-text';
+  var TITLED = 'input[role="combobox"], .shep-chip-text';
   function titleOne(el) {
     var box = el, text;
     if (el.tagName === 'INPUT') { text = el.value || ''; }
