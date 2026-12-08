@@ -193,6 +193,14 @@ TOASTS_ATTR = "data-shep-toasts"
 TOAST_TOP_VAR = "--shep-toast-top"
 TOAST_BOTTOM_VAR = "--shep-toast-bottom"
 
+#: **The width under which a key-value list draws each key above its value** (`.shep-kv`, the
+#: design review of LR2, DR-4): the list's own width, in its own em, below which a key column of
+#: 8 to 12em and the gap leave a value too few words a line to read (at the default size 330 px:
+#: every list of a panel stacked at 320 CSS px, 254 px wide; none at the owner's two windows,
+#: measured, the narrowest there Settings › Data locations' "In effect" lists, 351 px at
+#: 1550 × 830, whose value keeps 217 px beside its key).
+KV_STACK_BELOW = "22em"
+
 SHELL_CSS = """
 :root {
   --shep-bg: #f3f4f7; --shep-panel: #ffffff; --shep-panel-2: #f8f9fb;
@@ -897,6 +905,18 @@ span.shep-note { display: inline-block; }
 .shep-kv > .shep-v { min-width: 0; overflow-wrap: anywhere; }
 .shep-card .shep-kv { padding: 10px 12px; }
 .shep-kv-2 { grid-template-columns: max-content max-content max-content max-content; }
+/* **A list too narrow for a key beside a readable value draws each key above its value** (the
+   design review of LR2, DR-4, 2026-12-08; the design brief's stance 6: a row grows rather than a
+   value squeezed to a word a line): the list is its own size container, so its own width decides,
+   never the window's or a page's; under `KV_STACK_BELOW` every key and value spans the list, the
+   value on the key's edge. A declared form of the one list, as a stacked group is, so a page's
+   own key column (Datasets' 10em and 11em, the package panel's) gives way to it too. */
+.shep-kv { container-type: inline-size; }
+@container (max-width: __KV_STACK_BELOW__) {
+  .shep-kv > dt, .shep-kv > dd { grid-column: 1 / -1; }
+  .shep-kv:not(.shep-kv-2) > .shep-k { min-width: 0; }
+  .shep-kv > dd + dt { margin-top: var(--shep-space-1); }
+}
 /* A summary list's "Details ›" (`renderers.model_spec_html`): one level, its
    body under it, never a disclosure inside another nor a bordered box. Its label is as wide
    as its words and wraps only where its box is narrower: a label built from data never sets
@@ -1853,7 +1873,7 @@ __STACK__ {
     .replace("__CELL_WHOLE__", CELL_WHOLE).replace("__CELL_ROOMY__", CELL_ROOMY).replace("__ROOMY__", ROOMY_ATTR) \
     .replace("__SAYS_NOTHING__", SAYS_NOTHING) \
     .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR) \
-    .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
+    .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR).replace("__KV_STACK_BELOW__", KV_STACK_BELOW)
 
 
 __all__ = ["TOASTS_ATTR", "TOAST_BOTTOM_VAR", "TOAST_TOP_VAR", "CELL_ROOMY", "CELL_WHOLE", "COL_OPT", "COL_TWIN", "FADE_VAR", "FIT", "FIT_LEAST", "FIT_WANT", "FIT_WIDE", "SEG_WHOLE", "FOLD", "FOLD_FLOOR", "FOLD_PART", "FOLD_ROOM",

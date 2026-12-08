@@ -303,7 +303,7 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
 
 | Content | Form | Example |
 |---|---|---|
-| One thing, several attributes | Key-value summary list (`dl`: key column 8–12em, value, optional Copy) | Run details, the chosen checkpoint, a model's identity |
+| One thing, several attributes | Key-value summary list (`dl`: key column 8–12em, value, optional Copy; a list narrower than `style.KV_STACK_BELOW`, 22em of its own text, draws each key above its value, by a container query of its own) | Run details, the chosen checkpoint, a model's identity |
 | Many things, the same fields, compared | Table (rows × columns), 32–40 px rows, 1–2 word headers | Models, reports, the R10 overlap matrix (training / validation × disease / phenotype set) |
 | Choose one of many | Short options; two cascading selects for a hierarchy; a single-select table when options need columns | Run → Checkpoint |
 | How to do something | Numbered steps | Continue: Run → Checkpoint → Check → Continue Training |

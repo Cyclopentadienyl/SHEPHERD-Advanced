@@ -8704,6 +8704,81 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
         assert (rule, GATE) in by, (rule, by)
 
 
+#: Each key-value list of `_kv_page`: its width, and each row's key and value boxes.
+_KV_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+(async () => {
+  const browser = await ENGINE.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#kv-wide dl.shep-kv', { timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  console.log(JSON.stringify(await page.evaluate(() => Object.fromEntries(
+    [...document.querySelectorAll('[id^="kv-"]')].map((box) => {
+      const dl = box.querySelector('dl.shep-kv'), q = (e) => { const r = e.getBoundingClientRect();
+        return [r.left, r.top, r.right, r.bottom]; };
+      const rows = [];
+      for (const dt of dl.querySelectorAll(':scope > dt')) { rows.push({ k: q(dt), v: q(dt.nextElementSibling) }); }
+      return [box.id, { list: q(dl), rows }];
+    })))));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def _kv_page():
+    """The shared key-value list (`renderers.summary_list`) as the export aside, Import package…
+    and the Continue drawer draw it, in boxes as wide as a panel's at 320 CSS px (288) and at the
+    owner's window (720, and 351: Settings › Data locations' "In effect" list at 1550 × 830, the
+    narrowest list there): the plain list, the package panel's (``shep-pk-kv``, its own 10em key
+    column) and Datasets' own 11em key column."""
+    import gradio as gr
+
+    from src.webui.components import renderers as r
+
+    rows = [("Transfer folder", r.e("Not on a drive: the package stays on this server's own disk.")),
+            ("What it adds here", r.e("Same dataset as fixture-2026-11: its models are added there.")),
+            ("Exported (UTC)", r.bound_html("2026-12-08 07:27"))]
+    boxes = "".join(
+        f'<div id="kv-{name}" class="{cls}" style="width: {width}px">{r.summary_list(rows, classes=kv)}</div>'
+        for name, width, cls, kv in (("narrow", 288, "", ""), ("wide", 720, "", ""), ("owner-wide", 351, "", ""),
+                                     ("pk", 288, "shep-pk", "shep-pk-kv"), ("pk-wide", 720, "shep-pk", "shep-pk-kv"),
+                                     ("ds", 288, "shep-ds-bd", "")))
+    with gr.Blocks() as demo:
+        gr.HTML(f'<style>.shep-ds-bd > .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}</style>{boxes}')
+    return demo
+
+
+def test_a_key_value_list_too_narrow_for_a_key_beside_its_value_draws_each_key_above_it(tmp_path):
+    """The design review of LR2, DR-4 (2026-12-08): with no draw floor (LR2g), a stacked page at
+    320 CSS px drew the shared key-value list with its 8 to 12em key column, so each value got
+    90 to 130 px and broke into one or two words a line ("Not on a / drive: the / package /
+    stays on …"), and a date ran past its panel. The list is its own size container: narrower
+    than `style.KV_STACK_BELOW`, each key stands above its value, both on the list's edge, the
+    value as wide as the list; wider, each key beside its value as before (the owner's window
+    unchanged). A page's own key column (the package panel's 10em, Datasets' 11em) gives way to
+    it too. Served with the dashboard's style sheets (`mount_options`)."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    with served(_kv_page(), **mount_options()) as base:
+        seen = run_node(_KV_JS, tmp_path, base[:-len("gradio_api")])
+    for name, facts in seen.items():
+        left, _top, right, _bottom = facts["list"]
+        assert len(facts["rows"]) == 3, (name, facts)
+        for row in facts["rows"]:
+            k, v = row["k"], row["v"]
+            if name.endswith("wide"):
+                assert v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2, (name, row)
+            else:
+                assert v[1] >= k[3] - 0.5, (name, "the value under its key", row)
+                assert abs(k[0] - left) <= 0.5 and abs(v[0] - left) <= 0.5, (name, "one edge", row)
+                assert v[2] >= right - 0.5, (name, "the value as wide as the list", row, facts["list"])
+
+
 def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_could_not_measure(lr1d_seen):
     """The recheck of LR1 (R2-TAB-1): the real Tab walk ran after each stop's focus walk and left
     behind what changed the stops after it (a Gradio 6.30 select keeps its option list drawn when
