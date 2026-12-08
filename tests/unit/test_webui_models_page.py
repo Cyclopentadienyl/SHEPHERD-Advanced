@@ -4073,10 +4073,12 @@ const QUEUE_JS = __QUEUE_JS__;
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     out[`${w}x${h}`] = await page.evaluate(() => {
       const q = (s) => document.querySelector(s);
-      // A button's drawn look: its border, fill, height and type (LR3b, DR-13).
+      // A button's drawn form: its border's width and style, its corners, padding and type (LR3b,
+      // DR-13); not its colours, which say its state (a dimmed Load is grey), nor its height, which
+      // its words' lines set where they wrap.
       const look = (e) => { const c = getComputedStyle(e);
-        return [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.backgroundColor, c.fontSize,
-                Math.round(e.getBoundingClientRect().height)]; };
+        return [c.borderTopWidth, c.borderTopStyle, c.borderTopLeftRadius, c.paddingLeft, c.paddingTop,
+                c.fontSize, c.fontWeight]; };
       const clearBtn = q('#shep-models-research-search-clear');
       const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
       const input = q('#shep-models-research-search input, #shep-models-research-search textarea');
@@ -4089,7 +4091,11 @@ const QUEUE_JS = __QUEUE_JS__;
                panel: box(q('#shep-page-models .shep-model-main')),
                note: shown(q('#shep-mp-options')),
                notices: document.querySelectorAll('#shep-page-models [data-notice="workspaces_root"]').length,
-               detail: (q('#shep-mp-detail-top') || {}).innerText || '' };
+               detail: (q('#shep-mp-detail-top') || {}).innerText || '',
+               page: document.documentElement.scrollWidth, window: innerWidth,
+               // Order's labels each drawn whole, never ended in an ellipsis (LR3b).
+               orderCut: [...document.querySelectorAll('#shep-mp-order label span')]
+                 .filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent) };
     });
   }
   console.log(JSON.stringify(out));
@@ -4135,6 +4141,10 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
         assert not at["note"] and at["notices"] == 1, (size, at)
         assert mp.DETAIL_NOTHING in at["detail"], (size, at)
         assert at["peers"] and at["clearLook"] in at["peers"], (size, at)
+        # Nothing of the page scrolls sideways (LR3b: at 320 x 568 the foot's Load and Export,
+        # max-content columns, made the page 412 px wide).
+        assert at["page"] <= at["window"], (size, at)
+        assert at["orderCut"] == [], (size, at)
 
 
 #: Newest first at a laptop's window and a wide column: the tree's frame, its optional

@@ -526,6 +526,12 @@ body { color: var(--shep-text); }
    the layout pass marks it narrow (as a choice group), never one alone under the others. */
 .shep-seg.__SEG_WHOLE__ .wrap { display: inline-flex !important; flex-wrap: nowrap !important; }
 .shep-seg.__SEG_WHOLE__[__NARROW__] .wrap { flex-direction: column !important; align-items: stretch !important; }
+/* In a bar's group it keeps its labels' width, so the group moves to the next line whole before a
+   label would end in an ellipsis (LR3b: Models' Order read "New…" / "By fa…" at 1550 x 830 once
+   the page's own no-shrink row was deleted); in a line narrower than it, one label a line (above). */
+.shep-bar > .shep-grp > :is(fieldset.shep-seg.__SEG_WHOLE__, .form:has(> fieldset.shep-seg.__SEG_WHOLE__)) {
+  flex: none !important; max-width: 100%;
+}
 
 /* ---------------------------------------------------------------- primary buttons */
 /* White text on every primary button at a contrast of at least 4.5:1, at rest

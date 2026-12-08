@@ -165,7 +165,7 @@ from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, served_checkpoint_sha
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html, progress_on
-from src.webui.style import FIT_LEAST, SAYS_NOTHING, SIDE, STACK
+from src.webui.style import FIT_LEAST, SAYS_NOTHING, SEG_WHOLE, SIDE, STACK
 
 logger = logging.getLogger(__name__)
 
@@ -1972,7 +1972,7 @@ def create_models_page(ctx: Any) -> None:
             plain_html('<span class="shep-bar-lbl">Order</span>', elem_id="shep-mp-order-lbl")
             parts["order"] = gr.Radio(choices=ORDER_CHOICES, value=NEWEST, label="Order",
                                       show_label=False, interactive=False,
-                                      elem_id="shep-mp-order", elem_classes=["shep-seg"],
+                                      elem_id="shep-mp-order", elem_classes=["shep-seg", SEG_WHOLE],
                                       container=False)
             plain_html(help_button("models-ordering", "Order"), elem_id="shep-mp-order-i")
         parts["options"] = plain_html("", elem_id="shep-mp-options",
@@ -2359,7 +2359,10 @@ PAGE_CSS = f"""
    lines beside it at 1550, 1366 and 1280; V-RB2-4: never a squeezed column). */
 {_PAGE} {_LIST} > .shep-model-foot {{
   grid-area: foot; min-height: 0; display: grid !important; margin: 0 !important;
-  grid-template-columns: max-content max-content minmax(0, 1fr);
+  /* Load and Export as wide as their words where the foot holds them, else narrower, their words
+     wrapping inside them (LR3b: as max-content columns they set the foot's least width, 396 px, and
+     the whole page scrolled sideways by 92 px at 320 CSS px). */
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto auto auto auto;
   grid-template-areas: "detail detail detail" "load export xbeside" "reason reason reason"
                        ". xreason xreason" "note note note";
@@ -2385,6 +2388,7 @@ PAGE_CSS = f"""
    1366 and 1280 wide; drawn under Export instead, a line of Export's pushed Load's reason 30 to
    50 px below Load, and the export row, 12 px wider than its cell, ran past the foot's edge.* */
 {_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export {{ grid-area: export; justify-self: start; margin: 12px 0 0 12px; }}
+{_PAGE} {_LIST} > .shep-model-foot > :is(#shep-models-research-load, #shep-mp-export) {{ white-space: normal; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{
   grid-area: xreason; padding: 0 16px 0 12px;
 }}
