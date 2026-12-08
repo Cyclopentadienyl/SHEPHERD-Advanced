@@ -1309,3 +1309,12 @@ options title, the lone-title stand-in, the scroll-cue rules, the box focused un
 walk, the focus walk's cue reader and the walk-independence file. The pages whose cut moved (`after-pages.log`): 7
 passed, Fine-tune's main flow (Tasks in view at the owner's windows and the floor), Settings' Display choice and its
 giving way under Runtime settings, and Data locations' rows. ruff: no finding the base lacks.
+
+**The layout walks on the fix (Q-PROOF-1)**, with `-vv`, compared line by line with the recheck fix tree's record
+(the scratchpad's `evidence/integrate2/logs/lines-rcfix-a.json`, generated ids normalised; `logs/compare-walk-*.txt`):
+the empty walk's 144 lines are the record's, line for line, so its count-only comparison is closed. The first-use
+walk gave the record's 76 and one more, "scroll-relation: #shep-dl-bd (down) does not move under PageDown with …
+summary focused" at 1850 × 960. Read directly (`tools/pd.cjs`, `logs/pd/`): with that summary ("Details ›") focused,
+PageDown takes Data locations to its end three times of three on the fix, as on `d3a9968`; the walk run once more
+gave the record's 76 lines exactly (`logs/compare-walk-firstuse2.txt`). The line was the walk reading the region at
+rest before the key's scroll began, on a machine shared with three other lanes, not the fix.

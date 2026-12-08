@@ -1315,7 +1315,7 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   the pass's length, the edge cue from its computed inset shadow; one token for `fadeAt` and the caret room is left,
   the focus tests at 1x and 2x text checking their outcome), Q-TEST-3 (the new real-app test fails on a band
   reserved on every region: no region would still fade over its reading text), Q-PROOF-1 (the first-use and empty
-  layout walks on this fix, LR1_FINDINGS); Q-DOC-3 (`UI_LEDGER.md`'s OWN-SW10/H01 row) is left to the integration, to keep the
+  layout walks on this fix, line for line the recheck fix tree's record: 76 and 144, LR1_FINDINGS); Q-DOC-3 (`UI_LEDGER.md`'s OWN-SW10/H01 row) is left to the integration, to keep the
   merge clean.
 - **The integration of LR2c/d/g and LR2f** (on `wt/lr`, 2026-12-08; LR1_FINDINGS, "The integration of LR2c/d/g
   and LR2f"). The merged head `b4a9b9b` checked once: the non-browser layer of every unit file changed since `f660010`
