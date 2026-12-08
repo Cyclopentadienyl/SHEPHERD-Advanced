@@ -173,14 +173,14 @@ def test_in_a_browser_each_condition_is_produced_as_its_stop_names_it(tmp_path):
     scale and viewport, Plex loaded and drawing or DejaVu Sans, the default font size 32 px under the
     browser's setting, every declared size doubled under the injected one, WCAG's spacing measured,
     the three stand-ins, the footer's issues), and each stop names how it was produced. Under the
-    browser's text setting the page's px sizes stay as they were (a 14 px label stays 14 px: the
-    known defect LR2h fixes), and the walk's text floor, read relative to the reader's setting (0.875
-    of the default size: 28 px there), finds it as the gate's ``text-floor`` (the review of LR1: a
-    fixed 14 px passed it); the baseline's 14 px text is at its floor. The broken variant: a baseline
-    stop's real readback claimed as a zoom step's is found (its device scale and viewport are the
-    baseline's)."""
+    browser's text setting the page's type follows it since LR2h (the shared sizes in rem): the
+    page's first words are twice the baseline's, and the walk's text floor, read relative to the
+    reader's setting (0.875 of the default size: 28 px there), finds no text under it, where at
+    LR1's base every px size stayed put and was found (F1; the rule's broken and usable variants are
+    `test_the_text_floor_is_read_relative_to_the_readers_setting`'s); the baseline's 14 px text is at
+    its floor. The broken variant: a baseline stop's real readback claimed as a zoom step's is found
+    (its device scale and viewport are the baseline's)."""
     from tests.fixtures.browser import node_with_playwright, ui_findings, walk_state
-    from tests.fixtures.review import GATE
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
@@ -192,14 +192,12 @@ def test_in_a_browser_each_condition_is_produced_as_its_stop_names_it(tmp_path):
     assert [s["condition"] for s in seen] == list(_WALKED)
     assert cf.condition_problems(seen) == []
     by = {s["condition"]: s for s in seen}
-    assert by["text-200"]["read"]["medium"] == "32px" and by["text-200"]["read"]["text"]["size"] == \
-        by["baseline"]["read"]["text"]["size"]
+    px = {name: float(by[name]["read"]["text"]["size"].removesuffix("px")) for name in ("baseline", "text-200")}
+    assert by["text-200"]["read"]["medium"] == "32px" and px["text-200"] == 2 * px["baseline"], px
     floor = {name: ui_findings([by[name]], rules=("text-floor",))      # its stops walked no focus
              for name in ("baseline", "text-200", "text-200-style")}
-    assert floor["text-200"] and all(f["class"] == GATE and "under 28 px" in f["text"] for f in floor["text-200"]), \
-        floor["text-200"]
     assert by["text-200"]["check"]["type"]["floor"] == 28 and by["baseline"]["check"]["type"]["floor"] == 14
-    assert not floor["baseline"] and not floor["text-200-style"], floor
+    assert floor == {"baseline": [], "text-200": [], "text-200-style": []}, floor
     assert all(s["produced"].startswith(cf.BY_NAME[s["condition"]].produced) for s in seen)
     claimed = {**by["baseline"], "condition": "zoom-150", "window": "1850x960"}
     assert any("device scale 1, not 1.5" in line for line in cf.condition_problems([claimed]))

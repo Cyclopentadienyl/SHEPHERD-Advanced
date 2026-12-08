@@ -3896,7 +3896,9 @@ def _page_shell_js():
               .replace("__FOLD__", style.FOLD).replace("__FOLD_ROOM__", style.FOLD_ROOM)
               .replace("__FOLD_FLOOR__", style.FOLD_FLOOR).replace("__FOLDED__", style.FOLDED_ATTR)
               .replace("__FADE_VAR__", style.FADE_VAR)
-              .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS))
+              .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS)
+              .replace("__TOASTS__", style.TOASTS_ATTR).replace("__TOAST_TOP__", style.TOAST_TOP_VAR)
+              .replace("__TOAST_BOTTOM__", style.TOAST_BOTTOM_VAR))
     left = sorted(set(re.findall(r"__[A-Z][A-Z_]*__", script)))
     assert not left, f"the test page's shell script leaves placeholders unfilled: {left}"
     return script
