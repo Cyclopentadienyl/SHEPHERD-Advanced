@@ -1221,7 +1221,7 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
   await page.waitForFunction(__CHIPS_ANSWERED__, null, { timeout: 60000 });
   await page.addStyleTag({ content: '#shep-chips .shep-chip-gpu .shep-chip-text { width: 100vw; }' });
   const out = {};
-  for (const width of [1850, 1366, 1280, 1024, 864, 800]) {
+  for (const width of [1850, 1366, 1280, 1024, 864, 800, 640, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(800);
     out[width] = await page.evaluate(() => {
@@ -1241,7 +1241,11 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
             : (top.id || String(top.className).slice(0, 60) || top.tagName);
         }).filter(Boolean);
       }
-      return { wrapped: document.getElementById('shep-shell').classList.contains('shep-nav-wrapped'),
+      const shellEl = document.getElementById('shep-shell');
+      return { wrapped: shellEl.classList.contains('shep-nav-wrapped'),
+               alone: shellEl.classList.contains('shep-chips-alone'),
+               beside: shellEl.classList.contains('shep-brand-beside'),
+               overX: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
                chips: document.querySelector('#shep-chips .shep-chips').childElementCount, tabs,
                edges: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
                  const r = c.getBoundingClientRect(); return [r.left, r.right]; }),
@@ -1267,13 +1271,15 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     header is one line; at the display floor's 1280 (and 1366) the chips and
     Settings go onto a second line; a landscape window under the display
     floor's width stacks at its own width (1024; R-ARR, the owner's D11 of
-    2026-11-24), and one under the stacked floor's (800) is drawn as at that
-    floor (864). At each, each area tab is what
-    ``document.elementsFromPoint`` finds first at its centre and corners, the
-    chips never over it; every chip is inside the frame and on one line, its
-    words whole or ended at its own cap (the titled ellipsis). The chips'
-    line of their own and their wrapping among themselves served windows
-    under 480 px only and are retired with the floor."""
+    2026-11-24), and so does every window under it, 800, 640 and 320 CSS px
+    included (LR2g: 800 was drawn as at the stacked floor, 864). At each, each
+    area tab is what ``document.elementsFromPoint`` finds first at its centre
+    and corners, the chips never over it, and the page never scrolls sideways;
+    every chip is inside the frame, its words whole or ended at its own cap
+    (the titled ellipsis), and the chips share one line while their line holds
+    them beside Settings; at 320 their line cannot (LR2g's ``shep-chips-alone``:
+    the chips take the line whole, one under another, Settings under them), and
+    the brand takes a line of its own above the area switch."""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1293,15 +1299,17 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
     assert seen["1280"]["wrapped"] is True and seen["1850"]["wrapped"] is False
-    assert seen["800"] == seen["864"], (seen["800"], seen["864"])
-    assert seen["1024"]["frame"] <= 1024 < seen["1280"]["frame"], (seen["1024"], seen["1280"])
+    assert seen["1850"]["beside"] is True and seen["320"]["beside"] is False
+    assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
     for width, facts in seen.items():
         assert facts["chips"] > 0, width
+        assert abs(facts["frame"] - int(width)) <= 1 and facts["overX"] <= 0, (width, facts["frame"], facts["overX"])
         for tab, covered in facts["tabs"].items():
             assert covered == [], (width, tab, covered)
         for left, right in facts["edges"]:
             assert 0 <= left and right <= facts["frame"], (width, facts["edges"])
-        assert len({chip["top"] for chip in facts["chipWords"]}) == 1, (width, facts["chipWords"])
+        if not facts["alone"]:
+            assert len({chip["top"] for chip in facts["chipWords"]}) == 1, (width, facts["chipWords"])
         for chip in facts["chipWords"]:
             assert chip["whole"] or chip["capped"], (width, chip)
 
@@ -2694,7 +2702,7 @@ def test_one_layout_decision_keys_every_style_sheet_and_no_window_size_gate_is_l
     assert "document.documentElement.getAttribute('data-shep-layout') === 'side'" in training_console._BANNER_JS
     js = shell.SHELL_HEAD
     assert f"var LAYOUT = '{LAYOUT_ATTR}'" in js and f"SHORT_BELOW = {SHORT_BELOW}" in js
-    assert "var side = w > h && w >= FLOOR_W && sideFits(shownTab());" in js
+    assert "return {side: w > h && w >= FLOOR_W && sideFits(shownTab()), w: w, h: h};" in js
     assert "want = a.side ? 'side' : 'stack';" in js
     assert "root.toggleAttribute(SHORT, a.h < SHORT_BELOW)" in js
     # Each panel's minimum read in px whatever unit its page writes (M4, the UI sweep of
@@ -2717,49 +2725,43 @@ def test_one_layout_decision_keys_every_style_sheet_and_no_window_size_gate_is_l
         assert not stale.search(path.read_text(encoding="utf-8")), path
 
 
-def test_one_display_floor_is_read_by_the_layout_pass_and_the_frame_alone():
-    """**The display floor** (the owner's decision of 2026-11-23): one pair of constants,
-    `style.FLOOR_WIDTH` and `style.FLOOR_HEIGHT`, and since the owner's decision on portrait
-    windows the stacked arrangement's, `style.STACK_FLOOR_WIDTH`, read by the shell's layout pass
-    and the frame's style only. The pass decides every mark on the window's inner size raised to
-    the floor of the arrangement chosen (``area()``: the only place it reads the window's size,
-    beside the scrollbar's room `sideFits` counts back; R-ARR, the owner's D11 of 2026-11-24: a
-    window wider than tall is side by side at the display floor's width or more where the page
-    fits, the display floor in both axes; any other window stacks, the stacked floor's width and
-    no height floor, so neither a 1080p screen turned upright nor a landscape window under 1280
-    is raised to 1280 and scrolled sideways), and the frame keeps that floor's width below it (its ``min-width``, from
-    the width the pass writes; side by side its height, never under the floor's) while the document
-    scrolls (side by side the root scrolls, so a frame larger than the window can be reached).
-    No page names the floor, and no media query on the window's size decides anything. What
-    the browser draws below the floor is the layout walk's (`test_every_page_of_every_state_has_
-    no_layout_finding`: below the floor every mark is the floor's and the document scrolls)."""
+def test_no_minimum_size_draws_the_page_larger_than_its_window():
+    """**No minimum size draws the page larger than its window** (LR-S O3, O5; LR2g). The display
+    floor (`style.FLOOR_WIDTH` x `FLOOR_HEIGHT`, the owner's decision of 2026-11-23) only says
+    where a window wider than tall tries side by side (R-ARR, the owner's D11 of 2026-11-24:
+    at the display floor's width or more, where the page fits; ``area()``, the only place the
+    layout pass reads the window's size, beside the scrollbar's room `sideFits` counts back). It
+    is never a draw floor: every mark is decided on the window's own inner size, the frame keeps
+    no ``min-width`` of a floor's (the stacked floor `STACK_FLOOR_WIDTH`, 864 px, and the width
+    the pass wrote for the frame, ``FLOOR_VAR``, are gone), and side by side the frame is the
+    window's height, never a floor's (``max(100vh, 720px)`` drew a 640 px window 720 px tall, the
+    document scrolling around the areas' regions: LR1's R1). No page names the floor, and no
+    media query on the window's size decides anything. What the browser draws at 320 CSS px and
+    under the floor's height is `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height`'s."""
+    from src.webui import style
     from src.webui.app import dashboard_head
-    from src.webui.style import FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, SHELL_CSS, STACK_FLOOR_WIDTH
+    from src.webui.style import FLOOR_WIDTH, SHELL_CSS
 
     js = shell.SHELL_HEAD
-    assert (f"var FLOOR_W = {FLOOR_WIDTH}, FLOOR_H = {FLOOR_HEIGHT}, STACK_FLOOR_W = {STACK_FLOOR_WIDTH}, "
-            f"FLOOR_VAR = '{FLOOR_VAR}';") in js
-    # The floor of the arrangement chosen (R-ARR): side by side is tried only by a window wider
-    # than tall at the display floor's width or more, where the page fits; else stacked, the
-    # stacked floor's width and no height floor. The layout pass writes its width for the frame.
+    assert f"var FLOOR_W = {FLOOR_WIDTH};" in js
+    assert not hasattr(style, "STACK_FLOOR_WIDTH") and not hasattr(style, "FLOOR_VAR")
+    assert "FLOOR_H" not in js and "STACK_FLOOR" not in js and "--shep-floor-w" not in js + SHELL_CSS
+    # Side by side is tried only by a window wider than tall at the display floor's width or more,
+    # where the page fits; the area every mark is decided on is the window's own.
     assert "var w = window.innerWidth, h = window.innerHeight;" in js
-    assert "var side = w > h && w >= FLOOR_W && sideFits(shownTab());" in js
-    assert "return side ? {side: true, w: Math.max(w, FLOOR_W), h: Math.max(h, FLOOR_H), floor: FLOOR_W}" in js
-    assert ": {side: false, w: Math.max(w, STACK_FLOOR_W), h: h, floor: STACK_FLOOR_W};" in js
-    assert "root.style.setProperty(FLOOR_VAR, a.floor + 'px')" in js
+    assert "return {side: w > h && w >= FLOOR_W && sideFits(shownTab()), w: w, h: h};" in js
+    assert "Math.max(w, FLOOR_W)" not in js and "Math.max(h, FLOOR_H)" not in js
     # The window's size is read in area() and, for the scrollbar's room, in sideFits only; its
     # height also by the toasts' place over the footer (`viewBottom`, LR2b: a fixed overlay's
     # place, which marks no layout).
     assert js.count("window.innerWidth") == 2 and js.count("window.innerHeight") == 2, js.count("window.inner")
     assert "function viewBottom() { return window.innerHeight; }" in js
     assert "var root = document.documentElement, a = area(), want = a.side ? 'side' : 'stack';" in js
-    assert f"gradio-app {{ min-width: calc(var({FLOOR_VAR}, {FLOOR_WIDTH}px) - (100vw - 100%)); }}" in SHELL_CSS
-    assert STACK_FLOOR_WIDTH <= 1080 < FLOOR_WIDTH        # a 1080p screen turned upright needs no sideways scroll
+    assert "gradio-app { min-width" not in SHELL_CSS
     frame = side(SHELL_CSS)
     assert "& { height: 100%; overflow: auto; }" in frame and "& body { height: 100%; overflow: visible; }" in frame
-    assert f"& gradio-app {{ height: max(100vh, {FLOOR_HEIGHT}px);" in frame
-    assert f".gradio-container {{ height: max(100vh, {FLOOR_HEIGHT}px);" in frame
-    assert "100vh;" not in frame                  # never the window's height alone
+    assert "& gradio-app { height: 100vh;" in frame and ".gradio-container { height: 100vh;" in frame
+    assert "max(100vh" not in SHELL_CSS
     head = dashboard_head()
     assert not re.search(r"@media[^{]*(width|height)", head), re.findall(r"@media[^{]*", head)
     assert not re.search(r"@media[^{]*orientation", head), re.findall(r"@media[^{]*", head)
@@ -3066,31 +3068,27 @@ def test_one_layout_decision_at_every_size_and_back(ui_walk):
       ``style.SHORT_BELOW``) only denser, ``data-shep-short``; side by side,
       the panels on one line and none narrower than its minimum, and the page
       itself never scrolls;
-    - at or above the floor, never a horizontal page scroll;
-    - below the floor (1280 x 640): the decision and the short flag are the
-      floor's (1280 x 720) and the document scrolls down, the layout drawn as
-      at the floor, never shrunk to the window;
+    - never a horizontal page scroll;
+    - under the floor's height (1280 x 640; LR-S O3, O5, LR2g): drawn at its
+      own size, side by side and short as the floor (1280 x 720) is, and the
+      page itself never scrolls (each area's region takes what is left);
     - back at 1850 x 960, the same as the first time; there the Training run
       bar is one row (R-38).
     Nothing covering a focused control, at every size, is the shared check's
     (`test_every_page_at_every_size_passes_the_ui_measurement_check`)."""
-    from tests.fixtures.browser import at_floor, effective_size, floor_size
+    from tests.fixtures.browser import floor_size
 
     fw, fh = floor_size()
     floors = {s["page"]: s["extra"] for s in ui_walk if s["size"] == f"{fw}x{fh}" and not s.get("open")}
     for s in ui_walk:
         where, facts = (s["size"], s["page"]), s["extra"]
         w, h = (int(n) for n in s["size"].split("x"))
-        ew, eh = effective_size(s["size"])
-        assert facts["short"] == (eh < 900), (where, facts)
+        assert facts["short"] == (h < 900), (where, facts)
         want = "side" if w > h and w >= fw and facts["need"] <= facts["width"] + 0.5 else "stack"
         assert facts["layout"] == want, (where, facts)
-        if not at_floor(s["size"]):
+        if h < fh and w >= fw:
             floor = floors[s["page"]]
             assert (facts["layout"], facts["short"]) == (floor["layout"], floor["short"]), (where, facts, floor)
-            assert (facts["overX"] > 0) == (w < ew), (where, facts)
-            assert h >= eh or facts["overY"] > 0 or facts["layout"] == "stack", (where, facts)
-            continue
         assert facts["overX"] == 0, (where, facts)
         if want == "side":
             assert facts["need"] <= facts["width"] + 0.5, (where, facts)
@@ -3886,8 +3884,7 @@ def _page_shell_js():
               .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
               .replace("__LAYOUT__", style.LAYOUT_ATTR).replace("__SHORT__", style.SHORT_ATTR)
               .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
-              .replace("__FLOOR_W__", "1280").replace("__FLOOR_H__", "720")
-              .replace("__STACK_FLOOR_W__", str(style.STACK_FLOOR_WIDTH)).replace("__FLOOR_VAR__", style.FLOOR_VAR)
+              .replace("__FLOOR_W__", "1280")
               .replace("__DEFAULT__", shell.DEFAULT_RESEARCH_PAGE).replace("__KEPT__", shell.KEPT_PAGE)
               .replace("__FIT__", style.FIT).replace("__FIT_WIDE__", style.FIT_WIDE)
               .replace("__NARROW__", style.NARROW_ATTR).replace("__SEG_WHOLE__", style.SEG_WHOLE)
@@ -4845,22 +4842,21 @@ def ui_walk_empty(tmp_path_factory):
 
 
 def _state_walk_holds_the_shells_rules(seen, gpu_words):
-    from tests.fixtures.browser import UI_PAGES, effective_size, floor_size, layout_problems
+    from tests.fixtures.browser import UI_PAGES, floor_size, layout_problems
     from tests.fixtures.review import finding, record
 
     assert {s["page"] for s in seen} == set(UI_PAGES)
     for s in seen:
         assert s["extra"]["gpu"] == gpu_words, s["extra"]
-        # One header line wherever it is drawn at least as wide as the display floor, below the
-        # floor included (drawn as at the floor). A portrait window narrower than that (the
-        # stacked arrangement's floor, the owner's decision of 2026-11-23) has its chips and
-        # Settings on the header's second line, the header's own wrap. One line is a preference
+        # One header line wherever the window is at least as wide as the display floor. A
+        # window narrower than that has its chips and Settings on the header's second line, the
+        # header's own wrap (and at 320 CSS px its brand on a line of its own, LR2g). One line is a preference
         # of shape (the PLAN's §5.2, LR1f): a header that wraps is reported, with its stop's
         # screenshot, never failed; nothing drawn over its controls, words included, is the gate's
         # (``overlap``, which judges the header since the review of LR1: under doubled type the
         # brand was drawn over the area switch and no rule saw it), and so is each chip whole
         # (``chain-break``, read from the chips' markup).
-        if effective_size(s["size"])[0] >= floor_size()[0] and s["extra"]["wrapped"]:
+        if int(s["size"].split("x")[0]) >= floor_size()[0] and s["extra"]["wrapped"]:
             record([finding("shape-pin", "the header is not on one line at or above the display floor's width",
                             where=f"{s['page']} {s['size']}", stop=s)])
         assert "layout" in s["check"] and s["check"]["layout"]["tabs"] is not None \
@@ -6793,7 +6789,7 @@ def test_the_layout_problems_hold_in_view_at_every_window_and_tab_groups_whole(m
                   {"lines": lines, "seps": [], "others": [], "focusable": []}}
         return {"size": size, "page": "settings", "check": {"layout": layout}}
 
-    from src.webui.style import STACK_FLOOR_WIDTH as sw
+    sw = 864                                    # the retired stacked floor's width, as a window
 
     fw, fh = floor_size()
     cut = ["#x \"Apply\" drawn 40 px under the window"]
@@ -6833,49 +6829,53 @@ def test_the_layout_problems_hold_in_view_at_every_window_and_tab_groups_whole(m
         "#x span.shep-stage in the tablist"], bad
 
 
-def test_the_floor_rule_holds_its_at_floor_branch_and_retires_the_one_below():
-    """``floor`` (the owner's decisions of 2026-11-23; `browser.layout_problems`), as LR1a leaves
-    it (LR-S O3 and O5, the PLAN's §5.2): at or above the floor of the arrangement its window
-    takes (`browser.effective_size`, `browser.at_floor`) it finds a document that scrolls
-    sideways, and side by side one that scrolls at all (the frame scrolls); a stacked page
-    scrolls down. Its branch below the floor, which required a window under it to be drawn as at
-    the floor (the marks, the frame and the document's scroll of the stop at the area it is
-    drawn at), and its stacked floor's are retired from the gate, their replacement (no window
-    drawn larger than itself, the 320 CSS px reflow) LR2g's: a stop below its floor is no floor
-    finding, whatever it draws."""
-    from src.webui.style import STACK_FLOOR_WIDTH as sw
-    from tests.fixtures.browser import effective_size, floor_size, layout_problems
+def test_the_floor_rule_holds_every_window_at_its_own_size():
+    """``floor``, the frame's rule (`browser.layout_problems`), rewritten by LR2g for LR-S O3 and O5
+    (the PLAN's §5.2): **no window is drawn larger than itself**. At every window, under the
+    display floor's height and at the 320 CSS px reflow included, it finds a frame drawn wider than
+    its window (or, side by side, taller), a document that scrolls sideways, side by side one that
+    scrolls at all (the frame scrolls: two vertical layers in one place), and anything fixed or
+    sticky that covers more than half the window. A stacked page scrolls down. Its old branch below
+    the floor, which required a window under it to be drawn as at the floor with the document
+    scrolling (``browser.effective_size``, ``at_floor``), is gone with the floors: what it required
+    is now a finding (the base's 1280 x 640, drawn 720 px tall, its document scrolling by 80 px;
+    the reflow drawn 864 px wide at the stacked floor and scrolled sideways by 544 px)."""
+    from tests.fixtures.browser import floor_size, layout_problems
 
     fw, fh = floor_size()
-    assert effective_size(f"{fw}x640") == (fw, fh) and effective_size(f"{fw}x{fh}") == (fw, fh)
-    assert effective_size("1100x1050") == (1100, 1050) and effective_size("800x600") == (sw, 600)
 
-    def stop(size, *, layout="side", frame=(fw, fh), scroll=(0, 0)):
-        facts = {"layout": layout, "short": True, "header": ["shep-x"], "marked": [],
-                 "frame": list(frame), "scroll": list(scroll)}
+    def stop(size, *, layout="side", frame=None, scroll=(0, 0), stuck=None):
+        w, h = (int(n) for n in size.split("x"))
+        facts = {"layout": layout, "frame": list(frame or (w, h)), "window": [w, h], "scroll": list(scroll),
+                 "stuck": stuck}
         return {"size": size, "page": "models", "check": {"layout": {}, "floor": facts}}
 
     floor = f"{fw}x{fh}"
-    good = [stop(floor), stop("1850x960", frame=(1850, 960)),
+    good = [stop(floor), stop("1850x960"), stop(f"{fw}x640"),
             stop("1440x1600", layout="stack", frame=(1440, 3000), scroll=(0, 1400)),
-            stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(0, 1080)),
-            stop("1100x1050", layout="stack", frame=(1100, 2000), scroll=(0, 950))]
+            stop("1100x1050", layout="stack", frame=(1100, 2000), scroll=(0, 950)),
+            stop("800x600", layout="stack", frame=(800, 2000), scroll=(0, 1400)),
+            stop("320x180", layout="stack", frame=(320, 1500), scroll=(0, 1320),
+                 stuck={"name": "#shep-x .toast-wrap", "position": "fixed", "share": 0.2})]
     assert layout_problems(good, rules=("floor",)) == []
-    scrolled = layout_problems([stop(floor, scroll=(12, 30)), stop("1850x960", frame=(1850, 960), scroll=(0, 4)),
-                                stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(16, 1080)),
-                                stop("1100x1050", layout="stack", frame=(fw, 2000), scroll=(180, 950))],
-                               rules=("floor",))
-    assert scrolled == [f"{floor} models: floor: the document scrolls sideways by 12 px",
-                        f"{floor} models: floor: side by side, the document scrolls by 30 px (the frame scrolls)",
-                        "1850x960 models: floor: side by side, the document scrolls by 4 px (the frame scrolls)",
-                        "1080x1920 models: floor: the document scrolls sideways by 16 px",
-                        "1100x1050 models: floor: the document scrolls sideways by 180 px"], scrolled
-    # Retired: below its floor, a window drawn smaller than the floor's, with other marks, a
-    # document that scrolls or not, and a stop with no stop at its area to compare, are none.
-    below = [stop(f"{fw}x640", layout="stack", frame=(fw, 640)), stop(f"{fw}x600", scroll=(0, 120)),
-             stop("800x600", layout="stack", frame=(800, 2000), scroll=(64, 1400)),
-             stop(f"{sw - 64}x{2 * sw}", layout="stack", frame=(sw - 64, 3 * sw))]
-    assert layout_problems(below, rules=("floor",)) == []
+    found = layout_problems([stop(floor, scroll=(12, 30)), stop("1850x960", scroll=(0, 4)),
+                             stop(f"{fw}x640", frame=(fw, fh), scroll=(0, 80)),
+                             stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(16, 1080)),
+                             stop("320x180", layout="stack", frame=(864, 1500), scroll=(544, 1320)),
+                             stop("320x180", layout="stack", frame=(320, 1500), scroll=(0, 1320),
+                                  stuck={"name": "#hd", "position": "sticky", "share": 0.62})],
+                            rules=("floor",))
+    assert found == [f"{floor} models: floor: the document scrolls sideways by 12 px",
+                     f"{floor} models: floor: side by side, the document scrolls by 30 px (the frame scrolls)",
+                     "1850x960 models: floor: side by side, the document scrolls by 4 px (the frame scrolls)",
+                     f"{fw}x640 models: floor: the frame is drawn {fw} x {fh} px in a {fw} x 640 window: "
+                     "larger than its window",
+                     f"{fw}x640 models: floor: side by side, the document scrolls by 80 px (the frame scrolls)",
+                     "1080x1920 models: floor: the document scrolls sideways by 16 px",
+                     "320x180 models: floor: the frame is drawn 864 x 1500 px in a 320 x 180 window: "
+                     "larger than its window",
+                     "320x180 models: floor: the document scrolls sideways by 544 px",
+                     "320x180 models: floor: #hd (sticky) covers 62 % of the window"], found
 
 
 def test_the_floor_rule_reads_side_by_side_as_drawn_and_holds_the_claim(l7_rules_seen, monkeypatch, tmp_path):
@@ -6913,9 +6913,9 @@ def test_the_sideways_rule_is_the_frames_relation_at_every_window():
     ``relations`` (`test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangement`).
     It holds at every window, under the floor too: a table that loses its rows' identity is so at
     any size."""
-    from src.webui.style import STACK_FLOOR_WIDTH as sw
     from tests.fixtures.browser import layout_problems
 
+    sw = 864                                    # the retired stacked floor's width, as a window
     stops = [{"size": size, "page": "x", "check": {"layout": {}},
               "relations": {"sideways": ["#t loses its rows' identity"]}}
              for size in ("1280x720", "1280x640", f"{sw - 1}x{2 * sw}")]
@@ -7985,14 +7985,14 @@ def test_a_rule_asked_of_a_probe_the_stop_turned_off_is_an_error_never_a_pass():
 
 
 #: R-ARR's windows and what each takes (the owner's D11 of 2026-11-24, the spec's table): the
-#: arrangement, and whether the frame is drawn at the stacked floor's width (a window under it).
+#: arrangement each takes; every one is drawn at its own size (LR2g).
 _ARR_WINDOWS = (((1850, 960), "side"), ((1280, 720), "side"), ((1280, 640), "side"), ((1233, 640), "stack"),
                 ((1100, 1050), "stack"), ((1050, 1100), "stack"), ((800, 600), "stack"))
-#: What a window draws: the arrangement, the frame's width and how far the document scrolls sideways.
+#: What a window draws: the arrangement, the frame's size and how far the document scrolls each way.
 _ARR_JS = r"""() => {
-  const se = document.scrollingElement, app = document.querySelector('gradio-app');
-  return { layout: document.documentElement.getAttribute('data-shep-layout'),
-           frame: app.getBoundingClientRect().width, overX: se.scrollWidth - se.clientWidth };
+  const se = document.scrollingElement, app = document.querySelector('gradio-app').getBoundingClientRect();
+  return { layout: document.documentElement.getAttribute('data-shep-layout'), frame: app.width,
+           height: app.height, overX: se.scrollWidth - se.clientWidth, overY: se.scrollHeight - se.clientHeight };
 }"""
 
 
@@ -8003,10 +8003,11 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
     scrolled 180 px sideways, where its portrait twin (1050 x 1100) stacked with no sideways
     scroll. Now a window wider than tall is side by side only at the display floor's width or
     more and where the page fits; else it takes the stacked arrangement at its own width, with
-    no sideways scroll, and only a window under the stacked floor's width (800 x 600) is drawn at
-    that floor and scrolled sideways by what it lacks. Height never changes the arrangement
-    (1280 x 640 is side by side, drawn at the floor's height). Settings at first use."""
-    from src.webui.style import STACK_FLOOR_WIDTH
+    no sideways scroll, a window under the old stacked floor's width (800 x 600) included: at the
+    base it was drawn 864 px wide and scrolled sideways by what it lacked (LR-S O3, O5; LR2g).
+    Height never changes the arrangement: 1280 x 640 is side by side, drawn at its own height
+    with the page not scrolling (it was drawn 720 px tall, its document scrolling). Settings at
+    first use."""
     from tests.fixtures.browser import node_with_playwright, walk_state
 
     if node_with_playwright() is None:
@@ -8016,11 +8017,9 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
     for ((w, h), want), stop in zip(_ARR_WINDOWS, seen):
         got = stop["extra"]
         assert got["layout"] == want, (stop["size"], got)
-        if w >= STACK_FLOOR_WIDTH:
-            assert got["overX"] <= 0 and abs(got["frame"] - w) <= 1, (stop["size"], got)
-        else:
-            assert abs(got["frame"] - STACK_FLOOR_WIDTH) <= 1, (stop["size"], got)
-            assert abs(got["overX"] - (STACK_FLOOR_WIDTH - w)) <= 1, (stop["size"], got)
+        assert got["overX"] <= 0 and abs(got["frame"] - w) <= 1, (stop["size"], got)
+        if want == "side":
+            assert got["overY"] <= 0 and abs(got["height"] - h) <= 1, (stop["size"], got)
 
 
 @pytest.mark.parametrize("state", ["first_use", "empty", "configured", "read_only"])
@@ -9231,7 +9230,7 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     upload on 2026-12-02.)"""
     import os
 
-    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, UI_RULES_UNFOCUSED, at_floor,
+    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, UI_RULES_UNFOCUSED,
                                         focus_measured, layout_problems, ui_problems, walk_ui)
     from tests.fixtures.datasets_states import FOCUS_SIZES, state_stops, use_state, views
 
@@ -9242,9 +9241,9 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
         stops = state_stops(state, LAYOUT_SIZES, read_only=read_only, found=found)
         seen = walk_ui(datasets_served["page"], tmp_path, stops, shots=shots,
                        extra_js=_DS_FACTS_JS, headers=READ_ONLY_HEADERS if read_only else None)
-    # The shared check at every window at or above the display floor; under it the page is
-    # drawn as at the floor and the document scrolls by design (the layout rules' ``floor``).
-    floor = [s for s in seen if at_floor(s["size"])]
+    # The shared check at every window: no window is drawn larger than itself (LR2g), so the one
+    # under the floor's height is held too (it was drawn as at the floor, its document scrolling).
+    floor = seen
     # Its views walk no focus, its focus stops do (`datasets_states.state_stops`): each asked the
     # rules it measured (the recheck of LR1, R2-PROBE-1).
     problems = (ui_problems([s for s in floor if focus_measured(s)])
