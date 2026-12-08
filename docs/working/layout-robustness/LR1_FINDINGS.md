@@ -1144,3 +1144,58 @@ outside the slot lock; their lines were the known ones above.
 **Not run, limits.** Firefox; a screen reader (A11Y-1); real browser zoom; GB10. On the pair rule: the Datasets
 states, package states, build, controls and Sources' walks (at the merged head they ran with the rule that measured
 every drawn pair, so the pair rule can only take cross-region lines from them).
+
+## LR3b, Models search and detail, Results and Compare (`wt/lr3b`, 2026-12-08)
+
+*The Models pilot on `df0c96d` (LR2's shared roots, LR-S2). Chromium only; Plex unless named. Each defect reproduced at
+the base first (the base code with the new tests: `evidence/lr3b/bv`, `logs/before_*`), fixed at the shared root or
+the page, and held by one regression that fails before and passes after. The evidence is the scratchpad's
+`evidence/lr3b/` (`PROGRESS.md`, `logs/`, `shots/`, `walk1/`).*
+
+| Item | Reproduced at the base | Fix | Regression (fails before, passes after) |
+|---|---|---|---|
+| DR-1 (P1, the owner's D1) | a disease fine-tune chosen By family: "Test this model ›" at y 779 to 803 under a detail body ending at 689 (1550 × 830) | Family, Encoder and Relation to the paper into the detail's one "Details ›" | `test_test_this_model_is_in_view_with_a_fine_tune_chosen_by_family` (1550 × 830, 1850 × 960) |
+| DR-7 | Compare's frame read as the "region" form, a second vertical region in the detail | the shared frame's "x" form; Compare's box, cue, bar, script and pinned column, the Results shade, `NOT_REGION`'s entry and the walk's words-cue exemption deleted | `test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach` (rewritten B72-C3 pin) |
+| DR-13 | Clear 29 px tall in 14 px type beside 39 px, 15 px secondary buttons; at 320 it dropped alone under the box | the shared secondary button; a narrow group's field gives way to its box's floor first | `test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_browser` (adds 320 × 568 and Clear's form) |
+| DR-6 | the Parent row's run words plain text ("2026-11-" / "28 10:15") | `whole_words`, `run_words_html`; the page and tree copies deleted | `test_the_parents_run_words_part_only_between_its_date_and_time`, `test_a_node_keeps_its_start_time_whole_…` |
+| DR-12 | the empty list's place plain words | one `renderers.Unit` | `test_the_empty_folders_next_step_keeps_its_gui_place_one_unit` |
+| §6 "Reloaded." | a green box kept in the page after the reload | a Success toast; the confirmation closes | `test_confirm_returns_the_phase_and_the_served_model_changed_token` |
+| R6 (Compare's tokens) | a run id broke after its hyphens, a code after its separators | `renderers.name_pieces_html`, `token_html` | `test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper` |
+
+| Order's labels cut (found by the after-shots, from DR-13's deletion of the page's no-shrink row) | "New…" / "By fa…" at 1536 × 864 and 1550 × 830 | Order a `SEG_WHOLE` segment; in a bar group it keeps its labels' width, the group wrapping whole | the first-use test's `orderCut` (fails at `22d3522`) |
+| The page 412 px wide at 320 CSS px (every Models state; `page-sideways` 92 px at M1_foot, reflow-320) | the base shots' document width 412 at 320 × 568 | the foot's Load and Export columns `minmax(0, max-content)`, their words wrapping | the first-use test's page width at 320 × 568 |
+
+**The walk** (`tools/pilot_lr3b.py`, `walk1/stops.json`; 15 stops: M1_foot at the baseline 1850 × 960 and 1550 ×
+830, reflow-320 and text-200; G2_parent 1550 × 830; T1_results at the baseline, DejaVu 1280 × 720 and zoom 200 %;
+C1_compare at the baseline and DejaVu 1550 × 830; C1_compare at reflow-320 timed out choosing its results). Gate lines
+left: `help-on-page` at every stop (H1, left); `page-sideways` and `floor` at M1_foot 320 (fixed above, after the
+walk); `adjacency` at M1_foot text-200 (Load and "No usable GPU here" not seen together; the E.7 foot, left);
+`sideways-scroll` in DejaVu only (X1, below). **C1**: not reproduced; no `scroll-cue` line at any Compare stop once its
+box went. **X1**: in IBM Plex no row loses its name (T1_results 1850 × 960 and 1280 × 720, C1_compare); in DejaVu
+Sans (T1_results 1280 × 720, C1_compare 1550 × 830) the probe (`shots/probe_x1`) shows a real loss, not the walk's
+vertical reading: the frame (444 px) does not pin the identity cell, whose least width (232 px) is set by "Measured
+on another server", the line SPEC I.12 item 13 keeps whole.
+
+**EXEMPT-1, a trade-off for the owner.** Chosen form: Results' identity cell at its least width (`width: 1px` on
+`td.shep-rs-name`), its name wrapping at its date, its time and its fingerprint, so that wherever the cell's widest
+unbreakable line is under half the frame, the frame pins it and a row scrolled sideways keeps its name. With a result
+measured on another server that widest line is "Measured on another server", which SPEC I.12 item 13 keeps on one
+line: in IBM Plex the cell stays under half the frame at 1280 × 720 and is pinned (no `sideways-scroll` line); in
+DejaVu Sans it is 232 of 444 px at 1280 × 720, just over half, so it is not pinned there and those rows lose their
+names sideways (X1). The owner's choice: let that line wrap in the Results cell (the column is then pinned in DejaVu
+too), or keep it whole and accept X1 in DejaVu at 1280 × 720. The other form considered, a cell capped under half the
+frame, would cut that same line. Before and after: `shots/before/models_results_*.png`,
+`shots/after3/models_results_*.png`; DejaVu: `shots/probe_x1/`.
+
+**Shared changes** (generic, no page code): style.py, a `SEG_WHOLE` segment in a bar group keeps its labels'
+width; a multiselect's chips break at spaces only; a narrow bar
+group's text field gives way to its floor before its buttons leave the line; the search row's own `nowrap` rules
+deleted (it is a bar group); a group with a bar label centred on its control; the table frame's comment. shell.py,
+`NOT_REGION` loses Compare's bar. browser.py, the walk's words-cue exemption and its class deleted.
+
+**Left, with the reason** (the owner's time priority; none named by the owner or P1): H1, Recorded results' note
+drawn as its help (`help-on-page`); moving the E.7 foot onto the shared bar, A1 to A5 (models_page.py:2362-2396)
+and the text-200 adjacency line; the export
+aside's best-weights line and models_page.py:2426; T1 (Load's phrase meets an ⓘ) and N1 (Compare's chooser in
+portrait); `test_every_models_package_state_has_no_layout_finding`, which now walks C1_compare, was not run here
+(it fails at the base on H1). Not run: Firefox, real zoom, a screen reader, GB10.

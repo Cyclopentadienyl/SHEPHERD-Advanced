@@ -1281,6 +1281,37 @@ after the owner confirms the pilots' direction** there.
   Results' identity cell is half its frame or more at 1280 × 720 in DejaVu Sans, so §2 leaves it unpinned and its rows
   lose their names sideways: this step chooses the form (an identity cell capped under half the frame, its fingerprint
   wrapping under the date, or another form the owner prefers).)*
+  *(2026-12-08, as built on `wt/lr3b`: **DR-1**: the detail's Family, Encoder and Relation to the paper rows moved
+  into its one "Details ›" (first there; the family follows from the Parent row, the encoder is the title's
+  architecture), so with a disease fine-tune chosen By family the record line and "Test this model ›" lie inside the
+  unscrolled detail at 1550 × 830 and 1850 × 960 (a browser regression; the after-shots). **DR-7**: Results and
+  Compare are the shared table frame in the form the layout pass gives them (sideways, the "x" form, inside the
+  detail's one region; its cue, focus stop and identity pin); deleted: Compare's bounded box and container query,
+  `SCROLL_CUE`/`COMPARE_JS` and their CSS, Compare's own pinned column, the Results shade, `NOT_REGION`'s entry
+  (shell.py), the walk's words-cue exemption and its class (browser.py); Compare added to `models_states.VIEWS`
+  (`C1_compare`) and to the Models pilot's states; the B72-C3 nesting pin (test_webui_shell.py) rewritten to the
+  relation (the "x" form, no vertical region of its own, a cue and a focus stop). **R6**: Compare's
+  `_TOKEN_BREAKS`, `_run_id_html` and `_breakable` replaced by `renderers.name_pieces_html`/`token_html`.
+  **DR-13**: Clear is the shared secondary button and, in a narrow bar group, the search field gives way to its
+  text box's floor before Clear leaves its line; models_page.py's search basis and Order's `nowrap` row deleted.
+  **DR-6**: the Parent, family and recorded-parent run words and Compare's training runs drawn by `whole_words` and
+  `run_words_html`; `_run_unit_html` and the tree's and graph's `nowrap` copies deleted; a multiselect's chips
+  break at spaces only. **DR-12**: the empty list's GUI place one `renderers.Unit`. **§6**: Load's "Reloaded." is a
+  Success toast and the confirmation closes. **EXEMPT-1**: chosen form: the identity cell at its least width, its
+  name wrapping at its date, time and fingerprint, so the frame pins it wherever its widest line is under half the
+  frame; a trade-off for the owner (LR1_FINDINGS' LR3b section). **C1** not reproduced (no cue finding at C1_compare once
+  Compare's box went); **X1** gone in Plex, and traced in DejaVu Sans: a real loss, not the walk's reading, the
+  identity cell's least width (232 of a 444 px frame at 1280 × 720) set by "Measured on another server", a line SPEC
+  I.12 item 13 keeps whole, so the frame does not pin it (the owner's choice, LR1_FINDINGS). Found by the after-shots
+  and fixed: Order's labels ellipsized once the page's no-shrink row went (now `SEG_WHOLE`, kept whole in a bar
+  group), and the foot's max-content Load and Export made every Models state 412 px wide at 320 (their columns may
+  now be narrower than their words). Pins: `_LOAD_REASON_JS`'s width and lines and
+  the optional columns per window to visual review. **Left** (the owner's time priority, none named by the owner
+  or P1): H1 (Recorded results' note drawn as its help), moving the E.7 foot onto the shared bar and A1 to A5
+  (models_page.py:2362-2396; under the browser's 200 % text Load and its phrase are not seen together), the export
+  aside's best-weights line and 2426, T1 and N1, C1_compare at 320 × 180 (the walk's choice of two results timed
+  out there; Compare is reached at 320 × 568 in the after-shots); the models export walk
+  (`test_every_models_package_state_has_no_layout_finding`, which now walks C1_compare) was not run here.)*
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and
