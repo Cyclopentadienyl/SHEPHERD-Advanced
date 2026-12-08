@@ -1235,7 +1235,8 @@ def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
 
 
 def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = False,
-                rows: Sequence[Tuple[str, str]] = (), keep: str = "") -> str:
+                rows: Sequence[Tuple[str, str]] = (), keep: str = "",
+                control: Optional[str] = None) -> str:
     """**A state said as a sentence** (more than a state's word: "Nothing is
     set yet. …"): a reason line (``shep-reason``, at the measure) led by the
     state's mark in a column of its own (`_marked`), so a long sentence wraps
@@ -1247,12 +1248,18 @@ def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = Fa
     line's words. `rows` (term rows, HTML these renderers built): the line's
     why, behind the "Details ›" that closes its last line (R-DETAILS, as a
     notice's: "▲ 1 source file was not kept. Details ›"), kept open as the
-    reader left it while it shows the same thing (`keep`)."""
+    reader left it while it shows the same thing (`keep`). `control`: the
+    element ids of the dimmed controls the line says the need of (a
+    `need_words` line beside them), space-separated: the line names them
+    (``data-for``) as a phrase does (`reason_phrase`), so the shell's head
+    script points their ``aria-describedby`` at it (giving it its id) and
+    the shared cut keeps them one unit (LR3c, LR1's A8 and A9: a dimmed
+    button beside its need line with nothing tied to it saying why)."""
     inner = (str(words) if words_html else e(words)) + (f" {after}" if after else "")
     if rows:
         return _with_details(kind, inner, "shep-reason",
                              _details((), lead=summary_list(rows), keep=keep))
-    return _marked(kind, inner, "shep-reason")
+    return _marked(kind, inner, "shep-reason", f' data-for="{e(control)}"' if control else "")
 
 
 def more_line(words: Any, inner: str, *, keep: str = "") -> str:
@@ -1295,8 +1302,16 @@ def _place_bound(action: str, target: str, end: str = "") -> str:
     place = PLACE_NAMES.get(target)
     if not place or not action.endswith(place):
         return e(action + end)
-    return closed_html(action[:-len(place)],
-                       Unit.wrapping(f'<span class="shep-unit">{e(place)}', "</span>"), end)
+    return closed_html(action[:-len(place)], place_unit(place), end)
+
+
+def place_unit(place: str) -> Unit:
+    """**A GUI place as one unit given by its role** ("Settings › Data locations", "Datasets ›
+    Import package…"; the text roles' GUI place, `Unit`): a line breaks before it, never inside
+    it, and `closed_html` closes it with the punctuation after it. The caller names the place
+    from its message's own data (a notice's target, a next step's place), never by searching
+    words for any place (K6)."""
+    return Unit.wrapping(f'<span class="shep-unit">{e(place)}', "</span>")
 
 
 def _detail_rows(notices: Sequence[Mapping[str, Any]]) -> Tuple[str, str]:
@@ -4512,6 +4527,7 @@ __all__ = [
     "REASON_PHRASES",
     "Reason",
     "phrase_line",
+    "place_unit",
     "reason_key",
     "reason_phrase",
     "why_id",

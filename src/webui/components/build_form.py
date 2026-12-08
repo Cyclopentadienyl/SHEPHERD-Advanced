@@ -655,23 +655,26 @@ def new_state(data: Mapping[str, Any], job: Optional[Mapping[str, Any]],
         return (gated(NEW, True, interactive=False),
                 r.phrase_line(data["sources_notice"], control=NEW_ID))
     if slot:
-        return gated(NEW, True, interactive=False), slot_line(slot, job, place)
+        return gated(NEW, True, interactive=False), slot_line(
+            slot, job, place, control=NEW_ID if data.get("transfer_notice") else both)
     return gated(NEW, True), ""
 
 
-def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: Any) -> str:
+def slot_line(slot: Mapping[str, Any], job: Optional[Mapping[str, Any]], place: Any, *,
+              control: Optional[str] = None) -> str:
     """**The data slot's need line** (A09: "A package import is running."), closed by "Show
     it ›" where the job holding the slot is drawn in the details' place and that place shows
     something else: a build (``data-act="show"``) or a package job (``"show-package"``,
     `datasets_packages`). Marked ``shep-slot-line``: the empty list's next step gives way to
-    it (`datasets_page.BUILD_NEXT`)."""
+    it (`datasets_page.BUILD_NEXT`). `control`: the dimmed controls it says the need of, which
+    it names (`renderers.marked_line`'s ``data-for``)."""
     show = ""
     if slot.get("kind") == JOB_KIND and _busy(job) and place != JOB:
         show = f'<button type="button" class="shep-link" data-act="show">{SHOW_BUILD}</button>'
     elif slot.get("kind") in PACKAGE_KINDS and place != PACKAGE_JOB:
         show = (f'<button type="button" class="shep-link" data-act="show-package">'
                 f"{SHOW_BUILD}</button>")
-    line = r.marked_line("neutral", _slot_need(slot), after=show)
+    line = r.marked_line("neutral", _slot_need(slot), after=show, control=control)
     return f'<div class="shep-slot-line">{line}</div>'
 
 

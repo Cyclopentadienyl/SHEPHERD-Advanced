@@ -1458,6 +1458,11 @@ __SIDE__ .shep-tbl-wrap.shep-tbl-region { overflow: auto; flex: 1 1 auto; min-he
 .shep-tbl tbody tr[data-key]:hover td { background: var(--shep-panel-2); }
 .shep-tbl tbody tr.shep-on td { background: var(--shep-accent-50); }
 .shep-tbl tbody tr.shep-on td:first-child { box-shadow: inset 4px 0 0 var(--shep-accent); }
+/* A chosen row whose first cell the frame pins keeps the chosen row's own mark beside the pin's
+   hairline: the pin's shadow would replace it (LR3c's review, at 320 CSS px). */
+.shep-tbl-wrap[data-shep-tbl-pin] > .shep-tbl > tbody > tr.shep-on > td:first-child:not([colspan]) {
+  box-shadow: inset 4px 0 0 var(--shep-accent), inset -1px 0 0 var(--shep-border);
+}
 .shep-tbl tbody tr[data-key]:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
 .shep-tbl tbody tr.shep-row-dis td { background: var(--shep-grey-50); color: var(--shep-muted); cursor: default; }
 /* A greyed row that can still be chosen (an unreadable file: its details say why); a greyed row
@@ -1908,7 +1913,6 @@ __SIDE__ {
 }
 .shep-pk .shep-ds-stages + .shep-pk-sub, .shep-pk-sub.shep-pk-note { margin-top: var(--shep-space-2); }
 .shep-pk .shep-pk-h { margin: var(--shep-space-head-above) 0 var(--shep-space-head-below); font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
-.shep-pk .shep-kv.shep-pk-kv, .shep-kv.shep-pk-kv { grid-template-columns: 10em minmax(0, 1fr); }
 .shep-pk .shep-nb + .shep-reason, .shep-pk .shep-reason + .shep-reason { margin-top: var(--shep-space-2); }
 .shep-pk .shep-reason { margin: 0; }
 .shep-pk .shep-pk-lead { margin: 0; font-size: var(--shep-body-size); }

@@ -413,6 +413,27 @@ def test_the_results_box_by_case_unticked_by_default(world, monkeypatch, tmp_pat
                           registry=registry).shown is False
 
 
+def test_the_results_boxs_state_line_is_tied_to_the_box_in_every_case(monkeypatch,
+                                                                        tmp_path):
+    """LR3c: the box and its state line are one unit, tied by data (``data-for`` naming the box),
+    so the shared cut never parts them at the body's edge (under a footer of several lines the
+    box was the body's last line in view and its state under the edge). In every case the box
+    is drawn with a state line (unticked, ticked, nothing it can add, no room, no registry), that
+    line is the note's first block and it names the box."""
+    a = ps.item(ps.LAB_A)
+    registry = _setting("SHEPHERD_REGISTRY", str(tmp_path / "reg"), monkeypatch)
+    cases = [dp.results_box(ps.preview(a), ticked=False, registry=registry),
+             dp.results_box(ps.preview(a), ticked=True, registry=registry),
+             dp.results_box(ps.preview(a, results_cause="no room"), ticked=False,
+                            registry=registry),
+             dp.results_box(ps.preview(a), ticked=False,
+                            registry=_setting("SHEPHERD_REGISTRY", None, monkeypatch))]
+    for box in cases:
+        assert box.shown and box.html, box
+        first = re.match(r'\s*<div class="shep-pk-state" data-for="([^"]+)">', box.html)
+        assert first and first.group(1) == dp.RESULTS_ID, box.html[:200]
+
+
 def test_the_results_row_names_which_results_and_data_versions_ticking_it_adds(
         monkeypatch, tmp_path):
     """The owner's D1 of 2026-12-06: the box stays unticked by default, and beside it the row
@@ -511,6 +532,61 @@ def test_the_need_beside_import_package_is_the_first_that_applies(world, monkeyp
     assert _text(dp.import_need(preview, {}, form, access=OPERATOR, slot=slot, data=data)[1]) \
         == "○ A workspace build is running."
     assert dp.import_need(preview, {}, form, access=OPERATOR, slot=None, data=data) == (True, "")
+
+
+def _named(line):
+    """The controls a line beside dimmed controls names (its ``data-for``); None for a line that
+    names none."""
+    found = re.match(r'\s*<[a-z]+ class="shep-reason"(?: data-for="([^"]+)")?', line)
+    assert found, line[:160]
+    return found.group(1).split() if found.group(1) else None
+
+
+def test_a_dimmed_package_control_names_the_need_line_beside_it(world, monkeypatch):
+    """LR3c (LR1's A8 and A9; the review of the pilot, LR3C-R2): every need line in the page's
+    words beside a dimmed package control names that control by data (``data-for``), as a
+    phrase does, so the shell describes the control by it and the shared cut keeps them one
+    unit. At df0c96d no such line named a control: the
+    package walk read Import package dimmed while no package is chosen (A9), and New
+    workspace… and Import package… dimmed while a package job runs (A8), with nothing tied
+    saying why."""
+    from src.api.services import packages
+
+    a, b, c = _three(world["root"])
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a, b, c]), previews={},
+                      facts=ps.folder()):
+        read = dp.read_import(None)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read)
+    assert not out["go"]["interactive"] and _text(out["foot"]) == "○ Choose a package first."
+    assert _named(out["foot"]) == [dp.GO_ID]
+    preview = ps.preview(a, root=world["root"], into="demo")
+    data = dsp.read_datasets()
+    slot = {"kind": "package_import", "noun": "A package import", "job_id": ps.IMPORT_JOB,
+            "status": "running"}
+    for problems, at in (({"package": "Its record changed."}, None),
+                         ({"name": "x"}, None), ({"runs": "y"}, None), ({"fixture": "z"}, None),
+                         ({"space": "Needs 2 GB free here."}, None), ({}, slot)):
+        usable, line = dp.import_need(preview, problems, {"target": "lab-a"}, access=OPERATOR,
+                                      slot=at, data=data)
+        assert not usable and _named(line) == [dp.GO_ID], (problems, line)
+    for problems, at in (({packages.NAME: "x"}, None), ({packages.SPACE: "Needs 1 GB."}, None),
+                         ({}, slot)):
+        usable, line = pp.export_need(problems, access=OPERATOR, slot=at, control="b")
+        assert not usable and _named(line) == ["b"], (problems, line)
+    # The bar while a package job runs: New workspace…'s line names both it shares (A8), or
+    # Import package… names its own when New workspace… is dimmed first for its own folder.
+    _new, line = bf.new_state(data, None, slot, bf.PACKAGE_JOB, OPERATOR)
+    imp, own = dp.import_state(data, slot, OPERATOR)
+    assert not imp["interactive"] and own == ""
+    unwrapped = re.sub(r'^<div class="shep-slot-line">', "", line)
+    assert _named(unwrapped) == [bf.NEW_ID, dp.IMPORT_ID]
+    no_sources = {**data, "sources_notice": {"kind": "neutral", "summary": "x",
+                                             "key": "sources_dir"}}
+    _imp, own = dp.import_state(no_sources, slot, OPERATOR)
+    assert _named(own) == [dp.IMPORT_ID]
+    exp, line = dp.export_state(data, "demo", slot, bf.DETAILS, None, OPERATOR)
+    assert not exp["interactive"]
+    assert _named(re.sub(r'^<div class="shep-slot-line">', "", line)) == [dp.EXPORT_ID]
 
 
 def test_a_package_that_is_not_complete_leads_with_why_and_one_next_step(world):
@@ -1246,17 +1322,20 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
     mockups' W, I and X states), reached by acting on the real page, at the owner's window
     and the display floor (the import preview also stacked, 960 x 1080), as an operator and,
     for the states a read-only viewer reaches, as one: no shared UI problem, no layout
-    finding, no fingerprint said twice; the state's words drawn; whenever Import package is
-    enabled, the name field, the results box and its state line (the first under it) wholly
-    in view; no row marked (nor ``aria-current``) while the import form or a job holds the
+    finding, no fingerprint said twice; the state's words drawn; no row marked (nor ``aria-current``) while the import form or a job holds the
     place, the export form keeping it; the primary and Cancel inside the window. Screenshots
     in `SHEP_PKG_SHOTS`.
 
     Codex's recheck of 36c4f4d (item 1): the page's footer was this host's own, so the room
     the forms had, and so this walk's verdict, was the host's (Codex's footer took two lines
-    and the box's line fell under the body's edge). The footer is now the one-line warning
-    the test stands in (`RUNTIME_FOOTERS`); other footers are walked by
-    `test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser`."""
+    and the box's line fell under the body's edge). The footer is the shared walk's stood-in
+    one-issue footer (`conditions.stood_in_app`, LR3c); other footers are walked by
+    `test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser`.
+
+    LR3c (the PLAN's §5.2, LR-S O9): whether the name field, the box and its state line stand
+    in the form's first view, and each box's gap to the line above it, are reported for visual
+    review with the stop's screenshot (``shape-pin``), never a gate; the box and its state line
+    seen together is the results-box test's."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
         READ_ONLY_HEADERS,
@@ -1268,7 +1347,9 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
         ui_problems,
         walk_ui,
     )
+    from tests.fixtures.conditions import BASELINE_FOOTER, stood_in_app
     from tests.fixtures.datasets_states import build_world, use_state
+    from tests.fixtures.review import visual_review
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
@@ -1279,7 +1360,7 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
     world["transfer"].mkdir()
     sizes = ((1850, 960), (1280, 720))
     seen = []
-    with served(_app_with_footer("one line", monkeypatch), **mount_options()) as base, \
+    with served(stood_in_app(BASELINE_FOOTER, monkeypatch), **mount_options()) as base, \
             use_state("partial", world), pytest.MonkeyPatch.context() as mp:
         page = base[:-len("gradio_api")]
         for state in ps.walk_states(world):
@@ -1327,11 +1408,11 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
             if "Operator controls only" not in extra["lists"] + extra["text"] + extra["export"]:
                 findings.append(f"{where}: no D8 phrase")
         if extra["goEnabled"]:
-            for part in ("target", "results", "duty"):
-                box = extra[part]
-                if box is not None and not (box["t"] >= extra["body"]["t"] - 0.5
-                                            and box["b"] <= extra["body"]["b"] + 0.5):
-                    findings.append(f"{where}: {part} out of the body's view {box} {extra['body']}")
+            visual_review("shape-pin", where, [
+                f"{part} not in the form's first view {extra[part]} {extra['body']}; {stop.get('shot')}"
+                for part in ("target", "results", "duty")
+                if extra[part] is not None and not (extra[part]["t"] >= extra["body"]["t"] - 0.5
+                                                    and extra[part]["b"] <= extra["body"]["b"] + 0.5)])
         # Side by side the frame never scrolls: the primary and Cancel are in the window.
         # Stacked (a window as tall as wide or taller) the page scrolls as a whole, the details'
         # place under the list, as the build's form is.
@@ -1345,55 +1426,15 @@ def test_in_a_browser_every_package_state_has_no_finding_and_shows_what_it_is(tm
             findings.append(f"{where}: a row is marked beside {extra['kind']}")
         if extra["kind"] == "export" and tag.startswith("export-form") and not extra["current"]:
             findings.append(f"{where}: the export form's row is not marked")
-        # Review UX-1: each box opens a group, 16 to 24 px under what is above it.
-        for gap in (extra.get("gaps") or []) if who == "operator" else ():
-            if gap is not None and not 15.5 <= gap <= 24.5:
-                findings.append(f"{where}: a box {gap} px under the line above it")
+        # Review UX-1: each box opens a group, 16 to 24 px under what is above it (visual review).
+        visual_review("shape-pin", where, [
+            f"a box {gap} px under the line above it; {stop.get('shot')}"
+            for gap in ((extra.get("gaps") or []) if who == "operator" else ())
+            if gap is not None and not 15.5 <= gap <= 24.5])
         if tag in ("export-form", "import-chosen") and stop["size"] == "1850x960" \
                 and who == "operator" and not extra.get("gaps"):
             findings.append(f"{where}: no box measured")
     assert not findings, "\n".join(findings)
-
-
-#: **The footer's environment warnings, stood in by the test** (Codex's recheck of 36c4f4d, item
-#: 1): the runtime probe's report, in its own words, from which the app draws its footer
-#: (`app._runtime_footer`) when it is built, so the room the footer leaves the forms is the
-#: test's, never the host's (on Codex's host the footer took more lines than here, the import
-#: form's body was shorter, and the box's state line was under its edge). None (the quiet line),
-#: one line (this container's own warning), two lines (Codex's host: no CUDA device, cuVS
-#: without cupy) and several (four warnings).
-RUNTIME_FOOTERS = {
-    "none": {"status": "ok", "issues": []},
-    "one line": {"status": "notice", "issues": [
-        "No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0. "
-        "Check the driver and CUDA libraries."]},
-    "two lines": {"status": "notice", "issues": [
-        "No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0. "
-        "Check the driver and CUDA libraries.",
-        "The GPU vector backend cannot be constructed: cuVS is installed but cupy is missing "
-        "(Voyager on the CPU is unaffected)."]},
-    "several lines": {"status": "notice", "issues": [
-        "No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0. "
-        "Check the driver and CUDA libraries.",
-        "The GPU vector backend cannot be constructed: cuVS is installed but cupy is missing "
-        "(Voyager on the CPU is unaffected).",
-        "PyG's native extensions do not import: graph sampling runs on the slower pure-Python "
-        "path. Reinstall pyg-lib for this torch build.",
-        "The accelerated attention kernels are not built for this GPU architecture: training "
-        "falls back to the reference kernels."]},
-}
-
-
-def _app_with_footer(footer, monkeypatch):
-    """The dashboard as `app.create_gradio_app` builds it, its footer saying `footer`
-    (`RUNTIME_FOOTERS`; the footer is drawn once, when the app is built)."""
-    import src.webui.app as webui_app
-
-    report = RUNTIME_FOOTERS[footer]
-    with monkeypatch.context() as mp:
-        mp.setattr(webui_app, "probe_runtime", lambda: report)
-        mp.setattr(webui_app, "format_runtime_line", lambda report=None: "Python 3.12 · torch 2.10.0")
-        return webui_app.create_gradio_app()
 
 
 #: **The results box and the lines under it, as a reader meets them** (Codex's recheck of 36c4f4d,
@@ -1475,20 +1516,19 @@ _BOX_STATES = {"unticked": pp.RESULTS_LEFT_OUT, "ticked": pp.RESULTS_DUTY_HERE,
                "cannot": "Not added: "}
 
 
-def _box_findings(where, case, got, *, first_view=True):
+def _box_findings(where, case, got):
     """What a reader could not do with the results box at one stop (`_BOX_JS`), one line each;
     judged against the box, its lines and the body's view, never a pixel figure or a line
     count: the box as the case has it (ticked only when ticked, dimmed only when it cannot add);
     the box's state line the first line under it, nearer to it than the box is to what stands
-    above it, and read with it: the state line brought into the body's view by its own scroll,
-    the box is in the view too, nothing over either; the box, focused, in the body's view with
-    nothing over it; every line under it brought whole into the body's view by its own scroll,
-    and the body's last line of text reached at its end; Import package in the window, enabled,
-    with nothing over it. With `first_view` (the review of 0b1ce7c, RV-C1: Codex's own case, the
-    footer on two lines, was locked by no test): the box in the view the act left drawn there
-    with its state line's first line, so the reader who sees the box sees what it does. Under
-    the several-line footer the box is that view's last line and its state the first under the
-    edge, one scroll away: the room's, a trade-off left to the owner (RV-4), not asked there."""
+    above it, and read with it: **the box and its state line one unit** (LR3c: tied by data,
+    `datasets_packages._tied`), the box in the view the act left drawn there with its state
+    line's first line, under any footer, and the state line brought into the body's view by its
+    own scroll with the box in the view too, nothing over either; the box, focused, in the
+    body's view with nothing over it; every line under it brought whole into the body's view by
+    its own scroll, and the body's last line of text reached at its end; Import package in the
+    window, enabled, with nothing over it. Whether the box is in the form's first view at all
+    is visual review (LR-S O9), never asked here."""
     if got is None:
         return [f"{where}: no results box drawn"]
     found = []
@@ -1503,7 +1543,7 @@ def _box_findings(where, case, got, *, first_view=True):
         found.append(f"{where}: its state line is {lines[0]['t'] - got['box']['b']:.1f} px under the "
                      f"box, the box {got['aboveGap']:.1f} px under what is above it")
     shown = got["firstView"]
-    if first_view and at is not None and shown["boxIn"] and not lines[at]["firstIn"]:
+    if at is not None and shown["boxIn"] and not lines[at]["firstIn"]:
         found.append(f"{where}: the box is in the form's view and its state line is not: "
                      f"{shown} {lines[at]}")
     if at is not None:
@@ -1526,6 +1566,13 @@ def _box_findings(where, case, got, *, first_view=True):
     return found
 
 
+def _untied(line):
+    """**The broken variant TEST-VARIANT-1**: `datasets_packages._tied` without its tie, the box's
+    state line drawn as before but naming no box (no ``data-for``), so the shared cut reads it
+    as a line of its own (the review of the pilot, LR3C-R1)."""
+    return f'<div class="shep-pk-state">{line}</div>' if line else ""
+
+
 def _old_order(results_box):
     """**The broken variant**: `datasets_packages.results_box` as 36c4f4d drew it, the counts
     line before the box's state line (the state moved after the first line of the counts)."""
@@ -1544,31 +1591,26 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     """Codex's recheck of 36c4f4d, item 1: with the footer's environment warnings on two lines
     (its host's), the import form's box was in the body's first view at the display floor and
     "○ Left out: …", the line saying whether the results go, was under the body's edge, under
-    the counts (reproduced here, `RUNTIME_FOOTERS`: the box 506 to 527 px, the line 556 to 577,
-    the body's edge at 566). The box's state is now its first line, the counts and the names
-    after it, the body scrolling to them; nothing is made taller, hidden or held in place, and
-    nothing is asked of the reader before Import package.
+    the counts. The box's state is its first line, the counts and the names after it, and
+    (LR3c) the state line is tied to the box by data, so the shared cut never parts them: under
+    a footer of several lines the box was the view's last line and its state the first under
+    the edge (a waiver until LR3c); now both are in view or both under the edge. Nothing is made
+    taller, hidden or held in place, and nothing is asked of the reader before Import package.
 
     On the real page, at the display floor (1280 x 720, where the room is least), under each
-    footer the test stands in (none, one line, two lines, several lines; the review of 0b1ce7c,
-    RV-C1: Codex's own two lines were walked only by the broken variant): a package chosen, the
-    box unticked, then ticked, then another package whose results cannot be added (no room in
-    the results registry), each judged by `_box_findings` (the box's state its first line,
-    nearer to it than the box to what is above it, and seen with it; the box seen in the form's
-    view with its state's first line, but under several lines, the owner's trade-off; the box
-    focused in view, nothing over it; every line under it and the body's end reached by the
-    body's own scroll; Import package in the window, enabled, uncovered) and by the shared UI
-    and layout rules (the focus walk included); then Import package pressed in each case, and
+    footer the shared walk stands in (`conditions.stood_in_app`: none, one, two and four issues):
+    a package chosen, the box unticked, then ticked, then another package whose results cannot
+    be added (no room in the results registry), each judged by `_box_findings` and by the shared
+    UI and layout rules (the focus walk included); then Import package pressed in each case, and
     the form the service was sent carries the results exactly when the line said so
     (``include_results``). The owner's window is walked by the package walk above, under the
-    one-line footer. A box with nothing it can add, each result for its own cause (RV-C2), is
+    one-issue footer. A box with nothing it can add, each result for its own cause (RV-C2), is
     judged by its markup (`test_the_results_box_by_case_unticked_by_default`).
 
-    The broken variant, the box drawn in 36c4f4d's order (`_old_order`), under the two-line
-    footer: the first line under the box is the counts, unticked and ticked. Its state line was
-    under the form's edge while the box was in its view (Codex's report) while the shared cut left
-    a sliver of the counts over the edge; since LR2d's text-line cut it never is, whatever the
-    order (BACKLOG 101)."""
+    The broken variants, each with one finding the walk must report, under two issues: the box
+    drawn in 36c4f4d's order (`_old_order`): the first line under the box is the counts; and
+    the tie taken off (TEST-VARIANT-1, `_untied`, the review of the pilot, LR3C-R1): unticked,
+    the box is the body's last line in view and its state line under the edge."""
     from src.api.services import packages
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
@@ -1577,6 +1619,7 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
         ui_problems,
         walk_ui,
     )
+    from tests.fixtures.conditions import stood_in_app
     from tests.fixtures.datasets_states import build_world, use_state
     from tests.fixtures.served_page import served
 
@@ -1618,52 +1661,166 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
              {"size": floor, "page": "datasets", "tag": "sent", "check": False, "act": press(2)},
              {"size": floor, "page": "datasets", "tag": "cannot", "act": other},
              {"size": floor, "page": "datasets", "tag": "sent", "check": False, "act": press(3)}]
+    unchecked = [{"size": floor, "page": "datasets", "tag": "unticked", "focus": False,
+                  "check": False, "act": opening},
+                 {"size": floor, "page": "datasets", "tag": "ticked", "focus": False,
+                  "check": False, "act": tick}]
     shots = Path(os.environ.get("SHEP_PKG_SHOTS") or tmp_path / "shots") / "results-box"
-    findings, problems, broken = [], [], []
+    findings, problems, broken = [], [], {}
+
+    def walk(issues, folder, walked):
+        folder = tmp_path / folder
+        folder.mkdir()
+        with served(stood_in_app(issues, monkeypatch), **mount_options()) as base, \
+                _install(state, world, mp):
+            return walk_ui(base[:-len("gradio_api")], folder, walked,
+                           extra_js=_BOX_JS, shots=shots / folder.name)
+
     with use_state("partial", world), pytest.MonkeyPatch.context() as mp:
         mp.setattr(packages, "start_import", start)
-        for footer in ("none", "one line", "two lines", "several lines"):
+        for issues in (0, 1, 2, 4):
             del sent[:]
-            folder = tmp_path / footer.replace(" ", "-")
-            folder.mkdir()
-            with served(_app_with_footer(footer, monkeypatch), **mount_options()) as base, \
-                    _install(state, world, mp):
-                seen = walk_ui(base[:-len("gradio_api")], folder, stops, extra_js=_BOX_JS,
-                               shots=shots / footer.replace(" ", "-"))
+            seen = walk(issues, f"footer-{issues}", stops)
             measured = [stop for stop in seen if stop.get("tag") != "sent"]
             assert [stop["tag"] for stop in measured] == list(_BOX_STATES), measured
-            problems += [f"{footer}: {line}" for line in ui_problems(measured)
+            problems += [f"footer {issues}: {line}" for line in ui_problems(measured)
                          + layout_problems(measured, pages=("datasets",))]
             for stop in measured:
-                findings += _box_findings(f"{footer} {stop['tag']}", stop["tag"], stop["extra"],
-                                          first_view=footer != "several lines")
-            assert [form.include_results for form in sent] == [False, True, False], (footer, sent)
-            assert [form.package for form in sent] == [ps.LAB_A, ps.LAB_A, lab_b], (footer, sent)
-        # The broken variant: 36c4f4d's order, under Codex's two-line footer.
+                findings += _box_findings(f"footer {issues} {stop['tag']}", stop["tag"],
+                                          stop["extra"])
+            assert [form.include_results for form in sent] == [False, True, False], (issues, sent)
+            assert [form.package for form in sent] == [ps.LAB_A, ps.LAB_A, lab_b], (issues, sent)
+        # The tie taken off, under two issues (TEST-VARIANT-1).
+        tied = dp._tied
+        mp.setattr(dp, "_tied", _untied)
+        broken["untied"] = {stop["tag"]: _box_findings(f"untied {stop['tag']}", stop["tag"],
+                                                       stop["extra"])
+                            for stop in walk(2, "untied", unchecked)}
+        mp.setattr(dp, "_tied", tied)
+        # 36c4f4d's order, under two issues.
         mp.setattr(dp, "results_box", _old_order(dp.results_box))
-        folder = tmp_path / "old-order"
-        folder.mkdir()
-        with served(_app_with_footer("two lines", monkeypatch), **mount_options()) as base, \
-                _install(state, world, mp):
-            seen = walk_ui(base[:-len("gradio_api")], folder, [
-                {"size": floor, "page": "datasets", "tag": "unticked", "focus": False,
-                 "check": False, "act": opening},
-                {"size": floor, "page": "datasets", "tag": "ticked", "focus": False,
-                 "check": False, "act": tick}], extra_js=_BOX_JS)
-        for stop in seen:
-            broken.append(_box_findings(f"old order {stop['tag']}", stop["tag"], stop["extra"]))
+        broken["old order"] = [_box_findings(f"old order {stop['tag']}", stop["tag"],
+                                             stop["extra"])
+                               for stop in walk(2, "old-order", unchecked)]
     assert not problems, "\n".join(problems)
     assert not findings, "\n".join(findings)
-    assert len(broken) == 2
-    for lines in broken:
+    assert len(broken["old order"]) == 2, broken
+    for lines in broken["old order"]:
         assert any("the first line under the box is not its state" in line for line in lines), lines
-    # Codex's report itself (the box in the form's view, the line saying whether the results go
-    # under its edge, the counts first, unticked) was drawn by the old cut, which left the counts
-    # line's tops over the body's edge as a sliver: since LR2d the shared cut takes a line it cuts
-    # without showing under the edge whole, and the box over it with it (the box's block starts in
-    # the gap left), so even the old order never shows the box in view with its state line under the
-    # edge; what is left of the broken variant is its order.
-    assert not any("its state line is not" in line for line in broken[0]), broken[0]
+    assert any("the box is in the form's view and its state line is not" in line
+               for line in broken["untied"]["unticked"]), broken["untied"]
+
+
+#: **What the package forms keep together at a narrow window** (the walk's ``extra``): each size
+#: with its unit in the panel's words (a number and "kB", "MB", "GB" or "TB" in one text node)
+#: whether both are on one line, each date with its time whether the date is whole on one line,
+#: and each of the panel's text lines that ends past the panel's inner edge, but for a table's
+#: inside a frame that scrolls sideways (LR-S2: a table may keep its columns in a local sideways
+#: scroll; the shared walk's sideways rules judge that frame: its rows' identity in view, its cue).
+_NARROW_JS = r"""() => {
+  const panel = document.querySelector('#shep-ds-pkg-panel');
+  if (!panel || !panel.getClientRects().length) { return null; }
+  const pr = panel.getBoundingClientRect(), edge = pr.right - 1;
+  const rects = (node, at, end) => { const rg = document.createRange(); rg.setStart(node, at);
+    rg.setEnd(node, end); return [...rg.getClientRects()].filter((x) => x.width > 0.5); };
+  const sideways = (el) => { for (let a = el; a && a !== panel; a = a.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(a).overflowX) && a.scrollWidth > a.clientWidth + 1) { return true; } }
+    return false; };
+  const out = { sizes: [], dates: [], past: [] };
+  const wk = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+  for (let n = wk.nextNode(); n; n = wk.nextNode()) {
+    const p = n.parentElement;
+    if (!p || !n.data.trim() || !p.getClientRects().length || getComputedStyle(p).visibility === 'hidden'
+        || p.closest('details:not([open]) > :not(summary)')) { continue; }
+    for (const m of n.data.matchAll(/(\d[\d.,]*) (kB|MB|GB|TB)\b/g)) {
+      const num = rects(n, m.index, m.index + m[1].length), unit = rects(n, m.index + m[1].length + 1, m.index + m[0].length);
+      if (num.length && unit.length) {
+        out.sizes.push({ words: m[0], oneLine: Math.abs(num[num.length - 1].top - unit[0].top) < 2 });
+      }
+    }
+    for (const m of n.data.matchAll(/\d{4}-\d{2}-\d{2}/g)) {
+      const r = rects(n, m.index, m.index + m[0].length);
+      if (r.length) { out.dates.push({ words: m[0], oneLine: new Set(r.map((x) => Math.round(x.top))).size === 1 }); }
+    }
+    for (const r of sideways(p) ? [] : rects(n, 0, n.data.length)) {
+      if (r.right > edge) { out.past.push({ words: n.data.trim().slice(0, 40), right: r.right, edge }); }
+    }
+  }
+  // The chosen row's mark (the accent at its first cell's side), pinned by its frame or not.
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--shep-accent)'; panel.appendChild(probe);
+  const accent = getComputedStyle(probe).color; probe.remove();
+  out.chosen = [...panel.querySelectorAll('.shep-tbl tbody tr.shep-on')].filter((tr) => tr.getClientRects().length)
+    .map((tr) => ({ words: tr.innerText.trim().slice(0, 40), pinned: !!tr.closest('[data-shep-tbl-pin]'),
+                    marked: getComputedStyle(tr.cells[0]).boxShadow.includes(accent) }));
+  return out;
+}"""
+
+
+def test_in_a_browser_the_package_forms_reflow_at_320_css_px(tmp_path, monkeypatch):
+    """LR3c (the design review of LR2, DR-6 and DR-4's remainder; LR-S2: forms and key-value
+    content wrap or stack, nothing past its panel): at 320 x 568 the import form with a package
+    chosen and the export form, on the real page, under the shared walk's rules (layout and UI,
+    the page never sideways) and the relations a reader needs: every size with its number and its
+    unit on one line ("6.2" / "GB free" before), every date whole on a line (a ``nowrap`` date and
+    time ran past the panel), and no line of the panel past its edge (the panel's own 10em key
+    column). The packages table keeps no column floor of its own: where its columns do not fit
+    it scrolls sideways in its frame with its rows' identity in view (the shared walk's
+    ``sideways-scroll``, a finding at df0c96d: the name's 9em floor took half the frame and the
+    name went out of view), and the chosen row keeps its mark where the frame pins its first
+    column (the review of the pilot, LR3C-R3: the pin's hairline replaced it)."""
+    from src.webui.app import mount_options
+    from tests.fixtures.browser import (
+        UI_RULES_UNFOCUSED,
+        layout_problems,
+        node_with_playwright,
+        ui_problems,
+        walk_ui,
+    )
+    from tests.fixtures.conditions import BASELINE_FOOTER, stood_in_app
+    from tests.fixtures.datasets_states import build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    world = build_world(tmp_path / "world")
+    world["transfer"] = tmp_path / "world" / "transfer"
+    world["transfer"].mkdir()
+    states = {state["tag"]: state for state in ps.walk_states(world)}
+    shots = Path(os.environ.get("SHEP_PKG_SHOTS") or tmp_path / "shots") / "narrow"
+    seen, findings = [], []
+    with served(stood_in_app(BASELINE_FOOTER, monkeypatch), **mount_options()) as base, \
+            use_state("partial", world), pytest.MonkeyPatch.context() as mp:
+        for tag in ("import-chosen", "export-form"):
+            state = states[tag]
+            folder = tmp_path / tag
+            folder.mkdir()
+            with _install(state, world, mp):
+                seen += walk_ui(base[:-len("gradio_api")], folder, [
+                    {"size": [320, 568], "page": "datasets", "tag": tag, "focus": False,
+                     "act": [{"top": True}, *state["steps"]]}], extra_js=_NARROW_JS, shots=shots)
+    # Walked without the focus walk (one stop per form): the rules that read no focus.
+    problems = ui_problems(seen, rules=UI_RULES_UNFOCUSED) + layout_problems(seen, pages=("datasets",))
+    measured = [stop["extra"] for stop in seen if stop["extra"]]
+    assert sum(len(got["sizes"]) for got in measured) and sum(len(got["dates"]) for got in measured), \
+        measured
+    for stop in seen:
+        got, where = stop["extra"], stop["tag"]
+        if got is None:
+            findings.append(f"{where}: no package panel drawn")
+            continue
+        findings += [f"{where}: {size['words']!r} parted from its unit" for size in got["sizes"]
+                     if not size["oneLine"]]
+        findings += [f"{where}: {date['words']!r} broken inside" for date in got["dates"]
+                     if not date["oneLine"]]
+        findings += [f"{where}: past the panel's edge: {line}" for line in got["past"]]
+        findings += [f"{where}: the chosen row {row['words']!r} lost its mark (pinned "
+                     f"{row['pinned']})" for row in got["chosen"] if not row["marked"]]
+    # The chosen row in a frame that pins its first column (LR3C-R3: the pin's hairline drew
+    # over the chosen row's mark at 320 CSS px).
+    assert any(row["pinned"] for got in measured for row in got["chosen"]), measured
+    assert not problems, "\n".join(problems)
+    assert not findings, "\n".join(findings)
 
 
 #: An operator's whole round on the real page: Import package…, a package chosen, a name typed,

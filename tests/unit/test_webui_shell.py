@@ -8970,8 +8970,8 @@ def _kv_page():
     """The shared key-value list (`renderers.summary_list`) as the export aside, Import package…
     and the Continue drawer draw it, in boxes as wide as a panel's at 320 CSS px (288) and at the
     owner's window (720, and 351: Settings › Data locations' "In effect" list at 1550 × 830, the
-    narrowest list there): the plain list, the package panel's (``shep-pk-kv``, its own 10em key
-    column) and Datasets' own 11em key column."""
+    narrowest list there): the plain list (the package panel's ``shep-pk-kv`` is it since LR3c
+    deleted the panel's own key column) and Datasets' own 11em key column."""
     import gradio as gr
 
     from src.webui.components import renderers as r
@@ -8982,7 +8982,6 @@ def _kv_page():
     boxes = "".join(
         f'<div id="kv-{name}" class="{cls}" style="width: {width}px">{r.summary_list(rows, classes=kv)}</div>'
         for name, width, cls, kv in (("narrow", 288, "", ""), ("wide", 720, "", ""), ("owner-wide", 351, "", ""),
-                                     ("pk", 288, "shep-pk", "shep-pk-kv"), ("pk-wide", 720, "shep-pk", "shep-pk-kv"),
                                      ("ds", 288, "shep-ds-bd", "")))
     with gr.Blocks() as demo:
         gr.HTML(f'<style>.shep-ds-bd > .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}</style>{boxes}')
@@ -8995,14 +8994,15 @@ def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_p
     key-value list with its 8 to 12em key column, so each value got 90 to 130 px beside its key and
     broke into one or two words a line ("Not on a / drive: the / package / stays on …"), and a date
     ran past its panel. In boxes as wide as a panel at 320 CSS px (288), at the owner's window (720)
-    and as Settings › Data locations' narrowest list at 1550 x 830 (351), the plain list, the
-    package panel's own 10em key column and Datasets' 11em one: each value keeps at least its key's
-    room (the content is never squeezed narrower than its label: the defect's values were), lies
-    inside its list, and stays with its key (starting on the key's line to its right, or on the next
-    line under it on the list's edge), each row under the one before. Whether a key stands beside or
-    above its value is the layout's own choice (`style.KV_STACK_BELOW`), never asserted here. Served
-    with the dashboard's style sheets (`mount_options`). Fails with the list's own container rule
-    taken out (the defect: at 288 px the values beside an 8 to 11em key)."""
+    and as Settings › Data locations' narrowest list at 1550 x 830 (351), the plain list (the
+    package panel's since LR3c deleted its own 10em key column) and Datasets' 11em one: each value
+    keeps at least its key's room (the content is never squeezed narrower than its label: the
+    defect's values were), lies inside its list, and stays with its key (starting on the key's line
+    to its right, or on the next line under it on the list's edge), each row under the one before.
+    Whether a key stands beside or above its value is the layout's own choice
+    (`style.KV_STACK_BELOW`), never asserted here. Served with the dashboard's style sheets
+    (`mount_options`). Fails with the list's own container rule taken out (the defect: at 288 px
+    the values beside an 8 to 11em key)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -9011,7 +9011,7 @@ def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_p
         pytest.skip("Node with Playwright is not installed")
     with served(_kv_page(), **mount_options()) as base:
         seen = run_node(_KV_JS, tmp_path, base[:-len("gradio_api")])
-    assert set(seen) == {"kv-narrow", "kv-wide", "kv-owner-wide", "kv-pk", "kv-pk-wide", "kv-ds"}, seen
+    assert set(seen) == {"kv-narrow", "kv-wide", "kv-owner-wide", "kv-ds"}, seen
     for name, facts in seen.items():
         left, _top, right, _bottom = facts["list"]
         assert len(facts["rows"]) == 3, (name, facts)
