@@ -2598,7 +2598,10 @@ _SHELL_JS = r"""
       var short = chip.querySelector('.shep-chip-short');
       var drawnWords = words && getComputedStyle(words).position !== 'absolute' ? words : short;
       var box = chip.offsetWidth - (drawnWords ? drawnWords.offsetWidth : 0) + (c ? chipGap : 0);
-      var whole = lineWidth(words, SHOWN), cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
+      // A words' box drawn wider than its words (one given a width) counts as drawn; the compact
+      // form's clipped box is narrower than its words, so this changes nothing between the forms.
+      var whole = Math.max(lineWidth(words, SHOWN), words ? words.offsetWidth : 0);
+      var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
       chipsW += box + Math.min(whole, isNaN(cap) ? whole : cap);
       chipsShortW += box + (short ? lineWidth(short, SHOWN) : whole);
     }

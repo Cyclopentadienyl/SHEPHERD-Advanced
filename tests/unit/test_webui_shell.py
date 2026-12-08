@@ -1293,7 +1293,7 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
       const tabs = [...row.querySelectorAll(':scope > button[role="tab"]')]
         .filter((t) => t.getClientRects().length > 0 && getComputedStyle(t).visibility === 'visible');
       const edge = row.getBoundingClientRect().left + row.clientLeft + parseFloat(getComputedStyle(row).paddingLeft);
-      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [];
+      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [], clear = [];
       let lineTop = null;
       tabs.forEach((t, i) => {
         const r = t.getBoundingClientRect(), starts = lineTop === null || r.top >= lineTop + r.height / 2;
@@ -1304,12 +1304,20 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
           seps.push({ tab: t.textContent.trim(), starts });
         }
         if (i > 0 && !starts) {
-          const gap = r.left - tabs[i - 1].getBoundingClientRect().right;
-          if (['Training', 'Test'].includes(t.textContent.trim())) { gaps.push(gap); }
+          const prev = tabs[i - 1].getBoundingClientRect().right, gap = r.left - prev;
+          if (['Training', 'Test'].includes(t.textContent.trim())) {
+            gaps.push(gap);
+            // The separator drawn in that gap: the room it leaves on each side, to the tab before
+            // it and to its group's first tab (its box from its computed offset and width).
+            if (before.content !== 'none' && before.display !== 'none' && parseFloat(before.width) > 0) {
+              const x = r.left + t.clientLeft + parseFloat(before.left);
+              clear.push([x - prev, r.left - (x + parseFloat(before.width))]);
+            }
+          }
           else if (['Fine-tune', 'Models'].includes(t.textContent.trim())) { inGroup.push(gap); }
         }
       });
-      return { lines, seps, lineStarts, gaps, inGroup,
+      return { lines, seps, lineStarts, gaps, inGroup, clear,
                compact: !!btn && btn.getClientRects().length > 0 && getComputedStyle(btn).visibility === 'visible' };
     });
   }
@@ -1324,8 +1332,8 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     Playwright, skipped without), the dashboard mounted as the service mounts it
     (`app.mount_options`: its CSS and head script), its GPU chip as wide as its cap (a long holder
     record), at 1850 to 320 CSS px wide and 800 tall: at each width every part of the header that
-    switches the area (the area switch's tabs and Settings, or, where the header has no room for
-    them, the compact navigation's control that stands for them, LR2i) is drawn and is what
+    switches the area (the area switch's tabs and Settings, all three, or, where the header has no
+    room for them, the compact navigation's control that stands for them, LR2i) is drawn and is what
     ``document.elementsFromPoint`` finds first at its centre and corners (nothing of the header
     over it); nothing of the header lies past the window (the page under it, Diagnosis, scrolls
     sideways at 320 by what its own inputs need: its step, LR4; LR2G-CUT-1); every chip is inside
@@ -1333,7 +1341,8 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     words in the compact form) whole or ended at its own cap (the titled ellipsis). **The research
     tabs' groups** (the skill's §3; DR-3, RC-DR3-1, 2026-12-08), wherever the tabs are drawn: no
     group separator starts a line, every line starts on the row's edge, and a group stands apart
-    from the one before it on its line by more than two tabs of one group do; at the owner's
+    from the one before it on its line by more than two tabs of one group do, its separator drawn
+    inside the gap with at least a group's own gap clear on each side; at the owner's
     window the groups are drawn apart. Where the tabs are not drawn, the compact control is.
 
     (LR2i, 2026-12-08: the arrangement this test pinned, the header wrapped at 1280 and on one
@@ -1360,7 +1369,7 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
     research = seen.pop("research")
-    assert research["1850"]["lines"] and research["1850"]["gaps"], research["1850"]
+    assert research["1850"]["lines"] and research["1850"]["gaps"] and research["1850"]["clear"], research["1850"]
     for width, tabs in research.items():
         if not tabs["lines"]:
             assert tabs["compact"], (width, "neither the research tabs nor the compact control drawn")
@@ -1368,11 +1377,17 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
         assert not [sep for sep in tabs["seps"] if sep["starts"]], (width, tabs)
         assert max(tabs["lineStarts"]) - min(tabs["lineStarts"]) <= 1, (width, tabs)
         assert all(gap > max(tabs["inGroup"] or [0]) for gap in tabs["gaps"]), (width, tabs)
+        # A separator drawn stands inside its gap, with at least a group's own gap clear on each
+        # side, so the groups are set apart by more than the line itself (the review's N-TEST-1).
+        assert all(min(sides) > 0 and min(sides) >= max(tabs["inGroup"] or [0]) for sides in tabs["clear"]), (width, tabs)
     for width, facts in seen.items():
         assert facts["chips"] > 0, width
         assert abs(facts["frame"] - int(width)) <= 1, (width, facts["frame"])
         assert facts["headerRight"] <= int(width) + 1, (width, facts["headerRight"], facts["overX"])
-        assert facts["tabs"], (width, "nothing that switches the area is drawn")
+        # Every area's switch drawn (Diagnosis, Research and Settings), or the compact control that
+        # stands for all of them (the review's N-TEST-1: one drawn part used to be enough).
+        area = {"shep-tab-clinical-button", "shep-tab-research-button", "shep-tab-settings-button"}
+        assert "shep-cnav-btn" in facts["tabs"] or area <= set(facts["tabs"]), (width, sorted(facts["tabs"]))
         for tab, covered in facts["tabs"].items():
             assert covered == [], (width, tab, covered)
         for left, right in facts["edges"]:
