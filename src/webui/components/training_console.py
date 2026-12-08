@@ -5589,7 +5589,9 @@ PAGE_CSS = charts.CHART_CSS + f"""
    line leaves from its floor; all stand on the line's centre. */
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) .shep-rb-bar {{ flex-wrap: nowrap !important; align-items: center !important; column-gap: var(--shep-space-5) !important; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(.shep-rb-set, .shep-rb-run) {{ display: contents !important; }}
-{_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(.shep-rb-data, #shep-train-chip, .shep-rb-act, #shep-train-pill) {{ flex: none !important; }}
+/* Each part as wide as what it holds: the facts and the state are the groups' notes in the two-group
+   form, a whole line wide (the shared bar note), and a Gradio block's width is its row's. */
+{_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(.shep-rb-data, #shep-train-chip, .shep-rb-act, #shep-train-pill) {{ flex: none !important; width: auto !important; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) .shep-rb-name {{ flex: 1 1 14rem !important; min-width: min-content !important; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) #shep-train-chip {{ contain: none; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(.shep-rb-chip, .shep-rb-chip .shep-ds-marks, .shep-rb-act, #shep-train-pill .html-container > div) {{ flex-wrap: nowrap !important; white-space: nowrap; }}
