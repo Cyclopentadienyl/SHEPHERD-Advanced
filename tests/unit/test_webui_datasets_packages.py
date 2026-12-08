@@ -1565,8 +1565,10 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     judged by its markup (`test_the_results_box_by_case_unticked_by_default`).
 
     The broken variant, the box drawn in 36c4f4d's order (`_old_order`), under the two-line
-    footer: the first line under the box is the counts, unticked and ticked, and its state line
-    is under the form's edge while the box is in its view (Codex's report)."""
+    footer: the first line under the box is the counts, unticked and ticked. Its state line was
+    under the form's edge while the box was in its view (Codex's report) while the shared cut left
+    a sliver of the counts over the edge; since LR2d's text-line cut it never is, whatever the
+    order (BACKLOG 101)."""
     from src.api.services import packages
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
@@ -1655,9 +1657,13 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     assert len(broken) == 2
     for lines in broken:
         assert any("the first line under the box is not its state" in line for line in lines), lines
-    # Codex's report itself: the box in the form's view, the line saying whether the results go
-    # under its edge (the counts first), unticked.
-    assert any("its state line is not" in line for line in broken[0]), broken[0]
+    # Codex's report itself (the box in the form's view, the line saying whether the results go
+    # under its edge, the counts first, unticked) was drawn by the old cut, which left the counts
+    # line's tops over the body's edge as a sliver: since LR2d the shared cut takes a line it cuts
+    # without showing under the edge whole, and the box over it with it (the box's block starts in
+    # the gap left), so even the old order never shows the box in view with its state line under the
+    # edge; what is left of the broken variant is its order.
+    assert not any("its state line is not" in line for line in broken[0]), broken[0]
 
 
 #: An operator's whole round on the real page: Import package…, a package chosen, a name typed,

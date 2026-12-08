@@ -5029,7 +5029,8 @@ const UNIT = () => {
     }
     return res;
   });
-  await tp.evaluate(() => { const w = document.getElementById('tb-wide'); w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; });
+  await tp.evaluate(() => { const w = document.getElementById('tb-wide'); w.scrollIntoView({ block: 'center' });
+    w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; });
   await frames(tp, 3);
   if (shots) { await tp.screenshot({ path: path.join(shots, 'tables-middle.png') }); }
   console.log(JSON.stringify(out));

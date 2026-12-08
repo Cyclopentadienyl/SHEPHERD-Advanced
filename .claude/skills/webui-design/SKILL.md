@@ -126,10 +126,13 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
     nothing else in that area scrolls, what heads the table sits in the area's header row, and its header is sticky
     in the frame.
 
-  A page keeps no frame, cue, observer or height cap of its own. *(LR2d builds the shared forms and LR3b moves
-  Results and Compare onto them; until then Compare's box is height-capped inside the detail's region
-  (`models_page.py:2557, 2628`) with a cue and observers of its own (`results_segment.py:1435-1476`), Results' cue
-  is its page's shade (`models_page.py:2499-2502`), and the header's room is set by `model_list.py` alone.)*
+  A page keeps no frame, cue, observer or height cap of its own. *(Built in LR2d: the layout pass reads each frame's
+  table against its width and marks its form, `data-shep-tbl` (`shell.py` `tables`, `style.py`); a sideways frame
+  holding no focus stop of its own is one; its identity column is pinned only under the terms above; the header's
+  room is the pass's on every frame. LR3b moves Results and Compare onto the forms; until then Compare's box is
+  height-capped inside the detail's region (`models_page.py:2557, 2628`), read by the pass as the region form, with
+  a cue and observers of its own (`results_segment.py:1435-1476`) beside the shared cue, and Results keeps its page's
+  shade (`models_page.py:2499-2502`) under the shared cue.)*
 - **A region that scrolls ends in a cue over words** (R-CUE, the owner's D4 of 2026-11-24; `shell.py` `fadeAt()`,
   `recut`): its fade, at most about one and a half of the region's lines, is drawn only where it draws the last text
   or value line out (the edge cuts the line, or the line's foot lies in the fade's lower half), a line shown by half
@@ -137,8 +140,10 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   else, the edge in a gap, the region draws the one shared edge cue (a hairline and an inset shadow,
   `data-shep-more-edge`), never a fade over blank space, and a field's box or a control's that starts in that gap goes
   under the edge whole, so its ground never hides the cue. A text or value line the edge would cut without showing
-  goes under the edge whole too, as a box does, so no sliver of a line is drawn under either cue (BACKLOG 101; the cut
-  learns it in LR2). Words kept for a screen reader are no line. Where its last line in view would be a title (a
+  goes under the edge whole too, as a box does, so no sliver of a line is drawn under either cue (BACKLOG 101; the
+  shared cut since LR2d), and so does a control whose tied words (its state or reason line, tied by
+  `aria-describedby` or `data-for`, right under it) the edge would leave under it: the two are seen together, or
+  neither. Words kept for a screen reader are no line. Where its last line in view would be a title (a
   heading or a field's label) with every control it heads under the edge, the region ends in the gap above that
   title, with the edge cue. A group title is drawn as a heading so that rule can see it. That cut is the region's
   top state only (H01, the owner's direction of 2026-11-28): a band that holds the chevron, its height with a step
