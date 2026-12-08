@@ -4569,10 +4569,13 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
 #: own measures (`LOOK_JS`), with Gradio's row, column and button stood in, and every phrase drawn
 #: by the product's renderer (`renderers.reason_phrase`): two panels side by side while they fit
 #: (sized in rem, the harness's own); in the main one a bar with a search group ("Search", its box,
-#: Clear) and an end group of three actions, the primary first; a phrase under a field label's ⓘ
-#: (T1 and T4's meeting: Load's and Start's phrases, 20 px tall, met a ⓘ); a foot with two dimmed
-#: controls, each one's words right after it (A7's rule: the shared row, its words its last item);
-#: and in the aside a foot alike (Use for training ›, Export…). Each stop is one §5.1 condition
+#: Clear) and an end group of three actions, the primary first, the last longer than its line at
+#: 320 px; a phrase under its control from the row's start and over a field label's ⓘ (T1 and T4's
+#: meeting: Load's and Start's phrases, 20 px tall, met a ⓘ); a foot with two dimmed controls,
+#: each one's words right after it (A7's rule: the shared row, its words its last item), then Reset
+#: and a sentence longer than its measure after it; and in the aside a button alone in its row,
+#: longer than its line at 320 px, and a foot alike (Use for training › with a phrase longer than
+#: its line under 200 % text, Export…). Each stop is one §5.1 condition
 #: against the baseline (1280 x 720), named with how it was produced: the reflow at 320 CSS px
 #: (an equivalent window, 1280 x 720 at 400 %) and 200 % text (the browser's default font size,
 #: Chromium's profile preference); the sans text is DejaVu Sans at every stop (an injected style,
@@ -4597,7 +4600,7 @@ const GR = `
   #gw-page { padding: 16px; align-items: flex-start; }
   #gw-page > #gw-main { flex: 2 1 22rem; }
   #gw-page > #gw-side { flex: 1 1 14rem; }
-  .gw-t1 { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .gw-t1 { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   .gw-t1 > p { margin: 0; }
 `;
 const block = (id, html, cls = '') => `<div class="block ${cls}" id="${id}"><div class="html-container"><div class="prose">${html}</div></div></div>`;
@@ -4616,7 +4619,7 @@ const BODY = `<div class="gradio-container"><main class="contain">
      <div class="row shep-grp shep-grp-end" id="gw-acts">
       <button class="lg primary" id="gw-start">▸ Start training</button>
       <button class="lg secondary" id="gw-cont">Continue…</button>
-      <button class="lg secondary" id="gw-export">Export with its workspace…</button>
+      <button class="lg secondary" id="gw-export">Export with its workspace and its test results…</button>
      </div>
     </div>
     <div class="row" id="gw-load-row"><button class="lg secondary" id="gw-load" disabled>Load this model</button></div>
@@ -4631,11 +4634,14 @@ const BODY = `<div class="gradio-container"><main class="contain">
     ${block('gw-new-note', P.new, 'shep-beside')}
     <button class="lg secondary" id="gw-import" disabled>Import package…</button>
     ${block('gw-import-note', P.imp, 'shep-beside')}
+    <button class="lg secondary" id="gw-reset">Reset to reference</button>
+    ${block('gw-set-note', `<p>${P.set}</p>`, 'shep-beside')}
    </div>
   </div>
   <div class="column shep-panel" id="gw-side">
    <div class="shep-panel-hd"><h2>Details</h2></div>
-   <div class="column shep-panel-bd"><p>The workspace chosen, its versions and roles.</p></div>
+   <div class="column shep-panel-bd"><p>The workspace chosen, its versions and roles.</p>
+    <div class="row" id="gw-long-row"><button class="lg secondary" id="gw-long">${P.long}</button></div></div>
    <div class="row shep-panel-ft" id="gw-side-foot">
     <button class="lg primary" id="gw-use" disabled>Use for training ›</button>
     ${block('gw-use-note', P.use, 'shep-beside')}
@@ -4669,18 +4675,24 @@ const READ = async () => {
   const group = (id) => [...document.getElementById(id).children].map((k) => ({ id: k.id, ...box(k),
     // A box's floor: its width role's basis, which its minimum also is (`style.py`'s ``shep-w-search``).
     min: parseFloat(getComputedStyle(k).flexBasis) || 0, gap: parseFloat(getComputedStyle(k.parentElement).columnGap) || 0 }));
-  const said = (id) => { const e = document.getElementById(id); return { ...box(e), lines: lines(e), one: one(e), row: inner(e.closest('.row')),
-    control: box(document.getElementById(e.getAttribute('data-for'))) }; };
+  // Where its words end: the right edge of their own boxes (never past its box or its row).
+  const ends = (e) => { const range = document.createRange(); range.selectNodeContents(e);
+    return Math.max(...[...range.getClientRects()].filter((q) => q.width > 0.5).map((q) => q.right)); };
+  const said = (id) => { const e = document.getElementById(id); return { ...box(e), lines: lines(e), one: one(e), ends: ends(e),
+    row: inner(e.closest('.row')), control: box(document.getElementById(e.getAttribute('data-for'))) }; };
   const buttons = {};
   for (const b of document.querySelectorAll('.gradio-container button.lg')) {
-    buttons[b.id] = { ...box(b), lines: lines(b), one: one(b), row: inner(b.parentElement) };
+    buttons[b.id] = { ...box(b), lines: lines(b), one: one(b), ends: ends(b), row: inner(b.parentElement) };
   }
+  const set = document.getElementById('gw-set-note');
   return { overX: c.overX, layout: c.layout, relations: rel, medium: parseFloat(getComputedStyle(document.documentElement).fontSize),
            bar: inner(document.getElementById('gw-bar')), search: group('gw-search'), acts: group('gw-acts'),
            marks: { search: document.getElementById('gw-search').hasAttribute('data-shep-narrow'),
                     acts: document.getElementById('gw-acts').hasAttribute('data-shep-narrow') },
            phrases: Object.fromEntries(['shep-why-gw-new', 'shep-why-gw-import', 'shep-why-gw-use', 'shep-why-gw-export2']
-             .map((id) => [id, said(id)])), buttons };
+             .map((id) => [id, said(id)])), buttons,
+           sentence: { ...box(set), lines: lines(set), ends: ends(set), row: inner(set.parentElement),
+                       control: box(document.getElementById('gw-reset')), own: set.hasAttribute('data-shep-own-line') } };
 };
 (async () => {
   const out = {};
@@ -4703,6 +4715,8 @@ const READ = async () => {
     const page = ctx.pages()[0] || await ctx.newPage();
     await page.setContent(`<!doctype html><html><head><style>${css}</style><style>${GR}</style><style>${P.dejavu}</style></head>`
       + `<body>${BODY}<script>${js}</script></body></html>`);
+    // A change of the page's nodes, as the dashboard's own make: each phrase's tie is drawn.
+    await page.evaluate(() => { const i = document.createElement('i'); document.body.appendChild(i); i.remove(); });
     const pass = async () => { await page.evaluate(() => window.ShepShell.update());
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); };
     await pass(); await pass();
@@ -4738,9 +4752,11 @@ def _give_way_parts():
     reason = r.REASONS["no_gpu"]
     return {"new": r.reason_phrase("sources_dir", control="gw-new"),
             "imp": r.reason_phrase("transfer_dir", control="gw-import"),
-            "use": r.reason_phrase("workspaces_root", control="gw-use"),
+            "use": r.reason_phrase("workspaces_root_unusable", control="gw-use"),
             "exp": r.reason_phrase("transfer_dir", control="gw-export2"),
             "load": r.reason_phrase("no_gpu", control="gw-load"),
+            "set": "Set by you: nothing. The run takes the reference values of its recipe, each one shown in its own field.",
+            "long": "Copy this workspace to the transfer folder…",
             "helps": f'<div id="{reason.ref}">No GPU this server can use is visible: training runs on the CPU.</div>',
             "dejavu": DEJAVU_CSS}
 
@@ -4805,6 +4821,14 @@ def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standar
         lines += [f"{where}: {f['line']}" for f in layout_findings([walked], rules=gate)]
     assert not lines, "\n".join(lines)
     assert seen["text-200"]["medium"] == 32 and seen["baseline"]["medium"] == 16, seen["text-200"]["medium"]
+    # The page holds what the rules below are read on (so a font or size change that loses one says
+    # so): a group button and a button alone in a row whose words are longer than their line at
+    # 320 px, a phrase longer than its line under 200 % text, the sentence after Reset longer than
+    # its measure, and the actions' group wrapped under 200 % text.
+    longer = lambda b: b["one"] > b["row"]["r"] - b["row"]["l"] + 0.5  # noqa: E731
+    assert longer(seen["reflow-320"]["buttons"]["gw-export"]) and longer(seen["reflow-320"]["buttons"]["gw-long"])
+    assert longer(seen["text-200"]["phrases"]["shep-why-gw-use"]), seen["text-200"]["phrases"]["shep-why-gw-use"]
+    assert seen["baseline"]["sentence"]["lines"] > 1, seen["baseline"]["sentence"]
     for name in ("baseline", "reflow-320", "text-200"):
         stop = seen[name]
         for pid, p in stop["phrases"].items():
@@ -4812,18 +4836,33 @@ def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standar
             beside = p["t"] < c["b"] - 1 and p["b"] > c["t"] + 1
             # Its control's line, or a line of its own under it from its row's start.
             assert beside or (p["t"] >= c["b"] - 1 and abs(p["l"] - p["row"]["l"]) <= 1), (name, pid, p)
-            # Wrapped only where no line of its own holds it.
+            # Wrapped only where no line of its own holds it; never drawn past its box or its row.
             assert p["lines"] == 1 or p["one"] > p["row"]["r"] - p["row"]["l"] + 0.5, (name, pid, p)
+            assert p["ends"] <= p["r"] + 0.5 and p["r"] <= p["row"]["r"] + 0.5, (name, pid, p)
         for bid, b in stop["buttons"].items():
             assert b["lines"] == 1 or b["one"] > b["row"]["r"] - b["row"]["l"] + 0.5, (name, bid, b)
+            assert b["ends"] <= b["r"] + 0.5 and b["r"] <= b["row"]["r"] + 0.5, (name, bid, b)
+        # Words beside a control only while they are one line: a sentence longer than the measure
+        # that caps it, after Reset in a panel's foot, beside it only on one line, else on a line of
+        # its own under it from the row's start (`besides()` over every container's words).
+        q = stop["sentence"]
+        c = q["control"]
+        beside = q["t"] < c["b"] - 1 and q["b"] > c["t"] + 1
+        assert ((beside and q["lines"] == 1)
+                or (not beside and q["t"] >= c["b"] - 1 and abs(q["l"] - q["row"]["l"]) <= 1)), (name, q)
+        # A group the pass marked takes the declared stacked form wherever it is marked: one action a
+        # line, from the group's start, in reading order (flex-wrap alone put two on a line).
+        if stop["marks"]["acts"]:
+            acts = stop["acts"]
+            assert [k["id"] for k in acts] == ["gw-start", "gw-cont", "gw-export"]
+            assert all(b["t"] >= a["b"] - 0.5 and abs(b["l"] - acts[0]["l"]) <= 0.5
+                       for a, b in zip(acts, acts[1:])), (name, acts)
     wide = seen["baseline"]
     assert not wide["marks"]["acts"] and not wide["marks"]["search"], wide["marks"]
     assert len({round(k["t"]) for k in wide["acts"]}) == 1, wide["acts"]
     narrow = seen["reflow-320"]
     assert narrow["marks"]["acts"] and narrow["marks"]["search"], narrow["marks"]
-    acts = narrow["acts"]
-    assert [k["id"] for k in acts] == ["gw-start", "gw-cont", "gw-export"]
-    assert all(b["t"] >= a["b"] - 0.5 and abs(b["l"] - acts[0]["l"]) <= 0.5 for a, b in zip(acts, acts[1:])), acts
+    assert seen["text-200"]["marks"]["acts"], seen["text-200"]["marks"]
     label, box, clear = narrow["search"]
     assert box["t"] >= label["b"] - 0.5 and abs(box["l"] - label["l"]) <= 0.5, narrow["search"]
     # Clear on the box's line, or, where that line cannot hold the box at its floor and Clear, under
