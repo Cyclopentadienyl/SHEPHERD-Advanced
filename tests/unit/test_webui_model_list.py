@@ -49,8 +49,8 @@ Module: tests/unit/test_webui_model_list.py
 from __future__ import annotations
 
 import copy
-import html as html_lib
 import hashlib
+import html as html_lib
 import json
 import os
 import re
@@ -3027,10 +3027,9 @@ def test_confirm_returns_the_phase_and_the_served_model_changed_token(root, serv
     checkpoint A's verification), as the API route runs its reload."""
     import inspect
 
-    from src.webui.components import notify
-
     from src.api.routes import pipeline as pipeline_routes
     from src.api.routes.pipeline import PipelineReloadResponse, PipelineStatusResponse
+    from src.webui.components import notify
 
     demo, ctx, handle, _ = _component()
     confirm = _named(demo, "_confirm")
@@ -4246,8 +4245,8 @@ def test_load_says_why_it_is_off_with_no_model_chosen():
     relation to that notice (the notice is the list's, said once; a relation
     is no repeat); with no model chosen, that a model is to be chosen; both in
     the shared reason form, led by the neutral mark."""
-    from src.webui.components import workspaces as w
     from src.webui.components import renderers as r
+    from src.webui.components import workspaces as w
 
     notice = w.notice_view(w.NOTICES[w.ENV_WORKSPACES_ROOT])
     first_use = ml.load_reason_html(None, {"notice": notice, "items": []})
