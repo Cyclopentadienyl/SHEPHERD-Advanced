@@ -603,7 +603,36 @@ hands its exception whole to where it is raised again (`_HANDS_ON`). Regression:
 `test_webui_model_list.py::test_a_refused_checkpoint_read_says_its_type_and_logs_its_text` (a two-line and a
 one-line loader exception holding a device, a host and port and markup reach Models' list and Load as the type only,
 the log holding the whole text; fails on 411001d). The scan reads `src/webui` and `src/api`; the build in
-`src/inference` reaches an answer through `BUILD_REFUSALS` only.)*
+`src/inference` reaches an answer through `BUILD_REFUSALS` only.)* *(The integration recheck of 2026-12-08, R-INT1-1
+to R-INT1-6: the same event where the scan does not read. **A package's checkpoint read**
+(`package_transfer._read_model`) said "holds model-3.pt, which cannot be read as a checkpoint (<the loader's whole
+text on one line>)", the words the Datasets and Models package page draws as its "Not exported: " or "Not imported: "
+lead and its Why row (the page redacts a path, not a device, an address or markup); it says "holds model-3.pt: the
+file cannot be read as a checkpoint; Ref: UnpicklingError" now, the text logged, and the reader's own refusals, whose
+text names server paths (`CheckpointChanged`, `ReadOutside`), are worded from their facts. **A package's workspace
+checks** (`package_transfer._checks_said`: the export's, and the import's of the package's workspace and of one here)
+keep a reader's refusal (a `ValueError`) in its words and say anything else by its type, logged. **A graph tensor
+file torch refuses** (`file_storage._read_tensors`, reached by the reload through `BUILD_REFUSALS` and by those
+checks) says "could not be parsed as a tensor file; Ref: UnpicklingError", torch's text logged; JSON's and the samples
+parser's words say what in the file is wrong and stay (`_unparseable`). **Fine-tune's start** says a parent that is
+not there by its name, "The parent x.pt is gone." (the system's text named the server's path). **A listing** logs a
+refused read's text once for each state of the file (its path and `stat_identity`), a later pass at debug (R-INT1-5):
+refusals are never kept, and pages poll their lists. Regressions, each failing on 7c732fe:
+`test_package_export.py::test_a_checkpoint_the_loader_refuses_is_refused_by_its_kind_only` and
+`::test_a_workspace_check_that_fails_unexpectedly_says_its_kind_only`,
+`test_package_import.py::test_a_checkpoint_read_refused_says_no_loader_text_and_no_server_path`,
+`test_shared_readers.py::...::test_a_tensor_file_torch_refuses_says_its_kind_and_logs_its_text`,
+`test_finetune_children.py::test_a_parent_read_refused_says_no_loader_text_and_no_server_path`,
+`test_webui_model_list.py::test_a_refused_checkpoint_read_says_its_type_on_test_and_in_a_parents_check` (Test's model
+line and Continue's parent check) and
+`test_checkpoint_paths.py::test_a_refused_reads_text_is_logged_once_for_each_state_of_the_file`. **Open, for the owner
+or the planner (R-INT1-2): a job's own output tail.** `scripts/measure_scorer.py`'s `UnparseableCheckpoint` prints
+"measure_scorer: refused: <path> could not be parsed as a weights-only checkpoint (<type>: <torch's text>)", and a job
+script's unexpected error prints its traceback; the last 20 lines reach the job's `error_message`
+(`TrainingManager._failure_text`) and its card's "Last output" (Test, Training, Fine-tune), paths redacted, text not.
+Test's list says the type only; a Test job's own output does not. Whether a job's output tail is a log surface a
+reader may see (LR-S 三 names Details), or each job script words its refusals as `refusal_line` does and keeps its
+tracebacks out of the tail, is not decided here: one script's line changed alone would leave the tracebacks.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target

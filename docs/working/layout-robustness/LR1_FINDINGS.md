@@ -403,7 +403,7 @@ which). 222 passed, 38 failed. Evidence: the integration's `evidence/integrate1/
 | the shared UI, acceptance and read-only walks | known | the same 91, 55 and 49 lines: G1 (`left-open`) and G2's two `tab-reach` lines; only what lies under a list left open differs |
 | `test_every_datasets_state_at_every_layout_size_has_no_finding` (16 of 17) | known | 487 lines: G1's 52 and 435 on the Datasets roots LR1 listed (429 at fix2: the same subjects, the counts of edge cuts moved with the footer) |
 | Diagnosis' two short-window walks | known | G1 on `#dx_reference_cohort` (5 lines); nothing of the footer they stand in |
-| Datasets' build and Sources' view | known | G1 |
+| Datasets' build and Sources' view | known | two roots in the build walk: G1 (16 `left-open` lines on the four source picks, LR2g) and the Datasets dimmed list (4 `adjacency` lines: Build workspace and New workspace… dimmed with nothing tied, LR4); Sources' view, G1 only (2 lines on `#shep-ds-src-intake`). *(Both roots named by the integration recheck, R-INT1-7, 2026-12-08; the row said G1 alone.)* |
 | Datasets' controls | known | Add and Build workspace dimmed with nothing tied (the Datasets list, LR4) |
 | Import package…: package states; the results box under any footer | known | A8, A9, A10, BACKLOG 101's cut (C3, L1; R2-TR-1), now under the two-line footer too (LR2d, LR3c) |
 | Fine-tune at first use | known | `hint-order` on `#ft_run` |
@@ -425,3 +425,12 @@ body's cut is BACKLOG 101's. The rem type scale under the 200 % text setting: **
 first use: its first words 28 px, twice the baseline's 14, and no text under the 28 px floor); Models' type is held by
 `test_webui_type_scale`, and the conditions walk on the other pilots is not part of the unit layer. O1 (doubled type)
 was not walked.
+
+**The integration's recheck (2026-12-08).** The footer the two sweeps stand in is now the line the product draws last,
+closed by its "Details ›" with the Versions row (`_FOOTER_LAST_LINE`; R-INT1-4), the sentences set before that
+Details: `test_diagnosis_fields_never_end_at_a_title…` and `test_real_regions_draw_the_chevron…` pass, one run each.
+`lint-imports` reads `.import-linter.ini` at the repository root (the integration took it for missing): 5 contracts
+kept. A test runner's limit, not a product line: under `pytest-xdist`, a test whose captured log holds a lone
+surrogate (`test_a_refused_read_is_listed_with_its_message_escaped_and_bounded[lone-surrogate]`, since its read's text
+is logged) stops the worker when it hands the report back, at `7c732fe` as after; run without `-n` it passes. The
+refused-read sites the recheck found outside `src/webui` and `src/api` are in PLAN §6, "Unexpected errors, as built".
