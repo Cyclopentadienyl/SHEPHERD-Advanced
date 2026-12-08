@@ -1544,8 +1544,10 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
     never a box of its own. With `files` (By family, the run's files the list
     draws, more than one: `detail_parts`), its run's saved files under the
     file, each other one picked from there, the one in use said
-    (`saved_files_html`, `in_use`). Its run directory, its whole fingerprint
-    and its parent's are one "Details ›" away (the skill's §5: the full
+    (`saved_files_html`, `in_use`). Its family, encoder and relation to the
+    paper (its lineage and recipe, so the records' line and "Test this model ›"
+    stay in view under the list: the owner's D1), its run directory, its whole
+    fingerprint and its parent's are one "Details ›" away (the skill's §5: the full
     provenance one click away; G3: the exact parent's digest read whole, not
     only copied), and so is why the parent is unavailable where the Parent row
     says only its first sentence (`renderers.first_sentence`). Model Facts' Task and Configuration
@@ -1578,13 +1580,20 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
         rows += [("Operation", r.e(r.operation_words(item))),
                  ("Parent", parent_html(item, row, parent_words)),
                  *([("Settings changed", changes_html(item.get("parent_changes")))]
-                   if operation == "branch" else []),
-                 ("Family", family_html(item, row)),
-                 ("Encoder", r.e(r.architecture_label(item.get("encoder")))),
-                 ("Relation to the paper", relation)]
+                   if operation == "branch" else [])]
+        # Its lineage and recipe one "Details ›" away (the owner's D1, LR3b's DR-1): the
+        # family follows from the Parent row, the encoder is the title's architecture, and the
+        # relation to the paper's recipe can run to several lines; drawn in the list they put
+        # the records' line and "Test this model ›" under the region's edge at 1550 x 830.
+        lineage = [("Family", family_html(item, row)),
+                   ("Encoder", r.e(r.architecture_label(item.get("encoder")))),
+                   ("Relation to the paper", relation)]
+    else:
+        lineage = []
     rows.append(("Validation", r.e(r.validation_value(r.validation_figure(item),
                                                       read=r.record_read(item)))))
-    provenance = [("Run directory", r.ident_html(f"{architecture}/{run}") if architecture and run
+    provenance = [*lineage,
+                  ("Run directory", r.ident_html(f"{architecture}/{run}") if architecture and run
                    else unknown),
                   ("Whole fingerprint", r.fingerprint_value(sha, full=True, copy=False))]
     if item.get("record") == "model" and r.is_digest(item.get("parent_sha256")):

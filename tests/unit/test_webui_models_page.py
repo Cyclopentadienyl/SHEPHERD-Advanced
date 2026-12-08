@@ -1562,7 +1562,7 @@ def test_the_load_note_is_one_sentence_and_the_confirmation_keeps_what_results_k
 _TEST_IN_VIEW_JS = r"""
 const { chromium } = require('playwright');
 const QUEUE_JS = __QUEUE_JS__;
-const [base, key, shots] = process.argv.slice(2);
+const [base, key, shots, family] = process.argv.slice(2);
 (async () => {
   const browser = await chromium.launch();
   const out = {};
@@ -1574,10 +1574,23 @@ const [base, key, shots] = process.argv.slice(2);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.click('#shep-tab-research-button', { timeout: 60000 });
     await page.click('#shep-page-models-button');
+    if (family) {
+      // By family, a search, and the run's node chosen (the design review's DR-1 view).
+      await page.click('#shep-mp-order label:has-text("By family")', { timeout: 30000 });
+      await page.waitForSelector('.shep-fam', { timeout: 30000 });
+      await idle();
+      await page.fill('#shep-models-research-search textarea, #shep-models-research-search input',
+                      family);
+      const node = page.locator(`button.shep-fam-body[data-run*="${key}"]`);
+      await node.waitFor({ state: 'visible', timeout: 30000 });
+      await idle();
+      await node.click();
+    } else {
     const row = page.locator(`#shep-models-research-rows tr[data-key="${key}"]`);
     await row.waitFor({ state: 'visible', timeout: 30000 });
     await idle();
     await row.click();
+    }
     await page.waitForFunction(() => document.querySelector('#shep-mp-records').innerText
       .includes('No recorded result yet'), null, { timeout: 30000 });
     await idle();
@@ -1618,6 +1631,34 @@ def test_test_this_model_is_in_view_with_a_row_chosen_at_1550(tmp_path, family):
     with served(create_gradio_app(), **mount_options()) as base:
         seen = run_node(_TEST_IN_VIEW_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
                         base[:-len("gradio_api")], file_key("alpha-disease"), str(shots))
+    for size, at in seen.items():
+        assert at["scrolled"] == 0, (size, at)
+        assert at["body"]["top"] <= at["act"]["top"] and at["act"]["bottom"] <= at["body"]["bottom"], (
+            size, at)
+        assert at["onTop"], (size, at)
+
+
+def test_test_this_model_is_in_view_with_a_fine_tune_chosen_by_family(tmp_path):
+    """The owner's D1 at the design review's DR-1 view (skipped without Node and Playwright):
+    Models By family, a search for "disease", the first disease fine-tune's node chosen (its
+    saved files, parent, family, encoder and recipe each a fact; no recorded result), at the
+    owner's 1550 x 830 and 1850 x 960: "Test this model ›" lies inside the detail body's
+    visible rect with the body unscrolled and nothing over it. Fails before (LR3b): the facts
+    rows ("Relation to the paper" three lines) put the records' segment and the action under
+    the body's edge at 1550 x 830."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.models_states import FT1, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    world = build_world(tmp_path / "world")
+    with served(create_gradio_app(), **mount_options()) as base, use_state("idle", world):
+        seen = run_node(_TEST_IN_VIEW_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], FT1, str(shots), "disease")
     for size, at in seen.items():
         assert at["scrolled"] == 0, (size, at)
         assert at["body"]["top"] <= at["act"]["top"] and at["act"]["bottom"] <= at["body"]["bottom"], (
@@ -1903,9 +1944,13 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     # which two files of one run share: review of B3), the dataset by its
     # relation, what the model is, and the Trainer's figure as a row (the
     # ops-wiring B3).
-    assert keys == ["Fingerprint", "File", "Dataset", "Kind", "Operation", "Parent", "Family",
-                    "Encoder", "Relation to the paper", "Validation"]
-    text = _text(ident)
+    assert keys == ["Fingerprint", "File", "Dataset", "Kind", "Operation", "Parent",
+                    "Validation"]
+    # Its lineage and recipe one "Details ›" away, first there (the owner's D1, LR3b's DR-1).
+    more = top[top.index('<details class="shep-more"'):]
+    assert re.findall(r'<dt class="shep-k[^"]*"[^>]*>([^<]*)', more)[:3] == [
+        "Family", "Encoder", "Relation to the paper"]
+    text = _text(top)
     assert "Disease" in text and "GATv2" in text
     # The operation in the shared tree's words, as the run's own row in the
     # list beside it says it: one spelling on the screen (it read "Finetune"
@@ -1934,7 +1979,7 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     # A shrunk test spec: each field that differs in words, its record path
     # its title (skill §5; the review of B0c named them by their paths).
     assert "differs in: " in text and "Encoder › Hidden" in text
-    assert '<span title="encoder.hidden">Encoder › Hidden</span>' in ident
+    assert '<span title="encoder.hidden">Encoder › Hidden</span>' in more
     assert "Configuration" not in top and ">Task<" not in top
     specless = mp.detail_parts(listing, data, _key(world, "model-05.pt"), ctl)["top"]
     ident = specless[specless.index('<dl class="shep-kv shep-mp-ident">'):]
@@ -2007,10 +2052,11 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     html = mp.identity_html(branch, None)
     keys = re.findall(r'<dt class="shep-k[^"]*"[^>]*>([^<]*)', html)
     assert keys == ["Fingerprint", "File", "Dataset", "Kind", "Operation", "Parent",
-                    "Settings changed", "Family", "Encoder", "Relation to the paper",
-                    "Validation",
-                    # the run directory, the whole fingerprint and the parent's one
-                    # Details › away (G3: the exact parent's digest read whole)
+                    "Settings changed", "Validation",
+                    # its lineage and recipe (DR-1), the run directory, the whole fingerprint
+                    # and the parent's one Details › away (G3: the exact parent's digest read
+                    # whole)
+                    "Family", "Encoder", "Relation to the paper",
                     "Run directory", "Whole fingerprint", "Parent fingerprint"]
     assert mp.SAME_SETTINGS in _text(html)
     changed = {**branch, "parent_changes": {"seed": {"parent": 1, "new": 5},
