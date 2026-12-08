@@ -231,9 +231,6 @@ SHELL_CSS = """
   --shep-tab-selected-line: var(--shep-accent); --shep-tab-selected-text: var(--shep-accent-text);
   --shep-focus-ring: var(--shep-accent-600);
   --shep-control-border: var(--shep-grey-500); --shep-control-border-hover: var(--shep-grey-600);
-  /* The chevron in a cut band (H01; the edge cue below): a non-text mark, 3:1 on every surface
-     a scroll region stands on. */
-  --shep-more-mark: var(--shep-grey-500);
   --shep-disabled-bg: var(--shep-grey-50); --shep-disabled-border: var(--shep-grey-200);
   --shep-disabled-text: var(--shep-grey-600);
   /* The one type scale (the WebUI skill's §2): a region's title, body and
@@ -253,9 +250,14 @@ SHELL_CSS = """
   /* A field row's two measures (D03, `.shep-field-row`): a select's or text box's box, 39 px and
      its 1 px border each side, and the room Gradio's padded block leaves under it. */
   --shep-field-box-h: 41px; --shep-field-pad-b: 10px;
-  /* The room every scroll region keeps under what it brings into view (R-25): a line of a text
-     box (21 px) and a little more. */
-  --shep-caret-room: 32px;
+  /* The room every scroll region keeps under what it brings into view (R-25; LR2j): one and a
+     half of a region's lines (Gradio's line height, 1.5 of the body size), the most the region's
+     fade reaches over its last lines (R-CUE, the shell's `fadeAt`), and a step of the spacing
+     scale more: a text box's next line has room (R-25), and a control the focus brings into view
+     is never under the cue (LR-S2 §3). In the body size, so it grows with the reader's text (LR-S
+     O4): 38 px at the default 16 px; the fixed 32 px it was left a focused control under a fade of
+     about 68 px at the browser's 32 px text. */
+  --shep-caret-room: calc(2.25 * var(--shep-body-size) + var(--shep-space-1));
   /* **The spacing scale and the text layout** (the WebUI skill's §2; the text brief's §6): one
      scale; a panel's one content edge; the gap inside a group and between groups; the measure
      of prose (56 characters of its own size: about 73 a line); unitless line heights for text
@@ -1675,8 +1677,11 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
    gap above it instead (``data-shep-more-cut``: the shell's ``recut`` gives its foot that much, a
    footer after it staying put) and draws this cue; so does one whose edge falls in a gap a field's
    box starts in, above that box (its ground would hide the cue). The cut is the region's top
-   state only: scrolled down, the region gives that room back and is its column's whole height
-   (the chevron below goes with it). A fade sideways
+   state only: scrolled down, the region gives that room back and is its column's whole height.
+   **Nothing of the cue lies outside the region** (LR-S2 §3, 2026-12-08; LR2j): no row is kept for
+   a cue and no chevron is drawn in the room a cut gives up (H01's chevron, retired); the fade and
+   this edge cue are the region's own layers (its mask, its inset shadow), so they cover nothing
+   beside it, and its own scrollbar is never hidden here. A fade sideways
    stays. The cue is drawn on whatever region ``fadeOf`` marks, whatever else styles it: a
    ``gr.HTML`` block's container rule (Gradio's ``.hide-container…:not(.fullscreen)``, three classes)
    clears every block's shadow, so the cue's shadow is ``!important`` (it was never drawn on a
@@ -1686,24 +1691,6 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
   box-shadow: inset 0 -1px 0 var(--shep-border-2), inset 0 -16px 12px -12px rgba(20, 24, 40, .16) !important;
 }
 [data-shep-more][data-shep-more-edge]:not([data-shep-more-x]):not([data-shep-more-l]) { -webkit-mask-image: none; mask-image: none; }
-/* **A chevron in the band a cut gives up** (H01, the owner's direction of 2026-11-28: in the
-   blank band under the edge cue's shadow, a downward chevron; scrolled down, it goes and the band's
-   room shows content). The shell's cue pass draws it where a region at its top has a cut that
-   holds it, its height with ``--shep-more-gap`` (a step of the spacing scale) clear above and
-   below it (6 + 2 x 4 = 14 px; H01's review, R1, 2026-11-28: no longer the spacing scale's 16 px),
-   and more below, in the middle of the band, as background layers of the box the band lies in
-   (``data-shep-more-host``; the region's own box cannot paint its margin, and a scroll region
-   clips what it holds): two strokes of the one mark colour, 12 px by 6 px, at 45 degrees, no
-   plate, no motion, nothing to press. Its place is the pass's; its look is here. */
-:root {
-  --shep-more-gap: var(--shep-space-1);
-  --shep-more-mark-w: 12px; --shep-more-mark-h: 6px;
-  --shep-more-chev:
-    linear-gradient(to top right, transparent calc(50% - 1.5px), var(--shep-more-mark) calc(50% - .5px),
-                    var(--shep-more-mark) calc(50% + .5px), transparent calc(50% + 1.5px)),
-    linear-gradient(to top left, transparent calc(50% - 1.5px), var(--shep-more-mark) calc(50% - .5px),
-                    var(--shep-more-mark) calc(50% + .5px), transparent calc(50% + 1.5px));
-}
 /* **A box folded** (`FOLD`, OPS-FIX-N1): its column has not the room for it whole beside the region
    at its floor (`FOLD_FLOOR`), so its long parts are not drawn; the box's own details hold them. */
 [__FOLDED__] .__FOLD_PART__ { display: none !important; }

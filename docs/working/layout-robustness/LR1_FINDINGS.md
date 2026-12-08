@@ -1144,3 +1144,68 @@ outside the slot lock; their lines were the known ones above.
 **Not run, limits.** Firefox; a screen reader (A11Y-1); real browser zoom; GB10. On the pair rule: the Datasets
 states, package states, build, controls and Sources' walks (at the merged head they ran with the rule that measured
 every drawn pair, so the pair rule can only take cross-region lines from them).
+
+## LR2j: the scroll cue without a reserved band, and the LR tests as relations (`wt/lr2j`, 2026-12-08)
+
+*The owner's second supplement (LR-S2, PLAN §2) on `wt/lr2j` from `df0c96d`: LR2j (its §3: a fade, no chevron, no row
+reserved for a cue) and its test rule applied to the LR programme's own tests outside the header (the header and LR2i
+are lane N's). Chromium only; each verdict from one completed run; the evidence is the scratchpad's `evidence/lr2j/`
+(`logs/`, `shots/`, `PROGRESS.md`).*
+
+**What the band was, measured at `df0c96d`** (first use, the walk's stood-in footer; `logs/probe/before_*.json`). No code
+made a cut larger for the chevron: the band was the room a content rule's cut gives up at a region's top state, and
+H01's chevron was drawn in it where that room held 14 px.
+
+| Page, window | Region (height at its top) | Cut | What the cut keeps whole | Chevron |
+|---|---|---|---|---|
+| Diagnosis, 1280 × 640 | `#shep-dx-fields` (179 px; 200 scrolled) | 21 px | the lone title "Patient ID (optional)" | drawn |
+| Diagnosis, 1280 × 720 | `#shep-dx-fields` (277 px) | 3 px | a line shown by less than half | none |
+| Settings, 1280 × 640 | Runtime settings (194 px), DR-9's case | none | (its edge in its text: the fade) | none |
+| Settings, 1280 × 720 | Runtime settings (233 px; 274 scrolled) | 41 px | the lone title "Memory allocator" | drawn |
+| Settings, 1550 × 830 | Data locations (605 px) | 14 px | "Advanced: source ›" with its box | drawn |
+| Test, 1280 × 720 | its Run region | 5 px | a box in the gap | none |
+
+So what changes on screen is the chevron and the layers it set on the region's box; the room a content rule takes
+stays where that rule needs it, under the region's own edge cue, and comes back as soon as the region scrolls. Whether
+that room should go too (the lone-title rule is the owner's D4 of 2026-11-24, which LR-S2 does not withdraw) is the
+owner's to judge from the screenshots at checkpoint A.
+
+**Found by the new focus relation, fixed at the same root.** Under the browser's 32 px text a control the focus
+brings into a region sat under the fade: the shared room under what a region brings into view was a fixed 32 px, the
+fade reaches over one and a half of the region's lines (45 px each there). Measured with the real Tab
+(`logs/focus3/before_settings_text200.json`): Data locations' Check and Save 11 px under the fade at 2560 × 1440, its
+folder box's first line 1.5 px. At 1 × no focused control was under the cue, before or after (`logs/focus/`); at
+1280 × 720 under 200 % text every page stacks (no region of its own) but Diagnosis, whose 8 px region is DR-2's
+(question 9, not this lane). `--shep-caret-room` is now in the body size (PLAN §7, LR2j).
+
+**Regressions** (each fails at `df0c96d`, `logs/regress_at_df0c96d.txt`, and passes after):
+
+| Test | At `df0c96d` |
+|---|---|
+| `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls` (stand-in) | the chevron's layers on the box `cu-big`'s room lies in, ink in that room |
+| `test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden` (style sheet) | `--shep-caret-room: 32px`; the chevron's background layers |
+| `test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll` (real app, 1280 × 720 and 1280 × 640) | the chevron's layers on Diagnosis' fields' box (the controlled case) |
+| `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text` (real app, `text-200`, 2560 × 1440) | Check, Save and the folder box under the fade |
+
+The stand-in's 32 px text part holds at `df0c96d` too (its rows end in the edge cue there; run once with the chevron
+gone and the old room, `cu-text` passed); the real-app test is the one that reproduces the focus under the fade.
+
+**The screens** (`shots/`, 96 PNGs; before at `df0c96d`, after at the work; first use, the walk's stood-in footer with
+one issue and with four; `README.txt` says how they were taken): Diagnosis and Settings at 1850 × 960, 1550 × 830,
+1280 × 720, 1280 × 640, 640 × 360 and 320 × 568, Training at 1280 × 720 and 1280 × 640, Fine-tune at 1280 × 640,
+Settings at 2560 × 1440 under the doubled text; each region that scrolls at its top, middle and foot. The same runs
+read every region's geometry: identical before and after at every window (the cuts 21, 3, 41 and 14 px as above, the
+doubled text's Runtime settings 15 px; with four issues Diagnosis' fields 29 px and Data locations 4 px). What
+changes on screen is the chevron alone, and with it nothing moves. Not captured: long names and Chinese (the cue does
+not read a region's words; the shared walks hold them), 320 × 180 and the 200 % page zoom (below the display floor,
+drawn as at it). Headless Chromium draws no classic scrollbar, so the shots cannot show the one the shared style
+leaves on.
+
+**The runs** (each test once; the machine shared with lane N at a load of about 7 on 4 CPUs, so the shell file ran in
+parts capped at 28 minutes, `logs/chain-shellA.log`): of `test_webui_shell.py`'s 183 tests on the work, 157 passed (46 +
+22 + 46 + 7 + 2 + 34 in six runs: every cue, cut and focus test among them, the four regressions, H01's give-back kept
+in the stand-in, the Diagnosis sweep and the options title); the first-use and empty layout walks failed with 76 and 144
+lines, the counts the recheck's fix tree recorded at `1298b6d` for the same walks (the scratchpad's
+`evidence/integrate2/logs/lines-rcfix-a.json`: the base's known lines; counted, not compared line by line); the 24 long
+walks left by the caps are run after this commit (part 3's paragraph below). `test_webui_button_contrast.py`'s cue test
+3 passed; ruff on every changed file: no finding the base lacks.

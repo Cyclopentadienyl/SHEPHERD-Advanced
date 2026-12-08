@@ -151,14 +151,23 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   neither. Words kept for a screen reader are no line. Where its last line in view would be a title (a
   heading or a field's label) with every control it heads under the edge, the region ends in the gap above that
   title, with the edge cue. A group title is drawn as a heading so that rule can see it. That cut is the region's
-  top state only (H01, the owner's direction of 2026-11-28): a band that holds the chevron, its height with a step
-  of the spacing scale clear above and below it (`--shep-more-gap`; 14 px, a least of the mark's own, never a
-  figure of its own), shows a small downward chevron in its middle, under the region, while more lies below (one
-  mark token at 3:1, no plate, no motion, nothing to press or focus; drawn on the band's own ground by the shared
-  pass, never a node); scrolled down by any means, the chevron goes and the region takes the band's room back in
-  the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or the edge
-  cue; back at its top the cut is measured again from what it holds now, read as at its top (a scrollTop of 1 px
-  sets the same cut as 0, once). The new look, and what a band under the least should show, await the owner.
+  top state only (H01, the owner's direction of 2026-11-28): scrolled down by any means, the region takes the room
+  back in the same pass (taller by its cut, the block under it unmoved), content passing its edge with the fade or
+  the edge cue; back at its top the cut is measured again from what it holds now, read as at its top (a scrollTop
+  of 1 px sets the same cut as 0, once). **No row is reserved for the cue** (LR-S2 §3, the owner's second
+  supplement of 2026-12-08, retiring H01's chevron and the band that held it; LR2j): the cue is the region's own
+  fade or edge cue, drawn inside its box, and nothing of it lies outside the region; the room a cut gives up is the
+  cut rule's alone (a line, a title, a box or a control with its words kept whole), never widened for a mark, and
+  holds nothing; no field is squeezed to fit a cue. The cue follows the real state: drawn while more lies below,
+  gone at the bottom and when nothing overflows, and laid out again when the content changes (a toggle, new
+  content, a resize, the text size). It covers no text in use, no control and no focus: the room every region
+  keeps under what it brings into view (`--shep-caret-room`, in the body size) is more than the fade's reach, so a
+  control the focus brings into view is never under it. Where a clearer cue is needed, the owner judges from real
+  screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
+  set proves nothing) and, only if asked, an arrow along the existing edge that covers no text, control or focus
+  ring (aria-hidden and not focusable, or, if it can be pressed, named and operable by the keyboard). None is
+  built yet. Tests check these relations (content reachable by wheel, keys and Tab; the cue present or gone with
+  the state; nothing in use covered), never a symbol.
 - **A message never shares a row with fields or buttons.** Beside a dimmed control stands only its reason's short
   phrase or one line in the page's words (R-WHY, §9: "Needs a workspaces folder", "Choose a dataset to start."), and
   only while one line holds the control's group and the words; otherwise the words go whole to a line of their own

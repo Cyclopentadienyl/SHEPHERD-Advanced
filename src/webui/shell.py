@@ -1779,7 +1779,7 @@ _SHELL_JS = r"""
     // Its content read where it lies at the region's top: `cue` recuts at a scrollTop of 1 px or
     // less, and a region recut there is measured as at 0, so the cut it gets on the way back to its
     // top is the one it keeps there (H01's review, R2: measured 1 px up, the cut came out 1 px more
-    // at 1 px and was set again at 0, the region's height and its chevron moving twice).
+    // at 1 px and was set again at 0, the region's height moving twice).
     var r = el.getBoundingClientRect(), top = r.top + el.clientTop - el.scrollTop, edge = top + el.clientHeight + had;
     var most = (el.clientHeight + had) / 2, at = edge;
     for (var i = 0; i < CUT_STEPS; i++) {
@@ -1824,82 +1824,20 @@ _SHELL_JS = r"""
     if (height - el.clientHeight < cut - 1) { el.style.removeProperty('margin-bottom'); return; }
     el.setAttribute(CUT, String(cut));
   }
-  // **A chevron in the band a cut gives up** (H01, the owner's direction of 2026-11-28: in the
-  // blank band under the edge cue's shadow, a downward chevron; scrolled down, the chevron goes
-  // and the band's room is given back to show content). Where a region at its top has a cut that
-  // holds the chevron, its height (`--shep-more-mark-h`) with a step of the spacing scale clear
-  // above and below it (`--shep-more-gap`: 6 + 2 x 4 = 14 px; H01's review, R1: a least of the
-  // spacing scale's 16 px, a figure of its own, left the 14 and 15 px bands of Data locations and
-  // Fine-tune blank beside a chevron on the same screen), and more below, a small chevron
-  // (`--shep-more-chev`, `--shep-more-mark-w` by `-h`) is drawn in the middle of the band: under
-  // the region, centred on it, as a background layer of the box the band lies in (HOST, its
-  // nearest box: the band is the region's margin, which its own box cannot paint, and a scroll
-  // region clips what it holds). So it is drawn on the band's own ground, under anything over the
-  // band, cut by any region that hides the band, never a node of its own, never focusable and
-  // never in the way of a pointer, a wheel or a touch. A box that draws an image of its own, or
-  // that does not hold the band, draws none; one box draws one region's chevron (`owners`: the
-  // box's region and where its chevron is). The region carries MARK while its chevron is drawn.
-  var MARK = 'data-shep-more-chevron', HOST = 'data-shep-more-host';
-  var owners = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var HOST_STYLE = ['background-image', 'background-size', 'background-position', 'background-repeat',
-                    'background-attachment', 'background-origin'];
-  function hostOf(el) {
-    var h = el.parentElement;
-    while (h && getComputedStyle(h).display === 'contents') { h = h.parentElement; }
-    return h;
-  }
-  function unhost(h) {
-    if (owners) { owners.delete(h); }
-    for (var i = 0; i < HOST_STYLE.length; i++) { h.style.removeProperty(HOST_STYLE[i]); }
-    h.removeAttribute(HOST);
-  }
-  function mark(el, more) {
-    var cut = parseFloat(el.getAttribute(CUT)) || 0, host = cut && more && owners ? hostOf(el) : null, at = '';
-    if (host) {
-      var root = getComputedStyle(document.documentElement);
-      var w = parseFloat(root.getPropertyValue('--shep-more-mark-w')), h = parseFloat(root.getPropertyValue('--shep-more-mark-h'));
-      var gap = parseFloat(root.getPropertyValue('--shep-more-gap')), owner = owners.get(host);
-      // The least band that holds it: its height and a step clear above and below it.
-      var least = h + 2 * gap;
-      var own = owner ? owner.el === el
-        : !host.hasAttribute(HOST) && getComputedStyle(host).backgroundImage === 'none';
-      if (own && cut >= least && w > 0 && h > 0 && gap >= 0) {
-        var r = el.getBoundingClientRect(), q = host.getBoundingClientRect();
-        var left = q.left + host.clientLeft, top = q.top + host.clientTop;
-        // The band, under the region's edge, its cut tall and the region's width, inside the box.
-        if (r.left >= left - 0.5 && r.right <= left + host.clientWidth + 0.5
-            && r.bottom >= top - 0.5 && r.bottom + cut <= top + host.clientHeight + 0.5) {
-          // On whole pixels of the page, in the box's scrolled content (`local`: the layer moves
-          // with what the box scrolls).
-          var x = Math.round(r.left + (r.width - w) / 2) - left + host.scrollLeft;
-          var y = Math.round(r.bottom + (cut - h) / 2) - top + host.scrollTop;
-          at = x + 'px ' + y + 'px, ' + (x + w / 2) + 'px ' + y + 'px';
-          if (!owner) {
-            host.setAttribute(HOST, '');
-            host.style.setProperty('background-image', 'var(--shep-more-chev)', 'important');
-            host.style.setProperty('background-size', (w / 2) + 'px ' + h + 'px', 'important');
-            host.style.setProperty('background-repeat', 'no-repeat', 'important');
-            host.style.setProperty('background-attachment', 'local', 'important');
-            host.style.setProperty('background-origin', 'padding-box', 'important');
-          }
-          if (!owner || owner.at !== at) {
-            owners.set(host, {el: el, at: at});
-            host.style.setProperty('background-position', at, 'important');
-          }
-        }
-      }
-    }
-    if (!at) {
-      var was = el.hasAttribute(MARK) ? hostOf(el) : null, held = was && owners && owners.get(was);
-      if (held && held.el === el) { unhost(was); }
-    }
-    if (el.hasAttribute(MARK) !== !!at) { el.toggleAttribute(MARK, !!at); }
-  }
+  // **No row of the cue's own** (LR-S2 §3, the owner's second supplement of 2026-12-08: no line's
+  // height is reserved for a scroll cue and no chevron is required; LR2j retired H01's chevron and
+  // the least band that held it). The cue is the region's own: its fade over its last line, or the
+  // edge cue at its foot, both drawn inside the region's box (`style.py`), so nothing of the cue
+  // lies outside the region, over its neighbours or in the room a cut gives up. That room is a
+  // cut rule's alone (a lone title, a line or a box the edge would cut, a control parted from its
+  // words), never widened for a mark, and its ground is the box it lies in. The region's own
+  // scrollbar is never hidden by the shared style; where it shows, it is the system's, and its
+  // being set proves nothing about whether a reader sees it (systems may hide it at rest).
   // **The cut is the top state only** (H01): at its top (scrollTop 1 px or less) the region's cut
   // is measured again from what it holds and its size now (`recut`): none where it fits, or once
   // what it holds is gone. Scrolled down by any means (a wheel, a key, its scrollbar, the focus
   // bringing a field into view, a script), it gives the cut back in the same pass (`release`):
-  // its chevron goes and the region is taller by its cut, the box under it in place, the
+  // the region is taller by its cut, the box under it in place, the
   // reader's place kept (its top where it was; where less than the cut was left to scroll, the
   // browser takes the view up by the difference, every line it showed still in view), so content
   // passes its edge as it scrolls, and a resize while scrolled leaves no cut behind. A release
@@ -1920,7 +1858,6 @@ _SHELL_JS = r"""
     if (el.hasAttribute(EDGE) !== (more && !length)) { el.toggleAttribute(EDGE, more && !length); }
     if (el.hasAttribute(MORE_X) !== side) { el.toggleAttribute(MORE_X, side); }
     if (el.hasAttribute(MORE_L) !== left) { el.toggleAttribute(MORE_L, left); }
-    mark(el, more);
     // Its content may change size with no change this pass listens to (a chart drawn again at
     // its new width): a region marked once is watched for that too.
     if ((more || side || left) && ro && !watched.has(el)) {
@@ -1930,22 +1867,14 @@ _SHELL_JS = r"""
   }
   var watched = typeof WeakSet !== 'undefined' ? new WeakSet() : { has: function () { return true; } };
   // Every element that holds more than its box (a cheap read first; most hold none), and every
-  // element still marked (its content shrank), is looked at again on each pass; then every box
-  // still drawing a chevron for a region that no longer has it (the region gone from the page,
-  // or moved) draws it no more.
+  // element still marked (its content shrank), is looked at again on each pass.
   function cues() {
     var all = document.body ? document.body.getElementsByTagName('*') : [];
     for (var i = 0; i < all.length; i++) {
       var e = all[i];
       if ((e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1
-           || e.hasAttribute(MORE) || e.hasAttribute(MORE_X) || e.hasAttribute(MORE_L) || e.hasAttribute(CUT)
-           || e.hasAttribute(MARK))
+           || e.hasAttribute(MORE) || e.hasAttribute(MORE_X) || e.hasAttribute(MORE_L) || e.hasAttribute(CUT))
           && !e.matches(NOT_REGION)) { cue(e); }
-    }
-    var hosts = document.querySelectorAll('[' + HOST + ']');
-    for (var j = 0; j < hosts.length; j++) {
-      var o = owners && owners.get(hosts[j]);
-      if (!o || !o.el.isConnected || !o.el.hasAttribute(MARK) || hostOf(o.el) !== hosts[j]) { unhost(hosts[j]); }
     }
   }
   document.addEventListener('scroll', function (e) {

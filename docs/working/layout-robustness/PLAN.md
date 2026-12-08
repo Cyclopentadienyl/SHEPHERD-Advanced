@@ -477,7 +477,8 @@ From the audit of `tests/fixtures/browser.py` and the page walks at `c52db25`.
 - **Gate.** Covered or clipped: `overlap` (browser.py:446-449, 757-774), `clipped` (465-466, 775-790, 1195-1221), a
   label cut by its field (2062-2070), focus covered or out of view (2049-2052), anything sticky over a focused control,
   a plot or a row, `scroll-cue`'s "a region with more shows a cue" and "no line partly under the edge without one"
-  (942-950, 1091-1137; its fade arithmetic and the chevron's look are visual review), a help bubble over the field it
+  (942-950, 1091-1137; its fade arithmetic is visual review, and the chevron's look went with the chevron,
+  LR2j), a help bubble over the field it
   explains. Data reachable and intact: `overX` at every condition (2039-2040), `in-view` (937-941, 1068-1090) and the
   new Reachability relation, `empty-region` (869), `token-break` (964, 1294-1333), `chain-break` read from markup
   (966-969), an identifier cut with no full value, the sideways frame's conditions, no loss under 200 % text, the
@@ -1083,7 +1084,8 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   `::test_a_card_with_nothing_more_to_fold_leaves_one_scroll_region_and_run_in_view` and
   `::test_the_stop_question_takes_the_card_actions_place_and_leaves_the_inputs_usable`, and `test_webui_shell.py`'s
   two sweeps that grow the footer: `::test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_changes`
-  and `::test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll`).
+  and `::test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll`, since LR2j
+  `::test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll`).
   **Two shell sweeps stand in a footer LR2e no longer draws (the recheck of the LR2 roots lane, NEW-6), recorded as
   found:** they replace the footer's lead with `status_mark('warn', '')` (their comment calls it the product's own
   warning mark) and grow its `.shep-st-w`, where LR2e draws each line as a `marked_line` (the mark in its own column).
@@ -1258,6 +1260,35 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   - *The help bubble, every page (LR4, the help bubble's move):* its width is still a px measure
     (`help.BUBBLE_MAX_WIDTH`, 320 px), so at 30 px text the operator chip's bubble is 944 px tall and runs 33 px past
     the window's foot at 1850 × 960; its close × stays 20 px beside a 28 px Esc keycap.
+
+- **LR2j, the scroll cue without a reserved band** (LR-S2 §3). *(Built 2026-12-08 on `wt/lr2j` from `df0c96d`.)*
+  **Measured first** (first use, the walk's stood-in footer, `df0c96d`): no code widened a cut for the chevron. The
+  band was the room a content rule's cut gives up at a region's top state (a lone title, a line or a box the edge would
+  cut, a control parted from its tied words), and H01 drew its chevron there where that room held 14 px: Diagnosis'
+  fields at 1280 × 640 (21 px, over "Patient ID (optional)"), Runtime settings at 1280 × 720 (41 px, over "Memory
+  allocator"), Data locations at 1550 × 830 (14 px). DR-9's own case, Runtime settings at 1280 × 640, had no cut, its
+  fade over its last line. **Built:** the chevron retired with its least band (`shell.py`'s `mark()`, the box layers
+  it set and `owners`; `style.py`'s `--shep-more-gap`, `--shep-more-mark-w`, `-h`, `--shep-more-chev` and
+  `--shep-more-mark`): nothing of the cue lies outside the region, its fade or edge cue being its own layers; the cut
+  rules and their top-state-only room stay, given back as soon as the region scrolls (H01's give-back kept); the
+  region's own scrollbar is never hidden by the shared style; no arrow is built (a clearer cue is the owner's to ask
+  for from real screens). **Found and fixed at the same root** (the cue covering the focus, LR-S2 §3): the room every
+  region keeps under what it brings into view was a fixed 32 px while the fade reaches over one and a half of the
+  region's lines, so under the browser's 32 px text Settings › Data locations' Check and Save, brought into view by the
+  Tab at 2560 × 1440, sat 11 px under the fade (its folder box's first line 1.5 px); `--shep-caret-room` is now
+  `calc(2.25 * var(--shep-body-size) + var(--shep-space-1))`, one and a half of a region's lines (Gradio's line height,
+  1.5) and a step: 37.75 px at the default 16 px, 75.5 px at 32 px. **Regressions** (relations, each failing at
+  `df0c96d` and passing after): `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls` (a stand-in
+  page: no ink or layer in the room a cut gives up, a region with no cut as tall at its top as scrolled, the cue drawn
+  while more lies below and gone at its end, after a toggle that shuts what overflowed, emptied or grown, what lies
+  past the edge reached by the wheel, Page Down and End and Tab, the focused field above the cue, under the browser's
+  32 px text too, and the cut's top-state lifecycle H01's tests held),
+  `test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden` (the style sheet),
+  `test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll` (the real app at 1280 × 720 and
+  1280 × 640) and `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text` (the real
+  app, LR1e's `text-200` at 2560 × 1440). They replace H01's two chevron tests, the real-app chevron test and the
+  chevron token's contrast case. Screenshots (before and after, top, middle and bottom): `evidence/lr2j/shots/`.
+  LR1_FINDINGS, "LR2j".
 - **The integration of LR2c/d/g and LR2f** (on `wt/lr`, 2026-12-08; LR1_FINDINGS, "The integration of LR2c/d/g
   and LR2f"). The merged head `b4a9b9b` checked once: the non-browser layer of every unit file changed since `f660010`
   and the shell's, no failure; 226 browser tests, 200 passed and 26 failed, each failing line a base or lane line but
