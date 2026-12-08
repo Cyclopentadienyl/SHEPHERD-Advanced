@@ -1265,7 +1265,8 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
   }
   // The research tabs (the design review of LR2, DR-3): their lines, and each group separator
   // drawn (its ::before as the browser computes it) and whether it starts its line, read from
-  // the tabs' own boxes; each later group's gap.
+  // the tabs' own boxes; where each line starts against the row's own edge (the recheck,
+  // RC-DR3-1); the gap between two groups on one line, and between two tabs of one group.
   await page.setViewportSize({ width: 1850, height: 800 });
   await page.click('#shep-tab-research-button');
   await page.waitForSelector('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]',
@@ -1275,22 +1276,27 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(800);
     out.research[width] = await page.evaluate(() => {
-      const tabs = [...document.querySelectorAll('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]')]
+      const row = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
+      const tabs = [...row.querySelectorAll(':scope > button[role="tab"]')]
         .filter((t) => t.getClientRects().length > 0);
-      const lines = [], seps = [];
+      const edge = row.getBoundingClientRect().left + row.clientLeft + parseFloat(getComputedStyle(row).paddingLeft);
+      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [];
       let lineTop = null;
-      for (const t of tabs) {
+      tabs.forEach((t, i) => {
         const r = t.getBoundingClientRect(), starts = lineTop === null || r.top >= lineTop + r.height / 2;
-        if (starts) { lines.push([]); lineTop = r.top; }
+        if (starts) { lines.push([]); lineTop = r.top; lineStarts.push(Math.round((r.left - edge) * 10) / 10); }
         lines[lines.length - 1].push(t.textContent.trim());
         const before = getComputedStyle(t, '::before');
         if (before.content !== 'none' && before.display !== 'none' && parseFloat(before.width) > 0) {
           seps.push({ tab: t.textContent.trim(), starts });
         }
-      }
-      const gaps = tabs.filter((t) => ['Training', 'Test'].includes(t.textContent.trim()))
-        .map((t) => parseFloat(getComputedStyle(t).marginInlineStart));
-      return { lines, seps, gaps };
+        if (i > 0 && !starts) {
+          const gap = r.left - tabs[i - 1].getBoundingClientRect().right;
+          if (['Training', 'Test'].includes(t.textContent.trim())) { gaps.push(gap); }
+          else if (['Fine-tune', 'Models'].includes(t.textContent.trim())) { inGroup.push(gap); }
+        }
+      });
+      return { lines, seps, lineStarts, gaps, inGroup };
     });
   }
   console.log(JSON.stringify(out));
@@ -1323,7 +1329,9 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     (the skill's §3; the design review of LR2, DR-3, 2026-12-08): drawn only
     while the tabs sit on one line, so at 320, where the row wraps, no line
     starts with one ("│ Test Models" under "Datasets │ Training Fine-tune" at
-    b4a9b9b), and each later group keeps its gap."""
+    b4a9b9b), and two groups on one line keep their gap; every line starts on
+    the row's edge (the recheck of the integration, RC-DR3-1: the gap was the
+    later group's leading margin, so "Test" started its line 20 px in)."""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1347,7 +1355,10 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     for width, tabs in research.items():
         assert not [sep for sep in tabs["seps"] if sep["starts"]], (width, tabs)
         assert len(tabs["seps"]) == (2 if len(tabs["lines"]) == 1 else 0), (width, tabs)
-        assert len(tabs["gaps"]) == 2 and min(tabs["gaps"]) > 0, (width, tabs)
+        assert max(tabs["lineStarts"]) - min(tabs["lineStarts"]) <= 1, (width, tabs)
+        if len(tabs["lines"]) == 1:
+            assert len(tabs["gaps"]) == 2 and len(tabs["inGroup"]) == 2, (width, tabs)
+        assert all(gap >= max(tabs["inGroup"] or [0]) + 19 for gap in tabs["gaps"]), (width, tabs)
     assert seen["1280"]["wrapped"] is True and seen["1850"]["wrapped"] is False
     assert seen["1850"]["beside"] is True and seen["320"]["beside"] is False
     assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
@@ -4593,8 +4604,10 @@ def test_the_tab_groups_flatten_to_the_research_pages_and_their_style_is_generat
     """The owner's decision of 2026-11-22: "Datasets │ Training Fine-tune │
     Test Models", a grouping drawn by position, never a stage (`STAGES` and
     the tablist's name are unchanged) and never a node of the tablist: each
-    later group's first tab keeps a gap (`TAB_GROUP_GAP`) in whose middle an
-    empty ``::before`` draws the separator, through the documented
+    group but the last ends in a gap (`TAB_GROUP_GAP`, its last tab's
+    trailing margin, so a line the row wraps to starts on its edge: the
+    recheck's RC-DR3-1), in whose middle the next group's first tab's empty
+    ``::before`` draws the separator, through the documented
     ``<elem_id>-button`` ids only; no role, tab stop or text is added. Drawn
     only while the tabs sit on one line (the skill's §3): with no draw floor
     (LR2g) the row wraps at 320 CSS px, and a row the layout pass marked
@@ -4607,12 +4620,15 @@ def test_the_tab_groups_flatten_to_the_research_pages_and_their_style_is_generat
     assert shell.TAB_GROUPS == (("datasets",), ("training", "finetune"), ("test", "models"))
     css = shell.TAB_GROUP_CSS
     assert css in dashboard_head()
-    for first in ("training", "test"):
-        tab = f"#shep-research-nav > .tab-wrapper > .tab-container > #shep-page-{first}-button"
-        assert f"{tab} {{ position: relative; margin-inline-start: var(--shep-tabgroup-gap) !important; }}" in css
+    row = "#shep-research-nav > .tab-wrapper > .tab-container > "
+    for last, first in (("datasets", "training"), ("finetune", "test")):
+        assert _rule(css, f"{row}#shep-page-{last}-button").strip() == (
+            "margin-inline-end: var(--shep-tabgroup-gap) !important;"), css
+        tab = f"{row}#shep-page-{first}-button"
+        assert _rule(css, tab).strip() == "position: relative;", css
         sep = _rule(css, f"{tab}::before")
         assert 'content: ""' in sep and "pointer-events: none" in sep and "width: 1px" in sep
-    assert "#shep-page-datasets-button" not in css and "#shep-page-finetune-button" not in css
+    assert "margin-inline-start" not in css and "#shep-page-models-button" not in css
     assert not re.search(r"role|tabindex|content: \"[^\"]", css)
     for first in ("training", "test"):
         wrapped = (f"#shep-research-nav > .tab-wrapper > .tab-container[data-shep-tabs-wrapped] > "

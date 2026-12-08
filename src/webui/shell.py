@@ -418,15 +418,19 @@ RESEARCH_TABLIST_LABEL = _research_tablist_label()
 #: (Datasets), training (Training, Fine-tune), evaluation (Test, Models),
 #: drawn "Datasets │ Training Fine-tune │ Test Models". A visual grouping only:
 #: not the stages (`STAGES`: Datasets is still Prepare), no tab moves, and the
-#: tab order, the tablist's name and the stage hint are unchanged. The first
-#: tab of each later group keeps a gap before it (`TAB_GROUP_GAP`), in which a
-#: decorative line is drawn (`TAB_GROUP_CSS`), only while the tabs sit on one
-#: line (the skill's §3). At or above the display floor (`style.FLOOR_WIDTH`)
-#: they do. Below it the row is drawn at the window's own width (LR2g: no draw
-#: floor) and wraps at 320 CSS px: the layout pass marks a wrapped row
+#: tab order, the tablist's name and the stage hint are unchanged. A gap
+#: (`TAB_GROUP_GAP`) stands between two groups, in which a decorative line is
+#: drawn (`TAB_GROUP_CSS`), only while the tabs sit on one line (the skill's
+#: §3). At or above the display floor (`style.FLOOR_WIDTH`) they do. Below it
+#: the row is drawn at the window's own width (LR2g: no draw floor) and wraps
+#: at 320 CSS px: the layout pass marks a wrapped row
 #: (``data-shep-tabs-wrapped``, `tabLines`) and its separators are not drawn,
 #: so no line starts with one (the design review of LR2, DR-3, 2026-12-08;
-#: LR2G-DOC-1 had left it a visual-review line); the gaps stay.
+#: LR2G-DOC-1 had left it a visual-review line). The gap is the earlier
+#: group's last tab's trailing margin, so where the row wraps between two
+#: groups it ends a line, out of sight, and the next line starts on the row's
+#: edge, as the first does (the recheck of the integration, RC-DR3-1: as the
+#: later group's leading margin it put "Test" 20 px in from "Datasets").
 TAB_GROUPS = ((DATASETS,), (TRAINING, FINETUNE), (TEST, MODELS))
 #: The gap before a later group's first tab (the style token it reads).
 TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"
@@ -434,15 +438,20 @@ TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"
 
 def _tab_group_css() -> str:
     """The tab groups' style, generated from `TAB_GROUPS` only, through the
-    documented ``<elem_id>-button`` ids: the gap before each later group's
-    first tab, and its separator, an empty ``::before`` (no node of the
-    tablist, no role, no focus stop, no text: nothing a screen reader or the
-    keyboard meets), drawn in the gap's middle, never over the tab's hit
-    target, and not drawn in a row the layout pass marked wrapped."""
+    documented ``<elem_id>-button`` ids: the gap after each group but the
+    last (its last tab's trailing margin, which ends a line where the row
+    wraps there), and the next group's separator, an empty ``::before`` of its
+    first tab (no node of the tablist, no role, no focus stop, no text:
+    nothing a screen reader or the keyboard meets), drawn in the gap's middle,
+    never over the tab's hit target, and not drawn in a row the layout pass
+    marked wrapped."""
     rules = []
-    for group in TAB_GROUPS[1:]:
-        tab = f"#shep-research-nav > .tab-wrapper > .tab-container > #{page_elem_id(group[0])}-button"
-        rules.append(f"{tab} {{ position: relative; margin-inline-start: {TAB_GROUP_GAP} !important; }}")
+    row = "#shep-research-nav > .tab-wrapper > .tab-container > "
+    for before, group in zip(TAB_GROUPS, TAB_GROUPS[1:], strict=False):
+        rules.append(f"{row}#{page_elem_id(before[-1])}-button "
+                     f"{{ margin-inline-end: {TAB_GROUP_GAP} !important; }}")
+        tab = f"{row}#{page_elem_id(group[0])}-button"
+        rules.append(f"{tab} {{ position: relative; }}")
         rules.append(f"{tab}::before {{ content: \"\"; position: absolute; top: 8px; bottom: 8px; "
                      f"inset-inline-start: calc({TAB_GROUP_GAP} / -2 - 0.5px); width: 1px; "
                      "background: var(--shep-border-2); pointer-events: none; }")
