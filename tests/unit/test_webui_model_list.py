@@ -2119,6 +2119,57 @@ def test_a_refused_checkpoint_read_says_its_type_and_logs_its_text(buildable, mo
     assert buildable["api"].app_state.pipeline is None and step.changed is False
 
 
+@pytest.mark.parametrize("raised", ["two lines", "one line"])
+def test_a_refused_checkpoint_read_says_its_type_on_test_and_in_a_parents_check(
+        tmp_path, monkeypatch, caplog, raised):
+    """**The sibling of the regression above, on the other pages a refused read reaches**
+    (the integration recheck's R-INT1-3; LR-S 三): Test's model line (`test_page.model_html`,
+    from the listing's reason) and a parent's check, Continue's and Branch's
+    (`TrainingManager._read_parent`), say a loader exception holding a device, a host and
+    port and markup, on two lines and on one, as the plain words and ``Ref: <its kind>``,
+    never a word of its message, and the service log holds its whole text. Fine-tune's start:
+    `tests/unit/test_finetune_children.py`."""
+    import logging
+    import pickle
+    from collections import OrderedDict
+
+    import src.utils.checkpoint_io as checkpoint_io
+    import src.utils.checkpoint_paths as checkpoint_paths
+    from src.api.services.training_manager import TrainingManager
+    from src.webui.components import test_page as tp
+
+    error = (RuntimeError(f"{_LEAKY}\n{_LEAKY_TOO}") if raised == "two lines"
+             else pickle.UnpicklingError(_LEAKY))
+    refused = f"the file cannot be read as a checkpoint; Ref: {type(error).__name__}"
+    leaks = ("cuda:0", "cuda:1", "10.0.0.7", "10.0.0.8", ":8264", ":8265", "onerror",
+             "onmouseover", "&lt;img", "&lt;b ", "/srv/models", "gb10")
+
+    def unreadable(*_args, **_kwargs):
+        raise error
+
+    run = tmp_path / "runs" / "gatv2" / "20261001-000000_a_111111" / "checkpoints"
+    run.mkdir(parents=True)
+    (run / "last.pt").write_bytes(b"x")
+    monkeypatch.setattr(checkpoint_paths, "_READS", OrderedDict())
+    monkeypatch.setattr(checkpoint_io, "read_checkpoint", unreadable)
+    with caplog.at_level(logging.WARNING):
+        (entry,) = checkpoint_paths.read_run_checkpoints(tmp_path)
+        item = {"key": "gatv2/20261001-000000_a_111111/last.pt", "filename": "last.pt",
+                "problem": entry.problem, "sha256": None, "size_bytes": 1}
+        shown = tp.model_html({"roots": []}, {"workspace": "demo", "items": [item]},
+                              item["key"])
+        _read, _record, parent = TrainingManager.__new__(TrainingManager)._read_parent(
+            str(run / "last.pt"), None, "The parent")
+
+    assert entry.problem == refused
+    assert "the file cannot be read as a checkpoint" in shown, shown
+    assert parent["ok"] is False and parent["reason"] == f"last.pt: {refused}.", parent
+    for leak in leaks:
+        assert leak not in shown, (leak, shown)
+        assert leak not in parent["reason"], (leak, parent)
+    assert caplog.text.count(str(error)) >= 2, caplog.text
+
+
 def test_a_markup_workspace_name_is_escaped_in_the_confirmation(root, serving, monkeypatch):
     listing = _listing(root, monkeypatch)
     plan, _html = ml.request_load(listing, _key("model-12.pt"),

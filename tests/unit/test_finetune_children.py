@@ -527,6 +527,56 @@ def test_a_parent_that_is_not_a_base_is_refused(base, popen, tmp_path):
     assert calls.calls == []
 
 
+#: A loader's text holding what no reader may see: a device, a host and port, markup, a path.
+LEAKY = ("cannot use device cuda:0 at 10.0.0.7:8264 <img src=x onerror=alert(1)> "
+         "/srv/models/gb10/best.pt")
+
+
+@pytest.mark.parametrize("raised", ["two lines", "one line", "gone"])
+def test_a_parent_read_refused_says_no_loader_text_and_no_server_path(
+        base, popen, monkeypatch, caplog, tmp_path, raised):
+    """**Fine-tune's start says a refused parent read by its kind, and a parent gone by its
+    name** (the owner's supplement, LR-S 三; the integration recheck's R-INT1-3 and R-INT1-6):
+    a loader exception holding a device, a host and port, markup and a path, on two lines and
+    on one, is said as the plain words and ``Ref: <its kind>``, its whole text in the service
+    log; a parent that is not there is "gone", never the system's text with the server's
+    path. Nothing is started. Test's model line and Continue's parent check:
+    `tests/unit/test_webui_model_list.py`."""
+    import logging
+    import pickle
+
+    import src.utils.checkpoint_io as checkpoint_io
+
+    calls = popen(FakeProcess(pid=1))
+    error = (RuntimeError(f"{LEAKY}\nretry via 10.0.0.8:8265") if raised == "two lines"
+             else pickle.UnpicklingError(LEAKY))
+    real = checkpoint_io.read_checkpoint
+    parent = Path(base[1])
+
+    def unreadable(path, **kwargs):
+        if Path(path) == parent:
+            raise error
+        return real(path, **kwargs)
+
+    if raised == "gone":
+        parent = tmp_path / "elsewhere" / "gone.pt"
+        said = "The parent gone.pt is gone."
+    else:
+        monkeypatch.setattr(checkpoint_io, "read_checkpoint", unreadable)
+        said = (f"The parent {parent.name}: the file cannot be read as a checkpoint; "
+                f"Ref: {type(error).__name__}.")
+    with caplog.at_level(logging.WARNING):
+        refused = TrainingManager().start_finetune(
+            _inputs(base, "disease", finetune_from=str(parent)))
+    assert refused["success"] is False and said in refused["error"], refused
+    for leak in ("cuda:0", "10.0.0.7", "10.0.0.8", "8264", "onerror", "<img", "/srv/models",
+                 "gb10", str(tmp_path), "Errno"):
+        assert leak not in refused["error"], (leak, refused)
+    if raised != "gone":
+        assert str(error) in caplog.text
+    assert calls.calls == []
+
+
 def test_a_finetune_waits_for_no_one_while_the_slot_is_busy(base, popen, tmp_path):
     running = FakeProcess(pid=1)
     calls = popen(running)

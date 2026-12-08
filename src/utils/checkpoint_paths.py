@@ -1157,6 +1157,12 @@ _READS: "OrderedDict[Tuple[str, Optional[str]], Tuple[Tuple[int, ...], Dict[str,
 _READS_LOCK = threading.Lock()
 #: How many files' reads are kept (a few kilobytes each).
 READS_KEPT = 4096
+#: The refused reads whose whole text the service log already holds, by the
+#: file's path and identity (`stat_identity`): a refusal is never kept
+#: (`_remember`), so every listing pass reads the file again, and pages poll
+#: their lists; its text is logged once per state of the file, a later pass
+#: notes it at debug (the integration recheck's R-INT1-5). Bounded as `_READS`.
+_LOGGED_REFUSALS: OrderedDict[tuple[str, tuple[int, ...]], None] = OrderedDict()
 #: A file whose content or metadata changed less than this long before its
 #: read is read again at every listing: a rewrite within one tick of the file
 #: system's clock could leave its `stat` unchanged.
@@ -1271,6 +1277,23 @@ def _opened_outside(exc: ReadOutside) -> str:
     return f"cannot be placed inside the workspace ({exc.why})"
 
 
+def _logged_before(path: Path) -> bool:
+    """Whether a refused read of the file `path` names now was logged with
+    its text already (`_LOGGED_REFUSALS`); this state of the file counts as
+    logged from now on. A file with no identity is never counted."""
+    identity = _identity(path)
+    if identity is None:
+        return False
+    key = (str(path), identity)
+    with _READS_LOCK:
+        seen = key in _LOGGED_REFUSALS
+        _LOGGED_REFUSALS[key] = None
+        _LOGGED_REFUSALS.move_to_end(key)
+        while len(_LOGGED_REFUSALS) > READS_KEPT:
+            _LOGGED_REFUSALS.popitem(last=False)
+    return seen
+
+
 def _read_one(run: Path, path: Path, within: Optional[Path]
               ) -> Tuple[ListedCheckpoint, Optional[Tuple[int, ...]]]:
     """One file's entry, from one read of its bytes, and the identity of the
@@ -1289,8 +1312,12 @@ def _read_one(run: Path, path: Path, within: Optional[Path]
             run, path, problem=f"{run.name}/{path.name} {_opened_outside(exc)}, so it is not read"
         ), None
     except Exception as exc:  # noqa: BLE001 — listed with its reason, never dropped
-        # Its kind in the reason, the loader's text in the service log (`refusal_line`).
-        logger.warning("Checkpoint %s could not be read", path, exc_info=True)
+        # Its kind in the reason, the loader's text in the service log (`refusal_line`),
+        # once for each state of the file (`_logged_before`).
+        if _logged_before(path):
+            logger.debug("Checkpoint %s could not be read (its text was logged before)", path)
+        else:
+            logger.warning("Checkpoint %s could not be read", path, exc_info=True)
         return ListedCheckpoint(run, path, problem=refusal_line(exc), size_bytes=size), None
     meta, opened = read.checkpoint, read.identity.opened
     if not isinstance(meta, dict):

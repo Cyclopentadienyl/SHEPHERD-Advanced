@@ -992,6 +992,36 @@ def test_a_refused_read_is_listed_with_its_message_escaped_and_bounded(tmp_path,
     assert rows["good.pt"].problem is None and rows["good.pt"].sha256 == good
 
 
+def test_a_refused_reads_text_is_logged_once_for_each_state_of_the_file(tmp_path, caplog):
+    """The integration recheck's R-INT1-5: a refused read is never kept (`_remember`), so every
+    listing pass reads the file again, and pages poll their lists; the loader's whole text
+    (with its traceback) goes to the service log at the first pass, a later pass of the same
+    file notes it at debug, and the file's next state (other bytes) is logged again. The
+    reason every pass lists is the same."""
+    import logging
+
+    from src.utils.checkpoint_paths import read_run_checkpoints
+
+    run = tmp_path / "runs" / "gatv2" / "20261001-000000_a_111111" / "checkpoints"
+    run.mkdir(parents=True)
+    path = run / "broken.pt"
+    path.write_bytes(b"not a checkpoint")
+
+    def warnings():
+        return [r for r in caplog.records if r.levelno == logging.WARNING
+                and "could not be read" in r.getMessage() and r.exc_info]
+
+    with caplog.at_level(logging.DEBUG, logger="src.utils.checkpoint_paths"):
+        reasons = [read_run_checkpoints(tmp_path)[0].problem for _pass in range(3)]
+        assert len(warnings()) == 1 and caplog.text.count("logged before") == 2, caplog.text
+        path.write_bytes(b"other bytes, still not a checkpoint")
+        os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 10**9))
+        reasons.append(read_run_checkpoints(tmp_path)[0].problem)
+    assert len(warnings()) == 2
+    assert len(set(reasons)) == 1 and reasons[0].startswith(
+        "the file cannot be read as a checkpoint; Ref: ")
+
+
 def test_a_problem_line_is_the_first_line_escaped_and_bounded():
     """K8-6e.1: `problem_line` is the one rule a reason line follows: the first
     non-empty line, each character that is not printable escaped, at most 300

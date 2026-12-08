@@ -2079,7 +2079,10 @@ class TrainingManager:
             now = f"it holds {exc.found[:12]} now" if exc.found is not None else "it is gone"
             return {**refused(f"The parent {path.name} changed since it was chosen: {now}."),
                     "parent_changed": True}
-        except (ModelRecordError, FileNotFoundError) as exc:
+        except FileNotFoundError:
+            # Said from its name: the system's text names the server's path.
+            return refused(f"The parent {path.name} is gone.")
+        except ModelRecordError as exc:
             return refused(f"The parent {path.name}: {exc}.")
         except Exception as exc:  # noqa: BLE001 - a refusal to show
             # Its kind as the reference, the loader's text in the service log (LR-S 三).
