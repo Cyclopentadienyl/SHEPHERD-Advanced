@@ -219,7 +219,11 @@ const { chromium } = require('playwright');
                                { timeout: 30000 });
     await page.evaluate(() => new Promise((r) =>
       requestAnimationFrame(() => requestAnimationFrame(r))));
-    shown.notice = await page.evaluate((sel) => document.querySelector(sel).innerText.trim(),
+    // The notice as one reads its line: the shared notice draws its mark in a column of its own
+    // beside the words (`renderers.notice_block`, a grid's two cells on one line since LR3a's
+    // `notice_html`), which innerText reads as a line of its own after the mark's no-break space.
+    shown.notice = await page.evaluate((sel) => document.querySelector(sel).innerText.trim()
+                                         .replace(/ \n+/g, ' '),
                                        where === 'finetune' ? '#ft_notice' : '#shep-train-notice');
     return shown;
   };
