@@ -229,7 +229,7 @@ from src.models.bundle.spec import (ENCODER_DECLARATIONS, REFERENCE_SOURCES, Spe
                                     declared_fields, hops_problem, reference_spec)
 from src.utils.run_plan import new_run_hops, new_run_values
 from src.utils.gpu_lock import lock_state
-from src.webui.components import charts, display
+from src.webui.components import charts, display, notify
 from src.webui.components import renderers as r
 from src.webui.components.chips import busy_words, chips_on_change, gated, gpu_chip_from
 from src.webui.components.help import HIT_TARGET, REF_PREFIX
@@ -337,8 +337,6 @@ BASE_FIELDS: Tuple[str, ...] = (
     "max_grad_norm", "gradient_accumulation_steps", "use_amp", "amp_dtype",
     "early_stopping_patience", "eval_every_n_epochs", "save_top_k")
 BASE_SHOWN = 5
-#: The common settings' longest label, in characters (`NUMBER_GRID`'s label line).
-NUMBER_GRID_LABEL = max(len(r.SETTING_LABELS[name]) for name in BASE_FIELDS[:BASE_SHOWN])
 
 
 def _rule_bound_words(name: str) -> str:
@@ -431,13 +429,11 @@ NUMBER_ROLE = "shep-w-num"
 NAME_ROLE = "shep-w-name"
 PATH_ROLE = "shep-w-path"
 #: **A grid of number fields** (the parameters' common settings, each a number by its
-#: role): its columns are as narrow as a number field, its box (`NUMBER_ROLE`'s width) or
-#: its label line, the longest label of the grid (`NUMBER_GRID_LABEL`, in ``ch``: a digit's
-#: width, wider than a label's average letter) and its ⓘ, whichever is wider. So the fields
-#: share lines wherever the panel has the room, never a column floor wider than the fields
-#: (240 px left one per line at the display floor and Device's label alone at the parameters'
-#: scroll edge: the owner's D4 and D12), never one narrower than a label line (the box's width
-#: alone put Learning rate's ⓘ under its label, its box 22 px under its row's: R-ALIGN).
+#: role): the shared grid of fields (``shep-field-grid``, `style.py`) with its column floor
+#: (``--shep-field-min``) a number field's, its box (`NUMBER_ROLE`'s width) or its label line
+#: with its ⓘ, whichever is wider (`PAGE_CSS`). So the fields share lines wherever the panel has
+#: the room (240 px columns left one per line at the display floor: the owner's D4 and D12),
+#: never one narrower than a label line (R-ALIGN: Learning rate's ⓘ under its label).
 NUMBER_GRID = "shep-train-grid-num"
 
 
@@ -1520,24 +1516,10 @@ document.addEventListener('pointerdown', function (e) {
 }, {passive: true});
 """
 
-#: A wide window at least this tall shows a failed run's output tail open;
-#: a shorter one shows its summary line, so the charts keep their room.
-BANNER_OPEN_HEIGHT = 1000
-
-#: The banner: Dismiss (`renderers.TRIGGER_JS`) and its output tail's default, drawn
-#: closed on a side-by-side window under `BANNER_OPEN_HEIGHT` px tall (the
-#: charts keep their room) and open otherwise, given to the one disclosure
-#: keeper (`renderers.KEEP_OPEN_JS`, its ``shepKeepDefault``), which keeps
-#: the reader's own opening or closing over it while the banner names the
-#: same failed job (`keep_as`); another failed job's tail starts at the
-#: default again (UI ledger V-16).
-_BANNER_JS = r.TRIGGER_JS + r"""
-element.shepKeepDefault = function (d) {
-  if (!d.matches('details.shep-banner-more')) { return undefined; }
-  return !(document.documentElement.getAttribute('data-shep-layout') === 'side'
-           && window.innerHeight < __OPEN__);
-};
-""".replace("__OPEN__", str(BANNER_OPEN_HEIGHT))
+#: The banner slot's notices: Dismiss (`renderers.TRIGGER_JS`). A failed run's output tail is
+#: under its notice's one "Details ›" (closed until the reader opens it, kept as the reader left
+#: it while the notice names the same failed job: `renderers.keep_as`).
+_BANNER_JS = r.TRIGGER_JS
 
 
 # =============================================================================
@@ -1967,26 +1949,20 @@ def last_error_line(lines: Sequence[str]) -> Optional[str]:
 
 
 def _log_where(run: Optional[str], run_dir: Optional[Path]) -> str:
-    """Where a failed run's log is, said only when it exists: its training log
-    (``logs/train_*.json``) named; else that none is there (no log in its
-    ``logs/``; or no run directory, as a run refused before it made its run
-    directory leaves it). Without `run_dir` (not known here) nothing is said of the log."""
-    if not run:
+    """Where a failed run's log is, as a Details row's words, said only when it is known: its
+    training log (``logs/train_*.json``) named; else that none is there (no log in its
+    ``logs/``; or no run directory, as a run refused before it made its run directory leaves
+    it). Without `run` or `run_dir` (not known here), ""."""
+    if not run or run_dir is None:
         return ""
-    head = f'run <code>{r.e(run)}</code>'
-    if run_dir is None:
-        return f'<span class="shep-banner-where">{head}</span>'
     try:
         exists = Path(run_dir).is_dir()
     except OSError:
         exists = False
     if not exists:
-        said = "no run directory, so no log"
-    else:
-        log = training_manager.metrics_log_file(Path(run_dir))
-        said = (f'its log: <code>logs/{r.e(log.name)}</code>' if log is not None
-                else 'no log in its <code>logs/</code>')
-    return f'<span class="shep-banner-where">{head} · {said}</span>'
+        return "no run directory, so no log"
+    log = training_manager.metrics_log_file(Path(run_dir))
+    return f"logs/{log.name}" if log is not None else "no log in its logs/"
 
 
 def printed_scrub(root: Optional[Path]) -> Callable[[str], str]:
@@ -2003,53 +1979,64 @@ def printed_scrub(root: Optional[Path]) -> Callable[[str], str]:
     return scrub
 
 
+#: What the reader can do about a failed run (its notice's next step, LR-D2: the cause and the
+#: next step stay in view, the technical part under Details).
+FAILED_NEXT = "Read its output under Details, then start again."
+#: A run slower than it could be (LR-D7: said in place, at Training, in a few words; the
+#: footer's "Slower kernels" says it for the site), then what it means for this run.
+SLOWER_LEAD = "This training will run slower."
+SLOWER_THEN = "Training still runs: PyG's native extensions are missing on this server."
+
+
+def dismiss_html() -> str:
+    """The banner slot's Dismiss, after its notice (`_on_banner_click`)."""
+    return ('<button type="button" class="shep-link shep-train-dismiss" data-act="dismiss">'
+            'Dismiss</button>')
+
+
 def _render_error_block(message: str, *, headline: str = "Training failed",
                         run: Optional[str] = None, run_dir: Optional[Path] = None,
                         job: Optional[str] = None) -> str:
-    """The red block: the headline, the run and where its log is (only when
-    there is one), Dismiss; under the headline the last error line the run
-    printed (`last_error_line`), so the cause is read without scrolling; and
-    the output tail (monospace, escaped) in a disclosure, open as sent; its
-    default by the window is the banner's (closed on a side-by-side window
-    under `BANNER_OPEN_HEIGHT` px tall, where it would squeeze the charts:
-    `_BANNER_JS`), and the reader's own choice the one keeper's, while the
-    block names the same failed job (`job`, else `run`: `keep_as`). Every
-    text the run printed goes through the one redaction of a printed line
-    (`printed_scrub`), whoever calls, the cause as the tail's lines, and then
-    is escaped: the redaction reads text, never the markup around it."""
+    """**A failed run's notice** (`renderers.notice_block`, an error: ✕, red, at body size;
+    LR-D7): what happened and its cause in the job's own words, the lead ("Training failed at
+    epoch 3 of 10: …", its first sentence whole), then what the reader can do (`FAILED_NEXT`);
+    under its one "Details ›" the technical part: the rest of the job's message, the last
+    error line the run printed (`last_error_line`), the run, where its log is, and the output's
+    last lines (monospace, escaped). The disclosure is kept as the reader left it while the
+    notice names the same failed job (`job`, else `run`: `keep_as`); Dismiss after it. Every
+    text the run printed goes through the one redaction of a printed line (`printed_scrub`),
+    whoever calls, and then is escaped: the redaction reads text, never the markup around it."""
     scrub = printed_scrub(workspaces_root()[0])
     first, _sep, tail = str(message).partition("\n\n--- Last output ---\n")
     every = tail.splitlines() if tail else []
     lines = [scrub(line) for line in every[-BANNER_TAIL_LINES:]]
     cause = last_error_line(every)
-    cause_html = (f'<div class="shep-banner-cause"><span class="shep-banner-k">Last error '
-                  f'printed:</span> <span class="shep-banner-v">{r.e(scrub(cause))}</span></div>'
-                  if cause else "")
-    count = f'{len(lines)} line{"" if len(lines) == 1 else "s"}'
-    body = ('<details class="shep-banner-more" open><summary>Last output '
-            f'<span class="shep-banner-n">({count})</span></summary>'
-            f'<pre class="shep-banner-tail">{r.e(chr(10).join(lines))}</pre></details>'
-            if lines else "")
-    # The condition first, by the shared mark (an error's ✕, red: the skill's §6).
-    said = r.status_mark("error", f"{headline}: {scrub(first.strip())}")
-    named = r.keep_as(job or run) if (job or run) else ""
-    return (f'<div class="shep-banner shep-banner-red" role="alert"{named}>'
-            f'<div class="shep-banner-hd"><span class="shep-banner-h">{said}</span>'
-            f'{_log_where(run, run_dir)}'
-            '<button type="button" class="shep-btn shep-banner-x" data-act="dismiss">× Dismiss</button>'
-            f'</div>{cause_html}{body}</div>')
+    lead, rest = r.first_sentence(scrub(first.strip()))
+    rows = [(key, r.e(value)) for key, value in (
+        ("Message", rest), ("Last error printed", scrub(cause) if cause else ""),
+        ("Run", run or ""), ("Log", _log_where(run, run_dir))) if value]
+    more = (r.summary_list(rows, classes="shep-nb-kv") if rows else "") + (
+        f'<pre class="shep-train-tail">{r.e(chr(10).join(lines))}</pre>' if lines else "")
+    notice = {"key": "training_failed", "kind": "error", "live": r.ALERT,
+              "summary": f"{headline}: {lead}" if lead else f"{headline}.",
+              "action": "", "target": "", "details": (), "ref": ()}
+    named = job or run
+    said = r.notice_block(notice, consequence=FAILED_NEXT, go=False, more=more,
+                          keep=str(named) if named else "")
+    return f'<div class="shep-train-said">{said}{dismiss_html()}</div>'
 
 
 def _render_warning_block(message: str) -> str:
-    """The amber block for a non-fatal advisory: the condition first, by the
-    shared mark (a condition to watch's ▲: the skill's §6), its text through
-    the one redaction of a printed line (`printed_scrub`)."""
+    """**A slower run's notice** (`renderers.notice_block`, a warning: ▲; LR-D7): what it means
+    for this training in a few words (`SLOWER_LEAD`, `SLOWER_THEN`), the probe's whole text,
+    through the one redaction of a printed line (`printed_scrub`), under its "Details ›";
+    Dismiss after it."""
     scrub = printed_scrub(workspaces_root()[0])
-    return ('<div class="shep-banner shep-banner-amber" role="status">'
-            f'<div class="shep-banner-hd"><span class="shep-banner-h">'
-            f'{r.status_mark("warn", scrub(str(message)))}</span>'
-            '<button type="button" class="shep-btn shep-banner-x" data-act="dismiss">× Dismiss</button>'
-            '</div></div>')
+    notice = {"key": "pyg_fallback", "kind": "warn", "live": r.STATUS, "summary": SLOWER_LEAD,
+              "action": "", "target": "", "details": (f"Why: {scrub(str(message))}",),
+              "ref": ()}
+    said = r.notice_block(notice, consequence=SLOWER_THEN, go=False)
+    return f'<div class="shep-train-said">{said}{dismiss_html()}</div>'
 
 
 def _build_error_banner_payload(
@@ -3198,7 +3185,11 @@ def _poll(location, ws, mode, cache, dismissed, viewing, polled, request: gr.Req
     reads them no more often than a render does; it and the render it hands
     over to take each where it is newer than the last render's
     (`_with_polled`)."""
-    idle = (gr.update(),) * 3
+    # The training job's marks, read whichever page is shown (`notify.away_notices`: a job that
+    # ends while the reader is elsewhere is a toast, its page's state the rest; PLAN §6).
+    job, state = training_manager.job_state("training")
+    marks = notify.job_marks({job: state} if job else {})
+    idle = (gr.update(), gr.update(), marks, gr.update())
     if location != TRAINING:
         return idle
     before = cache or {}
@@ -3221,7 +3212,7 @@ def _poll(location, ws, mode, cache, dismissed, viewing, polled, request: gr.Req
     handoff = {"changed": changed, "at": time.monotonic_ns()} if changed else gr.update()
     own = {key: rendered["cache"][key] for key in POLL_READS if key in rendered["cache"]}
     own["gpu_seen"] = seen
-    return handoff, chips, own
+    return handoff, chips, marks, own
 
 
 # =============================================================================
@@ -3302,26 +3293,29 @@ def _on_training_workspace(name, ws, mode):
 
 
 def notice_html(text: Any, *, mark: Optional[str]) -> str:
-    """A handler's notice (an HTML component: the run bar's, the drawer's,
-    Fine-tune's Start and Stop): the one place a handler's sentence becomes
-    markup. The sentence carries server text (a workspace or run name, a
-    path, the job runner's error), so it is escaped whole; ``""`` for no
-    notice. **Its kind is its caller's to say, every time** (`mark`, a
-    `renderers.STATUS_MARKS` row, or None): a refusal is ``"error"``, the ✕
-    of a refusal; a warning ``"warn"``, ▲; a plain state (a stop done, a job
-    already ended, nothing to stop) None, plain text with no mark or colour,
-    since a normal state is quiet (`renderers.status_mark`, the skill's
-    §6). **Its live role is the shared notice's** (WCAG 4.1.3; the review of
-    LR2b, R2-TR-4: a refusal in parts was announced and the same slot's own
-    refusal was not): a refusal or failure of the reader's own act (``"error"``)
-    ``role="alert"``, any other ``role="status"``, as `renderers.notice_block`
-    gives them, until LR3a and LR4 move these notices onto it."""
-    said = "" if text is None else str(text)
+    """**A handler's notice in the shared notice's parts** (`renderers.notice_block`; the WebUI
+    skill's §2 message shape; LR3a): the run bar's, the drawer's, Fine-tune's Start and Stop. A
+    handler says one sentence or a few (a refusal, a state), carrying server text (a workspace
+    or run name, a path, the job runner's words), so the words are escaped whole and drawn in
+    the notice's parts: the first sentence the lead, whole, a runner's trailing reference
+    ("…; Ref: UnpicklingError.") kept inline in it, as the runner wrote it, and the rest the
+    notice's consequence on the same line ("Nothing was started."): nothing is cut and nothing
+    is folded away. ``""`` for no notice. **Its kind is its caller's to say, every time**
+    (`mark`, a `renderers.STATUS_MARKS` row, or None): a refusal is ``"error"``, the ✕ of a
+    refusal at body size, red; a warning ``"warn"``, ▲; a plain state (a stop that found the
+    job ended, nothing to stop) None, the quiet ○ of a normal state (`renderers.status_mark`,
+    the skill's §6). **Its live role is the shared notice's** (WCAG 4.1.3): a refusal or a
+    failure of the reader's own act (``"error"``) ``role="alert"``, any other
+    ``role="status"``."""
+    said = "" if text is None else " ".join(str(text).split())
     if not said:
         return ""
-    role = r.ALERT if mark == "error" else r.STATUS
-    return (f'<span class="shep-notice-t" role="{role}">'
-            f'{r.status_mark(mark, said) if mark else r.e(said)}</span>')
+    lead, rest = r.first_sentence(said)
+    kind = mark if mark in r.STATUS_MARKS else "neutral"
+    notice = {"key": "", "kind": kind, "summary": lead, "short": lead, "action": "",
+              "target": "", "details": (), "ref": (), "cause": None,
+              "live": r.ALERT if mark == "error" else r.STATUS}
+    return r.notice_block(notice, consequence=rest or None, go=False)
 
 
 def _on_banner_click(dismissed, cache, evt: gr.EventData):
@@ -3485,9 +3479,15 @@ def ask_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     return f'<div class="shep-rb-confirm-q">{stop_question(status)}</div>', mode
 
 
+#: **What a training job is called in a toast** (`notify.Event`'s subject: the run bar's Stop,
+#: the notices for the job while the reader is elsewhere): the toast says the event and where
+#: to look, the page's job state and run view hold the rest (PLAN §6).
+JOB_SUBJECT = "The training job"
+
+
 def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
                  reaches: Callable[[Mapping[str, Any]], Optional[str]] = running_job,
-                 what: str = "training job") -> Tuple[str, Dict[str, Any]]:
+                 what: str = "training job", toast_done: bool = False) -> Tuple[str, Dict[str, Any]]:
     """**The confirmed Stop, the one for every page**: for a request D8
     allowed (`access`; refused, nothing is stopped). A confirmation asked for
     another job than the one this page's Stop reaches now (`reaches`, as for
@@ -3498,7 +3498,10 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
     its own (the runner's ``message``: `TrainingManager._stop`). **The stop is
     bound to the job this page shows** (its id, A08): one that ends before the
     runner reaches it is refused there, and a training started since is never
-    stopped by this confirmation.
+    stopped by this confirmation. **The stop done** is said as a toast only on a page whose job
+    state shows the stop (`toast_done`: the Training run bar, its state "Stopped" and its run
+    view's snapshot sentence; PLAN §6's toast only), its line then empty; elsewhere (Fine-tune's
+    card, LR4) the plain line stays.
 
     Returns the notice and the session's mode (the confirmation closed).
     """
@@ -3528,6 +3531,9 @@ def confirm_stop(access: Any, mode: Optional[Mapping[str, Any]], *,
             how = f" ({ended})" if ended in _ENDED else ""
             return notice_html(f"Nothing was stopped: the job had already ended on its own{how}."
                                + tail, mark=None), mode
+        if toast_done and not tail and result.get("status") == "stopped":
+            notify.announce(notify.Event(notify.STOPPED, JOB_SUBJECT))
+            return "", mode
         return notice_html("Stopped. " + _snapshot_sentence(result.get("outcome")) + tail,
                            mark=None), mode
     return notice_html(f"Not stopped: {result.get('error', 'unknown error')}", mark="error"), mode
@@ -3550,7 +3556,7 @@ def close_stop_question(mode):
 def _on_stop(request: gr.Request, mode):
     """The confirmed Stop, on the run bar: an operator control (D8), checked
     on this event's own request (`confirm_stop`)."""
-    return confirm_stop(operator_access(request), mode)
+    return confirm_stop(operator_access(request), mode, toast_done=True)
 
 
 # --------------------------------------------------------------------------- Device
@@ -4813,22 +4819,29 @@ def create_training_tab(ctx: Any) -> None:
             # bar's groups unwrapped: R-38). The facts slot follows Dataset in the
             # page's order, as its helper line, so the one-line form reads in it.
             with gr.Column(elem_classes=["shep-rb-wide", FIT_WIDE], min_width=0):
+                # Each group a bar of its own (the shared bar rules, `style.py`): its fields or
+                # actions wrap whole, a group too wide for its line stacks inside itself (the
+                # layout pass's mark), and its second row is the bar's note, the group's width:
+                # the facts slot under the fields, the job's state under the actions. No
+                # minimum, ``nowrap`` or grid of the page's own (DR-5: the set group's grid kept
+                # Dataset and Run name on one row, past the panel at 640 x 360).
                 with gr.Row(elem_classes=["shep-bar", "shep-rb-bar"]):
-                    with gr.Column(elem_classes=["shep-rb-set"], scale=0, min_width=0):
-                        with gr.Row(elem_classes=["shep-grp", "shep-rb-grp", "shep-rb-data"]):
+                    with gr.Row(elem_classes=["shep-grp", "shep-grp-wrap", "shep-bar",
+                                              "shep-rb-set"]):
+                        with gr.Row(elem_classes=["shep-grp", "shep-rb-data"]):
                             dataset = gr.Dropdown(label="Dataset", choices=[], value=None,
                                                   elem_id="shep-train-dataset", scale=0,
                                                   min_width=0, container=False)
-                        chip = plain_html(chip_html(None), elem_id="shep-train-chip",
-                                          js_on_load=_POPOVER_JS)
-                        with gr.Row(elem_classes=["shep-grp", "shep-rb-grp", "shep-rb-name"]):
+                        with gr.Row(elem_classes=["shep-grp", "shep-rb-name"]):
                             # A name's width by its role (R-WIDTH, the owner's D12).
                             run_name = gr.Textbox(label="Run name", value="", max_lines=1,
                                                   elem_id="run_name", scale=0, min_width=0,
                                                   container=False, elem_classes=[NAME_ROLE])
-                    with gr.Column(elem_classes=["shep-rb-run"], scale=0, min_width=0):
-                        with gr.Row(elem_classes=["shep-grp", "shep-grp-wrap", "shep-rb-grp",
-                                                  "shep-rb-act"]):
+                        chip = plain_html(chip_html(None), elem_id="shep-train-chip",
+                                          elem_classes=["shep-bar-note"], js_on_load=_POPOVER_JS)
+                    with gr.Row(elem_classes=["shep-grp", "shep-grp-wrap", "shep-bar",
+                                              "shep-rb-run"]):
+                        with gr.Row(elem_classes=["shep-grp", "shep-rb-act"]):
                             # Labelled by the render's one gated-button rule (`ACTION_LABELS`).
                             start_btn = gr.Button(ACTION_LABELS["start"], variant="primary",
                                                   interactive=False, scale=0,
@@ -4840,8 +4853,10 @@ def create_training_tab(ctx: Any) -> None:
                                                  elem_id="shep-train-stop",
                                                  elem_classes=["shep-stop"])
                             why = plain_html("", elem_id="shep-train-why",
+                                             elem_classes=["shep-beside"],
                                              js_on_load=r.TRIGGER_JS)
-                        pill = plain_html(pill_html({"status": "idle"}), elem_id="shep-train-pill")
+                        pill = plain_html(pill_html({"status": "idle"}), elem_id="shep-train-pill",
+                                          elem_classes=["shep-bar-note"])
             # Stop asks first, in the code's words (contract M3a): the question
             # a row of its own, its two answers under it. The question and
             # Check (in the drawer) are reached only through a Stop or a
@@ -4850,7 +4865,7 @@ def create_training_tab(ctx: Any) -> None:
             with gr.Row(elem_classes=["shep-bar", "shep-rb-confirm"]):
                 stop_text = plain_html("", elem_id="shep-train-stop-text",
                                        elem_classes=["shep-bar-note"])
-                with gr.Row(elem_classes=["shep-grp", "shep-rb-grp", "shep-rb-confirm-act"]):
+                with gr.Row(elem_classes=["shep-grp", "shep-rb-confirm-act"]):
                     stop_confirm_btn = gr.Button("■ Stop training", variant="stop", scale=0,
                                                  elem_id="shep-train-stop-confirm")
                     stop_keep_btn = gr.Button("Keep training", scale=0,
@@ -4888,13 +4903,13 @@ def create_training_tab(ctx: Any) -> None:
                     # The common settings are short numbers: their grid's columns are a
                     # number's width (`NUMBER_GRID`), so they share lines where the panel
                     # has the room and Device follows them in view (D4, D12).
-                    with gr.Group(elem_classes=["shep-train-grid", NUMBER_GRID]):
+                    with gr.Row(elem_classes=["shep-field-grid", NUMBER_GRID]):
                         for name in BASE_FIELDS[:BASE_SHOWN]:
                             fields[name] = setting_field(name, references[name], elem_id=name)
                         device = device_field("device")
                     with gr.Accordion("More training settings", open=False,
                                       elem_id="shep-train-more"):
-                        with gr.Group(elem_classes=["shep-train-grid"]):
+                        with gr.Row(elem_classes=["shep-field-grid"]):
                             for name in BASE_FIELDS[BASE_SHOWN:]:
                                 fields[name] = setting_field(name, references[name],
                                                              elem_id=name,
@@ -4912,7 +4927,7 @@ def create_training_tab(ctx: Any) -> None:
                             plain_html(f'<h3 class="shep-train-sub">'
                                        f'{r.e(r.field_words(section))}</h3>',
                                        elem_id=f"shep-train-spec-{section}")
-                            with gr.Group(elem_classes=["shep-train-grid"]):
+                            with gr.Row(elem_classes=["shep-field-grid"]):
                                 for spec_field in spec_form_fields():
                                     if spec_field.editable and spec_field.path.startswith(
                                             f"{section}."):
@@ -4991,26 +5006,32 @@ def create_training_tab(ctx: Any) -> None:
                     # (for one whose rate ended at 0) beside Check checkpoint,
                     # above what the check says (M5-3: under a long result it
                     # fell below the fold at 1920 x 1080).
-                    with gr.Row(elem_classes=["shep-train-check-row"]):
-                        plain_html(f'<span class="shep-step">{STEP_CHECK}</span>',
-                                   elem_id="shep-train-step-check")
-                        # No widget minimum: hidden and empty, a Number is sent as
-                        # 0, which a minimum would reject before any handler runs.
-                        # Empty or 0 means "not extending" (and "no rate"); the
-                        # run plan refuses below 1 (and a rate of 0 or less).
-                        extend_epochs = gr.Number(label=EXTEND_WORDS["extend_epochs"],
-                                                  value=None, precision=0, visible=False,
-                                                  elem_id="extend_epochs", scale=0, min_width=0)
-                        extend_lr = gr.Number(label=EXTEND_WORDS["extend_lr"], value=None,
-                                              visible=False, elem_id="extend_lr", scale=0,
-                                              min_width=0)
-                        # A normal secondary button, the step's action (R-48:
-                        # a small one read as a chip).
-                        check_continue_btn = gr.Button("Check checkpoint", scale=0,
-                                                       elem_id="shep-train-check")
+                    # Step 3 is a bar (the shared bar rules): its group, the step's name, the
+                    # extra epochs and their rate where shown, and Check checkpoint, wraps whole,
+                    # and the step's prompt is the group's full-width note under it (DR-11: a
+                    # two-line note beside the button).
+                    with gr.Row(elem_classes=["shep-bar", "shep-train-check-row"]):
+                        with gr.Row(elem_classes=["shep-grp", "shep-train-check-grp"]):
+                            plain_html(f'<span class="shep-step">{STEP_CHECK}</span>',
+                                       elem_id="shep-train-step-check")
+                            # No widget minimum: hidden and empty, a Number is sent as
+                            # 0, which a minimum would reject before any handler runs.
+                            # Empty or 0 means "not extending" (and "no rate"); the
+                            # run plan refuses below 1 (and a rate of 0 or less).
+                            extend_epochs = gr.Number(label=EXTEND_WORDS["extend_epochs"],
+                                                      value=None, precision=0, visible=False,
+                                                      elem_id="extend_epochs", scale=0,
+                                                      min_width=0, elem_classes=[NUMBER_ROLE])
+                            extend_lr = gr.Number(label=EXTEND_WORDS["extend_lr"], value=None,
+                                                  visible=False, elem_id="extend_lr", scale=0,
+                                                  min_width=0, elem_classes=[NUMBER_ROLE])
+                            # A normal secondary button, the step's action (R-48:
+                            # a small one read as a chip).
+                            check_continue_btn = gr.Button("Check checkpoint", scale=0,
+                                                           elem_id="shep-train-check")
                         check_prompt = plain_html(check_prompt_html(CONTINUE),
                                                   elem_id="shep-train-check-prompt",
-                                                  elem_classes=["shep-field-aside"])
+                                                  elem_classes=["shep-bar-note"])
                     continue_preview = plain_html(_CONTINUE_PROMPT, elem_id="continue_preview")
                     # Branch: the settings its parent's stage and task may
                     # change, each the one field of its setting, shown after a
@@ -5020,7 +5041,7 @@ def create_training_tab(ctx: Any) -> None:
                                    '<p class="shep-note">Each starts at the parent’s value. '
                                    'Only a field you edit is sent. Edit none for the same '
                                    'settings.</p>', elem_id="shep-train-branch-hd")
-                        with gr.Group(elem_classes=["shep-train-grid"]):
+                        with gr.Row(elem_classes=["shep-field-grid"]):
                             branch_fields = [setting_field(name, _branch_field_value(name),
                                                            elem_id=f"branch_{name}",
                                                            visible=False)
@@ -5031,7 +5052,7 @@ def create_training_tab(ctx: Any) -> None:
                 # message never shares a row with a button).
                 with gr.Row(elem_id="shep-train-drawer-ft", elem_classes=["shep-panel-ft",
                                                                            "shep-bar"]):
-                    with gr.Row(elem_classes=["shep-grp", "shep-rb-grp", "shep-train-ft-start"]):
+                    with gr.Row(elem_classes=["shep-grp", "shep-train-ft-start"]):
                         plain_html(f'<span class="shep-step">{STEP_START}</span>',
                                    elem_id="shep-train-step-start")
                         # Labelled by the render's one gated-button rule
@@ -5123,8 +5144,14 @@ def create_training_tab(ctx: Any) -> None:
     # everything at its turn, so the token's default trigger ("always_last") is
     # the one wanted: tokens given while one render waits need one more render,
     # not one each.
+    # The training job's state as the fast poll reads it on every page: a change while the reader
+    # is on another page is a toast that says the event and to open Training (`JOB_SUBJECT`); the
+    # run bar's state and a failed run's notice hold the cause and the actions (PLAN §6).
+    marks = notify.away_notices(page=TRAINING, location=ctx.location,
+                                describe=notify.job_event(lambda _job: JOB_SUBJECT, "Training"),
+                                elem_id="shep-train-job-marks")
     ctx.timer_fast.tick(_poll, inputs=[ctx.location, *view_inputs, polled],
-                        outputs=[changed, ctx.chips, polled],
+                        outputs=[changed, ctx.chips, marks, polled],
                         queue=False, show_progress="hidden")
     changed.change(**{**view_step, "fn": _render_changed, "inputs": [*view_inputs, polled]})
     ctx.timer_slow.tick(_poll_resources, inputs=[ctx.location], outputs=[resources],
@@ -5178,15 +5205,18 @@ def create_training_tab(ctx: Any) -> None:
     # Start, Stop.
     # Start also closes a Stop confirmation left from an earlier job. It
     # carries the run bar's Dataset as the reader sees it (`_on_start`).
+    # Start, the confirmed Stop and the drawer's start each declare their line (`progress_on`:
+    # the running mark there while they run, and the guard's unexpected-error notice there,
+    # PLAN §6 "Unexpected errors, as built"): the run bar's notice, the drawer's.
+    line = _shell().progress_on
     start_btn.click(_on_start, inputs=[dataset, ws, run_name, device, touched, *base_fields],
-                    outputs=[notice],
-                    show_progress="hidden").then(
+                    outputs=[notice], **line(notice)).then(
         close_stop_question, inputs=[mode], outputs=[mode], show_progress="hidden",
         **in_order).then(**view_step).then(**ctx.chip_refresh)
     stop_btn.click(_on_stop_request, inputs=[mode], outputs=[stop_text, mode],
                    show_progress="hidden", **in_order).then(**view_step).then(**ctx.chip_refresh)
-    stop_confirm_btn.click(_on_stop, inputs=[mode], outputs=[notice, mode],
-                           show_progress="hidden", **in_order).then(**view_step).then(
+    stop_confirm_btn.click(_on_stop, inputs=[mode], outputs=[notice, mode], **line(notice),
+                           **in_order).then(**view_step).then(
         **ctx.chip_refresh)
     stop_keep_btn.click(close_stop_question, inputs=[mode], outputs=[mode],
                         show_progress="hidden", **in_order).then(**view_step)
@@ -5237,7 +5267,7 @@ def create_training_tab(ctx: Any) -> None:
                 branch_touched, *branch_fields],
         outputs=[drawer_notice, continue_preview, extend_epochs, extend_lr, mode,
                  *branch_shown],
-        show_progress="hidden", **in_order).then(**view_step).then(
+        **line(drawer_notice), **in_order).then(**view_step).then(
         None, js=SHOW_CHECK_JS, queue=False).then(**ctx.chip_refresh)
     # None of the drawer's own listeners shows Gradio's progress timer on what
     # it writes (R-59): each answers at once, and a timer flashing over the
@@ -5529,35 +5559,24 @@ PAGE_CSS = charts.CHART_CSS + f"""
    (the bar keeps the fingerprint and the marks). */
 {_PAGE} #shep-train-runbar {{ background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px; padding: 8px 16px !important; flex: none; gap: 8px !important; }}
 {_PAGE} .shep-rb-wide {{ gap: 0 !important; min-width: 0 !important; }}
+/* The two groups stand on the line's top, so their first rows are one line of controls and their
+   second rows start on one line too (R-ALIGN: the shared bar stands its one-line groups on their
+   foot), apart by the scale's widest gap (the owner's C and SW-LK5). Every other measure of the
+   groups, their fields and buttons is the shared bar's (`style.py`'s bars and groups). */
 {_PAGE} .shep-rb-bar {{ align-items: flex-start !important; column-gap: var(--shep-space-6) !important; row-gap: var(--shep-space-3) !important; }}
-/* Each group of controls is one line, as wide as what it holds (the shared bar's group rule,
-   `style.py`'s ``.shep-bar > .shep-grp``, reaches only a bar's own children): the actions' may
-   take their phrase under them, whole. */
-{_PAGE} .shep-rb-grp {{ align-items: center !important; width: auto !important; flex-wrap: nowrap !important; gap: var(--shep-gap-in) !important; }}
-{_PAGE} .shep-rb-grp.shep-grp-wrap {{ flex-wrap: wrap !important; }}
-{_PAGE} .shep-rb-grp > .block {{ width: auto !important; }}
-{_PAGE} .shep-rb-wide :is(#shep-train-chip, #shep-train-pill) {{ width: auto !important; }}
-/* The set group: Dataset and Run name on its first row, the facts slot under them from Dataset's
-   edge. The slot is the select's helper line, as wide as the fields above it, never wider (it
-   adds no width of its own to the group: ``contain: inline-size``): the identity's parts and a
-   cause's words wrap there. */
-{_PAGE} .shep-rb-set {{ display: grid !important; grid-template-columns: max-content minmax(0, max-content); grid-template-areas: "data name" "facts facts"; column-gap: var(--shep-space-5); row-gap: var(--shep-space-1); align-items: center; flex: 0 1 auto !important; min-width: 0 !important; }}
-{_PAGE} .shep-rb-set > .shep-rb-data {{ grid-area: data; }}
-{_PAGE} .shep-rb-set > .shep-rb-name {{ grid-area: name; min-width: 0; }}
-{_PAGE} .shep-rb-set > #shep-train-chip {{ grid-area: facts; contain: inline-size; min-width: 0 !important; }}
-/* The run group: the actions, then the job's state under them on their edge. */
-{_PAGE} .shep-rb-run {{ display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: var(--shep-space-1) !important; flex: 0 1 auto !important; min-width: 0 !important; }}
+/* The facts slot is the select's helper line, the set group's note: as wide as the fields above
+   it, never wider (it adds no width of its own to the group, ``contain: inline-size``), so the
+   identity's parts and a cause's words wrap there. */
+{_PAGE} #shep-train-chip {{ contain: inline-size; }}
 /* A cause in the facts slot is the shared notice: its words take the slot's width, the fields'
    above it, its "Details ›" on its last line (R-DETAILS). */
 {_PAGE} .shep-rb-cause > .shep-nb {{ max-width: none; }}
-{_PAGE} #shep-train-notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
+/* A handler's notice (`notice_html`, the shared notice) takes no room until it says something or
+   its act runs (the running mark on the act's own line, `shell.progress_on`). */
+{_PAGE} #shep-train-notice:not(:has(.shep-nb, .html-container.pending)) {{ display: none !important; }}
 {_PAGE} .shep-rb-chip .shep-ds-built, {_PAGE} .shep-rb-chip .shep-ds-built + .shep-sep {{ display: none; }}
-/* The dataset's group keeps the select floor; the run's name takes what its row leaves from its
-   basis (its label and a box past the input floor), up to a name's width (its role, R-WIDTH). */
-{_PAGE} .shep-rb-data {{ --shep-grp-min: 20rem; }}
-{_PAGE} .shep-rb-name {{ flex: 1 1 14rem !important; }}
+/* The select's box shrinks with its field (below), never under its line's room. */
 {_PAGE} #shep-train-dataset {{ flex: 0 1 auto !important; min-width: 0 !important; }}
-{_PAGE} #run_name {{ flex: 1 1 auto !important; min-width: min-content !important; }}
 {_PAGE} #shep-train-view-run {{ flex: 0 1 auto !important; min-width: 0 !important; max-width: 100%; }}
 {_PAGE} #shep-train-dataset > div:not(.wrap), {_PAGE} #run_name > label, {_PAGE} #shep-train-view-run > div:not(.wrap) {{ display: flex !important; align-items: center; gap: 8px; }}
 /* **The one-line form** (R-38; L8 §2.2): [Dataset][identity][Run name][actions] ○ state, only while
@@ -5605,7 +5624,6 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} #run_name .input-container {{ flex: 1 1 auto; min-width: 0; }}
 {_PAGE} #run_name input {{ border-radius: 8px; padding: 6px 10px !important; background: #fff; height: 40px; }}
 {_PAGE} #run_name input:disabled {{ background: var(--shep-grey-50); color: var(--shep-muted); }}
-{_PAGE} .shep-rb-grp > button {{ flex: none !important; width: auto !important; min-width: max-content !important; padding: 0 14px !important; height: 40px; white-space: nowrap; }}
 {_PAGE} #shep-train-chip {{ position: relative; z-index: {CHIP_Z_INDEX}; }}
 {_PAGE} .shep-rb-chip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--shep-body-size); position: relative; min-height: 28px; }}
 /* The identity's parts wrap one by one (never hidden): "built …", the fingerprint, then the marks with "Details ›". */
@@ -5624,14 +5642,10 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} .shep-pop .shep-v {{ overflow-wrap: anywhere; }}
 {_PAGE} .shep-pop .shep-link {{ align-self: flex-start; }}
 /* The actions, then beside them only an action-level cause's phrase (R-WHY, `renderers.phrase_line`,
-   one unit of five words at most, and "Open Test ›" for a test run), which goes under them, whole,
-   where the line has no room for it, on their edge. */
-{_PAGE} .shep-rb-act {{ gap: 4px 8px !important; }}
-{_PAGE} #shep-train-why {{ flex: 0 1 auto !important; min-width: min-content !important; }}
+   one unit of five words at most, and "Open Test ›" for a test run): the shared words beside a
+   control (``shep-beside``), which go under the actions, whole, where the line has no room. */
 {_PAGE} #shep-train-why:not(:has(.shep-reason)) {{ display: none !important; }}
 {_PAGE} .shep-rb-phrase {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }}
-{_PAGE} .shep-rb-phrase .shep-link {{ white-space: nowrap; }}
-{_PAGE} #shep-train-pill {{ flex: 0 1 auto !important; min-width: min(12rem, 100%) !important; }}
 {_PAGE} #shep-train-pill .html-container > div {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }}
 {_PAGE} #shep-train-pill .shep-pill {{ white-space: normal; height: auto; min-height: 30px; padding: 4px 12px; line-height: 1.25; }}
 {_PAGE} .shep-pill {{ display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--shep-key-size); font-weight: 600; white-space: nowrap; border: 1px solid var(--shep-border-2); background: var(--shep-panel-2); color: var(--shep-text-2); }}
@@ -5657,7 +5671,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} button.primary:not(:disabled) {{ background: var(--shep-accent) !important; border-color: var(--shep-accent) !important; color: #fff !important; }}
 {_PAGE} button.primary:not(:disabled):hover {{ background: var(--shep-accent-600) !important; border-color: var(--shep-accent-600) !important; }}
 {_PAGE} #shep-train-stop:not(:disabled) {{ color: var(--shep-red-700) !important; border-color: var(--shep-red-200) !important; background: #fff !important; }}
-{_PAGE} .shep-rb-grp > button:disabled {{ background: var(--shep-grey-50) !important; border: 1px solid var(--shep-grey-200) !important; color: var(--shep-grey-600) !important; opacity: 1 !important; box-shadow: none !important; cursor: not-allowed; }}
+{_PAGE} :is(.shep-rb-act, .shep-train-ft-start) > button:disabled {{ background: var(--shep-grey-50) !important; border: 1px solid var(--shep-grey-200) !important; color: var(--shep-grey-600) !important; opacity: 1 !important; box-shadow: none !important; cursor: not-allowed; }}
 /* While the Continue drawer is open the run bar draws none of its actions: the drawer's start is
    in its footer (R-49: a disabled Start and its reason stayed). */
 {_PAGE} .shep-rb-drawer #shep-train-start, {_PAGE} .shep-rb-drawer #shep-train-continue, {_PAGE} .shep-rb-drawer #shep-train-stop {{ display: none !important; }}
@@ -5671,22 +5685,15 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} .shep-rb-confirming .shep-rb-confirm {{ display: flex !important; align-items: flex-start !important; }}
 {_PAGE} .shep-rb-confirming :is(.shep-rb-name, #shep-train-start, #shep-train-continue, #shep-train-stop, #shep-train-why) {{ display: none !important; }}
 {_PAGE} .shep-rb-confirm-q {{ max-width: var(--shep-measure); background: var(--shep-red-50); border: 1px solid var(--shep-red-200); border-radius: 8px; padding: 8px 12px; font-size: var(--shep-body-size); line-height: var(--shep-lh-prose); }}
-{_PAGE} #shep-train-notice:has(.shep-html:empty), {_PAGE} #shep-train-banner:not(:has(.shep-banner)) {{ display: none !important; }}
+{_PAGE} #shep-train-banner:not(:has(.shep-nb)) {{ display: none !important; }}
 {_PAGE} #shep-train-notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
-{_PAGE} .shep-banner {{ border-radius: 8px; border: 1px solid; padding: 10px 14px; margin-bottom: 6px; font-size: var(--shep-body-size); }}
-{_PAGE} .shep-banner-red {{ background: var(--shep-red-50); border-color: var(--shep-red-200); border-left: 4px solid var(--shep-red-700); color: var(--shep-red-700); }}
-{_PAGE} .shep-banner-amber {{ background: var(--shep-amber-50); border-color: var(--shep-amber-300); border-left: 4px solid var(--shep-amber-600); color: var(--shep-amber-800); }}
-{_PAGE} .shep-banner-hd {{ display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }}
-{_PAGE} .shep-banner-h {{ font-weight: 600; overflow-wrap: anywhere; }}
-{_PAGE} .shep-banner-where {{ margin-left: auto; color: var(--shep-text-2); font-size: var(--shep-key-size); }}
-/* The last error line the run printed, right under the headline: read without opening or scrolling the tail. */
-{_PAGE} .shep-banner-cause {{ margin-top: 4px; color: var(--shep-text); line-height: 1.4; overflow-wrap: anywhere; }}
-{_PAGE} .shep-banner-k {{ font-weight: 600; color: var(--shep-red-700); }}
-{_PAGE} .shep-banner-v {{ font-family: var(--shep-mono); font-size: var(--shep-key-size); }}
-{_PAGE} .shep-banner-more {{ margin-top: 6px; }}
-{_PAGE} .shep-banner-more > summary {{ cursor: pointer; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-red-700); width: max-content; max-width: 100%; }}
-{_PAGE} .shep-banner-n {{ font-weight: 400; color: var(--shep-text-2); }}
-{_PAGE} .shep-banner-tail {{ margin: 6px 0 0; padding: 6px 10px; background: #fff; border: 1px solid var(--shep-red-200); border-radius: 6px; color: var(--shep-text); font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(4 * 1.35em + 14px); overflow: auto; }}
+/* The banner slot (a failed run's notice, a slower run's): the shared notice, then Dismiss on its
+   line's foot; a failed run's output tail is code (monospace, its lines as printed, wrapping
+   inside a long word rather than past the panel). */
+{_PAGE} #shep-train-banner {{ padding: 0 2px; }}
+{_PAGE} .shep-train-said {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--shep-space-1) var(--shep-space-3); }}
+{_PAGE} .shep-train-said + .shep-train-said {{ margin-top: var(--shep-space-2); }}
+{_PAGE} .shep-train-tail {{ margin: var(--shep-space-item) 0 0; font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--shep-text); }}
 {_PAGE} #shep-train-params-bd, {_PAGE} #shep-train-drawer-bd {{ padding: 4px 16px 12px !important; gap: 10px !important; }}
 {_PAGE} #shep-train-drawer {{ display: none !important; }}
 {_PAGE} .shep-train-drawer-open #shep-train-drawer {{ display: flex !important; }}
@@ -5713,8 +5720,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} .shep-check-h {{ font-weight: 600; margin-bottom: 4px; }}
 {_PAGE} .shep-check code {{ overflow-wrap: anywhere; word-break: normal; }}
 /* The check's model spec and settings (`_check_html`): summary lists and one closed disclosure in
-   the check, none a bordered box of its own (the skill's §2), at the check's own size (15 px; the
-   dense drawer below sets the whole check at 14 px to fit). */
+   the check, none a bordered box of its own (the skill's §2), at the check's own size. */
 {_PAGE} .shep-check .shep-kv {{ font-size: inherit; gap: 4px 14px; margin-top: 6px; }}
 {_PAGE} .shep-inherit {{ margin-top: 8px; }}
 {_PAGE} .shep-inherit > summary {{ cursor: pointer; font-weight: 600; min-height: 24px; }}
@@ -5723,7 +5729,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
    under the buttons when narrow; an empty one takes no room. */
 {_PAGE} #shep-train-drawer-ft {{ align-items: flex-start !important; row-gap: 4px !important; }}
 {_PAGE} .shep-drawer-why {{ font-size: var(--shep-body-size); color: var(--shep-text-2); }}
-{_PAGE} #shep-train-drawer-why:not(:has(.shep-drawer-why)), {_PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
+{_PAGE} #shep-train-drawer-why:not(:has(.shep-drawer-why)), {_PAGE} #shep-train-drawer-notice:not(:has(.shep-nb, .html-container.pending)) {{ display: none !important; }}
 {_PAGE} #shep-train-drawer-notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
 /* A step's number and name (the skill's §4: numbered steps), as a field's label reads. */
 {_PAGE} .shep-step {{ font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); white-space: nowrap; }}
@@ -5752,7 +5758,6 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} .shep-rv-res b {{ color: var(--shep-text); margin-right: 8px; }}
 {_PAGE} .shep-lock {{ flex: none; }}
 {_PAGE} .shep-html svg {{ display: inline-block; vertical-align: -2px; }}
-{_PAGE} .shep-train-parent-row {{ flex-wrap: nowrap !important; }}
 {_PAGE} #continue_run {{ flex: 1 1 auto !important; min-width: 0 !important; }}
 /* An open list at least as wide as its few words need (Gradio sizes the list and each entry to
    the box, inline), so an option reads on one line; still fixed and opaque, as Gradio draws it,
@@ -5763,19 +5768,8 @@ PAGE_CSS = charts.CHART_CSS + f"""
    (`parent_details_html`). */
 {_PAGE} #shep-train-parent-details:not(:has(.shep-ckpt)) {{ display: none !important; }}
 {_PAGE} .shep-ckpt .shep-kv {{ font-size: var(--shep-key-size); gap: 2px 14px; }}
-/* Extra epochs (when shown) beside Check checkpoint, above what the check says. */
-{_PAGE} .shep-train-check-row {{ align-items: flex-end !important; flex-wrap: wrap !important; gap: 8px 12px !important; }}
-{_PAGE} .shep-train-check-row > * {{ flex: 0 0 auto !important; width: auto !important; }}
-{_PAGE} .shep-train-check-row > .form {{ background: none !important; border: 0 !important; box-shadow: none !important; }}
-/* Each label beside its box, one line with the button: "Extra epochs ⓘ [ 10 ]  Check checkpoint". */
-{_PAGE} #extend_epochs, {_PAGE} #extend_lr {{ padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; flex: none !important; min-width: max-content !important; }}
-{_PAGE} #extend_epochs label.container, {_PAGE} #extend_lr label.container {{ display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }}
-{_PAGE} #extend_epochs [data-testid="block-info"], {_PAGE} #extend_lr [data-testid="block-info"] {{ margin: 0 !important; }}
-{_PAGE} #extend_epochs input[type="number"], {_PAGE} #extend_lr input[type="number"] {{ width: 96px; }}
-{_PAGE} #shep-train-check {{ align-self: flex-end; width: auto !important; min-width: max-content !important; }}
-/* Step 3's prompt beside the button, its words wrapping in the row's rest (`CHECK_PROMPTS`); the
-   check's answer under the row takes no room until there is one. */
-{_PAGE} .shep-train-check-row > #shep-train-check-prompt {{ flex: 1 1 180px !important; min-width: 0 !important; align-self: center !important; }}
+/* Step 3's prompt, the check row's note under its group (`CHECK_PROMPTS`); the check's answer
+   under the row takes no room until there is one. */
 {_PAGE} #shep-train-check-prompt .shep-note {{ margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} #continue_preview:not(:has(p, div)) {{ display: none !important; }}
 {_PAGE} #shep-train-parents-note {{ margin-top: -4px; }}
@@ -5783,21 +5777,13 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} .shep-train-source-row {{ align-items: baseline !important; flex-wrap: wrap !important; gap: 2px 12px !important; }}
 {_PAGE} .shep-train-source-row > #shep-train-parents-note {{ flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }}
 {_PAGE} .shep-train-source-row > #shep-train-source-link {{ flex: none !important; width: auto !important; }}
-/* The base form's fields, and the drawer's Branch fields, in columns of at least 240 px (one in a
-   narrow panel), the group drawn as no box of its own (the skill's §2: one container per region,
-   the panel). */
-{_PAGE} #shep-train-params-bd .gr-group, {_PAGE} #shep-train-params-bd .gr-group > .styler, {_PAGE} #shep-train-params-bd .gr-group .styler > .form, {_PAGE} #shep-train-branch .gr-group, {_PAGE} #shep-train-branch .gr-group > .styler, {_PAGE} #shep-train-branch .gr-group .styler > .form {{ background: transparent !important; border: 0 !important; box-shadow: none !important; }}
-{_PAGE} #shep-train-params-bd .gr-group .styler > .form, {_PAGE} #shep-train-branch .gr-group .styler > .form {{ display: grid !important; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 16px !important; border: 0 !important; }}
-/* A grid of number fields (`NUMBER_GRID`): columns of a number field's width, its box (its
-   role's) or its label line (the grid's longest label and its ⓘ, `help.HIT_TARGET` and its 4 px
-   margin), whichever is wider, so the common settings share lines where the panel has the room
-   (D12: a main field hidden under the scroll edge while the space beside a short field stands
-   empty) and each label keeps its ⓘ on its line (R-ALIGN). */
-{_PAGE} #shep-train-params-bd .{NUMBER_GRID} .styler > .form {{ grid-template-columns: repeat(auto-fill, minmax(max(calc(var(--shep-w-num) + 2 * var(--input-padding, 10px) + 2 * var(--input-border-width, 1px)), calc({NUMBER_GRID_LABEL}ch + {HIT_TARGET}px + 4px)), 1fr)); }}
+/* The common settings' grid (`NUMBER_GRID`) on the shared grid of fields: its columns as narrow
+   as a number field, its box (its role's token) or its label line, the longest of these labels
+   ("Learning rate", about 7.5rem of words) and its ⓘ (`help.HIT_TARGET`), whichever is wider. The
+   other grids keep the shared floor. */
+{_PAGE} .{NUMBER_GRID} {{ --shep-field-min: max(calc(var(--shep-w-num) + 2 * var(--input-padding, 10px) + 2 * var(--input-border-width, 1px)), calc(7.5rem + {HIT_TARGET}px)); }}
 {_PAGE} #shep-train-branch {{ gap: 4px !important; }}
 {_PAGE} #shep-train-branch-hd .shep-note {{ margin: 2px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
-/* Device's three choices on one line: the row is its own. */
-{_PAGE} #shep-train-params-bd .gr-group #device {{ grid-column: 1 / -1; }}
 /* The Model accordion: its note and facts, then each section's heading over its fields. */
 {_PAGE} #shep-train-spec-facts .shep-note {{ margin: 0 0 6px; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-train-spec-facts {{ font-size: var(--shep-key-size); gap: 2px 14px; }}
@@ -5819,11 +5805,9 @@ PAGE_CSS = charts.CHART_CSS + f"""
   {_PAGE} #shep-train-page {{ flex: 1 1 auto; min-height: 0; height: auto; }}
   {_PAGE} #shep-train-params-bd, {_PAGE} #shep-train-drawer-bd {{ flex: 1 1 auto !important; min-height: 0; overflow: auto; flex-wrap: nowrap !important; }}
   {_PAGE} #shep-train-params-bd > *, {_PAGE} #shep-train-drawer-bd > * {{ flex-shrink: 0 !important; }}
-  /* The parameters and the Continue drawer are dense forms (`shep-form-dense`, the shared
-     style sheet's): the three groups fit at 1920 x 1080, and at 1850 x 960 the drawer shows
-     step 3 (its device, Check checkpoint and its prompt) without scrolling
-     (NEW-training-finetune-2); a shorter window scrolls the body inside. */
-  {_PAGE} #shep-train-drawer-bd .shep-cmp, {_PAGE} #shep-train-drawer-bd .shep-check {{ padding: 8px 12px; }}
+  /* The parameters and the Continue drawer are dense forms by the shared rule only
+     (`shep-form-dense`, the shared style sheet's: LR-S O7, never smaller text); a shorter window
+     scrolls the body inside. */
   /* In every check result at 1920 x 1080 (M5-3: the first check of a finished parent and a
      parent whose dataset differs overflowed by 20 and 118 px): the source's label beside its
      choices, and the results' lines closer. */
@@ -5834,10 +5818,6 @@ PAGE_CSS = charts.CHART_CSS + f"""
   {_PAGE} #shep-train-drawer-bd {{ gap: 4px !important; }}
   {_PAGE} #shep-train-drawer-ft {{ padding: 8px 16px !important; }}
   {_PAGE} #shep-train-drawer-ft .html-container, {_PAGE} #shep-train-drawer-ft .shep-html {{ padding: 0 !important; }}
-  {_PAGE} #shep-train-drawer-bd .shep-cmp, {_PAGE} #shep-train-drawer-bd .shep-check {{ font-size: var(--shep-key-size); line-height: 1.4; }}
-  {_PAGE} #shep-train-drawer-bd .shep-cmp p, {_PAGE} #shep-train-drawer-bd .shep-check p {{ margin-top: 2px; }}
-  {_PAGE} #shep-train-drawer-bd .shep-check-h {{ margin-bottom: 2px; }}
-  {_PAGE} #shep-train-drawer-bd .shep-inherit {{ margin-top: 4px; }}
   /* Never clipped, and never cramped: each of the four plots keeps a plot area of at least
      PLOT_MIN_HEIGHT px whatever its title's keys take (the minimum is the plot box's, and each
      box around it grows to hold its content). The run view is three rows: its header, the
@@ -5900,7 +5880,6 @@ PAGE_CSS = charts.CHART_CSS + f"""
   /* Automatic: the run view invisible in its place until the fold has decided (F2's (c),
      `PLACED_ATTR`), then shown where it stays. */
   &[{_PARAMS}="{display.AUTO}"] {_PAGE} #shep-train-page:not([{PLACED_ATTR}]) #shep-train-runview {{ visibility: hidden; }}
-  {_PAGE} .shep-banner-tail {{ max-height: none; overflow: visible; }}
 }}
 """
 

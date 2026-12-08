@@ -625,9 +625,10 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
     page's words, no exception text on the page; under it no header chip, no Settings, not
     the control that raised it and not the focused one (each point of theirs read with
     `elementsFromPoint`); the focus where the reader left it; its Close button in the tab
-    order and working from the keyboard. (Training's Start and Datasets' Use for training
-    declare no line of their own yet: their toast carries the step, and their pages declare
-    them as they move, LR3a and LR3c; PLAN §6.)"""
+    order and working from the keyboard; Training's Start declares its line (LR3a), so its toast
+    says the page shows what is known and, closed, the run bar's notice still says it.
+    (Datasets' Use for training declares no line of its own yet: its toast carries the step,
+    and its page declares it as it moves, LR3c; PLAN §6.)"""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.operator_access import operator_mode
@@ -654,9 +655,14 @@ def test_on_the_pilots_a_toast_covers_no_chip_nor_the_control_in_use(monkeypatch
         assert "secret" not in step["text"] and "onerror" not in step["text"], stop
         assert step["closeTab"] >= 0 and step["after"]["toasts"] == 0, stop
     for size in ("1850x960", "1280x720"):
-        assert seen[f"training_{size}"]["focused"] == "shep-train-start"
+        training = seen[f"training_{size}"]
+        assert training["focused"] == "shep-train-start"
+        # Start declares its line (LR3a): the toast says the page shows what is known, and the
+        # run bar's notice still says it once the toast is closed.
+        assert training["toasts"][0]["text"].endswith(notify.UNEXPECTED_SEE_PAGE), training
+        assert "Unexpected error while processing." in training["after"]["text"]
         assert seen[f"datasets_{size}"]["focused"] == "shep-ds-use"
-        for stop in ("training", "datasets"):
+        for stop in ("datasets",):
             assert "Check the job state or refresh the page" in seen[f"{stop}_{size}"]["toasts"][0]["text"]
 
 

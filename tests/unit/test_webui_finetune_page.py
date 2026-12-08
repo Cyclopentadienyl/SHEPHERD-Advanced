@@ -562,7 +562,7 @@ def test_start_refuses_what_it_cannot_send_and_starts_nothing(root, operator, st
         assert "Start would refuse" not in beside
     else:
         assert beside == gr_update() and words in said and "Not started" in said
-        assert said.startswith('<span class="shep-notice-t" role="alert"><span class="shep-st shep-st-error">')
+        assert "shep-nb-error" in said and 'role="alert"' in said      # the shared notice (LR3a)
 
 
 @pytest.mark.parametrize("name", ["task_loss_weight", "lp_loss_weight", "candidate_sample_size",
@@ -634,7 +634,7 @@ def test_a_refused_start_shows_the_runners_sentence_escaped(root, operator, monk
     # The runner's sentence already says nothing was started: not said twice
     # (K6 closing review: "Not started: … Nothing was started.").
     assert "Not started" not in said and said.count("Nothing was started.") == 1
-    assert 'class="shep-st shep-st-error"' in said
+    assert "shep-nb-error" in said and "✕" in said   # a refusal, by the shared notice (LR3a)
     # A refusal that does not say it keeps the page's lead.
     monkeypatch.setattr(fp.training_manager, "start_finetune",
                         lambda inputs, **k: {"success": False, "error": "The slot is busy."})
@@ -678,7 +678,7 @@ def test_the_runners_refusal_of_the_settings_is_said_beside_start_in_its_words(
                             lambda inputs, refusal=refusal, **k: {
                                 "success": False, "invalid_settings": True, **refusal})
         said, _stop, _beside = _start_with(operator, ws, parents, key, ["disease"], [])
-        assert words in said, said
+        assert _words(words) in _words(said), said
         assert said.count("Nothing was started.") == 1 and "shep-st-error" in said
         assert "num_neighbors" not in said and "min_lr_ratio" not in said
 

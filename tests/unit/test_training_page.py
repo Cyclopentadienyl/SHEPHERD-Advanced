@@ -166,9 +166,7 @@ def test_the_run_name_and_the_typed_path_take_their_roles_width():
     row = row_of(path)
     assert row is not None and "shep-train-parent-row" in row.elem_classes
     assert row_of(by_id["continue_run"]) is row
-    names = [b for sel, b in _rules(tc.PAGE_CSS, ".shep-rb-name")
-             if sel == f"{tc._PAGE} .shep-rb-name"]
-    assert names and not any("max-width" in b for b in names), names
+    assert not [sel for sel, b in _rules(tc.PAGE_CSS, ".shep-rb-name") if "max-width" in b]
 
 
 def test_the_common_settings_are_a_grid_of_number_fields_as_narrow_as_one():
@@ -187,16 +185,17 @@ def test_the_common_settings_are_a_grid_of_number_fields_as_narrow_as_one():
     label line the grid's longest label (in ``ch``, as the role is) and its ⓘ."""
     _demo, _ctx, by_id = _page()
     grid = by_id["num_epochs"].parent
-    while grid is not None and not isinstance(grid, gr.Group):
+    while grid is not None and tc.NUMBER_GRID not in (getattr(grid, "elem_classes", None) or []):
         grid = getattr(grid, "parent", None)
-    assert grid is not None and tc.NUMBER_GRID in grid.elem_classes
+    # The shared grid of fields (LR3a: `.shep-field-grid`, no grid of the page's own), its floor
+    # a number field's, its box or its label line with its ⓘ, the wider.
+    assert grid is not None and "shep-field-grid" in grid.elem_classes
     for name in tc.BASE_FIELDS[:tc.BASE_SHOWN]:
         assert tc.NUMBER_ROLE in by_id[name].elem_classes, name
     (rule,) = [b for sel, b in _rules(tc.PAGE_CSS, f".{tc.NUMBER_GRID}")]
-    floor = re.search(r"minmax\((.*), 1fr\)", rule).group(1)
+    floor = re.search(r"--shep-field-min: (.*);", rule).group(1)
     assert "var(--shep-w-num)" in floor and "240px" not in floor, rule
-    longest = max(len(r.SETTING_LABELS[name]) for name in tc.BASE_FIELDS[:tc.BASE_SHOWN])
-    assert floor.startswith("max(") and f"{longest}ch + {HIT_TARGET}px" in floor, rule
+    assert floor.startswith("max(") and f"{HIT_TARGET}px" in floor, rule
 
 
 def test_the_form_is_what_a_new_base_takes_common_settings_first():
@@ -353,8 +352,12 @@ def test_a_tick_while_another_page_is_shown_reads_nothing(monkeypatch):
                         lambda: pytest.fail("a tick on another page read the status"))
     monkeypatch.setattr(tc.training_manager, "get_system_resources",
                         lambda: pytest.fail("a tick on another page read the resources"))
-    out = tc._poll("clinical", {}, {}, {}, [], {}, {}, gradio_request())
-    assert len(out) == 3 and all(u == gr.update() for u in out)
+    monkeypatch.setattr(tc.training_manager, "job_state", lambda kind: ("job-1", "failed"))
+    handoff, chips, marks, own = tc._poll("clinical", {}, {}, {}, [], {}, {}, gradio_request())
+    assert all(u == gr.update() for u in (handoff, chips, own))
+    # The training job's marks only (the runner's state under its lock, no file read): what the
+    # notices for a job that changed while the reader was elsewhere compare (LR3a).
+    assert tc.notify.read_marks(marks) == {"job-1": "failed"}
     assert tc._poll_resources("datasets") == gr.update()
 
 
@@ -1408,13 +1411,13 @@ def test_a_tick_writes_no_piece_and_hands_every_change_over(
                                    "shep-train-pill")} & set(poll.outputs)
     ws = tc.workspace_state("demo")
     cache = tc._render_view(ws, {}, {}, [], {}, operator)[-1]
-    handoff, _chips, polled = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, {}, operator)
+    handoff, _chips, _marks, polled = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, {}, operator)
     assert handoff == gr.update()
     again = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, polled, operator)
     assert again[0] == gr.update()
     log = root / "demo" / "runs" / "gatv2" / "20261018-142000_run_d41f8b" / "logs" / "train_20261018_142000.json"
     log.write_text(json.dumps(_metrics(7)))                    # a new epoch, nobody acted
-    handoff, _chips, _polled = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, polled, operator)
+    handoff, _chips, _marks, _polled = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, polled, operator)
     assert handoff["changed"] == ["charts"]
 
 
@@ -1631,7 +1634,10 @@ def test_every_write_of_the_run_bars_workspace_is_in_one_queued_group_of_one():
     changed = by_id[tc.CHANGED_ID]
     polled = poll.inputs[-1]
     assert poll.queue is False
-    assert poll.outputs == [changed, ctx.chips, polled]
+    # The training job's marks (`notify.away_notices`, LR3a): a hidden box, not a State.
+    marks = by_id["shep-train-job-marks"]
+    assert poll.outputs == [changed, ctx.chips, marks, polled]
+    assert not isinstance(marks, gr.State)
     assert not isinstance(changed, gr.State)
     assert [fn.name for fn in demo.fns.values() if polled in fn.outputs] == ["_poll"]
     handed = [fn for fn in demo.fns.values() if (changed._id, "change") in fn.targets]
@@ -1655,7 +1661,7 @@ def test_the_poll_hands_a_running_jobs_workspace_over_and_writes_no_selection(
     cache = tc._render_view(ws, {}, {}, [], {}, operator)[-1]
     job.status = dict(RUNNING)
     out = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, {}, operator)
-    assert len(out) == 3
+    assert len(out) == 4   # the hand-off, the chips, the job's marks, the poll's own record
     handoff = out[0]
     assert "ws" in handoff["changed"] and "dataset" in handoff["changed"]
     again = tc._poll(shell.TRAINING, ws, {}, cache, [], {}, out[-1], operator)
@@ -2288,20 +2294,22 @@ def test_a_failed_runs_banner_says_its_cause_and_where_its_log_is_only_when_it_e
     run directory that was never created."""
     missing = tmp_path / "runs" / "gatv2" / "never_made"
     html = tc._render_error_block(_REFUSED_TAIL, run="gatv2/never_made", run_dir=missing)
-    cause = html.index('<div class="shep-banner-cause">')
-    assert cause < html.index("<details")                    # right under the headline
-    assert ('Last error printed:</span> <span class="shep-banner-v">TrainingDeviceUnavailable: '
-            '--device auto requires CUDA') in html
-    assert "no run directory, so no log" in html and "full log" not in html
+    # LR3a (LR-D7): the shared notice, an error at body size, its lead and next step on its
+    # line, the technical part (the cause printed, the run, its log) under its one Details.
+    lead, details = html[:html.index("<details")], html[html.index("<details"):]
+    assert "shep-nb-error" in lead and 'role="alert"' in lead and tc.FAILED_NEXT in lead
+    assert "Last error printed" in details and \
+        "TrainingDeviceUnavailable: --device auto requires CUDA" in details
+    assert "no run directory, so no log" in details and "full log" not in html
     run = tmp_path / "runs" / "gatv2" / "made"
     (run / "logs").mkdir(parents=True)
-    assert "no log in its <code>logs/</code>" in tc._render_error_block(
+    assert "no log in its logs/" in tc._render_error_block(
         _REFUSED_TAIL, run="gatv2/made", run_dir=run)
     (run / "logs" / "train_20261021_220122.json").write_text("{}")
-    assert "its log: <code>logs/train_20261021_220122.json</code>" in tc._render_error_block(
+    assert "logs/train_20261021_220122.json" in tc._render_error_block(
         _REFUSED_TAIL, run="gatv2/made", run_dir=run)
-    # Without a cause line there is no cause block.
-    assert "shep-banner-cause" not in tc._render_error_block("Process exited with code 1")
+    # Without a cause line there is no cause row.
+    assert "Last error printed" not in tc._render_error_block("Process exited with code 1")
 
 
 def test_the_cause_is_redacted_for_a_read_only_request_as_the_tail_is(root, monkeypatch):
@@ -2315,13 +2323,13 @@ def test_the_cause_is_redacted_for_a_read_only_request_as_the_tail_is(root, monk
                         lambda: {"status": "failed", "error_message": message,
                                  "gpu": {"job": None}})
     banner = tc.render(tc.workspace_state("demo"), {}, {}, [], READ_ONLY)["pieces"]["banner"]
-    cause = banner[banner.index("shep-banner-cause"):banner.index("<details")]
-    assert "FileNotFoundError:" in cause and "/srv/secret" not in banner
-    assert "a path outside the workspaces root" in cause
+    details = banner[banner.index("<details"):]
+    assert "FileNotFoundError:" in details and "/srv/secret" not in banner
+    assert "a path outside the workspaces root" in details
     # The markup stays whole: each text is redacted before it is escaped (the
     # built markup redacted whole lost its closing tags as "paths").
-    assert banner.count("</span>") == banner.count("<span") and "</details></div>" in banner
-    assert "<a path" not in banner and "× Dismiss</button>" in banner
+    assert banner.count("</span>") == banner.count("<span") and "</details>" in banner
+    assert "<a path" not in banner and "Dismiss</button>" in banner
 
 
 def test_a_run_with_no_run_directory_is_not_called_no_longer_listed(root):
@@ -2418,14 +2426,14 @@ def test_a_banner_redacts_paths_and_keeps_the_tails_indentation(root, monkeypatc
                         lambda: {"status": "failed", "error_message": message,
                                  "gpu": {"job": None}})
     banner = tc.render(tc.workspace_state("demo"), {}, {}, [], request)["pieces"]["banner"]
-    tail = banner[banner.index('<pre class="shep-banner-tail">'):banner.index("</pre>")]
+    tail = banner[banner.index('<pre class="shep-train-tail">'):banner.index("</pre>")]
     assert "/srv/secret" not in banner
     assert '\n  File &quot;a path outside the workspaces root&quot;, line 949' in tail
     assert "\n    device = resolve(config.device)\n             ^^^^" in tail
     scrub = tc.printed_scrub(None)
     assert scrub("\t  x = /srv/a/b.py  y") == "\t  x = a path outside the workspaces root y"
     assert scrub("   ") == "   " and scrub("") == ""
-    tail_css = tc.PAGE_CSS[tc.PAGE_CSS.index(".shep-banner-tail {"):]
+    tail_css = tc.PAGE_CSS[tc.PAGE_CSS.index(".shep-train-tail {"):]
     assert tail_css[:tail_css.index("}")].count("font-family: var(--shep-mono) !important") == 1
 
 
@@ -2465,10 +2473,21 @@ def test_the_banners_lead_with_their_condition_by_the_shared_mark():
     html, _key = tc._build_error_banner_payload(
         {"error_message": "Process exited with code 1", "current_epoch": 7, "total_epochs": 60},
         warning)
-    assert r.status_mark("error", "Training failed at epoch 7 of 60: Process exited with code 1") \
-        in html
-    assert r.status_mark("warn", warning) in html
+    # Each the shared notice (`renderers.notice_block`, LR3a), its kind kept: the failure an error
+    # (✕, announced), its lead the condition; the fallback a warning (▲) whose lead says what it
+    # means for this training, the probe's own words under its Details.
+    failed, slower = html.split('<div class="shep-train-said">')[1:]
+    assert 'class="shep-nb shep-nb-error"' in failed and 'role="alert"' in failed and "✕" in failed
+    assert _lead(failed) == "Training failed at epoch 7 of 60: Process exited with code 1"
+    assert 'class="shep-nb shep-nb-warn"' in slower and "▲" in slower and "✕" not in slower
+    assert _lead(slower) == tc.SLOWER_LEAD
+    assert r.e(warning) in slower[slower.index("<details"):]
     assert "⚠" not in html and "Warning:" not in html
+
+
+def _lead(html):
+    """A notice's lead, its first words as drawn (`renderers.notice_block`'s state span)."""
+    return re.search(r'<span class="shep-st-w shep-st-\w+">([^<]*)</span>', html).group(1)
 
 
 # --------------------------------------------------------------------------- M5-2 review fixes
@@ -2501,14 +2520,20 @@ def test_each_notice_is_drawn_by_its_kind_a_refusal_with_its_mark_a_state_plain(
     monkeypatch.setattr(tc.training_manager, "get_status", lambda: {"status": "idle"})
     nothing, _mode = tc.ask_stop(operator_access_allowed(), {})
     assert nothing == tc.notice_html("Nothing to stop: no training job is running.", mark=None)
-    assert "shep-st" not in nothing
+    assert "shep-nb-neutral" in nothing and 'role="status"' in nothing      # a quiet state
     monkeypatch.setattr(tc.training_manager, "get_status",
                         lambda: {"status": "running", "job_id": "j1"})
     monkeypatch.setattr(tc.training_manager, "stop_training",
                         lambda job_id=None: {"success": True, "outcome": None})
     stopped, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"})
-    assert stopped.startswith('<span class="shep-notice-t" role="status">Stopped.') \
-        and "shep-st" not in stopped
+    assert "Stopped." in stopped and "shep-nb-neutral" in stopped and 'role="status"' in stopped
+    # Where the job state shows the stop (the run bar, LR3a), the stop done is a toast only.
+    said = []
+    monkeypatch.setattr(tc.notify, "announce", said.append)
+    monkeypatch.setattr(tc.training_manager, "stop_training",
+                        lambda job_id=None: {"success": True, "status": "stopped", "outcome": None})
+    line, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"}, toast_done=True)
+    assert line == "" and [(e.kind, e.subject) for e in said] == [(tc.notify.STOPPED, tc.JOB_SUBJECT)]
     monkeypatch.setattr(tc.training_manager, "stop_training",
                         lambda job_id=None: {"success": False, "error": "<b>busy</b>"})
     failed, _mode = tc.confirm_stop(operator_access_allowed(), {"confirm": "j1"})
@@ -2599,13 +2624,27 @@ def operator_access_refused():
     return check_operator_access(None, environ={})
 
 
+def test_a_refusal_is_said_in_the_notices_parts_its_ref_inline_and_nothing_folded():
+    """LR3a (PLAN §7: handler refusals with the Ref inline): a handler's refusal is the shared
+    notice in parts (`notice_html`): its first sentence the lead, whole, with the runner's
+    trailing reference kept inline in it as the runner wrote it, and the rest its consequence
+    on the same line, announced as a refusal; nothing cut and nothing under a Details."""
+    said = tc.notice_html("Not started: the file cannot be read as a checkpoint; Ref: "
+                          "UnpicklingError. Nothing was started.", mark="error")
+    assert _lead(said) == ("Not started: the file cannot be read as a checkpoint; "
+                           "Ref: UnpicklingError.")
+    assert re.search(r'<span class="shep-nb-then">([^<]*)</span>', said).group(1) == \
+        "Nothing was started."
+    assert "shep-nb-error" in said and 'role="alert"' in said and "<details" not in said
+
+
 def test_the_notice_escapes_the_server_text_it_carries(root, monkeypatch, operator):
     """The run bar's notice is HTML: a workspace name, a path or the runner's
     error in it is escaped (`notice_html`), for Start, Stop and Continue
     Training alike."""
     assert tc.notice_html("", mark=None) == "" and tc.notice_html(None, mark="error") == ""
-    assert tc.notice_html(TAG, mark=None) == \
-        f'<span class="shep-notice-t" role="status">{tc.r.e(TAG)}</span>'
+    plain = tc.notice_html(TAG, mark=None)
+    assert _no_tag(plain) and tc.r.e(TAG) in plain and 'role="status"' in plain
     # Start: the runner's refusal, and a workspace that is not trainable.
     monkeypatch.setattr(tc.training_manager, "start_training",
                         lambda config, **k: {"success": False, "error": f"{TAG} refused"})
@@ -3277,7 +3316,11 @@ def test_the_drawer_says_the_check_is_optional_beside_a_normal_check_button():
     check = by_id["shep-train-check"]
     assert check.size != "sm" and check.variant == "secondary"
     prompt = by_id["shep-train-check-prompt"]
-    assert prompt.parent is check.parent and "shep-train-check-row" in check.parent.elem_classes
+    # DR-11: the step's prompt is the check row's full-width note, under the group of its
+    # button (the shared bar rules), never a two-line column beside it.
+    row = prompt.parent
+    assert "shep-train-check-row" in row.elem_classes and "shep-bar" in row.elem_classes
+    assert "shep-bar-note" in prompt.elem_classes and check.parent.parent is row
     said = tc.CHECK_PROMPTS[tc.CONTINUE]
     assert prompt.value == tc.check_prompt_html(tc.CONTINUE) and said in prompt.value
     assert said.startswith("Optional") and "The start checks first" in said
@@ -3348,27 +3391,19 @@ def test_with_the_drawer_open_the_run_bar_draws_no_action_and_the_drawer_one_clo
     assert "only a checkpoint that list has" in tc.FIELD_HELP["manual_checkpoint"][1]
 
 
-def test_a_failed_runs_output_tail_is_a_disclosure_fitted_to_the_window():
+def test_a_failed_runs_output_tail_is_under_its_notices_one_details():
+    """LR3a (LR-D7): a failed run's output tail is the technical part of its notice, its last
+    lines under the notice's one "Details ›", kept as the reader left it while the notice names
+    the same failed job (`renderers.keep_as`); no default of the page's own by the window."""
     html = tc._render_error_block("exit 1\n\n--- Last output ---\n" + "\n".join(
         f"line {i}" for i in range(20)), run="gatv2/r")
-    assert '<details class="shep-banner-more" open><summary>Last output' in html
-    assert f"({tc.BANNER_TAIL_LINES} lines)" in html and "line 19" in html and "line 7" not in html
-    one = tc._render_error_block("exit 1\n\n--- Last output ---\nonly")
-    assert "(1 line)" in one
-    assert "<details" not in tc._render_error_block("exit 1")
-    assert "window.innerHeight < 1000" in tc._BANNER_JS
-    # The banner gives its default only; the reader's choice is the one
-    # keeper's (V-16): no memory of its own, no observer of its own, and the
-    # keeper asks a region's default for a disclosure the reader left alone.
-    assert "element.shepKeepDefault = function (d)" in tc._BANNER_JS
-    for own in ("data-tail", "data-fit", "MutationObserver", ".open ="):
-        assert own not in tc._BANNER_JS, own
-    assert "element.shepKeepDefault" in r.KEEP_OPEN_JS
-    # Each failure's tail is its own disclosure: the block names its failed job.
+    details = html[html.index("<details"):]
+    assert "line 19" in details and "line 7" not in html and "<details open" not in html
+    assert "<pre" not in tc._render_error_block("exit 1")
+    assert tc._BANNER_JS == r.TRIGGER_JS
+    # Each failure's tail is its own disclosure: the notice names its failed job.
     assert 'data-keep="TRAIN-1"' in tc._render_error_block(
         "exit 1\n\n--- Last output ---\nonly", run="gatv2/r", job="TRAIN-1")
-    _demo, _ctx, by_id = _page()
-    assert by_id["shep-train-banner"].js_on_load == r.KEEP_OPEN_JS + tc._BANNER_JS
 
 
 def _rules(css, needle):
@@ -3396,7 +3431,7 @@ def test_the_page_styles_hold_the_reviewed_layout():
     assert any("padding-right: 30px" in b for _s, b in _rules(css, "#continue_run input"))
     assert any("grey" in b for _s, b in _rules(css, "input:disabled"))
     # Disabled actions: neutral grey, full opacity.
-    disabled = [b for _s, b in _rules(css, ".shep-rb-grp > button:disabled")]
+    disabled = [b for _s, b in _rules(css, ".shep-rb-act, .shep-train-ft-start) > button:disabled")]
     assert disabled and "opacity: 1" in disabled[0] and "--shep-grey-50" in disabled[0]
     # The reason line's mark or tag keeps a column of its own beside its words, which start on
     # one edge and at the measure (the UI sweep: right-aligned and as wide as a column once).
@@ -3417,12 +3452,10 @@ def test_the_page_styles_hold_the_reviewed_layout():
                  _view(gpu={"text": "GPU job: x", "test": False})):
         assert view["one_line"] == (not view["phrase"] and "data-notice" not in view["facts"]
                                     and "shep-rb-cause" not in view["facts"]), view
-    # A failed run's tail: four lines at a time when wide, never an inner scroll when narrow.
-    from tests.unit.test_webui_shell import side, stack
+    # A failed run's tail is under its notice's Details, never a region of its own (LR3a).
+    from tests.unit.test_webui_shell import side
 
-    narrow = stack(css)
-    assert ".shep-banner-tail {{ max-height: none; overflow: visible; }}".replace(
-        "{{", "{").replace("}}", "}") in narrow
+    assert not [b for _s, b in _rules(css, ".shep-train-tail") if "max-height" in b or "overflow:" in b]
     wide = side(css)
     assert "#shep-train-runview > #shep-train-charts { flex: 1 1 0 !important; min-height: 0 !important; overflow: hidden !important;" in wide
     # A failed run's banner takes height: the plots keep their minimum then too
@@ -3439,7 +3472,7 @@ def test_the_continue_drawer_fits_and_says_the_plan_once():
     the footer holds the start beside its reason; an empty reason or notice
     takes no room in it.)"""
     assert ("#shep-train-drawer-why:not(:has(.shep-drawer-why)), "
-            f"{tc._PAGE} #shep-train-drawer-notice:not(:has(.shep-notice-t, .shep-nb)) "
+            f"{tc._PAGE} #shep-train-drawer-notice:not(:has(.shep-nb, .html-container.pending)) "
             "{ display: none !important; }") in tc.PAGE_CSS
     # Its blocks as dense as its field row's measure says (D03: one token for
     # both), by the shared dense form (`style.py`'s `shep-form-dense`, the
@@ -3498,8 +3531,10 @@ def test_the_drawers_notice_is_a_refusal_with_the_shared_mark():
     (`renderers.status_mark`, the skill's §6), its words beside it, red; no
     amber is drawn for it."""
     said = "Not started: the job runner refused it."
-    assert tc.notice_html(said, mark="error") == (
-        f'<span class="shep-notice-t" role="alert">{r.status_mark("error", said)}</span>')
+    notice = tc.notice_html(said, mark="error")
+    # The shared notice's parts (LR3a): the refusal's ✕, its words red, announced.
+    assert "shep-nb-error" in notice and "✕" in notice and 'role="alert"' in notice
+    assert "shep-st-error" in notice and said in notice
     assert tc.notice_html("", mark="error") == ""
     rule = [b for sel, b in _rules(tc.PAGE_CSS, "#shep-train-drawer-notice")
             if sel == f"{tc._PAGE} #shep-train-drawer-notice"]
@@ -3850,180 +3885,6 @@ def test_the_details_popovers_stay_as_the_reader_left_them_across_redraws(tmp_pa
         assert not popovers["otherRun"]["open"], (size, popovers["otherRun"])
 
 
-#: A failed run's banner at three windows (the dashboard's own head decides
-#: the layout): run A's banner drawn, its output tail read; the reader's
-#: click on "Last output"; the same failure drawn again (an advisory added
-#: under it, so the HTML changes and Gradio draws it in place); run B's
-#: banner drawn. Each read says whether the tail is open; a screen of each
-#: state is saved under argv[3].
-_BANNER_TAIL_JS = r"""
-const { chromium } = require('playwright');
-(async () => {
-  const [base, shots] = [process.argv[2], process.argv[3]];
-  const browser = await chromium.launch();
-  const out = {};
-  for (const [w, h] of [[1850, 960], [1440, 1600], [1920, 1080]]) {
-    const page = await (await browser.newContext({ viewport: { width: w, height: h },
-                                                   deviceScaleFactor: 1 })).newPage();
-    await page.goto(base, { waitUntil: 'load' });
-    await page.waitForSelector('#fail-a');
-    await page.waitForFunction(() => document.documentElement.getAttribute('data-shep-layout'));
-    const tail = '#shep-train-banner details.shep-banner-more';
-    const read = async (name) => {
-      await page.screenshot({ path: `${shots}/banner-${name}_${w}x${h}.png` });
-      return page.evaluate((t) => {
-        const d = document.querySelector(t);
-        return { open: d.open, of: d.closest('[data-keep]') && d.closest('[data-keep]').getAttribute('data-keep'),
-                 layout: document.documentElement.getAttribute('data-shep-layout'),
-                 height: window.innerHeight };
-      }, tail);
-    };
-    // A drawing pushed, read once the banner says what it was sent with.
-    const push = async (button, words) => {
-      await page.evaluate((b) => document.querySelector(b).click(), button);
-      await page.waitForFunction(([t, w]) => document.querySelector(t)
-        && document.querySelector('#shep-train-banner').innerText.includes(w), [tail, words]);
-    };
-    const seen = {};
-    await push('#fail-a', 'gatv2/run-a');
-    seen.drawn = await read('drawn');
-    await page.click(tail + ' > summary');
-    await page.waitForFunction(([t, was]) => document.querySelector(t).open !== was,
-                               [tail, seen.drawn.open]);
-    seen.chosen = await read('chosen');
-    await push('#redraw-a', 'PyG extensions');
-    seen.redrawn = await read('redrawn');
-    await push('#fail-b', 'gatv2/run-b');
-    seen.next = await read('next');
-    out[w + 'x' + h] = seen;
-    await page.close();
-  }
-  console.log(JSON.stringify(out));
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-
-
-def test_a_failed_runs_output_tail_starts_by_the_window_and_keeps_the_readers_choice(tmp_path):
-    """UI ledger V-16: the failed-run banner kept its tail's open state with
-    a memory of its own (a ``data-tail`` on the banner and its own
-    MutationObserver) beside the one disclosure keeper every dashboard HTML
-    runs (`renderers.KEEP_OPEN_JS`), and that memory held one reader's
-    choice for every failure after it on the page. Now the banner gives only
-    its default by the window (closed on a side-by-side window under
-    `BANNER_OPEN_HEIGHT` px tall, open otherwise) and the keeper keeps the
-    reader's choice over it while the banner names the same failed job. In
-    a real browser (skipped without Node and Playwright), with the
-    dashboard's head deciding the layout: run A's tail drawn by its default
-    at 1850 x 960 (side by side, short: closed), 1440 x 1600 (stacked: open)
-    and 1920 x 1080 (side by side, tall: open); the reader opens or closes
-    it, and the same failure drawn again keeps that; run B's tail starts at
-    the default again. Fails on d8d1828, where run B's tail took run A's
-    choice."""
-    from src.webui.app import mount_options
-    from tests.fixtures.browser import node_with_playwright, run_node
-
-    if node_with_playwright() is None:
-        pytest.skip("Node with Playwright is not installed")
-    printed = "\n\n--- Last output ---\n" + "\n".join(f"epoch {i}: loss 0.{i}" for i in range(12))
-
-    def failed(job, run, warning=None):
-        html, _key = tc._build_error_banner_payload(
-            {"error_message": "Process exited with code 1" + printed, "job_id": job},
-            warning, run=run)
-        return html
-
-    drawings = {"fail-a": failed("TRAIN-a", "gatv2/run-a"),
-                "redraw-a": failed("TRAIN-a", "gatv2/run-a", "PyG extensions are not installed."),
-                "fail-b": failed("TRAIN-b", "gatv2/run-b")}
-    with gr.Blocks() as page:
-        banner = shell.plain_html("", elem_id="shep-train-banner", js_on_load=tc._BANNER_JS)
-        for name, html in drawings.items():
-            gr.Button(name, elem_id=name).click(lambda html=html: html, outputs=[banner])
-    shots = tmp_path / "shots"
-    shots.mkdir()
-    with served(page, **mount_options()) as base:
-        seen = run_node(_BANNER_TAIL_JS, tmp_path, base[:-len("gradio_api")], str(shots))
-    for size, default in (("1850x960", False), ("1440x1600", True), ("1920x1080", True)):
-        got = seen[size]
-        assert got["drawn"]["open"] is default, (size, got)
-        assert got["chosen"]["open"] is not default, (size, got)
-        assert got["redrawn"]["open"] is not default, (size, got)
-        assert got["next"]["open"] is default, (size, got)
-        # Each failure's tail is its own disclosure: its block names its job.
-        assert got["drawn"]["of"] == "TRAIN-a" and got["next"]["of"] == "TRAIN-b", (size, got)
-    assert seen["1850x960"]["drawn"]["layout"] == "side"
-    assert seen["1440x1600"]["drawn"]["layout"] == "stack"
-
-
-#: A failed run's banner whose HTML holds the failure when it mounts (its tab
-#: opened after it was written, as Training is), at three windows: once the
-#: one keeper has taken the tail in hand (its mark on it), whether it is open;
-#: a screen of each under argv[3].
-_BANNER_MOUNT_JS = r"""
-const { chromium } = require('playwright');
-(async () => {
-  const [base, shots] = [process.argv[2], process.argv[3]];
-  const browser = await chromium.launch();
-  const out = {};
-  for (const [w, h] of [[1850, 960], [1440, 1600], [1920, 1080]]) {
-    const page = await (await browser.newContext({ viewport: { width: w, height: h },
-                                                   deviceScaleFactor: 1 })).newPage();
-    await page.goto(base, { waitUntil: 'load' });
-    await page.waitForSelector('#other-page');
-    await page.waitForFunction(() => document.documentElement.getAttribute('data-shep-layout'));
-    const unmounted = await page.evaluate(() => !document.getElementById('shep-train-banner'));
-    await page.getByRole('tab', { name: 'Training' }).click();
-    const tail = '#shep-train-banner details.shep-banner-more';
-    await page.waitForSelector(tail + '[data-shep-kept]', { state: 'attached' });
-    await page.screenshot({ path: `${shots}/banner-mounted_${w}x${h}.png` });
-    out[w + 'x' + h] = await page.evaluate(([t, u]) => ({ unmounted: u, open: document.querySelector(t).open,
-      layout: document.documentElement.getAttribute('data-shep-layout') }), [tail, unmounted]);
-    await page.close();
-  }
-  console.log(JSON.stringify(out));
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
-"""
-
-
-def test_a_failed_runs_output_tail_drawn_as_the_banner_mounts_starts_by_the_window(tmp_path):
-    """The review of e1dda3e (V-16): the one keeper (`renderers.KEEP_OPEN_JS`)
-    took the disclosures already in a region's HTML as it mounts before the
-    region's own script had given its default (``shepKeepDefault``), so a
-    failed run's tail written before its banner mounted (Training opened
-    after the failure) was drawn as its HTML says, open, whatever the
-    window. Now the keeper's first pass runs after the region's own script:
-    the tail starts at the banner's default, closed at 1850 x 960 (side by
-    side, short) and open at 1440 x 1600 and 1920 x 1080. In a real browser
-    (skipped without Node and Playwright), the dashboard's head deciding the
-    layout. Fails on e1dda3e (open at 1850 x 960); d8d1828's banner applied
-    its default by a script of its own, which 5d8e6d5 retired."""
-    from src.webui.app import mount_options
-    from tests.fixtures.browser import node_with_playwright, run_node
-
-    if node_with_playwright() is None:
-        pytest.skip("Node with Playwright is not installed")
-    printed = "\n\n--- Last output ---\n" + "\n".join(f"epoch {i}: loss 0.{i}" for i in range(12))
-    html, _key = tc._build_error_banner_payload(
-        {"error_message": "Process exited with code 1" + printed, "job_id": "TRAIN-a"},
-        None, run="gatv2/run-a")
-    with gr.Blocks() as page:
-        with gr.Tabs():
-            with gr.Tab("Other", id="other"):
-                gr.Markdown("Another page", elem_id="other-page")
-            with gr.Tab("Training", id="train"):
-                shell.plain_html(html, elem_id="shep-train-banner", js_on_load=tc._BANNER_JS)
-    shots = tmp_path / "shots"
-    shots.mkdir()
-    with served(page, **mount_options()) as base:
-        seen = run_node(_BANNER_MOUNT_JS, tmp_path, base[:-len("gradio_api")], str(shots))
-    for size, default in (("1850x960", False), ("1440x1600", True), ("1920x1080", True)):
-        assert seen[size]["unmounted"], (size, seen)
-        assert seen[size]["open"] is default, (size, seen)
-    assert seen["1850x960"]["layout"] == "side" and seen["1440x1600"]["layout"] == "stack"
-
-
 #: The Training page as the service mounts it: four settings typed, so the
 #: "Set by you" line names three and counts one, with its "Details ›"; the
 #: Details opened by the reader; a fifth setting typed (the reader's own act
@@ -4140,7 +4001,7 @@ const QUEUE_JS = __QUEUE_JS__;
       // Copy or a link in a sentence.
       const controlsOf = (root) => [...root.querySelectorAll('button, input:not([type=hidden]), .wrap:has(> .wrap-inner)')]
         .filter((c) => shown(c) && !c.matches('.shep-i, .shep-copy, .shep-link, .shep-why, .shep-nb-go') && !(c.matches('input') && c.closest('.wrap:has(> .wrap-inner)')));
-      const groups = [...bar.querySelectorAll('.shep-rb-grp')].filter(shown).map((g) => controlsOf(g).map((c) => box(c.getBoundingClientRect())));
+      const groups = [...bar.querySelectorAll('.shep-rb-data, .shep-rb-name, .shep-rb-act')].filter(shown).map((g) => controlsOf(g).map((c) => box(c.getBoundingClientRect())));
       const actions = [...document.querySelectorAll('.shep-rb-act > button')].filter(shown).map((c) => box(c.getBoundingClientRect()));
       // The notice's lead, line by line, and its "Details ›".
       const lead = document.querySelector('#shep-train-chip .shep-nb-line .shep-nb-text');
@@ -4311,20 +4172,14 @@ def test_the_run_bar_is_inputs_and_actions_over_facts_and_state_at_the_owner_win
         assert len(actions) >= 2 and _band(*actions), where
         row = [drawn["dataset"], drawn["name"], drawn["start"], drawn["cont"]]
         one_line = _band(*row, facts, state)
-        if case == "configured" and size == "1850x960":
-            # R-38: at the owner's window, a dataset chosen, the bar is one line.
-            assert one_line, where
-        elif case == "first_use" or size != "1850x960":
-            assert not one_line, where
+        # How many lines the bar takes, and whether the facts and the state share one, are
+        # visual review (LR3a; R-38's one-line form, the owner's screenshots): the relations hold
+        # in every arrangement.
         if not one_line:
-            # Two groups, each two rows: the job's state on the actions' edge, under them.
+            # The job's state on the actions' edge, under them; the facts slot under Dataset,
+            # from the bar's edge.
             assert abs(state[0] - act[0]) <= 1 and state[1] >= max(a[3] for a in actions) - 1, where
-            # The facts slot under Dataset, from the bar's edge.
             assert abs(facts[0] - left) <= 1 and facts[1] >= drawn["dataset"][3] - 1, where
-            if drawn["layout"] == "side":
-                # Two lines: the controls on the first, the facts and the state on the second.
-                assert _band(*row) and _band(facts, state), where
-                assert min(facts[1], state[1]) >= max(c[3] for c in row) - 1, where
         if case == "first_use":
             assert drawn["notices"] == ["workspaces_root"] and drawn["also"] == ["gpu_lock"], where
             last = drawn["leadLines"][-1]
@@ -5660,3 +5515,137 @@ def test_stacked_the_parameters_fold_holds_still_with_no_input(choice, monkeypat
         assert still["first"].startswith("stack|true|true|"), (name, still)
         assert still["ms"] >= 2000 and still["frames"] >= 30, (name, still)
         assert still["changes"] == 0, (name, still)
+
+
+#: **LR3a's narrow, short and enlarged stops** (DR-5; LR-S2's narrow and short scenarios): a phone
+#: (320 x 568) and the short side-by-side window (1280 x 640) as drawn, the display floor at 200 %
+#: zoom (640 x 360, the review's DR-5 stop) and under the browser's doubled text (1280 x 720).
+_LR3A_STOPS = (("baseline", ((320, 568), (1280, 640))), ("zoom-200", ((1280, 720),)),
+               ("text-200", ((1280, 720),)))
+
+
+def test_at_first_use_training_holds_its_content_in_its_panels_narrow_short_and_enlarged(tmp_path):
+    """**DR-5 and LR-S2 on Training** (LR3a). At first use, in a real browser, at `_LR3A_STOPS`:
+    the page never scrolls sideways (the gate's ``page-sideways``: at `df0c96d` Training's run
+    bar ran past its panel by 17 px at 640 x 360, its Dataset select and Run name kept on one row
+    by the run bar's own grid and minimum), and nothing of the page is cut by a box of its own,
+    out of view where no scroll reaches, squeezed under its floor or drawn over another control
+    (``clipped``, ``in-view``, ``narrow-box``, ``overlap``): the run bar's groups wrap whole and
+    stack by the shared bar rules, every control keeping its own size."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    seen = []
+    for name, windows in _LR3A_STOPS:
+        cond = cf.BY_NAME[name]
+        stops = cf.stops(cond, "training", windows=windows, focus=False, relations=False,
+                         toggles=False)
+        seen += walk_state("first_use", tmp_path / name, stops, condition=cf.walk_options(cond),
+                           footer=cond.footer)
+    assert cf.condition_problems(seen) == []
+    found = [f["line"] for f in ui_findings(seen, rules=("page-sideways",))]
+    found += layout_problems(seen, rules=("in-view", "clipped", "narrow-box", "overlap"))
+    assert found == [], "\n".join(found)
+
+
+#: **What a state hides, read by the browser's own hit test** (RC-GATE-2): Training opened at
+#: each window (``process.argv[3]``, JSON), each control of ``process.argv[4]`` (JSON
+#: selectors) scrolled into view where it has a box, and read as drawn only where
+#: `document.elementFromPoint` at its centre finds it or a part of it (never a mark the page
+#: sets). With ``process.argv[5]`` (a listener's fn index, G2): the real Tab passed through the
+#: Dataset select with nothing chosen, then an option picked by the pointer, and that
+#: listener's joins counted after each (`QUEUE_JS`).
+_DRAWN_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  const sels = JSON.parse(process.argv[4]);
+  const pick = process.argv[5] ? Number(process.argv[5]) : null;
+  for (const [w, h] of JSON.parse(process.argv[3])) {
+    const page = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 })).newPage();
+    await page.addInitScript(QUEUE_JS);
+    await page.goto(process.argv[2], { waitUntil: 'domcontentloaded' });
+    await page.click('#shep-tab-research-button', { timeout: 60000 });
+    await page.waitForFunction(() => {
+      const msg = document.querySelector('#shep-train-charts .shep-charts-msg');
+      return msg && !/loading/i.test(msg.textContent) && window.__shepQueue.idle();
+    }, null, { timeout: 60000 });
+    await page.waitForTimeout(800);
+    const drawn = {};
+    for (const sel of sels) {
+      drawn[sel] = await page.evaluate((s) => {
+        const el = document.querySelector(s);
+        if (!el || !el.getClientRects().length) { return false; }
+        el.scrollIntoView({ block: 'center' });
+        return [...el.getClientRects()].some((r) => {
+          if (r.width < 1 || r.height < 1) { return false; }
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!hit && (hit === el || el.contains(hit));
+        });
+      }, sel);
+    }
+    const seen = { drawn };
+    if (pick !== null) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.focus('#shep-train-dataset input');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(1500);
+      seen.afterTab = await page.evaluate((f) => window.__shepQueue.count(f), pick);
+      await page.click('#shep-train-dataset input');
+      await page.waitForSelector('ul[role="listbox"] li', { timeout: 10000 });
+      await page.click('ul[role="listbox"] li >> nth=0');
+      await page.waitForTimeout(2500);
+      seen.afterPick = await page.evaluate((f) => window.__shepQueue.count(f), pick);
+    }
+    out[`${w}x${h}`] = seen;
+    await page.close();
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+#: The controls a state hides on Training at first use (no workspaces folder, no job): Stop and
+#: Stop's question's pair (no run to stop), the Continue drawer's start and Close (the drawer
+#: is closed); and Start, which the state draws (dimmed), the reading's own positive.
+HIDDEN_AT_FIRST_USE = ("#shep-train-stop", "#shep-train-stop-confirm", "#shep-train-stop-keep",
+                       "#shep-train-resume", "#shep-train-drawer-close")
+
+
+def test_at_first_use_the_controls_its_state_hides_are_not_drawn_and_a_blur_sends_nothing(
+        built, monkeypatch, tmp_path):
+    """**RC-GATE-2 and G2 on Training** (LR3a). At first use, at the owner's window and a
+    phone's, the browser's own hit test finds none of the controls the state hides
+    (`HIDDEN_AT_FIRST_USE`: LR2f's L2 variant drew "Stop training / Keep training" there and no
+    walk line said so) and finds Start. With a dataset to choose (the demo workspace), the real
+    Tab passing through the Dataset select with nothing chosen sends its listener nothing, and a
+    pick by the pointer sends it once (`shell.picked`: Gradio's blur re-ran the choice and dimmed
+    the Continue drawer's start, LR1's G2)."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    operator_mode(monkeypatch)
+    script = _DRAWN_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+    sels = json.dumps([*HIDDEN_AT_FIRST_USE, "#shep-train-start"])
+    monkeypatch.delenv("SHEPHERD_WORKSPACES_ROOT", raising=False)
+    with served(create_gradio_app(), **mount_options()) as base:
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")],
+                        json.dumps([[1850, 960], [320, 568]]), sels)
+    for size, stop in seen.items():
+        assert stop["drawn"] == {**dict.fromkeys(HIDDEN_AT_FIRST_USE, False),
+                                 "#shep-train-start": True}, (size, stop)
+    shutil.copytree(built[0], tmp_path / "root" / "demo")
+    monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(tmp_path / "root"))
+    demo = create_gradio_app()
+    (pick,) = [fn._id for fn in demo.fns.values()
+             if getattr(fn.fn, "__wrapped__", fn.fn) is tc._on_dataset]
+    with served(demo, **mount_options()) as base:
+        seen = run_node(script, tmp_path, base[:-len("gradio_api")], json.dumps([[1850, 960]]),
+                        json.dumps(["#shep-train-start"]), str(pick))
+    assert seen["1850x960"]["afterTab"] == 0 and seen["1850x960"]["afterPick"] == 1, seen

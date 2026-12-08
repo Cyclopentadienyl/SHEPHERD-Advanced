@@ -3471,6 +3471,14 @@ class TrainingManager:
         with self._lock:
             return self._status_locked(job_type)
 
+    def job_state(self, job_type: str) -> Tuple[Optional[str], str]:
+        """The latest job of `job_type`: its id and its status (``(None, "idle")`` before
+        any), read under the lock alone, no file: what a poll that runs on every page reads
+        (the WebUI's notices for a job that changed while the reader was elsewhere)."""
+        with self._lock:
+            job = self._last.get(job_type)
+            return (job.job_id, job.status) if job is not None else (None, "idle")
+
     @staticmethod
     def _job_fields(job: Optional[_Job]) -> Dict[str, Any]:
         if job is None:

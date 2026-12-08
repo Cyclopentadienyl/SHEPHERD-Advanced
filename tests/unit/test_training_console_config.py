@@ -370,9 +370,8 @@ def test_a_value_its_field_spec_refuses_starts_nothing_and_is_named(listed, star
                                                                     value, words):
     notice = _start([name], **{name: value})
     # A refusal, by the shared mark of one (B5: no longer plain amber text).
-    assert started == [] and words in notice and notice.startswith(
-        '<span class="shep-notice-t" role="alert"><span class="shep-st shep-st-error">')
-    assert '<span class="shep-st-w">Not started: ' in notice
+    assert started == [] and words in notice and "shep-nb-error" in notice
+    assert 'role="alert"' in notice and "Not started: " in notice and "✕" in notice
     # The same words in the form's own line, before any Start.
     assert words in tc.set_by_you_html(_values(**{name: value}), [name])
     # Untouched, the same value is not the operator's: nothing is refused.

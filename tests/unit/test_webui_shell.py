@@ -2785,16 +2785,15 @@ def test_one_layout_decision_keys_every_style_sheet_and_no_window_size_gate_is_l
     What the browser does with it is
     `test_one_layout_decision_at_every_size_and_back`'s."""
     from src.webui.app import dashboard_head
-    from src.webui.components import models_page, training_console
+    from src.webui.components import models_page
     from src.webui.style import LAYOUT_ATTR, SHORT_BELOW
 
     head = dashboard_head()
-    for css in (head, models_page.SCROLL_JS, training_console._BANNER_JS):
+    for css in (head, models_page.SCROLL_JS):
         assert not re.search(r"@media[^{]*(min-width: 1400px|max-width: 1399px|min-height: 760px|"
                              r"max-height: 759px|max-height: 819px|max-height: 899px)", css), css[:60]
         assert "matchMedia" not in css
     assert "document.documentElement.getAttribute('data-shep-layout')" in models_page.SCROLL_JS
-    assert "document.documentElement.getAttribute('data-shep-layout') === 'side'" in training_console._BANNER_JS
     js = shell.SHELL_HEAD
     assert f"var LAYOUT = '{LAYOUT_ATTR}'" in js and f"SHORT_BELOW = {SHORT_BELOW}" in js
     assert "return {side: w > h && w >= FLOOR_W && sideFits(shownTab()), w: w, h: h};" in js

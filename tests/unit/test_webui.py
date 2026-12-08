@@ -257,7 +257,7 @@ class TestErrorBanner:
             {"error_message": "RuntimeError: CUDA out of memory"}, None
         )
         assert html is not None
-        assert "shep-banner-red" in html and 'role="alert"' in html  # red, announced
+        assert "shep-nb-error" in html and 'role="alert"' in html  # red, announced
         assert key.startswith("ERR:")
         assert "PYG:" not in key
 
@@ -266,7 +266,7 @@ class TestErrorBanner:
 
         html, key = _build_error_banner_payload({}, "pyg_lib missing")
         assert html is not None
-        assert "shep-banner-amber" in html  # yellow
+        assert "shep-nb-warn" in html  # a condition to watch
         assert key.startswith("PYG:")
 
     def test_error_rendered_before_warning(self):
@@ -274,7 +274,7 @@ class TestErrorBanner:
 
         html, key = _build_error_banner_payload({"error_message": "boom"}, "slow")
         assert "ERR:" in key and "PYG:" in key
-        assert html.index("shep-banner-red") < html.index("shep-banner-amber")
+        assert html.index("shep-nb-error") < html.index("shep-nb-warn")
 
     def test_a_failed_run_shows_its_epoch_its_exit_and_its_output_tail(self):
         from src.webui.components.training_console import (
@@ -287,7 +287,7 @@ class TestErrorBanner:
             {"error_message": f"Process exited with code 1\n\n--- Last output ---\n{tail}",
              "current_epoch": 7, "total_epochs": 60}, None, run="gatv2/20261019-081500_run_7b10e4")
         assert "Training failed at epoch 7 of 60: Process exited with code 1" in html
-        assert "run <code>gatv2/20261019-081500_run_7b10e4</code>" in html
+        assert "gatv2/20261019-081500_run_7b10e4" in html[html.index("<details"):]
         assert "line 29" in html and f"line {29 - BANNER_TAIL_LINES}" not in html
         assert 'data-act="dismiss"' in html
 

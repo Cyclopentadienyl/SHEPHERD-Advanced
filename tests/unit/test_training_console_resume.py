@@ -535,7 +535,7 @@ def test_stop_asks_without_naming_an_epoch_the_job_has_moved_past(checkpoints, m
                                      "completed_epochs": 195, "target_epochs": 5000,
                                      "end": "paused"}})
     notice, mode = tc._on_stop(OP, {"confirm": "j1"})
-    assert "Stopped. Paused at epoch 195 of 5000" in notice and mode["confirm"] is None
+    assert "Stopped. Paused at epoch 195 of 5000" in _read(notice) and mode["confirm"] is None
 
     # Keep training closes the question and stops nothing.
     monkeypatch.setattr(training_manager, "stop_training",
@@ -821,7 +821,7 @@ def test_stop_names_the_fine_tune_children_it_will_cancel(monkeypatch):
         "success": True, "status": "stopped", "outcome": None,
         "cancelled_children": ["gene", "patients_like_me"]})
     notice, _mode = tc._on_stop(OP, {"confirm": "j1"})
-    assert "The queued Fine-tune children (Gene, Patients-like-me) were cancelled." in notice
+    assert "The queued Fine-tune children (Gene, Patients-like-me) were cancelled." in _read(notice)
 
 
 def test_a_stop_after_the_child_ended_on_its_own_says_nothing_was_stopped(monkeypatch):
@@ -844,7 +844,7 @@ def test_a_stop_after_the_child_ended_on_its_own_says_nothing_was_stopped(monkey
     notice, mode = tc._on_stop(OP, {"confirm": "j1"})
     assert "Stopped." not in notice and mode["confirm"] is None
     assert ("Nothing was stopped: the job had already ended on its own (completed). "
-            "The queued Fine-tune children (Gene) were cancelled.") in notice
+            "The queued Fine-tune children (Gene) were cancelled.") in _read(notice)
 
 
 # --------------------------------------------------------------- Branch and the Extra-epoch rate (B1c)
@@ -860,6 +860,12 @@ def _plain(text):
     import re
 
     return html_lib.unescape(re.sub(r"<[^>]+>", " ", text))
+
+
+def _read(html):
+    """What a reader reads of a notice (`notice_html`: the shared notice's parts, LR3a), its
+    words with their spaces collapsed."""
+    return " ".join(_plain(html).split())
 
 
 @pytest.fixture
