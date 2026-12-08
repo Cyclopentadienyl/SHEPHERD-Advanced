@@ -341,12 +341,6 @@ def _link(words: str, act: str) -> str:
 LOOK_AGAIN_LINE = f'<p class="shep-pk-next">{_link(pp.LOOK_AGAIN, "look")}</p>'
 
 
-def _gui(words: str) -> str:
-    """`words` escaped, "Settings › Data locations" in them one unit."""
-    place = "Settings › Data locations"
-    return r.e(words).replace(r.e(place), f'<span class="shep-unit">{r.e(place)}</span>')
-
-
 def empty_html(read: Mapping[str, Any]) -> str:
     """**No package to choose, by cause** (E.2 I1, I2; I.12 items 3, 4, 15, 29): the folder
     not there now, its notice (`TRANSFER_DIR_MISSING_NOTICE`, its step in words: the page
@@ -375,7 +369,7 @@ def empty_html(read: Mapping[str, Any]) -> str:
         rest = skipped - len(names)
         more = f" and {rest} more" if rest > 0 else ""
         lines.append(f"<p>{r.e(pp.not_packages_words(skipped))} {tokens}{r.e(more)}</p>")
-        lines.append(f"<p>{_gui(pp.NOT_PACKAGES_NEXT)}</p>")
+        lines.append(f"<p>{pp.place_words(pp.NOT_PACKAGES_NEXT, server_settings.DATA_LOCATIONS)}</p>")
     else:
         lines.append(f"<p>{r.e(pp.EMPTY_OWN_DISK_NEXT if own else pp.EMPTY_DRIVE_NEXT)}</p>")
     return f'<div class="shep-empty shep-pk-empty">{"".join(lines)}{LOOK_AGAIN_LINE}</div>'
@@ -493,8 +487,9 @@ def copy_words(preview: Any) -> str:
     if preview.into and isinstance(item.size_bytes, int) and preview.need_bytes < item.size_bytes:
         words += ", the rest already here"
     if isinstance(preview.free_bytes, int):
-        return (r.e(words) + r.SEP + '<span class="shep-nowrap">'
-                + r.e(f"{size_words(preview.free_bytes)} free here") + "</span>")
+        # The size and its unit one piece, the line free to wrap after it (`renderers.bound_html`;
+        # DR-6: a ``nowrap`` phrase ran past the panel at 320).
+        return r.e(words) + r.SEP + r.bound_html(f"{size_words(preview.free_bytes)} free here")
     return r.e(words)
 
 
@@ -514,7 +509,9 @@ def exported_html(preview: Any) -> str:
             ("Exported by", by), ("Format", r.e(FORMAT))]
     if len(preview.same_as) > 1:
         rows.append(("Also here as", r.e(", ".join(preview.same_as[1:]))))
-    return (f'<span class="shep-pk-exported"><span class="shep-nowrap">{r.e(when)}</span> '
+    # The date and its time one unit that parts only between them (`renderers.bound_html`): a
+    # ``nowrap`` time ran past the panel at 320.
+    return (f'<span class="shep-pk-exported">{r.bound_html(when)} '
             f"{r.details_list(rows, of=f'pkg-{item.name}')}</span>")
 
 
@@ -573,6 +570,13 @@ def results_named_html(preview: Any) -> str:
     return r.summary_list(rows, classes="shep-pk-kv") if rows else ""
 
 
+def _tied(line: str) -> str:
+    """The results box's state line tied to the box by data (``data-for``: the skill's §2, words
+    and their control tied by data, never by a position), so the shared cut and the walk read
+    them as one unit (`shell`'s ``units``)."""
+    return f'<div class="shep-pk-state" data-for="{RESULTS_ID}">{line}</div>' if line else ""
+
+
 def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     """**Add its test results and test data** (I.6.3; owner question Q3: unticked by default):
     drawn only for a record that carries test results; with no usable results registry,
@@ -583,11 +587,12 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     results that cannot be added, their causes behind "Details ›", and then which results and
     data versions it would add (`results_named_html`, the owner's D1 of 2026-12-06).
 
-    Codex's recheck of 36c4f4d (item 1, 2026-12-07): the state line stood under the counts,
-    so where the footer's environment warnings took two lines or more the box was in the
-    form's first view and the line saying whether the results go was under its edge. The box
-    and its state line are now read together, the counts and the named list after them,
-    which the body scrolls to; nothing is made taller, hidden or held in place for it.
+    **The box and its state line are one unit** (LR3c; Codex's recheck of 36c4f4d, item 1:
+    under a footer of several lines the box was the body's last line in view and the line
+    saying whether the results go under its edge): the state line is the first under the box
+    and names it (``data-for``, `_tied`), so the shared cut never parts them at the body's top
+    (both in view, or both under its edge) and a scroll that brings either brings the other;
+    the counts and the named list follow, which the body scrolls to.
 
     The review of 0b1ce7c (RV-C2, RV-5): a box with nothing it can add (each result not added
     here for its own cause, no cause of the registry's) says so first too: ticked, its ▲ line
@@ -599,10 +604,10 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
         return pp.Box(False, False, "")
     notice = setting_notice(registry) if registry is not None and not registry.available else None
     if notice is not None:
-        return pp.Box(True, False, r.phrase_line(notice, control=RESULTS_ID))
+        return pp.Box(True, False, _tied(r.phrase_line(notice, control=RESULTS_ID)))
     if preview.results_cause:
-        return pp.Box(True, False, r.marked_line(
-            "warn", RESULTS_NOT_ADDED.format(cause=str(preview.results_cause).rstrip("."))))
+        return pp.Box(True, False, _tied(r.marked_line(
+            "warn", RESULTS_NOT_ADDED.format(cause=str(preview.results_cause).rstrip(".")))))
     states = [state for _label, _run, state in results]
     add, here, off = states.count("to_add"), states.count("already_here"), states.count("not_added")
     vadd = sum(1 for _label, state in preview.results_versions if state == "to_add")
@@ -634,11 +639,11 @@ def results_box(preview: Any, *, ticked: bool, registry: Any) -> pp.Box:
     # ticked, the ▲ duty line, or, with nothing it can add, the ▲ line of those not added.
     lines = ""
     if ticked and add:
-        lines += r.marked_line("warn", pp.RESULTS_DUTY_HERE)
+        lines += _tied(r.marked_line("warn", pp.RESULTS_DUTY_HERE))
     elif ticked and off:
-        lines, not_added = not_added, ""
+        lines, not_added = _tied(not_added), ""
     elif not ticked and (add or off):
-        lines += r.marked_line("neutral", pp.RESULTS_LEFT_OUT)
+        lines += _tied(r.marked_line("neutral", pp.RESULTS_LEFT_OUT))
     lines += (f'<p class="shep-pk-sub">{r.e(info)}</p>' if info else "") + not_added
     return pp.Box(True, True, lines + results_named_html(preview))
 
@@ -1606,14 +1611,14 @@ PAGE_CSS = f"""
 {_PAGE} .shep-pk-form .shep-pk-lead {{ margin-top: var(--shep-space-2); }}
 {_PAGE} .shep-pk-form :is(.shep-nb, .shep-pk) + :is(.shep-kv, .shep-pk-listhd) {{ margin-top: var(--shep-space-3); }}
 /* The packages: a title with Look again (or Choose another) at its row's end, then the
-   single-select table (the workspaces table's row pattern), on the form's one content edge. */
+   single-select table (the workspaces table's row pattern), on the form's one content edge. Its
+   columns keep no floor of their own (LR3c): the shared frame (`FIT`) drops Size first and the
+   name and Holds wrap, so at 320 CSS px the table reflows in its panel. */
 .shep-pk-listhd {{ display: flex; align-items: baseline; justify-content: space-between; gap: var(--shep-space-3); }}
 .shep-pk-listhd > h3 {{ margin: 0; }}
 {_PAGE} .shep-pk-form .shep-tbl-wrap {{ margin: var(--shep-space-2) 0 0; }}
 .shep-pk-tbl td {{ padding-top: 7px; padding-bottom: 7px; vertical-align: top; }}
 .shep-pk-tbl th .shep-i {{ margin-left: 4px; }}
-.shep-pk-tbl td.shep-pk-name {{ min-width: 9em; }}
-.shep-pk-tbl td.shep-pk-holds {{ min-width: 12em; }}
 .shep-pk-tbl tr[data-key] {{ cursor: pointer; }}
 .shep-pk-empty > p + p, .shep-pk-empty > .shep-reason + p, .shep-pk-empty > p + .shep-reason {{ margin-top: var(--shep-space-para); }}
 /* The record's "Details ›" closes its Exported (UTC) value's line; its rows open under it. */

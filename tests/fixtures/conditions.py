@@ -63,8 +63,8 @@ PRODUCED = (SERVED, EQUIVALENT_WINDOW, TEXT_SETTING, INJECTED_STYLE, INJECTED_TE
 #: the probe's report, in its own words, from which the app draws its footer
 #: (`app._runtime_footer`) when it is built, so the room the footer leaves is the walk's, never the
 #: host's. The first is this container's own warning; the first two, Codex's host's (no CUDA device,
-#: cuVS without cupy); all four, the several-line footer. The same words as the Datasets package
-#: walk's `RUNTIME_FOOTERS` (test_webui_datasets_packages.py), which moves here in LR3c.
+#: cuVS without cupy); all four, the several-line footer. The Datasets package walks stand their
+#: footers in through `stood_in_app` (their own `RUNTIME_FOOTERS` moved here in LR3c).
 FOOTER_ISSUES = (
     "No CUDA device visible: GPU training is unavailable. torch is built for CUDA 13.0. "
     "Check the driver and CUDA libraries.",

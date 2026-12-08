@@ -674,26 +674,57 @@ _DIFFERS = " does not match the package: "
 _SHORT = ("it is smaller than listed",)
 
 
-def _place(words: str) -> str:
-    """`words` escaped, each GUI place in them ("Settings › Data locations", "Datasets ›
-    Import package…") one unit a line never breaks inside."""
-    out = r.e(words)
-    for place in ("Settings › Data locations", "Datasets › Sources", NEXT_SERVER_PLACE):
-        out = out.replace(r.e(place), f'<span class="shep-unit">{r.e(place)}</span>')
-    return out
+#: **The GUI place a next step leads to, by its reason** (the text roles' GUI place: one unit,
+#: given by the message's own data, never found in the words by a search): the steps of
+#: `EXPORT_NEXT` that name one.
+NEXT_PLACES: Dict[str, str] = {"not_writable": server_settings.DATA_LOCATIONS,
+                               "kept_source": "Datasets › Sources"}
 
 
-def _named(words: str, name: str) -> str:
-    """`words` escaped with the package `name` in them in its own unbreakable pieces (E.9)."""
-    head, sep, tail = words.partition(name)
-    if not sep or not name:
-        return _place(words)
-    return _place(head) + r.name_pieces_html(name) + _place(tail)
+def place_words(words: str, place: Optional[str] = None) -> str:
+    """`words` as a line draws them (`renderers.bound_html`), the GUI `place` its step names (the
+    caller's role data: a next step's place, `NEXT_PLACES`, or a notice's target) one unit closed
+    by the punctuation after it (`renderers.place_unit`): a line breaks before the place, never
+    inside it ("Settings ›" / "Data locations")."""
+    head, sep, tail = words.partition(place) if place else (words, "", "")
+    if not sep:
+        return r.bound_html(words)
+    return r.closed_html(head, r.place_unit(place), tail)
 
 
-def _ended_rows(job: Mapping[str, Any], why: str) -> List[Tuple[str, str]]:
-    return [("Stage", r.e(stage_name(job))), ("Why", r.e(why or r.UNKNOWN)),
-            ("Job", r.token_html(job.get("job_id")))]
+def _then(consequence: str, step: str, place: Optional[str] = None) -> str:
+    """What a job's end says after its lead: its consequence, then its next step (`place_words`)."""
+    parts = [r.bound_html(consequence)] if consequence else []
+    if step:
+        parts.append(place_words(step, place))
+    return " ".join(parts)
+
+
+def _ended_rows(job: Mapping[str, Any], words: str) -> List[Tuple[str, str]]:
+    """A failed job's Details: its stage, why (its words without their trailing reference) and
+    the reference on a row of its own, then the job."""
+    plain, ref = _said(words)
+    rows = [("Stage", r.e(stage_name(job))), ("Why", r.e(_why(plain) or r.UNKNOWN))]
+    if ref:
+        rows.append(("Ref", r.literal_html(ref)))
+    return rows + [("Job", r.token_html(job.get("job_id")))]
+
+
+def _said(words: str) -> Tuple[str, str]:
+    """**A refusal's plain words and its trailing reference** (the skill's §5: plain words first,
+    a code only in a trailing Ref; "…: the file cannot be read as a checkpoint; Ref:
+    UnpicklingError", `checkpoint_paths.refusal_line`): the words without it
+    (`renderers.reason_lead`, as Models' rows say an unreadable file) and the reference, "" for
+    none. The lead says the first; Details' Why and Ref rows say both."""
+    plain = r.reason_lead(words)
+    ref = " ".join(str(words or "").partition("; Ref: ")[2].split()).rstrip(".")
+    return plain, ref
+
+
+def _lead(verb: str, words: str) -> str:
+    """A failed job's lead: "Not exported: <its first sentence, no reference>." (`_said`)."""
+    plain = _said(words)[0]
+    return f"{verb}: {r.first_sentence(plain)[0].rstrip('.')}." if plain else f"{verb}."
 
 
 def _why(words: str) -> str:
@@ -725,11 +756,11 @@ def export_done_html(job: Mapping[str, Any], *, size_bytes: Optional[int] = None
         lead = (r.bound_html(f"Exported at {when} as ") if when else r.e("Exported as ")) \
             + r.name_pieces_html(name) + r.bound_html(f" {checked}.")
     if own_disk:
-        lines = r.job_state_html("completed", lead, then=_place(f"{OWN_DISK_DONE} {NEXT_SERVER}"),
-                                 words_html=True)
+        lines = r.job_state_html("completed", lead, then=place_words(
+            f"{OWN_DISK_DONE} {NEXT_SERVER}", NEXT_SERVER_PLACE), words_html=True)
     else:
-        lines = r.job_state_html("completed", lead, steps=(r.e(EJECT), _place(NEXT_SERVER_STEP)),
-                                 words_html=True)
+        lines = r.job_state_html("completed", lead, steps=(
+            r.e(EJECT), place_words(NEXT_SERVER_STEP, NEXT_SERVER_PLACE)), words_html=True)
     item = _items(job).get("results") or {}
     counts = item.get("counts") if isinstance(item.get("counts"), Mapping) else {}
     if item.get("level") == "carried" and int(counts.get("reports") or 0) > 0:
@@ -785,12 +816,12 @@ def export_ended_html(job: Mapping[str, Any]) -> str:
         return _wrap(r.job_state_html(status, "Interrupted when the service stopped.",
                                       then=NO_PACKAGE_WRITTEN))
     cause, words = refusal(job)
-    lead = f"Not exported: {r.first_sentence(words)[0].rstrip('.')}." if words else "Not exported."
-    then = " ".join(part for part in (NO_PACKAGE_WRITTEN, EXPORT_NEXT.get(cause or "")) if part)
-    rows = _ended_rows(job, _why(words))
+    lead = _lead("Not exported", words)
+    then = _then(NO_PACKAGE_WRITTEN, EXPORT_NEXT.get(cause or "", ""), NEXT_PLACES.get(cause or ""))
+    rows = _ended_rows(job, words)
     if cause == "drive_gone":
-        rows.insert(2, ("Left on the drive", r.e(LEFT_ON_DRIVE)))
-    return _wrap(r.job_state_html("failed", r.e(lead), then=_place(then), rows=rows,
+        rows.insert(-1, ("Left on the drive", r.e(LEFT_ON_DRIVE)))
+    return _wrap(r.job_state_html("failed", r.e(lead), then=then, rows=rows,
                                   keep=str(job.get("job_id") or ""), words_html=True))
 
 
@@ -908,13 +939,13 @@ def import_ended_html(job: Mapping[str, Any]) -> str:
     if plain is not None:
         lead = f"Not imported: {plain}"
     else:
-        lead = f"Not imported: {r.first_sentence(words)[0].rstrip('.')}." if words else "Not imported."
+        lead = _lead("Not imported", words)
     # The child's own words count what it added (a received source of other bytes, Q3-R1).
     if "Added before it stopped" in words or "No source file was added" in words:
         consequence = ""
-    then = " ".join(part for part in (consequence, IMPORT_NEXT.get(cause or "")) if part)
-    return _wrap(r.job_state_html("failed", r.e(lead), then=_place(then),
-                                  rows=_ended_rows(job, _why(words)),
+    then = _then(consequence, IMPORT_NEXT.get(cause or "", ""))
+    return _wrap(r.job_state_html("failed", r.e(lead), then=then,
+                                  rows=_ended_rows(job, words),
                                   keep=str(job.get("job_id") or ""), words_html=True))
 
 
@@ -1173,7 +1204,8 @@ def folder_words(facts: Any) -> str:
     """**The transfer folder by its names and its free space** (PKM-07's default, I.12):
     "Drive STICK, folder shepherd · 31.2 GB free" (`folder_names`); `SHOW_FOLDER_NAMES` off: the
     free space alone."""
-    free = r.e(f"{size_words(facts.free_bytes)} free")
+    # The size and its unit one piece (`renderers.bound_html`; DR-6: "6.2" / "GB free" at 320).
+    free = r.bound_html(f"{size_words(facts.free_bytes)} free")
     names = folder_names(facts)
     return names + r.SEP + free if names else free
 
@@ -1198,8 +1230,10 @@ def transfer_row(plan: Any) -> Tuple[str, str]:
     if facts is None:
         notice = setting_notice(server_settings.transfer_directory())
         if cause == server_settings.TRANSFER_DIR_NOT_THERE:
-            step = server_settings.TRANSFER_DIR_MISSING_NOTICE.action
-            value = (r.marked_line("neutral", _place(f"Not there now. {step}."), words_html=True)
+            missing = server_settings.TRANSFER_DIR_MISSING_NOTICE
+            value = (r.marked_line("neutral", place_words(
+                f"Not there now. {missing.action}.", server_settings.PLACE_NAMES.get(missing.target)),
+                words_html=True)
                      + f'<p class="shep-pk-next"><button type="button" class="shep-link '
                        f'shep-pk-link" data-act="look">{r.e(LOOK_AGAIN)}</button></p>')
         elif notice is not None:

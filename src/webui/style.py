@@ -1790,7 +1790,6 @@ __SIDE__ {
 }
 .shep-pk .shep-ds-stages + .shep-pk-sub, .shep-pk-sub.shep-pk-note { margin-top: var(--shep-space-2); }
 .shep-pk .shep-pk-h { margin: var(--shep-space-head-above) 0 var(--shep-space-head-below); font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
-.shep-pk .shep-kv.shep-pk-kv, .shep-kv.shep-pk-kv { grid-template-columns: 10em minmax(0, 1fr); }
 .shep-pk .shep-nb + .shep-reason, .shep-pk .shep-reason + .shep-reason { margin-top: var(--shep-space-2); }
 .shep-pk .shep-reason { margin: 0; }
 .shep-pk .shep-pk-lead { margin: 0; font-size: var(--shep-body-size); }

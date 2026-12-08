@@ -1295,8 +1295,16 @@ def _place_bound(action: str, target: str, end: str = "") -> str:
     place = PLACE_NAMES.get(target)
     if not place or not action.endswith(place):
         return e(action + end)
-    return closed_html(action[:-len(place)],
-                       Unit.wrapping(f'<span class="shep-unit">{e(place)}', "</span>"), end)
+    return closed_html(action[:-len(place)], place_unit(place), end)
+
+
+def place_unit(place: str) -> Unit:
+    """**A GUI place as one unit given by its role** ("Settings › Data locations", "Datasets ›
+    Import package…"; the text roles' GUI place, `Unit`): a line breaks before it, never inside
+    it, and `closed_html` closes it with the punctuation after it. The caller names the place
+    from its message's own data (a notice's target, a next step's place), never by searching
+    words for any place (K6)."""
+    return Unit.wrapping(f'<span class="shep-unit">{e(place)}', "</span>")
 
 
 def _detail_rows(notices: Sequence[Mapping[str, Any]]) -> Tuple[str, str]:
@@ -4512,6 +4520,7 @@ __all__ = [
     "REASON_PHRASES",
     "Reason",
     "phrase_line",
+    "place_unit",
     "reason_key",
     "reason_phrase",
     "why_id",

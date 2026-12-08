@@ -8794,8 +8794,8 @@ def _kv_page():
     """The shared key-value list (`renderers.summary_list`) as the export aside, Import package…
     and the Continue drawer draw it, in boxes as wide as a panel's at 320 CSS px (288) and at the
     owner's window (720, and 351: Settings › Data locations' "In effect" list at 1550 × 830, the
-    narrowest list there): the plain list, the package panel's (``shep-pk-kv``, its own 10em key
-    column) and Datasets' own 11em key column."""
+    narrowest list there): the plain list, the package panel's (``shep-pk-kv``, on the shared key
+    column since LR3c) and Datasets' own 11em key column."""
     import gradio as gr
 
     from src.webui.components import renderers as r
@@ -8820,8 +8820,8 @@ def test_a_key_value_list_too_narrow_for_a_key_beside_its_value_draws_each_key_a
     stays on …"), and a date ran past its panel. The list is its own size container: narrower
     than `style.KV_STACK_BELOW`, each key stands above its value, both on the list's edge, the
     value as wide as the list; wider, each key beside its value as before (the owner's window
-    unchanged). A page's own key column (the package panel's 10em, Datasets' 11em) gives way to
-    it too. Served with the dashboard's style sheets (`mount_options`)."""
+    unchanged). A page's own key column (Datasets' 11em) gives way to it too; the package panel
+    has none since LR3c. Served with the dashboard's style sheets (`mount_options`)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
