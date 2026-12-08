@@ -3792,7 +3792,8 @@ def create_diagnosis_tab(ctx: Any) -> None:
                                        elem_id="shep-dx-options-label")
                             top_k_input = gr.Number(label="Top-K", value=10, minimum=1,
                                                     maximum=20, step=1, precision=0,
-                                                    elem_id="dx_top_k", min_width=0, scale=0)
+                                                    elem_id="dx_top_k", min_width=0, scale=0,
+                                                    elem_classes=[W_NUM])
                             # A disease task model's own option (`asks_explanations`),
                             # shown by its container's class.
                             with gr.Column(elem_id="shep-dx-expl-box", min_width=0, scale=0,
@@ -4363,9 +4364,25 @@ FIELDS_FLOOR = 304
 #: only as far as the results' and the details' minimums leave (`RESULTS_MIN`,
 #: `DETAILS_MIN` and the two 16 px gaps): at 1280 x 720 a third ran the row
 #: 45 px past the page's right edge.
-RESULTS_MIN = 532
-DETAILS_MIN = 380
-DX_IN_W = f"clamp(300px, min(32%, 100% - {RESULTS_MIN + DETAILS_MIN + 32}px), 31rem)"
+#: **In rem, the reader's text size** (the skill's §2, "panels sized by what they hold"; DR-2,
+#: LR4d): the three minimums and the column's floor are what their words need, measured at 16 px
+#: (300, 532 and 380 px), so they grow with the browser's text setting as Training's do and the
+#: shell's side-by-side test (`sideFits`, which reads each panel's ``--shep-panel-min``) sees them
+#: grow. In px, under 200 % text at 1280 x 720 the page stayed in three columns, the Patient
+#: phenotypes region a sliver about 20 px wide, the model line cut and Run Diagnosis out of view.
+#: The 16 px gaps stay px (borders and gaps are not converted, the skill's §2).
+INPUT_MIN = "18.75rem"
+RESULTS_MIN = "33.25rem"
+DETAILS_MIN = "23.75rem"
+DX_IN_W = f"clamp({INPUT_MIN}, min(32%, 100% - {RESULTS_MIN} - {DETAILS_MIN} - 32px), 31rem)"
+#: **The options' one line** (LR4d): the widest key ("Explanations", about 6rem in the label
+#: size), its ⓘ (24 px, 1.5rem), the grid's two 8 px gaps (1rem) and Top-K's box at its role
+#: width (``--shep-w-num``, 10ch, with its padding and border: about 7rem), rounded up. Under it
+#: Top-K's box goes under its key (`PAGE_CSS`). In rem: it grows with the reader's text as the
+#: words and the box do.
+OPTIONS_ONE_LINE = "16rem"
+#: The shared number width's role class (R-WIDTH, `src/webui/style.py`).
+W_NUM = "shep-w-num"
 
 PAGE_CSS = f"""
 /* **The input column's width, from the row's** (`DX_IN_W`; no window media query): a share of the
@@ -4379,12 +4396,12 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-results {{ flex: 5 1 0 !important; }}
 {_TAB} #shep-dx-details {{ flex: 4 1 0 !important; }}
 /* The three panels' minimum widths (the layout rule's measure, `src/webui/shell.py`): the input
-   column's own width at its narrowest; the candidates' table whole from 532 px (its five
-   columns' min-content, 495 px measured with the Phenotypes k/N column and the evidence label
-   wrapping, plus the region's padding and border); the details. */
-{_TAB} #shep-dx-input {{ --shep-panel-min: 300px; }}
-{_TAB} #shep-dx-results {{ --shep-panel-min: {RESULTS_MIN}px; }}
-{_TAB} #shep-dx-details {{ --shep-panel-min: {DETAILS_MIN}px; }}
+   column's own width at its narrowest; the candidates' table whole from 532 px at 16 px text (its
+   five columns' min-content, 495 px measured with the Phenotypes k/N column and the evidence
+   label wrapping, plus the region's padding and border); the details. In rem (DR-2). */
+{_TAB} #shep-dx-input {{ --shep-panel-min: {INPUT_MIN}; }}
+{_TAB} #shep-dx-results {{ --shep-panel-min: {RESULTS_MIN}; }}
+{_TAB} #shep-dx-details {{ --shep-panel-min: {DETAILS_MIN}; }}
 {_TAB} .shep-dx-scroll {{ gap: 12px !important; padding: 14px 16px !important; }}
 {_TAB} .shep-dx-scroll > * {{ flex-shrink: 0 !important; }}
 {_TAB} #shep-dx-input-bd {{ padding-top: 12px !important; padding-bottom: 0 !important; gap: 0 !important; }}
@@ -4395,7 +4412,6 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-fields [data-testid="block-info"] {{ margin-bottom: 4px !important; }}
 {_TAB} #shep-dx-options .form {{ display: contents !important; }}
 {_TAB} #shep-dx-options .block.padded {{ padding: 0 !important; }}
-{_TAB} #dx_top_k input[type=number] {{ height: 34px; padding: 4px 8px; }}
 /* Options (R-24): its label over its controls, no box of its own; each control a row of one grid,
    its key, its ⓘ and its control in three columns (the keys as wide as the longest), the
    checkbox's words in the key column as Top-K's are. The blocks between the grid and each
@@ -4416,9 +4432,17 @@ PAGE_CSS = f"""
 {_TAB} :is(#dx_top_k, #dx_explanations) label > input {{ grid-column: 3; grid-row: 1; justify-self: start; margin: 0; }}
 {_TAB} .shep-dx-opt {{ margin: 0 !important; font-size: var(--shep-label-size); font-weight: var(--shep-label-weight);
   color: var(--shep-label-color); line-height: inherit; letter-spacing: inherit; }}
-/* Top-K's box holds a value of up to two digits with room to type it, as every text box does
-   (the walk's floor: ten widths of "0" in its own type, `ch`), beside its spin arrows. */
-{_TAB} #dx_top_k input[type=number] {{ width: calc(11ch + 16px); }}
+/* **Top-K's box by its role** (the shared number width, ``shep-w-num``, R-WIDTH: at most its
+   token wide, ten widths of "0" with its padding; LR4d): the page's own box (a fixed
+   ``11ch + 16px``, its own height and padding) is gone. Where the options' line cannot hold the
+   widest key, its ⓘ and that box (`OPTIONS_ONE_LINE`: at 462 and 320 CSS px stacked, the box ran
+   20 and 91 px past the window, the page scrolling sideways), the box goes under its key, as a
+   field's box goes under its label: never squeezed, never cut. The options are their own
+   inline-size container, so the browser decides it (LR-E3). */
+{_TAB} .shep-dx-options {{ container: dx-options / inline-size; }}
+@container dx-options (width < {OPTIONS_ONE_LINE}) {{
+  {_TAB} #dx_top_k label > input {{ grid-column: 1 / -1; grid-row: 2; }}
+}}
 {_TAB} #shep-dx-input-bd > *, {_TAB} #shep-dx-sticky > *, {_TAB} #shep-dx-card > * {{ flex: none !important; }}
 {_TAB} .shep-dx-sticky {{ gap: 0 !important; margin: 0 -16px !important;
   width: calc(100% + 32px) !important; max-width: none !important; background: var(--shep-panel); }}
