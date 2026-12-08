@@ -3022,18 +3022,22 @@ def test_a_row_focused_under_the_tables_sticky_header_scrolls_clear_of_it():
     where it does not stick, and the shared table's rows take it as their
     scroll margin, in place before a row takes focus (one set on focus came
     too late for the browser's scroll: the rows still landed at 165 px), so a
-    focused row lands under both."""
+    focused row lands under both. LR2d (R21) moved that room into the shared
+    table frame: the shell's layout pass keeps it on every frame (`tables`),
+    and the list's own script no longer sets it."""
     from src.webui.components import model_list as ml
     from src.webui.shell import standalone_context
     from src.webui.style import SHELL_CSS
 
+    from src.webui.shell import SHELL_HEAD
+
     js = ml.MODEL_LIST_JS
-    room = js[js.index("var headRoom = function () {"):]
-    assert "element.querySelector('table > thead th')" in room
-    assert "getComputedStyle(cell).position === 'sticky'" in room
-    assert ("element.style.setProperty('--shep-tbl-head-h', stuck ? "
-            "cell.closest('thead').offsetHeight + 'px' : '0px');") in room
-    assert "new ResizeObserver(headRoom).observe(element);" in room and "focusin" not in js
+    assert "headRoom" not in js and "--shep-tbl-head-h'" not in js and "focusin" not in js
+    room = SHELL_HEAD[SHELL_HEAD.index("function tables() {"):SHELL_HEAD.index("function layout() {")]
+    assert "hs.position === 'sticky' && hs.top !== 'auto'" in room
+    assert "setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');" in room
+    assert "var PIN_W = '--shep-tbl-pin-w', HEAD_H = '--shep-tbl-head-h';" in SHELL_HEAD
+    assert "    tables();" in SHELL_HEAD[SHELL_HEAD.index("function layout() {"):]
     assert (".shep-tbl tbody tr[data-key] { cursor: pointer; "
             "scroll-margin-top: var(--shep-tbl-head-h, 0px); }") in SHELL_CSS
     with gr.Blocks() as demo:

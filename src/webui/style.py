@@ -1247,13 +1247,45 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* HTML the dashboard renders itself (`shell.plain_html`): no Gradio padding. */
 .shep-html > .html-container { padding: 0 !important; }
 
-/* tables */
-.shep-tbl-wrap { border: 1px solid var(--shep-border); border-radius: 8px; overflow: auto; margin: 12px 16px; }
+/* **One table frame, in two forms** (LR-D3, R20, R21; the skill's §2 and §8; LR2d). A box that
+   scrolls sideways is a scroll container on both axes (CSS Overflow 3), and a sticky header sticks
+   to its nearest one, so the frame's form decides where its header sticks. The shell's layout pass
+   reads each frame's table against the frame's width and marks the form (``data-shep-tbl``):
+   - ``fit``, side by side: the frame scrolls neither way (``clip`` keeps its rounded corners and
+     is no scroll container), so the table lies in its area's region, its header sticky to that
+     region; the header's room (``--shep-tbl-head-h``, the pass's) is a focused row's scroll margin;
+   - ``x``, a table wider than its frame (and stacked, every table: the stacked rules below): the
+     frame scrolls sideways with no height cap, so it adds no vertical region, and its header is
+     not sticky;
+   - ``region``, a frame that is its area's one vertical region (``shep-tbl-region``, which a page
+     declares side by side where the column headers must stay in view as the table is read down;
+     nothing else in that area scrolls): it scrolls both ways, its header sticky in it. Compare's
+     box, height-capped by its own page inside the detail's region, reads as this form until LR3b
+     moves it onto the declared one (its header keeps sticking in it meanwhile).
+   A sideways frame holding no focus stop is one (the pass names it a region), its ring inside its
+   edge; its identity column is pinned only while it takes less than half the frame
+   (``data-shep-tbl-pin``, the pass's measure), opaque, with a hairline at its side. */
+.shep-tbl-wrap { border: 1px solid var(--shep-border); border-radius: 8px; overflow-x: auto; overflow-y: hidden; margin: 12px 16px; }
+__SIDE__ .shep-tbl-wrap[data-shep-tbl="fit"]:not(.shep-tbl-region) { overflow: clip; }
+__SIDE__ .shep-tbl-wrap.shep-tbl-region { overflow: auto; flex: 1 1 auto; min-height: 0; }
+.shep-tbl-wrap:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
 .shep-tbl { border-collapse: separate !important; border-spacing: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
 .shep-tbl th { position: sticky; top: 0; z-index: 1; background: var(--shep-panel-2); font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--shep-border); }
+:where(.shep-tbl-wrap[data-shep-tbl="x"]) > .shep-tbl > thead th { position: static; top: auto; }
+.shep-tbl-wrap[data-shep-tbl-pin] > .shep-tbl > :is(thead, tbody, tfoot) > tr > :first-child:not([colspan]) {
+  position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 0 var(--shep-border);
+}
+.shep-tbl-wrap[data-shep-tbl-pin] > .shep-tbl > thead > tr > :first-child:not([colspan]) { z-index: 2; }
+:where(.shep-tbl-wrap[data-shep-tbl-pin] > .shep-tbl > :is(tbody, tfoot) > tr > :first-child:not([colspan])) { background: var(--shep-panel); }
 .shep-tbl td { padding: 8px 10px; border-bottom: 1px solid #edf0f3; font-size: var(--shep-body-size); vertical-align: top; line-height: 1.35; }
 .shep-tbl tr:last-child td { border-bottom: 0; }
 .shep-tbl tbody tr[data-key] { cursor: pointer; scroll-margin-top: var(--shep-tbl-head-h, 0px); }
+/* Any focus stop in a table's rows scrolls clear of its sticky header too (the header's room, the
+   pass's, 0 where the header does not stick): a frame that fits lies in its area's region, its
+   header sticky over the rows that region scrolls (LR2d). */
+:where(.shep-tbl > :is(tbody, tfoot) :is(a[href], button, input, select, textarea, summary, [tabindex])) {
+  scroll-margin-top: var(--shep-tbl-head-h, 0px);
+}
 .shep-tbl tbody tr[data-key]:hover td { background: var(--shep-panel-2); }
 .shep-tbl tbody tr.shep-on td { background: var(--shep-accent-50); }
 .shep-tbl tbody tr.shep-on td:first-child { box-shadow: inset 4px 0 0 var(--shep-accent); }
@@ -1294,7 +1326,7 @@ button.shep-row {
 .shep-mtree .shep-fold:hover { border-color: var(--shep-grey-500); }
 .shep-mtree .shep-fold:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: -2px; }
 /* A toggle focused under the table's sticky header scrolls clear of it, as a row does
-   (`model_list.MODEL_LIST_JS` keeps the header's height in `--shep-tbl-head-h`). */
+   (the shell's layout pass keeps the header's height on its frame in `--shep-tbl-head-h`). */
 .shep-mtree .shep-fold { scroll-margin-top: calc(var(--shep-tbl-head-h, 0px) + 4px); }
 /* The fold toggle stands on a wrapped name's first line, not the middle of its lines: its glyph
    on that line's baseline, as it stands beside a name of one line. */
@@ -1575,21 +1607,27 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
    (a table wider than its frame). The shell's head script keeps ``data-shep-more`` and
    ``data-shep-more-x`` on it as it scrolls and as its content changes, whatever the system's
    scrollbars (overlay ones draw nothing at rest). */
-[data-shep-more] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--shep-more-fade, 28px)), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--shep-more-fade, 28px)), transparent);
+/* Each edge where more lies draws its own layer, the layers composed into one mask: the foot's
+   fade (``data-shep-more``), the right edge's (``data-shep-more-x``) and, scrolled sideways, the
+   left edge's (``data-shep-more-l``; the skill's §2: a cue on each side where more lies, LR2d),
+   which starts where a pinned identity column ends (``--shep-tbl-pin-w``, the pass's), the column
+   itself drawn whole (its own layer, added). An edge with nothing past it keeps a layer that
+   hides nothing. */
+[data-shep-more], [data-shep-more-x], [data-shep-more-l] {
+  --shep-mask-b: linear-gradient(#000, #000);
+  --shep-mask-r: linear-gradient(#000, #000);
+  --shep-mask-l: linear-gradient(#000, #000);
+  --shep-mask-pin: linear-gradient(transparent, transparent);
+  -webkit-mask-image: var(--shep-mask-b), var(--shep-mask-r), var(--shep-mask-l), var(--shep-mask-pin);
+  mask-image: var(--shep-mask-b), var(--shep-mask-r), var(--shep-mask-l), var(--shep-mask-pin);
+  -webkit-mask-composite: source-in, source-in, source-over;
+  mask-composite: intersect, intersect, add;
 }
-[data-shep-more-x] {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-}
-[data-shep-more][data-shep-more-x] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--shep-more-fade, 28px)), transparent),
-    linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--shep-more-fade, 28px)), transparent),
-    linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
+[data-shep-more] { --shep-mask-b: linear-gradient(to bottom, #000 calc(100% - var(--shep-more-fade, 28px)), transparent); }
+[data-shep-more-x] { --shep-mask-r: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+[data-shep-more-l] {
+  --shep-mask-l: linear-gradient(to right, transparent var(--shep-tbl-pin-w, 0px), #000 calc(var(--shep-tbl-pin-w, 0px) + 28px));
+  --shep-mask-pin: linear-gradient(to right, #000 var(--shep-tbl-pin-w, 0px), transparent var(--shep-tbl-pin-w, 0px));
 }
 /* **The edge cue** (R-CUE, the owner's D4 of 2026-11-24): where a region's edge falls in a gap
    (the shell's ``fadeOf``: no text line over it, within about one and a half lines, whose foot a
@@ -1608,13 +1646,10 @@ html, .shep-panel *, #shep-nav > .tabitem, #shep-research-nav > .tabitem {
    clears every block's shadow, so the cue's shadow is ``!important`` (it was never drawn on a
    ``gr.HTML`` region: the Diagnosis Load drawer's facts, the L8 close). */
 [data-shep-more][data-shep-more-edge] {
-  -webkit-mask-image: none; mask-image: none;
+  --shep-mask-b: linear-gradient(#000, #000);
   box-shadow: inset 0 -1px 0 var(--shep-border-2), inset 0 -16px 12px -12px rgba(20, 24, 40, .16) !important;
 }
-[data-shep-more][data-shep-more-edge][data-shep-more-x] {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-}
+[data-shep-more][data-shep-more-edge]:not([data-shep-more-x]):not([data-shep-more-l]) { -webkit-mask-image: none; mask-image: none; }
 /* **A chevron in the band a cut gives up** (H01, the owner's direction of 2026-11-28: in the
    blank band under the edge cue's shadow, a downward chevron; scrolled down, it goes and the band's
    room shows content). The shell's cue pass draws it where a region at its top has a cut that

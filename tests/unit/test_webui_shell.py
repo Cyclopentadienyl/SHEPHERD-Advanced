@@ -4835,6 +4835,327 @@ def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standar
     assert seen["reflow"] == {"focus": "gw-cont", "value": "disease run", "selection": [2, 7], "narrow": True}, seen["reflow"]
 
 
+#: **LR2d's harness: the shared cut, the unit, the table frame and the toggle** (the PLAN's §7
+#: LR2d; LR-D3, R13, R20, R21; the skill's §2 R-CUE, scroll regions and the sideways frame, §8). A
+#: page of its own built from the shared style sheet (`help.HELP_CSS`, `style.SHELL_CSS`), the
+#: shell's head script (`_page_shell_js`) and the walk's own measures (`LOOK_JS`, the scroll walk
+#: `SCROLL_WALK_JS`), with Gradio's row, column, block and button stood in and the words drawn by
+#: the product's renderers (`renderers.summary_list`, `renderers.phrase_line`), at the display
+#: floor (1280 x 720), side by side:
+#:
+#: - **the cut** (BACKLOG 101's kind): three panels, each a header over a body that scrolls (its
+#:   column's to give); a spacer at the top of the first two bodies grows a pixel at a stop
+#:   (``0`` to ``SWEEP - 1``; the second's three, from where its checkbox lies a little over the
+#:   edge), so every line of prose and of a summary list, a checkbox with its state line tied by
+#:   ``aria-describedby`` (the import form's results box), and a dimmed button with its reason
+#:   phrase under it (``data-for``) pass the body's edge; the third body holds a closed Details
+#:   that opens after the last stop, by a click, with no other change;
+#: - **the table frame**: in a main body a table that fits its width (rows a reader focuses), a
+#:   Results-like table wider than its frame (an identity column narrower than half the frame),
+#:   and one whose identity column is wider than half the frame; in the aside, a table declared
+#:   its area's one region (``shep-tbl-region``), wider and taller than the aside.
+#:
+#: What each stop's reads hold is printed as JSON; the walk's rules judge it in the test.
+_LR2D_JS = r"""
+const fs = require('fs'), path = require('path');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const [css, js, look] = [process.argv[2], process.argv[3], process.argv[4]].map((p) => fs.readFileSync(p, 'utf8'));
+const P = JSON.parse(fs.readFileSync(process.argv[5], 'utf8')), shots = process.argv[6];
+const GR = `
+  body { margin: 0; background: #fff; }
+  .gradio-container { font-size: var(--shep-body-size); line-height: 1.45; color: #1f2430; }
+  .gradio-container .row { display: flex; flex-flow: row wrap; gap: 16px; }
+  .gradio-container .column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .gradio-container button { font: inherit; line-height: 1.3; border: 1px solid #c9cdd4; border-radius: 6px; background: #fff; }
+  .gradio-container button.lg { padding: 8px 16px; }
+  .gradio-container .block { min-width: 0; }
+  .lr-page { height: 100vh; box-sizing: border-box; padding: 16px; flex-wrap: nowrap !important; align-items: stretch; }
+  .lr-page > .shep-panel { flex: 1 1 0; min-height: 0; border: 1px solid #d0d4da; border-radius: 8px; }
+  .lr-page > .shep-panel.lr-wide { flex: 2 1 0; }
+  .lr-page .shep-panel-hd { flex: none; padding: 8px 16px; }
+  .lr-page .shep-panel-hd h2 { margin: 0; font-size: var(--shep-title-size); }
+  .lr-page .shep-panel-bd { flex: 1 1 0; min-height: 0; overflow: auto; padding: 0 16px; }
+  .lr-page .shep-panel-bd p { margin: 0; }
+  .lr-ft { flex: none; padding: 8px 16px; border-top: 1px solid #d0d4da; }
+  .lr-sp { flex: none; }
+`;
+const prose = (n, k) => Array.from({ length: n }, (_, i) => `<p>${k} line ${i}: the words a reader reads on, wrapped at the measure where they run long enough to take a second line in a narrow body.</p>`).join('');
+// A gr.HTML block, as Gradio draws one in a column: the table frames are never the column's own
+// flex items.
+const html = (inner) => `<div class="block"><div class="html-container"><div class="prose">${inner}</div></div></div>`;
+const CUT = `<div class="gradio-container"><main class="contain"><div id="shep-help-texts" class="shep-help-texts">${P.helps}</div>
+<div class="row lr-page" id="lr-cut">
+ <div class="column shep-panel" id="lc-a"><div class="shep-panel-hd"><h2>Facts</h2></div>
+  <div class="column shep-panel-bd" id="lc-a-bd"><div class="lr-sp" id="lc-a-sp"></div>
+   ${prose(3, 'Prose')}${P.facts}<p class="shep-sub">A note under the facts, in the key size, on one line.</p>${P.facts}${prose(14, 'After')}
+  </div><div class="lr-ft">Foot</div></div>
+ <div class="column shep-panel" id="lc-b"><div class="shep-panel-hd"><h2>Import</h2></div>
+  <div class="column shep-panel-bd" id="lc-b-bd"><div class="lr-sp" id="lc-b-sp"></div>
+   ${prose(4, 'Before')}
+   <div class="block" id="lc-box"><label><input type="checkbox" id="lc-box-in" aria-describedby="lc-box-note"> Include its test results and test data</label></div>
+   <div id="lc-box-note"><p class="shep-sub">They stay on this server.</p><p class="shep-sub">4 test results, measured on 2 data versions: 18 MB</p></div>
+   ${prose(1, 'Between')}
+   <div class="row" id="lc-load-row"><button class="lg secondary" id="lc-load" disabled>Load this model</button></div>
+   ${P.phrase}
+   ${prose(14, 'After')}
+  </div><div class="lr-ft">Foot</div></div>
+ <div class="column shep-panel" id="lc-c"><div class="shep-panel-hd"><h2>More</h2></div>
+  <div class="column shep-panel-bd" id="lc-c-bd">${prose(2, 'Short')}
+   <details id="lc-det"><summary>Details ›</summary>${prose(30, 'Folded')}</details>
+  </div><div class="lr-ft">Foot</div></div>
+</div></main></div>`;
+const cell = (t) => `<td>${t}</td>`;
+const rowsOf = (n, cols, id) => Array.from({ length: n }, (_, i) => `<tr><td>${id(i)}</td>${
+  Array.from({ length: cols }, (_, j) => cell(`${(0.4 + i / 100 + j / 1000).toFixed(4)} measured value`)).join('')}</tr>`).join('');
+const head = (cols, first) => `<thead><tr><th scope="col">${first}</th>${Array.from({ length: cols }, (_, j) => `<th scope="col">Metric number ${j}</th>`).join('')}</tr></thead>`;
+const TABLES = `<div class="gradio-container"><main class="contain"><div class="row lr-page" id="lr-tbl">
+ <div class="column shep-panel lr-wide" id="tb-main"><div class="shep-panel-hd"><h2>Results</h2></div>
+  <div class="column shep-panel-bd" id="tb-bd">
+   ${prose(2, 'Lead')}
+   ${html(`<div class="shep-tbl-wrap" id="tb-fit"><table class="shep-tbl" aria-label="Runs">
+    <thead><tr><th scope="col">Run</th><th scope="col">Task</th><th scope="col">Saved</th></tr></thead>
+    <tbody>${Array.from({ length: 24 }, (_, i) => `<tr data-key="f${i}" tabindex="0"><td>run ${i}</td><td>Disease</td><td>2026-10-${10 + (i % 18)} 12:00 UTC</td></tr>`).join('')}</tbody></table></div>`)}
+   ${prose(2, 'Between')}
+   ${html(`<div class="shep-tbl-wrap" id="tb-wide"><table class="shep-tbl" aria-label="Results">${head(9, 'Result')}
+    <tbody>${rowsOf(5, 9, (i) => `2026-10-1${i} 12:00 UTC · eb1fc4${i}`)}</tbody></table></div>`)}
+   ${html(`<div class="shep-tbl-wrap" id="tb-wide2"><table class="shep-tbl" aria-label="Long names">${head(6, 'Result')}
+    <tbody>${rowsOf(3, 6, (i) => `<span style="white-space: nowrap">a-result-named-at-such-length-that-its-column-takes-most-of-the-frame-${i}</span>`)}</tbody></table></div>`)}
+   ${prose(6, 'After')}
+  </div></div>
+ <div class="column shep-panel" id="tb-side"><div class="shep-panel-hd"><h2>Compare</h2></div>
+  <div class="shep-tbl-wrap shep-tbl-region" id="tb-own"><table class="shep-tbl" aria-label="Compare">${head(7, 'Field')}
+   <tbody>${Array.from({ length: 40 }, (_, i) => `<tr><th scope="row">Field ${i}</th>${Array.from({ length: 7 }, (_, j) => cell(`value ${i}.${j}`)).join('')}</tr>`).join('')}</tbody></table></div>
+ </div>
+</div></main></div>`;
+const SWEEP = 48;
+const frames = (page, n = 2) => page.evaluate((k) => new Promise((done) => { let i = 0;
+  const f = () => (++i >= k ? done() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+const pass = async (page) => { await page.evaluate(() => window.ShepShell.update()); await frames(page); };
+// What one stop's walk reads: the layout and the relations (`LOOK_JS`), and the regions.
+const READ = async () => { const c = window.__shepLook.check(); return { overX: c.overX, layout: c.layout, regions: c.regions,
+  relations: await window.__shepLook.relations() }; };
+// The unit, read by its own geometry (never a mark the pass sets): the box seen in its body (half
+// of it inside the body's box and the window, its own at its middle), and its state line's first
+// line seen there (half of it inside).
+const UNIT = () => {
+  const body = document.getElementById('lc-b-bd'), r = body.getBoundingClientRect();
+  const view = { t: r.top + body.clientTop, b: Math.min(r.top + body.clientTop + body.clientHeight, innerHeight) };
+  const box = document.getElementById('lc-box-in').getBoundingClientRect();
+  const note = document.querySelector('#lc-box-note p'), range = document.createRange();
+  range.selectNodeContents(note.firstChild);
+  const f = range.getClientRects()[0];
+  const seen = (q) => Math.min(q.bottom, view.b) - Math.max(q.top, view.t) >= q.height / 2;
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return { box: seen(box) && !!hit && hit.closest('#lc-box') !== null, note: seen(f) };
+};
+(async () => {
+  const browser = await ENGINE.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  const doc = (body) => `<!doctype html><html><head><style>${css}</style><style>${GR}</style></head><body>${body}<script>${js}</script></body></html>`;
+  const out = { cut: [], units: [], brought: [] };
+  await page.setContent(doc(CUT));
+  // A change of the page's nodes, as the dashboard's own make: the reason phrase's tie is drawn.
+  await page.evaluate(() => { const i = document.createElement('i'); document.body.appendChild(i); i.remove(); });
+  await pass(page); await pass(page);
+  await page.addScriptTag({ content: look });
+  // The second body's spacer starts where the results box lies a little over its edge, read from
+  // the page as drawn (whatever the font), and grows three pixels a stop, so the box and its state
+  // line pass the edge.
+  const from = await page.evaluate(() => { const b = document.getElementById('lc-b-bd'), box = document.getElementById('lc-box');
+    return Math.max(0, Math.round(b.getBoundingClientRect().top + b.clientHeight - box.getBoundingClientRect().top - 90)); });
+  for (let s = 0; s < SWEEP; s++) {
+    await page.evaluate(([s, from]) => { document.getElementById('lc-a-sp').style.height = s + 'px';
+      document.getElementById('lc-b-sp').style.height = (from + 3 * s) + 'px';
+      for (const id of ['lc-a-bd', 'lc-b-bd', 'lc-c-bd']) { document.getElementById(id).scrollTop = 0; } }, [s, from]);
+    await pass(page); await pass(page);
+    const seen = await page.evaluate(READ);
+    out.cut.push({ size: '1280x720', page: 'harness', tag: `cut-${s}`, check: { layout: seen.layout }, relations: seen.relations,
+                   regions: seen.regions, overX: seen.overX });
+    const unit = await page.evaluate(UNIT);
+    out.units.push({ s, ...unit });
+    if (shots && (s === 0 || s === 20)) { await page.screenshot({ path: path.join(shots, `cut-${s}.png`) }); }
+    // Either one of the unit brought into view by the browser's own scroll brings the other.
+    for (const which of ['lc-box-in', 'lc-box-note']) {
+      await page.evaluate((id) => { document.getElementById('lc-b-bd').scrollTop = 0; }, which);
+      await pass(page);
+      await page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: 'nearest' }), which);
+      await frames(page, 3);
+      out.brought.push({ s, which, ...(await page.evaluate(UNIT)) });
+    }
+  }
+  // The Details opened by a click, nothing else changed: the body's cue follows.
+  for (const id of ['lc-a-bd', 'lc-b-bd', 'lc-c-bd']) { await page.evaluate((id) => { document.getElementById(id).scrollTop = 0; }, id); }
+  await pass(page);
+  await page.click('#lc-det > summary');
+  await frames(page, 4);
+  const toggled = await page.evaluate(READ);
+  out.toggled = { size: '1280x720', page: 'harness', tag: 'toggled', check: { layout: toggled.layout }, relations: toggled.relations };
+  out.opened = await page.evaluate(() => document.getElementById('lc-det').open);
+  if (shots) { await page.screenshot({ path: path.join(shots, 'toggled.png') }); }
+
+  // The tables on a page of their own (a fresh document: nothing of the first page's script).
+  await page.close();
+  const tp = await ctx.newPage();
+  await tp.setContent(doc(TABLES));
+  await pass(tp); await pass(tp);
+  await tp.addScriptTag({ content: look });
+  const seen = await tp.evaluate(READ);
+  const scroll = await scrollWalk(tp);
+  out.tables = { size: '1280x720', page: 'harness', tag: 'tables', check: { layout: seen.layout }, relations: seen.relations,
+                 regions: seen.regions, overX: seen.overX, scroll };
+  out.frames = await tp.evaluate(() => {
+    const read = (id) => { const w = document.getElementById(id), s = getComputedStyle(w), t = w.querySelector('table');
+      const ths = [...t.tHead.rows[0].cells].map((c) => getComputedStyle(c).position);
+      const row = t.tBodies[0].rows[0], first = row.cells[0];
+      return { overflowX: s.overflowX, overflowY: s.overflowY, tall: w.scrollHeight - w.clientHeight, tab: w.tabIndex,
+               wide: t.getBoundingClientRect().width > w.clientWidth + 1, head: ths, first: getComputedStyle(first).position,
+               firstW: first.getBoundingClientRect().width, frameW: w.clientWidth,
+               margin: parseFloat(getComputedStyle(row).scrollMarginTop) || 0, headH: t.tHead.offsetHeight }; };
+    return { fit: read('tb-fit'), wide: read('tb-wide'), wide2: read('tb-wide2'), own: read('tb-own') };
+  });
+  // The fit table's header sticks to its area's region: the region scrolled so the table's top is
+  // above the region's top, its header at the region's top and drawn there (its own at its middle).
+  out.stuck = await tp.evaluate(async () => {
+    const res = {};
+    for (const [region, wrap] of [['tb-bd', 'tb-fit'], ['tb-own', 'tb-own']]) {
+      const g = document.getElementById(region), w = document.getElementById(wrap);
+      g.scrollTop = region === wrap ? 200 : w.offsetTop - g.offsetTop + 120;
+      await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)));
+      const th = w.querySelector('thead th'), q = th.getBoundingClientRect(), r = g.getBoundingClientRect();
+      const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+      res[wrap] = { at: Math.round(q.top - (r.top + g.clientTop)), drawn: !!hit && th.contains(hit), scrolled: g.scrollTop };
+      g.scrollTop = 0;
+    }
+    return res;
+  });
+  await tp.evaluate(() => { const w = document.getElementById('tb-wide'); w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; });
+  await frames(tp, 3);
+  if (shots) { await tp.screenshot({ path: path.join(shots, 'tables-middle.png') }); }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def _lr2d_parts():
+    """The harness's words by the product's renderers: a summary list of nine facts and a dimmed
+    button's phrase as its own line (`renderers.phrase_line`, tied by ``data-for``)."""
+    from src.webui.components import renderers as r
+
+    facts = r.summary_list([(f"Fact {i}", r.e(f"value {i}, said in the page's words")) for i in range(9)])
+    reason = r.REASONS["no_gpu"]
+    return {"facts": facts, "phrase": r.phrase_line("no_gpu", control="lc-load"),
+            "helps": f'<div id="{reason.ref}">No GPU this server can use is visible: training runs on the CPU.</div>'}
+
+
+@pytest.fixture(scope="module")
+def lr2d_seen(tmp_path_factory):
+    """`_LR2D_JS`' stops once for the module (Node and Playwright, skipped without); its
+    screenshots in the temporary folder's ``shots``."""
+    from src.webui.components.help import HELP_CSS
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import LOOK_JS, SCROLL_WALK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    tmp = tmp_path_factory.mktemp("lr2d")
+    shots = tmp / "shots"
+    shots.mkdir()
+    files = {"css": HELP_CSS + SHELL_CSS, "js": _page_shell_js(), "look": LOOK_JS,
+             "parts": json.dumps(_lr2d_parts())}
+    for name, text in files.items():
+        (tmp / name).write_text(text, encoding="utf-8")
+    return run_node(SCROLL_WALK_JS + _LR2D_JS, tmp, *(str(tmp / n) for n in files), str(shots), timeout=500)
+
+
+def _region_lines(stop, areas):
+    """The UI check's two region rules (``region-nested``, ``regions-per-area``), as `ui_problems`
+    words them, over the walk's own region list (`LOOK_JS`' ``regions``) with each region's area
+    named by the harness (its panel)."""
+    out, per = [], {}
+    for region in stop["regions"]:
+        if region["inside"]:
+            out.append(f"region-nested: scroll region {region['name']} inside {region['inside']}")
+        per.setdefault(areas.get(region["name"], region["name"]), []).append(region["name"])
+    out += [f"regions-per-area: {len(names)} scroll regions in {area}: {names}"
+            for area, names in per.items() if len(names) > 1]
+    return out
+
+
+def test_a_regions_edge_never_leaves_a_sliver_keeps_a_unit_together_and_frames_its_tables(lr2d_seen):
+    """**LR2d, scroll and cue** (the PLAN's §7 LR2d; §3.2 R3, R13, R20, R21; LR-D3; the skill's §2
+    R-CUE, one vertical region per area and the sideways frame, §8), read by the LR1 gate's own
+    rules on `_LR2D_JS`' page at the display floor:
+
+    - **no sliver of a line under either cue** (``sliver``, ``scroll-cue``; BACKLOG 101, L1 to L4,
+      C3): at every offset of a line the edge of a body that scrolls cuts no line it shows by
+      less than half, under the fade or the edge cue, and no fade lies over no line;
+    - **a control and its state line are one unit** (BACKLOG 101; Codex's recheck of 36c4f4d,
+      item 1): wherever the results box is seen in its body, its state line's first line is seen
+      too; brought into view by the browser's own scroll, either one brings the other; a dimmed
+      button and its phrase are seen together when either is brought into view (``adjacency``);
+    - **a Details opened lays the cue out again**: opened by a click with nothing else changed,
+      the body it grew draws its cue (``scroll-cue``);
+    - **one table frame in two forms** (R20, R21): a table that fits lies in its area's region,
+      its frame scrolling neither way and its header sticky to that region, the header's room the
+      rows' scroll margin; a table wider than its frame scrolls sideways in a frame with no height
+      cap and a header that is not sticky, a focus stop, its rows keeping their identity at its
+      middle and far end and a cue on each side where more lies (``sideways-scroll``,
+      ``scroll-cue``; X1, X2), its identity column pinned only while under half the frame; a frame
+      declared its area's one region scrolls both ways with its header sticky in it; no region in
+      another, one vertical region per area, every region reached by its keys and the wheel
+      (``region-nested``, ``regions-per-area``, ``scroll-relation``).
+
+    Fails at ``f660010`` (the sliver and cue lines, the unit parted, no cue after the toggle, the
+    fit table's header gone with its frame, the Results-like rows' names lost and no left cue);
+    its screenshots are the test's temporary ``lr2d*/shots``."""
+    from tests.fixtures.browser import layout_findings
+
+    seen = lr2d_seen
+    lines = []
+    cut_rules = ("sliver", "scroll-cue", "adjacency")
+    for stop in seen["cut"]:
+        lines += [f"{stop['tag']}: {f['line']}" for f in layout_findings([stop], rules=cut_rules)]
+    for unit in seen["units"]:
+        if unit["box"] and not unit["note"]:
+            lines.append(f"cut-{unit['s']}: the results box is seen in its body and its state line is not")
+    for unit in seen["brought"]:
+        if not (unit["box"] and unit["note"]):
+            lines.append(f"cut-{unit['s']}: {unit['which']} brought into view, the box seen {unit['box']}, "
+                         f"its state line seen {unit['note']}")
+    assert seen["opened"] is True
+    lines += [f"toggled: {f['line']}" for f in layout_findings([seen["toggled"]], rules=("scroll-cue", "sliver"))]
+    tables = seen["tables"]
+    table_rules = ("sliver", "scroll-cue", "sideways-scroll", "scroll-relation", "in-view", "clipped")
+    for f in layout_findings([tables], rules=table_rules):
+        # The identity column wider than half its frame is not pinned (the skill's §2 term), so
+        # its rows lose their names sideways: that table's own shape, held below, never a frame's.
+        if "#tb-wide2" in f["line"] and "without their identity" in f["line"]:
+            continue
+        lines.append(f"tables: {f['line']}")
+    lines += [f"tables: {what}" for what in _region_lines(tables, {"#tb-bd": "main", "#tb-own": "side"})]
+    frames, stuck = seen["frames"], seen["stuck"]
+    fit, wide, wide2, own = frames["fit"], frames["wide"], frames["wide2"], frames["own"]
+    if fit["overflowY"] in ("auto", "scroll") or fit["overflowX"] in ("auto", "scroll"):
+        lines.append(f"the fitting table's frame scrolls ({fit['overflowX']}, {fit['overflowY']})")
+    if not (abs(stuck["tb-fit"]["at"]) <= 1 and stuck["tb-fit"]["drawn"]):
+        lines.append(f"the fitting table's header does not stick to its area's region: {stuck['tb-fit']}")
+    if abs(fit["margin"] - fit["headH"]) > 1:
+        lines.append(f"a row's scroll margin is not its sticky header's room: {fit}")
+    if not wide["wide"] or wide["tall"] > 1 or wide["overflowY"] in ("auto", "scroll"):
+        lines.append(f"the wide table's frame is not a sideways frame with no height cap: {wide}")
+    if any(p == "sticky" for p in wide["head"][1:]) or wide["tab"] < 0:
+        lines.append(f"the wide table's header is sticky in its frame, or the frame is no focus stop: {wide}")
+    if wide["first"] != "sticky" or wide["firstW"] >= wide["frameW"] / 2:
+        lines.append(f"the wide table's identity column, under half its frame, is not pinned: {wide}")
+    if wide2["first"] == "sticky" or wide2["firstW"] < wide2["frameW"] / 2:
+        lines.append(f"an identity column of half the frame or more is pinned: {wide2}")
+    if own["overflowY"] not in ("auto", "scroll") or not (abs(stuck["tb-own"]["at"]) <= 1 and stuck["tb-own"]["drawn"]):
+        lines.append(f"the frame declared its area's region does not scroll with its header in it: {own} {stuck['tb-own']}")
+    assert not lines, "\n".join(lines)
+
+
 def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
     """M3 and M6 (the UI sweep): a box the pass marks narrow (a wide table
     whose optional columns the mark hides, a choice group the mark stacks)

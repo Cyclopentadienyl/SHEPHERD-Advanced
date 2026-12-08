@@ -1330,10 +1330,15 @@ _SHELL_JS = r"""
   // `style.py` draws as a fade at that edge; at its end the words are drawn whole again. No page
   // names its regions (a region a page forgot scrolled with no cue: Settings, Fine-tune's form,
   // Training's charts, the Diagnosis fields). Not a region: a field's own box, a select's open
-  // list, the help bubble, and a box that draws its own sideways cue (Compare's, CUED).
-  var MORE = 'data-shep-more', MORE_X = 'data-shep-more-x';
+  // list, the help bubble, and Compare's own sideways bar over its table (`shep-rs-top`, a
+  // scrollbar of its own, LR3b's to delete with Compare's box). A table's frame is a region like
+  // any other (LR2d: the Results and Compare frames were left out, so Compare's rows ran under its
+  // edge with no cue and Results showed no cue on its left). A region scrolled sideways keeps
+  // MORE_L while more lies past its left edge too (the skill's §2: a cue on each side where more
+  // lies; X2), drawn after a pinned identity column where one is (`tables`, PIN_W).
+  var MORE = 'data-shep-more', MORE_X = 'data-shep-more-x', MORE_L = 'data-shep-more-l';
   var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *, '
-    + '.shep-rs-top, .shep-rs-wrap';
+    + '.shep-rs-top';
   function scrolls(v) { return v === 'auto' || v === 'scroll'; }
   // **The cue reaches the last line read, and stays a cue** (R-CUE, the owner's D4 of
   // 2026-11-24; the sweep's L7 check, C1, before it): a fade over the gap between two fields, or
@@ -1525,6 +1530,109 @@ _SHELL_JS = r"""
     }
     return at;
   }
+  // **No sliver of a line under either cue** (R-CUE: "a text or value line the edge would cut
+  // without showing goes under the edge whole too, as a box does"; BACKLOG 101, LR2d). The top of
+  // the highest line drawn in `el`'s own scroll (a line box of its words, or a field's value line)
+  // that `at` cuts with less than half of it above (`shows`), or null for none: that line, and
+  // any line beside it the edge cuts so (a key and its value), goes under the edge whole. Its
+  // tops were left over the edge as a sliver under the fade or, crisp, over the edge cue (the
+  // import form's body under any footer at 1280 x 720, the Models detail and family rows, a
+  // Settings field's note at 1366 x 768): neither `lastLine` nor `lowestLine` sees such a line,
+  // by design, so no rule moved it.
+  function sliverTop(el, top, at) {
+    var high = null;
+    function take(q, p) {
+      if (q.width < 1 || q.height < 1 || q.top >= at - 0.5 || q.bottom <= at + 0.5 || q.bottom <= top
+          || shows(q, at) || !ownScroll(p, el)) { return; }
+      if (high === null || q.top < high) { high = q.top; }
+    }
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var p = n.parentElement;
+      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      var pr = p.getBoundingClientRect();
+      if (pr.bottom <= at || pr.top >= at) { continue; }
+      range.selectNodeContents(n);
+      var rs = range.getClientRects();
+      for (var i = 0; i < rs.length; i++) { take(rs[i], p); }
+    }
+    var fields = el.querySelectorAll(VALUES);
+    for (var j = 0; j < fields.length; j++) {
+      var f = fields[j];
+      if (!(f.value || f.placeholder) || !seenEl(f)) { continue; }
+      var v = lineOf(f);
+      take({top: v.top, bottom: v.bottom, height: v.height, width: f.getBoundingClientRect().width}, f);
+    }
+    return high;
+  }
+  // **A control and the words tied to it are one unit** (BACKLOG 101; Codex's recheck of
+  // 36c4f4d, item 1: the import form's box was in the body's view and the line saying what it
+  // does under the edge): a control and its state or reason line, tied by data (the control's
+  // `aria-describedby`, or the words' `data-for`), drawn right under it in the same scroll (the
+  // words' first line starts within one and a half of its own lines under the control), are seen
+  // together: at a region's top the cut never parts them (`unitTop`); brought into view by the
+  // browser's own scroll, the shared caret room every region keeps under what it brings
+  // (`style.py`'s ``--shep-caret-room``) brings the line under the control with it. Each pair is
+  // [control, words, the words' first line]; words kept for a screen reader are none.
+  var TIED_BY = '[aria-describedby], [data-for]';
+  function firstLine(w) {
+    var walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT), range = document.createRange(), best = null;
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var p = n.parentElement;
+      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p)) { continue; }
+      range.selectNodeContents(n);
+      var rs = range.getClientRects();
+      for (var i = 0; i < rs.length; i++) {
+        if (rs[i].width >= 1 && rs[i].height >= 1 && (!best || rs[i].top < best.top)) { best = rs[i]; }
+      }
+    }
+    return best;
+  }
+  function units(scope) {
+    var out = [], all = scope.querySelectorAll(TIED_BY);
+    function add(c, w) {
+      if (!c || !w || c === w || c.contains(w) || w.contains(c) || !seenEl(c) || !seenEl(w)
+          || w.closest(UNSAID) || c.closest(UNSAID)) { return; }
+      var q = c.getBoundingClientRect(), f = firstLine(w);
+      if (!f || q.height < 1 || f.top < q.bottom - 1 || f.top - q.bottom > 1.5 * f.height) { return; }
+      for (var k = 0; k < out.length; k++) { if (out[k][0] === c && out[k][1] === w) { return; } }
+      out.push([c, w, f]);
+    }
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i], ids, j;
+      if (e.hasAttribute('aria-describedby')) {
+        ids = e.getAttribute('aria-describedby').split(/\s+/);
+        for (j = 0; j < ids.length; j++) { if (ids[j]) { add(e, document.getElementById(ids[j])); } }
+      }
+      if (e.hasAttribute('data-for') && !e.matches(CONTROLS)) {
+        ids = e.getAttribute('data-for').split(/\s+/);
+        for (j = 0; j < ids.length; j++) {
+          var c = ids[j] ? document.getElementById(ids[j]) : null;
+          if (c && !c.matches(CONTROLS)) { c = c.querySelector(CONTROLS); }
+          add(c, e);
+        }
+      }
+    }
+    return out;
+  }
+  // The top of the highest unit `at` parts in `el`: its control shown above `at` (by half of
+  // what shows it, `lineOf`) and its words' first line not; the control's field box (its
+  // `.block` in `el`) goes under the edge with it. Null for none, and for a unit taller than the
+  // region (it can never be seen whole there).
+  function unitTop(el, top, at) {
+    var high = null, pairs = units(el);
+    for (var i = 0; i < pairs.length; i++) {
+      var c = pairs[i][0], f = pairs[i][2];
+      if (!el.contains(c) || !el.contains(pairs[i][1]) || !ownScroll(c, el) || !ownScroll(pairs[i][1], el)) { continue; }
+      var q = lineOf(c);
+      if (q.bottom <= top || !shows(q, at) || shows(f, at)) { continue; }
+      var block = c.closest('.block'), box = block && el.contains(block) ? block : c;
+      var t = Math.min(box.getBoundingClientRect().top, c.getBoundingClientRect().top);
+      if (f.bottom - t > el.clientHeight) { continue; }
+      if (high === null || t < high) { high = t; }
+    }
+    return high;
+  }
   // How far `el`'s foot gives way (px) for it to end in the gap above a lone title, or above a
   // field's box that starts in the gap its edge falls in, read whole (its current cut added
   // back): 0 for none.
@@ -1537,9 +1645,11 @@ _SHELL_JS = r"""
   // field it labels going under together. Each step only raises the edge (to a lone title's top,
   // or to a box's top under the last line shown), so the steps end where neither rule moves it,
   // or past half the region, where no cut is given; CUT_STEPS bounds them (a box, its label, the
-  // section heading over it, that heading's box: four, and the step that finds nothing to move),
-  // and a cut that would need more is not given either.
-  var CUT_STEPS = 8;
+  // section heading over it, that heading's box: four, and the step that finds nothing to move;
+  // since LR2d a line cut without showing and a control parted from its words are asked too, each
+  // a step of its own before the box over them), and a cut that would need more is not given
+  // either.
+  var CUT_STEPS = 12;
   function cutOf(el) {
     var s = getComputedStyle(el), had = parseFloat(el.getAttribute(CUT)) || 0;
     if (!scrolls(s.overflowY) || el.scrollHeight - el.clientHeight - had <= 1) { return 0; }
@@ -1550,8 +1660,13 @@ _SHELL_JS = r"""
     var r = el.getBoundingClientRect(), top = r.top + el.clientTop - el.scrollTop, edge = top + el.clientHeight + had;
     var most = (el.clientHeight + had) / 2, at = edge;
     for (var i = 0; i < CUT_STEPS; i++) {
-      // A title under a title (a section's heading, then its label) goes one at a time.
-      var head = loneTitle(el, top, at), next = head === null ? at : head;
+      // A title under a title (a section's heading, then its label) goes one at a time; then a
+      // line the edge would cut without showing (`sliverTop`), and a control whose tied words
+      // would be under the edge (`unitTop`), each going under it whole (LR2d).
+      var head = loneTitle(el, top, at);
+      if (head === null) { head = sliverTop(el, top, at); }
+      if (head === null) { head = unitTop(el, top, at); }
+      var next = head === null ? at : head;
       // A field's box, or a control's, that starts in the gap the edge falls in (under every
       // line still shown) goes under the edge whole: no box's top is left over it (a block's own
       // background hid the edge cue's shadow). So too where the edge itself falls in a gap, no
@@ -1672,6 +1787,7 @@ _SHELL_JS = r"""
     var s = getComputedStyle(el);
     var more = scrolls(s.overflowY) && el.scrollHeight - el.scrollTop - el.clientHeight > 1;
     var side = scrolls(s.overflowX) && el.scrollWidth - el.scrollLeft - el.clientWidth > 1;
+    var left = scrolls(s.overflowX) && el.scrollWidth > el.clientWidth + 1 && el.scrollLeft > 1;
     // A foot given way to a lone title (CUT) ends in a gap: its cue is the edge cue.
     var length = more && !el.hasAttribute(CUT) ? fadeOf(el) : 0, fade = length ? length + 'px' : '';
     if (el.style.getPropertyValue(FADE_VAR) !== fade) {
@@ -1680,10 +1796,11 @@ _SHELL_JS = r"""
     if (el.hasAttribute(MORE) !== more) { el.toggleAttribute(MORE, more); }
     if (el.hasAttribute(EDGE) !== (more && !length)) { el.toggleAttribute(EDGE, more && !length); }
     if (el.hasAttribute(MORE_X) !== side) { el.toggleAttribute(MORE_X, side); }
+    if (el.hasAttribute(MORE_L) !== left) { el.toggleAttribute(MORE_L, left); }
     mark(el, more);
     // Its content may change size with no change this pass listens to (a chart drawn again at
     // its new width): a region marked once is watched for that too.
-    if ((more || side) && ro && !watched.has(el)) {
+    if ((more || side || left) && ro && !watched.has(el)) {
       watched.add(el);
       for (var k = el.firstElementChild; k; k = k.nextElementSibling) { ro.observe(k); }
     }
@@ -1698,7 +1815,8 @@ _SHELL_JS = r"""
     for (var i = 0; i < all.length; i++) {
       var e = all[i];
       if ((e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1
-           || e.hasAttribute(MORE) || e.hasAttribute(MORE_X) || e.hasAttribute(CUT) || e.hasAttribute(MARK))
+           || e.hasAttribute(MORE) || e.hasAttribute(MORE_X) || e.hasAttribute(MORE_L) || e.hasAttribute(CUT)
+           || e.hasAttribute(MARK))
           && !e.matches(NOT_REGION)) { cue(e); }
     }
     var hosts = document.querySelectorAll('[' + HOST + ']');
@@ -1941,9 +2059,84 @@ _SHELL_JS = r"""
     var had = document.querySelectorAll('[' + WRAP + ']');
     for (var h = 0; h < had.length; h++) { if (wraps.indexOf(had[h]) < 0) { had[h].removeAttribute(WRAP); } }
   }
+  // **One table frame, in two forms** (LR-D3, R20, R21; the skill's §2 "One shared table frame"
+  // and §8). A box that scrolls sideways is a scroll container on both axes (CSS Overflow 3), and
+  // a sticky header sticks to its nearest one, so a frame that scrolls sideways is its header's
+  // scrollport and that header can never stick to the area's region. Each frame's table is read
+  // against the frame's own width (the table's width never depends on the frame's form or on a
+  // mark this pass sets) and the frame is marked with its form (TBL): "fit", the table no wider
+  // than its frame, which then scrolls neither way and lies in its area's region, its header
+  // sticky to that region (`style.py`, side by side); "x", wider, which scrolls sideways with no
+  // height cap (no vertical region of its own) and a header that is not sticky; "region", wider
+  // in a frame that scrolls down too, its area's one region (`shep-tbl-region`, declared by its
+  // page), its header sticky in it (Compare's box, height-capped by its page, reads so until LR3b
+  // moves it onto the declared form). A
+  // sideways frame holding no focus stop of its own is one (a named region, as the WAI's tables
+  // tutorial draws it), so the keyboard reaches and scrolls it in every browser (TBL_STOP marks
+  // what the pass set, taken back when it fits again). Its rows keep their identity as it
+  // scrolls: the identity column (a row's own header cell, else its first cell) is pinned (PIN)
+  // only while it takes less than half the frame (§2: a pinned column never covers data or takes
+  // most of a narrow screen), its width given to the left cue (PIN_W: content passes under the
+  // pinned column and fades there). The header's room (HEAD_H) is what a row or a fold toggle
+  // focused under a sticky header scrolls clear of (`style.py`'s scroll margins): the header's
+  // height where it sticks, 0 where it does not (R21: the model list's own script set it).
+  var TBL = 'data-shep-tbl', PIN = 'data-shep-tbl-pin', TBL_STOP = 'data-shep-tbl-stop';
+  var PIN_W = '--shep-tbl-pin-w', HEAD_H = '--shep-tbl-head-h';
+  var FOCUS_STOP = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]';
+  function identityOf(row) {
+    for (var i = 0; i < row.cells.length; i++) { if (row.cells[i].matches('th[scope=row]')) { return row.cells[i]; } }
+    return row.cells[0] || null;
+  }
+  function setVar(el, name, value) {
+    if (el.style.getPropertyValue(name) !== value) { el.style.setProperty(name, value); }
+  }
+  function tables() {
+    var all = document.querySelectorAll('.shep-tbl-wrap');
+    for (var i = 0; i < all.length; i++) {
+      var w = all[i], t = w.querySelector(':scope > table');
+      if (!t || !drawn(w)) { continue; }
+      var wide = t.getBoundingClientRect().width > w.clientWidth + 1;
+      var form = !wide ? 'fit' : scrolls(getComputedStyle(w).overflowY) ? 'region' : 'x';
+      if (w.getAttribute(TBL) !== form) { w.setAttribute(TBL, form); }
+      var pin = false, pinW = 0;
+      if (wide) {
+        var body = t.tBodies.length ? t.tBodies[0].rows : [];
+        for (var r = 0; r < body.length; r++) {
+          if (body[r].cells.length < 2 || !drawn(body[r])) { continue; }
+          var id = identityOf(body[r]);
+          if (id && !id.hasAttribute('colspan')) {
+            var width = id.getBoundingClientRect().width;
+            pin = width < w.clientWidth / 2;
+            pinW = pin ? Math.ceil(w.clientLeft + width) : 0;
+          }
+          break;
+        }
+      }
+      if (w.hasAttribute(PIN) !== pin) { w.toggleAttribute(PIN, pin); }
+      setVar(w, PIN_W, pinW + 'px');
+      var th = t.tHead ? t.tHead.querySelector('th') : null, stuck = false;
+      if (th) { var hs = getComputedStyle(th); stuck = hs.position === 'sticky' && hs.top !== 'auto'; }
+      setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');
+      var own = w.hasAttribute(TBL_STOP);
+      var stop = wide && (own || (!w.hasAttribute('tabindex') && !w.querySelector(FOCUS_STOP)));
+      if (stop && !own) {
+        w.setAttribute(TBL_STOP, '');
+        w.setAttribute('tabindex', '0');
+        w.setAttribute('role', 'region');
+        w.setAttribute('aria-label', t.getAttribute('aria-label')
+          || (t.caption ? t.caption.textContent.trim() : '') || 'Table');
+      } else if (!stop && own) {
+        w.removeAttribute(TBL_STOP);
+        w.removeAttribute('tabindex');
+        w.removeAttribute('role');
+        w.removeAttribute('aria-label');
+      }
+    }
+  }
   function layout() {
     orientation();
     fits();
+    tables();
     folds();
     cues();
     seps();
@@ -2125,6 +2318,11 @@ _SHELL_JS = r"""
     .observe(document.documentElement,
       {childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'class']});
   window.addEventListener('resize', update);
+  // **A Details opened or closed lays the page out again** (LR2d): a native disclosure's `open`
+  // changes no class and resizes no box this pass watches, so a region it grew kept no cue (and
+  // one it shrank kept a stale one) until something else moved. `toggle` does not bubble; it is
+  // heard as it passes the document on its way down.
+  document.addEventListener('toggle', function () { update(); }, true);
   // A font arriving redraws text in its own widths: the fit is measured again.
   if (document.fonts && document.fonts.addEventListener) {
     document.fonts.addEventListener('loadingdone', update);
