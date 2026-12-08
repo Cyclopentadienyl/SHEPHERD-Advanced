@@ -129,7 +129,7 @@ from src.webui.components.workspaces import (
     workspace_binding,
 )
 from src.webui.operator_access import operator_access
-from src.webui.shell import page_elem_id, picked, plain_html
+from src.webui.shell import page_elem_id, picked, plain_html, progress_on
 from src.webui.style import (CELL_ROOMY, COL_OPT, FIT, FIT_WANT, FIT_WIDE, NARROW_ATTR, SAYS_NOTHING,
                              SEG_WHOLE, SIDE)
 
@@ -1000,14 +1000,16 @@ def create_datasets_page(ctx: Any) -> None:
                   show_progress="hidden")
 
     def _use(data, name):
+        # Its own line (`use_note`) is declared and kept as drawn: an unexpected error draws
+        # `notify.unexpected_html` there (PLAN §6, "Unexpected errors, as built"; LR3c).
         row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
         if row is None or not row.get("trainable"):
-            return (gr.update(), *ctx.no_nav())
-        return (name, *ctx.go("training"))
+            return (gr.update(), gr.update(), *ctx.no_nav())
+        return (name, gr.update(), *ctx.go("training"))
 
     use.click(_use, inputs=[data_state, selected],
-              outputs=[ctx.training_workspace, *ctx.nav_outputs], show_progress="hidden",
-              **ctx.training_workspace_writes)
+              outputs=[ctx.training_workspace, use_note, *ctx.nav_outputs],
+              **progress_on(use_note), **ctx.training_workspace_writes)
 
     def _to_test(data, name, label, back):
         """**Open in Test ›** or **Back to Test ›**: the version (and, unless Test

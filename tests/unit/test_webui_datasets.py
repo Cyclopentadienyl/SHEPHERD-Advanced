@@ -462,14 +462,22 @@ def test_use_for_training_selects_the_workspace_in_this_session_and_opens_traini
     _serving(monkeypatch, None)
     _demo, ctx, fns = _page()
     use = fns["_use"]
-    assert use.outputs == [ctx.training_workspace, *ctx.nav_outputs]
+    # Its own line (`use_note`) is among its outputs, kept as drawn: the line its progress and an
+    # unexpected error are drawn in (`shell.progress_on`; LR3c).
+    assert _use_outputs(use) == [ctx.training_workspace, "shep-ds-use-note", *ctx.nav_outputs]
     data = dsp.read_datasets()
-    name, outer, inner, shown = use.fn(data, "resampled")
-    assert name == "resampled" and shown == "training"
+    name, note, outer, inner, shown = use.fn(data, "resampled")
+    assert name == "resampled" and note == gr.update() and shown == "training"
     assert outer.selected == "research" and inner.selected == "training"
     # a workspace that is not trainable is not put in the run bar
-    unchanged, *nav = use.fn(data, "scratch_ws")
-    assert unchanged == gr.update() and nav == [gr.update()] * 3
+    unchanged, note, *nav = use.fn(data, "scratch_ws")
+    assert unchanged == gr.update() and note == gr.update() and nav == [gr.update()] * 3
+
+
+def _use_outputs(use):
+    """Use for training's outputs, its own line named by its id."""
+    return [getattr(block, "elem_id", None) if getattr(block, "elem_id", None) == "shep-ds-use-note"
+            else block for block in use.outputs]
 
 
 def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monkeypatch):
@@ -2151,7 +2159,8 @@ def test_a_published_build_selects_its_workspace_and_changes_nothing_served(buil
                  "_redraw", "_use"):
         for fn in (f for f in demo.fns.values() if f.name == name):
             assert ctx.served_model_changed not in fn.outputs, name
-    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+    assert _use_outputs(fns["_use"]) == [ctx.training_workspace, "shep-ds-use-note",
+                                         *ctx.nav_outputs]
 
 
 def test_the_details_list_the_sources_joined_by_digest_to_the_receipts(built, tmp_path,
@@ -2450,7 +2459,8 @@ def test_the_three_views_share_one_workspace_and_no_act_changes_what_is_served()
             assert serving not in source, (module.__name__, serving)
     readers = {fn.name for fn in demo.fns.values() if selected in fn.inputs}
     assert {"_select", "_pick_workspace", "_refresh", "_switch", "_use", "_to_test"} <= readers
-    assert fns["_use"].outputs == [ctx.training_workspace, *ctx.nav_outputs]
+    assert _use_outputs(fns["_use"]) == [ctx.training_workspace, "shep-ds-use-note",
+                                         *ctx.nav_outputs]
 
 
 #: Search, clear and paste in a select of the build form (A18), as a reader types: MONDO's
