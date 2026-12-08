@@ -481,7 +481,8 @@ def test_a_checkpoint_without_a_record_or_of_another_graph_is_refused(trained, r
         prepare_kg_edges_import(registry, other, trained["base"], "kg", "test")
     junk = tmp_path / "junk.pt"
     junk.write_bytes(b"not a checkpoint")
-    with pytest.raises(CohortVersionRefused, match="could not be read as a checkpoint"):
+    with pytest.raises(CohortVersionRefused,
+                       match=r"junk\.pt: the file cannot be read as a checkpoint; Ref: \w+$"):
         prepare_kg_edges_import(registry, data_dir, junk, "kg", "test")
     assert list(registry.iterdir()) == []
 

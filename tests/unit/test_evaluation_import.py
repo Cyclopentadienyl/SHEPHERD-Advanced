@@ -586,6 +586,38 @@ def test_an_import_meeting_a_malformed_source_names_no_case(site, monkeypatch):
     assert _tree(site.registry) == {}
 
 
+def test_a_checkpoint_torch_cannot_read_is_refused_in_our_words_and_logged(site, monkeypatch,
+                                                                           caplog):
+    """LR-S 三 (the recheck of the integration of LR2, RC-LEAK-1, 2026-12-08): a KG edge set
+    whose checkpoint torch refuses says what every refused read says, the exception's kind as
+    its Ref ("the file cannot be read as a checkpoint; Ref: UnpicklingError"), never torch's
+    own text (its "Weights only load failed …", the operand it met, a link to its
+    documentation), which goes to the service log once. Until then the view said "Refused:
+    …/last.pt could not be read as a checkpoint (UnpicklingError: Weights only load failed.
+    In PyTorch 2.6 … https://pytorch.org/…)". (The checkpoint's server path before the words
+    is the registry's naming, a D7 line recorded for Datasets' move, LR4.)"""
+    import logging
+
+    models = _models()  # listed while it still reads, then replaced by a page of markup
+    target = site.demo / "runs" / "gatv2" / BASE_RUN / "checkpoints" / "last.pt"
+    target.write_bytes(b"<!doctype html><html><body>Sign in</body></html>\n")
+    form = ev.ImportForm(ev.KG_EDGES, "demo", checkpoint=site.base_key, role="test",
+                         label="kg-junk")
+    with caplog.at_level(logging.WARNING, logger="src.evaluation.cohort_registry"):
+        preview, refusal = ev.preview_version(form, models, operator_request(monkeypatch))
+    assert preview is None
+    assert refusal.startswith("Refused: ") and refusal.endswith(
+        f"/{BASE_RUN}/checkpoints/last.pt: the file cannot be read as a checkpoint; "
+        "Ref: UnpicklingError. Nothing was written."), refusal
+    for torch_words in ("Weights only", "weights_only", "WeightsUnpickler", "operand", "http",
+                        "pytorch", "torch.load", "(UnpicklingError"):
+        assert torch_words not in refusal, torch_words
+    logged = [x for x in caplog.records if x.name == "src.evaluation.cohort_registry"]
+    assert len(logged) == 1 and logged[0].exc_info, logged
+    assert "Weights only load failed" in str(logged[0].exc_info[1])
+    assert _tree(site.registry) == {}
+
+
 def test_a_refusal_worded_outside_the_known_forms_still_names_no_case_id():
     """M5-3 review ARCH-10 (b), moved with the flow: an unknown wording that names a case id is
     replaced by the problem's case index (D7)."""

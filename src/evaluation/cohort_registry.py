@@ -197,6 +197,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -218,6 +219,8 @@ from src.utils.fingerprint import ReadIdentity
 
 if TYPE_CHECKING:
     from src.kg.artifacts import DatasetRecord
+
+logger = logging.getLogger(__name__)
 
 #: The repository this module is part of. A registry resolving inside it is
 #: refused (D7), and so is a directory below a registry that resolves inside it.
@@ -1374,13 +1377,19 @@ def _read_checkpoint_record(checkpoint: Path) -> Tuple[Any, Any]:
     """The checkpoint at `checkpoint`, one read at its resolved path, and its
     model record (`read_model_record`), or a refusal naming the file.
 
-    A file torch cannot parse as a weights-only checkpoint is named, with
-    torch's error; a file that cannot be read keeps the read's own `OSError`.
+    A file torch cannot parse as a weights-only checkpoint is named in the
+    words every refused read says (`checkpoint_paths.refusal_line`: "<file>:
+    the file cannot be read as a checkpoint; Ref: UnpicklingError"), never
+    torch's text, which goes to the service log here (LR-S 三; until the
+    recheck of the integration of LR2, RC-LEAK-1, 2026-12-08, Datasets ›
+    Evaluation data import showed it whole, a link to torch's documentation
+    included); a file that cannot be read keeps the read's own `OSError`.
     A checkpoint without a model record this build reads is refused for that
     (`ModelRecordError`, a `ValueError`): its view and split are not known.
     """
     from src.models.bundle.record import ModelRecordError, read_model_record
     from src.utils.checkpoint_io import read_checkpoint
+    from src.utils.checkpoint_paths import refusal_line
 
     try:
         read = read_checkpoint(Path(checkpoint).resolve(), map_location="cpu",
@@ -1388,9 +1397,8 @@ def _read_checkpoint_record(checkpoint: Path) -> Tuple[Any, Any]:
     except (OSError, MemoryError):
         raise
     except Exception as exc:  # noqa: BLE001 - torch raises a different type for each kind of junk
-        raise CohortVersionRefused(
-            f"{checkpoint} could not be read as a checkpoint ({type(exc).__name__}: {exc})"
-        ) from exc
+        logger.warning("Checkpoint %s could not be read", checkpoint, exc_info=True)
+        raise CohortVersionRefused(f"{checkpoint}: {refusal_line(exc)}") from exc
     try:
         record = read_model_record(read.checkpoint)
     except ModelRecordError as exc:
