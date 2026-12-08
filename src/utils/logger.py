@@ -36,7 +36,7 @@ Module: src/utils/logger.py
 from __future__ import annotations
 
 import logging
-from typing import IO, Optional
+from typing import IO
 
 #: What every line of a traceback a job script logs starts with
 #: (`JobLogFormatter`): no line a job script prints of its own starts so, so
@@ -63,7 +63,7 @@ class JobLogFormatter(logging.Formatter):
         return marked(super().formatStack(stack_info))
 
 
-def job_logging(fmt: str, *, level: int = logging.INFO, stream: Optional[IO[str]] = None) -> None:
+def job_logging(fmt: str, *, level: int = logging.INFO, stream: IO[str] | None = None) -> None:
     """**A job script's logging set-up**: one handler on `stream` (stderr when
     None) with `fmt` through `JobLogFormatter`, at `level`, as
     ``logging.basicConfig`` sets one up (nothing is done when the root logger

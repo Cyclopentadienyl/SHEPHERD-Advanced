@@ -2038,6 +2038,36 @@ def test_the_place_follows_the_runners_latest_build(built):
     assert bf.settle(bf.JOB, None, None, None, opening=False) == (bf.DETAILS, None)
 
 
+def test_a_refusal_printed_after_a_traceback_is_the_builds_reason_alone():
+    """The planner, 2026-12-08: a traceback in a job's output is one line in its tail
+    (`training_manager.OutputTail`, R-INT1-2), so `build_reason` met that line, not a
+    traceback, and joined it with the refusal the child printed after it ("An unexpected
+    error, … Ref: UnpicklingError Not imported: …"). The refusal printed after it is the
+    reason alone, as it was when the tail held the traceback; with nothing after it, the
+    one line is; a record an older service kept with the traceback itself gives its last
+    line, as before. Read through the runner's own tail and failure words."""
+    from src.api.services import training_manager as tm
+
+    job = "package_import-20261208-071500-abc123"
+    tail = tm.OutputTail(job)
+    output = ["2026-12-08 07:15:00,100 - scripts.import_package - INFO - Reading the package",
+              "2026-12-08 07:15:01,200 - scripts.import_package - WARNING - unreadable checkpoint",
+              f"{tm.TRACEBACK_MARK}{tm.TRACEBACK_HEAD}",
+              f'{tm.TRACEBACK_MARK}  File "/srv/secret/loader.py", line 3, in load',
+              f"{tm.TRACEBACK_MARK}_pickle.UnpicklingError: invalid load key, '<' at /srv/secret/x.pt",
+              "Not imported: the package's model.pt cannot be read as a checkpoint."]
+    kept = [line for raw in output for line in tail.feed(raw)] + tail.close()
+    assert kept[-2] == tm.unexpected_output_line(job, "UnpicklingError"), kept
+    message = "Process exited with code 1\n\n--- Last output ---\n" + "\n".join(kept)
+    assert bf.build_reason(message) == ("Not imported: the package's model.pt cannot be read as "
+                                        "a checkpoint.")
+    alone = "Process exited with code 1\n\n--- Last output ---\n" + "\n".join(kept[:-1])
+    assert bf.build_reason(alone) == tm.unexpected_output_line(job, "UnpicklingError")
+    older = ("x\n\n--- Last output ---\nTraceback (most recent call last):\n  File \"a\"\n"
+             "ValueError: bad\nNot built: the selection is empty.")
+    assert bf.build_reason(older) == "Not built: the selection is empty."
+
+
 def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(built, monkeypatch):
     """B4: a failed build's place leads with "✕ Not built: <its first sentence>", says that
     nothing was published and that the form keeps its values, its long reason, the stage it

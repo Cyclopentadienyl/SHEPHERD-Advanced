@@ -4903,7 +4903,7 @@ def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standar
             acts = stop["acts"]
             assert [k["id"] for k in acts] == ["gw-start", "gw-cont", "gw-export"]
             assert all(b["t"] >= a["b"] - 0.5 and abs(b["l"] - acts[0]["l"]) <= 0.5
-                       for a, b in zip(acts, acts[1:])), (name, acts)
+                       for a, b in zip(acts, acts[1:], strict=False)), (name, acts)
     wide = seen["baseline"]
     assert not wide["marks"]["acts"] and not wide["marks"]["search"], wide["marks"]
     assert len({round(k["t"]) for k in wide["acts"]}) == 1, wide["acts"]

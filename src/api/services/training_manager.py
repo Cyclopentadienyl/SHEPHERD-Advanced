@@ -246,13 +246,24 @@ _CHAINED = ("During handling of the above exception, another exception occurred:
 _RAISED = re.compile(r"([A-Za-z_][\w.]*)(?::|\s*$)")
 
 
-def unexpected_output_line(job_id: str, raised: Optional[str]) -> str:
+#: The words that lead `unexpected_output_line`'s line, up to the job's id.
+_UNEXPECTED_LEAD = (f"{UNEXPECTED_IN_LOG[:1].upper()}{UNEXPECTED_IN_LOG[1:]} with this job's "
+                    "whole output (job ")
+
+
+def unexpected_output_line(job_id: str, raised: str | None) -> str:
     """The one line a traceback in a job's output becomes in its tail: the
     shared words for an unexpected error (`UNEXPECTED_IN_LOG`), where the
     whole output is (the service log, under the job's id: never a path) and
     the exception's type as the reference, never its message."""
-    words = f"{UNEXPECTED_IN_LOG[:1].upper()}{UNEXPECTED_IN_LOG[1:]} with this job's whole output"
-    return f"{words} (job {job_id})" + (f"; Ref: {raised}" if raised else "")
+    return f"{_UNEXPECTED_LEAD}{job_id})" + (f"; Ref: {raised}" if raised else "")
+
+
+def is_unexpected_output_line(line: str) -> bool:
+    """Whether a line of a job's tail is the one line a traceback became
+    (`unexpected_output_line`), so a reader of the tail tells it from the
+    job's own words printed after it (`build_form.build_reason`)."""
+    return line.strip().startswith(_UNEXPECTED_LEAD)
 
 
 class OutputTail:
@@ -293,10 +304,10 @@ class OutputTail:
         self.block = False
         self.logged = False
         self.group = False
-        self.raised: Optional[str] = None
+        self.raised: str | None = None
         self.after = False
 
-    def _said(self) -> List[str]:
+    def _said(self) -> list[str]:
         line = unexpected_output_line(self.job_id, self.raised)
         self.block, self.logged, self.group, self.raised, self.after = False, False, False, None, False
         return [line]
@@ -322,7 +333,7 @@ class OutputTail:
         self.raised = found.group(1).rsplit(".", 1)[-1] if found else None
         self.after = True
 
-    def feed(self, line: str) -> List[str]:
+    def feed(self, line: str) -> list[str]:
         """The tail's lines for one line of output (none while a traceback is
         read; its one line once the program's own next line comes)."""
         if line.startswith(TRACEBACK_MARK):
@@ -343,7 +354,7 @@ class OutputTail:
         self._read(line)
         return []
 
-    def close(self) -> List[str]:
+    def close(self) -> list[str]:
         """The tail's last line, when the output ended inside a traceback."""
         return self._said() if self.block else []
 
@@ -4273,6 +4284,7 @@ __all__ = [
     "READING_ATTEMPTS",
     "SETTINGS_APPLIED_MEANWHILE",
     "TrainingManager",
+    "is_unexpected_output_line",
     "job_records_directory",
     "start_from_one_reading",
     "training_manager",

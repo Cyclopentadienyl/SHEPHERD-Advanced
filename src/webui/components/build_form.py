@@ -79,7 +79,12 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tup
 import gradio as gr
 
 from src.api.services import packages, workspace_builds
-from src.api.services.training_manager import INPUTS_WORKSPACES_ROOT, training_manager
+from src.api.services.training_manager import (
+    INPUTS_WORKSPACES_ROOT,
+    TRACEBACK_HEAD,
+    is_unexpected_output_line,
+    training_manager,
+)
 from src.config import server_settings
 from src.config.kg_sources import SOURCE_ROLES
 from src.webui.components import renderers as r
@@ -517,8 +522,13 @@ _LAST_OUTPUT = "\n\n--- Last output ---\n"
 def build_reason(message: Any) -> str:
     """**Why a build failed, in the build's own words**: the runner keeps the child's last
     output (`TrainingManager._failure_text`), and the build's last words there are its
-    refusal (`BuildRefused`, the ontology selection's, a traceback's last line), after its
-    log lines; else the runner's own first line ("Process exited with code 1")."""
+    refusal (`BuildRefused`, the ontology selection's), after its log lines; else the runner's
+    own first line ("Process exited with code 1"). **A traceback in that output** is one line
+    in the tail (`training_manager.OutputTail`: the shared words, the job's id, the
+    exception's type): a refusal the child printed after it is the reason alone, and with
+    nothing after it that one line is (the planner, 2026-12-08: the tail's rule had made this
+    the one line joined with the refusal). A record an older service kept may still hold the
+    traceback itself: its last line, as before."""
     first, _sep, tail = str(message or "").partition(_LAST_OUTPUT)
     block: List[str] = []
     for line in reversed(tail.splitlines()):
@@ -529,7 +539,10 @@ def build_reason(message: Any) -> str:
             continue
         block.append(text)
     block.reverse()
-    if any(line.startswith("Traceback (most recent call last)") for line in block):
+    said = [at for at, line in enumerate(block) if is_unexpected_output_line(line)]
+    if said:
+        block = block[said[-1] + 1:] or block[said[-1]:]
+    elif any(line.startswith(TRACEBACK_HEAD) for line in block):
         block = block[-1:]
     return " ".join(block) or first.strip()
 

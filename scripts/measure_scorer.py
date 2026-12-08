@@ -297,7 +297,7 @@ from src.evaluation.caveats import COHORT_ARGUMENT_HELP, SPLIT_ARGUMENT_HELP
 from src.evaluation.cohort import GENERATED_SPLITS, CohortProvenance, resolve_cohort
 from src.evaluation.cohort_registry import RANKS_FILE, REPORT_FILE, cohort_version_block
 from src.utils import training_device
-from src.utils.checkpoint_paths import refusal_line
+from src.utils.checkpoint_paths import refusal_line  # noqa: E402 - after the path set-up, as the imports beside it
 from src.utils.gpu_lock import take_gpu_lock
 from src.utils.interrupts import interrupt_deferred
 
