@@ -2070,13 +2070,14 @@ _SHELL_JS = r"""
   // height cap (no vertical region of its own) and a header that is not sticky; "region", wider
   // in a frame that scrolls down too, its area's one region (`shep-tbl-region`, declared by its
   // page), its header sticky in it (Compare's box, height-capped by its page, reads so until LR3b
-  // moves it onto the declared form). A
+  // moves it onto the declared form). A wider table in a frame that does not scroll sideways
+  // itself (a page's `overflow: visible`) takes no form: its area's region scrolls it. A
   // sideways frame holding no focus stop of its own is one (a named region, as the WAI's tables
   // tutorial draws it), so the keyboard reaches and scrolls it in every browser (TBL_STOP marks
-  // what the pass set, taken back when it fits again). Its rows keep their identity as it
-  // scrolls: the identity column (a row's own header cell, else its first cell) is pinned (PIN)
-  // only while it takes less than half the frame (§2: a pinned column never covers data or takes
-  // most of a narrow screen), its width given to the left cue (PIN_W: content passes under the
+  // what the pass set, taken back when it fits again and holds no focus). Its rows keep their
+  // identity as it scrolls: the identity column (a row's own header cell, else its first cell)
+  // is pinned (PIN) only while it takes less than half the frame (§2: a pinned column never
+  // covers data or takes most of a narrow screen), its width given to the left cue (PIN_W: content passes under the
   // pinned column and fades there). The header's room (HEAD_H) is what a row or a fold toggle
   // focused under a sticky header scrolls clear of (`style.py`'s scroll margins): the header's
   // height where it sticks, 0 where it does not (R21: the model list's own script set it).
@@ -2095,11 +2096,22 @@ _SHELL_JS = r"""
     for (var i = 0; i < all.length; i++) {
       var w = all[i], t = w.querySelector(':scope > table');
       if (!t || !drawn(w)) { continue; }
-      var wide = t.getBoundingClientRect().width > w.clientWidth + 1;
-      var form = !wide ? 'fit' : scrolls(getComputedStyle(w).overflowY) ? 'region' : 'x';
-      if (w.getAttribute(TBL) !== form) { w.setAttribute(TBL, form); }
-      var pin = false, pinW = 0;
+      var wide = t.getBoundingClientRect().width > w.clientWidth + 1, form = 'fit';
       if (wide) {
+        // Whether the frame itself scrolls sideways, read with the fit form's `clip` off (the one
+        // form that sets its overflow). A frame its page draws `overflow: visible` scrolls nothing
+        // of its own: its table spills into its area's region, which scrolls it (the Models tree,
+        // Datasets' table, Diagnosis' drawer tree, until their pages move: LR3b, LR4), so it takes
+        // no form, pin or focus stop, and its header keeps sticking to that region.
+        if (w.getAttribute(TBL) === 'fit') { w.removeAttribute(TBL); }
+        var fs = getComputedStyle(w);
+        form = !scrolls(fs.overflowX) ? '' : scrolls(fs.overflowY) ? 'region' : 'x';
+      }
+      var sideways = form !== 'fit' && form !== '';
+      if (!form) { if (w.hasAttribute(TBL)) { w.removeAttribute(TBL); } }
+      else if (w.getAttribute(TBL) !== form) { w.setAttribute(TBL, form); }
+      var pin = false, pinW = 0;
+      if (sideways) {
         var body = t.tBodies.length ? t.tBodies[0].rows : [];
         for (var r = 0; r < body.length; r++) {
           if (body[r].cells.length < 2 || !drawn(body[r])) { continue; }
@@ -2117,15 +2129,18 @@ _SHELL_JS = r"""
       var th = t.tHead ? t.tHead.querySelector('th') : null, stuck = false;
       if (th) { var hs = getComputedStyle(th); stuck = hs.position === 'sticky' && hs.top !== 'auto'; }
       setVar(w, HEAD_H, (stuck ? t.tHead.offsetHeight : 0) + 'px');
-      var own = w.hasAttribute(TBL_STOP);
-      var stop = wide && (own || (!w.hasAttribute('tabindex') && !w.querySelector(FOCUS_STOP)));
-      if (stop && !own) {
+      var added = w.hasAttribute(TBL_STOP);
+      var stop = sideways && (added || (!w.hasAttribute('tabindex') && !w.querySelector(FOCUS_STOP)));
+      if (stop && !added) {
         w.setAttribute(TBL_STOP, '');
         w.setAttribute('tabindex', '0');
         w.setAttribute('role', 'region');
         w.setAttribute('aria-label', t.getAttribute('aria-label')
           || (t.caption ? t.caption.textContent.trim() : '') || 'Table');
-      } else if (!stop && own) {
+      } else if (!stop && added && !w.contains(document.activeElement)) {
+        // Taken back only once the focus is elsewhere (LR-D2: a reflow never loses the focus): a
+        // frame that comes to fit while it holds the focus keeps its stop until the focus leaves,
+        // and that `focusout` lays the page out again (below).
         w.removeAttribute(TBL_STOP);
         w.removeAttribute('tabindex');
         w.removeAttribute('role');
@@ -2323,6 +2338,12 @@ _SHELL_JS = r"""
   // one it shrank kept a stale one) until something else moved. `toggle` does not bubble; it is
   // heard as it passes the document on its way down.
   document.addEventListener('toggle', function () { update(); }, true);
+  // **The focus leaving a table frame the pass made a focus stop** lays the page out again, so a
+  // frame that came to fit while it held the focus gives its stop back then (`tables()`).
+  document.addEventListener('focusout', function (e) {
+    var el = e.target;
+    if (el && el.closest && el.closest('[' + TBL_STOP + ']')) { update(); }
+  }, true);
   // A font arriving redraws text in its own widths: the fit is measured again.
   if (document.fonts && document.fonts.addEventListener) {
     document.fonts.addEventListener('loadingdone', update);

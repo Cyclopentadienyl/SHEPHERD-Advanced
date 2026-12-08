@@ -4927,6 +4927,27 @@ const TABLES = `<div class="gradio-container"><main class="contain"><div class="
    <tbody>${Array.from({ length: 40 }, (_, i) => `<tr><th scope="row">Field ${i}</th>${Array.from({ length: 7 }, (_, j) => cell(`value ${i}.${j}`)).join('')}</tr>`).join('')}</tbody></table></div>
  </div>
 </div></main></div>`;
+// A sideways frame with no focus stop of its own between two buttons, in a window it is wider than
+// until the window widens (its cells kept on one line, so the widths hold in any font).
+const nowrapRows = (n, cols, id) => Array.from({ length: n }, (_, i) => `<tr><td>${id(i)}</td>${
+  Array.from({ length: cols }, (_, j) => `<td style="white-space: nowrap">${(0.4 + j / 100).toFixed(4)} value</td>`).join('')}</tr>`).join('');
+const FOCUS = `<div class="gradio-container"><main class="contain"><div class="row" style="padding: 16px">
+ <div class="column shep-panel" id="fs-panel" style="flex: 1 1 0">
+  <button class="lg secondary" id="fs-before">Before</button>
+  ${html(`<div class="shep-tbl-wrap" id="fs-frame"><table class="shep-tbl" aria-label="Results">${head(12, 'Result')}
+   <tbody>${nowrapRows(4, 12, (i) => `run ${i}`)}</tbody></table></div>`)}
+  <button class="lg secondary" id="fs-after">After</button>
+ </div></div></main></div>`;
+// A frame its page draws overflow: visible (the Models tree, Datasets' table, Diagnosis' drawer tree
+// until their pages move, LR3b and LR4) in a panel body that scrolls both ways, its table wider.
+const VISIBLE = `<style>#vs-bd .shep-tbl-wrap { overflow: visible; }</style>
+<div class="gradio-container"><main class="contain"><div class="row lr-page" id="lr-vis">
+ <div class="column shep-panel" id="vs-panel"><div class="shep-panel-hd"><h2>Models</h2></div>
+  <div class="column shep-panel-bd" id="vs-bd">
+   ${html(`<div class="shep-tbl-wrap" id="vs-frame"><table class="shep-tbl" aria-label="Models">${head(16, 'Model')}
+    <tbody>${nowrapRows(60, 16, (i) => `model ${i}`)}</tbody></table></div>`)}
+  </div></div>
+</div></main></div>`;
 const SWEEP = 48;
 const frames = (page, n = 2) => page.evaluate((k) => new Promise((done) => { let i = 0;
   const f = () => (++i >= k ? done() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
@@ -5033,6 +5054,49 @@ const UNIT = () => {
     w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; });
   await frames(tp, 3);
   if (shots) { await tp.screenshot({ path: path.join(shots, 'tables-middle.png') }); }
+  await tp.close();
+
+  // **The frame's own stop keeps the focus as its table comes to fit** (LR-D2: a reflow never loses
+  // the focus): reached by Tab at 700 px, the window widened to 1850 px; the stop stays while the
+  // frame holds the focus and is given back once Tab moves the focus on (the pass's own focusout:
+  // nothing else lays the page out then).
+  const fp = await ctx.newPage();
+  await fp.setViewportSize({ width: 700, height: 720 });
+  await fp.setContent(doc(FOCUS));
+  await pass(fp); await pass(fp);
+  const held = () => fp.evaluate(() => { const w = document.getElementById('fs-frame'), a = document.activeElement;
+    return { form: w.getAttribute('data-shep-tbl'), tab: w.getAttribute('tabindex'), role: w.getAttribute('role'),
+             active: a ? a.id || a.tagName : null }; });
+  out.focus = { narrow: await held() };
+  await fp.focus('#fs-before');
+  await fp.keyboard.press('Tab');
+  out.focus.tabbed = await held();
+  await fp.setViewportSize({ width: 1850, height: 720 });
+  await pass(fp); await pass(fp);
+  out.focus.widened = await held();
+  await fp.keyboard.press('Tab');
+  await frames(fp, 4);
+  out.focus.left = await held();
+  await fp.close();
+
+  // **A frame its page draws overflow: visible takes no sideways form**: its panel body scrolls it,
+  // its header stays sticky there, and the pass adds no stop or pin to a frame that scrolls nothing.
+  const vp = await ctx.newPage();
+  await vp.setContent(doc(VISIBLE));
+  await pass(vp); await pass(vp);
+  out.visible = await vp.evaluate(async () => {
+    const w = document.getElementById('vs-frame'), g = document.getElementById('vs-bd'), t = w.querySelector('table');
+    const th = t.tHead.rows[0].cells[1];
+    const res = { wide: t.getBoundingClientRect().width > w.clientWidth + 1, form: w.getAttribute('data-shep-tbl'),
+                  tab: w.getAttribute('tabindex'), role: w.getAttribute('role'), pin: w.hasAttribute('data-shep-tbl-pin'),
+                  head: getComputedStyle(th).position };
+    g.scrollTop = 300;
+    await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)));
+    const q = th.getBoundingClientRect(), r = g.getBoundingClientRect();
+    const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    return { ...res, at: Math.round(q.top - (r.top + g.clientTop)), drawn: !!hit && th.contains(hit), scrolled: g.scrollTop };
+  });
+  if (shots) { await vp.screenshot({ path: path.join(shots, 'visible-scrolled.png') }); }
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -5154,6 +5218,18 @@ def test_a_regions_edge_never_leaves_a_sliver_keeps_a_unit_together_and_frames_i
         lines.append(f"an identity column of half the frame or more is pinned: {wide2}")
     if own["overflowY"] not in ("auto", "scroll") or not (abs(stuck["tb-own"]["at"]) <= 1 and stuck["tb-own"]["drawn"]):
         lines.append(f"the frame declared its area's region does not scroll with its header in it: {own} {stuck['tb-own']}")
+    focus = seen["focus"]
+    if focus["narrow"]["form"] != "x" or focus["narrow"]["tab"] != "0" or focus["tabbed"]["active"] != "fs-frame":
+        lines.append(f"the sideways frame with no stop of its own is not one Tab reaches: {focus}")
+    if focus["widened"]["form"] != "fit" or focus["widened"]["active"] != "fs-frame" or focus["widened"]["tab"] != "0":
+        lines.append(f"the frame that came to fit while it held the focus lost the focus or its stop: {focus['widened']}")
+    if focus["left"]["active"] != "fs-after" or focus["left"]["tab"] is not None or focus["left"]["role"] is not None:
+        lines.append(f"the stop of a frame that fits is not given back once the focus left it: {focus['left']}")
+    vis = seen["visible"]
+    if not vis["wide"] or vis["form"] in ("x", "region") or vis["tab"] is not None or vis["role"] is not None or vis["pin"]:
+        lines.append(f"a frame its page draws overflow: visible took a sideways form, a stop or a pin: {vis}")
+    if vis["head"] != "sticky" or not (vis["scrolled"] > 0 and abs(vis["at"]) <= 1 and vis["drawn"]):
+        lines.append(f"a frame its page draws overflow: visible lost its header from its region: {vis}")
     assert not lines, "\n".join(lines)
 
 
