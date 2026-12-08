@@ -458,7 +458,7 @@ def test_every_start_carries_the_selects_it_uses_and_a_pick_keeps_every_choice()
     assert test_start.inputs[4] is by_id["shep-test-model-run"]
     assert test_start.inputs[5] is by_id["shep-test-model"]
     pick = named("_on_dataset", fp)
-    assert pick.targets == [(by_id["ft_dataset"]._id, "blur")]
+    assert pick.targets == [(shell.picked(by_id["ft_dataset"]).__self__._id, "change")]
     assert pick.trigger_mode == "multiple"
 
 

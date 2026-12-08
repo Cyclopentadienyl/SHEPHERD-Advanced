@@ -625,14 +625,56 @@ refusals are never kept, and pages poll their lists. Regressions, each failing o
 `test_finetune_children.py::test_a_parent_read_refused_says_no_loader_text_and_no_server_path`,
 `test_webui_model_list.py::test_a_refused_checkpoint_read_says_its_type_on_test_and_in_a_parents_check` (Test's model
 line and Continue's parent check) and
-`test_checkpoint_paths.py::test_a_refused_reads_text_is_logged_once_for_each_state_of_the_file`. **Open, for the owner
-or the planner (R-INT1-2): a job's own output tail.** `scripts/measure_scorer.py`'s `UnparseableCheckpoint` prints
+`test_checkpoint_paths.py::test_a_refused_reads_text_is_logged_once_for_each_state_of_the_file`. **A job's own output
+tail (R-INT1-2), decided by the planner under LR-S 三 (2026-12-08)**, which names Details ("非預期例外不得直接將原始錯誤文字
+透過 toast、頁尾或 Details 顯示給所有人", "原始例外留在適當的服務日誌", "不能只把原始錯誤搬進 Details，當成已遮蔽", "不把可預期的驗證失敗全部改成泛用錯
+誤；具體且安全的修正指引應保留"). Until then `scripts/measure_scorer.py`'s `UnparseableCheckpoint` printed
 "measure_scorer: refused: <path> could not be parsed as a weights-only checkpoint (<type>: <torch's text>)", and a job
-script's unexpected error prints its traceback; the last 20 lines reach the job's `error_message`
-(`TrainingManager._failure_text`) and its card's "Last output" (Test, Training, Fine-tune), paths redacted, text not.
-Test's list says the type only; a Test job's own output does not. Whether a job's output tail is a log surface a
-reader may see (LR-S 三 names Details), or each job script words its refusals as `refusal_line` does and keeps its
-tracebacks out of the tail, is not decided here: one script's line changed alone would leave the tracebacks.)*
+script's unexpected error its traceback; the last 20 lines reached the job's `error_message`
+(`TrainingManager._failure_text`), the API's views of the job and the cards' "Last output" (Test, Training, Fine-tune),
+paths redacted, text not. *Built 2026-12-08 on wt/lr2g:* **one rule where the output is read**, the job runner's
+`_drain`, which feeds the tail every reader takes (`_Job.tail`: `_failure_text`, `get_log`, the pages through them):
+`training_manager.OutputTail` keeps the job's own lines as they come (a running job's progress reads at once; its
+refusals, `<script>: refused: <plain words>`, keep their specific guidance) and turns a Python traceback, from
+"Traceback (most recent call last):" to its exception line and what follows that line until the program's own next
+line (a chain, a message on more lines), into one line in the shared words for an unexpected error:
+"An unexpected error, written to the service log with this job's whole output (job <job id>); Ref: <Type>"
+(`response_models.UNEXPECTED_IN_LOG`, the last exception's type only, no path). **The whole output is the service
+log's:** `_drain` writes every line, whole, to the service log at INFO as "[<kind> <job id>] <line>" (at debug until
+then, so it was kept nowhere but the tail). **The scripts' lines of the same root:** `UnparseableCheckpoint` says
+"<path>: the file cannot be read as a checkpoint; Ref: UnpicklingError" (`checkpoint_paths.refusal_line`), torch's
+text nowhere in the job's output (its stderr is that output; it stays chained for an in-process caller); train_model's
+"Training failed: <the exception's text>" before its traceback is "Training failed". The job scripts' other refusal
+lines with an exception's text name an OS error's words or a program's own (a configuration's read, a record's write,
+the packages' `strerror`), not a loader's, and stay. **Found outside the tail, recorded (not this item's):**
+`cohort_registry._read_checkpoint_record` refuses a KG edge set's checkpoint torch cannot parse as "<path> could not
+be read as a checkpoint (<type>: <torch's text>)", which Datasets › Evaluation data import shows in process (not a
+job); it would say `refusal_line`'s words, its text logged (the planner, or Datasets' move in LR4). Regressions, each
+failing on f7984f7 (the runner and the scripts as at f660010):
+`test_job_slots.py::test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log` (a training job that
+dies with a chained traceback holding a device, an address, markup and a server path, and a test run's measure_scorer
+refusal then an out-of-memory traceback: the tail, `error_message`, the status the API returns, Training's banner and
+Test's card hold the job's own lines and the one line with the type; the service log every line),
+`::test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends`,
+`test_measure_scorer_program.py::test_a_checkpoint_that_does_not_parse_is_refused_naming_it` (five kinds of junk: the
+type only, torch's text in neither stream) and `test_train_base_stage.py`'s failed-run message. Left to the pages
+that move (LR3a, LR4): Training's "Last error printed" reads the last ERROR line ("Training failed") rather than the
+one line, and `build_form.build_reason`'s traceback branch no longer meets a traceback.)*
+*(Done 2026-12-08 on wt/lr2g, the review of lane G, LR2G-TAIL-1 and -2: **where a logged traceback ends.** A job
+script that logged a traceback (`exc_info`) and went on printed its own words after it, and the tail held them as the
+exception's message: `package_transfer`'s warning about a checkpoint torch cannot read swallowed export's and import's
+"Not exported: …" / "Not imported: …", and the tail and `error_message` held only the one line. The six job scripts now
+set their logging up in one place (`src/utils/logger.job_logging`, the reserved home's job part, each with its own
+format): `JobLogFormatter` draws every line of a logged traceback after `TRACEBACK_MARK` ("| "), and `OutputTail` ends
+such a block at the first line without the mark, whatever the script prints next. An interpreter's traceback keeps the
+rule above; an exception group is one too (Ref: its type), and the program's own next line is a record in the job
+scripts' exact formats or a script's name first, so a message line that merely starts with "ERROR:" stays the
+message's. train_model logs torch.compile's failure by its kind, its text in the traceback under it. Regressions:
+`test_package_export.py::test_a_refusal_printed_after_a_logged_traceback_stays_in_the_jobs_tail` (the real export
+command, its loader raising a text with a device, an address, markup and a path; fails on `80b0f7d`: the refusal
+dropped) and `test_job_slots.py`'s marked block, exception group and ERROR-led message line, and every job script on
+`job_logging`. Left to Datasets' move (LR4): `build_form.build_reason` joins the one line and a refusal printed after
+it, where it would take the refusal; a package job's page reads its recorded words first.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -947,6 +989,70 @@ the item that finds it.
   sends nothing, while every pick stays one event
   (`test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick`); LR3a confirms Training. Neither is built
   yet.)*
+  *(Done 2026-12-08 on wt/lr2g, G1 with it; G2 is not this lane's. **The shell holds no draw floor:**
+  `style.STACK_FLOOR_WIDTH`, the width the layout pass wrote for the frame (`FLOOR_VAR`) and the frame's `min-width`
+  are gone, side by side the frame is the window's height (`100vh`, not `max(100vh, 720px)`), and `shell.area()`
+  decides every mark on the window's own size; `FLOOR_WIDTH` only says where side by side is tried. **How a page that
+  has not moved keeps its floor:** the shell keeps none and no list of pages; what remains is the page's own code,
+  drawn as it writes it: its `--shep-panel-min` (which decides side by side and is never a draw floor) and, stacked,
+  any minimum its own content sets (a cell kept on one line, a table's columns), where the document scrolls sideways
+  around that page alone until it moves (LR3, LR4). Measured at first use, every page stacks at 640 and 320 CSS px
+  with no sideways scroll and is side by side at 1280 × 640 with the document still. **The header** (O1, LR2h's list):
+  the brand's reserved px width (`style.BRAND_WIDTH`) is its width as drawn (`--shep-brand-w`, the header pass's
+  measure), the brand takes a line of its own where one line cannot hold it with the area switch, the chips their
+  wrapped line whole where it cannot hold them beside Settings (`shep-chips-alone`, a chip's words wrapping there
+  instead of ending in an ellipsis), and the area switch, Settings,
+  the research tabs (`min-height` at the compact line height) and row 1 grow with their words; the chips' cap is
+  22.5rem and their words' line the compact line height. **G1:** one rule in `style.SHELL_CSS`, a select's option
+  list (Gradio's `.options`) drawn only while the focus is in its select (`:focus-within`): no script, no event, no
+  value or focus changed; Gradio's own `aria-expanded` is left as Gradio sets it. **The walk:** `open` waits for the
+  page to hold still before it clicks a tab (the header reflows with the window now), and `floor` holds every
+  window at its own size (frame no larger than the window, side by side no taller; no sideways document scroll; side
+  by side no document scroll; nothing fixed or sticky over half the window), `effective_size` and `at_floor` are gone,
+  and test_webui_shell.py's old 6817–6823 is `test_the_floor_rule_holds_every_window_at_its_own_size`. Regressions,
+  failing at `f660010`: `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height`,
+  `test_the_header_holds_its_words_at_the_browsers_doubled_text_size`,
+  `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select`,
+  `test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select`. The gate's lines before and after: LR1_FINDINGS,
+  "The LR2g lane".)*
+  *(Done 2026-12-08 on wt/lr2g: **G2**, in `shell.picked` alone. Gradio 6.30's single-select Dropdown ends a pick by
+  blurring its own box (inside an option's mousedown, or in the microtasks of the Enter that chose) and sends the same
+  `blur` for a focus that chose nothing; its `select` misses a pick by keys, and its `change` follows the server's
+  writes and misses the value chosen again, so no Gradio event alone is the pick. The shell's head script
+  (`shell.PICKS_HEAD`, part of `SHELL_HEAD`; listeners in the capture phase, no event stopped, nothing Gradio draws
+  or keeps changed) arms the box an option's mousedown or an Enter is in until that task ends and records its blur
+  while armed as a pick; `picked(select)` gives the select, once, a hidden number and a blur step that runs in the
+  browser alone (no request), counting the blur in it only when the script recorded a pick, and returns the number's
+  change: one request per pick (an option clicked; one reached with the arrow keys, or put first by a typed filter,
+  and taken with Enter; the value already chosen chosen again), none for Tab, a filter left with Tab, Escape then
+  Tab, a click elsewhere or the server's write. A page served without the dashboard's head counts every blur, as
+  before. No page changed: the 22 selects wired through `picked` take it. Regressions, failing on `f7984f7`
+  (`picked` as at `f660010`):
+  `test_one_pick_of_a_select_is_one_request_and_the_pages_write_is_none` (ten acts, with `PICKS_HEAD`) and
+  `test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick` (the wiring); the shared UI walk's two
+  `tab-reach` lines on Training's Continue drawer are gone (LR1_FINDINGS, "The LR2g lane, second assignment"). LR3a
+  confirms Training. **Recorded for Diagnosis' move (LR4), not fixed here:** its own head script
+  (`diagnosis_panel.INPUTS_HEAD`) counts every `focusout` of the Reference cohort as an edit of the inputs (its copy
+  of "the blur is the choice"), so Tab passing that select still hides a shown answer by the page's answer gate,
+  now with no request; it would count the pick the shell records instead.)*
+  *(Done 2026-12-08 on wt/lr2g, the review of lane G: **the shell cuts nothing a page draws** (LR2G-CUT-1). With the
+  floor gone, Gradio's own `.gradio-container` (`overflow: hidden`) and the shared panel (`.shep-panel`, hidden for its
+  corners) cut what a page that has not moved still lays out wider than the window, out of reach where `f660010`
+  scrolled sideways to it: Training's Run name, Start's reason and Details, Models' Export and Clear, Datasets'
+  "Settings › Data locations", Settings' runtime stop. Stacked, both now draw their overflow (`style.SHELL_CSS`'s
+  `STACK` block); the frame stays the window's width, so the document scrolls sideways around such a page alone,
+  by what its own content needs, until it moves. Measured at first use: Training 17, 195 and 337 px at 640, 462 and
+  320 CSS px, Diagnosis 20 and 91 px at 462 and 320, Models 92 px at 320, every other page none. A frame taking its
+  content's `min-content` width, the review's suggestion, was measured and not taken: it widened Fine-tune, Settings
+  and Datasets at 320 (by 71, 18 and 45 px) where nothing overflows, and missed most of Training's (its frame 586
+  px, its content 657). **The proof** (LR2G-GATE-1): `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height`
+  asks the frame's part of `floor`, `region-nested`, `reflow-keeps`, the header, and a check that no box of the shell
+  (the frame or a shared panel) cuts a control or a line of words anywhere (`_CUT_JS`), at 1280 × 540 too
+  (LR2G-A11Y-1); the gate's `page-sideways`, `in-view`, `clipped`, `narrow-box` and `overlap` at the same stops are the
+  pages' own, listed by step in LR1_FINDINGS, "The LR2g lane, the review's fixes". The note above said the document
+  scrolled sideways around such a page and that every page stacked at 640 and 320 CSS px with no sideways scroll: at
+  `80b0f7d` the frame cut what ran past it, so neither held, and the measure saw no scroll for that reason. §3.1's LR-D6 row still names
+  `STACK_FLOOR_WIDTH` and §3.3's OWN-SW5 record is superseded: left to the integrator.)*
 - **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
   theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
   browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted

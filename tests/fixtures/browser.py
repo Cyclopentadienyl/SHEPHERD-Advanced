@@ -84,16 +84,13 @@ of the page's own requests has been asked or answered for ten frames in a row,
 and for at least as long as ten frames take at 60 a second (a page's opening
 chain is idle for an instant between two of its events; the shell timers'
 polls, which tick whatever the page shows, neither start nor end that
-window: `QUEUE_JS`' ``held``). **The display
-floor** (`floor_size`, `effective_size`, `at_floor`; the owner's decisions of
-2026-11-23 and R-ARR, D11 of 2026-11-24): the floor of the arrangement a
-window takes, the display floor where a window wider than tall tries side by
-side (at least `style.FLOOR_WIDTH` wide) and `style.STACK_FLOOR_WIDTH` wide
-with no height floor where it stacks; the walk's windows are at or above it
-but one, which is drawn as at the floor (``check``'s ``floor``: the page's
-panels side by side as drawn, the arrangement the layout pass claims, the
-frame, the document's scroll), and ``in-view`` and ``sideways-scroll`` hold
-at or above it.
+window: `QUEUE_JS`' ``held``). **The display floor** (`floor_size`; the
+owner's decisions of 2026-11-23 and R-ARR, D11 of 2026-11-24) is where a
+window wider than tall starts to try side by side; **no window is drawn
+larger than itself** (LR-S O3, O5; LR2g), so ``check``'s ``floor`` (the
+page's panels side by side as drawn, the arrangement the layout pass claims,
+the frame, the document's scroll, what is fixed or sticky) is held at every
+window, as ``in-view`` and ``sideways-scroll`` are.
 
 **Two classes of finding** (LR1a; the WebUI skill's §12, LR-D4, LR-S O1 and O2;
 `tests.fixtures.review`): each rule of `layout_findings`, `ui_findings` and
@@ -102,7 +99,7 @@ at or above it.
 the gate's lines, which a test holds at zero, and write each review finding to
 the walk's report (``review.jsonl`` beside its stops, named in each stop with
 its screenshot, state and condition) and the run's, never failing and never
-dropped. The floor rule's branch below the floor is retired (LR-S O3, O5).
+dropped. The floor rule holds every window at its own size (LR-S O3, O5; LR2g).
 
 **The relations** (LR1c; the skill's §2 and §12): after a stop's screenshot `LOOK_JS`'
 ``relations`` (adjacency, reach, next step, the sideways frame's rows, no sideways frame in
@@ -1236,10 +1233,9 @@ LOOK_JS = r"""
      scroll-cue, clipped text, wrap-end, disabled-reason, token-break, sep-end, row-top and
      row-height), each a relation to what is drawn, never a pixel figure of one screen:
      - inview: a control or a text line drawn past the window's bottom or right edge that no
-       scroll region in view holds (`layout_problems` holds it at every window at or above the
-       floor of its arrangement, `at_floor`, where a page's task fits or one region scrolls inside,
-       never the page; below the floor the document scrolls to it); stacked, the page flows and
-       the document scrolls down to what is under the window, never sideways;
+       scroll region in view holds (`layout_problems` holds it at every window: side by side a
+       page's task fits or one region scrolls inside, never the page); stacked, the page flows
+       and the document scrolls down to what is under the window, never sideways;
      - cue: a scroll region (the page's own tab item included, never the document) whose drawn
        content runs past its edge, below it with no scroll cue (the shared R-73 cue: a mask drawn
        while more is below, or R-CUE's edge cue, an inset shadow drawn at its foot where the edge
@@ -2754,19 +2750,29 @@ LOOK_JS = r"""
   /* What one window of the page shows: no sideways page scroll, its scroll
      regions, its text, its fields, its labels, its stage hint, its choices, and
      the layout rules' findings (`layout`). */
-  /* **What the display floor's rule reads** (`layout_problems`' ``floor``, its at-floor branch;
-     LR1b): whether two of the page's panels are drawn side by side (`sideBySide`), the
-     arrangement the layout pass claims (``layout``, its root mark: a claim the rule holds the page
-     to, side by side the frame never scrolls, never evidence that something passes), the app's
-     frame as drawn and how far the document scrolls each way. The marks the retired branch below
-     the floor compared (short, the header's classes, every box marked narrow, folded or alone)
-     are no longer read. */
+  /* **What the frame's rule reads** (`layout_problems`' ``floor``; LR1b, LR2g): whether two of
+     the page's panels are drawn side by side (`sideBySide`), the arrangement the layout pass
+     claims (``layout``, its root mark: a claim the rule holds the page to, side by side the frame
+     never scrolls, never evidence that something passes), the app's frame as drawn against the
+     window it is drawn in (``window``), how far the document scrolls each way, and the box fixed
+     or sticky that covers most of the window (``stuck``: its name and the share of the window it
+     covers, read from each drawn box's computed position). */
   const floorFacts = () => {
     const se = document.scrollingElement, app = document.querySelector('gradio-app');
     const r = app ? app.getBoundingClientRect() : { width: 0, height: 0 };
+    let stuck = null;
+    for (const e of document.body.querySelectorAll('*')) {
+      const pos = getComputedStyle(e).position;
+      if ((pos !== 'fixed' && pos !== 'sticky') || !drawn(e) || !visible(e)) { continue; }
+      const b = e.getBoundingClientRect();
+      const w = Math.max(0, Math.min(b.right, innerWidth) - Math.max(b.left, 0));
+      const h = Math.max(0, Math.min(b.bottom, innerHeight) - Math.max(b.top, 0));
+      const share = (w * h) / (innerWidth * innerHeight);
+      if (share > 0 && (!stuck || share > stuck.share)) { stuck = { name: named(e), position: pos, share: Math.round(share * 1000) / 1000 }; }
+    }
     return { side: sideBySide(), layout: document.documentElement.getAttribute('data-shep-layout'),
-             frame: [Math.round(r.width), Math.round(r.height)],
-             scroll: [se.scrollWidth - se.clientWidth, se.scrollHeight - se.clientHeight] };
+             frame: [Math.round(r.width), Math.round(r.height)], window: [innerWidth, innerHeight],
+             scroll: [se.scrollWidth - se.clientWidth, se.scrollHeight - se.clientHeight], stuck };
   };
   const check = () => {
     const se = document.scrollingElement;
@@ -2927,7 +2933,7 @@ LOOK_JS = LOOK_JS.replace("__D8_WORDS__", _d8_words())
 
 #: The representative windows (D08), all at or above the display floor
 #: (`style.FLOOR_WIDTH` x `FLOOR_HEIGHT`, the owner's decision of 2026-11-23;
-#: a window below it is drawn as at the floor, the layout walk's ``floor``):
+#: a window below it is drawn at its own size, LR2g, the layout walk's ``floor``):
 #: the owner's, 1280 wide, short and wide, a laptop's (1366 x 768), a tall
 #: one (stacked: no wider than tall), and the floor itself.
 UI_SIZES = ((1850, 960), (1280, 900), (1920, 720), (1366, 768), (1440, 1600), (1280, 720))
@@ -2937,9 +2943,8 @@ UI_SIZES = ((1850, 960), (1280, 900), (1920, 720), (1366, 768), (1440, 1600), (1
 #: 2560 x 1440 screen at 150 %), 1920 x 1080, 2560 x 1600 and 3840 x 2160
 #: (zoom changes the CSS viewport; a high-DPI screen only the device pixels
 #: per CSS pixel: `walk_ui`'s ``device_scale``). A 1080 x 1920 portrait
-#: screen takes the stacked arrangement, at or above its floor
-#: (`style.STACK_FLOOR_WIDTH`; `LAYOUT_SIZES` walks it); a 1920 x 1080 window
-#: at 200 % (960 x 540) is below the display floor.
+#: screen takes the stacked arrangement (`LAYOUT_SIZES` walks it); a 1920 x 1080
+#: window at 200 % (960 x 540) is below the display floor, stacked at its own size.
 PTR_SIZES = ((1440, 900), (1707, 870), (1920, 1080), (2560, 1600), (3840, 2160))
 
 #: A request D8 refuses as forwarded by a proxy (`walk_ui`'s ``headers``): the
@@ -3501,11 +3506,17 @@ __TAB_WALK__
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   };
+  // A tab is clicked where it is drawn once the page holds still at the stop's size, as a drawer's
+  // opener is (LR2g: the header reflows with the window since no floor draws it 864 px wide, and a
+  // forced click right after a resize from 320 x 180 to 462 x 240 landed where the layout pass was
+  // about to move Settings from, so Settings was never opened).
   const open = async (id) => {
+    await settle();
     if (!(id === 'clinical' || id === 'settings')
         && !(await page.$('#shep-tab-research-button[aria-selected="true"]'))) {
       await page.click('#shep-tab-research-button', { force: true });
       await page.waitForSelector('#shep-tab-research-button[aria-selected="true"]');
+      await settle();
     }
     await page.click(button(id), { force: true });
     await page.waitForSelector(button(id) + '[aria-selected="true"]').catch(async (e) => {
@@ -4093,32 +4104,6 @@ def floor_size() -> tuple[int, int]:
     return FLOOR_WIDTH, FLOOR_HEIGHT
 
 
-def effective_size(size: str) -> tuple[int, int]:
-    """**The area a stop's window is drawn at** (``"<w>x<h>"``; the shell's layout pass,
-    ``area()``): the window raised to the floor of the arrangement it takes (R-ARR, the owner's
-    D11 of 2026-11-24: the arrangement is chosen by width). A window wider than tall and at
-    least the display floor's width tries side by side: the display floor in both axes
-    (`floor_size`; under its height it is drawn at it). Any other window stacks: the stacked
-    arrangement's width (`style.STACK_FLOOR_WIDTH`) and no height floor (a stacked page flows).
-    Side by side also needs the page's panels to fit, which reads the width alone: a page that
-    stacks instead at such a window stacks at the side floor's stop of the same width too, so a
-    stop is compared with a stop of its own arrangement either way."""
-    from src.webui.style import STACK_FLOOR_WIDTH
-
-    w, h = (int(n) for n in size.split("x"))
-    fw, fh = floor_size()
-    if w > h and w >= fw:
-        return max(w, fw), max(h, fh)
-    return max(w, STACK_FLOOR_WIDTH), h
-
-
-def at_floor(size: str) -> bool:
-    """Whether a stop's window (``"<w>x<h>"``) is at or above the floor of the arrangement it
-    takes in both axes (`effective_size`: the window is its own area)."""
-    w, h = (int(n) for n in size.split("x"))
-    return effective_size(size) == (w, h)
-
-
 def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_RULES,
                     pages: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
     """**What the layout rules find in a walk** (`walk_ui`; `LOOK_JS`'s ``layout``), every
@@ -4235,16 +4220,15 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       field's label and its control); a wrapped label is exempt and bottoms are never compared;
     - ``row-height``: a table row in a sideways scroll box whose height a cell out of the box's
       view sets (an empty band across the cells in view);
-    - ``floor`` (the floor of the arrangement the window takes, `effective_size`: the display
-      floor, `floor_size`, where a window wider than tall tries side by side; elsewhere
-      `style.STACK_FLOOR_WIDTH` wide, with no height floor): at or above it, the document never
-      scrolls sideways and, side by side (two of the page's panels drawn side by side, or the
-      arrangement the layout pass claims: a claim held, never taken as a pass), never at all
-      (the frame never scrolls). Its branch
-      below the floor (a window under it drawn as at the floor, its marks and frame the floor
-      stop's, the document scrolling) and its stacked floor are retired (LR-S O3 and O5, the
-      PLAN's §5.2): their replacement, no window drawn larger than itself and the 320 CSS px
-      reflow, is LR2g's;
+    - ``floor`` (the frame's rule, at every window: LR-S O3 and O5, LR2g; the display floor,
+      `floor_size`, only says where side by side is tried): **no window is drawn larger than
+      itself**, the app's frame no wider than its window and, side by side, no taller; the
+      document never scrolls sideways (the 320 CSS px reflow included) and, side by side (two of
+      the page's panels drawn side by side, or the arrangement the layout pass claims: a claim
+      held, never taken as a pass), never at all (the frame never scrolls, a window under the
+      floor's height included: one vertical layer per area); and nothing fixed or sticky covers
+      more than half the window. The old branch below the floor (a window drawn as at the floor,
+      the document scrolling) and the stacked floor are gone with the floors they held;
     - ``settle`` (the L8 LOOK5's L8-1: Training's fold opened and closed about 24 times a second
       at 1050 x 1100 with no input, and the walk measured it anyway): what the page draws (its
       arrangement, the document's size, its panels' boxes) never held still over three frames in
@@ -4312,12 +4296,21 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
         # TODO(LR2b): §6's toast checks, once the shared toast entry point exists
         # (`LOOK_JS`' ``toastFacts``, the stop's ``check.toasts``).
         facts = stop["check"].get("floor")
-        if "floor" in rules and facts is not None and at_floor(stop["size"]):
+        if "floor" in rules and facts is not None:
+            side = facts.get("side") or facts.get("layout") == "side"
+            window = facts.get("window") or [int(n) for n in stop["size"].split("x")]
+            if facts["frame"][0] > window[0] + 1 or (side and facts["frame"][1] > window[1] + 1):
+                found("floor", f"the frame is drawn {facts['frame'][0]} x {facts['frame'][1]} px in a "
+                               f"{window[0]} x {window[1]} window: larger than its window")
             if facts["scroll"][0] > 0:
                 found("floor", f"the document scrolls sideways by {facts['scroll'][0]} px")
-            if (facts.get("side") or facts.get("layout") == "side") and facts["scroll"][1] > 0:
+            if side and facts["scroll"][1] > 0:
                 found("floor", f"side by side, the document scrolls by {facts['scroll'][1]} px "
                                "(the frame scrolls)")
+            stuck = facts.get("stuck")
+            if stuck and stuck["share"] > 0.5:
+                found("floor", f"{stuck['name']} ({stuck['position']}) covers {round(100 * stuck['share'])} % "
+                               "of the window")
         if "settle" in rules and stop.get("frames", 0) < 0:
             restless = stop.get("restless", {})
             found("settle", "what the page draws never held still over three frames "
@@ -4386,14 +4379,13 @@ def state_settings(state: str, root: Path) -> dict[str, str]:
 #: The layout measure's windows (the owner's decisions of 2026-11-23 and R-ARR, D11 of
 #: 2026-11-24): the owner's two windows (1850 x 960, 1550 x 830), a laptop (1366 x 768), the
 #: display floor (1280 x 720), a large screen (2560 x 1440: nothing stretched past readability),
-#: one window below the floor (1280 x 640, 150 % of 1920 x 960: side by side, drawn as at the
-#: floor, the document scrolls down), a window wider than tall that stacks (1100 x 1050: under
+#: one window under the floor's height (1280 x 640, 150 % of 1920 x 960: side by side, drawn at
+#: its own height, the frame not scrolling: LR2g), a window wider than tall that stacks (1100 x 1050: under
 #: the side-by-side floor's width, never scrolled sideways) and its twin a little taller than
 #: wide (1050 x 1100: the owner's other D11 example; the L8 LOOK5's L8-1, Training's fold opening
 #: and closing there with no input, was in no walk), two portrait windows (a 1080p and a 1440p
-#: screen turned upright, 1080 x 1920 and 1440 x 2560: the stacked arrangement, at or above its
-#: floor, `style.STACK_FLOOR_WIDTH`), then the owner's again (back from below the floor and from
-#: stacked).
+#: screen turned upright, 1080 x 1920 and 1440 x 2560: the stacked arrangement), then the
+#: owner's again (back from the short window and from stacked).
 LAYOUT_SIZES = ((1850, 960), (1550, 830), (1366, 768), (1280, 720), (2560, 1440), (1280, 640),
                 (1100, 1050), (1050, 1100), (1080, 1920), (1440, 2560), (1850, 960))
 
@@ -4546,7 +4538,7 @@ def run_node(script: str, tmp_path: Path, *args: str, timeout: int = 400) -> Any
 
 __all__ = ["LAYOUT_RULES", "LAYOUT_SIZES", "LOOK_JS", "PTR_SIZES", "QUEUE_JS", "READ_ONLY_HEADERS",
            "STAGE_HINTS", "TREE_JS", "TYPE_SIZES", "TYPE_WEIGHTS", "UI_PAGES", "UI_RULES", "UI_SIZES",
-           "UI_WALK_JS", "WALK_BROWSER_ENV", "WALK_MARKS", "WALK_PARTS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS", "at_floor", "effective_size",
+           "UI_WALK_JS", "WALK_BROWSER_ENV", "WALK_MARKS", "WALK_PARTS", "WALK_START_SECONDS", "WALK_STATES", "WALK_STOP_SECONDS",
            "FOCUS_RULES", "UI_RULES_UNFOCUSED", "focus_measured",
            "floor_size", "layout_findings", "layout_problems", "layout_stops", "node_with_playwright",
            "repeat_findings", "repeat_problems", "run_node", "shot_dirs", "state_settings", "ui_findings", "ui_problems",

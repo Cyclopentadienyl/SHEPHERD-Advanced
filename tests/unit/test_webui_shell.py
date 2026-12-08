@@ -1221,7 +1221,7 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
   await page.waitForFunction(__CHIPS_ANSWERED__, null, { timeout: 60000 });
   await page.addStyleTag({ content: '#shep-chips .shep-chip-gpu .shep-chip-text { width: 100vw; }' });
   const out = {};
-  for (const width of [1850, 1366, 1280, 1024, 864, 800]) {
+  for (const width of [1850, 1366, 1280, 1024, 864, 800, 640, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(800);
     out[width] = await page.evaluate(() => {
@@ -1241,7 +1241,17 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
             : (top.id || String(top.className).slice(0, 60) || top.tagName);
         }).filter(Boolean);
       }
-      return { wrapped: document.getElementById('shep-shell').classList.contains('shep-nav-wrapped'),
+      const shellEl = document.getElementById('shep-shell');
+      return { wrapped: shellEl.classList.contains('shep-nav-wrapped'),
+               alone: shellEl.classList.contains('shep-chips-alone'),
+               beside: shellEl.classList.contains('shep-brand-beside'),
+               overX: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+               // The header's own right edge: its every drawn part (the brand, the area switch and
+               // Settings, the chips), not the page under it, whose own content may need more
+               // width than the window (Diagnosis at 320: its step, LR4; LR2G-CUT-1).
+               headerRight: Math.max(...[...document.querySelectorAll(
+                 '#shep-brand, #shep-brand *, #shep-nav > .tab-wrapper, #shep-nav > .tab-wrapper *, #shep-chips, #shep-chips *')]
+                 .filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right)),
                chips: document.querySelector('#shep-chips .shep-chips').childElementCount, tabs,
                edges: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
                  const r = c.getBoundingClientRect(); return [r.left, r.right]; }),
@@ -1267,13 +1277,19 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     header is one line; at the display floor's 1280 (and 1366) the chips and
     Settings go onto a second line; a landscape window under the display
     floor's width stacks at its own width (1024; R-ARR, the owner's D11 of
-    2026-11-24), and one under the stacked floor's (800) is drawn as at that
-    floor (864). At each, each area tab is what
-    ``document.elementsFromPoint`` finds first at its centre and corners, the
-    chips never over it; every chip is inside the frame and on one line, its
-    words whole or ended at its own cap (the titled ellipsis). The chips'
-    line of their own and their wrapping among themselves served windows
-    under 480 px only and are retired with the floor."""
+    2026-11-24), and so does every window under it, 800, 640 and 320 CSS px
+    included (LR2g: 800 was drawn as at the stacked floor, 864). At each, each
+    area tab is what ``document.elementsFromPoint`` finds first at its centre
+    and corners, the chips never over it, and nothing of the header lies past the window
+    (the page under it, Diagnosis, scrolls sideways at 320 by what its own inputs need: its
+    step, LR4; the review of lane G, LR2G-CUT-1);
+    every chip is inside the frame, its words whole or ended at its own cap
+    (the titled ellipsis), and the chips share one line while their line holds
+    them beside Settings; at 320 their line cannot (LR2g's ``shep-chips-alone``:
+    the chips take the line whole, one under another, Settings under them, and
+    a chip's words longer than the line wrap inside it, where the operator
+    chip's were first cut to an ellipsis short of its cap), and the brand takes
+    a line of its own above the area switch."""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1293,15 +1309,18 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
     assert seen["1280"]["wrapped"] is True and seen["1850"]["wrapped"] is False
-    assert seen["800"] == seen["864"], (seen["800"], seen["864"])
-    assert seen["1024"]["frame"] <= 1024 < seen["1280"]["frame"], (seen["1024"], seen["1280"])
+    assert seen["1850"]["beside"] is True and seen["320"]["beside"] is False
+    assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
     for width, facts in seen.items():
         assert facts["chips"] > 0, width
+        assert abs(facts["frame"] - int(width)) <= 1, (width, facts["frame"])
+        assert facts["headerRight"] <= int(width) + 1, (width, facts["headerRight"], facts["overX"])
         for tab, covered in facts["tabs"].items():
             assert covered == [], (width, tab, covered)
         for left, right in facts["edges"]:
             assert 0 <= left and right <= facts["frame"], (width, facts["edges"])
-        assert len({chip["top"] for chip in facts["chipWords"]}) == 1, (width, facts["chipWords"])
+        if not facts["alone"]:
+            assert len({chip["top"] for chip in facts["chipWords"]}) == 1, (width, facts["chipWords"])
         for chip in facts["chipWords"]:
             assert chip["whole"] or chip["capped"], (width, chip)
 
@@ -2092,8 +2111,13 @@ def test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick():
     """UI-11 (review G6): no listener of the dashboard takes a single-select
     Dropdown's ``input`` (Gradio 6.30 sends it twice for one pick and once
     for a focus that chose nothing) or its ``change`` or ``select`` as the
-    operator's choice; every choice the ledger named is its blur
-    (`shell.picked`). A multiselect and a Radio keep their input."""
+    operator's choice; every choice the ledger named is its pick
+    (`shell.picked`). G2 (2026-12-08): a single select's blur runs one step in
+    the browser alone (no function, so no request), counting the blur in the
+    select's hidden pick number only when the shell's head script saw it end
+    a pick (`shell.PICKS_HEAD`), and every choice listener is on that number's
+    change; nothing else listens to a single select's blur. A multiselect and
+    a Radio keep their input."""
     from src.webui.app import create_gradio_app
 
     demo = create_gradio_app()
@@ -2103,15 +2127,25 @@ def test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick():
             block = demo.blocks.get(block_id)
             if isinstance(block, gr.Dropdown):
                 taken.setdefault(block.elem_id, set()).add((event, fn.name))
-    single = {block.elem_id for block in demo.blocks.values()
+    single = {block.elem_id: block for block in demo.blocks.values()
               if isinstance(block, gr.Dropdown) and not block.multiselect}
     wrong = {elem: events for elem, events in taken.items()
              if elem in single and any(event == "input" for event, _name in events)}
     assert wrong == {}, wrong
     for elem in ("shep-test-workspace", "shep-test-version", "shep-test-model",
-                 "shep-test-model-run", "shep-train-view-run", "shep-mp-task",
+                 "shep-test-model-run", "shep-train-view-run", "shep-train-dataset", "shep-mp-task",
                  "shep-models-research-workspace", "shep-models-clinical-workspace"):
-        assert any(event == "blur" for event, _name in taken[elem]), (elem, taken[elem])
+        select = single[elem]
+        steps = [fn for fn in demo.fns.values() if (select._id, "blur") in fn.targets]
+        assert len(steps) == 1 and steps[0].fn is None, (elem, taken[elem])
+        (step,) = steps
+        picks = select._shep_picks
+        assert step.inputs == [picks] and step.outputs == [picks] and not picks.visible
+        assert "ShepPicks.take" in step.js and f"#{elem} input[role=" in step.js
+        chosen = [fn for fn in demo.fns.values() if (picks._id, "change") in fn.targets]
+        assert chosen and all(fn.fn is not None for fn in chosen), elem
+        assert shell.picked(select) == picks.change
+    assert shell.PICKS_HEAD in shell.SHELL_HEAD
     chosen = next(b for b in demo.blocks.values()
                   if isinstance(b, gr.Dropdown) and b.multiselect)
     assert shell.picked(chosen) == chosen.input
@@ -2145,9 +2179,11 @@ def _picks_page():
     return demo, calls
 
 
-#: Each act, then its answer drawn (the counter's words), then the requests it
-#: sent counted (`QUEUE_JS`: counted when asked, so a second request one act
-#: sends is counted before the first one's answer is drawn).
+#: Each act on the select, two frames and every request of the select's
+#: answered, then a Radio pick as the marker (its answer drawn, the counter's
+#: words), then the requests the act sent counted (`QUEUE_JS`: counted when
+#: asked; a request an act sends is asked in the act's own handling, before
+#: the marker's).
 _PICKS_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
@@ -2164,29 +2200,37 @@ const QUEUE_JS = __QUEUE_JS__;
   const seen = (words) => page.waitForFunction((w) => document.querySelector('#seen textarea').value === w,
                                                words, { timeout: 20000 });
   const out = {};
-  let before = await count(ids.select);
-  await page.click('#pick input');
-  await page.click('ul[role=listbox] li:has-text("Beta")');
-  await seen('select 1');
-  out.pointer = (await count(ids.select)) - before;
-  before = await count(ids.select);
-  await page.click('#pick input');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await seen('select 2');
-  out.keys = (await count(ids.select)) - before;
-  out.value = await page.inputValue('#pick input');
-  before = await count(ids.select);
-  await page.click('#write');
-  await page.waitForFunction(() => document.querySelector('#pick input').value === 'Alpha');
-  await page.waitForFunction(() => window.__shepQueue.inflight === 0);
-  // A listener the write had started would have been asked by now (in the
-  // answer's own handling); the Radio's pick after it is the marker.
-  before = { select: before, radio: await count(ids.radio) };
-  await page.click('#radio label:has-text("Two")');
-  await seen('radio 1');
-  out.server_write = (await count(ids.select)) - before.select;
-  out.radio = (await count(ids.radio)) - before.radio;
+  let radios = 0;
+  const act = async (name, how) => {
+    const before = await count(ids.select);
+    await how();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.waitForFunction((i) => window.__shepQueue.inflight === 0
+                               && window.__shepQueue.answered(i) === window.__shepQueue.count(i), ids.select);
+    radios += 1;
+    await page.click(`#radio label:has-text("${radios % 2 ? 'Two' : 'One'}")`);
+    await seen(`radio ${radios}`);
+    out[name] = [(await count(ids.select)) - before, await page.inputValue('#pick input')];
+  };
+  const option = (words) => page.click(`ul[role=listbox] li:has-text("${words}")`);
+  await act('pointer', async () => { await page.click('#pick input'); await option('Beta'); });
+  await act('pointer_same', async () => { await page.click('#pick input'); await option('Beta'); });
+  await act('keys', async () => {
+    await page.click('#pick input'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); });
+  await act('keys_same', async () => { await page.click('#pick input'); await page.keyboard.press('Enter'); });
+  await act('server_write', async () => {
+    await page.click('#write');
+    await page.waitForFunction(() => document.querySelector('#pick input').value === 'Alpha'); });
+  await act('filter_enter', async () => {
+    await page.click('#pick input'); await page.keyboard.press('Control+A'); await page.keyboard.type('Gam');
+    await page.keyboard.press('Enter'); });
+  await act('tab_away', async () => { await page.click('#pick input'); await page.keyboard.press('Tab'); });
+  await act('filter_tab', async () => {
+    await page.click('#pick input'); await page.keyboard.press('Control+A'); await page.keyboard.type('Alp');
+    await page.keyboard.press('Tab'); });
+  await act('escape_tab', async () => {
+    await page.click('#pick input'); await page.keyboard.press('Escape'); await page.keyboard.press('Tab'); });
+  await act('click_away', async () => { await page.click('#pick input'); await page.mouse.click(4, 4); });
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -2194,22 +2238,30 @@ const QUEUE_JS = __QUEUE_JS__;
 
 
 def test_one_pick_of_a_select_is_one_request_and_the_pages_write_is_none(tmp_path):
-    """UI-11 in Gradio 6.30's own page (Node and Playwright, skipped without):
-    a Dropdown's option clicked, and one chosen with the arrow key and Enter,
-    each send its listener once (``input`` sent the click's twice); the
-    server's write of its value sends none (``change`` would); a Radio's pick
-    sends its listener once."""
+    """UI-11 and G2 in Gradio 6.30's own page with the shell's pick script
+    (`shell.PICKS_HEAD`; Node and Playwright, skipped without): every pick
+    sends its listener once, by pointer (an option clicked; ``input`` sent
+    the click's twice) or by keys (an option reached with the arrow key, the
+    one a typed filter put first, each taken with Enter), and so does the
+    value already chosen, chosen again either way; a focus that chose
+    nothing sends none (Tab, a typed filter left with Tab, Escape then Tab, a
+    click elsewhere: each sent one on f660010, the blur being the choice);
+    the server's write of its value sends none (``change`` would); a Radio's
+    pick sends its listener once (the marker after each act)."""
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
     demo, calls = _picks_page()
-    with served(demo) as base:
+    with served(demo, head=shell.PICKS_HEAD) as base:
         seen = run_node(_PICKS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
                         base[:-len("gradio_api")])
-    assert seen == {"pointer": 1, "keys": 1, "value": "Gamma", "server_write": 0, "radio": 1}, seen
-    assert calls == {"select": ["b", "c"], "radio": ["2"]}
+    assert seen == {"pointer": [1, "Beta"], "pointer_same": [1, "Beta"], "keys": [1, "Gamma"],
+                    "keys_same": [1, "Gamma"], "server_write": [0, "Alpha"], "filter_enter": [1, "Gamma"],
+                    "tab_away": [0, "Gamma"], "filter_tab": [0, "Gamma"], "escape_tab": [0, "Gamma"],
+                    "click_away": [0, "Gamma"]}, seen
+    assert calls == {"select": ["b", "b", "c", "c", "c"], "radio": ["2", "1"] * 5}
 
 
 # --------------------------------------------------------------------------- D01 and the shared tokens (T04)
@@ -2694,7 +2746,7 @@ def test_one_layout_decision_keys_every_style_sheet_and_no_window_size_gate_is_l
     assert "document.documentElement.getAttribute('data-shep-layout') === 'side'" in training_console._BANNER_JS
     js = shell.SHELL_HEAD
     assert f"var LAYOUT = '{LAYOUT_ATTR}'" in js and f"SHORT_BELOW = {SHORT_BELOW}" in js
-    assert "var side = w > h && w >= FLOOR_W && sideFits(shownTab());" in js
+    assert "return {side: w > h && w >= FLOOR_W && sideFits(shownTab()), w: w, h: h};" in js
     assert "want = a.side ? 'side' : 'stack';" in js
     assert "root.toggleAttribute(SHORT, a.h < SHORT_BELOW)" in js
     # Each panel's minimum read in px whatever unit its page writes (M4, the UI sweep of
@@ -2717,49 +2769,49 @@ def test_one_layout_decision_keys_every_style_sheet_and_no_window_size_gate_is_l
         assert not stale.search(path.read_text(encoding="utf-8")), path
 
 
-def test_one_display_floor_is_read_by_the_layout_pass_and_the_frame_alone():
-    """**The display floor** (the owner's decision of 2026-11-23): one pair of constants,
-    `style.FLOOR_WIDTH` and `style.FLOOR_HEIGHT`, and since the owner's decision on portrait
-    windows the stacked arrangement's, `style.STACK_FLOOR_WIDTH`, read by the shell's layout pass
-    and the frame's style only. The pass decides every mark on the window's inner size raised to
-    the floor of the arrangement chosen (``area()``: the only place it reads the window's size,
-    beside the scrollbar's room `sideFits` counts back; R-ARR, the owner's D11 of 2026-11-24: a
-    window wider than tall is side by side at the display floor's width or more where the page
-    fits, the display floor in both axes; any other window stacks, the stacked floor's width and
-    no height floor, so neither a 1080p screen turned upright nor a landscape window under 1280
-    is raised to 1280 and scrolled sideways), and the frame keeps that floor's width below it (its ``min-width``, from
-    the width the pass writes; side by side its height, never under the floor's) while the document
-    scrolls (side by side the root scrolls, so a frame larger than the window can be reached).
-    No page names the floor, and no media query on the window's size decides anything. What
-    the browser draws below the floor is the layout walk's (`test_every_page_of_every_state_has_
-    no_layout_finding`: below the floor every mark is the floor's and the document scrolls)."""
+def test_no_minimum_size_draws_the_page_larger_than_its_window():
+    """**No minimum size draws the page larger than its window** (LR-S O3, O5; LR2g). The display
+    floor (`style.FLOOR_WIDTH` x `FLOOR_HEIGHT`, the owner's decision of 2026-11-23) only says
+    where a window wider than tall tries side by side (R-ARR, the owner's D11 of 2026-11-24:
+    at the display floor's width or more, where the page fits; ``area()``, the only place the
+    layout pass reads the window's size, beside the scrollbar's room `sideFits` counts back). It
+    is never a draw floor: every mark is decided on the window's own inner size, the frame keeps
+    no ``min-width`` of a floor's (the stacked floor `STACK_FLOOR_WIDTH`, 864 px, and the width
+    the pass wrote for the frame, ``FLOOR_VAR``, are gone), and side by side the frame is the
+    window's height, never a floor's (``max(100vh, 720px)`` drew a 640 px window 720 px tall, the
+    document scrolling around the areas' regions: LR1's R1). No page names the floor, and no
+    media query on the window's size decides anything. What the browser draws at 320 CSS px and
+    under the floor's height is `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height`'s."""
+    from src.webui import style
     from src.webui.app import dashboard_head
-    from src.webui.style import FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, SHELL_CSS, STACK_FLOOR_WIDTH
+    from src.webui.style import FLOOR_WIDTH, SHELL_CSS
 
     js = shell.SHELL_HEAD
-    assert (f"var FLOOR_W = {FLOOR_WIDTH}, FLOOR_H = {FLOOR_HEIGHT}, STACK_FLOOR_W = {STACK_FLOOR_WIDTH}, "
-            f"FLOOR_VAR = '{FLOOR_VAR}';") in js
-    # The floor of the arrangement chosen (R-ARR): side by side is tried only by a window wider
-    # than tall at the display floor's width or more, where the page fits; else stacked, the
-    # stacked floor's width and no height floor. The layout pass writes its width for the frame.
+    assert f"var FLOOR_W = {FLOOR_WIDTH};" in js
+    assert not hasattr(style, "STACK_FLOOR_WIDTH") and not hasattr(style, "FLOOR_VAR")
+    assert "FLOOR_H" not in js and "STACK_FLOOR" not in js and "--shep-floor-w" not in js + SHELL_CSS
+    # Side by side is tried only by a window wider than tall at the display floor's width or more,
+    # where the page fits; the area every mark is decided on is the window's own.
     assert "var w = window.innerWidth, h = window.innerHeight;" in js
-    assert "var side = w > h && w >= FLOOR_W && sideFits(shownTab());" in js
-    assert "return side ? {side: true, w: Math.max(w, FLOOR_W), h: Math.max(h, FLOOR_H), floor: FLOOR_W}" in js
-    assert ": {side: false, w: Math.max(w, STACK_FLOOR_W), h: h, floor: STACK_FLOOR_W};" in js
-    assert "root.style.setProperty(FLOOR_VAR, a.floor + 'px')" in js
+    assert "return {side: w > h && w >= FLOOR_W && sideFits(shownTab()), w: w, h: h};" in js
+    assert "Math.max(w, FLOOR_W)" not in js and "Math.max(h, FLOOR_H)" not in js
     # The window's size is read in area() and, for the scrollbar's room, in sideFits only; its
     # height also by the toasts' place over the footer (`viewBottom`, LR2b: a fixed overlay's
     # place, which marks no layout).
     assert js.count("window.innerWidth") == 2 and js.count("window.innerHeight") == 2, js.count("window.inner")
     assert "function viewBottom() { return window.innerHeight; }" in js
     assert "var root = document.documentElement, a = area(), want = a.side ? 'side' : 'stack';" in js
-    assert f"gradio-app {{ min-width: calc(var({FLOOR_VAR}, {FLOOR_WIDTH}px) - (100vw - 100%)); }}" in SHELL_CSS
-    assert STACK_FLOOR_WIDTH <= 1080 < FLOOR_WIDTH        # a 1080p screen turned upright needs no sideways scroll
+    assert "gradio-app { min-width" not in SHELL_CSS
     frame = side(SHELL_CSS)
     assert "& { height: 100%; overflow: auto; }" in frame and "& body { height: 100%; overflow: visible; }" in frame
-    assert f"& gradio-app {{ height: max(100vh, {FLOOR_HEIGHT}px);" in frame
-    assert f".gradio-container {{ height: max(100vh, {FLOOR_HEIGHT}px);" in frame
-    assert "100vh;" not in frame                  # never the window's height alone
+    assert "& gradio-app { height: 100vh;" in frame and ".gradio-container { height: 100vh;" in frame
+    assert "max(100vh" not in SHELL_CSS
+    # Stacked, the frame and a shared panel cut nothing a page draws wider than the window (the
+    # review of lane G, LR2G-CUT-1): Gradio's ``.gradio-container`` hides its overflow, and so
+    # does ``.shep-panel`` for its corners; the document scrolls sideways around such a page.
+    stacked = stack(SHELL_CSS)
+    assert ".gradio-container { overflow: visible !important; }" in stacked
+    assert ".shep-panel { overflow: visible; }" in stacked
     head = dashboard_head()
     assert not re.search(r"@media[^{]*(width|height)", head), re.findall(r"@media[^{]*", head)
     assert not re.search(r"@media[^{]*orientation", head), re.findall(r"@media[^{]*", head)
@@ -3066,31 +3118,27 @@ def test_one_layout_decision_at_every_size_and_back(ui_walk):
       ``style.SHORT_BELOW``) only denser, ``data-shep-short``; side by side,
       the panels on one line and none narrower than its minimum, and the page
       itself never scrolls;
-    - at or above the floor, never a horizontal page scroll;
-    - below the floor (1280 x 640): the decision and the short flag are the
-      floor's (1280 x 720) and the document scrolls down, the layout drawn as
-      at the floor, never shrunk to the window;
+    - never a horizontal page scroll;
+    - under the floor's height (1280 x 640; LR-S O3, O5, LR2g): drawn at its
+      own size, side by side and short as the floor (1280 x 720) is, and the
+      page itself never scrolls (each area's region takes what is left);
     - back at 1850 x 960, the same as the first time; there the Training run
       bar is one row (R-38).
     Nothing covering a focused control, at every size, is the shared check's
     (`test_every_page_at_every_size_passes_the_ui_measurement_check`)."""
-    from tests.fixtures.browser import at_floor, effective_size, floor_size
+    from tests.fixtures.browser import floor_size
 
     fw, fh = floor_size()
     floors = {s["page"]: s["extra"] for s in ui_walk if s["size"] == f"{fw}x{fh}" and not s.get("open")}
     for s in ui_walk:
         where, facts = (s["size"], s["page"]), s["extra"]
         w, h = (int(n) for n in s["size"].split("x"))
-        ew, eh = effective_size(s["size"])
-        assert facts["short"] == (eh < 900), (where, facts)
+        assert facts["short"] == (h < 900), (where, facts)
         want = "side" if w > h and w >= fw and facts["need"] <= facts["width"] + 0.5 else "stack"
         assert facts["layout"] == want, (where, facts)
-        if not at_floor(s["size"]):
+        if h < fh and w >= fw:
             floor = floors[s["page"]]
             assert (facts["layout"], facts["short"]) == (floor["layout"], floor["short"]), (where, facts, floor)
-            assert (facts["overX"] > 0) == (w < ew), (where, facts)
-            assert h >= eh or facts["overY"] > 0 or facts["layout"] == "stack", (where, facts)
-            continue
         assert facts["overX"] == 0, (where, facts)
         if want == "side":
             assert facts["need"] <= facts["width"] + 0.5, (where, facts)
@@ -3886,8 +3934,7 @@ def _page_shell_js():
               .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
               .replace("__LAYOUT__", style.LAYOUT_ATTR).replace("__SHORT__", style.SHORT_ATTR)
               .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
-              .replace("__FLOOR_W__", "1280").replace("__FLOOR_H__", "720")
-              .replace("__STACK_FLOOR_W__", str(style.STACK_FLOOR_WIDTH)).replace("__FLOOR_VAR__", style.FLOOR_VAR)
+              .replace("__FLOOR_W__", "1280")
               .replace("__DEFAULT__", shell.DEFAULT_RESEARCH_PAGE).replace("__KEPT__", shell.KEPT_PAGE)
               .replace("__FIT__", style.FIT).replace("__FIT_WIDE__", style.FIT_WIDE)
               .replace("__NARROW__", style.NARROW_ATTR).replace("__SEG_WHOLE__", style.SEG_WHOLE)
@@ -5564,22 +5611,21 @@ def ui_walk_empty(tmp_path_factory):
 
 
 def _state_walk_holds_the_shells_rules(seen, gpu_words):
-    from tests.fixtures.browser import UI_PAGES, effective_size, floor_size, layout_problems
+    from tests.fixtures.browser import UI_PAGES, floor_size, layout_problems
     from tests.fixtures.review import finding, record
 
     assert {s["page"] for s in seen} == set(UI_PAGES)
     for s in seen:
         assert s["extra"]["gpu"] == gpu_words, s["extra"]
-        # One header line wherever it is drawn at least as wide as the display floor, below the
-        # floor included (drawn as at the floor). A portrait window narrower than that (the
-        # stacked arrangement's floor, the owner's decision of 2026-11-23) has its chips and
-        # Settings on the header's second line, the header's own wrap. One line is a preference
+        # One header line wherever the window is at least as wide as the display floor. A
+        # window narrower than that has its chips and Settings on the header's second line, the
+        # header's own wrap (and at 320 CSS px its brand on a line of its own, LR2g). One line is a preference
         # of shape (the PLAN's §5.2, LR1f): a header that wraps is reported, with its stop's
         # screenshot, never failed; nothing drawn over its controls, words included, is the gate's
         # (``overlap``, which judges the header since the review of LR1: under doubled type the
         # brand was drawn over the area switch and no rule saw it), and so is each chip whole
         # (``chain-break``, read from the chips' markup).
-        if effective_size(s["size"])[0] >= floor_size()[0] and s["extra"]["wrapped"]:
+        if int(s["size"].split("x")[0]) >= floor_size()[0] and s["extra"]["wrapped"]:
             record([finding("shape-pin", "the header is not on one line at or above the display floor's width",
                             where=f"{s['page']} {s['size']}", stop=s)])
         assert "layout" in s["check"] and s["check"]["layout"]["tabs"] is not None \
@@ -7512,7 +7558,7 @@ def test_the_layout_problems_hold_in_view_at_every_window_and_tab_groups_whole(m
                   {"lines": lines, "seps": [], "others": [], "focusable": []}}
         return {"size": size, "page": "settings", "check": {"layout": layout}}
 
-    from src.webui.style import STACK_FLOOR_WIDTH as sw
+    sw = 864                                    # the retired stacked floor's width, as a window
 
     fw, fh = floor_size()
     cut = ["#x \"Apply\" drawn 40 px under the window"]
@@ -7552,49 +7598,53 @@ def test_the_layout_problems_hold_in_view_at_every_window_and_tab_groups_whole(m
         "#x span.shep-stage in the tablist"], bad
 
 
-def test_the_floor_rule_holds_its_at_floor_branch_and_retires_the_one_below():
-    """``floor`` (the owner's decisions of 2026-11-23; `browser.layout_problems`), as LR1a leaves
-    it (LR-S O3 and O5, the PLAN's §5.2): at or above the floor of the arrangement its window
-    takes (`browser.effective_size`, `browser.at_floor`) it finds a document that scrolls
-    sideways, and side by side one that scrolls at all (the frame scrolls); a stacked page
-    scrolls down. Its branch below the floor, which required a window under it to be drawn as at
-    the floor (the marks, the frame and the document's scroll of the stop at the area it is
-    drawn at), and its stacked floor's are retired from the gate, their replacement (no window
-    drawn larger than itself, the 320 CSS px reflow) LR2g's: a stop below its floor is no floor
-    finding, whatever it draws."""
-    from src.webui.style import STACK_FLOOR_WIDTH as sw
-    from tests.fixtures.browser import effective_size, floor_size, layout_problems
+def test_the_floor_rule_holds_every_window_at_its_own_size():
+    """``floor``, the frame's rule (`browser.layout_problems`), rewritten by LR2g for LR-S O3 and O5
+    (the PLAN's §5.2): **no window is drawn larger than itself**. At every window, under the
+    display floor's height and at the 320 CSS px reflow included, it finds a frame drawn wider than
+    its window (or, side by side, taller), a document that scrolls sideways, side by side one that
+    scrolls at all (the frame scrolls: two vertical layers in one place), and anything fixed or
+    sticky that covers more than half the window. A stacked page scrolls down. Its old branch below
+    the floor, which required a window under it to be drawn as at the floor with the document
+    scrolling (``browser.effective_size``, ``at_floor``), is gone with the floors: what it required
+    is now a finding (the base's 1280 x 640, drawn 720 px tall, its document scrolling by 80 px;
+    the reflow drawn 864 px wide at the stacked floor and scrolled sideways by 544 px)."""
+    from tests.fixtures.browser import floor_size, layout_problems
 
     fw, fh = floor_size()
-    assert effective_size(f"{fw}x640") == (fw, fh) and effective_size(f"{fw}x{fh}") == (fw, fh)
-    assert effective_size("1100x1050") == (1100, 1050) and effective_size("800x600") == (sw, 600)
 
-    def stop(size, *, layout="side", frame=(fw, fh), scroll=(0, 0)):
-        facts = {"layout": layout, "short": True, "header": ["shep-x"], "marked": [],
-                 "frame": list(frame), "scroll": list(scroll)}
+    def stop(size, *, layout="side", frame=None, scroll=(0, 0), stuck=None):
+        w, h = (int(n) for n in size.split("x"))
+        facts = {"layout": layout, "frame": list(frame or (w, h)), "window": [w, h], "scroll": list(scroll),
+                 "stuck": stuck}
         return {"size": size, "page": "models", "check": {"layout": {}, "floor": facts}}
 
     floor = f"{fw}x{fh}"
-    good = [stop(floor), stop("1850x960", frame=(1850, 960)),
+    good = [stop(floor), stop("1850x960"), stop(f"{fw}x640"),
             stop("1440x1600", layout="stack", frame=(1440, 3000), scroll=(0, 1400)),
-            stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(0, 1080)),
-            stop("1100x1050", layout="stack", frame=(1100, 2000), scroll=(0, 950))]
+            stop("1100x1050", layout="stack", frame=(1100, 2000), scroll=(0, 950)),
+            stop("800x600", layout="stack", frame=(800, 2000), scroll=(0, 1400)),
+            stop("320x180", layout="stack", frame=(320, 1500), scroll=(0, 1320),
+                 stuck={"name": "#shep-x .toast-wrap", "position": "fixed", "share": 0.2})]
     assert layout_problems(good, rules=("floor",)) == []
-    scrolled = layout_problems([stop(floor, scroll=(12, 30)), stop("1850x960", frame=(1850, 960), scroll=(0, 4)),
-                                stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(16, 1080)),
-                                stop("1100x1050", layout="stack", frame=(fw, 2000), scroll=(180, 950))],
-                               rules=("floor",))
-    assert scrolled == [f"{floor} models: floor: the document scrolls sideways by 12 px",
-                        f"{floor} models: floor: side by side, the document scrolls by 30 px (the frame scrolls)",
-                        "1850x960 models: floor: side by side, the document scrolls by 4 px (the frame scrolls)",
-                        "1080x1920 models: floor: the document scrolls sideways by 16 px",
-                        "1100x1050 models: floor: the document scrolls sideways by 180 px"], scrolled
-    # Retired: below its floor, a window drawn smaller than the floor's, with other marks, a
-    # document that scrolls or not, and a stop with no stop at its area to compare, are none.
-    below = [stop(f"{fw}x640", layout="stack", frame=(fw, 640)), stop(f"{fw}x600", scroll=(0, 120)),
-             stop("800x600", layout="stack", frame=(800, 2000), scroll=(64, 1400)),
-             stop(f"{sw - 64}x{2 * sw}", layout="stack", frame=(sw - 64, 3 * sw))]
-    assert layout_problems(below, rules=("floor",)) == []
+    found = layout_problems([stop(floor, scroll=(12, 30)), stop("1850x960", scroll=(0, 4)),
+                             stop(f"{fw}x640", frame=(fw, fh), scroll=(0, 80)),
+                             stop("1080x1920", layout="stack", frame=(1080, 3000), scroll=(16, 1080)),
+                             stop("320x180", layout="stack", frame=(864, 1500), scroll=(544, 1320)),
+                             stop("320x180", layout="stack", frame=(320, 1500), scroll=(0, 1320),
+                                  stuck={"name": "#hd", "position": "sticky", "share": 0.62})],
+                            rules=("floor",))
+    assert found == [f"{floor} models: floor: the document scrolls sideways by 12 px",
+                     f"{floor} models: floor: side by side, the document scrolls by 30 px (the frame scrolls)",
+                     "1850x960 models: floor: side by side, the document scrolls by 4 px (the frame scrolls)",
+                     f"{fw}x640 models: floor: the frame is drawn {fw} x {fh} px in a {fw} x 640 window: "
+                     "larger than its window",
+                     f"{fw}x640 models: floor: side by side, the document scrolls by 80 px (the frame scrolls)",
+                     "1080x1920 models: floor: the document scrolls sideways by 16 px",
+                     "320x180 models: floor: the frame is drawn 864 x 1500 px in a 320 x 180 window: "
+                     "larger than its window",
+                     "320x180 models: floor: the document scrolls sideways by 544 px",
+                     "320x180 models: floor: #hd (sticky) covers 62 % of the window"], found
 
 
 def test_the_floor_rule_reads_side_by_side_as_drawn_and_holds_the_claim(l7_rules_seen, monkeypatch, tmp_path):
@@ -7632,9 +7682,9 @@ def test_the_sideways_rule_is_the_frames_relation_at_every_window():
     ``relations`` (`test_the_relations_find_what_a_reader_cannot_do_and_pass_a_usable_arrangement`).
     It holds at every window, under the floor too: a table that loses its rows' identity is so at
     any size."""
-    from src.webui.style import STACK_FLOOR_WIDTH as sw
     from tests.fixtures.browser import layout_problems
 
+    sw = 864                                    # the retired stacked floor's width, as a window
     stops = [{"size": size, "page": "x", "check": {"layout": {}},
               "relations": {"sideways": ["#t loses its rows' identity"]}}
              for size in ("1280x720", "1280x640", f"{sw - 1}x{2 * sw}")]
@@ -8704,14 +8754,14 @@ def test_a_rule_asked_of_a_probe_the_stop_turned_off_is_an_error_never_a_pass():
 
 
 #: R-ARR's windows and what each takes (the owner's D11 of 2026-11-24, the spec's table): the
-#: arrangement, and whether the frame is drawn at the stacked floor's width (a window under it).
+#: arrangement each takes; every one is drawn at its own size (LR2g).
 _ARR_WINDOWS = (((1850, 960), "side"), ((1280, 720), "side"), ((1280, 640), "side"), ((1233, 640), "stack"),
                 ((1100, 1050), "stack"), ((1050, 1100), "stack"), ((800, 600), "stack"))
-#: What a window draws: the arrangement, the frame's width and how far the document scrolls sideways.
+#: What a window draws: the arrangement, the frame's size and how far the document scrolls each way.
 _ARR_JS = r"""() => {
-  const se = document.scrollingElement, app = document.querySelector('gradio-app');
-  return { layout: document.documentElement.getAttribute('data-shep-layout'),
-           frame: app.getBoundingClientRect().width, overX: se.scrollWidth - se.clientWidth };
+  const se = document.scrollingElement, app = document.querySelector('gradio-app').getBoundingClientRect();
+  return { layout: document.documentElement.getAttribute('data-shep-layout'), frame: app.width,
+           height: app.height, overX: se.scrollWidth - se.clientWidth, overY: se.scrollHeight - se.clientHeight };
 }"""
 
 
@@ -8722,10 +8772,11 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
     scrolled 180 px sideways, where its portrait twin (1050 x 1100) stacked with no sideways
     scroll. Now a window wider than tall is side by side only at the display floor's width or
     more and where the page fits; else it takes the stacked arrangement at its own width, with
-    no sideways scroll, and only a window under the stacked floor's width (800 x 600) is drawn at
-    that floor and scrolled sideways by what it lacks. Height never changes the arrangement
-    (1280 x 640 is side by side, drawn at the floor's height). Settings at first use."""
-    from src.webui.style import STACK_FLOOR_WIDTH
+    no sideways scroll, a window under the old stacked floor's width (800 x 600) included: at the
+    base it was drawn 864 px wide and scrolled sideways by what it lacked (LR-S O3, O5; LR2g).
+    Height never changes the arrangement: 1280 x 640 is side by side, drawn at its own height
+    with the page not scrolling (it was drawn 720 px tall, its document scrolling). Settings at
+    first use."""
     from tests.fixtures.browser import node_with_playwright, walk_state
 
     if node_with_playwright() is None:
@@ -8735,11 +8786,343 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
     for ((w, h), want), stop in zip(_ARR_WINDOWS, seen):
         got = stop["extra"]
         assert got["layout"] == want, (stop["size"], got)
-        if w >= STACK_FLOOR_WIDTH:
-            assert got["overX"] <= 0 and abs(got["frame"] - w) <= 1, (stop["size"], got)
-        else:
-            assert abs(got["frame"] - STACK_FLOOR_WIDTH) <= 1, (stop["size"], got)
-            assert abs(got["overX"] - (STACK_FLOOR_WIDTH - w)) <= 1, (stop["size"], got)
+        assert got["overX"] <= 0 and abs(got["frame"] - w) <= 1, (stop["size"], got)
+        if want == "side":
+            assert got["overY"] <= 0 and abs(got["height"] - h) <= 1, (stop["size"], got)
+
+
+#: **What the header and the footer draw at a stop** (LR2g's regressions): each part of the header
+#: (the brand, the area switch's tabs, Settings, the chips, the research pages' tabs and the stage
+#: hint) and the footer's box, with the part's box and its words' ink (the text's own line boxes;
+#: a chip's words clipped to their capped box, where its ellipsis ends them), and the window's width.
+_HEAD_JS = r"""() => {
+  const drawn = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const box = (r) => [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n * 10) / 10);
+  const ink = (e, clip) => {
+    const g = document.createRange(); g.selectNodeContents(e);
+    const rs = [...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (!rs.length) { return null; }
+    let b = [Math.min(...rs.map((r) => r.left)), Math.min(...rs.map((r) => r.top)),
+             Math.max(...rs.map((r) => r.right)), Math.max(...rs.map((r) => r.bottom))];
+    if (clip) {
+      const c = clip.getBoundingClientRect();
+      b = [Math.max(b[0], c.left), Math.max(b[1], c.top), Math.min(b[2], c.right), Math.min(b[3], c.bottom)];
+    }
+    return box({ left: b[0], top: b[1], right: b[2], bottom: b[3] });
+  };
+  const parts = [];
+  const add = (role, e, clip) => {
+    if (drawn(e)) {
+      parts.push({ role, words: (e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+                   box: box(e.getBoundingClientRect()), ink: ink(e, clip) });
+    }
+  };
+  add('brand', document.querySelector('#shep-brand .shep-brand'));
+  document.querySelectorAll('#shep-nav > .tab-wrapper > .tab-container > button[role="tab"]').forEach((b) => add('area', b));
+  document.querySelectorAll('#shep-nav > .tab-wrapper .right-tab-group > button[role="tab"]').forEach((b) => add('settings', b));
+  document.querySelectorAll('#shep-chips .shep-chip').forEach((c) => {
+    const words = c.querySelector('.shep-chip-text');
+    add('chip', c, words && words.scrollWidth > words.clientWidth + 1 ? words : null);
+  });
+  document.querySelectorAll('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]').forEach((b) => add('tab', b));
+  add('stage', document.querySelector('#shep-research-nav .shep-stage'));
+  const footer = document.querySelector('.shep-rt');
+  return { parts, window: [innerWidth, innerHeight],
+           footer: drawn(footer) ? box(footer.getBoundingClientRect()) : null };
+}"""
+
+
+def _head_problems(seen):
+    """What `_HEAD_JS` found wrong at each stop, one line each: a header part or the footer drawn
+    past the window's left or right edge, a part's words standing out of its own box (a chip's
+    clipped to its cap), and two parts drawn over each other (their boxes and words)."""
+    out = []
+    for stop in seen:
+        facts, where = stop["extra"], f"{stop['size']} {stop['page']} [{stop.get('condition', 'baseline')}]"
+        width = facts["window"][0]
+        for part in facts["parts"] + ([{"role": "footer", "words": "", "box": facts["footer"], "ink": None}]
+                                      if facts["footer"] else []):
+            left, _top, right, _bottom = part["box"]
+            if left < -1 or right > width + 1:
+                out.append(f"{where}: {part['role']} {part['words']!r} drawn at {left}..{right} in a {width} px window")
+        parts = facts["parts"]
+        for part in parts:
+            ink, b = part["ink"], part["box"]
+            if ink and (ink[0] < b[0] - 1 or ink[1] < b[1] - 1 or ink[2] > b[2] + 1 or ink[3] > b[3] + 1):
+                out.append(f"{where}: {part['role']} {part['words']!r}: its words {ink} stand out of its box {b}")
+        for i, a in enumerate(parts):
+            for b in parts[i + 1:]:
+                for one in (a["box"], a["ink"]):
+                    for two in (b["box"], b["ink"]):
+                        if one and two and min(one[2], two[2]) - max(one[0], two[0]) > 1 \
+                                and min(one[3], two[3]) - max(one[1], two[1]) > 1:
+                            out.append(f"{where}: {a['role']} {a['words']!r} drawn over {b['role']} {b['words']!r}")
+                            break
+                    else:
+                        continue
+                    break
+    return out
+
+
+#: **What the shell cuts of a page** (the review of lane G, LR2G-CUT-1): a control, or a line of a
+#: page's own words, that a box hiding its overflow cuts before any scroll region would reach it
+#: (the gate's ``clipped``, read the same way: either axis, at any window), when that box is the
+#: shell's: the app's frame (`#shep-shell` or a box around it; Gradio's own ``.gradio-container``
+#: hides its overflow) or a shared panel (`style.SHELL_CSS`'s ``.shep-panel``). A page's own box
+#: that cuts is the page's (the gate's ``clipped`` and ``in-view``, listed with the page's step).
+_CUT_JS = r"""() => {
+  const shell = document.getElementById('shep-shell');
+  if (!shell) { return []; }
+  const frame = new Set();
+  for (let a = shell; a; a = a.parentElement) { frame.add(a); }
+  const drawn = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const named = (e) => (e.id ? '#' + e.id : (e.closest('[id]') ? '#' + e.closest('[id]').id + ' ' : '')
+    + e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim()
+      ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''));
+  const control = 'input:not([type=hidden]), textarea, button, select, a[href], summary, [role=combobox]';
+  const boxes = (e) => {
+    if (e.matches(control)) { return [e.getBoundingClientRect()]; }
+    const rects = [];
+    for (const n of e.childNodes) {
+      if (n.nodeType !== 3 || !n.textContent.trim()) { continue; }
+      const g = document.createRange(); g.selectNodeContents(n);
+      rects.push(...[...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0));
+    }
+    return rects;
+  };
+  // What a closed <details> holds is not drawn (only its summary is), whatever boxes it reports.
+  const folded = (e) => {
+    for (let d = e.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) {
+      const summary = d.querySelector(':scope > summary');
+      if (!d.open && !(summary && summary.contains(e))) { return true; }
+    }
+    return false;
+  };
+  const out = [];
+  for (const e of shell.querySelectorAll('*')) {
+    if (!drawn(e) || e.closest('#shep-help-texts, [hidden], .shep-vh, .sr-only') || folded(e)) { continue; }
+    for (const r of boxes(e)) {
+      if (r.width <= 2 || r.height <= 2) { continue; }
+      let cut = null;
+      for (let a = e.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.display === 'contents') { continue; }
+        if (s.position === 'fixed' || /(auto|scroll)/.test(s.overflowX + ' ' + s.overflowY)) { break; }
+        const q = a.getBoundingClientRect();
+        const byX = /(hidden|clip)/.test(s.overflowX) ? Math.max(q.left - r.left, r.right - q.right) : 0;
+        const byY = /(hidden|clip)/.test(s.overflowY) ? Math.max(q.top - r.top, r.bottom - q.bottom) : 0;
+        if (byX > 1 || byY > 1) { cut = [a, byX > 1 ? Math.round(byX) + ' px sideways' : Math.round(byY) + ' px at its foot']; break; }
+      }
+      if (cut && (frame.has(cut[0]) || cut[0].matches('.shep-panel'))) {
+        out.push(`${named(e)} "${(e.innerText || e.value || '').trim().replace(/\s+/g, ' ').slice(0, 30)}" cut ${cut[1]} `
+                 + `by ${named(cut[0])}${frame.has(cut[0]) ? ' (the frame)' : ' (a shared panel)'}`);
+        break;
+      }
+      if (cut) { break; }
+    }
+  }
+  return out;
+}"""
+#: Both measures at a reflow stop: the header and footer (`_HEAD_JS`) and what the shell cuts (`_CUT_JS`).
+_REFLOW_JS = "() => Object.assign((" + _HEAD_JS + ")(), { cut: (" + _CUT_JS + ")() })"
+
+
+def _shell_cuts(seen):
+    """What `_CUT_JS` found at each stop, one line each."""
+    return [f"{stop['size']} {stop['page']} [{stop.get('condition', 'baseline')}]: {line}"
+            for stop in seen for line in stop["extra"]["cut"]]
+
+
+def _frame_problems(seen):
+    """The walk's ``floor`` lines that are the shell's: the frame larger than its window, the
+    document scrolling side by side, a fixed or sticky box over half the window. The document's
+    sideways scroll is the shell's only while the frame is wider than the window; with the frame
+    at the window's width it is a page's content past it, which that scroll reaches (the gate's
+    ``page-sideways``, the page's step: LR2G-CUT-1)."""
+    from tests.fixtures.browser import layout_problems
+
+    lines = []
+    for stop in seen:
+        facts = stop["check"]["floor"]
+        wider = facts["frame"][0] > facts["window"][0] + 1
+        lines += [line for line in layout_problems([stop], rules=("floor",))
+                  if wider or "the document scrolls sideways" not in line]
+    return lines
+
+
+#: LR2g's conditions and the windows each stands for (`conditions.stops`: the viewport is the
+#: window divided by the zoom): the short side-by-side windows 1280 x 640 and 1280 x 540 after the
+#: owner's (a reflow from one to the next; 540 the review of lane G's LR2G-A11Y-1), page zoom 200 %
+#: of the owner's window and of the display floor (925 x 480, 640 x 360), and 400 % (462 x 240,
+#: then the 320 x 180 reflow).
+_SHELL_CONDITIONS = (("baseline", ((1850, 960), (1280, 640), (1280, 540))),
+                     ("zoom-200", ((1850, 960), (1280, 720))), ("reflow-320", ((1850, 960), (1280, 720))))
+
+
+def test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height(tmp_path):
+    """**No minimum size draws a page larger than its window, and the shell cuts nothing of a
+    page** (LR2g; LR-S O3, O5; LR1's roots R1 and P2; the review of lane G, LR2G-CUT-1 and
+    LR2G-GATE-1). Every page at first use, in a real browser, under `_SHELL_CONDITIONS` (each
+    produced as its stop names it, `conditions.condition_problems`): the frame is the window's own
+    size (`_frame_problems`, the walk's ``floor``: no wider than the window, side by side no taller
+    and the document still; nothing fixed or sticky over half the window), no region scrolls
+    inside another, the page included (``region-nested``); nothing of a page lies past the window
+    cut by the frame or a shared panel where no scroll reaches it (`_shell_cuts`); the header and
+    the footer reflow: every part inside the window, none over another, each one's words in its box
+    (`_head_problems`); and the reflow from one window to the next keeps what was entered and the
+    focus (``reflow-keeps``). At ``f660010`` the 1280 x 640 window was drawn 720 px tall with its
+    document scrolling 80 px around every page's regions (R1), and every window under 864 CSS px
+    was drawn 864 px wide and scrolled sideways (P2: 544 px at 320 x 180, 224 px at 640 x 360).
+    At ``80b0f7d`` (the floor gone) Gradio's ``.gradio-container`` and the shared panel hid what a
+    page that has not moved still draws wider than the window: Training's Run name, Models' Export
+    and Clear, Datasets' "Settings › Data locations", cut and out of reach.
+
+    **The gate's rules on the pages' own content** are asked at the same stops and listed, by root
+    and step, in LR1_FINDINGS ("The LR2g lane, the review's fixes"), never this item's: a page
+    whose content still needs more width than the window scrolls the document sideways around it
+    (``page-sideways``), and a page's own box that cuts, a box squeezed or two drawn over each
+    other (``in-view``, ``clipped``, ``narrow-box``, ``overlap``) go with the page's move (LR3,
+    LR4). They are printed with the test's output."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import UI_PAGES, layout_problems, node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    seen = []
+    for name, windows in _SHELL_CONDITIONS:
+        cond = cf.BY_NAME[name]
+        stops = [stop for page in UI_PAGES
+                 for stop in cf.stops(cond, page, windows=windows, focus=False, relations=False, toggles=False)]
+        seen += walk_state("first_use", tmp_path / name, stops, condition=cf.walk_options(cond),
+                           footer=cond.footer, extra_js=_REFLOW_JS)
+    assert len(seen) == 7 * len(UI_PAGES)
+    assert cf.condition_problems(seen) == []
+    assert {s["size"] for s in seen} == {"1850x960", "1280x640", "1280x540", "925x480", "640x360", "462x240",
+                                         "320x180"}
+    found = [f["line"] for f in ui_findings(seen, rules=("region-nested",))]
+    found += layout_problems(seen, rules=("reflow-keeps",)) + _frame_problems(seen) + _shell_cuts(seen)
+    found += _head_problems(seen)
+    assert found == [], "\n".join(found)
+    short = [s for s in seen if s["size"] in ("1280x640", "1280x540")]
+    assert all(s["check"]["floor"]["layout"] == "side" for s in short), [s["check"]["floor"] for s in short]
+    pages = [f["line"] for f in ui_findings(seen, rules=("page-sideways",))]
+    pages += layout_problems(seen, rules=("in-view", "clipped", "narrow-box", "overlap"))
+    print(f"The pages' own lines at these stops ({len(pages)}; their steps: LR1_FINDINGS):", *pages, sep="\n")
+
+
+def test_the_header_holds_its_words_at_the_browsers_doubled_text_size(tmp_path):
+    """**The header at the browser's 32 px default text** (LR2g; LR2h's "what breaks at 32 px",
+    every page's header; LR1's root O1). At ``f660010`` the brand's reserved width was px
+    (``style.BRAND_WIDTH``, 156 px), so "SHEPHERD-Advanced" ran under the area switch's first tab,
+    and the area switch, Settings and the research pages' tabs kept boxes in px (36, 34 and 32 px)
+    their words stood out of. Under Chromium's own default-font-size setting (`conditions`'
+    ``text-200``) at the owner's window and the display floor, on a research page and Diagnosis:
+    no header part drawn over another and none past the window's edge, and each one's words in its
+    own box (`_head_problems`); the sizes follow the text (the brand's measured width, the boxes'
+    ``min-height`` at the compact line height), never a new px figure."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import node_with_playwright, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    cond = cf.BY_NAME["text-200"]
+    stops = [stop for page in ("training", "clinical")
+             for stop in cf.stops(cond, page, focus=False, relations=False, toggles=False)]
+    seen = walk_state("first_use", tmp_path, stops, condition=cf.walk_options(cond), extra_js=_HEAD_JS)
+    assert cf.condition_problems(seen) == []
+    assert [s["size"] for s in seen] == ["1850x960", "1280x720"] * 2
+    assert {p["role"] for s in seen for p in s["extra"]["parts"]} >= {"brand", "area", "settings", "chip", "tab"}
+    found = _head_problems(seen)
+    assert found == [], "\n".join(found)
+
+
+#: **A select's list after the real Tab** (G1): a start stop focused, then Tab pressed onto each
+#: select and off the last onto a button; at each step where the focus is, what each select holds
+#: and which option lists are drawn; then a pick by the pointer (the list drawn while its select
+#: has the focus, an option clicked).
+_TAB_OFF_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+(async () => {
+  const browser = await ENGINE.launch();
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.goto(process.argv[2], { waitUntil: 'networkidle' });
+  await page.waitForSelector('#dd_a input', { timeout: 60000 });
+  const read = () => page.evaluate(() => {
+    const act = document.activeElement, block = act && act.closest('[id]');
+    return { active: block ? block.id : act.tagName,
+             values: [...document.querySelectorAll('input[role="combobox"]')].map((i) => i.value),
+             drawn: [...document.querySelectorAll('ul.option-list')]
+               .filter((u) => u.getClientRects().length > 0).map((u) => u.closest('.block[id]').id) };
+  });
+  const out = {};
+  await page.evaluate(() => { const s = document.createElement('span'); s.tabIndex = 0; s.id = 'start';
+                              document.body.prepend(s); s.focus(); });
+  for (const at of ['onA', 'onB', 'off']) { await page.keyboard.press('Tab'); await page.waitForTimeout(500); out[at] = await read(); }
+  // The pointer's pick, once the Tab states are read: a list left drawn over the option takes the
+  // click (f660010: dd_b's list over dd_a's), which is said, not thrown, so those states are judged.
+  try {
+    await page.click('#dd_a input', { timeout: 5000 }); await page.waitForTimeout(400); out.clicked = await read();
+    await page.click('#dd_a ul.option-list li:has-text("three")', { timeout: 5000 });
+    await page.waitForTimeout(1000); out.picked = await read();
+  } catch (e) { out.pointer = String(e.message || e).split('\n')[0]; }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select(tmp_path):
+    """G1 (LR2g; LR1's root G1, the recheck's ``left-open``): Gradio 6.30's Dropdown opens its
+    option list when the real Tab focuses it and draws it on after Tab has left (its key handler
+    opens it again a tick after the blur closed it), over what lies under it, until the select is
+    focused and left again: reproduced in a bare Gradio app. With the shell's style sheet
+    (`style.SHELL_CSS`) the list is drawn only while the focus is in its select: after Tab leaves
+    no list is drawn, the focus is where Tab put it, no value changed and no change or select
+    event was sent; the pointer's pick still works (the list drawn while its select has the
+    focus, one change and one select). Fails at ``f660010`` on its Tab states, judged one by one
+    before the pointer's pick (the review of lane G, LR2G-PROOF-1): Tab onto the second select
+    leaves the first one's list drawn, and both are drawn on the button."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    events = []
+    with gr.Blocks() as demo:
+        a = gr.Dropdown(["one", "two", "three"], value="one", label="First", elem_id="dd_a", interactive=True)
+        b = gr.Dropdown(["red", "green"], value="red", label="Second", elem_id="dd_b", interactive=True)
+        gr.Button("After", elem_id="after")
+        for name, select in (("a", a), ("b", b)):
+            select.change(lambda v, n=name: events.append((n, "change", v)), select, None)
+            select.select(lambda v, n=name: events.append((n, "select", v)), select, None)
+    with served(demo, head=f"<style>{SHELL_CSS}</style>") as base:
+        seen = run_node(_TAB_OFF_JS, tmp_path, base[:-len("gradio_api")])
+    assert seen["onA"] == {"active": "dd_a", "values": ["one", "red"], "drawn": ["dd_a"]}, seen
+    assert seen["onB"] == {"active": "dd_b", "values": ["one", "red"], "drawn": ["dd_b"]}, seen
+    assert seen["off"] == {"active": "after", "values": ["one", "red"], "drawn": []}, seen
+    assert "pointer" not in seen, seen
+    assert seen["clicked"]["drawn"] == ["dd_a"] and seen["picked"]["values"] == ["three", "red"], seen
+    assert sorted(events) == [("a", "change", "three"), ("a", "select", "three")], events
+
+
+def test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select(tmp_path):
+    """G1 in the dashboard (LR2g): the gate's ``left-open`` (the real Tab walked round the page from
+    its start, `TAB_WALK_JS`) on Fine-tune (its Run and Checkpoint selects) and Training (its
+    Dataset select) at first use, at the owner's window. At ``f660010`` every select the Tab passed
+    left its list drawn over what lies under it (Fine-tune's Run list over the Checkpoint ⓘ,
+    Training's Dataset list over its Copy)."""
+    from tests.fixtures.browser import node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    stops = [{"size": [1850, 960], "page": page, "relations": False, "toggles": False}
+             for page in ("finetune", "training")]
+    seen = walk_state("first_use", tmp_path, stops)
+    assert all(s["focus"]["measured"] and s["focus"]["tab"].get("cycled") for s in seen), \
+        [s["focus"].get("tab") for s in seen]
+    found = [f["line"] for f in ui_findings(seen, rules=("left-open",))]
+    assert found == [], "\n".join(found)
 
 
 @pytest.mark.parametrize("state", ["first_use", "empty", "configured", "read_only"])
@@ -9950,7 +10333,7 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
     upload on 2026-12-02.)"""
     import os
 
-    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, UI_RULES_UNFOCUSED, at_floor,
+    from tests.fixtures.browser import (LAYOUT_SIZES, READ_ONLY_HEADERS, UI_RULES_UNFOCUSED,
                                         focus_measured, layout_problems, ui_problems, walk_ui)
     from tests.fixtures.datasets_states import FOCUS_SIZES, state_stops, use_state, views
 
@@ -9961,9 +10344,9 @@ def test_every_datasets_state_at_every_layout_size_has_no_finding(state, access,
         stops = state_stops(state, LAYOUT_SIZES, read_only=read_only, found=found)
         seen = walk_ui(datasets_served["page"], tmp_path, stops, shots=shots,
                        extra_js=_DS_FACTS_JS, headers=READ_ONLY_HEADERS if read_only else None)
-    # The shared check at every window at or above the display floor; under it the page is
-    # drawn as at the floor and the document scrolls by design (the layout rules' ``floor``).
-    floor = [s for s in seen if at_floor(s["size"])]
+    # The shared check at every window: no window is drawn larger than itself (LR2g), so the one
+    # under the floor's height is held too (it was drawn as at the floor, its document scrolling).
+    floor = seen
     # Its views walk no focus, its focus stops do (`datasets_states.state_stops`): each asked the
     # rules it measured (the recheck of LR1, R2-PROBE-1).
     problems = (ui_problems([s for s in floor if focus_measured(s)])

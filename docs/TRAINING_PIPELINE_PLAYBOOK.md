@@ -269,8 +269,11 @@ as its parent".
 > among them, and `--conv-type`, `--hidden-dim` and `--num-layers` are gone.
 > A refusal is one line, `train_model: refused: <why> Nothing was written.`,
 > exit 1 (since K8-7b); an error after the run's folder is made is a failed run,
-> logged as "Training failed:" with its traceback, as is an unexpected error (one
-> that is no refusal) before it.
+> logged as "Training failed" with its traceback, as is an unexpected error (one
+> that is no refusal) before it. The exception's text is in the traceback only:
+> the job's output tail (its error message and the pages' "Last output") says a
+> traceback as one line naming its type, and the service log keeps every line
+> (2026-12-08, R-INT1-2).
 >
 > Checkpoints from before this layout (`$WS/checkpoints/`) are not listed or
 > selected automatically; they stay on disk, reached by explicit path only. A

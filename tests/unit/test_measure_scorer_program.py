@@ -508,7 +508,12 @@ def test_a_checkpoint_that_does_not_parse_is_refused_naming_it(
 ):
     """torch raises a different type for each kind of junk, naming no file; the
     measurement refuses with one `ValueError` that names it, torch's error
-    chained, and the program prints it on one line."""
+    chained, and the program prints it on one line. Since R-INT1-2 (decided
+    under LR-S 三, 2026-12-08) the line says it as every list refuses a
+    checkpoint (`checkpoint_paths.refusal_line`), the exception's type as its
+    reference and never torch's text: the line is the job's output, which
+    the job's tail, the Test page's card and its error message show (it said
+    "(UnpicklingError: <torch's text>)" until then)."""
     data_dir, _ = workspace
     checkpoint = tmp_path / "given.pt"
     checkpoint.write_bytes(junk(checkpoint))
@@ -522,10 +527,12 @@ def test_a_checkpoint_that_does_not_parse_is_refused_naming_it(
     assert type(refused.value.__cause__).__name__ == raised
 
     assert cli._run_as_program(_generated(data_dir, checkpoint, output)) == 1
-    line = _one_line(capsys.readouterr().err, REFUSED)
-    assert line.startswith(f"{REFUSED}{checkpoint} could not be parsed as a weights-only "
-                           f"checkpoint ({raised}")
-    assert line.endswith("Nothing was written.")
+    printed = capsys.readouterr()
+    line = _one_line(printed.err, REFUSED)
+    assert line == (f"{REFUSED}{checkpoint}: the file cannot be read as a checkpoint; "
+                    f"Ref: {raised}. Nothing was written."), line
+    loader = " ".join(str(refused.value.__cause__).split())
+    assert not loader or loader not in printed.err + printed.out
     assert not output.parent.exists()
 
 

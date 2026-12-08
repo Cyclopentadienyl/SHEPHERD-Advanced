@@ -748,3 +748,285 @@ Models package states and the other page walks of the lane, since the fix change
 while its table comes to fit, or where its page draws it `overflow: visible` while wider than it, and every frame on
 the configured pages at 1850 × 960 and 1280 × 720 fits (the review's `frames-head.json`); the results-box variant
 (TEST-VARIANT-1, left above).
+
+## The LR2g lane: the shell at 320 CSS px and in short windows, and G1 (wt/lr2g, 2026-12-08)
+
+*2026-12-08, on `wt/lr2g` from `f660010`. Chromium only, each test's verdict from one completed run; the evidence
+folder is the scratchpad's `evidence/lr2g/` (`README.txt`, `logs/`). PLAN §7, LR2g's note.*
+
+**What the lane owns** (this record's table "The gate findings left at the base, by root"): R1 (`region-nested` at
+1280 × 640), P2 (`page-sideways` below 864 CSS px: zoom 150 to 200 %, the 320 reflow), O1 (the brand over the area
+switch at doubled type), A4's LR2g part (Models at 1280 × 640) and G1 (`left-open`).
+
+**The regressions, each failing at `f660010` and passing after** (`test_webui_shell.py`; the base run is a
+`git archive` of `f660010` with the new tests and walk, `logs/run-base-regress.log`):
+
+| Test | At `f660010` | After |
+|---|---|---|
+| `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height` (every page at first use; 1850 × 960 then 1280 × 640; zoom 200 % of 1850 × 960 and 1280 × 720; 400 %: 462 × 240, then 320 × 180) | 186 lines: R1 at 1280 × 640 (7 regions inside the page: Diagnosis' fields, Training's parameters, Fine-tune's form, Test's body, Settings' three bodies), the frame 720 px tall there and the document scrolling 80 px (14 `floor`), P2 on every page at 640 × 360, 462 × 240 and 320 × 180 (224, 402 and 544 px; 21 lines and their 42 `floor` lines), and the header and footer drawn past the window there (102 lines: Settings, the stage hint, the area switch, the chips, the research tabs, the footer) | passes |
+| `test_the_header_holds_its_words_at_the_browsers_doubled_text_size` (Chromium's own 32 px default size; Training and Diagnosis at 1850 × 960 and 1280 × 720) | 30 lines: O1, the brand drawn over "Diagnosis (clinical)" on both pages at both windows (4), and 26 words standing out of their boxes (the research tabs 10, the area switch 8, Settings 4, the chips 4) | passes |
+| `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select` (a bare Gradio 6.30 app with the shell's style sheet) | fails: both lists stay drawn after Tab leaves, and the second one takes the pointer's click meant for the first one's option | passes: no list drawn once Tab has left, the focus on the next control, no value changed, no change or select event; a pointer pick still one change and one select |
+| `test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select` (the gate's `left-open` on Fine-tune and Training at first use) | 4 lines (`#ft_dataset`, `#ft_run`, `#ft_checkpoint`, `#shep-train-dataset`) | passes |
+
+**The gate on the touched walks**, against the integration's lines (`integrate1/logs/lines-final.json`), generated ids
+and px counts normalised (the integration's `compare.py`):
+
+| Walk | Base | After | The lines that changed |
+|---|---|---|---|
+| the shared UI walk | 91 | 2 | G1's 89 `left-open` gone; the 2 left are G2's `tab-reach` (`shell.picked`, not this lane's) |
+| the acceptance sizes walk | 55 | 0 | G1's 55 gone; passes |
+| the read-only walk | 49 | 0 | G1's 49 gone; passes |
+| Diagnosis' two short-window walks | 5 | 0 | G1 on `#dx_reference_cohort` gone; both pass |
+| Datasets' build walk | 20 (16 G1, 4 `adjacency`) | 4 | G1's 16 gone; the 4 dimmed-list lines (LR4) are the base's. The first run also drew "Show it ›" between "Import package…" and its phrase at the running stop (2 lines); a second run of the worktree and a run of `f660010` with only G1's rule did not: run-to-run variance of that stop, the Datasets bar's root (A7/A8) |
+| Sources' view | 2 (G1) | 6 | G1's 2 gone; 6 `adjacency` it hid: Get and Add dimmed with nothing tied (the known "Datasets' controls" root, LR4). Reproduced: `f660010` with only G1's rule draws the same 6 |
+| the layout walk, first use | 88 | 92 | all at 1280 × 640, below |
+| the layout walk, empty | 148 | 151 | all at 1280 × 640, below |
+| the layout walk, configured | 83 | 87 | all at 1280 × 640, below |
+| the layout walk, read-only | 38 | 45 | all at 1280 × 640, below |
+| the Datasets states test (16 failing cases of 17; zero-operator passes, as at the base) | 487 | 430 | G1's 52 gone; at 1280 × 640, now drawn at its own height, 6 gone (Import package… and its phrase "not seen together" in three operator states; three `sliver` cuts of the evaluation preview's fields) and 1 new, a `sliver`: Sources' side body cuts "Details ›" at its edge (partial, read-only; LR2d's text-line cut). Every other line is the base's |
+| Models' views at 1280 × 640 and 320 × 180 (a scratch walk, `models_short.py`: 13 views, 26 stops) | not walked by this lane (LR1's pass-condition walk found R1 and A4 there) | 2 | no line of R1, P2 or `floor`; A4 gone (Export and its phrase seen together at M0_no_transfer); the 2 left are `adjacency`, A1 (M0_live_run) and A5 (X8_gone), LR3b's |
+
+**The layout walks' changed lines, every one at 1280 × 640.** The window is now drawn at its own height, the frame
+still and each area's region taking what is left, where at the base it was drawn 720 px tall and the walk measured the
+floor's layout. What a shorter region shows there is the page's, of roots this record already lists at other stops:
+`target-size` on Diagnosis' Explanations row (its neighbour differs: "Why Run Diagnosis is unavailable", "Change
+model…" or its read-only phrase in place of "Choose one in Settings › Data locations"; the base has the same row at
+1280 × 720), Fine-tune's start phrase meeting "More settings ▼", Test's "Deterministic execution" meeting its start
+phrase, Settings' "What each allocator does ▼" meeting "Automatic" (the base's 1366 × 768 kind), and `sliver`, a line
+a region's edge cuts (Test's body; read-only Settings' and Data locations' bodies: LR2d's text-line cut, each page's
+part in LR4, as at the integration). None is R1, P2, O1 or G1: the page does not scroll at 1280 × 640 (no
+`floor`, no `region-nested` in the regression walk).
+
+**Lines G1 hid** (a list left drawn lies over what is under it, and the walk judges no control under an open
+layer): Sources' Get and Add dimmed with nothing tied, reproduced on `f660010` with only G1's rule added
+(`logs/run-baseg1-srcbuild.log`).
+
+**The shell's own walks** (`test_webui_shell.py`): `test_no_header_element_covers_a_tab_at_any_width` (now to 640
+and 320), `test_the_wrapped_chips_sit_on_their_own_line_under_the_area_switch`,
+`test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit` (800 × 600 at its own width, 1280 × 640 at its own
+height), `test_one_layout_decision_at_every_size_and_back` and
+`test_the_floor_rule_reads_side_by_side_as_drawn_and_holds_the_claim` pass. The header test's first run found two
+defects of this lane's own header at 320 and 800 px with a chip as wide as its cap (its words cut short of the cap,
+then Settings' top under the chips' box): fixed in `03f6709` (the chips' words wrap on a line of their own, Settings
+below the chips' box) and passing after. `test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick` and the
+non-browser layer of the related files pass (`logs/nonbrowser1.log`, `nonbrowser3.log`).
+
+**Which code each run saw.** The shared, layout, page and Datasets walks ran on the worktree before its last header
+changes (`03f6709`: the chips' wrap on a line of their own, their one-line measure, Settings' place under them), which
+act only where one line cannot hold the chips beside Settings, a width none of those walks' windows reaches (1050 px and
+wider). The regressions and the header test ran on `03f6709`'s code.
+
+**Test-layer changes with the item.** The walk's `floor` rule holds every window at its own size (frame no larger
+than the window, side by side no taller; no sideways document scroll; side by side no document scroll; nothing fixed
+or sticky over half the window), its self-test is `test_the_floor_rule_holds_every_window_at_its_own_size`, and
+`effective_size` and `at_floor` are gone. The walk's `open` waits for the page to hold still before it clicks a tab,
+as its drawer opener does: the header now reflows with the window, and a click right after a resize from 320 × 180
+to 462 × 240 landed where the layout pass was about to move Settings from (the first run of the reflow regression).
+
+**Not run, limits.** Firefox. Real browser zoom (every zoom step is an equivalent window at that device scale; the
+32 px text is Chromium's own setting). The zoom steps of 150 and 175 % (their windows between 1280 and 640 CSS px wide,
+stacked at their own width under the same frame rule) are not among the regression's stops. LR1's pass-condition walk on the pilots under every condition (not part of the
+unit layer); the conditions this lane touches are walked by its regressions on every page at first use and, for
+Models, by the scratch walk above. `aria-expanded` stays as Gradio leaves it on a select whose list the rule hides
+(Gradio's own attribute; the list is drawn again as the select takes the focus).
+
+## The LR2g lane, second assignment: G2, the job output tail and the service log (wt/lr2g, 2026-12-08)
+
+*2026-12-08, on `wt/lr2g` from `f7984f7` (the LR2g lane's head; `shell.picked`, the job runner and the job scripts
+as at `f660010`). Chromium only, each test's verdict from one completed run; the evidence folder is the scratchpad's
+`evidence/lr2g/` (`README.txt`, second assignment; `logs/`, `g2/`, `tail/`). PLAN §7 LR2g's G2 note, §6's R-INT1-2
+paragraph. Commits: `63c6c2e` (G2), `8a3f253` (the tail), `17f41af` (the service log).*
+
+**What the lane owns:** G2 (`tab-reach`, this record's table "The gate findings left at the base, by root": the shared
+UI walk's two lines on Training's Continue drawer); R-INT1-2, a job's output tail, decided by the planner under LR-S
+三 on 2026-12-08 (no gate rule reads a job's output: its checks are the regressions below); and the integration
+recheck's note on logging a lone surrogate ("At the integration with the LR2 shared roots").
+
+**The regressions, each failing on `f7984f7` and passing after** (the base runs: a `git archive` of `f7984f7` with
+the new tests, `logs/g2-unit-base.log`, `logs/tail-unit-base.log`):
+
+| Test | At `f7984f7` | After |
+|---|---|---|
+| `test_webui_shell.py::test_one_pick_of_a_select_is_one_request_and_the_pages_write_is_none` (a bare Gradio 6.30 page, ten acts on one select) | fails: Tab, a typed filter left with Tab, Escape then Tab and a click elsewhere each sent one request; the five picks one each, the server's write none | passes: each pick one request (an option clicked, the same option again, ArrowDown and Enter, Enter on the value shown, a typed filter and Enter), none for the four blurs that chose nothing or the server's write |
+| `test_webui_shell.py::test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick` (the wiring) | fails: `_on_workspace` listens to the select's blur | passes: each single select's one blur step runs in the browser alone; every choice listener is on its pick number's change |
+| `test_job_slots.py::test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log` | fails: the training tail holds the chained traceback (the device, the address, the markup, the server path) | passes: the tail, `error_message`, the status the API returns, Training's banner and Test's card hold the job's own lines and one line per traceback naming its type; the service log every line, under the job's id |
+| `test_job_slots.py::test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends` | fails: no `OutputTail` | passes |
+| `test_measure_scorer_program.py::test_a_checkpoint_that_does_not_parse_is_refused_naming_it` (five kinds of junk) | 5 fail: torch's text in the refusal line (up to 900 characters: PyTorch's advice, a URL, terminal escapes) | 5 pass: "<path>: the file cannot be read as a checkpoint; Ref: <Type>. Nothing was written.", torch's text in neither stream |
+| `test_train_base_stage.py::test_an_error_after_the_run_directory_is_claimed_is_a_failure_not_a_refusal` | fails: "Training failed: a shape the model does not take" | passes: "Training failed", the text in the traceback |
+| `test_service_log.py::test_a_records_lone_surrogate_reaches_the_service_log_as_its_escape` | passes (nothing to fix, below) | passes |
+
+**The gate on the touched walks:**
+
+| Walk | Base | After | The lines that changed |
+|---|---|---|---|
+| the shared UI walk (`test_every_page_at_every_size_passes_the_ui_measurement_check`) | 2 (the LR2g lane's after run, `logs/run-after-shellwalks.log`) | 0 | G2's two `tab-reach` lines ("▸ Continue Training" dimmed once the focus went round the page, 1850 × 960 and 1440 × 1600) gone; passes (`logs/g2-uiwalk-after.log`) |
+| the acceptance sizes walk and the read-only walk (every select on every page picked or passed by Tab) | 0 and 0 (the LR2g lane's after runs) | 0 and 0 | none; both pass (`logs/run-g2-accept.log`) |
+
+**G2 as the owner meets it** (`g2/probe_drawer.py`, the demo workspace with a disease run trained on the CPU, the
+service run from each repository (`served_page.served_service`: uvicorn, its footer stood in), 1850 × 960: Training, the
+Continue drawer open, the focus on the Dataset select, one real Tab): at `f7984f7` the Tab sent 2 requests and "▸
+Continue Training" went from enabled to dimmed (`g2/drawer_before.json`, `training_continue_tab_before.png`); after, it
+sent none and the button stays enabled, the focus on the dataset fingerprint's copy button (`drawer_after.json`,
+`training_continue_tab_after.png`).
+
+**The pages that pick, in a browser** (`logs/run-g2-picks.log`): the browser tests of the pages whose selects
+`picked` wires and of the requests a pick sends, 10 cases: Test's run options, Models' one pick one request and its
+tree, Models' export form under a late drawing (3), Diagnosis' stale answer, Start's selection, Datasets' search,
+clear and paste in a select, Settings' restart: 10 passed.
+
+**The non-browser layer of the related files** (58 unit files and two integration files: every `test_webui*`,
+`test_training*`, `test_diagnosis_panel`, `test_finetune*`, `test_evaluation_import`, `test_job_*`,
+`test_measure_scorer_program`, `test_train_base_stage`, `test_dashboard*`, `test_entry_documents`; `logs/nb*.log`): in
+four parts, `-n 2` but `test_training_api` (without, its surrogate case). The first 18 files: 710 passed, 1 failed,
+`test_diagnosis_panel.py::test_the_task_inputs_are_never_run_outputs_and_clear_on_every_edit`, which pinned the cohort's
+`blur` and ran before its update in the G2 commit (passes after it, `logs/nb1-rerun.log`). The next 18 and the two
+integration files: 738 passed, 4 failed (read from its progress lines: it was stopped after its last test, before its
+summary), the four Datasets browser tests, every line the base's known roots (`adjacency`: Build workspace, New
+workspace…, Add and Import package dimmed with nothing tied, the Datasets list, LR4; `sliver`: the package body's cuts
+at 1280 × 720, BACKLOG 101). Those two parts found a Node.js on the path, so their browser tests ran, outside the shared
+slot; the last two ran with none: the other 21 `test_webui*` files 906 passed, 192 skipped (the browser tests),
+`test_training_api` 105 passed. Nothing unexplained.
+
+**The job output tail, as drawn** (`tail/jobs_before.png`, `tail/jobs_after.png`, the regression's output through
+the runner of each head with the dashboard's style sheet): before, Training's banner says "Last error printed:
+_pickle.UnpicklingError: invalid load key, '<' at 10.20.30.40:29500." and its Last output the two tracebacks whole
+(a device, an address, `<img src=x onerror=alert(1)>` as text, the frames' paths redacted to "a path outside the
+workspaces root"), and Test's card the out-of-memory traceback with `<script>alert(1)</script>`; after, each
+traceback is one line, "An unexpected error, written to the service log with this job's whole output (job …); Ref:
+UnpicklingError" (and "Ref: OutOfMemoryError"), the progress line, the job's own ERROR line and measure_scorer's
+refusal kept. Training's "Last error printed" now reads the job's last ERROR line ("Training failed"), not the one
+line: that reader is the page's (`training_console.last_error_line`), left to LR3a.
+
+**Logging a lone surrogate: safe, recorded and pinned.** The service's one logging setup is `src/api/main.py`'s
+`logging.basicConfig`: one `StreamHandler` on stderr (no file handler anywhere in `src/`; the launcher points fds 1
+and 2 at the launch log and execs the server, systemd at the journal). Python opens stderr with
+`errors="backslashreplace"` whatever it is and whatever `PYTHONIOENCODING` says, so a refused read's loader text with
+a lone surrogate is written as `\udc80`, never dropped (`test_service_log.py`; `logs/log-broken-variant.txt`: the same
+record through a strict UTF-8 `FileHandler` in the handler's place prints "--- Logging error ---"). The integration's
+note stands as it was: the only failure is pytest-xdist's, a worker stopping when it hands back a report whose
+captured log holds the surrogate (`test_checkpoint_paths`' case, and `test_training_api`'s
+`legacy-protocol-surrogate` case, met by this lane's first `-n 2` run, `logs/nonbrowser-g2tail-xdistcrash.log`); both
+run without `-n`.
+
+**Found, recorded, not fixed (outside these items):** Diagnosis' own head script (`diagnosis_panel.INPUTS_HEAD`)
+counts every `focusout` of the Reference cohort as an edit of its inputs, its copy of "the blur is the choice": Tab
+passing that select still hides a shown answer by the page's answer gate (no request now, where `f7984f7` also sent
+the cohort's pick and cleared the result). It would count the pick the shell records (`PICKS_HEAD`); Diagnosis'
+move (LR4). `build_form.build_reason`'s traceback branch meets no traceback in a tail any more (the one line is the
+reason a failed build shows); it goes with Datasets' move (LR4). `cohort_registry._read_checkpoint_record` refuses a KG
+edge set's checkpoint torch cannot parse with torch's text in its words, which Datasets › Evaluation data import shows
+in process (not a job, so not the tail's rule); it would say `refusal_line`'s words (PLAN §6, R-INT1-2).
+
+**Not run, limits.** Firefox. The real launcher's flow (the service log's handler was exercised by importing
+`src.api.main` with stderr a file, as the launcher leaves it). A real job dying on a real loader error through the
+real runner (the runner's tests stand the process in, `FakeProcess`, with the output a dying script prints; the
+scripts' own lines are tested in process). Keyboard picks with an IME composing (an Enter that ends a composition is
+recorded as a pick only if Gradio then blurs the box).
+
+## The LR2g lane, the review's fixes (wt/lr2g, 2026-12-08)
+
+*2026-12-08, on `wt/lr2g` from `80b0f7d`, the independent review of lane G: LR2G-CUT-1 (P1), GATE-1 and TAIL-1 (P2),
+TAIL-2, PROOF-1, CLASS-1, DOC-1 and A11Y-1 (P3). Chromium only, each verdict from one completed run; the evidence
+folder is the scratchpad's `evidence/lr2g/fix3/` (`README.txt` of `evidence/lr2g/`, third assignment; `logs/`,
+`shots/`, `probes/`). PLAN §7 LR2g's note and §6's R-INT1-2 note.*
+
+**LR2G-CUT-1, confirmed and fixed at the shell.** Gradio 6.30's own `.gradio-container-6-30-0 { overflow: hidden }`
+(its `core-*.css`), with the floor gone, cut what a page that has not moved still lays out wider than the window, and
+so did the shared panel (`.shep-panel { overflow: hidden }`, for its corners) where a page's row ran past it: out of
+reach, where `f660010` drew the frame 864 px wide and scrolled sideways to it. Stacked, both now draw their overflow
+(`style.SHELL_CSS`, the `STACK` block); the frame stays the window's width and holds no floor, so the document scrolls
+sideways around such a page alone, by what its own content needs. Three ways were measured on every page at first use
+(`probes/variant.*`, `logs/v_*.json`): the frame's overflow alone left Datasets' "Settings › Data locations", Settings'
+Stop service and Diagnosis' Top-K cut by their panels; the frame taking its content's `min-content` width (the
+review's suggestion) widened Fine-tune, Datasets and Settings at 320 CSS px by 71, 45 and 18 px where nothing
+overflows and still left most of Training's run bar past its frame (frame 586 px, content 657); the frame and the
+panel drawing their overflow (taken) leave nothing cut by the shell and scroll only the pages whose content needs it.
+
+| Window (first use) | Training | Diagnosis | Models | Datasets, Fine-tune, Test, Settings |
+|---|---|---|---|---|
+| 640 × 360 (zoom 200 %) | scrolls 17 px | none | none | none |
+| 462 × 240 (zoom 400 %) | 195 px | 20 px | none | none |
+| 320 × 180 (reflow) | 337 px | 91 px | 92 px | none |
+
+**LR2G-GATE-1: the regression now asks what the shell cuts, and lists the pages' own lines.**
+`test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height` keeps the frame's part of `floor` (frame no
+larger than the window, side by side no taller and the document still, nothing fixed or sticky over half the window;
+the document's sideways scroll is the page's once the frame is the window's width), `region-nested`, `reflow-keeps`
+and the header, and adds `_CUT_JS`: no box of the shell (the frame, a box around it, or a shared panel) cuts a control
+or a line of a page's words, in either axis, at any of its windows (what a closed `<details>` holds is not drawn).
+At `80b0f7d` it fails with 20 such lines (`logs/run-reflow-base2.log`): Training's Run name, its ⓘ, the Dataset select,
+Start's reason and Details cut by `.gradio-container` at 640, 462 and 320; Models' Clear, Help: Order, the empty-list
+text, the panel's right-hand words and Export at 320; Diagnosis' Top-K and Explanations, Datasets' "Settings › Data
+locations" and Settings' Stop service cut by their panels. After: passes (`logs/run-reflow-after2.log`), at the
+new 1280 × 540 stop too (A11Y-1: side by side, the document still, no region in another, nothing cut at its foot).
+The gate's rules on the pages' own content are asked at the same stops and printed with the test's output; they are
+the pages', each with its step:
+
+| Line at first use | Root | Step |
+|---|---|---|
+| `page-sideways`: Training 17, 195, 337 px (640, 462, 320); `narrow-box`: Run name holds 9.8 px (640, 462, 320) | Training's run bar: its fields keep their row (Run name's `min-width: min-content` beside the Dataset select) | LR3a |
+| `page-sideways`: Models 92 px (320); `overlap`: "Order" over Clear by 37 × 18 px (640) | Models' search bar and its panel head keep one line | LR3b |
+| `page-sideways`: Diagnosis 20, 91 px (462, 320); `in-view`: Top-K 20, 91 px right of the window (462, 320) | Diagnosis' inputs keep their row of options; Top-K's own field box (`#dx_top_k`) cuts it | LR4 (Diagnosis); the `in-view` line is the base's (7 at `f660010`) |
+
+None is the shell's: the frame is the window's width at every stop, and nothing of the shell cuts anything.
+
+**LR2G-TAIL-1 and -2, confirmed and fixed** (`1c3fd53`). The root: `OutputTail` held every line after a traceback's
+exception line, as its message, until a logging line or a script's name; a job script that logged a traceback
+(`exc_info`) and went on printed its own words after it, so export's and import's refusal after `package_transfer`'s
+warning became the one unexpected-error line. The six job scripts now set their logging up through
+`src/utils/logger.job_logging`: a logged traceback's every line is drawn after "| " (`TRACEBACK_MARK`), and the tail
+ends it at the first line without the mark. The interpreter's tracebacks keep their rule; an exception group is one
+(Ref: `ExceptionGroup`), and the program's own next line is only a record in the scripts' exact formats or a script's
+name first, so "ERROR: /srv/…" inside a message stays the message's. train_model logs torch.compile's failure by its
+kind, its text in the marked traceback. Regression `test_package_export.py::test_a_refusal_printed_after_a_logged_traceback_stays_in_the_jobs_tail`
+runs the real export command with its loader raising a text holding a device, an address, markup and a path: at
+`80b0f7d` the tail ends with the one line and the refusal is gone (`logs/tail-base.log`); after, the one line then
+"Not exported: the run … : the file cannot be read as a checkpoint; Ref: UnpicklingError.", nothing of the loader's
+text. `test_job_slots.py::test_a_logged_traceback_ends_at_its_mark_and_an_interpreters_at_the_jobs_own_line` (real
+tracebacks from Python's own formatting; at `80b0f7d` an `ImportError`, a unit test of the new rule) and
+`::test_every_job_script_sets_its_logging_up_as_a_job_script`. The 620 non-browser tests of the files the change
+touches pass (`logs/tail-nb-after*.log`; `test_listed_checkpoint_reads.py` without `-n`, its surrogate case). Left to
+Datasets' move (LR4): `build_form.build_reason` now joins the one line and a refusal printed after it, where it would
+take the refusal alone (a package job's page reads its recorded words first; no build path logs a traceback today).
+
+**LR2G-PROOF-1.** `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select` now reads the three Tab states
+before the pointer's pick and says a click a list intercepts instead of throwing: on `80b0f7d` with the G1 rule removed
+it fails on its own assertion, the second Tab's state (`logs/run-g1-noRule.log`). The lane's
+`test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends` is a unit test of the new rule (at
+`f7984f7` it failed only for want of `OutputTail`), not a reproduction; the reproduction is
+`test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log`.
+
+**LR2G-CLASS-1, corrected (the lane's section above, its 1280 × 640 paragraph).** Three kinds of line at 1280 × 640
+have no line at any stop in `integrate1/logs/lines-final.json`: they are new at the condition LR2g touches, each the
+page's: `target-size`, Fine-tune's start phrase against "More settings ▼" (LR4, Fine-tune); `target-size`, Test's
+"Deterministic execution" against its start phrase (LR4, Test); `sliver`, a line of Test's body cut at its region's
+edge (LR2d's text-line cut, Test's part in LR4). The allocator line ("What each allocator does ▼" meeting "Automatic")
+has its base kind at 1550 × 830 read-only, where the same summary meets "Operator controls only", not at 1366 × 768
+(Settings' own, LR4).
+
+**LR2G-DOC-1.** `shell.TAB_GROUPS`' comment no longer says a line never starts with a separator: at 320 CSS px the
+research tabs wrap and the second line starts with the group separator before "Test", a visual-review line (the
+`tab-lines` rule), recorded here, not prevented. The deployment guides (en, zh) say a page whose content still needs
+more width than the window scrolls sideways to it until its layout is reworked, and the skill's §1.1 note that the frame
+and a shared panel hide nothing of it. PLAN §3.1's LR-D6 row still names `STACK_FLOOR_WIDTH`, and §3.3's OWN-SW5 record
+is superseded: left to the integrator (this lane adds notes under its own items only).
+
+**LR2G-A11Y-1.** `aria-expanded` stays `true` on a select whose list G1's rule hides while the focus is elsewhere
+(Gradio's own attribute): on checkpoint A's list, as before. A side-by-side window shorter than 1280 × 640 is now
+walked (1280 × 540, every page at first use): no line.
+
+**The walks the stacked change can reach, one run each on the fix** (`logs/runlists-fix3.log`; lines by
+`integrate1/tools/faillines.py`, compared with the lane's after run, `lr2g/logs/lines-after.json`, by `compare.py`):
+the shared UI walk passes, and so do the shell's other walks (`test_a_window_wider_than_tall_stacks…` at 800 × 600
+included), but `test_no_header_element_covers_a_tab_at_any_width`, which asserted the document never scrolls sideways
+at any width: at 320 Diagnosis, the default page, now scrolls 91 px by its own inputs, where `80b0f7d`'s frame cut
+them. The test is a header test; it now holds the frame at the window's width and every part of the header inside the
+window (`e295200`), and passes. The layout walks: first use 92, empty 151, configured 87, read-only 45 lines, each
+line the same as the lane's after run. The Datasets states test: every case's lines the same (zero-operator passes, as
+before). Datasets' build walk: the 4 dimmed-list lines (the "Show it ›" run variance did not recur); Sources' view: the
+same 6. Diagnosis' two short-window walks pass. Not run: the acceptance-sizes and read-only walks (every window 1440 CSS
+px wide or more, side by side, where the change does not act), the header's 32 px test (1850 and 1280 wide).
+
+**Not run, limits.** Firefox. Real browser zoom (the zoom steps are equivalent windows). The configured and read-only
+states at 640 and 320 CSS px (the regression walks first use; the layout and Datasets walks above walk their sizes,
+1050 CSS px and wider).

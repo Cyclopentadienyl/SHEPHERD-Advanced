@@ -3522,7 +3522,7 @@ def test_the_task_inputs_are_never_run_outputs_and_clear_on_every_edit(monkeypat
     """6: the genes box and the select are inputs of Run Diagnosis, never its
     outputs; the card's reads show and fill them; every edit of the genes box
     (its `.change`: no handler writes the box, UI-15) and a pick of the select
-    (its blur, never its `.change`, which a card update fires) clear the
+    (`shell.picked`, never its `.change`, which a card update fires) clear the
     result; Clear empties the genes box too."""
     demo, _ctx = _build_tab(monkeypatch)
     blocks = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
@@ -3541,8 +3541,10 @@ def test_the_task_inputs_are_never_run_outputs_and_clear_on_every_edit(monkeypat
     assert ("_phenotypes_edited", (genes._id, "change")) in triggers
     assert not {t for _n, t in triggers if t == (genes._id, "input")}
     # The cohort's pick (`shell.picked`: once per option chosen, never on a
-    # card's write of the select).
-    assert ("_cohort_picked", (cohort._id, "blur")) in triggers
+    # card's write of the select, never on a focus that chose nothing: G2).
+    from src.webui import shell
+
+    assert ("_cohort_picked", (shell.picked(cohort).__self__._id, "change")) in triggers
     assert not {t for _n, t in triggers if t == (cohort._id, "change")}
     clear = blocks["shep-dx-clear"]
     assert any(genes in fn.outputs for fn in demo.fns.values()

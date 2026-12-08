@@ -44,7 +44,9 @@ them from Python, and Gradio's tablist semantics and keyboard stay):
   menu. Row 1 holds the brand, the D8 chip, the GPU chip and Settings: the brand
   and the chips are drawn over the level-1 tab row, and when they do not fit on
   one row (the head script measures them) the chips and Settings move onto a
-  second line, so nothing overlaps or is cut.
+  second line, so nothing overlaps or is cut. Narrower, or at a larger text
+  setting (LR2g), the brand takes a line of its own above the area switch, and
+  the chips the second line whole with Settings under them.
 - **The browser title follows the location**: "Diagnosis · Clinical —
   SHEPHERD-Advanced", "Training · Research — SHEPHERD-Advanced", "Settings —
   SHEPHERD-Advanced" (`TITLES`).
@@ -68,24 +70,24 @@ them from Python, and Gradio's tablist semantics and keyboard stay):
   ``--shep-panel-min`` in its page's style sheet, read from the panels as
   drawn: the shown ``.shep-page`` row's shown children, under any wrapper
   that holds one alone, with the gaps between them); ``side`` then.
-  Otherwise, a window no wider than tall included, ``stack``: the existing
-  stacked arrangement with its readable floor. Only when neither fits (a
-  window under ``style.STACK_FLOOR_WIDTH``) is the page drawn at the
-  stacked floor and scrolled. Height never changes the arrangement. The
-  browser's usable area is the window's inner size raised to the floor of
-  the arrangement chosen: side by side, the display floor,
-  ``style.FLOOR_WIDTH`` x ``style.FLOOR_HEIGHT`` (a window under its height
-  is drawn at it, the document scrolling down); stacked, the width
-  ``style.STACK_FLOOR_WIDTH`` and no height floor (a stacked page flows).
-  Below it the frame keeps the floor's width and the document scrolls, so
-  every mark is the floor's. Side by
-  side the page never scrolls, the selected page fills the space under the
-  header and a region too long scrolls inside its own panel; stacked,
-  everything flows and the page scrolls, with no region scrolling inside
-  (a table wider than its panel scrolls sideways in its own box). A short
-  window (``data-shep-short``, under ``style.SHORT_BELOW`` px tall) only
-  makes headers denser: height never stacks a page. A page with no
-  ``.shep-page`` row (Settings) fits side by side at the floor's width.
+  Otherwise, a window no wider than tall included, ``stack``: one column
+  that flows, down to 320 CSS px wide. Height never changes the
+  arrangement. **No minimum size draws the page larger than its window**
+  (LR-S O3, O5; LR2g): every mark is decided on the window's own inner
+  size, and the frame is the window's width and, side by side, its height,
+  so a side-by-side window under ``style.FLOOR_HEIGHT`` keeps one vertical
+  layer per area. Side by side the page never scrolls, the selected page
+  fills the space under the header and a region too long scrolls inside
+  its own panel; stacked, everything flows and the page scrolls, with no
+  region scrolling inside (a table wider than its panel scrolls sideways in
+  its own box). A short window (``data-shep-short``, under
+  ``style.SHORT_BELOW`` px tall) only makes headers denser: height never
+  stacks a page. A page with no ``.shep-page`` row (Settings) fits side by
+  side at the floor's width. What a page's own content needs wider than
+  its window (a minimum of its own style sheet, a cell that keeps one line)
+  is laid out by the browser as before and scrolls the document sideways
+  around that page alone: each page drops it as it moves (LR3, LR4), with
+  no list of pages in the shell.
 - **A wide form only while it fits** (OPS-FIX-R2): the same pass measures
   each box of class ``style.FIT`` (the Fine-tune job card): its wide form
   (``style.FIT_WIDE``, a table) laid out at its own narrowest, its
@@ -349,6 +351,7 @@ Module: src/webui/shell.py
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Tuple
 
@@ -357,10 +360,10 @@ import gradio as gr
 from src.webui.components.chips import CHIPS_PLACEHOLDER, read_chips
 from src.webui.components.help import DESCRIBED_BY_JS, HelpRegistry, as_json_for_script
 from src.webui.components.renderers import KEEP_OPEN_JS, RENDERER_HELP
-from src.webui.style import (FADE_VAR, FIT, FIT_LEAST, FIT_WANT, FIT_WIDE, FLOOR_HEIGHT, FLOOR_VAR, FLOOR_WIDTH, FOLD, FOLD_FLOOR,
+from src.webui.style import (FADE_VAR, FIT, FIT_LEAST, FIT_WANT, FIT_WIDE, FLOOR_WIDTH, FOLD, FOLD_FLOOR,
                               FOLD_ROOM, FOLDED_ATTR, LAYOUT_ATTR, NARROW_ATTR, ROOMY_ATTR, RUNNING_LINE, RUNNING_MARK, SEG_WHOLE,
                               SHORT_ATTR,
-                              SHORT_BELOW, STACK_FLOOR_WIDTH, TOAST_BOTTOM_VAR, TOAST_TOP_VAR, TOASTS_ATTR)
+                              SHORT_BELOW, TOAST_BOTTOM_VAR, TOAST_TOP_VAR, TOASTS_ATTR)
 
 BRAND = "SHEPHERD-Advanced"
 
@@ -418,8 +421,11 @@ RESEARCH_TABLIST_LABEL = _research_tablist_label()
 #: tab order, the tablist's name and the stage hint are unchanged. The first
 #: tab of each later group keeps a gap before it (`TAB_GROUP_GAP`), in which a
 #: decorative line is drawn (`TAB_GROUP_CSS`). At or above the display floor
-#: (`style.FLOOR_WIDTH`) the tabs sit on one line, and below it the row is
-#: drawn as at the floor, so a line never starts with a separator.
+#: (`style.FLOOR_WIDTH`) the tabs sit on one line. Below it the row is drawn at
+#: the window's own width (LR2g: no draw floor), so where the tabs wrap (at
+#: 320 CSS px) a line can start with a group's separator, before "Test": a
+#: visual-review line (`browser`'s ``tab-lines``; the review of lane G,
+#: LR2G-DOC-1), not prevented here.
 TAB_GROUPS = ((DATASETS,), (TRAINING, FINETUNE), (TEST, MODELS))
 #: The gap before a later group's first tab (the style token it reads).
 TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"
@@ -506,11 +512,61 @@ def running_line(elem_id: str) -> Any:
     return plain_html("", elem_id=elem_id, elem_classes=["shep-field-aside", RUNNING_LINE])
 
 
+#: **A single select's pick, as the browser saw it** (`picked`; G2 of LR1's
+#: findings, 2026-12-08). Gradio 6.30's single-select Dropdown ends a pick by
+#: blurring its own box: inside the mousedown on an option, or in the
+#: microtasks of the Enter that chose (an option reached with the arrow keys,
+#: the one a typed filter put first, or the value already chosen); any other
+#: blur (Tab, a click elsewhere, a script taking the focus away) chose
+#: nothing, and Gradio's events cannot tell the two apart. So the box an
+#: option's mousedown or an Enter is in stays armed until that task ends, and
+#: its blur while armed is recorded as a pick, which the select's own blur
+#: step takes once (``ShepPicks.take``, `_PICK_TAKES_JS`). Its listeners run
+#: in the capture phase, before Gradio's own: no event is stopped, and nothing
+#: Gradio draws or keeps is changed.
+PICKS_HEAD = "<script>" + r"""
+(function () {
+  if (window.ShepPicks) { return; }
+  var armed = null, picks = new WeakSet();
+  function arm(box) { armed = box; setTimeout(function () { if (armed === box) { armed = null; } }, 0); }
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.matches && t.matches('input[role="combobox"]')) { arm(t); }
+  }, true);
+  document.addEventListener('mousedown', function (e) {
+    var option = e.target && e.target.closest ? e.target.closest('[role="listbox"] [role="option"]') : null;
+    var list = option ? option.closest('[role="listbox"]') : null;
+    var box = list && list.id
+      ? document.querySelector('input[role="combobox"][aria-controls="' + CSS.escape(list.id) + '"]') : null;
+    if (box) { arm(box); }
+  }, true);
+  window.addEventListener('blur', function (e) {
+    if (armed && e.target === armed) { picks.add(armed); armed = null; }
+  }, true);
+  window.ShepPicks = {take: function (selector) {
+    var box = document.querySelector(selector);
+    if (!box || !picks.has(box)) { return false; }
+    picks.delete(box);
+    return true;
+  }};
+})();
+""" + "</script>"
+
+#: The select's blur step (in the browser only, no request): its pick count
+#: one up when the blur ended a pick (`PICKS_HEAD`), else the same count,
+#: which Gradio does not take as a change. On a page served without the
+#: dashboard's head (no ``ShepPicks``) every blur counts, as before G2.
+_PICK_TAKES_JS = ("(n) => (!window.ShepPicks || window.ShepPicks.take(__BOX__))"
+                  " ? (Number(n) || 0) + 1 : n")
+
+
 def picked(control: Any) -> Any:
     """**The one event of an operator's choice in a select**, for a listener
     to wire (``picked(select)(fn, …)``, or a trigger of ``gr.on``): once per
-    option chosen, by pointer or by keys, never for the page's own write of
-    its value.
+    option chosen, by pointer or by keys (an option clicked; one reached with
+    the arrow keys, or put first by a typed filter, and taken with Enter; the
+    value already chosen, chosen again), never for the page's own write of its
+    value, and never for a focus that chose nothing.
 
     Gradio 6.30's single-select Dropdown (measured, the WebUI ledger's UI-11)
     sends ``input`` on every blur and once more for an option clicked (the
@@ -518,20 +574,36 @@ def picked(control: Any) -> Any:
     focus that chose nothing. Its ``select`` is not sent for an option chosen
     with the arrow keys and Enter, and ``change`` follows the server's own
     writes of the value too (a page that writes a select back would start its
-    listener again). Its ``blur`` comes once per option chosen either way and
-    never from a write, so a Dropdown's choice is its blur; a focus that
-    chose nothing is one request, as with ``input``. Every other control
-    (a Radio, a multiselect Dropdown, a Checkbox) keeps its ``input``, which
-    it sends once per change.
+    listener again) and misses the value already chosen, chosen again. Its
+    ``blur`` comes once per option chosen either way and never from a write,
+    but also for a focus that chose nothing: Tab passing through the select
+    sent a request (on Training with Continue… open it drew the run view anew
+    and dimmed "▸ Continue Training": G2 of LR1's findings). So the select's
+    blur runs a step in the browser only (`_PICK_TAKES_JS`), which counts it
+    in a hidden number when the shell's head script saw it end a pick
+    (`PICKS_HEAD`), and the choice is that number's change: one request per
+    pick, none for a blur that chose nothing. The number and the step are
+    made once per select, by its first `picked`. Every other control (a
+    Radio, a multiselect Dropdown, a Checkbox) keeps its ``input``, which it
+    sends once per change.
 
     **A listener keeps every choice** (``trigger_mode="multiple"``): with
-    Gradio's default for a blur ("once") the browser drops a choice made
-    while the listener still answers the one before it, and the session
-    keeps that one under the select showing the next (OPS-C-R2: A, then B
-    while A's read ran, then A again, left B's read for good). An action
-    that uses the choice checks it first (`unread_choice`)."""
+    Gradio's default ("once") the browser drops a choice made while the
+    listener still answers the one before it, and the session keeps that one
+    under the select showing the next (OPS-C-R2: A, then B while A's read
+    ran, then A again, left B's read for good). An action that uses the
+    choice checks it first (`unread_choice`)."""
     if isinstance(control, gr.Dropdown) and not getattr(control, "multiselect", False):
-        return control.blur
+        picks = getattr(control, "_shep_picks", None)
+        if picks is None:
+            if not control.elem_id:
+                control.elem_id = f"shep-pick-{control._id}"
+            box = f'#{control.elem_id} input[role="combobox"]'
+            picks = gr.Number(value=0, visible=False, elem_classes=["shep-picks"])
+            control.blur(None, inputs=[picks], outputs=[picks], show_progress="hidden",
+                         js=_PICK_TAKES_JS.replace("__BOX__", json.dumps(box)))
+            control._shep_picks = picks
+        return picks.change
     return control.input
 
 
@@ -1055,22 +1127,13 @@ _SHELL_JS = r"""
   // pass never undoes the one before it; a scrollbar the stacked page shows is counted back
   // (side by side has none).
   var LAYOUT = '__LAYOUT__', SHORT = '__SHORT__', SHORT_BELOW = __SHORT_BELOW__;
-  // **The display floor** (style.FLOOR_WIDTH x FLOOR_HEIGHT) and **the stacked arrangement's**
-  // (style.STACK_FLOOR_WIDTH): the usable area every mark is decided on is the window's inner size
-  // raised to the floor of the arrangement chosen. Side by side, the display floor in both axes
-  // (a window under its height is drawn at it and the document scrolls down). Stacked, the width
-  // STACK_FLOOR_W and no height floor: a stacked page flows. Below its floor the frame keeps the
-  // floor's width (FLOOR_VAR, written here for style.py's frame) and the document scrolls, so
-  // each mark is the floor's.
-  var FLOOR_W = __FLOOR_W__, FLOOR_H = __FLOOR_H__, STACK_FLOOR_W = __STACK_FLOOR_W__, FLOOR_VAR = '__FLOOR_VAR__';
-  // The arrangement is decided here too: side by side is tried at or above its floor's width
-  // only, where the frame is the window's own width whatever FLOOR_VAR holds, so the fit never
-  // reads the floor this pass writes.
+  // **The display floor's width** (style.FLOOR_WIDTH): side by side is tried at or above it only.
+  // It is no draw floor (LR-S O3, O5; LR2g): every mark is decided on the window's own inner size,
+  // and the frame is the window's (style.py), so no window is drawn larger than itself.
+  var FLOOR_W = __FLOOR_W__;
   function area() {
     var w = window.innerWidth, h = window.innerHeight;
-    var side = w > h && w >= FLOOR_W && sideFits(shownTab());
-    return side ? {side: true, w: Math.max(w, FLOOR_W), h: Math.max(h, FLOOR_H), floor: FLOOR_W}
-      : {side: false, w: Math.max(w, STACK_FLOOR_W), h: h, floor: STACK_FLOOR_W};
+    return {side: w > h && w >= FLOOR_W && sideFits(shownTab()), w: w, h: h};
   }
   function shownTab() {
     var outer = selected('shep-nav') || 'clinical';
@@ -1104,13 +1167,12 @@ _SHELL_JS = r"""
       if (min > 0) { need += min; n += 1; }
     }
     if (n > 1) { need += (n - 1) * (parseFloat(s.columnGap) || 0); }
-    // The frame's width (the floor's at least) and the room the window's own scrollbar takes.
+    // The frame's width and the room the window's own scrollbar takes.
     var bar = window.innerWidth - document.documentElement.clientWidth;
     return need <= box.getBoundingClientRect().width + bar + 0.5;
   }
   function orientation() {
     var root = document.documentElement, a = area(), want = a.side ? 'side' : 'stack';
-    if (root.style.getPropertyValue(FLOOR_VAR) !== a.floor + 'px') { root.style.setProperty(FLOOR_VAR, a.floor + 'px'); }
     if (root.getAttribute(LAYOUT) !== want) { root.setAttribute(LAYOUT, want); }
     if (root.hasAttribute(SHORT) !== (a.h < SHORT_BELOW)) { root.toggleAttribute(SHORT, a.h < SHORT_BELOW); }
   }
@@ -2170,9 +2232,34 @@ _SHELL_JS = r"""
     // The Settings tab's own width: on a second line its group spans the row.
     var settingsTab = right.querySelector('[role="tab"]');
     var settings = settingsTab ? settingsTab.offsetWidth : right.offsetWidth;
-    var need = 16 + (brand ? brand.offsetWidth : 180) + 24 + left + 24 + chips.scrollWidth + 16 + settings + 16;
+    // What each part needs on one line, read from the parts as drawn and never from the forms this
+    // sets (LR2g): the brand's words in their type, the area switch's boxes, and the chips' own
+    // one-line width, each chip's words up to its cap, however their box draws them now: cut to an
+    // ellipsis (their box's scroll width), or wrapped on a line of their own (their line boxes'
+    // widths added up), whichever is wider.
+    var brandW = brand ? brand.offsetWidth : 0, room = shell.clientWidth;
+    var chipsW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
+    for (var c = 0; c < chips.children.length; c++) {
+      var chip = chips.children[c], words = chip.querySelector('.shep-chip-text'), oneLine = 0;
+      if (words) {
+        var range = document.createRange();
+        range.selectNodeContents(words);
+        var boxes = range.getClientRects();
+        for (var r = 0; r < boxes.length; r++) { oneLine += boxes[r].width; }
+        oneLine = Math.max(oneLine, words.scrollWidth);
+      }
+      var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
+      chipsW += chip.offsetWidth + (c ? chipGap : 0)
+        + (words ? Math.min(oneLine, isNaN(cap) ? oneLine : cap) - words.clientWidth : 0);
+    }
+    var need = 16 + brandW + 24 + left + 24 + chipsW + 16 + settings + 16;
+    shell.style.setProperty('--shep-brand-w', brandW + 'px');
     shell.style.setProperty('--shep-settings-w', settings + 'px');
-    shell.classList.toggle('shep-nav-wrapped', need > shell.clientWidth);
+    // The brand beside the area switch while one line holds both, else on a line of its own.
+    shell.classList.toggle('shep-brand-beside', 16 + brandW + 16 + left + 16 <= room);
+    shell.classList.toggle('shep-nav-wrapped', need > room);
+    // Wrapped, the chips beside Settings while their line holds both, else on that line alone.
+    shell.classList.toggle('shep-chips-alone', need > room && 16 + chipsW + 32 + settings + 16 > room);
     shell.style.setProperty('--shep-chips-h', chips.offsetHeight + 'px');
     var line = Math.round(right.getBoundingClientRect().top - shell.getBoundingClientRect().top);
     shell.style.setProperty('--shep-chips-top', line + 'px');
@@ -2478,7 +2565,8 @@ __DESCRIBED_BY__
 })();
 """
 
-#: The shell's script, for the mount's ``head=`` (with the help script).
+#: The shell's scripts, for the mount's ``head=`` (with the help script): its
+#: own, then a single select's picks (`PICKS_HEAD`).
 SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__TITLES__", as_json_for_script(TITLES))
               .replace("__DEFAULT__", DEFAULT_RESEARCH_PAGE)
@@ -2488,8 +2576,7 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__STAGE_WORD__", as_json_for_script(STAGE_WORD))
               .replace("__LAYOUT__", LAYOUT_ATTR).replace("__SHORT__", SHORT_ATTR)
               .replace("__SHORT_BELOW__", str(SHORT_BELOW))
-              .replace("__FLOOR_W__", str(FLOOR_WIDTH)).replace("__FLOOR_H__", str(FLOOR_HEIGHT))
-              .replace("__STACK_FLOOR_W__", str(STACK_FLOOR_WIDTH)).replace("__FLOOR_VAR__", FLOOR_VAR)
+              .replace("__FLOOR_W__", str(FLOOR_WIDTH))
               .replace("__FIT__", FIT).replace("__FIT_WIDE__", FIT_WIDE)
               .replace("__NARROW__", NARROW_ATTR).replace("__SEG_WHOLE__", SEG_WHOLE)
               .replace("__ROOMY__", ROOMY_ATTR).replace("__FIT_LEAST__", FIT_LEAST)
@@ -2501,7 +2588,7 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS)
               .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR)
               .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
-              + "</script>")
+              + "</script>" + PICKS_HEAD)
 
 
 __all__ = [
@@ -2516,6 +2603,7 @@ __all__ = [
     "LOCATION_WRITES",
     "MODELS",
     "OPEN_PAGE_CONCURRENCY",
+    "PICKS_HEAD",
     "PageContext",
     "RESEARCH",
     "RESEARCH_PAGES",

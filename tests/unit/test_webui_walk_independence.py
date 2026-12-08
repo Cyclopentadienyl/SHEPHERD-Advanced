@@ -43,7 +43,7 @@ def _pass_marks() -> set[str]:
 
     text = (ROOT / "src/webui/shell.py").read_text(encoding="utf-8") + style.SHELL_CSS
     marks = set(re.findall(r"data-shep-[a-z-]+", text))
-    marks |= {style.FADE_VAR, style.FOLD_FLOOR, style.FIT_LEAST, style.FIT_WANT, style.FLOOR_VAR,
+    marks |= {style.FADE_VAR, style.FOLD_FLOOR, style.FIT_LEAST, style.FIT_WANT,
               style.FOLDED_ATTR, style.NARROW_ATTR, style.ROOMY_ATTR, style.SHORT_ATTR}
     marks |= {style.FIT, style.FIT_WIDE, style.FOLD, style.FOLD_ROOM, style.FOLD_PART, style.SEG_WHOLE,
               style.COL_OPT, style.COL_TWIN, style.CELL_WHOLE, style.CELL_ROOMY, style.RUNNING_MARK,

@@ -148,14 +148,11 @@ if TYPE_CHECKING:
     from src.utils.checkpoint_io import CheckpointRead
     from src.utils.fingerprint import ReadIdentity
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-    ],
-)
+# Configure logging: a job script's set-up, its tracebacks drawn after their
+# mark so the job runner's tail knows where each ends (`src.utils.logger`).
+from src.utils.logger import job_logging  # noqa: E402
+
+job_logging("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
@@ -1525,7 +1522,11 @@ def train(config: TrainConfig, explicit: Collection[str], *,
             bundle.compile()
             compile_installed = True
         except Exception as exc:  # never let compile break training
-            logger.warning(f"torch.compile failed to enable; using eager: {exc}")
+            # Its kind on the line; its text in the traceback under it, which the
+            # job's tail says in one line and the service log keeps whole (LR-S 三;
+            # the review of lane G, LR2G-TAIL-2).
+            logger.warning("torch.compile failed to enable; using eager (Ref: %s)",
+                           type(exc).__name__, exc_info=True)
 
     # Early stopping is disabled in the reference (C6: no patience); a patience
     # in effect turns it on, the operator's or the parent's, so a continued
@@ -1848,7 +1849,9 @@ def _train_main(args: argparse.Namespace) -> int:
         return 1
     except TRAINING_REFUSALS as exc:
         if claimed:  # after the run directory: a run that started and failed
-            logger.exception(f"Training failed: {exc}")
+            # Its text in the traceback only, which the job's tail says by its type
+            # (`training_manager.OutputTail`; LR-S 三, R-INT1-2).
+            logger.exception("Training failed")
             return 1
         # **A refusal of `train()`**, before its run directory, its first
         # artifact (`on_claim`): one line, never a traceback, as the
@@ -1856,8 +1859,8 @@ def _train_main(args: argparse.Namespace) -> int:
         logger.error(f"train_model: refused: {_sentence(exc)} Nothing was written.")
         logger.debug("The refusal, as raised:", exc_info=True)
         return 1
-    except Exception as e:
-        logger.exception(f"Training failed: {e}")
+    except Exception:
+        logger.exception("Training failed")
         return 1
 
 

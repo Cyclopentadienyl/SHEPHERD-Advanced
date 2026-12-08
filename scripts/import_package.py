@@ -59,7 +59,6 @@ Module: scripts/import_package.py
 from __future__ import annotations
 
 import argparse
-import logging
 import re
 import sys
 from pathlib import Path
@@ -176,8 +175,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # First, before the staging and the long work: a cancel the runner
         # held while this command started is taken here.
         progress = JobProgress(args.progress_file)
-        logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+        from src.utils.logger import job_logging
+
+        job_logging("%(asctime)s - %(name)s - %(levelname)s - %(message)s", stream=sys.stderr)
         try:
             request = _request(args)
         except UsageError as exc:
