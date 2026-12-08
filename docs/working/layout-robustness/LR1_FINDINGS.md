@@ -1144,3 +1144,65 @@ outside the slot lock; their lines were the known ones above.
 **Not run, limits.** Firefox; a screen reader (A11Y-1); real browser zoom; GB10. On the pair rule: the Datasets
 states, package states, build, controls and Sources' walks (at the merged head they ran with the rule that measured
 every drawn pair, so the pair rule can only take cross-region lines from them).
+
+## The LR3a pilot: first-run, unconfigured Training (`wt/lr3a`, 2026-12-08)
+
+*2026-12-08, on `wt/lr3a` from `df0c96d` (`7536043`, `666bc31`, `969167b`). Chromium only, each verdict from one
+completed run; the evidence folder is the scratchpad's `evidence/lr3a/` (`README.txt`, `PROGRESS.md`, `logs/`,
+`shots/`). PLAN §7, LR3a's note.*
+
+**The regressions, each failing at `df0c96d` and passing after** (the base run is a `git archive` of `df0c96d` with
+the new test file):
+
+| Test | At `df0c96d` | After |
+|---|---|---|
+| `test_at_first_use_training_holds_its_content_in_its_panels_narrow_short_and_enlarged` (first use at 320 × 568, 1280 × 640, zoom 200 % of 1280 × 720 and 1280 × 720 under the browser's doubled text; the gate's `page-sideways`, `in-view`, `clipped`, `narrow-box`, `overlap`) | 4 lines: the page scrolls sideways by 337 px at 320 × 568 and by 17 px at 640 × 360 (DR-5), Run name's box 9.8 px wide at both (`logs/dr5-before.log`) | passes |
+| `test_the_drawer_says_the_check_is_optional_beside_a_normal_check_button` (DR-11) | fails: the prompt is a column beside Check checkpoint | passes: the check row's note, under its group |
+| `test_the_common_settings_are_a_grid_of_number_fields_as_narrow_as_one` | fails: the page's own group grid | passes: `.shep-field-grid`, its floor the number field's or its label line's |
+| `test_the_banners_lead_with_their_condition_by_the_shared_mark` | fails: the boxed banner markup | passes: the failure an error notice (✕, announced), the fallback a warning led by "This training will run slower.", the probe's words under Details |
+| `test_a_refusal_is_said_in_the_notices_parts_its_ref_inline_and_nothing_folded` | fails: one span of the whole sentence | passes: the lead whole with "; Ref: UnpicklingError." inline, "Nothing was started." its consequence, no Details |
+
+The before runs: `logs/dr5-before.log`, `logs/ref-inline-before.log`, `logs/dr11-before.log`.
+
+**Added checks, no defect known at `df0c96d`:** RC-GATE-2's hit test
+(`test_at_first_use_the_controls_its_state_hides_are_not_drawn_and_a_blur_sends_nothing`: at 1850 × 960 and
+320 × 568 at first use, `elementFromPoint` finds none of Stop, Stop's pair, the drawer's start and Close, and finds
+Start) with G2 on Training's Dataset select (Tab through it with nothing chosen: 0 joins of `_on_dataset`; a pick by
+the pointer: 1). `test_webui_notify`'s pilots test has Training's assertion back: Start's Error toast says the page
+shows what is known, and the run bar's notice still holds the error after Close.
+
+**Found by the page's own browser tests and fixed before delivery:** `7536043` drew R-38's one-line form (a dataset
+chosen, 1850 × 960) with the facts slot and the job's state a block's whole width (1784 px, the two groups' shared
+bar notes), so Start and Continue… stood at x 2489, past the window (the run bar test's `configured` and
+`long_name` cases). `666bc31` sizes each part of the one-line form by what it holds; both cases pass. The
+after shots then showed Run name's label 8 px from the Dataset select, as near as to its own box (24 px at
+`df0c96d`): the set group, a bar of its own, took a group's inner gap. `969167b` gives a group that is itself a bar
+a bar's gaps (a shared rule, `style.py`); the run bar test now reads that proximity (label and ⓘ nearer their box
+than the select before them), failing at `666bc31` in three cases (`logs/gap-before.log`) and passing after.
+
+**Tests rewritten to relations** (the markup they pinned is gone; no assertion of operation or content dropped):
+`test_webui.py`'s three banner tests, the refusal tests of `test_training_console_config.py` and
+`test_webui_finetune_page.py`, the two stop notices of `test_training_console_resume.py` (read as text), the poll's
+outputs (the job's marks added) in `test_training_page.py`; R-38's "one line at 1850 × 960" and "two lines
+elsewhere" of the run bar test to visual review (PLAN's *Deleted*); the two window-default tests of a failed run's
+tail and `test_webui_shell.py`'s check of the banner script's window gate deleted with that default (the tail is
+under the notice's one Details, kept as the reader left it).
+
+**Related runs** (final code `969167b`): the related non-browser files (`-n 2`, Node hidden): 353 passed, 35
+skipped; the 2 node-script tests (no browser) pass with Node (`logs/unit-step6.log`, `unit-fix1.log`). In the
+slot, Training's 14 browser tests and `test_webui_notify`'s pilots test: the hidden-controls and pilots tests and the
+popover tests pass (`logs/browser-a.log`), the fold and automatic-choice tests 16 of 16 (`browser-b.log`, at
+`666bc31`; the later change is the run bar's nested gap), the run bar test's three cases and the narrow, short and
+enlarged walk pass at `969167b` (`browser-c.log`). ruff: two new UP006/UP045 lines (`job_state`'s
+`Tuple`/`Optional`, the module's own style); lint-imports: 5 kept. The shared lanes' `READY-shared` did not exist
+by the end: verified on `df0c96d`, not merged with `wt/lr`.
+
+**Deviation.** After the container restart, one non-browser run (`unit-step3`) found `/usr/local/bin/node` on a PATH
+without `/opt/node22/bin` and ran Training's browser tests outside the slot; it was stopped at about 75 %, and the
+later runs put stubs of `node` and `npm` first on PATH.
+
+**Visual review, not a defect by the rules:** Device's hint ("No CUDA device here: …") wraps to two lines in the
+Parameters panel at 1850 × 960 (one at `df0c96d`): the shared field grid's choice row; nothing hidden.
+
+**Not run, limits.** Firefox; the shared walks (acceptance, layout, read-only, Datasets) are the integration's; the
+failure and PyG notices are checked by unit tests, not shot (first use has neither).

@@ -1241,6 +1241,32 @@ after the owner confirms the pilots' direction** there.
   no walk line said so (LR2f's note). This step adds a state-to-visibility check on the pilot's known hidden controls
   (each control a state hides, such as the stop pair with no run, read as not drawn at the walk's stops in that state,
   by the browser's own hit test, never by a mark the page sets); LR4 extends it to the pages it moves.)*
+  *(2026-12-08, as built (LR3a): **the run bar** is two groups of the shared bar (`.shep-bar` groups: Dataset and
+  Run name with the facts slot as the group's note, the actions with their phrase as shared `shep-beside` words and the
+  job's state as the note); its own grid, the Dataset group's `--shep-grp-min`, the `nowrap` groups, the
+  `max-content` buttons and the phrase's `nowrap` are deleted, so it fits its panel at 640 × 360 and 320 × 568 (DR-5:
+  at `df0c96d` the page scrolled sideways by 17 and 337 px and Run name held 9.8 px); a group that is a bar of its own
+  keeps a bar's gaps (shared, `style.py`), so Run name's label stands by its own box. R-38's one-line form stays
+  (visual review), each part as wide as it holds; in it the facts follow Run name, the DOM's order. **The Continue
+  drawer**: the parent row's `nowrap` and
+  the check row's own measures are gone; step 3 is a shared bar whose note is its prompt, full width under Check
+  checkpoint (DR-11). **The base form** lies on `.shep-field-grid` (the common settings' floor by
+  `--shep-field-min`; `NUMBER_GRID_LABEL` and the page's group grid deleted); the drawer's own smaller text in its
+  check is gone (dense by `.shep-form-dense` only). **Messages**: the two banners are `notice_block`s (a failed run's an
+  error: its lead and next step, the cause printed, the run, its log and its output's last lines under its one
+  Details; PyG's fallback a warning, "This training will run slower.", its text under Details), the banners' markup,
+  CSS and window-default script deleted; `notice_html` draws every handler notice in the shared notice's parts (first
+  sentence the lead, a runner's "Ref:" inline, the rest on its line; Fine-tune's Start and Stop go with it). Start,
+  the confirmed Stop and the drawer's start declare their line (`progress_on`); the stop done is an Info toast where
+  the record says `stopped`; the fast poll writes the training job's marks on every page
+  (`training_manager.job_state`), so a job that ends while the reader is elsewhere is a toast ("The training job did
+  not finish. Open Training to see why.") and the page's state the rest. **Checks added**: the narrow, short and
+  doubled-text walk of Training, the hit-test check of the controls first use hides (RC-GATE-2) with G2's blur and
+  pick, a refusal's parts with its Ref inline, the run bar label's proximity. **Left**: the `notice_html` name stays
+  as the one adapter Fine-tune calls (LR4 moves that page); the drawer's label-beside-choices for Operation and Device
+  (a density of the page's own, kept for step 3 at 1850 × 960 until its walk is rerun); the in-place line at Start
+  for a slower run (allowed, not built); Device's hint wraps to two lines in the Parameters panel (the shared field
+  grid's choice row; visual review).)*
 - **LR3b, Models search and detail, Results and Compare.** Exercises: the tools bar's search group
   (models_page.py:2332-2342; model_list.py:3792-3816) with Order wrapping whole and the declared stack; the detail
   header built by `model_name_html` (BACKLOG 99); the export aside's best-weights line (package_panel.py:1050-1076; 100
