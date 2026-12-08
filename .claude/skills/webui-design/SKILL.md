@@ -282,7 +282,9 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
 - **The research tabs are drawn in groups** (decided by the owner, 2026-11-22): "Datasets │ Training Fine-tune
   │ Test Models" (`shell.TAB_GROUPS`). The groups are not stages (Datasets is still Prepare): a gap before each
   later group's first tab and a decorative line in it (an empty `::before`: no node, role, focus stop or text),
-  drawn only while the tabs sit on one line; no tab moves and the tab order is unchanged.
+  drawn only while the tabs sit on one line (the layout pass marks a row it wrapped, `shell` `tabLines`, and its
+  separators are not drawn, the gaps kept; since the integration of LR2, 2026-12-08); no tab moves and the tab order
+  is unchanged.
 - **One row while it holds them.** Tabs, the header's items and a bar's facts sit on one row while it holds them and
   otherwise wrap whole (`overflow_behavior="wrap"`); one row is a visual-review preference (§12), never kept by
   squeezing.

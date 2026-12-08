@@ -1263,6 +1263,36 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
                frame: document.querySelector('gradio-app').getBoundingClientRect().width };
     });
   }
+  // The research tabs (the design review of LR2, DR-3): their lines, and each group separator
+  // drawn (its ::before as the browser computes it) and whether it starts its line, read from
+  // the tabs' own boxes; each later group's gap.
+  await page.setViewportSize({ width: 1850, height: 800 });
+  await page.click('#shep-tab-research-button');
+  await page.waitForSelector('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]',
+                             { state: 'visible', timeout: 30000 });
+  out.research = {};
+  for (const width of [1850, 640, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(800);
+    out.research[width] = await page.evaluate(() => {
+      const tabs = [...document.querySelectorAll('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]')]
+        .filter((t) => t.getClientRects().length > 0);
+      const lines = [], seps = [];
+      let lineTop = null;
+      for (const t of tabs) {
+        const r = t.getBoundingClientRect(), starts = lineTop === null || r.top >= lineTop + r.height / 2;
+        if (starts) { lines.push([]); lineTop = r.top; }
+        lines[lines.length - 1].push(t.textContent.trim());
+        const before = getComputedStyle(t, '::before');
+        if (before.content !== 'none' && before.display !== 'none' && parseFloat(before.width) > 0) {
+          seps.push({ tab: t.textContent.trim(), starts });
+        }
+      }
+      const gaps = tabs.filter((t) => ['Training', 'Test'].includes(t.textContent.trim()))
+        .map((t) => parseFloat(getComputedStyle(t).marginInlineStart));
+      return { lines, seps, gaps };
+    });
+  }
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -1289,7 +1319,11 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     the chips take the line whole, one under another, Settings under them, and
     a chip's words longer than the line wrap inside it, where the operator
     chip's were first cut to an ellipsis short of its cap), and the brand takes
-    a line of its own above the area switch."""
+    a line of its own above the area switch. **The research tabs' separators**
+    (the skill's §3; the design review of LR2, DR-3, 2026-12-08): drawn only
+    while the tabs sit on one line, so at 320, where the row wraps, no line
+    starts with one ("│ Test Models" under "Datasets │ Training Fine-tune" at
+    b4a9b9b), and each later group keeps its gap."""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1308,6 +1342,12 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
                                 text=True, timeout=180)
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
+    research = seen.pop("research")
+    assert len(research["320"]["lines"]) > 1 and len(research["1850"]["lines"]) == 1, research
+    for width, tabs in research.items():
+        assert not [sep for sep in tabs["seps"] if sep["starts"]], (width, tabs)
+        assert len(tabs["seps"]) == (2 if len(tabs["lines"]) == 1 else 0), (width, tabs)
+        assert len(tabs["gaps"]) == 2 and min(tabs["gaps"]) > 0, (width, tabs)
     assert seen["1280"]["wrapped"] is True and seen["1850"]["wrapped"] is False
     assert seen["1850"]["beside"] is True and seen["320"]["beside"] is False
     assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
@@ -4555,10 +4595,12 @@ def test_the_tab_groups_flatten_to_the_research_pages_and_their_style_is_generat
     the tablist's name are unchanged) and never a node of the tablist: each
     later group's first tab keeps a gap (`TAB_GROUP_GAP`) in whose middle an
     empty ``::before`` draws the separator, through the documented
-    ``<elem_id>-button`` ids only; no role, tab stop or text is added. At or
-    above the display floor the tabs sit on one line, so the separators are
-    always drawn: the mark that hid them while the tabs wrapped (below the
-    floor only) is retired with its pass."""
+    ``<elem_id>-button`` ids only; no role, tab stop or text is added. Drawn
+    only while the tabs sit on one line (the skill's §3): with no draw floor
+    (LR2g) the row wraps at 320 CSS px, and a row the layout pass marked
+    wrapped (``data-shep-tabs-wrapped``, its ``tabLines``) draws no separator,
+    so no line starts with one; the gap stays (the design review of LR2, DR-3;
+    in a browser: `test_no_header_element_covers_a_tab_at_any_width`)."""
     from src.webui.app import dashboard_head
 
     assert tuple(page for group in shell.TAB_GROUPS for page in group) == shell.RESEARCH_PAGES
@@ -4572,7 +4614,12 @@ def test_the_tab_groups_flatten_to_the_research_pages_and_their_style_is_generat
         assert 'content: ""' in sep and "pointer-events: none" in sep and "width: 1px" in sep
     assert "#shep-page-datasets-button" not in css and "#shep-page-finetune-button" not in css
     assert not re.search(r"role|tabindex|content: \"[^\"]", css)
-    assert "display: none" not in css and "tabs-wrapped" not in shell.SHELL_HEAD + css
+    for first in ("training", "test"):
+        wrapped = (f"#shep-research-nav > .tab-wrapper > .tab-container[data-shep-tabs-wrapped] > "
+                   f"#shep-page-{first}-button::before")
+        assert _rule(css, wrapped).strip() == "display: none;", css
+    assert css.count("display: none") == 2 and "var TABS_WRAPPED = 'data-shep-tabs-wrapped'" in shell.SHELL_HEAD
+    assert "tabLines();" in shell.SHELL_HEAD[shell.SHELL_HEAD.index("function layout()"):]
 
 
 def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lines():

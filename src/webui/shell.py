@@ -420,12 +420,13 @@ RESEARCH_TABLIST_LABEL = _research_tablist_label()
 #: not the stages (`STAGES`: Datasets is still Prepare), no tab moves, and the
 #: tab order, the tablist's name and the stage hint are unchanged. The first
 #: tab of each later group keeps a gap before it (`TAB_GROUP_GAP`), in which a
-#: decorative line is drawn (`TAB_GROUP_CSS`). At or above the display floor
-#: (`style.FLOOR_WIDTH`) the tabs sit on one line. Below it the row is drawn at
-#: the window's own width (LR2g: no draw floor), so where the tabs wrap (at
-#: 320 CSS px) a line can start with a group's separator, before "Test": a
-#: visual-review line (`browser`'s ``tab-lines``; the review of lane G,
-#: LR2G-DOC-1), not prevented here.
+#: decorative line is drawn (`TAB_GROUP_CSS`), only while the tabs sit on one
+#: line (the skill's §3). At or above the display floor (`style.FLOOR_WIDTH`)
+#: they do. Below it the row is drawn at the window's own width (LR2g: no draw
+#: floor) and wraps at 320 CSS px: the layout pass marks a wrapped row
+#: (``data-shep-tabs-wrapped``, `tabLines`) and its separators are not drawn,
+#: so no line starts with one (the design review of LR2, DR-3, 2026-12-08;
+#: LR2G-DOC-1 had left it a visual-review line); the gaps stay.
 TAB_GROUPS = ((DATASETS,), (TRAINING, FINETUNE), (TEST, MODELS))
 #: The gap before a later group's first tab (the style token it reads).
 TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"
@@ -437,7 +438,7 @@ def _tab_group_css() -> str:
     first tab, and its separator, an empty ``::before`` (no node of the
     tablist, no role, no focus stop, no text: nothing a screen reader or the
     keyboard meets), drawn in the gap's middle, never over the tab's hit
-    target."""
+    target, and not drawn in a row the layout pass marked wrapped."""
     rules = []
     for group in TAB_GROUPS[1:]:
         tab = f"#shep-research-nav > .tab-wrapper > .tab-container > #{page_elem_id(group[0])}-button"
@@ -445,6 +446,8 @@ def _tab_group_css() -> str:
         rules.append(f"{tab}::before {{ content: \"\"; position: absolute; top: 8px; bottom: 8px; "
                      f"inset-inline-start: calc({TAB_GROUP_GAP} / -2 - 0.5px); width: 1px; "
                      "background: var(--shep-border-2); pointer-events: none; }")
+        wrapped = tab.replace(".tab-container >", ".tab-container[data-shep-tabs-wrapped] >")
+        rules.append(f"{wrapped}::before {{ display: none; }}")
     return "\n".join(rules) + "\n"
 
 
@@ -1950,6 +1953,24 @@ _SHELL_JS = r"""
       if (g.hasAttribute(ALONE) !== alone) { g.toggleAttribute(ALONE, alone); }
     }
   }
+  // **The research tabs' group separators only while the tabs sit on one line** (TAB_GROUP_CSS; the
+  // skill's §3; the design review of LR2, DR-3): a row the browser wrapped (a tab's line under the
+  // first tab's, at 320 CSS px) is marked TABS_WRAPPED and draws no separator, so no line starts
+  // with one; each group keeps its gap. The separator is an empty ::before with no width of its
+  // own in the flow, so the mark never changes where a tab wraps, nor what this pass measured.
+  var TABS_WRAPPED = 'data-shep-tabs-wrapped';
+  function tabLines() {
+    var row = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
+    if (!row) { return; }
+    var tabs = row.querySelectorAll(':scope > button[role="tab"]'), first = null, wrapped = false;
+    for (var i = 0; i < tabs.length; i++) {
+      if (!drawn(tabs[i])) { continue; }
+      var box = tabs[i].getBoundingClientRect();
+      if (first === null) { first = box; }
+      else if (box.top >= first.bottom - first.height / 2) { wrapped = true; }
+    }
+    if (row.hasAttribute(TABS_WRAPPED) !== wrapped) { row.toggleAttribute(TABS_WRAPPED, wrapped); }
+  }
   // **Words beside a control only while they are one line** (style.py's ``shep-beside``): words
   // of the shared kind, the last item of any wrapping row after the control they explain (a
   // ``shep-beside-row``, a panel's foot, a bar, a group: every container, never one page's; LR2c),
@@ -2218,6 +2239,7 @@ _SHELL_JS = r"""
     cues();
     seps();
     ends();
+    tabLines();
     besides();
     spans();
     var shell = document.getElementById('shep-shell');
