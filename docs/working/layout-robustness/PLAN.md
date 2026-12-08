@@ -660,6 +660,21 @@ Test's card hold the job's own lines and the one line with the type; the service
 type only, torch's text in neither stream) and `test_train_base_stage.py`'s failed-run message. Left to the pages
 that move (LR3a, LR4): Training's "Last error printed" reads the last ERROR line ("Training failed") rather than the
 one line, and `build_form.build_reason`'s traceback branch no longer meets a traceback.)*
+*(Done 2026-12-08 on wt/lr2g, the review of lane G, LR2G-TAIL-1 and -2: **where a logged traceback ends.** A job
+script that logged a traceback (`exc_info`) and went on printed its own words after it, and the tail held them as the
+exception's message: `package_transfer`'s warning about a checkpoint torch cannot read swallowed export's and import's
+"Not exported: …" / "Not imported: …", and the tail and `error_message` held only the one line. The six job scripts now
+set their logging up in one place (`src/utils/logger.job_logging`, the reserved home's job part, each with its own
+format): `JobLogFormatter` draws every line of a logged traceback after `TRACEBACK_MARK` ("| "), and `OutputTail` ends
+such a block at the first line without the mark, whatever the script prints next. An interpreter's traceback keeps the
+rule above; an exception group is one too (Ref: its type), and the program's own next line is a record in the job
+scripts' exact formats or a script's name first, so a message line that merely starts with "ERROR:" stays the
+message's. train_model logs torch.compile's failure by its kind, its text in the traceback under it. Regressions:
+`test_package_export.py::test_a_refusal_printed_after_a_logged_traceback_stays_in_the_jobs_tail` (the real export
+command, its loader raising a text with a device, an address, markup and a path; fails on `80b0f7d`: the refusal
+dropped) and `test_job_slots.py`'s marked block, exception group and ERROR-led message line, and every job script on
+`job_logging`. Left to Datasets' move (LR4): `build_form.build_reason` joins the one line and a refusal printed after
+it, where it would take the refusal; a package job's page reads its recorded words first.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -978,6 +993,24 @@ the item that finds it.
   (`diagnosis_panel.INPUTS_HEAD`) counts every `focusout` of the Reference cohort as an edit of the inputs (its copy
   of "the blur is the choice"), so Tab passing that select still hides a shown answer by the page's answer gate,
   now with no request; it would count the pick the shell records instead.)*
+  *(Done 2026-12-08 on wt/lr2g, the review of lane G: **the shell cuts nothing a page draws** (LR2G-CUT-1). With the
+  floor gone, Gradio's own `.gradio-container` (`overflow: hidden`) and the shared panel (`.shep-panel`, hidden for its
+  corners) cut what a page that has not moved still lays out wider than the window, out of reach where `f660010`
+  scrolled sideways to it: Training's Run name, Start's reason and Details, Models' Export and Clear, Datasets'
+  "Settings › Data locations", Settings' runtime stop. Stacked, both now draw their overflow (`style.SHELL_CSS`'s
+  `STACK` block); the frame stays the window's width, so the document scrolls sideways around such a page alone,
+  by what its own content needs, until it moves. Measured at first use: Training 17, 195 and 337 px at 640, 462 and
+  320 CSS px, Diagnosis 20 and 91 px at 462 and 320, Models 92 px at 320, every other page none. A frame taking its
+  content's `min-content` width, the review's suggestion, was measured and not taken: it widened Fine-tune, Settings
+  and Datasets at 320 (by 71, 18 and 45 px) where nothing overflows, and missed most of Training's (its frame 586
+  px, its content 657). **The proof** (LR2G-GATE-1): `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height`
+  asks the frame's part of `floor`, `region-nested`, `reflow-keeps`, the header, and a check that no box of the shell
+  (the frame or a shared panel) cuts a control or a line of words anywhere (`_CUT_JS`), at 1280 × 540 too
+  (LR2G-A11Y-1); the gate's `page-sideways`, `in-view`, `clipped`, `narrow-box` and `overlap` at the same stops are the
+  pages' own, listed by step in LR1_FINDINGS, "The LR2g lane, the review's fixes". The note above said the document
+  scrolled sideways around such a page and that every page stacked at 640 and 320 CSS px with no sideways scroll: at
+  `80b0f7d` the frame cut what ran past it, so neither held, and the measure saw no scroll for that reason. §3.1's LR-D6 row still names
+  `STACK_FLOOR_WIDTH` and §3.3's OWN-SW5 record is superseded: left to the integrator.)*
 - **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
   theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
   browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted

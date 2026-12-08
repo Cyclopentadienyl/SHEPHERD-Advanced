@@ -608,3 +608,98 @@ in process (not a job, so not the tail's rule); it would say `refusal_line`'s wo
 real runner (the runner's tests stand the process in, `FakeProcess`, with the output a dying script prints; the
 scripts' own lines are tested in process). Keyboard picks with an IME composing (an Enter that ends a composition is
 recorded as a pick only if Gradio then blurs the box).
+
+## The LR2g lane, the review's fixes (wt/lr2g, 2026-12-08)
+
+*2026-12-08, on `wt/lr2g` from `80b0f7d`, the independent review of lane G: LR2G-CUT-1 (P1), GATE-1 and TAIL-1 (P2),
+TAIL-2, PROOF-1, CLASS-1, DOC-1 and A11Y-1 (P3). Chromium only, each verdict from one completed run; the evidence
+folder is the scratchpad's `evidence/lr2g/fix3/` (`README.txt` of `evidence/lr2g/`, third assignment; `logs/`,
+`shots/`, `probes/`). PLAN §7 LR2g's note and §6's R-INT1-2 note.*
+
+**LR2G-CUT-1, confirmed and fixed at the shell.** Gradio 6.30's own `.gradio-container-6-30-0 { overflow: hidden }`
+(its `core-*.css`), with the floor gone, cut what a page that has not moved still lays out wider than the window, and
+so did the shared panel (`.shep-panel { overflow: hidden }`, for its corners) where a page's row ran past it: out of
+reach, where `f660010` drew the frame 864 px wide and scrolled sideways to it. Stacked, both now draw their overflow
+(`style.SHELL_CSS`, the `STACK` block); the frame stays the window's width and holds no floor, so the document scrolls
+sideways around such a page alone, by what its own content needs. Three ways were measured on every page at first use
+(`probes/variant.*`, `logs/v_*.json`): the frame's overflow alone left Datasets' "Settings › Data locations", Settings'
+Stop service and Diagnosis' Top-K cut by their panels; the frame taking its content's `min-content` width (the
+review's suggestion) widened Fine-tune, Datasets and Settings at 320 CSS px by 71, 45 and 18 px where nothing
+overflows and still left most of Training's run bar past its frame (frame 586 px, content 657); the frame and the
+panel drawing their overflow (taken) leave nothing cut by the shell and scroll only the pages whose content needs it.
+
+| Window (first use) | Training | Diagnosis | Models | Datasets, Fine-tune, Test, Settings |
+|---|---|---|---|---|
+| 640 × 360 (zoom 200 %) | scrolls 17 px | none | none | none |
+| 462 × 240 (zoom 400 %) | 195 px | 20 px | none | none |
+| 320 × 180 (reflow) | 337 px | 91 px | 92 px | none |
+
+**LR2G-GATE-1: the regression now asks what the shell cuts, and lists the pages' own lines.**
+`test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height` keeps the frame's part of `floor` (frame no
+larger than the window, side by side no taller and the document still, nothing fixed or sticky over half the window;
+the document's sideways scroll is the page's once the frame is the window's width), `region-nested`, `reflow-keeps`
+and the header, and adds `_CUT_JS`: no box of the shell (the frame, a box around it, or a shared panel) cuts a control
+or a line of a page's words, in either axis, at any of its windows (what a closed `<details>` holds is not drawn).
+At `80b0f7d` it fails with 20 such lines (`logs/run-reflow-base2.log`): Training's Run name, its ⓘ, the Dataset select,
+Start's reason and Details cut by `.gradio-container` at 640, 462 and 320; Models' Clear, Help: Order, the empty-list
+text, the panel's right-hand words and Export at 320; Diagnosis' Top-K and Explanations, Datasets' "Settings › Data
+locations" and Settings' Stop service cut by their panels. After: passes (`logs/run-reflow-after2.log`), at the
+new 1280 × 540 stop too (A11Y-1: side by side, the document still, no region in another, nothing cut at its foot).
+The gate's rules on the pages' own content are asked at the same stops and printed with the test's output; they are
+the pages', each with its step:
+
+| Line at first use | Root | Step |
+|---|---|---|
+| `page-sideways`: Training 17, 195, 337 px (640, 462, 320); `narrow-box`: Run name holds 9.8 px (640, 462, 320) | Training's run bar: its fields keep their row (Run name's `min-width: min-content` beside the Dataset select) | LR3a |
+| `page-sideways`: Models 92 px (320); `overlap`: "Order" over Clear by 37 × 18 px (640) | Models' search bar and its panel head keep one line | LR3b |
+| `page-sideways`: Diagnosis 20, 91 px (462, 320); `in-view`: Top-K 20, 91 px right of the window (462, 320) | Diagnosis' inputs keep their row of options; Top-K's own field box (`#dx_top_k`) cuts it | LR4 (Diagnosis); the `in-view` line is the base's (7 at `f660010`) |
+
+None is the shell's: the frame is the window's width at every stop, and nothing of the shell cuts anything.
+
+**LR2G-TAIL-1 and -2, confirmed and fixed** (`1c3fd53`). The root: `OutputTail` held every line after a traceback's
+exception line, as its message, until a logging line or a script's name; a job script that logged a traceback
+(`exc_info`) and went on printed its own words after it, so export's and import's refusal after `package_transfer`'s
+warning became the one unexpected-error line. The six job scripts now set their logging up through
+`src/utils/logger.job_logging`: a logged traceback's every line is drawn after "| " (`TRACEBACK_MARK`), and the tail
+ends it at the first line without the mark. The interpreter's tracebacks keep their rule; an exception group is one
+(Ref: `ExceptionGroup`), and the program's own next line is only a record in the scripts' exact formats or a script's
+name first, so "ERROR: /srv/…" inside a message stays the message's. train_model logs torch.compile's failure by its
+kind, its text in the marked traceback. Regression `test_package_export.py::test_a_refusal_printed_after_a_logged_traceback_stays_in_the_jobs_tail`
+runs the real export command with its loader raising a text holding a device, an address, markup and a path: at
+`80b0f7d` the tail ends with the one line and the refusal is gone (`logs/tail-base.log`); after, the one line then
+"Not exported: the run … : the file cannot be read as a checkpoint; Ref: UnpicklingError.", nothing of the loader's
+text. `test_job_slots.py::test_a_logged_traceback_ends_at_its_mark_and_an_interpreters_at_the_jobs_own_line` (real
+tracebacks from Python's own formatting; at `80b0f7d` an `ImportError`, a unit test of the new rule) and
+`::test_every_job_script_sets_its_logging_up_as_a_job_script`. The 620 non-browser tests of the files the change
+touches pass (`logs/tail-nb-after*.log`; `test_listed_checkpoint_reads.py` without `-n`, its surrogate case). Left to
+Datasets' move (LR4): `build_form.build_reason` now joins the one line and a refusal printed after it, where it would
+take the refusal alone (a package job's page reads its recorded words first; no build path logs a traceback today).
+
+**LR2G-PROOF-1.** `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select` now reads the three Tab states
+before the pointer's pick and says a click a list intercepts instead of throwing: on `80b0f7d` with the G1 rule removed
+it fails on its own assertion, the second Tab's state (`logs/run-g1-noRule.log`). The lane's
+`test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends` is a unit test of the new rule (at
+`f7984f7` it failed only for want of `OutputTail`), not a reproduction; the reproduction is
+`test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log`.
+
+**LR2G-CLASS-1, corrected (the lane's section above, its 1280 × 640 paragraph).** Three kinds of line at 1280 × 640
+have no line at any stop in `integrate1/logs/lines-final.json`: they are new at the condition LR2g touches, each the
+page's: `target-size`, Fine-tune's start phrase against "More settings ▼" (LR4, Fine-tune); `target-size`, Test's
+"Deterministic execution" against its start phrase (LR4, Test); `sliver`, a line of Test's body cut at its region's
+edge (LR2d's text-line cut, Test's part in LR4). The allocator line ("What each allocator does ▼" meeting "Automatic")
+has its base kind at 1550 × 830 read-only, where the same summary meets "Operator controls only", not at 1366 × 768
+(Settings' own, LR4).
+
+**LR2G-DOC-1.** `shell.TAB_GROUPS`' comment no longer says a line never starts with a separator: at 320 CSS px the
+research tabs wrap and the second line starts with the group separator before "Test", a visual-review line (the
+`tab-lines` rule), recorded here, not prevented. The deployment guides (en, zh) say a page whose content still needs
+more width than the window scrolls sideways to it until its layout is reworked, and the skill's §1.1 note that the frame
+and a shared panel hide nothing of it. PLAN §3.1's LR-D6 row still names `STACK_FLOOR_WIDTH`, and §3.3's OWN-SW5 record
+is superseded: left to the integrator (this lane adds notes under its own items only).
+
+**LR2G-A11Y-1.** `aria-expanded` stays `true` on a select whose list G1's rule hides while the focus is elsewhere
+(Gradio's own attribute): on checkpoint A's list, as before. A side-by-side window shorter than 1280 × 640 is now
+walked (1280 × 540, every page at first use): no line.
+
+**Not run, limits.** Firefox. Real browser zoom (the zoom steps are equivalent windows). The configured and read-only
+states at 640 and 320 CSS px (the regression walks first use; the layout and Datasets walks below walk their sizes).

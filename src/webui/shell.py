@@ -421,8 +421,11 @@ RESEARCH_TABLIST_LABEL = _research_tablist_label()
 #: tab order, the tablist's name and the stage hint are unchanged. The first
 #: tab of each later group keeps a gap before it (`TAB_GROUP_GAP`), in which a
 #: decorative line is drawn (`TAB_GROUP_CSS`). At or above the display floor
-#: (`style.FLOOR_WIDTH`) the tabs sit on one line, and below it the row is
-#: drawn as at the floor, so a line never starts with a separator.
+#: (`style.FLOOR_WIDTH`) the tabs sit on one line. Below it the row is drawn at
+#: the window's own width (LR2g: no draw floor), so where the tabs wrap (at
+#: 320 CSS px) a line can start with a group's separator, before "Test": a
+#: visual-review line (`browser`'s ``tab-lines``; the review of lane G,
+#: LR2G-DOC-1), not prevented here.
 TAB_GROUPS = ((DATASETS,), (TRAINING, FINETUNE), (TEST, MODELS))
 #: The gap before a later group's first tab (the style token it reads).
 TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"

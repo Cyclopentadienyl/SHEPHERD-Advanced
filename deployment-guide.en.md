@@ -3408,7 +3408,10 @@ help control for every field. Nothing an operator sets changed; what moved is wh
   larger than the window (since 2026-12-08): side by side, a window shorter than 720 CSS pixels is
   drawn at its own height, the page still does not scroll and each region has less room; stacked,
   the regions flow in one column down to 320 CSS pixels wide (a 1280-pixel window at 400 % zoom),
-  the header and the footer reflow with them, and the page scrolls down, never sideways. The
+  the header and the footer reflow with them, and the page scrolls down. Until each page's own
+  layout is reworked for narrow windows, a page whose content still needs more width than the
+  window (Training's run bar, for one, at 640 CSS pixels and narrower) is drawn wider than the
+  window, and the page scrolls sideways to it. The
   theme's smallest text is 14 px.
 - The dashboard is always drawn in its light colours, whatever dark mode the system or the
   browser asks for (its colours have no dark version, and Gradio's dark mode left its text

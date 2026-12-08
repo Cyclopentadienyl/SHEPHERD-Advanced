@@ -56,7 +56,8 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
    and the shell holds no draw floor (`STACK_FLOOR_WIDTH`, 864 px, OWN-SW5, is gone). Each page drops what remains of
    its own floor as it moves, LR3 and LR4: until then a minimum its own style sheet sets (a cell kept on one line, a
    table's columns) is drawn as it sets it, and where that is wider than the window the document scrolls sideways
-   around that page alone. Compare's box still scrolls inside, stacked too, until LR3b.)*
+   around that page alone: stacked, neither the frame nor a shared panel hides what runs past the window (the review
+   of lane G, LR2G-CUT-1, 2026-12-08); a box of the page's own that hides its overflow is the page's. Compare's box still scrolls inside, stacked too, until LR3b.)*
 2. **A fact's full statement once on a screen** (softened by LR-D7). A fingerprint, a name, a state, a number or a
    message appears in full in one place, where it reads naturally and stands out. Elsewhere it is referred to by a
    short relation ("same dataset as the run bar"). Repeat it only where the two places can differ (a result's own
