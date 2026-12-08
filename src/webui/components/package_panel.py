@@ -411,17 +411,17 @@ def dismissed(job: Optional[Mapping[str, Any]], closed: Any) -> bool:
 def job_foot(job: Mapping[str, Any], *, allowed: bool, control: str) -> Tuple[Dict[str, Any], str]:
     """**The running job's footer, both pages' one** (E.3, E.6 as settled; review UX-12):
     Cancel import or Cancel export (`chips.gated`: locked for a request D8 refuses, dimmed
-    while a cancel is under way), with Close beside it on both pages (navigation only: the
-    job goes on, "Show it ›" brings it back); and the line under the buttons, a row of its
-    own: D8's phrase keyed to Cancel (`control`), or what a cancel removes
-    (`cancel_words`)."""
+    while a cancel is under way) and its words, the shared action foot's (beside it while one
+    line holds both, else under it; Close, navigation only, after them in a group of its own:
+    the job goes on, "Show it ›" brings it back): D8's phrase keyed to Cancel (`control`), or
+    what a cancel removes (`cancel_words`)."""
     export = job.get("kind") != IMPORT_KIND
     cancellable = job.get("status") in ("starting", "running")
     cancel = {"visible": True, **gated(CANCEL_EXPORT if export else CANCEL_IMPORT, allowed,
                                        interactive=cancellable)}
     if not allowed:
         return cancel, r.phrase_line("d8", control=control, lock=True)
-    return cancel, (f'<p class="shep-note shep-pk-jobnote">{r.e(cancel_words(job))}</p>'
+    return cancel, (f'<p class="shep-note">{r.e(cancel_words(job))}</p>'
                     if cancellable else "")
 
 

@@ -542,6 +542,42 @@ def _named(line):
     return found.group(1).split() if found.group(1) else None
 
 
+def test_no_control_stands_between_a_foots_act_and_its_words():
+    """LR1's A9 and A10 (LR3c's finish, 2026-12-08; PLAN's DR-8): an action foot read in order
+    (the order the page draws its blocks in, a screen reader's and the Tab key's) reaches each
+    act, then its words (why it is dimmed, what it does, how it went), with no other control
+    between them: Close, navigation only, comes after the words, a group of its own. Every
+    such foot on the Datasets page and Models' export aside, on the shared action foot. Fails
+    at `d2998fc`: Close stood between Import package or Cancel and its words (the package
+    walk's 8 lines), and between Build, Import, Export package and theirs."""
+    import gradio as gr
+
+    from src.webui.app import create_gradio_app
+    from src.webui.components import evaluation_import as ei
+    from src.webui.components import model_export as me
+
+    order = []
+
+    def walk(block):
+        for child in getattr(block, "children", None) or []:
+            order.append(child)
+            walk(child)
+
+    walk(create_gradio_app())
+    ids = [getattr(b, "elem_id", None) for b in order]
+    feet = {(dp.GO_ID, dp.CANCEL_ID): dp.NOTE_ID, (me.GO_ID, me.CANCEL_ID): "shep-mp-export-line",
+            (bf.BUILD_ID, bf.CANCEL_ID): "shep-ds-build-note", (ei.IMPORT_ID,): "shep-ds-ev-import-note",
+            (dsp.USE_ID,): "shep-ds-use-note", (dp.EXPORT_ID,): dp.EXPORT_NOTE_ID}
+    for acts, words in feet.items():
+        assert ids.count(words) == 1, words
+        for act in acts:
+            first, last = sorted((ids.index(act), ids.index(words)))
+            # Go and Cancel are one act's two forms, never drawn together.
+            between = [b.elem_id for b in order[first + 1:last]
+                       if isinstance(b, gr.Button) and b.elem_id not in acts]
+            assert between == [], (act, words, between)
+
+
 def test_a_dimmed_package_control_names_the_need_line_beside_it(world, monkeypatch):
     """LR3c (LR1's A8 and A9; the review of the pilot, LR3C-R2): every need line in the page's
     words beside a dimmed package control names that control by data (``data-for``), as a
@@ -713,12 +749,9 @@ def test_a_running_job_draws_its_stages_and_cancel_with_its_note(world):
     assert "312 MB of 674 MB" in _text(out["lead"]) and pp.EXPORTING in _text(out["lead"])
     assert out["cancel"]["visible"] and out["cancel"]["interactive"]
     assert out["cancel"]["value"] == pp.CANCEL_EXPORT and _text(out["foot"]) == pp.CANCEL_EXPORT_NOTE
-    # The job's one footer, Models' too (review UX-12): Close beside Cancel, the note a row of
-    # its own under them (the page's style keys `shep-pk-jobnote`).
+    # The job's one footer, Models' too: Cancel and its words, then Close (the shared action
+    # foot, whose layout the walk measures; no page rule of its own).
     assert out["close"]["visible"] is True and out["go"]["visible"] is False
-    assert 'class="shep-note shep-pk-jobnote"' in out["foot"]
-    assert ("#shep-ds-pkg-panel > .shep-panel-ft > #shep-ds-pkg-note:has(.shep-pk-jobnote) {\n"
-            "  flex: 1 1 100% !important;") in dp.PAGE_CSS
     assert out["drawn"]["job_id"] == ps.EXPORT_JOB
     assert out["drawn"]["shown"] == f"{ps.EXPORT_JOB}:running"
     assert 'data-opener="shep-ds-export"' in out["head"]

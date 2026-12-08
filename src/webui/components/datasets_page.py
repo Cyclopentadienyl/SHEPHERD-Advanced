@@ -813,30 +813,36 @@ def create_datasets_page(ctx: Any) -> None:
                     table = plain_html('<p class="shep-ds-empty shep-empty">Reading the server’s '
                                        'workspace list…</p>', elem_id="shep-ds-table",
                                        js_on_load=_ROWS_JS)
-                with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
+                with gr.Row(elem_classes=["shep-panel-ft"]):
                     # New workspace… (`build_form`) and Import package… (`datasets_packages`):
-                    # each form opens in the details' place; one line for a cause both share.
+                    # each form opens in the details' place; one line for a cause both share,
+                    # their words after them (the shared ``shep-beside``).
                     new_button = gr.Button(bf.NEW, variant="secondary", interactive=False,
                                            elem_id=bf.NEW_ID, scale=0)
                     import_button = gr.Button(pp.IMPORT, variant="secondary", interactive=False,
                                               elem_id=dp.IMPORT_ID, scale=0)
                     new_note = plain_html("", elem_id="shep-ds-new-note",
-                                          elem_classes=["shep-ds-ftnote"], js_on_load=bf.SHOW_JS)
+                                          elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
                     import_note = plain_html("", elem_id=dp.IMPORT_NOTE_ID,
-                                             elem_classes=["shep-ds-ftnote"])
+                                             elem_classes=["shep-beside"])
             with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-ds-details"],
                            elem_id="shep-ds-ws-side") as ws_side:
                 details = plain_html(details_html({}, None), elem_id="shep-ds-details",
                                      elem_classes=["shep-ds-scroll"], js_on_load=bf.SHOW_JS)
-                with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
-                    use = gr.Button("Use for training ›", variant="primary", interactive=False,
-                                    elem_id=USE_ID, scale=0)
-                    # Export… (`datasets_packages`): its form opens in the details' place.
-                    export_button = gr.Button(pp.EXPORT, variant="secondary", interactive=False,
-                                              elem_id=dp.EXPORT_ID, scale=0)
-                    export_note = plain_html("", elem_id=dp.EXPORT_NOTE_ID,
-                                             elem_classes=["shep-ds-ftnote"], js_on_load=bf.SHOW_JS)
-                    use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note")
+                # Two groups of the shared bar, each control's words after it
+                # (``shep-beside``): Use for training and its line, then Export… (its form
+                # opens in the details' place, `datasets_packages`) and its line.
+                with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+                    with gr.Row(elem_classes=["shep-grp"]):
+                        use = gr.Button("Use for training ›", variant="primary",
+                                        interactive=False, elem_id=USE_ID, scale=0)
+                        use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note",
+                                              elem_classes=["shep-beside"])
+                    with gr.Row(elem_classes=["shep-grp"]):
+                        export_button = gr.Button(pp.EXPORT, variant="secondary",
+                                                  interactive=False, elem_id=dp.EXPORT_ID, scale=0)
+                        export_note = plain_html("", elem_id=dp.EXPORT_NOTE_ID,
+                                                 elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
             build = bf.create_build_view(ctx, bf.BuildHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
                 new_button=new_button, new_note=new_note))
@@ -1142,13 +1148,10 @@ PAGE_CSS = f"""
   --shep-panel-basis: 31rem; --shep-panel-grow: 1; --shep-panel-min: 31rem;
 }}
 {_PAGE} .shep-panel.shep-ds-main.shep-ds-ev-main {{ --shep-panel-min: 32rem; }}
-/* Panel bodies and footers: the one primary action, then its words (a reason or what it
-   does), on the footer's line while they fit. */
+/* Panel bodies (a footer's words are the shared ``shep-beside``'s, `style.py`). */
 {_PAGE} .shep-ds-bd {{ gap: var(--shep-space-3); }}
 {_PAGE} .shep-ds-bd > .shep-kv {{ grid-template-columns: 11em minmax(0, 1fr); }}
 {_PAGE} .shep-ds-what {{ margin: 0; color: var(--shep-text-2); }}
-{_PAGE} .shep-panel-ft > .shep-ds-ftnote {{ flex: 1 1 14rem !important; min-width: 0 !important; }}
-{_PAGE} .shep-panel-ft > .shep-ds-ftnote .shep-reason {{ margin: 0; }}
 /* Forms in the details' place: a column of Gradio blocks on the panel's one content edge. */
 {_PAGE} .shep-ds-form {{
   padding: var(--shep-space-2) var(--shep-inset) var(--shep-space-4) !important; gap: var(--shep-space-2) !important;

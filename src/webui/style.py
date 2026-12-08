@@ -995,6 +995,15 @@ span.shep-note { display: inline-block; }
    class of a page's own (the pass measures every one). */
 .shep-beside-row > .shep-beside[data-shep-own-line],
 :is(.row, .shep-bar, .shep-grp, .shep-panel-ft) > .shep-beside[data-shep-own-line] { flex-basis: 100% !important; }
+/* **An action foot** (LR3c's finish, 2026-12-08; PLAN's DR-8): a panel's foot that is a bar
+   (``shep-panel-ft shep-bar``) holds the act and its words as one group (Go or Cancel, then
+   ``shep-beside``), and Close, navigation only, in a group of its own after it, so nothing stands
+   between a control and its words and the groups give way whole. The words sit on their
+   control's middle while one line holds both (a group's items meet at their foot), and a line
+   with nothing to say takes no room of its own (`SAYS_NOTHING`). */
+.shep-grp > .shep-beside { align-self: center !important; }
+.shep-beside .shep-reason { margin: 0; }
+.block.shep-html.shep-beside__SAYS_NOTHING__ { display: none !important; }
 /* **R-WIDTH: a button is its words' width, full width only as the single action of an area no
    wider than its fields** (the owner's D12 of 2026-11-24: "whether a button is full width depends
    on its action area"): in a row (a panel's footer, a bar and a bar's group are rows) or a column,
@@ -1043,7 +1052,7 @@ span.shep-note { display: inline-block; }
    value squeezed to a word a line): the list is its own size container, so its own width decides,
    never the window's or a page's; under `KV_STACK_BELOW` every key and value spans the list, the
    value on the key's edge. A declared form of the one list, as a stacked group is, so a page's
-   own key column (Datasets' 10em and 11em, the package panel's) gives way to it too. */
+   own key column (Datasets' 10em and 11em) gives way to it too. */
 .shep-kv { container-type: inline-size; }
 @container (max-width: __KV_STACK_BELOW__) {
   .shep-kv > dt, .shep-kv > dd { grid-column: 1 / -1; }
@@ -1924,13 +1933,6 @@ button.shep-pk-link {
 }
 button.shep-pk-link:hover { text-decoration: underline; }
 button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); outline-offset: 2px; }
-/* A footer's dimmed control's phrase beside the buttons it names while their row holds it, else on
-   the first line under them; every other line a row of its own under the buttons (SPEC E.0, I.12
-   item 22). */
-.shep-panel-ft.shep-pk-ft { flex-wrap: wrap !important; row-gap: var(--shep-space-2) !important; }
-.shep-panel-ft.shep-pk-ft > .block.shep-pk-ftline { flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important; }
-.shep-panel-ft.shep-pk-ft > .block.shep-pk-beside { flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center; margin: 0 !important; }
-.shep-pk-ftline .shep-reason, .shep-pk-beside .shep-reason { margin: 0; }
 /* **The groups of a package form stand apart** (review UX-1; the skill's §2: 8 px inside a group,
    16 px between groups): a box with its info and its ▲ lines, Size, the package's name with its
    rule, the transfer folder, what the import adds, and the closing note each open a group, the

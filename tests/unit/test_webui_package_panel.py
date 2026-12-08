@@ -1034,7 +1034,7 @@ def test_the_roomy_cell_draws_no_name_break_and_the_package_pieces_are_unscoped(
     assert f".{FIT}[{ROOMY_ATTR}] .shep-tbl :is(td, th) .{CELL_ROOMY} wbr {{ display: none; }}" \
         in SHELL_CSS
     for selector in (".shep-ds-stages {", ".shep-ds-prog {", ".shep-pk-prog {", ".shep-measured {",
-                     "button.shep-pk-link {", ".shep-panel-ft.shep-pk-ft {"):
+                     "button.shep-pk-link {"):
         assert selector in SHELL_CSS, selector
     from src.webui.components import build_form as bf
     from src.webui.components import sources_view as sv
@@ -1201,11 +1201,11 @@ def test_the_close_record_keeps_each_jobs_close_apart():
 
 def test_the_running_jobs_one_footer_on_both_pages():
     """Review UX-12: Cancel (gated; dimmed while a cancel is under way) and what a cancel
-    removes, a row of its own under the buttons (``shep-pk-jobnote``), or D8's phrase keyed to
-    Cancel for a request it refuses."""
+    removes (its words, the shared action foot's), or D8's phrase keyed to Cancel for a
+    request it refuses."""
     cancel, line = pp.job_foot(_job(status="running"), allowed=True, control="c")
     assert cancel == {"visible": True, "value": pp.CANCEL_EXPORT, "interactive": True}
-    assert line == f'<p class="shep-note shep-pk-jobnote">{r.e(pp.CANCEL_EXPORT_NOTE)}</p>'
+    assert line == f'<p class="shep-note">{r.e(pp.CANCEL_EXPORT_NOTE)}</p>'
     cancel, line = pp.job_foot(_job(kind="package_import", status="running"), allowed=True,
                                control="c")
     assert cancel["value"] == pp.CANCEL_IMPORT and pp.CANCEL_IMPORT_NOTE in line

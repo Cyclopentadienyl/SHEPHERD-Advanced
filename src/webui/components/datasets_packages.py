@@ -1189,15 +1189,18 @@ def create_package_panel(ctx: Any, host: PackageHost) -> PackageView:
                 name_note = plain_html("", elem_id=f"{NAME_ID}-note")
             rest = plain_html("", elem_id="shep-ds-pkg-rest", js_on_load=ACTS_JS,
                               elem_classes=["shep-pk-group"])
-        with gr.Row(elem_classes=["shep-panel-ft", "shep-pk-ft"]):
-            go = gr.Button(pp.IMPORT_GO, variant="primary", visible=False, interactive=False,
-                           elem_id=GO_ID, scale=0)
-            cancel = gr.Button(pp.CANCEL_IMPORT, variant="secondary", visible=False,
-                               elem_id=CANCEL_ID, scale=0)
-            close = gr.Button(pp.CLOSE, variant="secondary", visible=False, elem_id=CLOSE_ID,
-                              scale=0)
-            foot = plain_html("", elem_id=NOTE_ID,
-                              elem_classes=["shep-ds-ftnote", "shep-pk-ftline"])
+        # The shared action foot (`style.py`'s ``shep-beside``, PLAN's DR-8): Go or Cancel and
+        # its words one group, Close, navigation only, a group of its own after it.
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                go = gr.Button(pp.IMPORT_GO, variant="primary", visible=False, interactive=False,
+                               elem_id=GO_ID, scale=0)
+                cancel = gr.Button(pp.CANCEL_IMPORT, variant="secondary", visible=False,
+                                   elem_id=CANCEL_ID, scale=0)
+                foot = plain_html("", elem_id=NOTE_ID, elem_classes=["shep-beside"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                close = gr.Button(pp.CLOSE, variant="secondary", visible=False, elem_id=CLOSE_ID,
+                                  scale=0)
 
     fields = [target, results, sources, name]
     drawn_outputs = [host.details, panel, head, lead, import_fields, target, target_note,
@@ -1574,29 +1577,6 @@ PAGE_CSS = f"""
    mark (`datasets_page.table_html`'s `marked`). */
 {_PAGE} .shep-datasets:has(#shep-ds-pkg-hd [data-pkg="import"], #shep-ds-pkg-hd [data-pkg="job"]) #shep-ds-table tr.shep-on td {{ background: transparent; }}
 {_PAGE} .shep-datasets:has(#shep-ds-pkg-hd [data-pkg="import"], #shep-ds-pkg-hd [data-pkg="job"]) #shep-ds-table tr.shep-on td:first-child {{ box-shadow: none; }}
-/* The footers' lines (SPEC E.0, I.12 item 22): a dimmed opener's phrase beside the buttons it
-   names (`.shep-pk-beside`), a need line (the data slot's) a row of its own under them; Use's
-   note a row of its own under the buttons. */
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft, {_PAGE} #shep-ds-ws-side > .shep-panel-ft {{ flex-wrap: wrap !important; row-gap: var(--shep-space-2) !important; }}
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-ds-ftnote:not(:has(.shep-why-line)),
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-export-note:not(:has(.shep-why-line)) {{
-  flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important;
-}}
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-ds-ftnote:has(.shep-why-line),
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-export-note:has(.shep-why-line) {{
-  flex: 0 1 auto !important; width: auto !important; min-width: 0 !important; align-self: center;
-}}
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > #shep-ds-use-note {{ order: 1; flex: 1 1 100% !important; max-width: 100%; }}
-/* A running job's footer, Models' too (`package_panel.job_foot`, review UX-12): Cancel and Close,
-   then what a cancel removes on a row of its own under them (a message never shares a row with
-   buttons). */
-{_PAGE} #shep-ds-pkg-panel > .shep-panel-ft > #shep-ds-pkg-note:has(.shep-pk-jobnote) {{
-  flex: 1 1 100% !important; max-width: 100% !important; min-width: 0 !important;
-}}
-/* A footer's line with nothing to say takes no row of its own (`style.SAYS_NOTHING`). */
-{_PAGE} #shep-ds-ws-main > .shep-panel-ft > .block.shep-html{SAYS_NOTHING},
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft > .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
-{_PAGE} #shep-ds-ws-side > .shep-panel-ft .shep-reason, {_PAGE} #shep-ds-ws-main > .shep-panel-ft .shep-reason {{ margin: 0; }}
 /* The panel's form: a column of blocks on the panel's one content edge; each group of fields a
    column of its own (the import's, the export's), its notes close under its control. */
 {_PAGE} .shep-ds-form.shep-pk-form {{ gap: var(--shep-space-2) !important; }}

@@ -1554,7 +1554,7 @@ def create_sources_view(ctx: Any, host: SourcesHost) -> SourcesView:
             get = gr.Button(GET, variant="primary", interactive=False, elem_id=GET_ID, scale=0)
             cancel = gr.Button(CANCEL_DOWNLOAD, variant="secondary", visible=False,
                                elem_id=CANCEL_ID, scale=0)
-            note = plain_html("", elem_id="shep-ds-src-note", elem_classes=["shep-ds-ftnote"])
+            note = plain_html("", elem_id="shep-ds-src-note", elem_classes=["shep-beside"])
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
                    elem_id="shep-ds-src-side") as side:
         plain_html(f'<div class="shep-panel-hd"><h2>{DETAILS_TITLE}</h2></div>',

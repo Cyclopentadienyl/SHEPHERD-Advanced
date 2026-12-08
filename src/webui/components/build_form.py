@@ -943,12 +943,17 @@ def create_build_view(ctx: Any, host: BuildHost) -> BuildView:
                                                  precision=precision, elem_id=number_id(key),
                                                  elem_classes=["shep-w-num"]))
                 samples_note = plain_html("", elem_id="shep-ds-build-samples-note")
-        with gr.Row(elem_classes=["shep-panel-ft"]):
-            build = gr.Button(BUILD, variant="primary", interactive=False, elem_id=BUILD_ID, scale=0)
-            cancel = gr.Button(CANCEL_BUILD, variant="secondary", visible=False, elem_id=CANCEL_ID,
-                               scale=0)
-            close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
-            foot = plain_html("", elem_id="shep-ds-build-note", elem_classes=["shep-ds-ftnote"])
+        # The shared action foot (PLAN's DR-8): Build or Cancel and its words one group, Close,
+        # navigation only, a group of its own after it.
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                build = gr.Button(BUILD, variant="primary", interactive=False, elem_id=BUILD_ID,
+                                  scale=0)
+                cancel = gr.Button(CANCEL_BUILD, variant="secondary", visible=False,
+                                   elem_id=CANCEL_ID, scale=0)
+                foot = plain_html("", elem_id="shep-ds-build-note", elem_classes=["shep-beside"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                close = gr.Button(CLOSE, variant="secondary", elem_id=CLOSE_ID, scale=0)
 
     fields = [name, *picks, *numbers]
     drawn_outputs = [host.details, panel, head, lead, box, *fields, name_note, *pick_notes,

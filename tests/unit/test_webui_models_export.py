@@ -989,13 +989,13 @@ def test_a_dimmed_box_writes_no_tick_and_ticking_results_reads_the_plan_again(id
 
 def test_a_refusal_from_a_start_replaces_the_need_line(idle):
     parts, _cache = _parts(FRESH, said="The drive was removed. Nothing was started.")
-    assert parts["beside"] == "" and "✕ The drive was removed." in _text(parts["ftline"])
+    assert "✕ The drive was removed." in _text(parts["line"])
 
 
 def test_a_read_only_request_gets_the_lock_beside_export_package(idle):
     parts, _cache = _parts(FRESH, allowed=False)
     assert parts["go"]["interactive"] is False and parts["go"]["value"].startswith("🔒")
-    assert "Operator controls only" in _text(parts["beside"])
+    assert "Operator controls only" in _text(parts["line"])
 
 
 def test_a_name_the_folder_holds_is_refused_once_touched(idle):
@@ -1003,7 +1003,7 @@ def test_a_name_the_folder_holds_is_refused_once_touched(idle):
     try:
         parts, _cache = _parts(FRESH)
         assert parts["go"]["interactive"] is False
-        assert _text(parts["ftline"]) == "○ Choose a new name first."
+        assert _text(parts["line"]) == "○ Choose a new name first."
     finally:
         (idle["transfer"] / "demo-disease-20261202").rmdir()
 
@@ -1018,16 +1018,15 @@ def test_the_job_is_drawn_in_the_aside_with_its_ends(idle, fixture_day):
     assert pp.EXPORT_JOB_TITLE in drawing.updates["hd"]
     assert "312 MB of 674 MB" in _text(drawing.updates["lead"])
     assert drawing.updates["cancel"]["visible"] is True
-    assert pp.CANCEL_EXPORT_NOTE in drawing.updates["ftline"]
-    # The job's one footer (review UX-12): Close beside Cancel, the note a row under them.
-    assert drawing.updates["close"]["visible"] is True and drawing.updates["beside"] == ""
-    assert 'class="shep-note shep-pk-jobnote"' in drawing.updates["ftline"]
+    assert pp.CANCEL_EXPORT_NOTE in _text(drawing.updates["line"])
+    # The job's one footer: Cancel and its words, then Close (the shared action foot).
+    assert drawing.updates["close"]["visible"] is True
     assert drawing.state["drawn"]["shown"] == f'{job["job_id"]}:running'
     stopping = {**job, "status": "stopping"}
     drawing = me.draw(me.JOB, listing, None, stopping, {"kind": pp.EXPORT_KIND}, FRESH, {},
                       allowed=True, touched=False, said=None, drawn={})
     assert drawing.updates["cancel"]["interactive"] is False
-    assert drawing.updates["ftline"] == ""
+    assert drawing.updates["line"] == ""
     assert drawing.state["drawn"]["job_id"] == job["job_id"]
     done = runner_answers("done", idle)[0]["package_export"]
     drawing = me.draw(me.JOB, listing, None, done, None, FRESH, {}, allowed=True,
@@ -1396,7 +1395,7 @@ def test_export_again_says_what_its_record_names_when_its_model_or_workspace_is_
     monkeypatch.setattr(me.training_manager, "running_jobs", lambda: [])
     monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: [])
     redraw = _fn(demo, "_export_redraw")
-    at = {part: 4 + me.PARTS.index(part) for part in ("goes", "go", "name", "ftline", "beside")}
+    at = {part: 4 + me.PARTS.index(part) for part in ("goes", "go", "name", "line")}
     b = {**ITEM, "workspace": "demo", "run": FT1, "parent_run": BASE_RUN}
     listing = {"workspace": "demo", "items": [b]}
     gone_file = {**failed["inputs"]["model"], "key": f"gatv2/{FT2}/model-99.pt",
@@ -1419,8 +1418,8 @@ def test_export_again_says_what_its_record_names_when_its_model_or_workspace_is_
         assert f"Workspace {model['workspace']}" in said, said
         assert r.run_words("gatv2", FT1, fit=False) not in said, said
         assert out[at["go"]]["interactive"] is False and out[at["go"]]["value"] == pp.EXPORT_AGAIN
-        # Why: the line under the dimmed button, nothing between them (the name field hidden).
-        under = _text(out[at["ftline"]])
+        # Why: the dimmed button's words, nothing between them (the name field hidden).
+        under = _text(out[at["line"]])
         assert under.startswith("✕ ") and said_why in under and said_why not in said, under
         assert out[at["name"]]["visible"] is False, out[at["name"]]
         assert out[at["name"]]["value"] == "demo-disease-20261202"

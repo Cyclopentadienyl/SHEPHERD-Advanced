@@ -2427,7 +2427,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-pk-box input[type="checkbox"] {{ order: -1; width: 18px; height: 18px; margin: 0; accent-color: var(--shep-accent); }}
 {_PAGE} .shep-pk-box input[type="checkbox"]:disabled {{ accent-color: var(--shep-grey-500); }}
 {_PAGE} .shep-mp-aside-ft {{ flex: none !important; padding: 12px 16px !important; border-top: 1px solid var(--shep-border); gap: 12px !important; }}
-{_PAGE} .shep-mp-aside-ft .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
 {_PAGE} {_LIST} > .shep-model-confirm-box {{
   grid-area: foot; z-index: 3; min-height: 0; overflow: auto; margin: 0 !important;
   background: var(--shep-panel); border: 1px solid var(--shep-accent-100); border-radius: 10px;

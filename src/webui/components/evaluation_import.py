@@ -1261,7 +1261,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
             open_btn = gr.Button(IMPORT_OPEN, variant="secondary", interactive=False,
                                  elem_id=OPEN_ID, scale=0)
             open_why = plain_html("", elem_id="shep-ds-ev-open-why",
-                                  elem_classes=["shep-ds-ftnote"])
+                                  elem_classes=["shep-beside"])
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
                    elem_id="shep-ds-ev-side") as side:
         details = plain_html(details_html({}, None, None), elem_id="shep-ds-ev-details",
@@ -1270,7 +1270,7 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
             test_btn = gr.Button(OPEN_IN_TEST, variant="primary", interactive=False,
                                  elem_id=TEST_ID, scale=0)
             test_note = plain_html("", elem_id="shep-ds-ev-test-note",
-                                   elem_classes=["shep-ds-ftnote"])
+                                   elem_classes=["shep-beside"])
     with gr.Column(visible=False, elem_classes=["shep-panel", "shep-sized", "shep-ds-details-panel"],
                    elem_id="shep-ds-ev-form") as form:
         plain_html(f'<div class="shep-panel-hd"><h2>{FORM_TITLE}</h2><span class="shep-panel-right">'
@@ -1303,12 +1303,18 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
                                     scale=0)
             preview_why = plain_html("", elem_id="shep-ds-ev-preview-why")
             preview_out = plain_html("", elem_id="shep-ds-ev-preview-out")
-        with gr.Row(elem_classes=["shep-panel-ft"]):
-            import_btn = gr.Button("Import", variant="primary", interactive=False,
-                                   elem_id=IMPORT_ID, scale=0)
-            close_btn = gr.Button("Close", variant="secondary", elem_id="shep-ds-ev-close", scale=0)
-            import_note = plain_html(r.marked_line("neutral", PREVIEW_FIRST),
-                                     elem_id="shep-ds-ev-import-note", elem_classes=["shep-ds-ftnote"])
+        # The shared action foot (PLAN's DR-8): Import and its words one group, Close,
+        # navigation only, a group of its own after it.
+        with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
+            with gr.Row(elem_classes=["shep-grp"]):
+                import_btn = gr.Button("Import", variant="primary", interactive=False,
+                                       elem_id=IMPORT_ID, scale=0)
+                import_note = plain_html(r.marked_line("neutral", PREVIEW_FIRST),
+                                         elem_id="shep-ds-ev-import-note",
+                                         elem_classes=["shep-beside"])
+            with gr.Row(elem_classes=["shep-grp"]):
+                close_btn = gr.Button("Close", variant="secondary", elem_id="shep-ds-ev-close",
+                                      scale=0)
 
     def draw(data: Mapping[str, Any], name: Any, label_: Any, access: Mapping[str, Any],
              return_to: Any, done: Optional[Mapping[str, Any]] = None) -> List[Any]:
