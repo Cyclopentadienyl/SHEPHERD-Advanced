@@ -1154,6 +1154,10 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
    sweep's L7, SW-LK5: Training's actions 643 px in from the run bar's edge at 1550 x 830). */
 .shep-bar > .shep-grp-end[data-shep-alone] { margin-inline-start: 0 !important; }
 .shep-bar > .shep-grp-wrap { flex-wrap: wrap !important; }
+/* A group that is a bar of its own (its groups and its note) keeps a bar's gaps between those
+   groups, so a field's label stands nearer its own box than the box before it (proximity: at a
+   group's inner gap a label read as the previous field's). */
+.shep-bar > .shep-grp.shep-bar { gap: var(--shep-space-2) var(--shep-gap-between) !important; }
 .shep-bar > .shep-bar-note { flex: 1 1 100% !important; min-width: 0 !important; }
 .shep-bar > .shep-bar-note:not(:has(> .html-container > :not(:empty), > .html-container.pending, .prose > *)) { display: none !important; }
 .shep-grp :is(input[type=text], input[type=search], textarea):not([role=combobox]) { min-width: var(--shep-input-floor); }

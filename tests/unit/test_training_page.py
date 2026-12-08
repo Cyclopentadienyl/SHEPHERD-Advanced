@@ -4073,6 +4073,7 @@ const QUEUE_JS = __QUEUE_JS__;
       const why = document.querySelector('#shep-train-why');
       return { bar: inner, groups, actions, act: at('.shep-rb-act'), partsOut,
         dataset: at('#shep-train-dataset .wrap:has(> .wrap-inner)'), name: at('#run_name input'),
+        nameLabel: at('#run_name span[id^="shep-lbl-"]'), nameHelp: at('#run_name .shep-i'),
         start: at('#shep-train-start'), cont: at('#shep-train-continue'), facts: at('#shep-train-chip'),
         state: at('#shep-train-pill .shep-pill'), details: at('#shep-train-chip .shep-nb-more > summary'), leadLines,
         why: why && shown(why) ? why.innerText.trim() : null, beside,
@@ -4169,6 +4170,13 @@ def test_the_run_bar_is_inputs_and_actions_over_facts_and_state_at_the_owner_win
         controls = [p for parts in drawn["groups"] for p in parts]
         assert all(c[0] >= left - 1 and c[2] <= right + 1 for c in controls), where
         actions, act, state, facts = drawn["actions"], drawn["act"], drawn["state"], drawn["facts"]
+        label, helps, name, dataset = (drawn["nameLabel"], drawn["nameHelp"], drawn["name"],
+                                       drawn["dataset"])
+        if label and helps and _band(dataset, label) and label[0] >= dataset[2]:
+            # Run name's label and ⓘ beside the Dataset select stand nearer their own box than that
+            # select (proximity: else the label reads as the field's before it; LR3a, the groups'
+            # shared gaps).
+            assert label[0] - dataset[2] > name[0] - helps[2], where
         assert len(actions) >= 2 and _band(*actions), where
         row = [drawn["dataset"], drawn["name"], drawn["start"], drawn["cont"]]
         one_line = _band(*row, facts, state)
