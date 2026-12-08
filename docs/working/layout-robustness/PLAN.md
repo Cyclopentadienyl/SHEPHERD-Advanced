@@ -14,8 +14,11 @@ hook until LR2b); **LR1e done** on `wt/lr` (§5.1's conditions as walk stops, ea
 the shared walk; the pilots walked once at base, the served font's coverage and O12 recorded in
 [`LR1_CONDITIONS.md`](LR1_CONDITIONS.md)); **LR1f done** on `wt/lr` (the page tests' pins restated by class: shape pins
 reported as visual review, inline wording pins as copy review, the owner's first-view decisions kept as gates,
-[`LR1_PINS.md`](LR1_PINS.md)); LR2 to LR4 not started, from start head `46d1e9c` on `claude/datasets-pipeline` (worktree
-branch `wt/lr`). Nothing here is accepted by the owner; no product code changed in LR0, LR0b or LR1a to LR1f.*
+[`LR1_PINS.md`](LR1_PINS.md)); **LR2 built** on `wt/lr` (2026-12-07 and 08; §7's LR2 items, each with its dated note:
+LR2a, LR2b, LR2e and LR2h on `wt/lr-roots`, LR2c and LR2d on `wt/lr2cd`, LR2g with G1 and G2, the job output tail
+and the service log on `wt/lr2g`, merged in `432887a`; LR2f tried and not built; the integration's fixes after it);
+LR3 and LR4 not started, from start head `46d1e9c` on `claude/datasets-pipeline` (worktree branch `wt/lr`). Nothing
+here is accepted by the owner; no product code changed in LR0, LR0b or LR1a to LR1f.*
 
 The owner and Codex decided on 2026-12-07 how the WebUI's text and layout are to hold up under any font, name,
 zoom, language or panel width, instead of being patched page by page. This plan records those decisions and the
@@ -233,7 +236,7 @@ owner wrote it in Chinese; this is a close English summary, section by section, 
 | LR-D3 scrolling | §2 scroll regions and sideways frame, §8 | `.shep-tbl-wrap` and the cue pass | LR2d |
 | LR-D4 test classes, with LR-S O1 and O2 | §5, §7, §8, §12 (gate; visual review, copy review included) | the shared walk (`tests/fixtures/browser.py`); the wording tests' report | LR1a to LR1f |
 | LR-D5 Details in drawers, with LR-S O6 | §1.5 | `notice_block`'s Details; each drawer | LR3, LR4 |
-| LR-D6 WCAG 2.2 AA, conditions, with LR-S O3 to O5 | §1.1, §2, §10, §12 | the walk's conditions; the shell's frame (`style.FLOOR_*`, `STACK_FLOOR_WIDTH`); the shared type tokens | LR1, LR2g, LR2h, LR3, LR4 |
+| LR-D6 WCAG 2.2 AA, conditions, with LR-S O3 to O5 | §1.1, §2, §10, §12 | the walk's conditions; the shell's frame at the window's own size (`style.FLOOR_WIDTH` only says where side by side is tried; `STACK_FLOOR_WIDTH` retired in LR2g); the shared type tokens | LR1, LR2g, LR2h, LR3, LR4 |
 | LR-D7 notices | §1.2, §9 | `server_settings.Notice`, `notice_block` | LR2b, LR3a |
 | LR-E1 `@layer` | §11 | the style sheets' order | LR2f |
 | LR-E2 independent tests | §12 | the walk | LR1 |
@@ -299,7 +302,10 @@ Kept as written; each is annotated when the step that changes its test lands, no
   consequence visible. Under LR-D2 a warning about the current operation still stays, and unrelated reminders may
   merge into a meaningful summary; Diagnosis' option (b) stands.
 - OWN-SW5 (2026-11-23), the stacked floor of 864 px for width; and, from the display floor of the same date, the
-  drawing of a side-by-side window under 720 px tall at the floor's size (LR-S O3, O5).
+  drawing of a side-by-side window under 720 px tall at the floor's size (LR-S O3, O5). *(Superseded 2026-12-08 by
+  LR2g: `style.STACK_FLOOR_WIDTH` and the frame's floor are gone, every window is drawn at its own size and a short
+  side-by-side window at its own height; a page that has not moved keeps only what its own style sheet sets, until LR3
+  and LR4 move it.)*
 - The package walks' `first_view` requirements (`_PKG_JS`, `_BOX_JS`; test_webui_datasets_packages.py:1321-1326,
   1497-1500, waived at 1478-1483 and 1629): product review with screenshots at the owner's window (LR-S O9).
 - The 2026-10-25 review's DX-07 and P14 ("nothing informational is a modal or a toast",
@@ -675,6 +681,13 @@ command, its loader raising a text with a device, an address, markup and a path;
 dropped) and `test_job_slots.py`'s marked block, exception group and ERROR-led message line, and every job script on
 `job_logging`. Left to Datasets' move (LR4): `build_form.build_reason` joins the one line and a refusal printed after
 it, where it would take the refusal; a package job's page reads its recorded words first.)*
+*(2026-12-08, the integration: `build_form.build_reason` takes the words a child printed after the tail's one line
+again, or that line alone when nothing follows (the planner; `training_manager.is_unexpected_output_line`; regression
+`test_webui_datasets.py::test_a_refusal_printed_after_a_traceback_is_the_builds_reason_alone`). **Recorded, not seen
+in the job scripts** (lane G's review): an interpreter's traceback that no script logged (a forked worker's, a crash
+at exit) still ends only at a line in the job scripts' exact log formats or a line led by a script's name, so a plain
+print after such a traceback, in a process that goes on, would be held as the exception's message and said as the one
+line; the job scripts print through their logging, and no such print is known.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target
@@ -790,6 +803,13 @@ Each item is a small fix of its own, judged by LR1's gate on the pages and state
 distinguishable in its own commits, and passing the author's self-check before the next goes on, with no external
 review per item (LR-S; checkpoint A covers them). A problem of the same root found in scope is fixed and recorded in
 the item that finds it.
+
+*Built (2026-12-08; each item's dated note below has what and how): LR2a, LR2b, LR2e and LR2h on `wt/lr-roots`
+(merged in `411001d`); **LR2c** (`1eafe7f`, `327cb42`, review fix `620a7db`) and **LR2d** (`ca20f54`, `a708985`, review
+fix `014e7d9`) on `wt/lr2cd`; **LR2g** (`b1aa9db`, `03f6709`, review fixes `2fb1997`, `e295200`), **G1** (`2f235f2`),
+**G2** (`63c6c2e`), the job output tail (`8a3f253`, review fix `1c3fd53`) and the service log's lone surrogate
+(`17f41af`) on `wt/lr2g`; both lanes merged in `432887a`. LR2f tried on the pilots and not built (`b4a9b9b`). The
+integration after them, on `wt/lr`: the note at the end of this list.*
 
 - **LR2a, text roles in `renderers`** (LR-D1). `_BOUND`'s date-time branch closes with the trailing `[.,:;)]` and lets a
   date and its time part between them (renderers.py:317-325); `package_html(after=)` (1893-1907) and `_place_bound`
@@ -1078,6 +1098,10 @@ the item that finds it.
   scrolled sideways around such a page and that every page stacked at 640 and 320 CSS px with no sideways scroll: at
   `80b0f7d` the frame cut what ran past it, so neither held, and the measure saw no scroll for that reason. §3.1's LR-D6 row still names
   `STACK_FLOOR_WIDTH` and §3.3's OWN-SW5 record is superseded: left to the integrator.)*
+  *(2026-12-08, the integration: **the accepted interim** (the planner, LR2G-CUT-1): until LR3 and LR4 move them, the
+  pages that have not moved are drawn past their panel's border at stacked widths, the document scrolling sideways to
+  them, nothing cut or out of reach; checkpoint A shows it with screenshots and asks the owner (Checkpoint A, below).
+  §3.1's LR-D6 row and §3.3's OWN-SW5 record are corrected.)*
 - **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
   theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
   browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted
@@ -1158,6 +1182,14 @@ after the owner confirms the pilots' direction** there.
   forms), 3299-3313 (`notice_html`) once refusals come in parts, 5778-5789 and `NUMBER_GRID_LABEL` (replaced by
   `.shep-field-grid`), 5760-5767, the banners' markup and CSS; test_training_page.py:4292-4305 and
   test_webui_shell.py:3108-3111, 4849-4854 to visual review.
+  *(2026-12-08, the integration of LR2c/d/g, from the independent design review of LR2 (its screenshots:
+  `evidence/integrate2/design/`): **DR-11**, the Continue drawer's step "3. Check": "Optional: it shows the plan. The start
+  checks first anyway." stands as a two-line note beside "Check checkpoint" at 1850 × 960, 1550 × 830 and 1280 × 720
+  (older than LR2; at 320 it already drops under the button): draw it as the group's full-width note under the Check row
+  (`.shep-bar-note`) or as a one-line phrase, with 5756-5767 above. **DR-5's recommendation for this step:** Training's
+  run bar is drawn past its panel at 640 × 360 by 17 px (the display floor at 200 % zoom, a common condition; the
+  accepted interim LR2G-CUT-1, LR2g's note): deleting the run bar's own minimum (5522-5527, above) here clears it
+  before checkpoint A.)*
 - **LR3b, Models search and detail, Results and Compare.** Exercises: the tools bar's search group
   (models_page.py:2332-2342; model_list.py:3792-3816) with Order wrapping whole and the declared stack; the detail
   header built by `model_name_html` (BACKLOG 99); the export aside's best-weights line (package_panel.py:1050-1076; 100
@@ -1173,6 +1205,31 @@ after the owner confirms the pilots' direction** there.
   results_segment.py:1435-1476 and 1218-1240; model_list.py:1431-1434, 1797-1813; shell.py:1294-1295; browser.py:1171,
   1187; test_webui_model_list.py:809-814, test_webui_models_page.py:3768-3770, 4151, 4155, 4160 to visual review;
   test_webui_shell.py:3931-3935 rewritten.
+  *(2026-12-08, the integration of LR2c/d/g: what this step takes from LR2's lanes and the design review of LR2.
+  **DR-1 (P1, the owner's D1)**: with a fine-tune with no recorded result chosen (`models_states` idle, FT1), at
+  1550 × 830 the detail region ends at "Details ›" under its fade and the Recorded results / Usage history / Results
+  switch and "Test this model ›" are under the edge (in view at 1850 × 960; the same at `f660010`): the facts rows push
+  the record segment below the region's top state (Relation to the paper wraps to 3 lines). Give the record line with
+  "Test this model ›" a place in view at 1550 × 830 with a row chosen (fold the long facts rows behind the detail's one
+  Details, or the record segment above them), shown specifically at both owner windows; never accepted because it can
+  be scrolled to. **DR-7**: at the owner's window the detail region's edge cuts the "Chosen results" select and leaves
+  "Differences only" a half line, Compare's Export, Format and Export controls are cut at the edge, and at 1280 × 720 a
+  result row's fingerprint is a sliver under the fade (older than LR2): Results and Compare onto the one table frame's
+  two forms and the detail onto the shared cut, the page's shade and box deleted as listed above, Compare added to
+  `models_states.VIEWS`. **DR-6**: the parent's run words break inside the date at 320 ("2026-11-" / "28 10:15";
+  models_page.py:1040-1041 draws them as plain text): draw them through `renderers.run_words_html` and `bound_html` and
+  delete the page copy; Compare's chosen-results chips break a fingerprint the same way. **DR-12, Models' part**: the
+  list's empty text breaks the GUI place, "(Research" / "› Datasets)." at 1850 × 960: draw it as a GUI-place unit
+  (`renderers.Unit`). **DR-13**: at 320 Clear drops alone under the full-width search field, and is drawn as a
+  near-borderless chip unlike the other secondary buttons: the search group onto the shared `.shep-grp` with LR2c's
+  declared stacked form and the shared secondary button. **From lane CD's review** (LR2d's note): **C1** at Compare, the
+  detail's fade drawn over a gap with Export 25 px under the edge, not traced to the line `fadeAt` reads (Compare's
+  nested capped box lies there): check it before Compare moves onto the declared region form; **X1** at C1_compare
+  (Plex 1280 × 720, DejaVu 1550 × 830), the Results name column pinned yet one of two rows reported without its
+  identity in a frame taller than the detail's view, not traced (perhaps the walk's vertical reading); **EXEMPT-1**,
+  Results' identity cell is half its frame or more at 1280 × 720 in DejaVu Sans, so §2 leaves it unpinned and its rows
+  lose their names sideways: this step chooses the form (an identity cell capped under half the frame, its fingerprint
+  wrapping under the date, or another form the owner prefers).)*
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and
@@ -1188,6 +1245,14 @@ after the owner confirms the pilots' direction** there.
   test_webui_datasets_packages.py:1340-1343 to visual review, and the `first_view` requirements and their waivers
   (1321-1326, 1497-1500; 1478-1483, 1629) to product review with screenshots at the owner's window (LR-S O9; §5.2); the
   RUNTIME_FOOTERS stand-in (1352-1390) moves to the shared walk.
+  *(2026-12-08, the integration of LR2c/d/g: **TEST-VARIANT-1** (lane CD's review): the results-box test
+  (`test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_browser`) has no positive broken variant;
+  one needs a served walk with a stood-in head script, added with this step's rework of the page and its test.
+  **DR-6, the package panel's part**: "6.2 GB free" parts the number from its unit at 320 ("transfer · 6.2" / "GB
+  free", the export aside and Import package…): draw the folder's free space through `bound_html`. **DR-4's
+  remainder**: the shared key-value list draws each key above its value when narrow since the integration (LR2's
+  integration note); the package panel's own fixed 10em key column (`.shep-pk-kv`, style.py) is deleted when this
+  step moves the panel.)*
 - **Verified:** Chromium under the whole matrix; Firefox only if the Firefox host has run. **Rests on:** every
   decision of §2.
 
@@ -1202,6 +1267,42 @@ One submission, once the three pilots pass the author's self-check (LR-S):
 
 While it waits, only work that needs no visual decision goes on (tests, documents, confirmed defects); LR4's site-wide
 visual rollout does not start. The submission carries the checkpoint delivery list below.
+
+*The accepted interim (the planner, 2026-12-08; LR2G-CUT-1):* until LR3 and LR4 move them, a page that has not moved is
+drawn past its panel's border at stacked widths and the document scrolls sideways to it (Training at 640 CSS px and
+below, Models and Diagnosis at 320; smaller overflows on Fine-tune, Settings and Datasets › Import package…); nothing
+is cut or out of reach. Checkpoint A shows it explicitly, with before and after screenshots at 640 × 360 and 320 × 568
+(the design review of LR2's `evidence/integrate2/design/`, DR-5), and asks the owner about it (below).
+
+**Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission):
+
+1. **LR1c's adjacency reading** (A6, A3; LR1_FINDINGS): is D6's same-bar notice read as next to every control it
+   names? If so, Training's Start and Continue… with Run name between them and their notice (A6, 124 findings) and
+   Models' read-only Export (A3) move from the gate's `adjacency` to `reason-place`.
+2. **LR2d-GATE-1, the sliver rule in a scrolled region**: is `sliver` read at a region's top state only, as H01 makes the
+   cut the top state only ("scrolled down by any means … content passing its edge with the fade or the edge cue")?
+   About 28 lines stand known under this root (the Models detail scrolled by the walk's reveal, the family rows); if
+   every scroll state is to be read instead, the family rows go to LR3b. The gate's rule is unchanged until then.
+3. **LR2G-CUT-1's interim look** (the design review's DR-5): the unmoved pages drawn past their panel at 640 × 360 and
+   320 × 568 (above), acceptable until LR3a, LR3b and LR4? The review recommends LR3a clearing Training's run bar at
+   640 × 360 (17 px) before checkpoint A, Models in LR3b and the rest in LR4.
+4. **R-INT1-2, accepted under LR-S 三** (§6): a traceback in a job's output is one line in its tail ("An unexpected
+   error, written to the service log with this job's whole output (job <id>); Ref: <Type>"), the job's own refusals
+   and results kept whole, every line of the output in the service log. Decided by the planner; the owner may object.
+5. **OQ-run-count**: the integrations' browser layers ran in parts within the 30-minute limit, and some walks ran up
+   to three times (at `411001d` two attempts were cut before their summary; each verdict comes from one completed
+   execution, LR1_FINDINGS). Is that accepted for checkpoint A, or is one uninterrupted full run on the review host
+   wanted?
+6. **H01's band under its least at 1280 × 640** (DR-9): with the short window drawn at its own height (LR2g), regions
+   such as Settings › Runtime settings (194 px tall) fall under the band's least and show no chevron, only the fade
+   over a line at 68 %; at `f660010` the frame was 720 tall and the chevron band showed. Keep the band at a reduced
+   height, or let the region drop it and rely on the fade and the hairline? (The skill's open question "what a band
+   under the least should show"; no code change until decided.)
+7. **The header's first view at 320 × 568** (DR-10): before any content the header takes 350 of 568 px (the brand; the
+   area switch as two stacked boxes of different widths; two chips one a line; ⚙ Settings and "Stage: …" each
+   right-aligned on a line of their own). It is not sticky. The review's polish proposal: one shared width for the two
+   area buttons when stacked, Settings and the Stage hint on the left edge; and whether the two chips may fold into one
+   summary line at 320 is the owner's call.
 
 ### LR4: rollout and deletion
 
@@ -1231,6 +1332,24 @@ visual rollout does not start. The submission carries the checkpoint delivery li
   line cut at a region's edge on Settings › Runtime (`#shep-settings-bd` at 1366 × 768, every state), Data locations
   read-only (`#shep-dl-bd` at 1366 × 768) and Diagnosis' Load drawer facts (`#shep-models-clinical-facts` at
   1280 × 720, configured): the root is LR2d's text-line cut, each page's part with its page here.)*
+  *(2026-12-08, the integration of LR2c/d/g, from the design review of LR2 and the lanes. **DR-2**: Diagnosis
+  (clinical) under the browser's 200 % text at 1280 × 720 stays side by side in three columns, its Patient phenotypes
+  panel about 300 px wide with its input region a sliver of about 20 px, the model line cut and Run Diagnosis out of view
+  (older than LR2; a standard test condition, WCAG 1.4.4): its panel minimums are px (diagnosis_panel.py:4385-4387), so
+  `sideFits()` never sees them grow with the text; set its `--shep-panel-min` and basis in rem, as Training does
+  (training_console.py:5813-5815), and check that its fold (OPS-FIX-N1 (b), the owner's) never folds the inputs to a
+  sliver. **DR-8**: Datasets › Workspaces › New workspace…'s foot reads "Build workspace | Close | ○ Name the workspace
+  first.", another control between Build and its words (older than LR2; build_form.py, datasets_page.py): Build, its
+  words (`shep-beside`, last of its own group), then Close in a group of its own. **DR-12, Diagnosis' part**: the Load
+  drawer's facts end with the "Data" heading faded at the region's edge, its rows under it (1850 × 960): draw the facts'
+  group titles as headings so the shared cut ends the region above them. **DR-14**: under 200 % text the ⓘ marks and
+  Copy icons stay about 13 to 14 px beside 30 px words (older than LR2; `help.py`): size them in em of their own text,
+  keeping the 24 px target, when the help component moves. **Diagnosis' Top-K** (lane G's review): `#dx_top_k`, its own
+  field box, cuts Top-K at 462 and 320 CSS px (a base line, 7 at `f660010`), with Diagnosis' move. **LR2G-CUT-1's
+  pages** (the accepted interim, LR2g's note; DR-5's roots): Diagnosis' options and field rows (its Top-K field 411 px
+  at 320; HPO terms and Patient ID squeezed into two columns of about 115 px), Fine-tune's dataset line (8 px past at
+  320), Settings' Data locations line kept on one line (data_locations.py:1077-1128, 16 px past at 320), each deleting
+  its page minimum as it moves.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
