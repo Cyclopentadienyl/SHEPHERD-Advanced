@@ -1922,14 +1922,23 @@ _SHELL_JS = r"""
     var settings = settingsTab ? settingsTab.offsetWidth : right.offsetWidth;
     // What each part needs on one line, read from the parts as drawn and never from the forms this
     // sets (LR2g): the brand's words in their type, the area switch's boxes, and the chips' own
-    // one-line width, each chip's words up to its cap, however narrow their box draws them now.
+    // one-line width, each chip's words up to its cap, however their box draws them now: cut to an
+    // ellipsis (their box's scroll width), or wrapped on a line of their own (their line boxes'
+    // widths added up), whichever is wider.
     var brandW = brand ? brand.offsetWidth : 0, room = shell.clientWidth;
     var chipsW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
     for (var c = 0; c < chips.children.length; c++) {
-      var chip = chips.children[c], words = chip.querySelector('.shep-chip-text');
+      var chip = chips.children[c], words = chip.querySelector('.shep-chip-text'), oneLine = 0;
+      if (words) {
+        var range = document.createRange();
+        range.selectNodeContents(words);
+        var boxes = range.getClientRects();
+        for (var r = 0; r < boxes.length; r++) { oneLine += boxes[r].width; }
+        oneLine = Math.max(oneLine, words.scrollWidth);
+      }
       var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
       chipsW += chip.offsetWidth + (c ? chipGap : 0)
-        + (words ? Math.min(words.scrollWidth, isNaN(cap) ? words.scrollWidth : cap) - words.clientWidth : 0);
+        + (words ? Math.min(oneLine, isNaN(cap) ? oneLine : cap) - words.clientWidth : 0);
     }
     var need = 16 + brandW + 24 + left + 24 + chipsW + 16 + settings + 16;
     shell.style.setProperty('--shep-brand-w', brandW + 'px');

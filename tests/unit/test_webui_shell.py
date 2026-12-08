@@ -1278,8 +1278,10 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     every chip is inside the frame, its words whole or ended at its own cap
     (the titled ellipsis), and the chips share one line while their line holds
     them beside Settings; at 320 their line cannot (LR2g's ``shep-chips-alone``:
-    the chips take the line whole, one under another, Settings under them), and
-    the brand takes a line of its own above the area switch."""
+    the chips take the line whole, one under another, Settings under them, and
+    a chip's words longer than the line wrap inside it, where the operator
+    chip's were first cut to an ellipsis short of its cap), and the brand takes
+    a line of its own above the area switch."""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -8020,6 +8022,148 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
         assert got["overX"] <= 0 and abs(got["frame"] - w) <= 1, (stop["size"], got)
         if want == "side":
             assert got["overY"] <= 0 and abs(got["height"] - h) <= 1, (stop["size"], got)
+
+
+#: **What the header and the footer draw at a stop** (LR2g's regressions): each part of the header
+#: (the brand, the area switch's tabs, Settings, the chips, the research pages' tabs and the stage
+#: hint) and the footer's box, with the part's box and its words' ink (the text's own line boxes;
+#: a chip's words clipped to their capped box, where its ellipsis ends them), and the window's width.
+_HEAD_JS = r"""() => {
+  const drawn = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const box = (r) => [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n * 10) / 10);
+  const ink = (e, clip) => {
+    const g = document.createRange(); g.selectNodeContents(e);
+    const rs = [...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (!rs.length) { return null; }
+    let b = [Math.min(...rs.map((r) => r.left)), Math.min(...rs.map((r) => r.top)),
+             Math.max(...rs.map((r) => r.right)), Math.max(...rs.map((r) => r.bottom))];
+    if (clip) {
+      const c = clip.getBoundingClientRect();
+      b = [Math.max(b[0], c.left), Math.max(b[1], c.top), Math.min(b[2], c.right), Math.min(b[3], c.bottom)];
+    }
+    return box({ left: b[0], top: b[1], right: b[2], bottom: b[3] });
+  };
+  const parts = [];
+  const add = (role, e, clip) => {
+    if (drawn(e)) {
+      parts.push({ role, words: (e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+                   box: box(e.getBoundingClientRect()), ink: ink(e, clip) });
+    }
+  };
+  add('brand', document.querySelector('#shep-brand .shep-brand'));
+  document.querySelectorAll('#shep-nav > .tab-wrapper > .tab-container > button[role="tab"]').forEach((b) => add('area', b));
+  document.querySelectorAll('#shep-nav > .tab-wrapper .right-tab-group > button[role="tab"]').forEach((b) => add('settings', b));
+  document.querySelectorAll('#shep-chips .shep-chip').forEach((c) => {
+    const words = c.querySelector('.shep-chip-text');
+    add('chip', c, words && words.scrollWidth > words.clientWidth + 1 ? words : null);
+  });
+  document.querySelectorAll('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]').forEach((b) => add('tab', b));
+  add('stage', document.querySelector('#shep-research-nav .shep-stage'));
+  const footer = document.querySelector('.shep-rt');
+  return { parts, window: [innerWidth, innerHeight],
+           footer: drawn(footer) ? box(footer.getBoundingClientRect()) : null };
+}"""
+
+
+def _head_problems(seen):
+    """What `_HEAD_JS` found wrong at each stop, one line each: a header part or the footer drawn
+    past the window's left or right edge, a part's words standing out of its own box (a chip's
+    clipped to its cap), and two parts drawn over each other (their boxes and words)."""
+    out = []
+    for stop in seen:
+        facts, where = stop["extra"], f"{stop['size']} {stop['page']} [{stop.get('condition', 'baseline')}]"
+        width = facts["window"][0]
+        for part in facts["parts"] + ([{"role": "footer", "words": "", "box": facts["footer"], "ink": None}]
+                                      if facts["footer"] else []):
+            left, _top, right, _bottom = part["box"]
+            if left < -1 or right > width + 1:
+                out.append(f"{where}: {part['role']} {part['words']!r} drawn at {left}..{right} in a {width} px window")
+        parts = facts["parts"]
+        for part in parts:
+            ink, b = part["ink"], part["box"]
+            if ink and (ink[0] < b[0] - 1 or ink[1] < b[1] - 1 or ink[2] > b[2] + 1 or ink[3] > b[3] + 1):
+                out.append(f"{where}: {part['role']} {part['words']!r}: its words {ink} stand out of its box {b}")
+        for i, a in enumerate(parts):
+            for b in parts[i + 1:]:
+                for one in (a["box"], a["ink"]):
+                    for two in (b["box"], b["ink"]):
+                        if one and two and min(one[2], two[2]) - max(one[0], two[0]) > 1 \
+                                and min(one[3], two[3]) - max(one[1], two[1]) > 1:
+                            out.append(f"{where}: {a['role']} {a['words']!r} drawn over {b['role']} {b['words']!r}")
+                            break
+                    else:
+                        continue
+                    break
+    return out
+
+
+#: LR2g's conditions and the windows each stands for (`conditions.stops`: the viewport is the
+#: window divided by the zoom): the short side-by-side window 1280 x 640 after the owner's (a
+#: reflow from one to the other), page zoom 200 % of the owner's window and of the display floor
+#: (925 x 480, 640 x 360), and 400 % (462 x 240, then the 320 x 180 reflow).
+_SHELL_CONDITIONS = (("baseline", ((1850, 960), (1280, 640))), ("zoom-200", ((1850, 960), (1280, 720))),
+                     ("reflow-320", ((1850, 960), (1280, 720))))
+
+
+def test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height(tmp_path):
+    """**No minimum size draws a page larger than its window** (LR2g; LR-S O3, O5; LR1's roots R1
+    and P2). Every page at first use, in a real browser, under `_SHELL_CONDITIONS` (each produced as
+    its stop names it, `conditions.condition_problems`): the frame is the window's own size (the
+    walk's ``floor``: no wider than the window, side by side no taller; the document never scrolls
+    sideways and side by side never at all; nothing fixed or sticky over half the window), the
+    page never scrolls sideways (``page-sideways``) and no region scrolls inside another, the page
+    included (``region-nested``); the header and the footer reflow: every part inside the window,
+    none over another, each one's words in its box (`_head_problems`); and the reflow from one
+    window to the next keeps what was entered and the focus (``reflow-keeps``). At ``f660010`` the
+    1280 x 640 window was drawn 720 px tall with its document scrolling 80 px around every page's
+    regions (R1), and every window under 864 CSS px was drawn 864 px wide and scrolled sideways
+    (P2: 544 px at 320 x 180, 224 px at 640 x 360)."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import UI_PAGES, layout_problems, node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    seen = []
+    for name, windows in _SHELL_CONDITIONS:
+        cond = cf.BY_NAME[name]
+        stops = [stop for page in UI_PAGES
+                 for stop in cf.stops(cond, page, windows=windows, focus=False, relations=False, toggles=False)]
+        seen += walk_state("first_use", tmp_path / name, stops, condition=cf.walk_options(cond),
+                           footer=cond.footer, extra_js=_HEAD_JS)
+    assert len(seen) == 6 * len(UI_PAGES)
+    assert cf.condition_problems(seen) == []
+    assert {s["size"] for s in seen} == {"1850x960", "1280x640", "925x480", "640x360", "462x240", "320x180"}
+    found = [f["line"] for f in ui_findings(seen, rules=("page-sideways", "region-nested"))]
+    found += layout_problems(seen, rules=("floor", "reflow-keeps")) + _head_problems(seen)
+    assert found == [], "\n".join(found)
+    short = [s for s in seen if s["size"] == "1280x640"]
+    assert all(s["check"]["floor"]["layout"] == "side" for s in short), [s["check"]["floor"] for s in short]
+
+
+def test_the_header_holds_its_words_at_the_browsers_doubled_text_size(tmp_path):
+    """**The header at the browser's 32 px default text** (LR2g; LR2h's "what breaks at 32 px",
+    every page's header; LR1's root O1). At ``f660010`` the brand's reserved width was px
+    (``style.BRAND_WIDTH``, 156 px), so "SHEPHERD-Advanced" ran under the area switch's first tab,
+    and the area switch, Settings and the research pages' tabs kept boxes in px (36, 34 and 32 px)
+    their words stood out of. Under Chromium's own default-font-size setting (`conditions`'
+    ``text-200``) at the owner's window and the display floor, on a research page and Diagnosis:
+    no header part drawn over another and none past the window's edge, and each one's words in its
+    own box (`_head_problems`); the sizes follow the text (the brand's measured width, the boxes'
+    ``min-height`` at the compact line height), never a new px figure."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import node_with_playwright, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    cond = cf.BY_NAME["text-200"]
+    stops = [stop for page in ("training", "clinical")
+             for stop in cf.stops(cond, page, focus=False, relations=False, toggles=False)]
+    seen = walk_state("first_use", tmp_path, stops, condition=cf.walk_options(cond), extra_js=_HEAD_JS)
+    assert cf.condition_problems(seen) == []
+    assert [s["size"] for s in seen] == ["1850x960", "1280x720"] * 2
+    assert {p["role"] for s in seen for p in s["extra"]["parts"]} >= {"brand", "area", "settings", "chip", "tab"}
+    found = _head_problems(seen)
+    assert found == [], "\n".join(found)
 
 
 #: **A select's list after the real Tab** (G1): a start stop focused, then Tab pressed onto each

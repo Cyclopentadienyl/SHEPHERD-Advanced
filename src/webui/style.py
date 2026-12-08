@@ -354,8 +354,12 @@ body { color: var(--shep-text); }
 }
 /* A chip naming a long holder (the GPU lock's command, pid and start) ends its words in an
    ellipsis at its cap, their whole text as their title (the shell's titled ellipsis). The cap
-   follows the reader's text size (360 px at the browser's default; LR2g). */
-.shep-chip-text { overflow: hidden; text-overflow: ellipsis; max-width: 22.5rem; min-width: 0; }
+   follows the reader's text size (360 px at the browser's default; LR2g), and so does the words'
+   line, the compact line height, so the box that ends them in an ellipsis holds their whole line
+   (at the chip's ``line-height: 1`` that box was shorter than the words' line and cut what stood
+   above or below it, the more so at a larger text setting: 3 to 4 px each way at the browser's 32 px
+   text; LR2g). */
+.shep-chip-text { overflow: hidden; text-overflow: ellipsis; max-width: 22.5rem; min-width: 0; line-height: var(--shep-lh-compact); }
 #shep-chips > div, #shep-chips > div > div { min-width: 0; max-width: 100%; }
 .shep-chip button.shep-i { margin: 0 -3px 0 -1px; color: inherit; }
 .shep-chip button.shep-i::before { inset: 3px; border-color: currentColor; background: transparent; }
@@ -430,14 +434,19 @@ body { color: var(--shep-text); }
   left: var(--shep-chips-left, 16px); right: auto; justify-content: flex-start;
   max-width: calc(100% - var(--shep-chips-left, 16px) - var(--shep-settings-w, 120px) - 32px);
 }
-/* **A line too narrow for the chips and Settings together** (320 CSS px; LR2g; the pass's
-   ``shep-chips-alone``, from the chips' own one-line width): the chips take that line whole, one
-   under another where it cannot hold two, and Settings ends the line under them, so no chip's
-   words are cut for want of Settings' room. */
+/* **A line too narrow for the chips and Settings together** (at 320 CSS px, or a chip naming a
+   long holder; LR2g; the pass's ``shep-chips-alone``, from the chips' own one-line width): the
+   chips take that line whole, one under another where it cannot hold two, and Settings ends the
+   line under them, below the chips' own box, so no chip's words are cut for want of Settings' room
+   and nothing of theirs lies over Settings. */
 #shep-shell.shep-chips-alone #shep-chips { max-width: calc(100% - var(--shep-chips-left, 16px) - 16px); }
 #shep-shell.shep-chips-alone .shep-chips { flex-wrap: wrap; row-gap: 4px; }
+/* There a chip's words longer than the line wrap inside the chip, never cut to an ellipsis: at
+   320 CSS px nothing of them is lost (WCAG 1.4.10; their cap and titled ellipsis are for a line
+   that holds them beside Settings). */
+#shep-shell.shep-chips-alone .shep-chip, #shep-shell.shep-chips-alone .shep-chip-text { white-space: normal; overflow-wrap: anywhere; }
 #shep-shell.shep-chips-alone #shep-nav > .tab-wrapper .right-tab-group {
-  min-height: 0; padding-top: calc(var(--shep-chips-h, 28px) + 12px);
+  min-height: 0; padding-top: max(44px, calc(var(--shep-chips-h, 28px) + 12px));
 }
 
 /* ---------------------------------------------------------------- row 2: the research pages, the stage hint */

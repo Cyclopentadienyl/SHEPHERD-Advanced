@@ -3506,11 +3506,17 @@ __TAB_WALK__
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   };
+  // A tab is clicked where it is drawn once the page holds still at the stop's size, as a drawer's
+  // opener is (LR2g: the header reflows with the window since no floor draws it 864 px wide, and a
+  // forced click right after a resize from 320 x 180 to 462 x 240 landed where the layout pass was
+  // about to move Settings from, so Settings was never opened).
   const open = async (id) => {
+    await settle();
     if (!(id === 'clinical' || id === 'settings')
         && !(await page.$('#shep-tab-research-button[aria-selected="true"]'))) {
       await page.click('#shep-tab-research-button', { force: true });
       await page.waitForSelector('#shep-tab-research-button[aria-selected="true"]');
+      await settle();
     }
     await page.click(button(id), { force: true });
     await page.waitForSelector(button(id) + '[aria-selected="true"]').catch(async (e) => {
