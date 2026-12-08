@@ -4244,7 +4244,7 @@ const fs = require('fs');
 (async () => {
   const [css, js, profile, sock] = [fs.readFileSync(process.argv[2], 'utf8'), fs.readFileSync(process.argv[3], 'utf8'), process.argv[4], process.argv[5]];
   const browser = await ENGINE.launch();
-  const page = await (await browser.newContext({ viewport: { width: 1700, height: 1420 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 1700, height: 1780 } })).newPage();
   const lines = (n) => Array.from({ length: n }, (_, i) => `<p class="lt-line" style="margin: 0; line-height: 20px">Line ${i} of the form.</p>`).join('');
   const panel = (id, left, top, body, height = 300) => `
     <div class="lt-panel" id="${id}-panel" style="position: absolute; left: ${left}px; top: ${top}px; width: 520px; height: ${height}px; display: flex; flex-direction: column; background: #fff">
@@ -4267,6 +4267,9 @@ const fs = require('fs');
     ${panel('cu-fade', 20, 1080, lines(30))}
     ${panel('cu-toggle', 560, 1080, lines(4) + '<details id="cu-more"><summary>More</summary>' + lines(30) + '</details>')}
     ${panel('cu-keys', 1100, 1080, '<button type="button" id="cu-key">Top</button>' + lines(30))}
+    ${panel('cu-ctl', 20, 1440, lines(10) + '<button type="button" style="display: block; height: 24px">Reset</button>' + lines(10))}
+    ${panel('cu-cutb', 560, 1440, lines(11) + '<button type="button" style="display: block; height: 30px">What each does</button>' + lines(10))}
+    ${panel('cu-note', 1100, 1440, lines(8) + '<div style="height: 10px"></div><fieldset class="block" style="margin: 0; padding: 0; border: 0"><span data-testid="block-info" style="display: block; line-height: 20px">Device</span><div style="line-height: 20px"><label><input type="radio" name="cu-dev" checked> auto</label> <label><input type="radio" name="cu-dev"> cpu</label></div><div class="info-text" style="line-height: 20px">No device here: auto is refused.<br>Choose cpu.</div></fieldset>' + lines(10))}
     <script>${js}</script></body></html>`);
   const nodes = () => page.evaluate(() => document.getElementsByTagName('*').length);
   const before = await nodes();
@@ -4318,12 +4321,44 @@ const fs = require('fs');
     const el = document.getElementById(id), a = document.activeElement, r = el.getBoundingClientRect();
     const top = r.top + el.clientTop, edge = top + el.clientHeight, q = a.getBoundingClientRect();
     const fade = parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
-    const cue = !el.hasAttribute('data-shep-more') ? edge : el.hasAttribute('data-shep-more-edge') ? edge - 16 : edge - (fade || 28);
+    // The cue's reach read from the page (Q-TEST-2 of LR2j's review): the fade's length the pass
+    // set, or the edge cue's inset shadow's offset.
+    const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+    const cue = !el.hasAttribute('data-shep-more') ? edge : el.hasAttribute('data-shep-more-edge') ? edge - shadow(el) : edge - fade;
     const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
     return { inRegion: el.contains(a) && a !== document.body, tag: a.tagName, top: q.top, bottom: q.bottom, view: [top, edge], cue,
              hit: hit === a || a.contains(hit) };
   }, id);
+  // What a region's cue would cover at its state (LR-S2 §3): each control (a button, a field) and
+  // each line of a field's own words (its label, its note) in its view, those its fade reaches
+  // into (the fade is a mask over its content; the edge cue is drawn under it) and those its edge
+  // cuts.
+  const coverRead = (id) => page.evaluate((id) => {
+    const el = document.getElementById(id), r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
+    const fade = el.hasAttribute('data-shep-more') && !el.hasAttribute('data-shep-more-edge')
+      ? parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0 : 0;
+    const boxes = [];
+    for (const e of el.querySelectorAll('button, input, [data-testid="block-info"], .info-text')) {
+      if (e.matches('button, input')) { boxes.push({ what: e.textContent || e.type, q: e.getBoundingClientRect() }); continue; }
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      for (const q of range.getClientRects()) { boxes.push({ what: e.textContent, q }); }
+    }
+    const seen = boxes.filter(({ q }) => q.width >= 1 && q.height >= 1 && q.bottom > top + 0.5 && q.top < edge - 0.5);
+    return { covered: seen.filter(({ q }) => fade && q.bottom > edge - fade + 0.5).map((b) => b.what),
+             cut: seen.filter(({ q }) => q.bottom > edge + 0.5).map((b) => b.what) };
+  }, id);
   const out = {};
+  // cu-ctl, cu-cutb, cu-note: at their top, scrolled, at their end.
+  for (const [name, id] of [['ctl', 'cu-ctl'], ['cutb', 'cu-cutb'], ['note', 'cu-note']]) {
+    out[name] = { top: await read(id), cover: await coverRead(id) };
+    await scroll(id, 30);
+    out[name].scrolled = await read(id);
+    await scroll(id, 100000);
+    out[name].end = await read(id);
+    await scroll(id, 0);
+  }
   // cu-big: at its top, a wheel, back; a script's scroll, back; to its end, back; back by way of 1 px.
   out.big = { top: await read('cu-big'), ink: await band('cu-big') };
   const big = out.big.top;
@@ -4447,7 +4482,9 @@ const fs = require('fs');
       const el = document.getElementById('cu-text'), a = document.activeElement, r = el.getBoundingClientRect();
       const top = r.top + el.clientTop, edge = top + el.clientHeight, q = a.getBoundingClientRect();
       const fade = parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
-      const cue = !el.hasAttribute('data-shep-more') ? edge : el.hasAttribute('data-shep-more-edge') ? edge - 16 : edge - (fade || 28);
+      const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+      const cue = !el.hasAttribute('data-shep-more') ? edge : el.hasAttribute('data-shep-more-edge') ? edge - shadow(el) : edge - fade;
       const s = getComputedStyle(a), line = parseFloat(s.lineHeight) || 1.5 * parseFloat(s.fontSize);
       const bottom = a.tagName === 'TEXTAREA' ? q.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + line : q.bottom;
       return { inRegion: el.contains(a), words: a.textContent || a.placeholder, top: q.top, bottom, view: [top, edge], cue, fade, more: el.hasAttribute('data-shep-more') };
@@ -4487,12 +4524,20 @@ def test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls(t
       top the cut is the one its new size gives.
     - The region's own scrollbar is never hidden (``scrollbar-width`` stays ``auto``); a scrollbar
       shown proves nothing, so no relation rests on it.
+    - **At its top the cue covers no control and no field's own words** (LR-S2 §3; Q-COVER-1 of
+      LR2j's review): a button wholly over the line the edge cuts but inside the fade's reach
+      (``cu-ctl``), a button the edge cuts (``cu-cutb``) and a field's two-line note whose second
+      line the edge cuts (``cu-note``, pilot 1's Device refusal): no control and no line of a
+      field's label or note in view lies under the fade, and none is cut by the region's edge;
+      scrolled, the region gives its cut back, and at its end it draws no cue.
 
     Fails at ``df0c96d``: H01's chevron drawn in the room ``cu-big``'s cut gave up (ink there, and
     layers on the box it lies in). The 32 px text part holds at ``df0c96d`` too (its rows end in the
     edge cue there); the focus under the fade that a fixed 32 px room left at that text size is
     reproduced on the real app, by
-    `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text`."""
+    `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text`.
+    Fails at ``d3a9968`` on ``cu-ctl``, ``cu-cutb`` and ``cu-note``: the fade drawn over the button,
+    over the cut button and over the note's two lines."""
     import tempfile
 
     from src.webui.style import SHELL_CSS
@@ -4599,6 +4644,16 @@ def test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls(t
         no_cue(after, (name, case))
     assert seen["nodes"][0] == seen["nodes"][1], seen["nodes"]
 
+    # At its top the cue covers no control and no field's own words, and the edge cuts none of
+    # them; scrolled, the cut is given back; at its end, no cue.
+    for name in ("ctl", "cutb", "note"):
+        case = seen[name]
+        cue_drawn(case["top"], (name, case))
+        assert case["cover"] == {"covered": [], "cut": []}, (name, case)
+        if case["top"]["cut"]:
+            released(case["scrolled"], case["top"], (name, "scrolled", case))
+        no_cue(case["end"], (name, "at its end", case))
+
     # The browser's own 32 px text: each button the Tab reached lies whole in view and above its cue.
     text = seen["text"]
     assert text["root"] == "32px", text
@@ -4618,7 +4673,11 @@ def test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden():
     the room the shared rule keeps under what a region brings into view grows with the reader's
     text (its size in the body size, never px: under the browser's 32 px text a fixed 32 px left
     a focused control under a fade of about 68 px, the stand-in's regression). Fails at
-    ``df0c96d`` (the chevron's ``--shep-more-chev`` layers, ``--shep-caret-room: 32px``)."""
+    ``df0c96d`` on ``--shep-caret-room: 32px`` alone: H01's chevron was painted by the shell's
+    script into the host's inline style, which no rule of the sheet shows, so the stand-in and the
+    real-app tests are the ones that catch a chevron painted so; this one catches the caret room in
+    px, a cue a sheet rule draws outside the region, and a hidden scrollbar (Q-DOC-2 of the
+    review)."""
     from src.webui.style import SHELL_CSS
 
     flat = re.sub(r"/\*.*?\*/", "", SHELL_CSS, flags=re.S)
@@ -9775,15 +9834,21 @@ _CUE_REAL_JS = r"""async () => {
     out.back = read();
     // A control under the edge, focused as a keyboard would: the region scrolls it into view.
     const edge = region.getBoundingClientRect().top + region.clientTop + region.clientHeight;
-    const field = [...region.querySelectorAll('input:not([type=hidden]), select, button')]
+    // (A text area is judged by its first line, the line its caret is on, as `_FOCUS_CUE_JS` does;
+    // Q-TEST-1 of LR2j's review.)
+    const field = [...region.querySelectorAll('input:not([type=hidden]), textarea, select, button')]
       .find((c) => c.getClientRects().length > 0 && !c.disabled && c.getBoundingClientRect().top >= edge - 0.5);
     if (field) {
       field.focus();
       await frames(); await frames();
       const q = field.getBoundingClientRect(), r = region.getBoundingClientRect(), t = r.top + region.clientTop, e = t + region.clientHeight;
-      const s = read(), hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
-      const cue = !s.more ? e : s.edge ? e - 16 : e - (s.fade || 28);
-      out.focused = { ...s, active: document.activeElement === field, top0: t, edgeAt: e, cue, box: [q.top, q.bottom],
+      const fs = getComputedStyle(field), line = parseFloat(fs.lineHeight) || 1.5 * parseFloat(fs.fontSize);
+      const bottom = field.tagName === 'TEXTAREA' ? q.top + parseFloat(fs.borderTopWidth) + parseFloat(fs.paddingTop) + line : q.bottom;
+      const s = read(), hit = document.elementFromPoint(q.left + q.width / 2, (q.top + bottom) / 2);
+      const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+      const cue = !s.more ? e : s.edge ? e - shadow(region) : e - s.fade;
+      out.focused = { ...s, active: document.activeElement === field, top0: t, edgeAt: e, cue, box: [q.top, bottom],
                       hit: hit === field || field.contains(hit) };
       field.blur();
       region.scrollTop = 0;
@@ -9938,7 +10003,8 @@ def test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_s
 #: from the region's top as the Tab would (``focus()``, which scrolls it into view as the Tab does,
 #: by the browser's own rule and the room the shared style keeps, ``scroll-padding-bottom``): the
 #: control's box (a text area's first line, the line its caret is on) against the region's view and
-#: the cue the pass draws once it is in view (its fade's length, or the edge cue's 16 px shadow).
+#: the cue the pass draws once it is in view (its fade's length, or the edge cue's inset shadow's offset, both
+#: read from the page).
 _FOCUS_CUE_JS = r"""async () => {
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const regions = [...document.querySelectorAll('body *')].filter((e) => {
@@ -9964,7 +10030,9 @@ _FOCUS_CUE_JS = r"""async () => {
         ? q.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + line : q.bottom;
       const more = region.hasAttribute('data-shep-more');
       const fade = parseFloat(region.style.getPropertyValue('--shep-more-fade')) || 0;
-      const cue = !more ? edge : region.hasAttribute('data-shep-more-edge') ? edge - 16 : edge - (fade || 28);
+      const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+      const cue = !more ? edge : region.hasAttribute('data-shep-more-edge') ? edge - shadow(region) : edge - fade;
       out.push({ region: region.id || region.className.slice(0, 30), control: (c.innerText || c.placeholder || c.getAttribute('aria-label') || c.tagName).trim().slice(0, 30),
                  top: q.top, bottom, view: [top, edge], cue, fade, more, scrollTop: region.scrollTop });
       c.blur();
@@ -10000,6 +10068,101 @@ def test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_
     assert len(focused) >= 10 and any(f["more"] for f in focused), focused
     under = [f for f in focused if not (f["view"][0] - 0.5 <= f["top"] and f["bottom"] <= f["cue"] + 0.5)]
     assert under == [], under
+
+
+#: **What a region's cue covers at its top** (LR-S2 §3; Q-COVER-1 of LR2j's review;
+#: `test_at_its_top_no_regions_fade_covers_a_control_or_a_fields_own_words`): every scroll region of
+#: the shown page (any element whose own overflow scrolls, holding more than its box) taken to its
+#: top, the shared pass run; then each region the pass marks as having more below: its cut, its cue
+#: (the fade's length its mask uses, or the edge cue), and, where it draws a fade, each control in
+#: its view (the shell's own list of controls) and each line of a field's own words (its label,
+#: Gradio's ``block-info``, and its note, Gradio's ``info=`` line, ``.info-text``) in its view that
+#: reaches into the fade. The edge cue is an inset shadow drawn under the region's content, so it
+#: covers nothing; the fade is a mask over it.
+_COVER_REAL_JS = r"""async () => {
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const scrolls = (s) => s.overflowY === 'auto' || s.overflowY === 'scroll';
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.scrollTop > 0 && scrolls(getComputedStyle(e)) && !e.matches('textarea, select, input, ul.option-list')) { e.scrollTop = 0; }
+  }
+  window.ShepShell.layOut(); await frames(); await frames();
+  const CTRL = 'button, summary, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], '
+    + '[role=radio], [role=checkbox], [role=switch]';
+  const WORDS = '[data-testid="block-info"], .info-text';
+  const shown = (e) => e.getClientRects().length > 0
+    && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  const out = [];
+  for (const el of document.querySelectorAll('[data-shep-more]')) {
+    if (!shown(el)) { continue; }
+    const r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
+    // The fade's length as the browser draws it (the first layer of the region's mask, its foot's,
+    // ``calc(100% - <length>)``), the pass's own value only where that cannot be read.
+    const edgeCue = el.hasAttribute('data-shep-more-edge'), cs = getComputedStyle(el);
+    const drawn = ((cs.webkitMaskImage || cs.maskImage || '').match(/calc\(100% - ([\d.]+)px\)/) || [])[1];
+    const fade = edgeCue ? 0 : parseFloat(drawn) || parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
+    // Drawn in this region's own scroll, no region between them scrolling it.
+    const own = (e) => {
+      for (let a = e.parentElement; a && a !== el; a = a.parentElement) {
+        if (scrolls(getComputedStyle(a)) && a.scrollHeight > a.clientHeight + 1) { return false; }
+      }
+      return true;
+    };
+    const items = [];
+    for (const c of el.querySelectorAll(CTRL)) {
+      if (shown(c) && own(c)) {
+        items.push({ kind: 'control', words: (c.innerText || c.value || c.placeholder || c.getAttribute('aria-label') || c.type || '').trim().slice(0, 40), q: c.getBoundingClientRect() });
+      }
+    }
+    for (const w of el.querySelectorAll(WORDS)) {
+      if (!shown(w) || !own(w)) { continue; }
+      const walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.data.trim() || !shown(n.parentElement)) { continue; }
+        range.selectNodeContents(n);
+        for (const q of range.getClientRects()) { items.push({ kind: 'words', words: n.data.trim().slice(0, 40), q }); }
+      }
+    }
+    const covered = items.filter(({ q }) => fade > 0 && q.width >= 1 && q.height >= 1 && q.top < edge - 0.5
+      && q.bottom > top + 0.5 && q.bottom > edge - fade + 0.5)
+      .map(({ kind, words, q }) => ({ kind, words, into: Math.round(Math.min(q.bottom, edge) - (edge - fade)) }));
+    out.push({ region: el.id || String(el.className).slice(0, 40), scrollTop: el.scrollTop, edge: edgeCue, fade,
+               cut: parseFloat(el.getAttribute('data-shep-more-cut')) || 0, covered });
+  }
+  return { regions: out };
+}"""
+
+
+def test_at_its_top_no_regions_fade_covers_a_control_or_a_fields_own_words(tmp_path):
+    """**At its top a region's cue covers no control and no field's own words** (LR-S2 §3,
+    2026-12-08: the cue never covers text in use, an operable area or the keyboard focus; the
+    automatic checks prove that the focus and the main operations are not covered; Q-COVER-1 of
+    LR2j's review). At first use, on Diagnosis, Settings, Training (pilot 1), Fine-tune and Test, in
+    the owner's two windows (1850 x 960, 1550 x 830), at the display floor (1280 x 720) and in the
+    short window (1280 x 640), every region with more below, at its top (`_COVER_REAL_JS`): where it
+    draws a fade, no control in its view (a button, a disclosure, a link, a field, a choice) and no
+    line of a field's label or note (pilot 1's Device refusal among them) reaches into it. The fade
+    stays the cue over reading text: some region still draws one. The focus scrolled into a region
+    is `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text`'s.
+    Fails at ``d3a9968``: Runtime settings' "What each allocator does" wholly in the fade at
+    1550 x 830, Data locations' "Advanced: source ›" 19 px into it at 1850 x 960, Display's
+    choices at 1550 x 830 and under, Training's Model disclosure at 1280 x 720 and its Device note
+    at 1280 x 640, Fine-tune's Reset to reference and fields, Test's R10 evidence help."""
+    from tests.fixtures.browser import node_with_playwright, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    windows = ((1850, 960), (1550, 830), (1280, 720), (1280, 640))
+    stops = [{"size": list(w), "page": page, "check": False}
+             for page in ("clinical", "settings", "training", "finetune", "test") for w in windows]
+    seen = walk_state("first_use", tmp_path, stops, extra_js=_COVER_REAL_JS)
+    read = [((s["page"], s["size"] if isinstance(s["size"], str) else "x".join(map(str, s["size"]))), g)
+            for s in seen for g in (s["extra"] or {}).get("regions", [])]
+    # Read at their top, and enough of them to mean something: the regions with more below, some
+    # of them still faded over their reading text.
+    assert len(read) >= 10 and all(g["scrollTop"] <= 1 for _, g in read), read
+    assert any(g["fade"] > 0 for _, g in read), read
+    covered = [(at, g["region"], g["covered"]) for at, g in read if g["covered"]]
+    assert covered == [], covered
 
 
 #: The L8 close, item 6: how many layout passes a change queues (the shell's script, as the

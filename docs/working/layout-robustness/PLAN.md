@@ -310,7 +310,10 @@ GB10 acceptance on the real machine.
 2026-12-08):
 
 - **(A) H01's chevron band** (the skill's §2, R-CUE: at its top state a region gives up a band under it that holds the
-  chevron) is retired by §3: no row is reserved for a cue, and no chevron is required. The shared fade and edge cue
+  chevron) is retired by §3: no row is reserved for a cue, and no chevron is required. *(As built, LR2j's review,
+  Q-BAND-1: the chevron and the least band H01 kept for it are retired; the room a content rule's cut gives up at a
+  region's top state, D4's lone title among them, stays as blank room under the edge cue until the region scrolls:
+  checkpoint A, question 10.)* The shared fade and edge cue
   stay; where a clearer cue is needed, the region's own scrollbar or an arrow along the existing edge that covers
   nothing; the cue follows the real state (gone at the bottom, gone when nothing overflows, updated when the content
   changes). Built by LR2j (§7).
@@ -1277,7 +1280,8 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   region's lines, so under the browser's 32 px text Settings › Data locations' Check and Save, brought into view by the
   Tab at 2560 × 1440, sat 11 px under the fade (its folder box's first line 1.5 px); `--shep-caret-room` is now
   `calc(2.25 * var(--shep-body-size) + var(--shep-space-1))`, one and a half of a region's lines (Gradio's line height,
-  1.5) and a step: 37.75 px at the default 16 px, 75.5 px at 32 px. **Regressions** (relations, each failing at
+  1.5) and a step: 37.75 px at the default 16 px, 71.5 px at 32 px (the body size 30 px there, `--shep-space-1` a
+  fixed 4 px: 4 px over the fade's 67.5 px reach; Q-DOC-1 of the review). **Regressions** (relations, each failing at
   `df0c96d` and passing after): `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls` (a stand-in
   page: no ink or layer in the room a cut gives up, a region with no cut as tall at its top as scrolled, the cue drawn
   while more lies below and gone at its end, after a toggle that shuts what overflowed, emptied or grown, what lies
@@ -1289,6 +1293,30 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   app, LR1e's `text-200` at 2560 × 1440). They replace H01's two chevron tests, the real-app chevron test and the
   chevron token's contrast case. Screenshots (before and after, top, middle and bottom): `evidence/lr2j/shots/`.
   LR1_FINDINGS, "LR2j".
+  *After the independent review of lane Q (2026-12-08; LR1_FINDINGS, "LR2j: the review's fixes").* **Q-COVER-1
+  (P2), fixed at the shared root:** LR-S2 §3's "the cue covers no text in use, no operable area and no focus" was met
+  for the focus only; at a region's top the fade lay over controls and a field's note, at the owner's windows too
+  (Runtime settings' "What each allocator does" wholly in it at 1550 × 830, Data locations' "Advanced: source ›"
+  19 px into it at 1850 × 960, Display's choices, Training's Model disclosure at 1280 × 720 and its Device note,
+  "Choose cpu." faded almost out, at 1280 × 640, Fine-tune's Reset to reference and fields, Test's R10 evidence
+  help). `shell.py`: at a region's top state no fade is drawn where it would reach a control or a line of a field's
+  own words (its label, its note, the words tied to a control; `covered`), the region drawing the edge cue (under
+  its content) instead, and the cut sends a control or a field's words its edge cuts under it whole at each step
+  (`sliverTop`'s `every`); a line of reading text shown by half or more stays, as over the edge cue anywhere.
+  Scrolled, content passes the edge under the fade as before. Regressions, each failing at `d3a9968`: the stand-in's
+  `cu-ctl`, `cu-cutb` and `cu-note` in `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls`,
+  and `test_at_its_top_no_regions_fade_covers_a_control_or_a_fields_own_words` (the real app, five pages at the
+  owner's two windows, 1280 × 720 and 1280 × 640). New cuts it gives: Fine-tune 1280 × 640 55 px, Runtime settings
+  1550 × 830 26 px, Fine-tune 1280 × 720 19 px, Training 1280 × 720 18 px and 1280 × 640 12 px (question 10).
+  **Q-BAND-1 (P2), documents:** reconciliation (A) and questions 6 and 8 said the band was retired; the chevron and
+  the band kept for it are, the room a content cut gives up is not: corrected, and put to the owner as question 10.
+  **P3s:** Q-DOC-1 (71.5 px, above), Q-DOC-2 (the style test's docstring), Q-TEST-1 (the real-app focus check
+  takes a text area again, judged by its first line), Q-TEST-2 (the cue's reach read from the page: the fade from
+  the pass's length, the edge cue from its computed inset shadow; one token for `fadeAt` and the caret room is left,
+  the focus tests at 1x and 2x text checking their outcome), Q-TEST-3 (the new real-app test fails on a band
+  reserved on every region: no region would still fade over its reading text), Q-PROOF-1 (the first-use and empty
+  layout walks on this fix, LR1_FINDINGS); Q-DOC-3 (`UI_LEDGER.md`'s OWN-SW10/H01 row) is left to the integration, to keep the
+  merge clean.
 - **The integration of LR2c/d/g and LR2f** (on `wt/lr`, 2026-12-08; LR1_FINDINGS, "The integration of LR2c/d/g
   and LR2f"). The merged head `b4a9b9b` checked once: the non-browser layer of every unit file changed since `f660010`
   and the shell's, no failure; 226 browser tests, 200 passed and 26 failed, each failing line a base or lane line but
@@ -1471,7 +1499,7 @@ DR-2's Diagnosis under 200 % text (question 9); and, among what was not verified
 select's `aria-expanded`, read from the DOM in Chromium only).
 
 **Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission; 3, 6, 7
-and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open):
+and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10 added by LR2j's review, open):
 
 1. **LR1c's adjacency reading** (A6, A3; LR1_FINDINGS): is D6's same-bar notice read as next to every control it
    names? If so, Training's Start and Continue… with Run name between them and their notice (A6, 124 findings) and
@@ -1502,7 +1530,8 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open):
    over a line at 68 %; at `f660010` the frame was 720 tall and the chevron band showed. Keep the band at a reduced
    height, or let the region drop it and rely on the fade and the hairline? (The skill's open question "what a band
    under the least should show"; no code change until decided.)
-   *Decided by LR-S2 §3 (2026-12-08): no band at any height; the region relies on the shared fade and edge cue, a
+   *Decided by LR-S2 §3 (2026-12-08): no band for the cue at any height (the room a content cut gives up stays:
+   question 10); the region relies on the shared fade and edge cue, a
    scrollbar or an edge arrow only where a clearer cue is needed (LR2j).*
 7. **The header's first view at 320 × 568** (DR-10): before any content the header takes 350 of 568 px (the brand; the
    area switch as two stacked boxes of different widths; two chips one a line; ⚙ Settings and "Stage: …" each
@@ -1516,7 +1545,8 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open):
    region that holds the chevron, the chevron's mark and the fade over the last line, as LR2d draws them, shown at the
    owner's windows (1850 × 960, 1550 × 830) and the floor (1280 × 720), each region at its top state and scrolled.
    Accept the look, or name what changes.
-   *Decided by LR-S2 §3 (2026-12-08): the chevron and its band are retired, no chevron required; the fade over the last
+   *Decided by LR-S2 §3 (2026-12-08): the chevron and the band kept for it are retired, no chevron required (a content
+   cut's room stays: question 10); the fade over the last
    line and the edge cue stay, and whether they are clear enough is the owner's to judge from real screens (LR2j).*
 9. **DR-2, a known defect at a standard test condition, older than LR2** (added by the recheck of the integration,
    RC-CPA-1): Diagnosis (clinical) under the browser's 200 % text at 1280 × 720 (WCAG 1.4.4) stays side by side in
@@ -1526,6 +1556,19 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open):
    pilots (LR4's note); being a confirmed defect, it could instead be fixed while checkpoint A waits. Which order?
    *Planner, 2026-12-08: fixed while checkpoint A waits, as a confirmed defect (LR-S: work that needs no visual
    decision).*
+10. **The room a content cut gives up at a region's top** (added by LR2j's review, Q-BAND-1, 2026-12-08). With the
+   chevron retired (questions 6 and 8), where a content rule cuts a region at its top state, the room it gives up is
+   blank under the region's hairline and soft shadow until the region scrolls, when it comes back. Shown before and
+   after: Runtime settings at 1280 × 720 (41 px, about two lines, over the lone title "Memory allocator"),
+   Diagnosis' fields at 1280 × 640 (21 px, over "Patient ID (optional)"), Data locations at 1550 × 830 (14 px), and,
+   since the review's fix for the cue over controls (the fade no longer drawn over a control or a field's label or
+   note at a region's top), Fine-tune's form at 1280 × 640 (55 px: Epochs, Seed and Graph backbone go under the edge
+   whole), Runtime settings at 1550 × 830 (26 px) and Training's Parameters at 1280 × 720 and 1280 × 640 (18 and
+   12 px) (`evidence/lr2j/shots/` and `evidence/lr2j/fix/shots/`, first use, the walk's stood-in footer). Two
+   readings: (a) keep the room, the region ending on whole content over its edge cue; (b) let the region run to its
+   foot, a lone title faded or masked over its edge (D4 withdrawn for titles). Under LR-S2 §3, (b) cannot apply to a
+   control, a field's label or note or the focus (the cue covers none of them), so it changes the lone-title cuts
+   only. No code change until decided.
 
 ### LR4: rollout and deletion
 

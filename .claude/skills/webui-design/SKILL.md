@@ -160,10 +160,14 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   cut rule's alone (a line, a title, a box or a control with its words kept whole), never widened for a mark, and
   holds nothing; no field is squeezed to fit a cue. The cue follows the real state: drawn while more lies below,
   gone at the bottom and when nothing overflows, and laid out again when the content changes (a toggle, new
-  content, a resize, the text size). It covers no text in use, no control and no focus: the room every region
-  keeps under what it brings into view (`--shep-caret-room`, in the body size) is more than the fade's reach, so a
-  control the focus brings into view is never under it. Where a clearer cue is needed, the owner judges from real
-  screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
+  content, a resize, the text size). It covers no text in use, no control and no focus: at a region's top state no
+  fade is drawn where it would reach a control or a field's own words (its label, its note, the words tied to a
+  control), the cue there being the edge cue, drawn under the content, and a control or a line of a field's own
+  words the edge cuts going under it whole (`shell.py` `covered`, `cutOf`; LR2j's review); scrolled, content passes
+  the edge under the fade, and the room every region keeps under what it brings into view (`--shep-caret-room`, in
+  the body size) is more than the fade's reach, so a control the focus brings into view is never under it. The room
+  a cut gives up is blank at the top state and given back on scroll; whether it stays is the owner's (checkpoint A,
+  question 10). Where a clearer cue is needed, the owner judges from real screens: the region's own scrollbar (never hidden by the shared style; systems may hide it at rest, so its being
   set proves nothing) and, only if asked, an arrow along the existing edge that covers no text, control or focus
   ring (aria-hidden and not focusable, or, if it can be pressed, named and operable by the keyboard). None is
   built yet. Tests check these relations (content reachable by wheel, keys and Tab; the cue present or gone with

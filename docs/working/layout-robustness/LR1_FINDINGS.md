@@ -1183,7 +1183,7 @@ folder box's first line 1.5 px. At 1 × no focused control was under the cue, be
 | Test | At `df0c96d` |
 |---|---|
 | `test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls` (stand-in) | the chevron's layers on the box `cu-big`'s room lies in, ink in that room |
-| `test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden` (style sheet) | `--shep-caret-room: 32px`; the chevron's background layers |
+| `test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden` (style sheet) | `--shep-caret-room: 32px` alone (the chevron was painted into the host's inline style, which no sheet rule shows; corrected by the review, Q-DOC-2) |
 | `test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll` (real app, 1280 × 720 and 1280 × 640) | the chevron's layers on Diagnosis' fields' box (the controlled case) |
 | `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text` (real app, `text-200`, 2560 × 1440) | Check, Save and the folder box under the fade |
 
@@ -1245,3 +1245,67 @@ LR4 holds, line for line the integration's record, `logs/lines-long2n.json` agai
 `evidence/integrate2/logs/lines-sofar.json`). The fingerprint walk with twenty results, cut by the time cap in the
 earlier runs under the shared machine's load, passed run alone at `0c50ab5` (26 min 32 s, `logs/last-d.log`). No line is
 a `scroll-cue`, `edge-heading` or `sliver` finding.
+
+## LR2j: the review's fixes (`wt/lr2j`, 2026-12-08)
+
+*The independent review of lane Q (`d3a9968`): no P1; two P2s and seven P3s, each verified first. Evidence: the
+scratchpad's `evidence/lr2j/fix/` (`logs/`, `shots/`, `README.txt`); the probe reads, at a region's top state, each
+control and each line of a field's own words in its view that its fade reaches into (`tools/cover.cjs`, first use, the
+walk's stood-in footer).*
+
+**Q-COVER-1 (P2): the cue over controls and a field's words at a region's top, fixed at the shared root.** Verified at
+`d3a9968` (`logs/cover-d3a9968/`); the edge cue is an inset shadow drawn under a region's content, so only the fade, a
+mask over it, covers anything:
+
+| Page, window | Region | Under the fade at `d3a9968` | After |
+|---|---|---|---|
+| Settings, 1850 × 960 | Data locations | "Advanced: source ›", 19 px into the 28 px fade | the edge cue, no cut; drawn whole |
+| Settings, 1550 × 830 | Runtime settings | "What each allocator does", wholly in it (16 of 22 px shown) | under the edge; cut 26 px |
+| Settings, 1550 × 830, 1280 × 720, 1280 × 640 | Display | Shown, Folded and Automatic, 15 px into it | the edge cue, no cut; drawn whole |
+| Settings, 1280 × 720 | Data locations | "Advanced: source ›", wholly in it | the edge cue, no cut; drawn whole |
+| Training, 1280 × 720 | Parameters | the Model disclosure (14 of 22 px shown) | under the edge; cut 18 px |
+| Training, 1280 × 640 (pilot 1) | Parameters | the Device note, its remedy "Choose cpu." faded almost out | the note's refusal line whole, "Choose cpu." under the edge; cut 12 px |
+| Fine-tune, 1280 × 720 | the form | Reset to reference (18 of 29 px shown) | under the edge; cut 19 px |
+| Fine-tune, 1280 × 640 | the form | Epochs' and Seed's values, Graph backbone's choices | the row under the edge with its labels; cut 55 px |
+| Test, 1280 × 640 | Run | the R10 evidence help, 10 px into it | the edge cue, no cut; its last line of words, shown by more than half, cut by the edge |
+
+After (`logs/cover-fix2/`), no region at its top draws a fade over a control or a field's words at these windows;
+Runtime settings at 1280 × 640 (DR-9's case) keeps its fade over its reading text, and the cuts the review measured
+(21, 3, 41, 14 and 5 px) are unchanged. The root: `fadeAt` drew the fade wherever the edge fell in text, whatever lay
+in its reach. `shell.py` now refuses it there at a region's top state (`covered`: a control in the region's view
+reaching into the fade, or a line of a field's label, its note or the words tied to a control), the region drawing
+the edge cue; the cut (`cutOf`) then sends any control or line of a field's words its edge cuts under it whole, at
+each step (`sliverTop`'s `every`), so none is left cut over the edge cue. A first form of the fix sent every line the
+edge cut under it, and left Data locations at 1850 × 960 ending on "Advanced: source ›" cut in two (the line beside
+it went under, the summary stayed): a line of reading text shown by half or more stays, as over the edge cue anywhere.
+Scrolled, content passes the edge under the fade as before (the cut is the top state's only); the focus is kept clear
+by the caret room. Shots, before at `d3a9968` and after (`shots/`): Settings at 1850 × 960, 1550 × 830, 1280 × 720,
+1280 × 640 and 320 × 568, Training at 1280 × 720, 1280 × 640 and 320 × 568, Fine-tune at 1280 × 720 and 1280 × 640,
+Test and Diagnosis at 1280 × 640.
+
+**Q-BAND-1 (P2): documents.** Verified: PLAN §2's reconciliation (A) and question 6's and 8's notes said the band
+was retired; the chevron and the least band kept for it are, the room a content cut gives up at the top state is not
+(D4's lone title and LR2d's rules, and now the fade's refusal). Corrected in place, and put to the owner as checkpoint
+A's question 10 with the windows where the room shows, no code change until decided.
+
+**P3s.** Q-DOC-1: the caret room at 32 px text is 71.5 px (`--shep-space-1` is a fixed 4 px), 4 px over the fade's
+67.5 px reach (PLAN). Q-DOC-2: the style-sheet test fails at `df0c96d` on `--shep-caret-room: 32px` alone (the table
+above and its docstring). Q-TEST-1: the real-app cue test focuses a text area again, judged by its first line.
+Q-TEST-2: the tests read the cue's reach from the page (the fade's length the pass set, or the mask the browser draws;
+the edge cue's computed inset shadow), not 16 and 28; one source for `fadeAt`'s reach and `--shep-caret-room` is not
+built (a token the script would read), the focus tests at 1x and 2x text checking the outcome. Q-TEST-3: the new
+real-app test asserts some region still fades over its reading text, so a band reserved on every region fails it.
+Q-DOC-3 is left to the integration, to keep the merge clean: `UI_LEDGER.md`'s OWN-SW10/H01 row still describes H01's
+chevron as built and names its retired tests; it wants a dated line "superseded by LR2j (LR-S2 §3)" naming
+`test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls`,
+`test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden` and
+`test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll`.
+
+**The runs** (each once; `logs/`). At a git archive of `d3a9968` with this fix's test file, the two new regressions
+fail on their defect (`regress-base.log`): the stand-in on `cu-ctl`'s Reset under the fade, the real app on eleven
+regions (the table's rows). On the fix (`after-cue.log`): 15 passed, the two regressions, the stand-in's every other
+act, the real-app cue and doubled-text focus tests, the style-sheet test, Diagnosis' fields sweep (UI-SW-ER2) and
+options title, the lone-title stand-in, the scroll-cue rules, the box focused under a foot, LR2d's sliver and unit
+walk, the focus walk's cue reader and the walk-independence file. The pages whose cut moved (`after-pages.log`): 7
+passed, Fine-tune's main flow (Tasks in view at the owner's windows and the floor), Settings' Display choice and its
+giving way under Runtime settings, and Data locations' rows. ruff: no finding the base lacks.

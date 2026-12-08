@@ -1527,7 +1527,7 @@ _SHELL_JS = r"""
   }
   // The fade's length in px over `edge` (`top` the top of the region's content), or 0 where the
   // edge falls in a gap (EDGE is drawn instead).
-  function fadeAt(el, top, edge) {
+  function fadeLength(el, top, edge) {
     var s = getComputedStyle(el), lh = parseFloat(s.lineHeight) || 1.45 * (parseFloat(s.fontSize) || 15);
     var most = Math.max(1.5 * lh, FADE), line = lastLine(el, top, edge, most);
     if (!line || edge - line.bottom + line.height / 4 > most) { return 0; }
@@ -1535,9 +1535,45 @@ _SHELL_JS = r"""
     // Its words fade out: the line's foot lies in the fade's lower half, or under the edge.
     return edge - line.bottom <= length / 2 ? length : 0;
   }
+  // **At its top a region's fade covers no control and no field's own words** (LR-S2 §3, the
+  // owner's second supplement of 2026-12-08: the cue never covers text in use, an operable area or
+  // the keyboard focus; Q-COVER-1 of LR2j's review: at the owner's 1550 x 830 Runtime settings'
+  // "What each allocator does" lay wholly in the fade, at 1850 x 960 Data locations' "Advanced:
+  // source ›" 19 px into it, and pilot 1's Device refusal, "Choose cpu.", was faded almost out at
+  // 1280 x 640). The fade's mask dims whatever lies in it, so a control in it reads as dimmed and
+  // a field's label, note or the words tied to a control as faded. Where it would reach one, no fade
+  // is drawn: the region's cue is the edge cue, drawn under its content (`style.py`), and the cut
+  // (`cutOf`) sends a control or a field's words the edge cuts under it whole. Read at the top
+  // state only, as the cut is: scrolled, content passes the edge under the fade as before (the
+  // focus is kept clear of it by the caret room).
+  function covered(el, top, edge, length) {
+    var from = edge - length;
+    function into(q) { return q.width >= 1 && q.height >= 1 && q.bottom > from + 0.5 && q.top < edge - 0.5 && q.bottom > top; }
+    var cs = el.querySelectorAll(CONTROLS);
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (!c.closest(UNSAID) && seenEl(c) && ownScroll(c, el) && into(c.getBoundingClientRect())) { return true; }
+    }
+    var words = units(el).map(function (u) { return u[1]; });
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      var p = n.parentElement;
+      if (!p || !n.data.trim() || p.closest(UNSAID) || !seenEl(p) || !ownScroll(p, el)
+          || (!p.closest(OWN_WORDS) && !words.some(function (w) { return w.contains(p); }))) { continue; }
+      range.selectNodeContents(n);
+      var rs = range.getClientRects();
+      for (var k = 0; k < rs.length; k++) { if (into(rs[k])) { return true; } }
+    }
+    return false;
+  }
+  // The fade at a region's top state: none where it would cover what `covered` reads.
+  function fadeAt(el, top, edge) {
+    var length = fadeLength(el, top, edge);
+    return length && covered(el, top, edge, length) ? 0 : length;
+  }
   function fadeOf(el) {
-    var r = el.getBoundingClientRect(), top = r.top + el.clientTop;
-    return fadeAt(el, top, top + el.clientHeight);
+    var r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
+    return el.scrollTop <= 1 ? fadeAt(el, top, edge) : fadeLength(el, top, edge);
   }
   // **A region never ends at a lone title** (R-CUE, the owner's D4 of 2026-11-24: "never show
   // only a section title with every control under the edge"; the L8 close: Fine-tune's form
@@ -1555,6 +1591,8 @@ _SHELL_JS = r"""
   var CUT = 'data-shep-more-cut';
   var HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading], legend, [data-testid="block-info"]';
   var LABEL = '[data-testid="block-info"]';
+  // A field's own words (`covered`): its label and its note (Gradio's ``info=`` line).
+  var OWN_WORDS = LABEL + ', .info-text';
   var CONTROLS = 'button, input:not([type=hidden]), textarea, select, a[href], [role=button], '
     + '[role=tab], [role=radio], [role=checkbox], [role=switch], summary';
   var NOT_OWN = '.shep-i, .shep-copy, .shep-help, button.shep-why';
@@ -1662,11 +1700,18 @@ _SHELL_JS = r"""
   // import form's body under any footer at 1280 x 720, the Models detail and family rows, a
   // Settings field's note at 1366 x 768): neither `lastLine` nor `lowestLine` sees such a line,
   // by design, so no rule moved it.
-  function sliverTop(el, top, at) {
-    var high = null;
-    function take(q, p) {
+  // With `every` (a fade refused for what it would cover, `fadeAt`): also every control's box `at`
+  // cuts and every line of a field's own words (`covered`) it cuts, shown or not, so no control and
+  // no field's label or note is left cut by the edge over the edge cue. A line of reading text shown
+  // by half or more stays, as over the edge cue anywhere (Q-COVER-1 of LR2j's review: sending it
+  // under too left Data locations at 1850 x 960 ending on "Advanced: source ›" cut in two, the
+  // summary standing beside that line).
+  function sliverTop(el, top, at, every) {
+    var high = null, words = every ? units(el).map(function (u) { return u[1]; }) : [];
+    function own(p) { return every && (!!p.closest(OWN_WORDS) || words.some(function (w) { return w.contains(p); })); }
+    function take(q, p, whole) {
       if (q.width < 1 || q.height < 1 || q.top >= at - 0.5 || q.bottom <= at + 0.5 || q.bottom <= top
-          || shows(q, at) || !ownScroll(p, el)) { return; }
+          || (!whole && shows(q, at)) || !ownScroll(p, el)) { return; }
       if (high === null || q.top < high) { high = q.top; }
     }
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
@@ -1676,15 +1721,21 @@ _SHELL_JS = r"""
       var pr = p.getBoundingClientRect();
       if (pr.bottom <= at || pr.top >= at) { continue; }
       range.selectNodeContents(n);
-      var rs = range.getClientRects();
-      for (var i = 0; i < rs.length; i++) { take(rs[i], p); }
+      var rs = range.getClientRects(), whole = own(p);
+      for (var i = 0; i < rs.length; i++) { take(rs[i], p, whole); }
     }
     var fields = el.querySelectorAll(VALUES);
     for (var j = 0; j < fields.length; j++) {
       var f = fields[j];
       if (!(f.value || f.placeholder) || !seenEl(f)) { continue; }
       var v = lineOf(f);
-      take({top: v.top, bottom: v.bottom, height: v.height, width: f.getBoundingClientRect().width}, f);
+      take({top: v.top, bottom: v.bottom, height: v.height, width: f.getBoundingClientRect().width}, f, every);
+    }
+    if (every) {
+      var cs = el.querySelectorAll(CONTROLS);
+      for (var k = 0; k < cs.length; k++) {
+        if (!cs[k].closest(UNSAID) && seenEl(cs[k])) { take(cs[k].getBoundingClientRect(), cs[k], true); }
+      }
     }
     return high;
   }
@@ -1782,12 +1833,16 @@ _SHELL_JS = r"""
     // at 1 px and was set again at 0, the region's height moving twice).
     var r = el.getBoundingClientRect(), top = r.top + el.clientTop - el.scrollTop, edge = top + el.clientHeight + had;
     var most = (el.clientHeight + had) / 2, at = edge;
+    // A fade refused for what it would cover (`fadeAt`, `covered`): the region's cue is the edge
+    // cue, so no control and no line of a field's own words is left cut by its edge (`sliverTop`'s
+    // `every`), at each step.
+    var fade = fadeAt(el, top, edge), refused = !fade && fadeLength(el, top, edge) > 0;
     for (var i = 0; i < CUT_STEPS; i++) {
       // A title under a title (a section's heading, then its label) goes one at a time; then a
       // line the edge would cut without showing (`sliverTop`), and a control whose tied words
       // would be under the edge (`unitTop`), each going under it whole (LR2d).
       var head = loneTitle(el, top, at);
-      if (head === null) { head = sliverTop(el, top, at); }
+      if (head === null) { head = sliverTop(el, top, at, refused); }
       if (head === null) { head = unitTop(el, top, at); }
       var next = head === null ? at : head;
       // A field's box, or a control's, that starts in the gap the edge falls in (under every
@@ -1797,7 +1852,7 @@ _SHELL_JS = r"""
       // started 12 px over the Run region's edge at 1280 x 720 and hid half its edge cue; the L8
       // close's final check, F3: first-use Data locations at 1366 x 768 kept the top of "Create
       // suggested folder", a button in a row, over its edge cue).
-      if (head === null && (at < edge || !fadeAt(el, top, edge))) { next = boxTop(el, top, at); }
+      if (head === null && (at < edge || !fade)) { next = boxTop(el, top, at); }
       if (next === at) {
         var cut = Math.ceil(edge - at);
         return cut > 0 && cut <= most ? cut : 0;
