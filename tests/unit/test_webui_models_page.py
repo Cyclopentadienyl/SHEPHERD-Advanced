@@ -2027,13 +2027,15 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
                                "2026-10-24 17:39"), (legacy, legacy)):
         long = mp.identity_html({**item, "family_id": run, "parent_run": run},
                                 {"parent_state": "listed"})
-        assert f"<div>run {words}</div>" in long and "· </span>listed here</div></dd>" in long, long
+        said = re.sub(r"<[^>]+>", "", long).replace("\xa0", " ")
+        assert f"run {words}" in said and "· </span>listed here</div></dd>" in long, long
         assert f'Family</dt><dd class="shep-v">{r.e(mp.PARENT_FAMILY)}</dd>' in long, long
         assert "…" not in long
         # A family root other than the parent's run is named whole.
         long = mp.identity_html({**item, "family_id": run, "parent_run": BASE_RUN},
                                 {"parent_state": "listed"})
-        assert f'Family</dt><dd class="shep-v">run {words}</dd>' in long, long
+        family = re.search(r'Family</dt><dd class="shep-v">(.*?)</dd>', long).group(1)
+        assert re.sub(r"<[^>]+>", "", family).replace("\xa0", " ") == f"run {words}", long
         assert "…" not in long
         assert len(r.run_words(None, run)) <= r.OPTION_CHARS and "…" in r.run_words(None, run)
     # The frozen-backbone control is a task model with a frozen graph
@@ -4061,16 +4063,23 @@ const QUEUE_JS = __QUEUE_JS__;
   }, null, { timeout: 30000 });
   await idle();
   const out = {};
-  for (const [w, h] of [[1536, 864], [1366, 768], [1280, 720]]) {
+  for (const [w, h] of [[1536, 864], [1366, 768], [1280, 720], [320, 568]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     out[`${w}x${h}`] = await page.evaluate(() => {
       const q = (s) => document.querySelector(s);
+      // A button's drawn look: its border, fill, height and type (LR3b, DR-13).
+      const look = (e) => { const c = getComputedStyle(e);
+        return [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.backgroundColor, c.fontSize,
+                Math.round(e.getBoundingClientRect().height)]; };
+      const clearBtn = q('#shep-models-research-search-clear');
       const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
       const input = q('#shep-models-research-search input, #shep-models-research-search textarea');
       const shown = (e) => !!e && e.getClientRects().length > 0 && (e.innerText || '').trim() !== '';
       return { input: box(input), floor: parseFloat(getComputedStyle(input).minWidth) || 0,
-               clear: box(q('#shep-models-research-search-clear')),
+               clear: box(clearBtn), clearLook: look(clearBtn),
+               peers: [...document.querySelectorAll('#shep-page-models button.secondary')]
+                 .filter((b) => b !== clearBtn && b.getClientRects().length > 0).map(look),
                search: box(q('#shep-models-research-searchrow')), order: box(q('#shep-mp-controls')),
                panel: box(q('#shep-page-models .shep-model-main')),
                note: shown(q('#shep-mp-options')),
@@ -4094,7 +4103,9 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
     own that never overlaps the search group (beside it or under it, whole),
     both inside the panel; no "Not ordered" note (there is no list to order);
     the workspaces folder's notice once, as the list's empty state; Details
-    says there is nothing to select. Fails before the sweep's L4 lane."""
+    says there is nothing to select. Fails before the sweep's L4 lane. LR3b (DR-13): at 320 x 568
+    too Clear stays beside the box (it dropped alone under a full-width box), and it is drawn as
+    the page's other secondary buttons are (it was a small near-borderless chip)."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -4118,6 +4129,7 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
             assert panel["left"] - 0.5 <= part["left"] and part["right"] <= panel["right"] + 0.5, (size, at)
         assert not at["note"] and at["notices"] == 1, (size, at)
         assert mp.DETAIL_NOTHING in at["detail"], (size, at)
+        assert at["peers"] and at["clearLook"] in at["peers"], (size, at)
 
 
 #: Newest first at a laptop's window and a wide column: the tree's frame, its optional
@@ -4798,8 +4810,9 @@ def test_what_the_graph_is_sized_from_ignores_folds_picks_and_the_model_in_use(f
 
 
 def test_a_node_keeps_its_start_time_whole_and_its_arrow_names_its_child_runs(family):
-    """P3 of the interaction review: a node's start time is one unbreakable
-    "date time" (a narrow node never leaves "00:00" alone on a line); the
+    """P3 of the interaction review: a node's architecture and start time are one fact whose
+    date and time each never break, parting only between them where no line holds both
+    (LR-D1; LR3b retired the tree's own ``nowrap`` copy for the shared units); the
     arrow's name says what it shows or hides, its child runs counted
     (``aria-expanded`` saying which)."""
     from tests.fixtures.family_world import run_key
@@ -4807,9 +4820,8 @@ def test_a_node_keeps_its_start_time_whole_and_its_arrow_names_its_child_runs(fa
     listing, view = _family_view()
     html = ml.list_html(listing, None, ml.PRESETS["research"], view=view, fold={})
     base = _node(html, run_key("alpha-base"))
-    # (The tree's own copy, `nowrap` round the fact, goes in LR3b; the date its own piece.)
-    assert ('<span class="shep-nowrap">GATv2 <span class="shep-unit"><span class="shep-nowrap">'
-            '2026-11-01</span></span>\xa000:00</span>') in base, base
+    assert ('<span class="shep-fact">GATv2 <span class="shep-unit"><span class="shep-nowrap">'
+            '2026-11-01</span> <span class="shep-nowrap">00:00</span></span></span>') in base, base
     label = re.search(r'class="shep-fam-tog"[^>]*aria-label="([^"]+)"', base).group(1)
     assert label == "Child runs of alpha-base (4)"
 
@@ -6260,3 +6272,21 @@ def test_the_opening_reads_everything_before_it_commits_and_writes_only_what_it_
     out = opened.fn("demo", False, None, listing, newer, *rest)
     assert len(out) == len(opened.outputs) and all(v == gr.update() for v in out), out
     assert clock.workspace == "other" and clock.generation == 2 and clock.selected is None
+
+
+def test_the_parents_run_words_part_only_between_its_date_and_time():
+    """LR3b, DR-6 (the design review of LR2, 320 CSS px): the Parent row drew its run's words as
+    plain text, which broke inside the date, "2026-11-" / "28 10:15". They are drawn by the shared
+    units (`renderers.whole_words`, `renderers.run_words_html`): the date and the time each one
+    piece that never breaks, the space between them the one break the unit allows; the words
+    read the same."""
+    item = {"record": "model", "parent_sha256": "a" * 64, "parent_run": BASE_RUN}
+    pair = ("base · GATv2 2026-11-28 10:15", "model-03.pt · weights only")
+    for html, words in ((mp.parent_html(item, {"parent_state": "listed"}, pair), pair[0]),
+                        (mp.parent_html(item, {"parent_state": "elsewhere",
+                                               "parent_workspace": "lab"}),
+                         r.run_words(None, BASE_RUN, fit=False))):
+        date, _space, time_ = words.rpartition(" ")[0].rpartition(" ")[2], " ", words.rpartition(" ")[2]
+        assert (f'<span class="shep-nowrap">{date}</span> '
+                f'<span class="shep-nowrap">{time_}</span>') in html, html
+        assert words in re.sub(r"<[^>]+>", "", html).replace("\xa0", " "), html

@@ -1036,12 +1036,13 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
     if not r.is_digest(sha):
         return "none: a new run"
     fingerprint = r.fingerprint_value(sha, what="parent fingerprint")
+    # The run's words by the shared units (LR3b, DR-6: drawn as plain text they broke inside the
+    # date at 320 CSS px, "2026-11-" / "28 10:15"): a date with its time parts only between them.
     if words is not None:
-        named = (f'<div>{r.e(words[1])}</div>'
-                 f'<div class="shep-sub">of run {r.e(words[0])}</div>')
+        named = (f'<div>{r.whole_words(words[1])}</div>'
+                 f'<div class="shep-sub">of run {r.whole_words(words[0])}</div>')
     else:
-        named = (f'<div>run {r.e(r.run_words(None, item.get("parent_run"), fit=False))}'
-                 '</div>')
+        named = f'<div>run {r.run_words_html(None, item.get("parent_run"))}</div>'
     state = (row or {}).get("parent_state")
     lineage = [g for g in (row or {}).get("lineage") or () if isinstance(g, Mapping)]
     if state == "recorded" and lineage:
@@ -1076,14 +1077,6 @@ def _recorded_files(generation: Mapping[str, Any]) -> str:
     return count + lines
 
 
-def _run_unit_html(layout: Any, run: Any) -> str:
-    """A run's words in a line of other words, its architecture and start time one unit
-    after the one separator the shell hides at a line's end (`renderers.SEP`): "disease ·
-    GATv2 2026-11-29 09:10" breaks before "GATv2", never inside that fact."""
-    head, sep, rest = r.run_words(layout, run, fit=False).partition(" · ")
-    return r.e(head) + (r.SEP + f'<span class="shep-nowrap">{r.e(rest)}</span>' if sep else "")
-
-
 def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str, Any]]) -> str:
     """**A parent not on this server, as a package import recorded it** (the
     Parent row's ``recorded`` state, `docs/working/packages/SPEC.md` I.4, I.6.4;
@@ -1101,7 +1094,7 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
     from src.webui.components import package_panel as pp
 
     nearest = lineage[0]
-    said = r.e(pp.NOT_HERE + ": ") + _run_unit_html(nearest.get("layout"), nearest.get("run"))
+    said = r.e(pp.NOT_HERE + ": ") + r.run_words_html(nearest.get("layout"), nearest.get("run"))
     dataset = nearest.get("dataset_fingerprint")
     if not r.is_digest(dataset):
         dataset_value = r.status_mark("neutral", r.NOT_RECORDED)
@@ -1119,7 +1112,7 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
     for generation in lineage[1:]:
         first = next((c for c in generation.get("checkpoints") or ()
                       if isinstance(c, Mapping)), {})
-        earlier.append(f'<div>{_run_unit_html(generation.get("layout"), generation.get("run"))}'
+        earlier.append(f'<div>{r.run_words_html(generation.get("layout"), generation.get("run"))}'
                        '</div>'
                        + (f'<div>{r.fingerprint_value(first.get("sha256"), what="recorded file digest")}'
                           '</div>' if r.is_digest(first.get("sha256")) else ""))
@@ -1510,12 +1503,13 @@ def family_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]]) -> st
     if recorded and family == item.get("parent_run"):
         return r.e(PARENT_FAMILY)
     if recorded:
-        said = r.e(pp.NOT_HERE + ": run ") + _run_unit_html(None, family)
+        said = r.e(pp.NOT_HERE + ": run ") + r.run_words_html(None, family)
         return r.status_mark("neutral", said, words_html=True)
-    return r.e(OWN_FAMILY if family == item.get("run")
-               else PARENT_FAMILY if family == item.get("parent_run")
-               and r.is_digest(item.get("parent_sha256"))
-               else f'run {r.run_words(None, family, fit=False)}')
+    if family == item.get("run"):
+        return r.e(OWN_FAMILY)
+    if family == item.get("parent_run") and r.is_digest(item.get("parent_sha256")):
+        return r.e(PARENT_FAMILY)
+    return f'run {r.run_words_html(None, family)}'
 
 
 def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
@@ -2344,7 +2338,6 @@ PAGE_CSS = f"""
 {_PAGE} {_LIST} > .shep-model-main > .shep-model-tools {{
   flex: none; background: none; border: 0; padding: 0 16px 8px !important; margin: 0 !important;
 }}
-{_PAGE} #shep-models-research-searchrow {{ --shep-grp-basis: 16rem; --shep-grp-min: 16rem; }}
 /* The "Applying …" line takes no room while nothing is pending (`PENDING_JS`). */
 {_PAGE} #shep-mp-pending:not(:has(.shep-mp-pending.shep-on)) {{ display: none !important; }}
 {_PAGE} .shep-mp-pending {{ font-size: var(--shep-key-size); }}
@@ -2446,8 +2439,6 @@ PAGE_CSS = f"""
 {_PAGE} #shep-mp-detail-bd > * {{ flex-shrink: 0 !important; }}
 {_PAGE} #shep-mp-seg {{ overflow: visible !important; }}
 {_PAGE} #shep-mp-detail-hd .shep-panel-hd h2, {_PAGE} #shep-mp-hd .shep-panel-hd h2 {{ overflow-wrap: anywhere; }}
-{_PAGE} #shep-mp-controls.shep-mp-order-row {{ align-items: center !important; gap: 8px !important; flex-wrap: nowrap !important; }}
-{_PAGE} .shep-mp-order-row > * {{ flex: 0 0 auto !important; min-width: 0 !important; width: auto !important; }}
 {_PAGE} .shep-mp-back {{ display: none; }}
 {_PAGE} .shep-mp-hd-end {{ margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end;
   align-items: center; gap: 10px; }}

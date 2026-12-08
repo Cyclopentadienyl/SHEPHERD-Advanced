@@ -674,6 +674,10 @@ span.shep-note { display: inline-block; }
    Data locations" not; the sweep's L7 check, K1). It takes the decoration of the element it
    stands in, a link's hover thickness included. */
 .shep-fact, .shep-unit { text-decoration: inherit; }
+/* A multiselect's chosen chips (Gradio's ``.token``) break at their words' spaces only, never inside a
+   word (its own ``word-break: break-word`` broke a result's fingerprint inside at 320 CSS px:
+   LR3b, DR-6); a word wider than the chip still wraps rather than run past it. */
+.gradio-container .token { word-break: normal !important; overflow-wrap: break-word !important; }
 /* A separator the line breaks after is not drawn (the shell's layout pass marks it; its box stays,
    so nothing moves): a line neither starts nor ends with " · " (the sweep's L7, SW-LK2, SW-LK7). */
 .shep-sep[data-shep-end] { visibility: hidden; }
@@ -1183,6 +1187,12 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   > :not(:is(.block, .form):has(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select), button) {
   flex: 1 1 100% !important;
 }
+/* There the field gives way to its text box's floor before its buttons leave its line: its width
+   role's grow-from width (a search's 24ch) is a side-by-side default, and kept as the basis it put
+   a search's Clear alone on the next line at 320 CSS px (LR3b, DR-13). */
+.shep-bar > .shep-grp[data-shep-narrow] > :is(.block, .form):has(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea) {
+  flex: 1 1 calc(var(--shep-input-floor) + 24px) !important; min-width: calc(var(--shep-input-floor) + 24px) !important;
+}
 /* A column of groups (a form's sections): the gap between groups, a smaller one inside each. */
 .shep-stack { display: flex !important; flex-direction: column !important; gap: var(--shep-gap-between) !important; }
 .shep-stack > .shep-grp-v { display: flex; flex-direction: column; gap: var(--shep-gap-in); }
@@ -1533,9 +1543,8 @@ button.shep-row {
 .shep-fam .shep-fam-show { padding: 0 12px; }
 .shep-fam .shep-fam-h { margin: 4px 0 0; font-size: var(--shep-body-size); font-weight: 600; }
 /* The shared list's search line (D04): "Search" beside its box, as a field row says it, and
-   its Clear after it. */
-.shep-search-row { flex-wrap: nowrap !important; align-items: center !important; gap: 8px !important; }
-.shep-search-row > :first-child, .shep-search-row > button { flex: none !important; width: auto !important; min-width: max-content !important; }
+   its Clear after it: a bar's group (``shep-grp``), which wraps and stacks by the shared rules. */
+.shep-search-row > :first-child { flex: none !important; width: auto !important; min-width: max-content !important; }
 /* The box is a group's text box (M2): it takes the line's room and never goes under its floor;
    where the row has not that room its parent wraps it whole (a bar) or it scrolls in its region,
    never a 22 px box with Clear over it (B-03: every child here was allowed to shrink to 0). A
@@ -1546,8 +1555,9 @@ button.shep-row {
   flex: 1 1 18ch !important; min-width: calc(var(--shep-input-floor) + 24px) !important;
 }
 /* In a bar (whose groups stand on one bottom line) "Search" and Clear stay on the box's middle
-   line: a label beside its box is no label above it. */
-.shep-bar > .shep-grp.shep-search-row { align-items: center !important; }
+   line, and any group's bar label (``shep-bar-lbl``: Models' "Order") on its control's: a label
+   beside its control is no label above it. */
+.shep-bar > .shep-grp:is(.shep-search-row, :has(.shep-bar-lbl)) { align-items: center !important; }
 /* **A bar's label** (D14): a search row's "Search" and any other group's label in the same bar
    ("Order" on Models) read as one label style, every field label's tokens. */
 .shep-search-lbl, .shep-bar-lbl { font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); white-space: nowrap; }
