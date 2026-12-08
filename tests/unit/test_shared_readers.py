@@ -129,8 +129,40 @@ class TestReadGraphArtifacts:
         torch.save({"object": argparse.Namespace(arbitrary=True)},
                    workspace / "node_features.pt")
 
-        with pytest.raises(Exception, match="Weights only load failed"):
+        with pytest.raises(ValueError, match="could not be parsed as a tensor file; Ref: ") as refused:
             read_graph_artifacts(workspace)
+        assert "Weights only load failed" in str(refused.value.__cause__)
+
+    @pytest.mark.parametrize("raised", ["two lines", "one line"])
+    def test_a_tensor_file_torch_refuses_says_its_kind_and_logs_its_text(
+        self, monkeypatch, workspace, caplog, raised
+    ):
+        """**A loader's text is not this program's words** (the owner's supplement, LR-S 三,
+        2026-12-07; the integration recheck's R-INT1-1, same root): a tensor file torch refuses
+        is refused under its name with the exception's kind as the reference, never torch's
+        text, which can hold a device, an address and markup; the service log holds the whole
+        text. The refusal reaches the reload's answer (`BUILD_REFUSALS`) and a package's
+        workspace check (`package_transfer._checks_said`) in these words."""
+        import logging
+        import pickle
+
+        leaky = "cannot use device cuda:0 at 10.0.0.7:8264 <img src=x onerror=alert(1)>"
+        error = (RuntimeError(f"{leaky}\nretry via 10.0.0.8:8265") if raised == "two lines"
+                 else pickle.UnpicklingError(leaky))
+
+        def refused(*args, **kwargs):
+            raise error
+
+        monkeypatch.setattr(torch, "load", refused)
+        with caplog.at_level(logging.WARNING), pytest.raises(ValueError) as caught:
+            read_graph_artifacts(workspace)
+
+        said = str(caught.value)
+        assert said.endswith(f"could not be parsed as a tensor file; Ref: {type(error).__name__}")
+        for leak in ("cuda:0", "10.0.0.7", "10.0.0.8", "onerror", "<img"):
+            assert leak not in said, (leak, said)
+        assert caught.value.__cause__ is error
+        assert str(error) in caplog.text
 
     @pytest.mark.parametrize("name, junk", [
         ("node_features.pt", b"same shape, another workspace"),

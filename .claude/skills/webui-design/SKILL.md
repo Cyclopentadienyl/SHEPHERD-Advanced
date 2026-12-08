@@ -577,7 +577,8 @@ in-place "Copied" (a browser-only act raises no toast).
   an open question): a file whose read is refused says what happened in plain words and names only the exception's
   kind as its Ref, "the file cannot be read as a checkpoint; Ref: UnpicklingError" (`checkpoint_paths.refusal_line`
   and `exception_line`: every list, Models' Load through the build's read, the training status, Fine-tune's and
-  Continue's parent reads), never its message, which can carry a device, an address, markup or a path; the message
+  Continue's parent reads, a package's export and import; a graph tensor file the same way), never its message, which
+  can carry a device, an address, markup or a path; the message
   goes to the service log where it is caught (`logger` with `exc_info`). Our own refusal classes keep their words
   (`CheckpointChanged`, `ReadOutside`, a model record's refusal), worded by the caller from their fields.
 

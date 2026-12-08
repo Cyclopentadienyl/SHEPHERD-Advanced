@@ -225,6 +225,68 @@ def test_a_file_whose_record_is_not_a_model_is_refused(mine):
     assert error.stage == "checking"
 
 
+#: A loader's text holding what no reader may see: a device, a host and port, markup, a path.
+LEAKY = ("cannot use device cuda:0 at 10.0.0.7:8264 <img src=x onerror=alert(1)> "
+         "/srv/models/gb10/best.pt")
+LEAKS = ("cuda:0", "10.0.0.7", "10.0.0.8", "8264", "onerror", "<img", "/srv/models", "gb10")
+
+
+@pytest.mark.parametrize("raised", ["two lines", "one line"])
+def test_a_checkpoint_the_loader_refuses_is_refused_by_its_kind_only(mine, monkeypatch, caplog,
+                                                                     raised):
+    """**A refused checkpoint read names its exception's kind only** (the owner's supplement,
+    LR-S 三, 2026-12-07; the integration recheck's R-INT1-1): the loader's text, on two lines
+    or one, holding a device, a host and port, markup and a path, never reaches the refusal's
+    words, which the Datasets and Models package page draws as its "Not exported: " lead and
+    Why row; they say the run, the file and ``Ref: <its kind>`` (`checkpoint_paths.refusal_line`)
+    and the service log holds the whole text. Fails on 7c732fe, whose words carried the
+    loader's text (`package_transfer._read_model`)."""
+    import logging
+    import pickle
+
+    import src.evaluation.package_transfer as pt
+
+    error = (RuntimeError(f"{LEAKY}\nretry via 10.0.0.8:8265") if raised == "two lines"
+             else pickle.UnpicklingError(LEAKY))
+
+    def unreadable(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(pt, "read_checkpoint", unreadable)
+    world, drive = mine
+    with caplog.at_level(logging.WARNING):
+        refused = _refused(export_request(world, drive), "not_exportable",
+                           f": the file cannot be read as a checkpoint; Ref: "
+                           f"{type(error).__name__}.")
+    assert refused.words.startswith("the run ") and refused.stage == "checking", refused.words
+    for leak in LEAKS:
+        assert leak not in refused.words, (leak, refused.words)
+    assert str(error) in caplog.text
+
+
+def test_a_workspace_check_that_fails_unexpectedly_says_its_kind_only(mine, monkeypatch, caplog):
+    """The other broad handler of a workspace's checks (`package_transfer._checks_said`, R-INT1-1):
+    a reader's refusal (a ``ValueError``) keeps its words (the test above it), and anything else
+    is unexpected, said by its kind, its text in the service log."""
+    import logging
+
+    import src.evaluation.package_transfer as pt
+
+    error = RuntimeError(LEAKY)
+
+    def failing(_ws):
+        raise error
+
+    monkeypatch.setattr(pt, "verify_workspace", failing)
+    world, drive = mine
+    with caplog.at_level(logging.WARNING):
+        refused = _refused(export_request(world, drive), "not_exportable",
+                           "this workspace does not pass its own checks; Ref: RuntimeError")
+    for leak in LEAKS:
+        assert leak not in refused.words, (leak, refused.words)
+    assert LEAKY in caplog.text
+
+
 def _rewritten(path: Path, change) -> None:
     """The checkpoint at `path`, its payload changed by `change` (a test's
     own torch.save: what a training of another workspace would have written)."""

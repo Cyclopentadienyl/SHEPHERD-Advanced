@@ -210,14 +210,16 @@ from src.kg.task_fixture import (
 )
 from src.kg.workspace_build import MIN_FREE_BYTES, BuildRefused, hold_cancel, write_and_publish
 from src.models.bundle.record import ModelRecordError, read_model_record
-from src.utils.checkpoint_io import read_checkpoint
+from src.utils.checkpoint_io import CheckpointChanged, read_checkpoint
 from src.utils.checkpoint_paths import (
     RUN_CHECKPOINTS_DIRNAME,
     RUN_LAYOUT_KEYS,
     RUN_LOGS_DIRNAME,
     RUNS_DIRNAME,
+    exception_line,
     normalize_run_layout_key,
     read_run_checkpoints,
+    refusal_line,
     run_dir_outside,
 )
 from src.utils.file_modes import (
@@ -229,6 +231,7 @@ from src.utils.file_modes import (
     sync_tree,
 )
 from src.utils.fingerprint import (
+    ReadOutside,
     TrainingRecordMismatch,
     file_sha256,
     stat_identity,
@@ -345,9 +348,26 @@ def record_refusal(progress: Any, exc: TransferRefused) -> None:
 
 def _said(exc: BaseException) -> str:
     """A reader's refusal as words in a sentence: its own text, on one line,
-    cut at `_SAID_MAX` characters."""
+    cut at `_SAID_MAX` characters. **Only a refusal this program words** (a
+    reader's, by its type); an exception a broad handler caught says its kind
+    only (`_checks_said`, `_read_model`; the owner's supplement, LR-S 三)."""
     text = " ".join(str(exc).split()) or type(exc).__name__
     return text if len(text) <= _SAID_MAX else text[:_SAID_MAX - 1].rstrip() + "…"
+
+
+def _checks_said(exc: Exception, checked: str) -> str:
+    """**What a workspace's own checks said, after "does not pass its own
+    checks"** (`verify_workspace` and the readers beside it, caught broadly):
+    a reader's refusal, a ``ValueError`` by the readers' contract, in its words
+    (": " and `_said`); anything else is unexpected (the owner's supplement,
+    LR-S 三, 2026-12-07: its text reaches no reader), said by its kind only
+    ("; Ref: PermissionError", `exception_line`), its text in the service log
+    (`checked`, the workspace's folder, names it there)."""
+    if isinstance(exc, ValueError):
+        return f": {_said(exc)}"
+    logger.warning("The checks of the workspace %s failed unexpectedly", checked,
+                   exc_info=(type(exc), exc, exc.__traceback__))
+    return f"; Ref: {exception_line(exc)}"
 
 
 def _now() -> str:
@@ -513,9 +533,23 @@ def _read_model(path: Path, name: str, run: str, layout: str, within: Path,
     try:
         read = read_checkpoint(path, map_location="cpu", weights_only=True,
                                expected_sha256=expected_sha256, within=within)
+    except CheckpointChanged as exc:
+        # The reader's own refusals, worded here from their facts: their text
+        # names server paths (each caller words its own).
+        held = ("is gone" if exc.found is None else
+                f"holds {exc.found[:12]}..., not {exc.expected[:12]}...")
+        raise ValueError(f"holds {name}, which is not the file the package lists: it "
+                         f"{held}") from None
+    except ReadOutside as exc:
+        where = ("was opened outside the workspace" if exc.opened is not None
+                 else f"cannot be placed inside the workspace ({exc.why})")
+        raise ValueError(f"holds {name}, which {where}, so it is not read") from None
     except Exception as exc:  # noqa: BLE001 - torch's refusals have no one type
-        raise ValueError(f"holds {name}, which cannot be read as a checkpoint "
-                         f"({_said(exc)})") from None
+        # **Said as every list says a refused read** (`refusal_line`; the owner's
+        # supplement, LR-S 三): the plain words, the exception's kind as the
+        # reference, never the loader's text, which goes to the service log here.
+        logger.warning("Checkpoint %s could not be read", path, exc_info=True)
+        raise ValueError(f"holds {name}: {refusal_line(exc)}") from None
     checkpoint = read.checkpoint
     try:
         if not isinstance(checkpoint, Mapping):
@@ -714,8 +748,9 @@ def _checked_workspace(request: ExportRequest, copies: List[_Copy]
     try:
         bound, _cohorts, digests, record = verify_workspace(ws)
     except Exception as exc:  # noqa: BLE001 - the consumers' readers' refusals, whatever their type
-        raise _export_refused(f"this workspace does not pass its own checks: {_said(exc)}",
-                              "not_exportable", "checking") from None
+        raise _export_refused(f"this workspace does not pass its own checks"
+                              f"{_checks_said(exc, str(ws))}", "not_exportable",
+                              "checking") from None
     fingerprint = digests.get(MANIFEST_FILENAME)
     if fingerprint != request.fingerprint:
         raise _export_refused("this workspace is not the dataset that was chosen: its "
@@ -1890,8 +1925,9 @@ def _new_workspace(request: ImportRequest, package: Path, manifest: Manifest,
             fixture = (read_gene_fixture(staging, manifest_sha256=manifest.fingerprint)
                        if manifest.gene_fixture else None)
         except Exception as exc:  # noqa: BLE001 - the readers' refusals, whatever their type
-            raise _import_refused(f"the package's workspace does not pass its own checks: "
-                                  f"{_said(exc)}", "workspace", "workspace") from None
+            raise _import_refused(f"the package's workspace does not pass its own checks"
+                                  f"{_checks_said(exc, str(staging))}", "workspace",
+                                  "workspace") from None
         _check_sources_named(manifest, record)
         built = read_workspace_build(staging, manifest.fingerprint)
         logger.info("The package's build record is %s.", built.state)
@@ -1967,8 +2003,9 @@ def _reused_workspace(request: ImportRequest, package: Path, manifest: Manifest,
     try:
         bound, _cohorts, digests, record = verify_workspace(workspace)
     except Exception as exc:  # noqa: BLE001 - the readers' refusals, whatever their type
-        raise _import_refused(f"the workspace {into} here does not pass its own checks: "
-                              f"{_said(exc)}", "workspace", "workspace") from None
+        raise _import_refused(f"the workspace {into} here does not pass its own checks"
+                              f"{_checks_said(exc, str(workspace))}", "workspace",
+                              "workspace") from None
     if digests.get(MANIFEST_FILENAME) != manifest.fingerprint:
         raise _import_refused(f"the workspace {into} here holds another dataset.", "workspace",
                               "workspace")

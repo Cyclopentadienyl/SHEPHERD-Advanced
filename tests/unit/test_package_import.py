@@ -517,6 +517,54 @@ def test_a_file_written_before_the_model_spec_is_refused(world, pkg, b):
     _untouched(b)
 
 
+#: A loader's text holding what no reader may see: a device, a host and port, markup, a path.
+LEAKY = ("cannot use device cuda:0 at 10.0.0.7:8264 <img src=x onerror=alert(1)> "
+         "/srv/models/gb10/best.pt")
+
+
+@pytest.mark.parametrize("raised", ["two lines", "one line", "changed", "outside"])
+def test_a_checkpoint_read_refused_says_no_loader_text_and_no_server_path(
+        world, pkg, b, monkeypatch, caplog, tmp_path, raised):
+    """**A refused checkpoint read says the run, the file and what happened, never the loader's
+    text nor a server path** (the owner's supplement, LR-S 三, 2026-12-07; the integration
+    recheck's R-INT1-1): the loader's refusal, on two lines or one, holding a device, a host and
+    port, markup and a path, is said by its kind (``Ref: <its kind>``,
+    `checkpoint_paths.refusal_line`), its whole text in the service log; the reader's own
+    refusals, whose text names server paths (`CheckpointChanged`, `ReadOutside`), are worded
+    from their facts. The words are what the package page's "Not imported: " lead and Why row
+    draw. Fails on 7c732fe, whose words carried the exception's text (`_read_model`)."""
+    import logging
+    import pickle
+
+    import src.evaluation.package_transfer as pt
+    from src.utils.checkpoint_io import CheckpointChanged
+    from src.utils.fingerprint import ReadOutside
+
+    def unreadable(path, **_kwargs):
+        if raised == "changed":
+            raise CheckpointChanged(path, "a" * 64, "b" * 64)
+        if raised == "outside":
+            raise ReadOutside(path, Path(path).parent, Path("/srv/models/gb10/best.pt"))
+        raise error
+
+    error = (RuntimeError(f"{LEAKY}\nretry via 10.0.0.8:8265") if raised == "two lines"
+             else pickle.UnpicklingError(LEAKY))
+    expected = {"changed": ", which is not the file the package lists: it holds "
+                           "bbbbbbbbbbbb..., not aaaaaaaaaaaa...",
+                "outside": ", which was opened outside the workspace, so it is not read"}.get(
+        raised, f": the file cannot be read as a checkpoint; Ref: {type(error).__name__}.")
+    monkeypatch.setattr(pt, "read_checkpoint", unreadable)
+    with caplog.at_level(logging.WARNING):
+        refused = _refused(pkg(), b, "run", expected)
+    assert refused.words.startswith("the run ") and refused.stage == "models", refused.words
+    for leak in ("cuda:0", "10.0.0.7", "10.0.0.8", "8264", "onerror", "<img", "/srv/models",
+                 "gb10", str(tmp_path)):
+        assert leak not in refused.words, (leak, refused.words)
+    if raised in ("two lines", "one line"):
+        assert str(error) in caplog.text
+    _untouched(b)
+
+
 def test_a_missing_best_k_sibling_is_refused(world, pkg, b):
     package = pkg()
     best = next(p.name for p in (run_dir(world, "disease") / "checkpoints").glob("model-*.pt"))
@@ -950,7 +998,7 @@ HOSTILE = [
      (*_WS, "read_gene_fixture", "read_workspace_build", "read_checkpoint",
       "read_model_record")),
     ("a checkpoint holding a global the safe loader refuses", _unsafe_global,
-     "which cannot be read as a checkpoint",
+     ": the file cannot be read as a checkpoint; Ref: UnpicklingError",
      (*_WS, "read_gene_fixture", "read_workspace_build", "read_checkpoint",
       "read_model_record")),
 ]

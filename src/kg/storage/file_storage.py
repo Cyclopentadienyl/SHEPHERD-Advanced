@@ -40,6 +40,7 @@ Module: src/kg/storage/file_storage.py
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Set as AbstractSet
 from io import BytesIO
 from pathlib import Path
@@ -47,7 +48,10 @@ from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Tuple, Unio
 
 from src.kg.artifacts import GRAPH_ARTIFACTS
 from src.kg.phenotype_normalisation import PHENOTYPE_NORMALISATION_VERSION, normalise_phenotypes
+from src.utils.checkpoint_paths import exception_line
 from src.utils.fingerprint import ReadIdentity
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "GraphArtifactsRead",
@@ -127,7 +131,7 @@ class UnparseableFile(ValueError):
 
 
 def _unparseable(
-    path: Path, what: str, exc: Exception, identity: ReadIdentity
+    path: Path, what: str, exc: Exception, identity: ReadIdentity, *, kind_only: bool = False
 ) -> UnparseableFile:
     """A file that was read but does not parse, refused under its own name.
 
@@ -136,9 +140,18 @@ def _unparseable(
     in the parse, before the comparison that would have named it, and torch's
     or json's own message (`pop from empty list`, `Expecting value`) names
     nothing. The cause stays chained for whoever debugs it.
+
+    **`kind_only`: a loader's text is not this program's words** (the owner's
+    supplement, LR-S 三, 2026-12-07, as a refused checkpoint read says it,
+    `checkpoint_paths.refusal_line`): a tensor file torch refuses is said with
+    the exception's kind as the reference ("; Ref: UnpicklingError"), and the
+    reader logs torch's text (`_read_tensors`). JSON's and the samples
+    parser's words say what in the file is wrong, and stay.
     """
+    cause = (f"; Ref: {exception_line(exc)}" if kind_only
+             else f" ({type(exc).__name__}: {exc})")
     return UnparseableFile(
-        f"{path} could not be parsed as {what} ({type(exc).__name__}: {exc})",
+        f"{path} could not be parsed as {what}{cause}",
         identity=identity,
         what=what,
     )
@@ -189,9 +202,12 @@ def _read_tensors(path: Path, map_location: Any) -> Tuple[Any, ReadIdentity]:
         # allocate memory"), and a device raises `torch.OutOfMemoryError`.
         if isinstance(exc, torch.OutOfMemoryError) or "can't allocate memory" in str(exc):
             raise
-        raise _unparseable(path, "a tensor file", exc, read.identity) from exc
+        logger.warning("%s could not be parsed as a tensor file", path, exc_info=True)
+        raise _unparseable(path, "a tensor file", exc, read.identity, kind_only=True) from exc
     except Exception as exc:  # noqa: BLE001 — torch raises a different type for each kind of junk
-        raise _unparseable(path, "a tensor file", exc, read.identity) from exc
+        # Its kind in the refusal, torch's text in the service log (LR-S 三).
+        logger.warning("%s could not be parsed as a tensor file", path, exc_info=True)
+        raise _unparseable(path, "a tensor file", exc, read.identity, kind_only=True) from exc
     return tensors, read.identity
 
 
