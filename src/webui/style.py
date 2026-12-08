@@ -825,15 +825,19 @@ span.shep-note { display: inline-block; }
    start, never a column of two or three lines beside the button. ``shep-beside-row`` is such a
    row (a form's "Set by you" line and Reset to reference). */
 .shep-beside-row { flex-wrap: wrap !important; align-items: baseline !important; gap: var(--shep-space-2) var(--shep-space-3) !important; }
-.shep-beside-row > button { flex: none !important; width: auto !important; min-width: max-content !important; }
+.shep-beside-row > button { flex: none !important; width: auto !important; min-width: 0 !important; max-width: 100%; }
 .shep-beside { flex: 1 1 max-content !important; min-width: 0 !important; }
 /* Words that would stand beside the control on two lines or more (their sentence longer than the
    measure that caps it, in a row wide enough to hold the measure and the control: 2560 px) take
    the row's next line: the shell's layout pass marks them (``data-shep-own-line``). A grid's
    cell of words beside its controls (``shep-beside-cell``) is marked alike, and also where its
    words run past it (a cell cannot wrap them under the controls); its page's grid places the
-   marked cell on its own line (Models' foot, `models_page.PAGE_CSS`). */
-.shep-beside-row > .shep-beside[data-shep-own-line] { flex-basis: 100% !important; }
+   marked cell on its own line (Models' foot, `models_page.PAGE_CSS`). **Any wrapping row is such
+   a row** (LR2c): words of the shared kind (``shep-beside``), the last item after the control
+   they explain, in a panel's foot, a bar, a group or a ``gr.Row``, give way alike, with no row
+   class of a page's own (the pass measures every one). */
+.shep-beside-row > .shep-beside[data-shep-own-line],
+:is(.row, .shep-bar, .shep-grp, .shep-panel-ft) > .shep-beside[data-shep-own-line] { flex-basis: 100% !important; }
 /* **R-WIDTH: a button is its words' width, full width only as the single action of an area no
    wider than its fields** (the owner's D12 of 2026-11-24: "whether a button is full width depends
    on its action area"): in a row (a panel's footer, a bar and a bar's group are rows) or a column,
@@ -843,14 +847,19 @@ span.shep-note { display: inline-block; }
    no field in the area, no wider than its panel's widest field; never a group) is spanned by its
    action, as a form's one action under its fields is. The default is the least specific rule
    (``:where``), so a role's own size still applies (an icon-only button's square,
-   ``shep-icon-btn``; a field row's button). */
+   ``shep-icon-btn``; a field row's button). **A button wraps at its spaces only when no line of
+   its own holds it** (LR2c, the PLAN's R1: ``nowrap`` and a ``max-content`` floor left a button
+   wider than its line with no next step, cut by its panel at 320 CSS px and under 200 % text):
+   its basis is its words' one line, so a wrapping row moves it whole to the next line first, and
+   only a line narrower than its words (``max-width``) makes them wrap, never past its box. */
 .gradio-container :where(.row, .column, .shep-panel-ft, .shep-bar, .shep-grp) > :where(button.lg, button.md, button.sm) {
-  flex: none !important; width: auto !important; min-width: max-content !important; white-space: nowrap;
+  flex: none !important; width: auto !important; min-width: 0 !important; max-width: 100%;
+  white-space: normal; overflow-wrap: break-word;
 }
 .gradio-container :where(.column:not(.row)) > :where(button.lg, button.md, button.sm) { align-self: flex-start; }
 .gradio-container [data-shep-span] > :is(button.lg, button.md, button.sm),
 .gradio-container [data-shep-span] > .column > :is(button.lg, button.md, button.sm) {
-  flex: 1 1 auto !important; width: 100% !important; min-width: max-content !important; align-self: stretch;
+  flex: 1 1 auto !important; width: 100% !important; min-width: 0 !important; align-self: stretch;
 }
 /* A column in a row that only wraps one action (the layout pass's ``data-shep-wrap``: no field,
    nothing else in its flow, the row not spanned) is its action's width, so the row's actions
@@ -1008,10 +1017,18 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* **R-WHY: a dimmed control's phrase** (`renderers.reason_phrase`): five words at most beside the
    control, a link in the accent text (4.5:1 on the page's ground), focusable, one unit on its
    line; activated, its whole reason comes into view (a notice) or opens in the one help bubble
-   (a header chip's). The words say the need or who can act, never "disabled". */
+   (a header chip's). The words say the need or who can act, never "disabled". **One unit that
+   gives way whole** (LR2c, the PLAN's R5: it was ``nowrap``, and ran past its panel where its
+   line was narrower than its words): it moves to the next line whole where its line cannot hold
+   it, and wraps at its spaces only where no line of its own holds it, never cut and never past
+   its box. **A pointer target of WCAG 2.5.8's size on its own** (24 CSS px, the criterion's own
+   unit): its box is a line of 1.5rem, never under 24 px, as a disclosure's summary is
+   (`.shep-more > summary`), so it needs no spacing exception beside a ⓘ or another target (LR1's
+   T1 and T4: Load's and Start's phrases, 20 px tall, met a ⓘ). */
 .gradio-container button.shep-why {
-  display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit;
-  color: var(--shep-accent-text); text-align: start; cursor: pointer; white-space: nowrap;
+  display: inline-block; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; font: inherit;
+  line-height: 1.5rem; min-height: 24px; vertical-align: baseline;
+  color: var(--shep-accent-text); text-align: start; cursor: pointer; white-space: normal;
   text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
 }
 .gradio-container button.shep-why:hover, .gradio-container button.shep-why[aria-expanded="true"] {
@@ -1089,7 +1106,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   gap: var(--shep-space-2) var(--shep-gap-between) !important;
 }
 .shep-bar > .shep-grp {
-  flex: 0 1 auto !important; flex-wrap: nowrap !important; align-items: flex-end !important;
+  flex: 0 1 auto !important; flex-wrap: wrap !important; align-items: flex-end !important;
   gap: var(--shep-gap-in) !important; width: auto !important;
   min-width: min(var(--shep-grp-min, 0px), 100%) !important;
 }
@@ -1110,7 +1127,26 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 :where(.shep-grp) > :where(.block, .form):where(:has(input[type=text]:not([role=combobox]), textarea)) {
   flex: 1 1 18ch !important; min-width: calc(var(--shep-input-floor) + 24px) !important;
 }
-.shep-grp > button { flex: none !important; width: auto !important; min-width: max-content !important; white-space: nowrap; }
+.shep-grp > button { flex: none !important; width: auto !important; min-width: 0 !important; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+/* **A group alone wider than its line stacks inside itself** (LR2c, the PLAN's R1; the skill's §2
+   "Bars wrap groups whole"): a group moves to the bar's next line whole (its basis is its one
+   line), and only one that a whole line cannot hold wraps inside (``flex-wrap`` above: never
+   cut, never past the bar). Where its items wrapped so, the shell's layout pass marks it
+   (``data-shep-narrow``, measured with the mark off, as a choice group's) and it takes the
+   declared stacked form, on a line of its own: one item a line in reading order, each its own
+   width, the primary action first as the markup gives it; a field's group keeps its field and
+   the buttons after it on one line where they fit, every other item ("Search", a group's label)
+   on a line of its own above them. */
+.shep-bar > .shep-grp[data-shep-narrow] {
+  flex: 1 1 100% !important; flex-direction: column !important; align-items: flex-start !important;
+}
+.shep-bar > .shep-grp[data-shep-narrow]:has(> :is(.block, .form) :is(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select)) {
+  flex-direction: row !important; align-items: flex-end !important;
+}
+.shep-bar > .shep-grp[data-shep-narrow]:has(> :is(.block, .form) :is(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select))
+  > :not(:is(.block, .form):has(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select), button) {
+  flex: 1 1 100% !important;
+}
 /* A column of groups (a form's sections): the gap between groups, a smaller one inside each. */
 .shep-stack { display: flex !important; flex-direction: column !important; gap: var(--shep-gap-between) !important; }
 .shep-stack > .shep-grp-v { display: flex; flex-direction: column; gap: var(--shep-gap-in); }

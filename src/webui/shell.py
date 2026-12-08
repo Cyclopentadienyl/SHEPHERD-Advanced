@@ -1134,6 +1134,25 @@ _SHELL_JS = r"""
   // SEG_WHOLE) whose options do not fit one line of its room is marked NARROW, and its options
   // stand one per line, never one alone under the others.
   var CHOICE = 'fieldset.block:not(.shep-seg), fieldset.block.__SEG_WHOLE__';
+  // **A group alone wider than its line stacks inside itself** (style.py's bars and groups; LR2c,
+  // the PLAN's R1): a bar's group moves to the bar's next line whole, and the browser wraps the
+  // items of one that a whole line cannot hold (CSS first, LR-E3); such a group, its items drawn on
+  // more than one line with its mark off, is marked NARROW and takes the stacked form the style
+  // sheet declares (one item a line; a field with its buttons). A group whose aside may go under
+  // its field by its own declared form (``shep-grp-wrap``) is not marked.
+  var GROUP = '.shep-bar > .shep-grp:not(.shep-grp-wrap)';
+  // The lines an element's drawn children stand on, in order (a child that shares no height with
+  // the line before it starts a line of its own; one out of flow is not counted).
+  function rowsOf(el) {
+    var n = 0, bottom = -Infinity;
+    for (var k = el.firstElementChild; k; k = k.nextElementSibling) {
+      if (!drawn(k) || /^(absolute|fixed)$/.test(getComputedStyle(k).position)) { continue; }
+      var q = k.getBoundingClientRect();
+      if (q.width < 1 || q.height < 1) { continue; }
+      if (q.top >= bottom - 0.5) { n += 1; bottom = q.bottom; } else { bottom = Math.max(bottom, q.bottom); }
+    }
+    return n;
+  }
   // The scroll positions of `el`'s ancestors are held across the measure and put back: drawn
   // out of flow at its narrowest, `el` no longer fills a box that scrolls around it, and reading
   // its width clamps that box's scroll (a FIT table's sideways scroll went back to 0 on every
@@ -1249,6 +1268,17 @@ _SHELL_JS = r"""
         if (had) { group.setAttribute(NARROW, ''); }
       } else if (!options || !drawn(group)) { continue; }
       if (group.hasAttribute(NARROW) !== stack) { group.toggleAttribute(NARROW, stack); }
+    }
+    var bars = document.querySelectorAll(GROUP);
+    for (var b = 0; b < bars.length; b++) {
+      var grp = bars[b], wrapped = false;
+      if (drawn(grp)) {
+        var marked = grp.hasAttribute(NARROW);
+        if (marked) { grp.removeAttribute(NARROW); }
+        wrapped = rowsOf(grp) > 1;
+        if (marked) { grp.setAttribute(NARROW, ''); }
+      }
+      if (grp.hasAttribute(NARROW) !== wrapped) { grp.toggleAttribute(NARROW, wrapped); }
     }
   }
   // **A box whole only while its column has the room** (the layout rule's
@@ -1740,13 +1770,17 @@ _SHELL_JS = r"""
       if (g.hasAttribute(ALONE) !== alone) { g.toggleAttribute(ALONE, alone); }
     }
   }
-  // **Words beside a control only while they are one line** (style.py's ``shep-beside-row``):
-  // the words of such a row (``shep-beside``) that stand beside its control on two lines or more
-  // (a sentence capped at the measure in a wide row: Training's "Set by you" line at 2560 px) are
-  // marked OWN_LINE and take the row's next line, from its start. **A grid's cell of words
-  // beside its controls** (``shep-beside-cell``: Models' foot, whose own line for Export's words
-  // is under Load's reason) is measured alike, and its words also take their own line where they
-  // run past the cell (a phrase, which never wraps, in less room than its words): a row wraps
+  // **Words beside a control only while they are one line** (style.py's ``shep-beside``): words
+  // of the shared kind, the last item of any wrapping row after the control they explain (a
+  // ``shep-beside-row``, a panel's foot, a bar, a group: every container, never one page's; LR2c),
+  // that stand beside its control on two lines or more (a sentence capped at the measure in a wide
+  // row: Training's "Set by you" line at 2560 px) are marked OWN_LINE and take the row's next line,
+  // from its start. The browser moves words that do not fit beside on one line to the next line
+  // whole by itself (their basis is their one line); this measure is only for what CSS cannot
+  // express: words that fit beside as a box capped at the measure, but on two lines. **A grid's
+  // cell of words beside its controls** (``shep-beside-cell``: Models' foot, whose own line for
+  // Export's words is under Load's reason) is measured alike, and its words also take their own
+  // line where they run past the cell (a phrase in less room than its words): a row wraps
   // words that do not fit onto its next line, a cell cannot, and the page's grid says where its
   // own line is (the package round's integration, FS-1 and its review's R1, 2026-12-02). Each
   // is measured with its mark off (put back before anything is painted), so the mark never
@@ -1785,7 +1819,7 @@ _SHELL_JS = r"""
     return false;
   }
   function besides() {
-    var all = document.querySelectorAll('.shep-beside-row > .shep-beside, .shep-beside-cell');
+    var all = document.querySelectorAll('.shep-beside, .shep-beside-cell');
     for (var i = 0; i < all.length; i++) {
       var box = all[i], own = false;
       if (drawn(box)) {

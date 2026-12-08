@@ -4551,13 +4551,287 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
     off, measure, back = (besides.index("box.removeAttribute(OWN_LINE)"), besides.index("lines(box) > 1"),
                           besides.index("box.setAttribute(OWN_LINE, '')"))
     assert off < measure < back
-    assert "'.shep-beside-row > .shep-beside, .shep-beside-cell'" in besides
+    # Every container's words, never one row class's (LR2c).
+    assert "'.shep-beside, .shep-beside-cell'" in besides
     assert ("own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));"
             in besides)
     past = head[head.index("function past(el)"):head.index("function besides()")]
     assert "rects[j].right > edge" in past and "paddingRight" in past
     assert "    besides();" in head[head.index("function layout()"):]
-    assert ".shep-beside-row > .shep-beside[data-shep-own-line] { flex-basis: 100% !important; }" in SHELL_CSS
+    assert (".shep-beside-row > .shep-beside[data-shep-own-line],\n"
+            ":is(.row, .shep-bar, .shep-grp, .shep-panel-ft) > .shep-beside[data-shep-own-line] "
+            "{ flex-basis: 100% !important; }") in SHELL_CSS
+
+
+#: **LR2c's harness: the shared bar, groups, foot and words under §5.1's conditions** (the PLAN's
+#: LR2c; the skill's §2 "When room runs out"). A page of its own built from the shared style sheet
+#: (`help.HELP_CSS`, `style.SHELL_CSS`), the shell's head script (`_page_shell_js`) and the walk's
+#: own measures (`LOOK_JS`), with Gradio's row, column and button stood in, and every phrase drawn
+#: by the product's renderer (`renderers.reason_phrase`): two panels side by side while they fit
+#: (sized in rem, the harness's own); in the main one a bar with a search group ("Search", its box,
+#: Clear) and an end group of three actions, the primary first; a phrase under a field label's ⓘ
+#: (T1 and T4's meeting: Load's and Start's phrases, 20 px tall, met a ⓘ); a foot with two dimmed
+#: controls, each one's words right after it (A7's rule: the shared row, its words its last item);
+#: and in the aside a foot alike (Use for training ›, Export…). Each stop is one §5.1 condition
+#: against the baseline (1280 x 720), named with how it was produced: the reflow at 320 CSS px
+#: (an equivalent window, 1280 x 720 at 400 %) and 200 % text (the browser's default font size,
+#: Chromium's profile preference); the sans text is DejaVu Sans at every stop (an injected style,
+#: `conditions.DEJAVU_CSS`: the page serves no Plex). The baseline's window then narrows to 320 with
+#: a search typed and selected and Continue… focused, to read what the reflow keeps.
+_GIVE_WAY_JS = r"""
+const fs = require('fs'), path = require('path');
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const [css, js, look] = [process.argv[2], process.argv[3], process.argv[4]].map((p) => fs.readFileSync(p, 'utf8'));
+const P = JSON.parse(fs.readFileSync(process.argv[5], 'utf8')), shots = process.argv[6], tmp = process.argv[7];
+// Gradio 6.30's row, column, block and button, stood in (their own style sheets are scoped).
+const GR = `
+  body { margin: 0; background: #fff; }
+  .gradio-container { font-size: var(--shep-body-size); line-height: 1.3; color: #1f2430; }
+  .gradio-container .row { display: flex; flex-flow: row wrap; gap: 16px; }
+  .gradio-container .column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .gradio-container button { font: inherit; line-height: 1.3; border: 1px solid #c9cdd4; border-radius: 6px; background: #fff; }
+  .gradio-container button.lg { padding: 8px 16px; min-width: min(160px, 100%); }
+  .gradio-container button.primary { background: #3451b2; color: #fff; }
+  .gradio-container .block { min-width: 0; }
+  .gradio-container input[type=text] { font: inherit; padding: 6px 8px; border: 1px solid #9aa0aa; border-radius: 6px; width: 100%; box-sizing: border-box; }
+  #gw-page { padding: 16px; align-items: flex-start; }
+  #gw-page > #gw-main { flex: 2 1 22rem; }
+  #gw-page > #gw-side { flex: 1 1 14rem; }
+  .gw-t1 { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .gw-t1 > p { margin: 0; }
+`;
+const block = (id, html, cls = '') => `<div class="block ${cls}" id="${id}"><div class="html-container"><div class="prose">${html}</div></div></div>`;
+const BODY = `<div class="gradio-container"><main class="contain">
+ <div id="shep-help-texts" class="shep-help-texts">${P.helps}</div>
+ <div class="row" id="gw-page">
+  <div class="column shep-panel" id="gw-main">
+   <div class="shep-panel-hd"><h2>Models</h2></div>
+   <div class="column shep-panel-bd" id="gw-body">
+    <div class="row shep-bar" id="gw-bar">
+     <div class="row shep-grp shep-search-row shep-grp-grow" id="gw-search">
+      ${block('gw-search-lbl', '<span class="shep-search-lbl">Search</span>')}
+      <div class="block shep-w-search" id="gw-search-box"><label><span class="shep-vh">Search the models</span><input type="text" id="gw-search-in" placeholder="Name, task or fingerprint"></label></div>
+      <button class="lg secondary" id="gw-clear">Clear</button>
+     </div>
+     <div class="row shep-grp shep-grp-end" id="gw-acts">
+      <button class="lg primary" id="gw-start">▸ Start training</button>
+      <button class="lg secondary" id="gw-cont">Continue…</button>
+      <button class="lg secondary" id="gw-export">Export with its workspace…</button>
+     </div>
+    </div>
+    <div class="row" id="gw-load-row"><button class="lg secondary" id="gw-load" disabled>Load this model</button></div>
+    <div class="gw-t1" id="gw-t1">
+     <p>${P.load}</p>
+     <p><button type="button" class="shep-i" id="gw-t1-help" aria-label="Help: Validation (Trainer)">i</button></p>
+     <p>Validation (Trainer)</p>
+    </div>
+   </div>
+   <div class="row shep-panel-ft" id="gw-foot">
+    <button class="lg secondary" id="gw-new" disabled>New workspace…</button>
+    ${block('gw-new-note', P.new, 'shep-beside')}
+    <button class="lg secondary" id="gw-import" disabled>Import package…</button>
+    ${block('gw-import-note', P.imp, 'shep-beside')}
+   </div>
+  </div>
+  <div class="column shep-panel" id="gw-side">
+   <div class="shep-panel-hd"><h2>Details</h2></div>
+   <div class="column shep-panel-bd"><p>The workspace chosen, its versions and roles.</p></div>
+   <div class="row shep-panel-ft" id="gw-side-foot">
+    <button class="lg primary" id="gw-use" disabled>Use for training ›</button>
+    ${block('gw-use-note', P.use, 'shep-beside')}
+    <button class="lg secondary" id="gw-export2" disabled>Export…</button>
+    ${block('gw-export2-note', P.exp, 'shep-beside')}
+   </div>
+  </div>
+ </div>
+</main></div>`;
+const STOPS = [
+  { name: 'baseline', size: '1280x720', w: 1280, h: 720, scale: 1, produced: 'served as is' },
+  { name: 'reflow-320', size: '320x180', w: 320, h: 180, scale: 4, produced: 'equivalent window' },
+  { name: 'text-200', size: '1280x720', w: 1280, h: 720, scale: 1, font: 32, produced: 'browser text setting' },
+];
+// What the walk reads at a stop (`LOOK_JS`), and the boxes the declared forms are read from.
+const READ = async () => {
+  const c = window.__shepLook.check(), rel = await window.__shepLook.relations();
+  const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+  const inner = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+    return { l: r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft),
+             r: r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) }; };
+  const lines = (e) => { const range = document.createRange(); range.selectNodeContents(e);
+    const tops = [...range.getClientRects()].filter((q) => q.width > 0.5).map((q) => Math.round(q.top));
+    return new Set(tops).size; };
+  // Its words on one line, read in place (its own style for the read alone, put back at once).
+  const one = (e) => { const kept = e.getAttribute('style');
+    e.setAttribute('style', (kept ? kept + ';' : '') + 'white-space:nowrap !important;width:max-content !important;max-width:none !important');
+    const w = e.getBoundingClientRect().width;
+    if (kept === null) { e.removeAttribute('style'); } else { e.setAttribute('style', kept); }
+    return w; };
+  const group = (id) => [...document.getElementById(id).children].map((k) => ({ id: k.id, ...box(k),
+    // A box's floor: its width role's basis, which its minimum also is (`style.py`'s ``shep-w-search``).
+    min: parseFloat(getComputedStyle(k).flexBasis) || 0, gap: parseFloat(getComputedStyle(k.parentElement).columnGap) || 0 }));
+  const said = (id) => { const e = document.getElementById(id); return { ...box(e), lines: lines(e), one: one(e), row: inner(e.closest('.row')),
+    control: box(document.getElementById(e.getAttribute('data-for'))) }; };
+  const buttons = {};
+  for (const b of document.querySelectorAll('.gradio-container button.lg')) {
+    buttons[b.id] = { ...box(b), lines: lines(b), one: one(b), row: inner(b.parentElement) };
+  }
+  return { overX: c.overX, layout: c.layout, relations: rel, medium: parseFloat(getComputedStyle(document.documentElement).fontSize),
+           bar: inner(document.getElementById('gw-bar')), search: group('gw-search'), acts: group('gw-acts'),
+           marks: { search: document.getElementById('gw-search').hasAttribute('data-shep-narrow'),
+                    acts: document.getElementById('gw-acts').hasAttribute('data-shep-narrow') },
+           phrases: Object.fromEntries(['shep-why-gw-new', 'shep-why-gw-import', 'shep-why-gw-use', 'shep-why-gw-export2']
+             .map((id) => [id, said(id)])), buttons };
+};
+(async () => {
+  const out = {};
+  for (const stop of STOPS) {
+    let browser = null, ctx;
+    const opts = { viewport: { width: stop.w, height: stop.h }, deviceScaleFactor: stop.scale };
+    if (stop.font) {
+      // The browser's own default font size (LR1e's method: its full build reads the profile's
+      // Preferences in headless mode), its singleton socket in a short temporary folder.
+      const profile = fs.mkdtempSync(path.join(tmp, 'profile-'));
+      fs.mkdirSync(path.join(profile, 'Default'));
+      fs.writeFileSync(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ webkit: { webprefs: {
+        default_font_size: stop.font, default_fixed_font_size: Math.round(stop.font * 13 / 16) } } }));
+      ctx = await ENGINE.launchPersistentContext(profile, { ...opts, channel: 'chromium', headless: true,
+                                                            env: { ...process.env, TMPDIR: '/tmp' } });
+    } else {
+      browser = await ENGINE.launch();
+      ctx = await browser.newContext(opts);
+    }
+    const page = ctx.pages()[0] || await ctx.newPage();
+    await page.setContent(`<!doctype html><html><head><style>${css}</style><style>${GR}</style><style>${P.dejavu}</style></head>`
+      + `<body>${BODY}<script>${js}</script></body></html>`);
+    const pass = async () => { await page.evaluate(() => window.ShepShell.update());
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); };
+    await pass(); await pass();
+    await page.addScriptTag({ content: look });
+    out[stop.name] = { size: stop.size, produced: stop.produced, ...(await page.evaluate(READ)) };
+    if (shots) { await page.screenshot({ path: path.join(shots, `${stop.name}.png`), fullPage: true }); }
+    if (stop.name === 'baseline') {
+      // The reflow keeps what the reader typed and chose, and the focus (LR-D2): a search typed and
+      // selected, Continue… focused, the window narrowed to the reflow's width.
+      await page.fill('#gw-search-in', 'disease run');
+      await page.evaluate(() => { const i = document.getElementById('gw-search-in'); i.setSelectionRange(2, 7); });
+      await page.focus('#gw-cont');
+      await page.setViewportSize({ width: 320, height: 180 });
+      await pass(); await pass();
+      out.reflow = await page.evaluate(() => { const i = document.getElementById('gw-search-in');
+        return { focus: document.activeElement.id, value: i.value, selection: [i.selectionStart, i.selectionEnd],
+                 narrow: document.getElementById('gw-acts').hasAttribute('data-shep-narrow') }; });
+    }
+    await ctx.close();
+    if (browser) { await browser.close(); }
+  }
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def _give_way_parts():
+    """The harness's phrases, drawn by the product's renderer (`renderers.reason_phrase`), the
+    help text the no-GPU phrase opens, and the DejaVu condition's style (`conditions.DEJAVU_CSS`)."""
+    from src.webui.components import renderers as r
+    from tests.fixtures.conditions import DEJAVU_CSS
+
+    reason = r.REASONS["no_gpu"]
+    return {"new": r.reason_phrase("sources_dir", control="gw-new"),
+            "imp": r.reason_phrase("transfer_dir", control="gw-import"),
+            "use": r.reason_phrase("workspaces_root", control="gw-use"),
+            "exp": r.reason_phrase("transfer_dir", control="gw-export2"),
+            "load": r.reason_phrase("no_gpu", control="gw-load"),
+            "helps": f'<div id="{reason.ref}">No GPU this server can use is visible: training runs on the CPU.</div>',
+            "dejavu": DEJAVU_CSS}
+
+
+@pytest.fixture(scope="module")
+def give_way_seen(tmp_path_factory):
+    """`_GIVE_WAY_JS`' three stops and the reflow, once for the module (Node and Playwright,
+    skipped without); its screenshots in the temporary folder's ``shots``."""
+    from src.webui.components.help import HELP_CSS
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import LOOK_JS, node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    tmp = tmp_path_factory.mktemp("give-way")
+    shots = tmp / "shots"
+    shots.mkdir()
+    files = {"css": HELP_CSS + SHELL_CSS, "js": _page_shell_js(), "look": LOOK_JS,
+             "parts": json.dumps(_give_way_parts())}
+    for name, text in files.items():
+        (tmp / name).write_text(text, encoding="utf-8")
+    return run_node(_GIVE_WAY_JS, tmp, *(str(tmp / n) for n in files), str(shots), str(tmp), timeout=300)
+
+
+def test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standard_conditions(give_way_seen):
+    """**LR2c, the overflow strategy** (the PLAN's §7 LR2c and §3.2 R1 and R5; LR-D2, LR-E3; the
+    skill's §2 "When room runs out" and "Bars wrap groups whole"), read by the LR1 gate's own rules
+    on `_GIVE_WAY_JS`' page at §5.1's conditions (the baseline, the reflow at 320 CSS px, 200 %
+    text; DejaVu Sans):
+
+    - **the gate holds**: no page sideways scroll (``page-sideways``), nothing cut by its panel
+      (``clipped``) or drawn past the window where nothing scrolls to it (``in-view``), nothing over
+      another (``overlap``), every dimmed control's words next to it in reading order and seen with
+      it (``adjacency``), every pointer target at WCAG 2.5.8's size or spaced (``target-size``).
+      At ``f660010`` the reflow cut the actions, Clear, the search box and every foot's phrases
+      (buttons and groups ``nowrap``, R1; the phrase ``nowrap``, R5), 200 % text cut "Export with
+      its workspace…", and the baseline's phrase (19 px tall) met the ⓘ over it (T1, T4);
+    - **words drop whole under their group** (by the browser's own wrap): each phrase stands on its
+      control's line or on a line of its own under it, from its row's start; **it wraps at its
+      spaces only where no line of its own holds it**, and **so does a button**;
+    - **a group alone wider than its line stacks inside itself** (the pass's mark, as a choice
+      group's): the actions one a line in reading order, the primary first; "Search" above its
+      box with Clear on the box's line; while the line holds a group, it is one line;
+    - **the reflow keeps** the search typed, its selection and the focus (LR-D2: no input,
+      selection or focus lost to a change of room).
+
+    Fails at ``f660010`` (the gate's lines above); its screenshots are the test's temporary
+    ``give-way*/shots``."""
+    from tests.fixtures.browser import layout_findings
+
+    seen = give_way_seen
+    gate = ("clipped", "in-view", "overlap", "adjacency", "target-size")
+    lines = []
+    for name in ("baseline", "reflow-320", "text-200"):
+        stop = seen[name]
+        where = f"{name} {stop['size']} ({stop['produced']})"
+        if stop["overX"] > 0:
+            lines.append(f"{where}: page-sideways: the page scrolls sideways by {stop['overX']} px")
+        walked = {"size": stop["size"], "page": "harness", "tag": name,
+                  "check": {"layout": stop["layout"]}, "relations": stop["relations"]}
+        lines += [f"{where}: {f['line']}" for f in layout_findings([walked], rules=gate)]
+    assert not lines, "\n".join(lines)
+    assert seen["text-200"]["medium"] == 32 and seen["baseline"]["medium"] == 16, seen["text-200"]["medium"]
+    for name in ("baseline", "reflow-320", "text-200"):
+        stop = seen[name]
+        for pid, p in stop["phrases"].items():
+            c = p["control"]
+            beside = p["t"] < c["b"] - 1 and p["b"] > c["t"] + 1
+            # Its control's line, or a line of its own under it from its row's start.
+            assert beside or (p["t"] >= c["b"] - 1 and abs(p["l"] - p["row"]["l"]) <= 1), (name, pid, p)
+            # Wrapped only where no line of its own holds it.
+            assert p["lines"] == 1 or p["one"] > p["row"]["r"] - p["row"]["l"] + 0.5, (name, pid, p)
+        for bid, b in stop["buttons"].items():
+            assert b["lines"] == 1 or b["one"] > b["row"]["r"] - b["row"]["l"] + 0.5, (name, bid, b)
+    wide = seen["baseline"]
+    assert not wide["marks"]["acts"] and not wide["marks"]["search"], wide["marks"]
+    assert len({round(k["t"]) for k in wide["acts"]}) == 1, wide["acts"]
+    narrow = seen["reflow-320"]
+    assert narrow["marks"]["acts"] and narrow["marks"]["search"], narrow["marks"]
+    acts = narrow["acts"]
+    assert [k["id"] for k in acts] == ["gw-start", "gw-cont", "gw-export"]
+    assert all(b["t"] >= a["b"] - 0.5 and abs(b["l"] - acts[0]["l"]) <= 0.5 for a, b in zip(acts, acts[1:])), acts
+    label, box, clear = narrow["search"]
+    assert box["t"] >= label["b"] - 0.5 and abs(box["l"] - label["l"]) <= 0.5, narrow["search"]
+    # Clear on the box's line, or, where that line cannot hold the box at its floor and Clear, under
+    # it from its start (a box is never squeezed under its floor: the skill's §2).
+    line = narrow["bar"]["r"] - narrow["bar"]["l"]
+    beside = clear["t"] < box["b"] - 1 and clear["b"] > box["t"] + 1 and clear["l"] >= box["r"] - 0.5
+    assert beside or (box["min"] + clear["gap"] + clear["w"] > line + 0.5
+                      and clear["t"] >= box["b"] - 0.5 and abs(clear["l"] - box["l"]) <= 0.5), narrow["search"]
+    assert seen["reflow"] == {"focus": "gw-cont", "value": "disease run", "selection": [2, 7], "narrow": True}, seen["reflow"]
 
 
 def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
@@ -4566,15 +4840,22 @@ def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
     is measured with that mark taken off and put back before anything is
     painted, so what it measures never depends on what it set; a choice group
     is a fieldset block that is not a segmented control, its options on one
-    line for the measure alone."""
+    line for the measure alone; a bar's group (LR2c) is read as the browser
+    wrapped it with its mark off."""
     head = shell.SHELL_HEAD
     fits = head[head.index("function fits()"):head.index("var FOLD = ")]
-    assert fits.count("removeAttribute(NARROW)") == 2 and fits.count("setAttribute(NARROW, '')") == 2
-    for block in fits.split("var groups")[0], fits.split("var groups")[1]:
+    assert fits.count("removeAttribute(NARROW)") == 3 and fits.count("setAttribute(NARROW, '')") == 3
+    for block in fits.split("var groups")[0], fits.split("var groups")[1].split("var bars")[0]:
         off, measure, back = (block.index("removeAttribute(NARROW)"), block.index("measured("),
                               block.index("setAttribute(NARROW, '')"))
         assert off < measure < back
     assert "var CHOICE = 'fieldset.block:not(.shep-seg), fieldset.block.shep-seg-whole';" in head
+    # LR2c: a bar's group whose items the browser wrapped, read with its mark off, then marked.
+    assert "var GROUP = '.shep-bar > .shep-grp:not(.shep-grp-wrap)';" in head
+    groups = fits[fits.index("var bars = document.querySelectorAll(GROUP);"):]
+    off, measure, back = (groups.index("grp.removeAttribute(NARROW)"), groups.index("rowsOf(grp) > 1"),
+                          groups.index("grp.setAttribute(NARROW, '')"))
+    assert off < measure < back
     assert "':scope > .wrap:has(> label)'" in fits
     from src.webui.style import SHELL_CSS
 
