@@ -482,6 +482,11 @@ with its workspace…" cut); after, it passes (`logs/regression-after.log`). Scr
 | layout walk, read-only | 38 | 35 | gone: Fine-tune's and Settings' Apply "Operator controls only" phrases meeting a label or a disclosure (`target-size`, T4's phrase part: **fixed**); Data locations' body cutting "Ontology and annotation files" at 1366 × 768 (`sliver`, L5's region): **moved**, the rows' heights changed with the phrase's line, the text-line cut is LR2d's and stays |
 | Models' package states (`test_every_models_package_state_has_no_layout_finding`) | 62 | 50 | gone: Load's "No usable GPU here" meeting the Validation ⓘ at G1_grey, M0_no_transfer and M1_foot, 1280 × 720 (`target-size`, T1's phrase part: **fixed** by the phrase style; Models' own placement stays LR3b's); nine `sliver` lines of the detail body at five stops (L2): **moved**, the foot's phrase line grew to 24 px and the body's edge rose with it, so those lines now lie wholly under the edge; L2's root, LR2d's text-line cut, stays. The eight `sideways-scroll` lines (X1) are the same lines, their row named by a run whose generated hash differs per world |
 | Import package…'s states, its results box under any footer, the grey views | 19, 21, 6 | 19, 21, 6 | none |
+| Datasets' states at every layout size, operator (`test_every_datasets_state_at_every_layout_size_has_no_finding`, 9 cases: Datasets' bar) | 373 | 373 | none (zero passes, as at the base; empty 70, partial 78, downloading 41, receiving 41, building 45, failed 24, cancelled 37, interrupted 37) |
+| Datasets' states at every layout size, read-only (8 cases) | 130 | 129 | gone: the Sources side body cutting "The import folder is on the se…" at 1366 × 768, partial (`sliver`): **moved** as above, LR2d's root stays |
+| Fine-tune at first use (`test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once`) | 3 | 3 | none (`hint-order` on `#ft_run`, known) |
+| Diagnosis' two short-window walks | 3, 2 | 3, 2 | none (G1 on `#dx_reference_cohort`) |
+| Datasets' build, its controls' edges, Sources' view | 21, 4, 2 | 21, 4, 2 | the same lines; in the build, two G1 `left-open` lines name another thing under the list left open (the page's words where the base read a pick's box; not traced further): the same list left open, G1, LR2g's |
 
 **A7, the rule and the bar.** A7 (Datasets' workspace foot: New workspace…, Import package…, then both phrases) stays
 22 lines: its root is the bar's markup, which draws both buttons before both phrases (datasets_page.py:816-838), so
@@ -509,3 +514,22 @@ the rest), never in LR2:
 | Fine-tune's Start and Stop reason slots (finetune_page.py:1828-1833) | `shep-beside` | LR4 |
 | Test's foot flex bases (test_page.py:3422, 3431) | `shep-beside`; buttons that give way whole | LR4 |
 | Settings' flex bases (runtime_settings.py:826, 833) and Data locations' measuring script and its base (data_locations.py:430-513, 1073, 1077) | `shep-beside`, `besides()` | LR4 |
+
+**The gate for this item.** Of the lines whose root is LR2c's (the shared row rule, the phrase style, a `nowrap`
+group or button), none is left on the touched pages and states: the phrase `target-size` lines (T1's three, T4's four)
+are gone; no `adjacency`, `reason-place` or `target-size` line has a root in the shared row rule (A7's 22 are the bar's
+markup, LR4; T-A, S-A and the A-rows the pages' markup, LR3 and LR4); no line is new. The other changed lines are
+classified above: slivers moved off an edge (LR2d), one `adjacency` line masked by an open bubble (T-A, LR4), G1's
+lines naming another thing under an open list (LR2g).
+
+**Ran once** (Chromium; `evidence/lr2cd/logs/`, each failure written as it happened, `tools/int1_eachfail.py`): the
+non-browser layer of `test_webui_shell`, `test_webui_renderers`, `test_webui_walk_independence`, `test_webui_type_scale`,
+`test_webui_model_list`, `test_webui_models_export`, `test_webui_datasets`, `test_webui_finetune_page`,
+`test_training_page`, `test_webui_test_page`, `test_webui_data_locations` and `test_diagnosis_panel` (974 passed, 207
+browser tests skipped; no test pins the `nowrap` or `max-content` rules this item removed); the regression at `f660010` (fails) and after
+(passes, with the beside self-test); `test_webui_shell`'s harness tests for bars, groups, buttons, phrases and rows
+(51 passed); the layout walk in its four states; the Datasets states at every layout size (17 cases); the browser tests
+of Models, Models export, the model list and Import package… (31 passed, 4 failed as above), of Training, Fine-tune
+and Test (33 passed, 1 failed as above), of Diagnosis, Data locations and Settings (29 passed, 2 failed as above), of
+Datasets and Sources (15 passed, 3 failed as above); and the shared UI check at every page and size with the layout
+decision at every size (below).
