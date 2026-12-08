@@ -3404,11 +3404,12 @@ help control for every field. Nothing an operator sets changed; what moved is wh
   scroll, and a region too long for its space scrolls inside its own panel. Any other window, one
   no wider than tall or a landscape window too narrow for side by side (1100 × 1050, or 1233 × 640,
   a 1850 × 960 window at 150 % zoom), stacks the regions and the page scrolls. Height never
-  changes the arrangement, and no fixed window size decides it. Side by side the layout shrinks
-  no further than a display floor of 1280 × 720 CSS pixels (since 2026-11-23): a shorter window is
-  drawn 720 px tall and the browser scrolls the whole page. Stacked, its floor is 864 px wide, with
-  no height floor: a narrower window is drawn 864 px wide and scrolls sideways. The theme's
-  smallest text is 14 px.
+  changes the arrangement, and no fixed window size decides it. No minimum size draws the page
+  larger than the window (since 2026-12-08): side by side, a window shorter than 720 CSS pixels is
+  drawn at its own height, the page still does not scroll and each region has less room; stacked,
+  the regions flow in one column down to 320 CSS pixels wide (a 1280-pixel window at 400 % zoom),
+  the header and the footer reflow with them, and the page scrolls down, never sideways. The
+  theme's smallest text is 14 px.
 - The dashboard is always drawn in its light colours, whatever dark mode the system or the
   browser asks for (its colours have no dark version, and Gradio's dark mode left its text
   unreadable on the page); the address gains `?__theme=light`. Gradio's own footer (its API
