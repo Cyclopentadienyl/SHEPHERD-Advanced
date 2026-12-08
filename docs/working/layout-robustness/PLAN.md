@@ -905,6 +905,32 @@ the item that finds it.
   sends nothing, while every pick stays one event
   (`test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick`); LR3a confirms Training. Neither is built
   yet.)*
+  *(Done 2026-12-08 on wt/lr2g, G1 with it; G2 is not this lane's. **The shell holds no draw floor:**
+  `style.STACK_FLOOR_WIDTH`, the width the layout pass wrote for the frame (`FLOOR_VAR`) and the frame's `min-width`
+  are gone, side by side the frame is the window's height (`100vh`, not `max(100vh, 720px)`), and `shell.area()`
+  decides every mark on the window's own size; `FLOOR_WIDTH` only says where side by side is tried. **How a page that
+  has not moved keeps its floor:** the shell keeps none and no list of pages; what remains is the page's own code,
+  drawn as it writes it: its `--shep-panel-min` (which decides side by side and is never a draw floor) and, stacked,
+  any minimum its own content sets (a cell kept on one line, a table's columns), where the document scrolls sideways
+  around that page alone until it moves (LR3, LR4). Measured at first use, every page stacks at 640 and 320 CSS px
+  with no sideways scroll and is side by side at 1280 × 640 with the document still. **The header** (O1, LR2h's list):
+  the brand's reserved px width (`style.BRAND_WIDTH`) is its width as drawn (`--shep-brand-w`, the header pass's
+  measure), the brand takes a line of its own where one line cannot hold it with the area switch, the chips their
+  wrapped line whole where it cannot hold them beside Settings (`shep-chips-alone`, a chip's words wrapping there
+  instead of ending in an ellipsis), and the area switch, Settings,
+  the research tabs (`min-height` at the compact line height) and row 1 grow with their words; the chips' cap is
+  22.5rem and their words' line the compact line height. **G1:** one rule in `style.SHELL_CSS`, a select's option
+  list (Gradio's `.options`) drawn only while the focus is in its select (`:focus-within`): no script, no event, no
+  value or focus changed; Gradio's own `aria-expanded` is left as Gradio sets it. **The walk:** `open` waits for the
+  page to hold still before it clicks a tab (the header reflows with the window now), and `floor` holds every
+  window at its own size (frame no larger than the window, side by side no taller; no sideways document scroll; side
+  by side no document scroll; nothing fixed or sticky over half the window), `effective_size` and `at_floor` are gone,
+  and test_webui_shell.py's old 6817–6823 is `test_the_floor_rule_holds_every_window_at_its_own_size`. Regressions,
+  failing at `f660010`: `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height`,
+  `test_the_header_holds_its_words_at_the_browsers_doubled_text_size`,
+  `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select`,
+  `test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select`. The gate's lines before and after: LR1_FINDINGS,
+  "The LR2g lane".)*
 - **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
   theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
   browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted

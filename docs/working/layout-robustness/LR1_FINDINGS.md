@@ -434,3 +434,84 @@ kept. A test runner's limit, not a product line: under `pytest-xdist`, a test wh
 surrogate (`test_a_refused_read_is_listed_with_its_message_escaped_and_bounded[lone-surrogate]`, since its read's text
 is logged) stops the worker when it hands the report back, at `7c732fe` as after; run without `-n` it passes. The
 refused-read sites the recheck found outside `src/webui` and `src/api` are in PLAN §6, "Unexpected errors, as built".
+
+## The LR2g lane: the shell at 320 CSS px and in short windows, and G1 (wt/lr2g, 2026-12-08)
+
+*2026-12-08, on `wt/lr2g` from `f660010`. Chromium only, each test's verdict from one completed run; the evidence
+folder is the scratchpad's `evidence/lr2g/` (`README.txt`, `logs/`). PLAN §7, LR2g's note.*
+
+**What the lane owns** (this record's table "The gate findings left at the base, by root"): R1 (`region-nested` at
+1280 × 640), P2 (`page-sideways` below 864 CSS px: zoom 150 to 200 %, the 320 reflow), O1 (the brand over the area
+switch at doubled type), A4's LR2g part (Models at 1280 × 640) and G1 (`left-open`).
+
+**The regressions, each failing at `f660010` and passing after** (`test_webui_shell.py`; the base run is a
+`git archive` of `f660010` with the new tests and walk, `logs/run-base-regress.log`):
+
+| Test | At `f660010` | After |
+|---|---|---|
+| `test_the_shell_reflows_at_320_and_draws_a_short_window_at_its_own_height` (every page at first use; 1850 × 960 then 1280 × 640; zoom 200 % of 1850 × 960 and 1280 × 720; 400 %: 462 × 240, then 320 × 180) | 186 lines: R1 at 1280 × 640 (7 regions inside the page: Diagnosis' fields, Training's parameters, Fine-tune's form, Test's body, Settings' three bodies), the frame 720 px tall there and the document scrolling 80 px (14 `floor`), P2 on every page at 640 × 360, 462 × 240 and 320 × 180 (224, 402 and 544 px; 21 lines and their 42 `floor` lines), and the header and footer drawn past the window there (102 lines: Settings, the stage hint, the area switch, the chips, the research tabs, the footer) | passes |
+| `test_the_header_holds_its_words_at_the_browsers_doubled_text_size` (Chromium's own 32 px default size; Training and Diagnosis at 1850 × 960 and 1280 × 720) | 30 lines: O1, the brand drawn over "Diagnosis (clinical)" on both pages at both windows (4), and 26 words standing out of their boxes (the research tabs 10, the area switch 8, Settings 4, the chips 4) | passes |
+| `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select` (a bare Gradio 6.30 app with the shell's style sheet) | fails: both lists stay drawn after Tab leaves, and the second one takes the pointer's click meant for the first one's option | passes: no list drawn once Tab has left, the focus on the next control, no value changed, no change or select event; a pointer pick still one change and one select |
+| `test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select` (the gate's `left-open` on Fine-tune and Training at first use) | 4 lines (`#ft_dataset`, `#ft_run`, `#ft_checkpoint`, `#shep-train-dataset`) | passes |
+
+**The gate on the touched walks**, against the integration's lines (`integrate1/logs/lines-final.json`), generated ids
+and px counts normalised (the integration's `compare.py`):
+
+| Walk | Base | After | The lines that changed |
+|---|---|---|---|
+| the shared UI walk | 91 | 2 | G1's 89 `left-open` gone; the 2 left are G2's `tab-reach` (`shell.picked`, not this lane's) |
+| the acceptance sizes walk | 55 | 0 | G1's 55 gone; passes |
+| the read-only walk | 49 | 0 | G1's 49 gone; passes |
+| Diagnosis' two short-window walks | 5 | 0 | G1 on `#dx_reference_cohort` gone; both pass |
+| Datasets' build walk | 20 (16 G1, 4 `adjacency`) | 4 | G1's 16 gone; the 4 dimmed-list lines (LR4) are the base's. The first run also drew "Show it ›" between "Import package…" and its phrase at the running stop (2 lines); a second run of the worktree and a run of `f660010` with only G1's rule did not: run-to-run variance of that stop, the Datasets bar's root (A7/A8) |
+| Sources' view | 2 (G1) | 6 | G1's 2 gone; 6 `adjacency` it hid: Get and Add dimmed with nothing tied (the known "Datasets' controls" root, LR4). Reproduced: `f660010` with only G1's rule draws the same 6 |
+| the layout walk, first use | 88 | 92 | all at 1280 × 640, below |
+| the layout walk, empty | 148 | 151 | all at 1280 × 640, below |
+| the layout walk, configured | 83 | 87 | all at 1280 × 640, below |
+| the layout walk, read-only | 38 | 45 | all at 1280 × 640, below |
+| the Datasets states test (16 failing cases of 17; zero-operator passes, as at the base) | 487 | 430 | G1's 52 gone; at 1280 × 640, now drawn at its own height, 6 gone (Import package… and its phrase "not seen together" in three operator states; three `sliver` cuts of the evaluation preview's fields) and 1 new, a `sliver`: Sources' side body cuts "Details ›" at its edge (partial, read-only; LR2d's text-line cut). Every other line is the base's |
+| Models' views at 1280 × 640 and 320 × 180 (a scratch walk, `models_short.py`: 13 views, 26 stops) | not walked by this lane (LR1's pass-condition walk found R1 and A4 there) | 2 | no line of R1, P2 or `floor`; A4 gone (Export and its phrase seen together at M0_no_transfer); the 2 left are `adjacency`, A1 (M0_live_run) and A5 (X8_gone), LR3b's |
+
+**The layout walks' changed lines, every one at 1280 × 640.** The window is now drawn at its own height, the frame
+still and each area's region taking what is left, where at the base it was drawn 720 px tall and the walk measured the
+floor's layout. What a shorter region shows there is the page's, of roots this record already lists at other stops:
+`target-size` on Diagnosis' Explanations row (its neighbour differs: "Why Run Diagnosis is unavailable", "Change
+model…" or its read-only phrase in place of "Choose one in Settings › Data locations"; the base has the same row at
+1280 × 720), Fine-tune's start phrase meeting "More settings ▼", Test's "Deterministic execution" meeting its start
+phrase, Settings' "What each allocator does ▼" meeting "Automatic" (the base's 1366 × 768 kind), and `sliver`, a line
+a region's edge cuts (Test's body; read-only Settings' and Data locations' bodies: LR2d's text-line cut, each page's
+part in LR4, as at the integration). None is R1, P2, O1 or G1: the page does not scroll at 1280 × 640 (no
+`floor`, no `region-nested` in the regression walk).
+
+**Lines G1 hid** (a list left drawn lies over what is under it, and the walk judges no control under an open
+layer): Sources' Get and Add dimmed with nothing tied, reproduced on `f660010` with only G1's rule added
+(`logs/run-baseg1-srcbuild.log`).
+
+**The shell's own walks** (`test_webui_shell.py`): `test_no_header_element_covers_a_tab_at_any_width` (now to 640
+and 320), `test_the_wrapped_chips_sit_on_their_own_line_under_the_area_switch`,
+`test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit` (800 × 600 at its own width, 1280 × 640 at its own
+height), `test_one_layout_decision_at_every_size_and_back` and
+`test_the_floor_rule_reads_side_by_side_as_drawn_and_holds_the_claim` pass. The header test's first run found two
+defects of this lane's own header at 320 and 800 px with a chip as wide as its cap (its words cut short of the cap,
+then Settings' top under the chips' box): fixed in `03f6709` (the chips' words wrap on a line of their own, Settings
+below the chips' box) and passing after. `test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick` and the
+non-browser layer of the related files pass (`logs/nonbrowser1.log`, `nonbrowser3.log`).
+
+**Which code each run saw.** The shared, layout, page and Datasets walks ran on the worktree before its last header
+changes (`03f6709`: the chips' wrap on a line of their own, their one-line measure, Settings' place under them), which
+act only where one line cannot hold the chips beside Settings, a width none of those walks' windows reaches (1050 px and
+wider). The regressions and the header test ran on `03f6709`'s code.
+
+**Test-layer changes with the item.** The walk's `floor` rule holds every window at its own size (frame no larger
+than the window, side by side no taller; no sideways document scroll; side by side no document scroll; nothing fixed
+or sticky over half the window), its self-test is `test_the_floor_rule_holds_every_window_at_its_own_size`, and
+`effective_size` and `at_floor` are gone. The walk's `open` waits for the page to hold still before it clicks a tab,
+as its drawer opener does: the header now reflows with the window, and a click right after a resize from 320 × 180
+to 462 × 240 landed where the layout pass was about to move Settings from (the first run of the reflow regression).
+
+**Not run, limits.** Firefox. Real browser zoom (every zoom step is an equivalent window at that device scale; the
+32 px text is Chromium's own setting). The zoom steps of 150 and 175 % (their windows between 1280 and 640 CSS px wide,
+stacked at their own width under the same frame rule) are not among the regression's stops. LR1's pass-condition walk on the pilots under every condition (not part of the
+unit layer); the conditions this lane touches are walked by its regressions on every page at first use and, for
+Models, by the scratch walk above. `aria-expanded` stays as Gradio leaves it on a select whose list the rule hides
+(Gradio's own attribute; the list is drawn again as the select takes the focus).
