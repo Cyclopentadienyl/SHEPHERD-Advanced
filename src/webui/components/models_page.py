@@ -154,7 +154,6 @@ from src.evaluation.caveats import (
     TASK_NAMES,
     metric_text,
     mode_label,
-    mode_note,
     recorded_value_text,
     version_words,
 )
@@ -165,7 +164,7 @@ from src.webui.components.help import copy_button, help_button
 from src.webui.components.served_status import read_status, served_checkpoint_sha
 from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html, progress_on
-from src.webui.style import FIT_LEAST, SAYS_NOTHING, SIDE, STACK
+from src.webui.style import FIT_LEAST, SAYS_NOTHING, SEG_WHOLE, SIDE, STACK
 
 logger = logging.getLogger(__name__)
 
@@ -952,9 +951,8 @@ def records_block_html(views: Sequence[Mapping[str, Any]], contest: Mapping[str,
             parts.append('<p class="shep-mp-p">Dataset of every record below: '
                          f'{r.dataset_origin_html(next(iter(origins)))}.</p>')
         for mode, group in _by_mode(views):
-            note = mode_note(mode)
-            parts.append(f'<p class="shep-mp-p"><b>{r.e(mode_label(mode))}.</b>'
-                         + (f" {r.e(note)}" if note else "") + "</p>")
+            # The label and its caveat on the page (`renderers.mode_head_html`).
+            parts.append(f'<p class="shep-mp-p">{r.mode_head_html(mode, ".")}</p>')
             for view in group:
                 key = view.get("key")
                 state = contest.get(key_text(key)) if key else None
@@ -1036,12 +1034,14 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
     if not r.is_digest(sha):
         return "none: a new run"
     fingerprint = r.fingerprint_value(sha, what="parent fingerprint")
+    # The run's words by the shared units (LR3b, DR-6: drawn as plain text they broke inside the
+    # date at 320 CSS px, "2026-11-" / "28 10:15"): a date with its time parts only between them,
+    # each line's " · " the shared chain's separator (RV-B6), which no line starts with.
     if words is not None:
-        named = (f'<div>{r.e(words[1])}</div>'
-                 f'<div class="shep-sub">of run {r.e(words[0])}</div>')
+        named = (f'<div>{r.chain_html(*words[1].split(" · "))}</div>'
+                 f'<div class="shep-sub">of run {r.chain_html(*words[0].split(" · "))}</div>')
     else:
-        named = (f'<div>run {r.e(r.run_words(None, item.get("parent_run"), fit=False))}'
-                 '</div>')
+        named = f'<div>run {r.run_words_html(None, item.get("parent_run"))}</div>'
     state = (row or {}).get("parent_state")
     lineage = [g for g in (row or {}).get("lineage") or () if isinstance(g, Mapping)]
     if state == "recorded" and lineage:
@@ -1076,14 +1076,6 @@ def _recorded_files(generation: Mapping[str, Any]) -> str:
     return count + lines
 
 
-def _run_unit_html(layout: Any, run: Any) -> str:
-    """A run's words in a line of other words, its architecture and start time one unit
-    after the one separator the shell hides at a line's end (`renderers.SEP`): "disease ·
-    GATv2 2026-11-29 09:10" breaks before "GATv2", never inside that fact."""
-    head, sep, rest = r.run_words(layout, run, fit=False).partition(" · ")
-    return r.e(head) + (r.SEP + f'<span class="shep-nowrap">{r.e(rest)}</span>' if sep else "")
-
-
 def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str, Any]]) -> str:
     """**A parent not on this server, as a package import recorded it** (the
     Parent row's ``recorded`` state, `docs/working/packages/SPEC.md` I.4, I.6.4;
@@ -1101,7 +1093,7 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
     from src.webui.components import package_panel as pp
 
     nearest = lineage[0]
-    said = r.e(pp.NOT_HERE + ": ") + _run_unit_html(nearest.get("layout"), nearest.get("run"))
+    said = r.e(pp.NOT_HERE + ": ") + r.run_words_html(nearest.get("layout"), nearest.get("run"))
     dataset = nearest.get("dataset_fingerprint")
     if not r.is_digest(dataset):
         dataset_value = r.status_mark("neutral", r.NOT_RECORDED)
@@ -1119,7 +1111,7 @@ def recorded_parent_html(item: Mapping[str, Any], lineage: Sequence[Mapping[str,
     for generation in lineage[1:]:
         first = next((c for c in generation.get("checkpoints") or ()
                       if isinstance(c, Mapping)), {})
-        earlier.append(f'<div>{_run_unit_html(generation.get("layout"), generation.get("run"))}'
+        earlier.append(f'<div>{r.run_words_html(generation.get("layout"), generation.get("run"))}'
                        '</div>'
                        + (f'<div>{r.fingerprint_value(first.get("sha256"), what="recorded file digest")}'
                           '</div>' if r.is_digest(first.get("sha256")) else ""))
@@ -1510,12 +1502,13 @@ def family_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]]) -> st
     if recorded and family == item.get("parent_run"):
         return r.e(PARENT_FAMILY)
     if recorded:
-        said = r.e(pp.NOT_HERE + ": run ") + _run_unit_html(None, family)
+        said = r.e(pp.NOT_HERE + ": run ") + r.run_words_html(None, family)
         return r.status_mark("neutral", said, words_html=True)
-    return r.e(OWN_FAMILY if family == item.get("run")
-               else PARENT_FAMILY if family == item.get("parent_run")
-               and r.is_digest(item.get("parent_sha256"))
-               else f'run {r.run_words(None, family, fit=False)}')
+    if family == item.get("run"):
+        return r.e(OWN_FAMILY)
+    if family == item.get("parent_run") and r.is_digest(item.get("parent_sha256")):
+        return r.e(PARENT_FAMILY)
+    return f'run {r.run_words_html(None, family)}'
 
 
 def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
@@ -1544,8 +1537,10 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
     never a box of its own. With `files` (By family, the run's files the list
     draws, more than one: `detail_parts`), its run's saved files under the
     file, each other one picked from there, the one in use said
-    (`saved_files_html`, `in_use`). Its run directory, its whole fingerprint
-    and its parent's are one "Details ›" away (the skill's §5: the full
+    (`saved_files_html`, `in_use`). Its family, encoder and relation to the
+    paper (its lineage and recipe, so the records' line and "Test this model ›"
+    stay in view under the list: the owner's D1), its run directory, its whole
+    fingerprint and its parent's are one "Details ›" away (the skill's §5: the full
     provenance one click away; G3: the exact parent's digest read whole, not
     only copied), and so is why the parent is unavailable where the Parent row
     says only its first sentence (`renderers.first_sentence`). Model Facts' Task and Configuration
@@ -1578,13 +1573,20 @@ def identity_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]], *,
         rows += [("Operation", r.e(r.operation_words(item))),
                  ("Parent", parent_html(item, row, parent_words)),
                  *([("Settings changed", changes_html(item.get("parent_changes")))]
-                   if operation == "branch" else []),
-                 ("Family", family_html(item, row)),
-                 ("Encoder", r.e(r.architecture_label(item.get("encoder")))),
-                 ("Relation to the paper", relation)]
+                   if operation == "branch" else [])]
+        # Its lineage and recipe one "Details ›" away (the owner's D1, LR3b's DR-1): the
+        # family follows from the Parent row, the encoder is the title's architecture, and the
+        # relation to the paper's recipe can run to several lines; drawn in the list they put
+        # the records' line and "Test this model ›" under the region's edge at 1550 x 830.
+        lineage = [("Family", family_html(item, row)),
+                   ("Encoder", r.e(r.architecture_label(item.get("encoder")))),
+                   ("Relation to the paper", relation)]
+    else:
+        lineage = []
     rows.append(("Validation", r.e(r.validation_value(r.validation_figure(item),
                                                       read=r.record_read(item)))))
-    provenance = [("Run directory", r.ident_html(f"{architecture}/{run}") if architecture and run
+    provenance = [*lineage,
+                  ("Run directory", r.ident_html(f"{architecture}/{run}") if architecture and run
                    else unknown),
                   ("Whole fingerprint", r.fingerprint_value(sha, full=True, copy=False))]
     if item.get("record") == "model" and r.is_digest(item.get("parent_sha256")):
@@ -1969,7 +1971,7 @@ def create_models_page(ctx: Any) -> None:
             plain_html('<span class="shep-bar-lbl">Order</span>', elem_id="shep-mp-order-lbl")
             parts["order"] = gr.Radio(choices=ORDER_CHOICES, value=NEWEST, label="Order",
                                       show_label=False, interactive=False,
-                                      elem_id="shep-mp-order", elem_classes=["shep-seg"],
+                                      elem_id="shep-mp-order", elem_classes=["shep-seg", SEG_WHOLE],
                                       container=False)
             plain_html(help_button("models-ordering", "Order"), elem_id="shep-mp-order-i")
         parts["options"] = plain_html("", elem_id="shep-mp-options",
@@ -1977,7 +1979,7 @@ def create_models_page(ctx: Any) -> None:
         plain_html(PENDING_HTML, elem_id="shep-mp-pending", js_on_load=PENDING_JS,
                    elem_classes=["shep-bar-note"])
 
-    def foot() -> Any:
+    def body() -> Any:
         with gr.Column(elem_id="shep-mp-detail", elem_classes=["shep-mp-detail", "shep-edge"]) \
                 as column:
             parts["detail_hd"] = plain_html(detail_parts({}, {}, None, {})["header"],
@@ -1996,15 +1998,19 @@ def create_models_page(ctx: Any) -> None:
                                               js_on_load=r.TRIGGER_JS)
                 parts["usage"] = plain_html("", elem_id="shep-mp-usage", visible=False)
                 parts["results"] = rs.create_results_segment()
-        # Export with its workspace… beside Load; its own phrase beside it on the buttons' row
-        # while that row holds it on one line, else (and a longer line always) under Load's
-        # reason, from Export's edge (SPEC E.7's foot grid, `PAGE_CSS`: the shell's
-        # ``shep-beside-cell`` measure); the causes it shares with Load are Load's line's.
-        parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False, elem_id=me.EXPORT_ID,
-                                    scale=0)
-        parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS,
-                                          elem_classes=["shep-beside-cell"])
         return column
+
+    def foot() -> Any:
+        # Export with its workspace… after Load's group (SPEC E.7), one group of the foot's bar
+        # (`model_list.create_model_list`'s page foot): its own phrase beside it while one line
+        # holds both, else under it (``shep-beside``); the group moves under Load's whole where
+        # the line does not hold both. The causes it shares with Load are Load's line's.
+        with gr.Row(elem_classes=["shep-grp", "shep-mp-export-grp"]) as group:
+            parts["export"] = gr.Button(pp.EXPORT_MODEL, interactive=False,
+                                        elem_id=me.EXPORT_ID, scale=0)
+            parts["export_note"] = plain_html("", elem_id=me.NOTE_ID, js_on_load=r.TRIGGER_JS,
+                                              elem_classes=["shep-beside"])
+        return group
 
     def aside() -> Dict[str, Any]:
         parts["aside"] = me.build_aside()
@@ -2012,7 +2018,7 @@ def create_models_page(ctx: Any) -> None:
 
     with gr.Row(elem_classes=["shep-page", "shep-models"], equal_height=False):
         # The details' "Saved files" pick through the list's one selection.
-        handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot,
+        handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot, body=body,
                                        picks=lambda: [parts["detail_top"]], aside=aside,
                                        also_described=(me.EXPORT_ID,))
 
@@ -2335,7 +2341,6 @@ PAGE_CSS = f"""
 {_PAGE} {_LIST} > .shep-model-main > .shep-model-tools {{
   flex: none; background: none; border: 0; padding: 0 16px 8px !important; margin: 0 !important;
 }}
-{_PAGE} #shep-models-research-searchrow {{ --shep-grp-basis: 16rem; --shep-grp-min: 16rem; }}
 /* The "Applying …" line takes no room while nothing is pending (`PENDING_JS`). */
 {_PAGE} #shep-mp-pending:not(:has(.shep-mp-pending.shep-on)) {{ display: none !important; }}
 {_PAGE} .shep-mp-pending {{ font-size: var(--shep-key-size); }}
@@ -2349,54 +2354,37 @@ PAGE_CSS = f"""
    the browser's scroll anchoring would scroll the rows by what a pick takes away above it. */
 {_PAGE} #shep-models-research-rows:has(.shep-fam) {{ overflow-anchor: none; }}
 {_PAGE} #shep-models-research-facts {{ display: none !important; }}
-/* The detail's foot: Load, then why it is off (`model_list.load_reason_html`) on a row of its
-   own under it, then what Load does (the view's note, two sentences), each from the panel's
-   edge, at every width: a reason beside its button is one line or none (the layout rules'
-   "beside"), and Load's reasons ("disabled: choose a model in the list first.", a read-only
-   viewer's) need more than the line a detail column leaves beside Load (the sweep's L7: two
-   lines beside it at 1550, 1366 and 1280; V-RB2-4: never a squeezed column). */
+/* **The detail's foot** (`model_list.create_model_list`'s page foot; SPEC E.7): the detail, the
+   region that takes the panel's height, then the actions as the shared bar (``.shep-bar``: Load
+   with its reason one group, Export with its phrase another, each group moving to the next line
+   whole and each phrase beside its button while one line holds both, else under it), then what
+   Load does, the panel's last line. Nothing here places a button or a reason by itself (LR3b: the
+   page's grid areas and its own measure, ``shep-beside-cell``, deleted; under 200 % text Load and
+   "No usable GPU here" were drawn two grid rows apart). The bar's border marks the actions off
+   from the detail; its inset is the panel's, and its buttons line up on its lines' top (a field
+   bar's boxes line up on their bottom; here no label stands above a button). */
 {_PAGE} {_LIST} > .shep-model-foot {{
-  grid-area: foot; min-height: 0; display: grid !important; margin: 0 !important;
-  grid-template-columns: max-content max-content minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
-  grid-template-areas: "detail detail detail" "load export xbeside" "reason reason reason"
-                       ". xreason xreason" "note note note";
-  align-items: center; gap: 0 !important; padding: 0 0 12px !important;
+  grid-area: foot; min-height: 0; display: flex !important; flex-direction: column !important;
+  flex-wrap: nowrap !important; margin: 0 !important; gap: 0 !important; padding: 0 0 12px !important;
   background: var(--shep-panel); border: 1px solid var(--shep-border); border-radius: 10px;
 }}
-/* The foot's last line, whichever it is (Load, its reason or the note), keeps the panel's padding
-   from the bottom border: the foot pads its end, its lines only their tops (the sweep's L7 LOOK3:
-   the reason line sat 3-6 px from the border, the note alone padded under itself). */
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-detail {{ grid-area: detail; align-self: stretch; min-height: 0; gap: 0 !important; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-load {{ grid-area: load; justify-self: start; margin: 12px 0 0 16px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason {{ grid-area: reason; padding: 0 16px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-reason:has(.shep-reason) {{ padding-top: 8px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ grid-area: note; padding: 0 16px; }}
-/* Export with its workspace… beside Load (SPEC E.7), as wide as its words; its own line names it
-   alone (a cause Load shares is said once, by Load's line), so it is drawn by Export, never from
-   Load's edge (review UX-9): its reason's short phrase beside it, on the buttons' row, as
-   Datasets' footers draw theirs, while that row holds it on one line; else, as a longer line
-   always is, under Load's reason, from Export's edge, so Load's reason stays right under Load
-   (the shell's ``shep-beside-cell`` measure marks the phrase that would run past the foot:
-   ``data-shep-own-line``). *The integration's FS-1 and its review, 2026-12-02: in the cell
-   beside the buttons, "Needs a transfer folder" ran 56 to 76 px past the page's edge at 1550,
-   1366 and 1280 wide; drawn under Export instead, a line of Export's pushed Load's reason 30 to
-   50 px below Load, and the export row, 12 px wider than its cell, ran past the foot's edge.* */
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export {{ grid-area: export; justify-self: start; margin: 12px 0 0 12px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note {{
-  grid-area: xreason; padding: 0 16px 0 12px;
+{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-detail {{ flex: 1 1 auto !important; min-height: 0; gap: 0 !important; }}
+{_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts {{
+  flex: none !important; margin: 0 !important; padding: 12px 16px 0 !important; border-top: 1px solid var(--shep-border);
+  align-items: flex-start !important;
 }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-reason) {{ padding-top: 8px; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-mp-export-note:has(.shep-why-line):not([data-shep-own-line]) {{
-  grid-area: xbeside; align-self: center; padding: 12px 16px 0 12px;
-}}
+/* Load's group is as wide as Load where it starts, so Export keeps Load's line wherever the two
+   buttons fit: its reason adds no width of its own to the group (``contain: inline-size``, as
+   Training's facts slot) and takes the room the line leaves beside Load, on one line there, else
+   its own line under Load (the shell's ``besides()``). The foot then takes one line of buttons
+   at the owner's 1550 x 830 with no usable GPU, and "Test this model ›" stays in the detail's
+   view (the owner's D1; drawn as two groups a line each, the foot took 16 px more). */
+{_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts > .shep-model-load {{ --shep-grp-basis: auto; }}
+{_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts > .shep-model-load > .shep-beside {{ contain: inline-size; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ flex: none !important; padding: 0 16px; }}
+{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 8px; }}
 {_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}
-{_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 4px; }}
 {_PAGE} #shep-models-research-note .shep-note {{ display: block; max-width: var(--shep-measure); font-size: var(--shep-key-size); }}
-{_PAGE} {_LIST} > .shep-model-foot::after {{
-  content: ""; grid-row: 2; grid-column: 1 / -1; border-top: 1px solid var(--shep-border);
-  align-self: start; pointer-events: none;
-}}
 /* **The export aside** (SPEC E.7, `model_export`): in the foot's place while it is shown, the foot
    hidden, as the confirmation's box is drawn over it; a header, one scroll region and a footer. Its
    boxes stand on the form's edge, each box's info and lines close under it (8 px in a group, 16 px
@@ -2423,10 +2411,9 @@ PAGE_CSS = f"""
 {_PAGE} .shep-mp-aside-bd .shep-reason {{ margin: 0; }}
 {_PAGE} .shep-mp-aside-bd .shep-nb + .shep-reason {{ margin-top: var(--shep-space-2) !important; }}
 {_PAGE} .shep-mp-aside-bd .block.shep-html{SAYS_NOTHING} {{ display: none !important; }}
-{_PAGE} .shep-mp-aside-bd .shep-ds-words {{ min-width: 0 !important; }}
 {_PAGE} .shep-pk-box input[type="checkbox"] {{ order: -1; width: 18px; height: 18px; margin: 0; accent-color: var(--shep-accent); }}
 {_PAGE} .shep-pk-box input[type="checkbox"]:disabled {{ accent-color: var(--shep-grey-500); }}
-{_PAGE} .shep-mp-aside-ft {{ flex: none !important; padding: 12px 16px !important; border-top: 1px solid var(--shep-border); gap: 12px !important; }}
+{_PAGE} .shep-mp-aside-ft {{ flex: none !important; padding: 12px 16px !important; border-top: 1px solid var(--shep-border); }}
 {_PAGE} {_LIST} > .shep-model-confirm-box {{
   grid-area: foot; z-index: 3; min-height: 0; overflow: auto; margin: 0 !important;
   background: var(--shep-panel); border: 1px solid var(--shep-accent-100); border-radius: 10px;
@@ -2436,8 +2423,6 @@ PAGE_CSS = f"""
 {_PAGE} #shep-mp-detail-bd > * {{ flex-shrink: 0 !important; }}
 {_PAGE} #shep-mp-seg {{ overflow: visible !important; }}
 {_PAGE} #shep-mp-detail-hd .shep-panel-hd h2, {_PAGE} #shep-mp-hd .shep-panel-hd h2 {{ overflow-wrap: anywhere; }}
-{_PAGE} #shep-mp-controls.shep-mp-order-row {{ align-items: center !important; gap: 8px !important; flex-wrap: nowrap !important; }}
-{_PAGE} .shep-mp-order-row > * {{ flex: 0 0 auto !important; min-width: 0 !important; width: auto !important; }}
 {_PAGE} .shep-mp-back {{ display: none; }}
 {_PAGE} .shep-mp-hd-end {{ margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end;
   align-items: center; gap: 10px; }}
@@ -2477,11 +2462,12 @@ PAGE_CSS = f"""
    name wraps only after its " · " (`results_segment._name_html`).
    Compare's prose, JSON and reasons may break anywhere, so its long values
    never set its columns' widths; a number never breaks (a raw value split
-   mid-digit read as two numbers), nor does a run id between its hyphens
-   (`results_segment._run_id_html`). Five columns of raw values can be wider
-   than the panel: the table then scrolls sideways inside its own wrapper,
-   never the page, its Field column pinned at the left with the words of its
-   group and sub-heading rows (`shep-rs-pin`). A nested entry's row, named by
+   mid-digit read as two numbers), and a run id breaks only before its own
+   separators (`renderers.name_pieces_html`). Five columns of raw values can be wider
+   than the panel: the table then scrolls sideways inside the one shared table
+   frame (`.shep-tbl-wrap`, its form, cue, focus stop and identity pin the shell's
+   layout pass's: LR3b), never the page, the words of its group and sub-heading
+   rows kept in view (`shep-rs-pin`). A nested entry's row, named by
    its own words, sits one step in under the sub-heading that says its path
    (a plain cell styled as a heading, `results_segment.compare_html`). */
 {_PAGE} .shep-rs {{ gap: 12px !important; }}
@@ -2491,10 +2477,7 @@ PAGE_CSS = f"""
    acts on; Export's two choices as wide as their options, so Export follows them (the
    2026-11-22 check: a 318 px Export at the row's far end, under the choices' line). */
 {_PAGE} .shep-rs-row > .form:has(> fieldset.block) {{ flex: 0 1 auto !important; width: auto !important; }}
-{_PAGE} .shep-rs-wrap {{ margin: 0 !important; overflow-x: auto;
-  background: linear-gradient(to left, var(--shep-panel) 14px, transparent) right / 28px 100% no-repeat local,
-    linear-gradient(to left, rgba(20, 24, 40, .12), transparent) right / 14px 100% no-repeat scroll,
-    var(--shep-panel); }}
+{_PAGE} .shep-rs-wrap {{ margin: 0 !important; }}
 {_PAGE} .shep-rs-wrap + .shep-mp-p {{ margin-top: 16px; }}
 /* An empty Results segment (`results_segment.tables_html`): its paragraphs a paragraph apart,
    the command in a muted Ref line. */
@@ -2506,23 +2489,26 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-units {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-units + .shep-mp-p {{ margin-top: 16px; }}
 {_PAGE} .shep-rs-tbl td {{ overflow-wrap: break-word; vertical-align: top; }}
+/* A result's identity cell is as narrow as its widest unbreakable piece (its 12-hex fingerprint),
+   its time and fingerprint wrapping under its date (LR3b, EXEMPT-1): drawn one line wide it took
+   half its frame or more at 1280 x 720 in DejaVu Sans, so the frame could not pin it (the skill's
+   §2: under half) and a row scrolled sideways lost its name. A cell's 1px width asks the table for
+   its column's least width, which its content then sets. */
+{_PAGE} .shep-rs-tbl td.shep-rs-name {{ width: 1px; }}
 {_PAGE} .shep-rs-unread td {{ overflow-wrap: anywhere; vertical-align: top; }}
-/* Compare's cells break at a value's spaces and its tokens' own separators
-   only (B72-C4: `results_segment._breakable` puts a <wbr> after each), never
-   inside a token; a long value is one folded line until opened (`_fold`). */
+/* Compare's cells break at a value's spaces and before its tokens' own separators only (B72-C4;
+   the shared token pieces, `renderers.name_pieces_html` and `token_html`), never inside a token
+   but as their last resort; a long value is one folded line until opened (`_fold`). */
 {_PAGE} .shep-rs-cmp td {{ overflow-wrap: normal; word-break: normal; vertical-align: top; }}
-/* Compare is read row by row: 32 px rows (the skill's §8 floor), its Field column wide
-   enough for a setting's label on one line. */
+/* Compare is read row by row: 32 px rows (the skill's §8 floor). */
 {_PAGE} .shep-rs-cmp td, {_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ padding-top: 6px; padding-bottom: 6px; }}
-{_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ min-width: 12em; }}
 {_PAGE} .shep-rs-cmp td.shep-rs-same {{ color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-fold > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-fold[open] > summary {{ margin-bottom: 2px; }}
 {_PAGE} .shep-rs-cmp td.shep-num {{ white-space: nowrap; overflow-wrap: normal; }}
-{_PAGE} .shep-rs-cmp tbody th {{ position: static; }}
-{_PAGE} .shep-rs-cmp tbody th[scope="row"], {_PAGE} .shep-rs-cmp thead th:first-child {{ position: sticky; left: 0; box-shadow: inset -1px 0 0 var(--shep-border); }}
-{_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ top: auto; z-index: 1; }}
-{_PAGE} .shep-rs-cmp thead th:first-child {{ z-index: 2; }}
+/* A row's own header never sticks to the top as the header row does; the shared frame pins it at
+   the left while it takes less than half the frame (`data-shep-tbl-pin`, LR3b). */
+{_PAGE} .shep-rs-cmp tbody th {{ top: auto; }}
 {_PAGE} .shep-rs-cmp th[scope="row"] {{ text-align: left; font-weight: 400; color: var(--shep-text-2); background: var(--shep-panel); }}
 {_PAGE} .shep-rs-cmp tr.shep-rs-entry th[scope="row"] {{ padding-left: 22px; }}
 {_PAGE} .shep-rs-cmp tr.shep-rs-grp th {{ text-align: left; font-weight: 600; background: var(--shep-panel-2); padding-top: 6px; padding-bottom: 6px; }}
@@ -2536,20 +2522,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-cmp details.shep-rs-gfold > summary:hover .shep-rs-gmore {{ text-decoration: underline; }}
 {_PAGE} .shep-rs-cmp tr.shep-rs-sub td {{ text-align: left; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); line-height: inherit; padding: 12px 10px 4px; border-bottom: 0; }}
 {_PAGE} .shep-rs-cmp .shep-rs-pin {{ position: sticky; left: 10px; display: inline-block; }}
-/* Compare's sideways scroll cue at its top (`results_segment.SCROLL_CUE`): a line
-   and a bar of the table's width that scrolls with it, as the foot's scrollbar
-   does, shown only while the table is wider than the panel. */
-{_PAGE} .shep-rs-cue {{ display: flex; flex-direction: column; gap: 2px; margin: 0 0 2px; }}
-{_PAGE} .shep-rs-cue[hidden] {{ display: none; }}
-{_PAGE} .shep-rs-top {{ overflow-x: auto; overflow-y: hidden; }}
-{_PAGE} .shep-rs-top-w {{ height: 1px; }}
-{_PAGE} .shep-rs-cmp col.shep-rs-cfield {{ width: 14em; }}
-/* Compare in a box no taller than the region it is read in (B72-C3: 12,342 px tall, its sideways
-   scrollbar sat at its foot, out of reach mid-table): the table scrolls both ways inside it, its
-   sideways scrollbar at the box's foot in view whenever the box is, its header row (the shared
-   table's sticky header) on top. Side by side the box is as tall as the detail's body (a size
-   container); stacked, the window. */
-{_PAGE} .shep-rs-wrap:has(> .shep-rs-cmp) {{ overflow: auto; max-height: calc(100vh - 32px); }}
 /* A closed native disclosure in a Results cell, its summary a 24 px target that shows the
    keyboard focus (skill §10; the ring is the shell's, style.py). */
 {_PAGE} .shep-mp-fold > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; }}
@@ -2620,8 +2592,7 @@ PAGE_CSS = f"""
      so the panel itself never scrolls. */
   {_PAGE} {_LIST} > .shep-model-main {{ height: 100%; overflow-y: auto; }}
   {_PAGE} #shep-mp-detail {{ overflow: hidden; display: flex !important; flex-direction: column; flex-wrap: nowrap !important; }}
-  {_PAGE} #shep-mp-detail-bd {{ flex: 1 1 auto !important; overflow: auto !important; container-type: size; }}
-  {_PAGE} .shep-rs-wrap:has(> .shep-rs-cmp) {{ max-height: calc(100cqh - 24px); }}
+  {_PAGE} #shep-mp-detail-bd {{ flex: 1 1 auto !important; overflow: auto !important; }}
   /* The table's header sticks to the top of the region the rows scroll in. */
   {_PAGE} #shep-models-research-rows .shep-tbl-wrap {{ overflow: visible; }}
   /* The confirmation: its table scrolls inside, its buttons stay in view

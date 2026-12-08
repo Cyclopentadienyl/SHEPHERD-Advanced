@@ -627,7 +627,7 @@ def _kept_c_and_d_records(*more):
 def _table(raw, mode_label_text):
     """The records of the mode `mode_label_text` names: from its label's line
     (said once above them) to the next mode's, or the block's closing note."""
-    start = raw.index(f'<p class="shep-mp-p"><b>{e(mode_label_text)}.</b>')
+    start = raw.index(f'<p class="shep-mp-p"><b>{e(mode_label_text)}.')
     ends = [at for at in (raw.find('<p class="shep-mp-p"><b>', start + 1),
                           raw.find('<p class="shep-note">', start + 1)) if at > 0]
     return raw[start:min(ends)]
@@ -758,6 +758,37 @@ def test_a_mode_never_seen_before_is_shown_as_recorded_with_no_list_of_modes():
     assert "zz_new_metric@7 0.123456789" in _words(table) and "pooled_mrr 0.5" in _words(table)
     assert "Score semantics zz: a new score" in _words(table)
     assert raw.count('<p class="shep-mp-p"><b>') == 4 and len(_sections(raw)) == 4
+
+
+
+def test_a_described_measurements_caveat_stays_on_the_page_and_is_no_help_text(monkeypatch):
+    """LR3b finish, review RV-M1: the note of a described measurement (`caveats.mode_note`, a
+    caveat: "uncalibrated", "never called held out") had gone from Recorded results and Results'
+    table into an ⓘ only, which the skill's §9a (a caveat stays in the page where it applies) and
+    §7 (a bubble is never the only place for a must-know fact) do not allow. It stands after its
+    label on the page again, its words unchanged, in Recorded results and in Results' table
+    alike (`renderers.mode_head_html`), and no help text anywhere repeats it, so no help text is
+    drawn on the page (``help-on-page``, the walk's H1); a mode this build does not describe has
+    no note."""
+    from src.evaluation.caveats import MODE_RESULT_NOTES, mode_note
+    from src.webui.components import results_segment as rs
+    from tests.unit.test_evaluation_sidecar import registered_report
+    from tests.unit.test_webui_help import _dashboard_help
+
+    records = _kept_c_and_d_records((registered_report(), "f" * 64))
+    views = [mp.record_view(record) for record in records]
+    note = mode_note("disease")
+    raw = mp.records_block_html(views, {})
+    head = re.search(r'<p class="shep-mp-p"><b>[^<]*Disease[^<]*</b>([^<]*)</p>', raw)
+    assert head and html_lib.unescape(head.group(1)).strip() == note, raw
+    assert "data-help" not in head.group(0)
+    table = rs.protocol_table_html("disease", [], {})
+    assert note in html_lib.unescape(_text(table)) and "data-help" not in table.split("</p>")[0]
+    # Modes C and D: no note.
+    plain = mp.records_block_html(views[:2], {})
+    assert not any(n.split(". ")[0] in html_lib.unescape(_text(plain)) for n in MODE_RESULT_NOTES.values())
+    helps = _dashboard_help(monkeypatch)
+    assert not [k for k, text in helps.items() if any(n.split(". ")[0] in text for n in MODE_RESULT_NOTES.values())]
 
 
 def test_a_task_record_keeps_its_columns_and_shows_every_metric_one_click_away():
@@ -1562,7 +1593,7 @@ def test_the_load_note_is_one_sentence_and_the_confirmation_keeps_what_results_k
 _TEST_IN_VIEW_JS = r"""
 const { chromium } = require('playwright');
 const QUEUE_JS = __QUEUE_JS__;
-const [base, key, shots] = process.argv.slice(2);
+const [base, key, shots, family] = process.argv.slice(2);
 (async () => {
   const browser = await chromium.launch();
   const out = {};
@@ -1574,10 +1605,23 @@ const [base, key, shots] = process.argv.slice(2);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.click('#shep-tab-research-button', { timeout: 60000 });
     await page.click('#shep-page-models-button');
+    if (family) {
+      // By family, a search, and the run's node chosen (the design review's DR-1 view).
+      await page.click('#shep-mp-order label:has-text("By family")', { timeout: 30000 });
+      await page.waitForSelector('.shep-fam', { timeout: 30000 });
+      await idle();
+      await page.fill('#shep-models-research-search textarea, #shep-models-research-search input',
+                      family);
+      const node = page.locator(`button.shep-fam-body[data-run*="${key}"]`);
+      await node.waitFor({ state: 'visible', timeout: 30000 });
+      await idle();
+      await node.click();
+    } else {
     const row = page.locator(`#shep-models-research-rows tr[data-key="${key}"]`);
     await row.waitFor({ state: 'visible', timeout: 30000 });
     await idle();
     await row.click();
+    }
     await page.waitForFunction(() => document.querySelector('#shep-mp-records').innerText
       .includes('No recorded result yet'), null, { timeout: 30000 });
     await idle();
@@ -1618,6 +1662,34 @@ def test_test_this_model_is_in_view_with_a_row_chosen_at_1550(tmp_path, family):
     with served(create_gradio_app(), **mount_options()) as base:
         seen = run_node(_TEST_IN_VIEW_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
                         base[:-len("gradio_api")], file_key("alpha-disease"), str(shots))
+    for size, at in seen.items():
+        assert at["scrolled"] == 0, (size, at)
+        assert at["body"]["top"] <= at["act"]["top"] and at["act"]["bottom"] <= at["body"]["bottom"], (
+            size, at)
+        assert at["onTop"], (size, at)
+
+
+def test_test_this_model_is_in_view_with_a_fine_tune_chosen_by_family(tmp_path):
+    """The owner's D1 at the design review's DR-1 view (skipped without Node and Playwright):
+    Models By family, a search for "disease", the first disease fine-tune's node chosen (its
+    saved files, parent, family, encoder and recipe each a fact; no recorded result), at the
+    owner's 1550 x 830 and 1850 x 960: "Test this model ›" lies inside the detail body's
+    visible rect with the body unscrolled and nothing over it. Fails before (LR3b): the facts
+    rows ("Relation to the paper" three lines) put the records' segment and the action under
+    the body's edge at 1550 x 830."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.models_states import FT1, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    world = build_world(tmp_path / "world")
+    with served(create_gradio_app(), **mount_options()) as base, use_state("idle", world):
+        seen = run_node(_TEST_IN_VIEW_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
+                        base[:-len("gradio_api")], FT1, str(shots), "disease")
     for size, at in seen.items():
         assert at["scrolled"] == 0, (size, at)
         assert at["body"]["top"] <= at["act"]["top"] and at["act"]["bottom"] <= at["body"]["bottom"], (
@@ -1903,9 +1975,13 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     # which two files of one run share: review of B3), the dataset by its
     # relation, what the model is, and the Trainer's figure as a row (the
     # ops-wiring B3).
-    assert keys == ["Fingerprint", "File", "Dataset", "Kind", "Operation", "Parent", "Family",
-                    "Encoder", "Relation to the paper", "Validation"]
-    text = _text(ident)
+    assert keys == ["Fingerprint", "File", "Dataset", "Kind", "Operation", "Parent",
+                    "Validation"]
+    # Its lineage and recipe one "Details ›" away, first there (the owner's D1, LR3b's DR-1).
+    more = top[top.index('<details class="shep-more"'):]
+    assert re.findall(r'<dt class="shep-k[^"]*"[^>]*>([^<]*)', more)[:3] == [
+        "Family", "Encoder", "Relation to the paper"]
+    text = _text(top)
     assert "Disease" in text and "GATv2" in text
     # The operation in the shared tree's words, as the run's own row in the
     # list beside it says it: one spelling on the screen (it read "Finetune"
@@ -1934,7 +2010,7 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     # A shrunk test spec: each field that differs in words, its record path
     # its title (skill §5; the review of B0c named them by their paths).
     assert "differs in: " in text and "Encoder › Hidden" in text
-    assert '<span title="encoder.hidden">Encoder › Hidden</span>' in ident
+    assert '<span title="encoder.hidden">Encoder › Hidden</span>' in more
     assert "Configuration" not in top and ">Task<" not in top
     specless = mp.detail_parts(listing, data, _key(world, "model-05.pt"), ctl)["top"]
     ident = specless[specless.index('<dl class="shep-kv shep-mp-ident">'):]
@@ -1982,13 +2058,15 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
                                "2026-10-24 17:39"), (legacy, legacy)):
         long = mp.identity_html({**item, "family_id": run, "parent_run": run},
                                 {"parent_state": "listed"})
-        assert f"<div>run {words}</div>" in long and "· </span>listed here</div></dd>" in long, long
+        said = re.sub(r"<[^>]+>", "", long).replace("\xa0", " ")
+        assert f"run {words}" in said and "· </span>listed here</div></dd>" in long, long
         assert f'Family</dt><dd class="shep-v">{r.e(mp.PARENT_FAMILY)}</dd>' in long, long
         assert "…" not in long
         # A family root other than the parent's run is named whole.
         long = mp.identity_html({**item, "family_id": run, "parent_run": BASE_RUN},
                                 {"parent_state": "listed"})
-        assert f'Family</dt><dd class="shep-v">run {words}</dd>' in long, long
+        family = re.search(r'Family</dt><dd class="shep-v">(.*?)</dd>', long).group(1)
+        assert re.sub(r"<[^>]+>", "", family).replace("\xa0", " ") == f"run {words}", long
         assert "…" not in long
         assert len(r.run_words(None, run)) <= r.OPTION_CHARS and "…" in r.run_words(None, run)
     # The frozen-backbone control is a task model with a frozen graph
@@ -2007,10 +2085,11 @@ def test_the_detail_says_what_the_model_is_and_its_relation_to_the_paper(world, 
     html = mp.identity_html(branch, None)
     keys = re.findall(r'<dt class="shep-k[^"]*"[^>]*>([^<]*)', html)
     assert keys == ["Fingerprint", "File", "Dataset", "Kind", "Operation", "Parent",
-                    "Settings changed", "Family", "Encoder", "Relation to the paper",
-                    "Validation",
-                    # the run directory, the whole fingerprint and the parent's one
-                    # Details › away (G3: the exact parent's digest read whole)
+                    "Settings changed", "Validation",
+                    # its lineage and recipe (DR-1), the run directory, the whole fingerprint
+                    # and the parent's one Details › away (G3: the exact parent's digest read
+                    # whole)
+                    "Family", "Encoder", "Relation to the paper",
                     "Run directory", "Whole fingerprint", "Parent fingerprint"]
     assert mp.SAME_SETTINGS in _text(html)
     changed = {**branch, "parent_changes": {"seed": {"parent": 1, "new": 5},
@@ -3789,16 +3868,21 @@ def test_the_load_reason_has_room_beside_or_under_its_button_at_every_window(
     monkeypatch.setenv("SHEPHERD_DEPLOYMENT_MODE", "read-only")
     with served(create_gradio_app(), **mount_options()) as base:
         seen = run_node(_LOAD_REASON_JS, tmp_path, base[:-len("gradio_api")])
+    # The gate: the reason never over Load, and the foot's padding under it. Its width, its line
+    # count and which side of Load it takes at a named window are shapes, reported for visual review
+    # (LR3b, the PLAN's §5.2 and LR1_PINS: a px width and a line count are no pass line, LR-S2).
+    from tests.fixtures.review import visual_review
+
+    shapes = []
     for size, at in seen.items():
         load, reason = at["load"], at["reason"]
         apart = reason["left"] >= load["right"] or reason["top"] >= load["bottom"]
-        assert apart and reason["width"] >= 200 and at["lines"] <= 3, (size, at)
-    phone = seen["1280x720"]
-    assert phone["reason"]["top"] >= phone["load"]["bottom"], phone
-    for size, at in seen.items():
-        beside = at["reason"]["top"] < at["load"]["bottom"]
-        assert not beside or at["lines"] == 1, (size, at)
+        assert apart, (size, at)
         assert at["under"] >= at["pad"] - 0.5, (size, at)
+        beside = reason["top"] < load["bottom"]
+        shapes.append(f"{size}: the reason {'beside' if beside else 'under'} Load, "
+                      f"{round(reason['width'])} px wide, {at['lines']} line(s)")
+    visual_review("shape-pin", "Models' Load reason, read-only", shapes)
     # R-WHY (the owner's D6; S1C-7): the phrase beside 🔒 Load names it (``data-for``) and the
     # dimmed Load is described by the phrase (``aria-describedby``, set by the shell's head
     # script). Fails before: the phrase had no data-for and the Load no description.
@@ -3956,14 +4040,10 @@ def test_the_load_note_is_a_row_under_load_and_results_actions_follow_their_fiel
     wide as its words, on the boxes' bottom line) and Export's two choices as
     wide as their options, so the button follows them."""
     css = mp.PAGE_CSS
-    # The package round's P5-M: Export with its workspace… stands beside Load (two buttons,
-    # no message between them); Load's reason is still a row of its own right under them,
-    # Export's own phrase beside Export while the buttons' row holds it, else, as a longer line
-    # of its own always is, under Load's reason from Export's edge (review UX-9; the
-    # integration's FS-1 and its review, 2026-12-02: never between Load and Load's reason).
-    assert ('grid-template-areas: "detail detail detail" "load export xbeside" '
-            '"reason reason reason"\n                       ". xreason xreason" '
-            '"note note note";') in css
+    # LR3b: the foot's actions are the shared bar (Load with its reason, Export with its phrase,
+    # each a group; `test_webui_models_export.py::test_the_foot_is_the_shared_bar_and_the_aside_hides_it`),
+    # what Load does a row of the foot's own after the bar; no grid of the page's places them.
+    assert "grid-template-areas" not in css[css.index("The detail's foot"):css.index("The export aside")]
     assert "@media" not in css and "@container" not in css
     assert ".shep-rs-row > .form:has(> fieldset.block) { flex: 0 1 auto !important;" in css
     from src.webui.components import results_segment as rs
@@ -3993,6 +4073,33 @@ def test_an_empty_results_segment_says_what_will_appear_and_keeps_its_command_in
     assert '<p class="shep-rs-ref">Ref: <code class="shep-tok">' in html
 
 
+#: A function of the page (a selector -> what it finds): an element's words drawn whole where the
+#: reader sees them (LR3b review, RV-B1 and RV-B3), brought into view first: the box of its words
+#: (a range over its text), the box of the block that holds it, and whether the element is the one
+#: on top at points across its words (another control drawn over them answers otherwise).
+_WORDS_WHOLE_JS = r"""((sel) => {
+  const el = document.querySelector(sel);
+  if (!el) { return null; }
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const range = document.createRange(); range.selectNodeContents(el);
+  const w = range.getBoundingClientRect();
+  const holder = el.closest('.block') || el.parentElement, h = holder.getBoundingClientRect();
+  const onTop = [0.05, 0.5, 0.95].map((f) => {
+    const hit = document.elementFromPoint(w.left + w.width * f, w.top + w.height / 2);
+    return !!hit && el.contains(hit); });
+  return { text: el.textContent, words: [w.left, w.right], holder: [h.left, h.right],
+           clipped: holder.scrollWidth > holder.clientWidth + 1, onTop };
+})"""
+
+
+def _assert_words_whole(at, size):
+    """`_WORDS_WHOLE_JS`'s reading: the words inside the block that holds them, nothing over them,
+    and that block cutting nothing."""
+    assert at is not None, size
+    assert at["holder"][0] - 0.5 <= at["words"][0] and at["words"][1] <= at["holder"][1] + 0.5, (size, at)
+    assert all(at["onTop"]) and not at["clipped"], (size, at)
+
+
 #: Models at first use (no workspaces folder), By family chosen, at each window: the search
 #: box, Clear, the Order group and the notes, as drawn.
 _FIRST_USE_TOOLS_JS = r"""
@@ -4015,21 +4122,36 @@ const QUEUE_JS = __QUEUE_JS__;
   }, null, { timeout: 30000 });
   await idle();
   const out = {};
-  for (const [w, h] of [[1536, 864], [1366, 768], [1280, 720]]) {
+  for (const [w, h] of [[1536, 864], [1366, 768], [1280, 720], [320, 568]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     out[`${w}x${h}`] = await page.evaluate(() => {
       const q = (s) => document.querySelector(s);
+      // A button's drawn form: its border's width and style, its corners, padding and type (LR3b,
+      // DR-13); not its colours, which say its state (a dimmed Load is grey), nor its height, which
+      // its words' lines set where they wrap.
+      const look = (e) => { const c = getComputedStyle(e);
+        return [c.borderTopWidth, c.borderTopStyle, c.borderTopLeftRadius, c.paddingLeft, c.paddingTop,
+                c.fontSize, c.fontWeight]; };
+      const clearBtn = q('#shep-models-research-search-clear');
       const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
       const input = q('#shep-models-research-search input, #shep-models-research-search textarea');
       const shown = (e) => !!e && e.getClientRects().length > 0 && (e.innerText || '').trim() !== '';
       return { input: box(input), floor: parseFloat(getComputedStyle(input).minWidth) || 0,
-               clear: box(q('#shep-models-research-search-clear')),
+               clear: box(clearBtn), clearLook: look(clearBtn),
+               peers: [...document.querySelectorAll('#shep-page-models button.secondary')]
+                 .filter((b) => b !== clearBtn && b.getClientRects().length > 0).map(look),
                search: box(q('#shep-models-research-searchrow')), order: box(q('#shep-mp-controls')),
                panel: box(q('#shep-page-models .shep-model-main')),
                note: shown(q('#shep-mp-options')),
                notices: document.querySelectorAll('#shep-page-models [data-notice="workspaces_root"]').length,
-               detail: (q('#shep-mp-detail-top') || {}).innerText || '' };
+               detail: (q('#shep-mp-detail-top') || {}).innerText || '',
+               page: document.documentElement.scrollWidth, window: innerWidth,
+               // Order's labels each drawn whole, never ended in an ellipsis (LR3b).
+               orderCut: [...document.querySelectorAll('#shep-mp-order label span')]
+                 .filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent),
+               // The group's own label, "Order" (LR3b review, RV-B1), last: it is brought into view.
+               barLabel: __BAR_LABEL__('#shep-mp-controls .shep-bar-lbl') };
     });
   }
   console.log(JSON.stringify(out));
@@ -4048,7 +4170,11 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
     own that never overlaps the search group (beside it or under it, whole),
     both inside the panel; no "Not ordered" note (there is no list to order);
     the workspaces folder's notice once, as the list's empty state; Details
-    says there is nothing to select. Fails before the sweep's L4 lane."""
+    says there is nothing to select. Fails before the sweep's L4 lane. LR3b (DR-13): at 320 x 568
+    too Clear stays beside the box (it dropped alone under a full-width box), and it is drawn as
+    the page's other secondary buttons are (it was a small near-borderless chip). LR3b review,
+    RV-B1: the group's label "Order" is drawn whole and on top at every point of its words (at
+    320 x 568 its block shrank to 15 px and the segmented control covered "der")."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -4059,8 +4185,8 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
     monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
     operator_request(monkeypatch)
     with served(create_gradio_app(), **mount_options()) as base:
-        seen = run_node(_FIRST_USE_TOOLS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
-                        base[:-len("gradio_api")])
+        seen = run_node(_FIRST_USE_TOOLS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+                        .replace("__BAR_LABEL__", _WORDS_WHOLE_JS), tmp_path, base[:-len("gradio_api")])
     for size, at in seen.items():
         box, clear, search, order, panel = at["input"], at["clear"], at["search"], at["order"], at["panel"]
         assert at["floor"] > 0 and box["width"] >= at["floor"] - 0.5, (size, at)
@@ -4072,6 +4198,233 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
             assert panel["left"] - 0.5 <= part["left"] and part["right"] <= panel["right"] + 0.5, (size, at)
         assert not at["note"] and at["notices"] == 1, (size, at)
         assert mp.DETAIL_NOTHING in at["detail"], (size, at)
+        assert at["peers"] and at["clearLook"] in at["peers"], (size, at)
+        # Nothing of the page scrolls sideways (LR3b: at 320 x 568 the foot's Load and Export,
+        # max-content columns, made the page 412 px wide).
+        assert at["page"] <= at["window"], (size, at)
+        assert at["orderCut"] == [], (size, at)
+        _assert_words_whole(at["barLabel"], size)
+
+
+#: Models By family, a search, a fine-tune chosen, its Results with two results chosen and
+#: Compared, at each window: the group label "Order", Compare's chosen chips and its "Differences
+#: only" as drawn (`_WORDS_WHOLE_JS`).
+_CHOOSER_JS = r"""
+const { chromium } = require('playwright');
+const fs = require('fs');
+const QUEUE_JS = __QUEUE_JS__;
+const WHOLE = __WORDS_WHOLE__;
+// Models By family, the run's disease fine-tune chosen (the detail and its foot drawn).
+const reach = async (page, base, run) => {
+  await page.addInitScript(QUEUE_JS);
+  const idle = () => page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 30000 });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  // The page by its tab buttons, pressed by script: at 200 % text the header's compact
+  // navigation holds them behind its menu (LR2i); where they go is not this test's.
+  for (const tab of ['#shep-tab-research-button', '#shep-page-models-button']) {
+    await page.waitForSelector(tab, { state: 'attached', timeout: 60000 });
+    await page.evaluate((sel) => document.querySelector(sel).click(), tab);
+  }
+  await page.waitForSelector('#shep-mp-order input[value="family"]:not([disabled])', { timeout: 60000 });
+  await idle();
+  await page.click('#shep-mp-order label:has(input[value="family"])');
+  await page.waitForSelector('.shep-fam', { timeout: 30000 });
+  await idle();
+  await page.fill('#shep-models-research-search textarea, #shep-models-research-search input', 'disease');
+  const node = page.locator(`button.shep-fam-body[data-run*="${run}"]`);
+  await node.waitFor({ state: 'visible', timeout: 30000 });
+  await idle();
+  await node.click();
+  await page.waitForSelector('#shep-mp-records [data-act="test"]', { timeout: 30000 });
+  await idle();
+  return idle;
+};
+// The foot's buttons and their words, each as [left, top, right, bottom] (null when not drawn).
+const FOOT = () => {
+  const rect = (e) => { if (!e || !e.getClientRects().length) { return null; }
+    const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; };
+  return { load: rect(document.querySelector('#shep-models-research-load')),
+    reason: rect(document.querySelector('#shep-models-research-reason:has(.shep-reason)')),
+    export: rect(document.querySelector('#shep-mp-export')),
+    phrase: rect(document.querySelector('#shep-mp-export-note:has(.shep-reason)')) };
+};
+(async () => {
+  const [base, run, profile] = [process.argv[2], process.argv[3], process.argv[4]];
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1550, height: 830 }, deviceScaleFactor: 1 })).newPage();
+  const idle = await reach(page, base, run);
+  await page.click("#shep-mp-seg label:has(input[value='results'])");
+  await page.waitForSelector('.shep-rs-tbl', { timeout: 30000 });
+  await idle();
+  await page.click('#shep-rs-chosen input');
+  await page.click('[role="option"] >> nth=0');
+  await idle();
+  await page.click('#shep-rs-chosen input');
+  await page.click('[role="option"]:not([aria-selected="true"]) >> nth=0');
+  await idle();
+  await page.click('#shep-rs-tables');
+  await page.waitForSelector('#shep-rs-compare table', { timeout: 30000 });
+  await idle();
+  const out = {};
+  for (const [w, h] of [[320, 568], [640, 720], [1050, 1100], [1550, 830]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await idle();
+    out[`${w}x${h}`] = await page.evaluate(([whole, footRead]) => {
+      const read = eval(whole);
+      const order = read('#shep-mp-controls .shep-bar-lbl');
+      const differences = read('#shep-rs-differences label span:not(:empty)');
+      const chosen = document.querySelector('#shep-rs-chosen'), c = chosen.getBoundingClientRect();
+      const chips = [...chosen.querySelectorAll('.token')].map((t) => { const r = t.getBoundingClientRect();
+        return [r.left, r.right]; });
+      // The Order group's items: in its stacked form each starts on the group's edge.
+      const edge = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left, r.top, r.bottom]; };
+      const group = document.querySelector('#shep-mp-controls'), gs = getComputedStyle(group);
+      const items = { group: group.getBoundingClientRect().left + parseFloat(gs.paddingLeft),
+                      label: edge('#shep-mp-order-lbl'), seg: edge('#shep-mp-order'), info: edge('#shep-mp-order-i') };
+      // RV-B2: each label of the detail's segmented control whole, inside its segment and the window.
+      const segCut = [...document.querySelectorAll('#shep-mp-seg label span')].filter((x) => x.getClientRects().length)
+        .map((x) => { const r = document.createRange(); r.selectNodeContents(x); const q = r.getBoundingClientRect();
+          return { text: x.textContent, cut: x.scrollWidth > x.clientWidth + 1, right: q.right,
+                   label: x.closest('label').getBoundingClientRect().right }; })
+        .filter((x) => x.cut || x.right > innerWidth + 0.5 || x.right > x.label + 0.5);
+      // The E.7 foot (LR3b): each button with its words, and whether a button's words wrap while
+      // the bar's line would hold them on one (LR2c: a button wraps only where no line holds it).
+      const rect = (e) => { if (!e || !e.getClientRects().length) { return null; }
+        const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; };
+      // The line the actions stand on: the foot's bar (the foot itself before it was one).
+      const bar = document.querySelector('.shep-model-foot .shep-model-acts') || document.querySelector('.shep-model-foot');
+      const barRoom = bar.clientWidth - parseFloat(getComputedStyle(bar).paddingLeft) - parseFloat(getComputedStyle(bar).paddingRight);
+      const wraps = (b) => { const r = document.createRange(); r.selectNodeContents(b);
+        const tops = new Set([...r.getClientRects()].filter((q) => q.width > 0.5).map((q) => Math.round(q.top)));
+        const kept = b.style.whiteSpace; b.style.whiteSpace = 'nowrap'; const one = b.scrollWidth; b.style.whiteSpace = kept;
+        return tops.size > 1 && one <= barRoom; };
+      const foot = { ...eval(footRead)(),
+        wrapped: ['#shep-models-research-load', '#shep-mp-export'].filter((s) => wraps(document.querySelector(s))) };
+      // N1: the chosen results' own typing box (Gradio's ``.secondary-wrap``) beside its chips, and
+      // a text box's floor (``--shep-input-floor``) and the select's room, read in this page.
+      const box = chosen.querySelector('.wrap-inner > .secondary-wrap'), wrapIn = chosen.querySelector('.wrap-inner');
+      const probe = document.createElement('div'); probe.style.width = 'var(--shep-input-floor)'; wrapIn.appendChild(probe);
+      const typing = { box: box.getBoundingClientRect().width, floor: probe.getBoundingClientRect().width,
+                       room: wrapIn.clientWidth };
+      probe.remove();
+      return { order, differences, chosen: [c.left, c.right], chips, items, segCut, foot, typing,
+               chosenClipped: chosen.scrollWidth > chosen.clientWidth + 1,
+               page: document.documentElement.scrollWidth, window: innerWidth };
+    }, [WHOLE, FOOT.toString()]);
+  }
+  await browser.close();
+  // The foot at 1280 x 720 with the browser's text at 200 % (its profile's default font size, as
+  // the LR1 walk's text-200 sets it; Chromium's full build reads it headless): Load and its reason
+  // seen together, Export never between them (LR3b, the E.7 foot: the page's grid drew "No usable
+  // GPU here" two rows under Load there).
+  fs.mkdirSync(`${profile}/Default`, { recursive: true });
+  fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ webkit: { webprefs: {
+    default_font_size: 32, default_fixed_font_size: 26 } } }));
+  const big = await chromium.launchPersistentContext(profile, { viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 1, channel: 'chromium', headless: true, env: { ...process.env, TMPDIR: '/tmp' } });
+  const p2 = big.pages()[0] || await big.newPage();
+  await reach(p2, base, run);
+  // Brought into view (centred in every region that scrolls it), is the other seen too?
+  const together = (pair) => p2.evaluate(([sa, sb]) => {
+    const a = document.querySelector(sa), b = document.querySelector(sb);
+    a.scrollIntoView({ block: 'center' });
+    const q = b.getBoundingClientRect();
+    let top = 0, bottom = innerHeight;
+    for (let n = b.parentElement; n; n = n.parentElement) {
+      const st = getComputedStyle(n);
+      if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight) {
+        const r = n.getBoundingClientRect(); top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
+    }
+    return q.height > 0 && q.top >= top - 0.5 && q.bottom <= bottom + 0.5;
+  }, pair);
+  const LOAD = '#shep-models-research-load', REASON = '#shep-models-research-reason .shep-reason';
+  const seenWith = { reasonFromLoad: await together([LOAD, REASON]), loadFromReason: await together([REASON, LOAD]) };
+  out.text200 = await p2.evaluate((footRead) => ({ ...eval(footRead)(),
+    medium: parseFloat(getComputedStyle(document.documentElement).fontSize) }), FOOT.toString());
+  out.text200.seenWith = seenWith;
+  await big.close();
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+
+def _tied(button, words):
+    """A button's words beside it on its line, or under it from its edge ([l, t, r, b] boxes)."""
+    beside = words[0] >= button[2] - 0.5 and words[1] < button[3] and words[3] > button[1]
+    under = words[1] >= button[3] - 0.5 and abs(words[0] - button[0]) <= 0.5
+    return beside or under
+
+def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser(tmp_path):
+    """LR3b review (skipped without Node and Playwright), Models By family, a disease fine-tune
+    chosen, two of its results chosen and Compared, at 320 x 568, 640 x 720 and 1550 x 830.
+    RV-B1: the bar group's label "Order" is whole and on top at every point of its words (at 320
+    its block shrank to 15 px and the segmented control covered "der"). RV-B3: each chosen chip
+    lies inside the select and the select cuts nothing, and "Differences only" is whole inside its
+    block (at 320 its chips ran under the select's edge and the checkbox read "Differen" in a box
+    that scrolled sideways); the page never scrolls sideways. Where the Order group stacks, each of its
+    items starts on the group's edge (they were centred in it at 320). RV-B2: every label of the
+    detail's segmented control is whole, inside its segment and the window (at 320 "Recorded results
+    · 1 (1 where …" ended in an ellipsis past the window). LR3b's E.7 foot: each button's words
+    beside it or under it from its edge, Export's group never between Load and its reason, and no
+    button's words wrapping while the bar's line holds them (the page's grid squeezed Load and
+    Export into columns narrower than their words at 320). Review RV-M4 (LR3b finish): the foot at
+    1280 x 720 with the browser's text at 200 % keeps Load and "No usable GPU here" tied and seen
+    together, either brought into view (the page's grid drew them two rows apart there); at
+    1050 x 1100 the chosen results' typing box keeps a text box's room (N1: it was 7.9 "0")."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.models_states import FT1, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    world = build_world(tmp_path / "world")
+    with served(create_gradio_app(), **mount_options()) as base, use_state("idle", world):
+        seen = run_node(_CHOOSER_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+                        .replace("__WORDS_WHOLE__", json.dumps(_WORDS_WHOLE_JS)), tmp_path,
+                        base[:-len("gradio_api")], FT1, str(tmp_path / "text200"))
+    # The E.7 foot at 200 % text (review RV-M4): the browser's text doubled, Load and its reason
+    # tied, Export's group never between them.
+    big = seen.pop("text200")
+    assert big["medium"] >= 31.5, big
+    assert big["reason"] and _tied(big["load"], big["reason"]), big
+    assert big["seenWith"] == {"reasonFromLoad": True, "loadFromReason": True}, big
+    after = big["export"][0] >= big["reason"][2] - 0.5 and big["export"][1] < big["reason"][3]
+    assert after or big["export"][1] >= big["reason"][3] - 0.5, big
+    for size, at in seen.items():
+        _assert_words_whole(at["order"], size)
+        _assert_words_whole(at["differences"], size)
+        assert at["differences"]["text"].strip() == "Differences only", (size, at)
+        assert len(at["chips"]) == 2 and not at["chosenClipped"], (size, at)
+        for left, right in at["chips"]:
+            assert at["chosen"][0] - 0.5 <= left and right <= at["chosen"][1] + 0.5, (size, at)
+        assert at["page"] <= at["window"], (size, at)
+        assert not at["segCut"], (size, at["segCut"])
+        # N1 (review RV-M4): the chosen results' typing box keeps a text box's room beside its
+        # chips, or the whole select's room on a line of its own (at 1050 x 1100 it was 7.9 "0").
+        typing = at["typing"]
+        assert typing["box"] >= min(typing["floor"], typing["room"]) - 0.5, (size, typing)
+        # The E.7 foot on the shared bar (LR3b): each button's words beside it on its line or
+        # under it from its edge; Export's group never between Load and its reason; no button's
+        # words wrap while the bar's line holds them (at 320 the page's grid squeezed Load and
+        # Export into columns narrower than their words).
+        foot = at["foot"]
+        assert not foot["wrapped"], (size, foot)
+        for button, words in (("load", "reason"), ("export", "phrase")):
+            if foot[words]:
+                assert _tied(foot[button], foot[words]), (size, button, foot)
+        if foot["reason"]:
+            after = foot["export"][0] >= foot["reason"][2] - 0.5 and foot["export"][1] < foot["reason"][3]
+            assert after or foot["export"][1] >= foot["reason"][3] - 0.5, (size, foot)
+        # Where the Order group stacks (its label on a line above its control), every item starts
+        # on the group's edge, one a line, never centred in it (LR3b review: the bar label's
+        # centring rule held in the stacked form too, "Order" and its ⓘ mid-line at 320).
+        items = at["items"]
+        if items["label"][2] <= items["seg"][1] + 0.5:
+            for part in ("label", "seg", "info"):
+                assert abs(items[part][0] - items["group"]) <= 0.5, (size, part, items)
 
 
 #: Newest first at a laptop's window and a wide column: the tree's frame, its optional
@@ -4189,20 +4542,24 @@ def test_the_tree_drops_its_optional_columns_before_it_scrolls_sideways_in_a_bro
         seen = run_node(_OPTIONAL_COLUMNS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
                         base[:-len("gradio_api")])
     laptop, column = seen["1366x768"], seen["1440x1600"]
-    for size in ("1850x960", "1550x830"):
-        owner = seen[size]
-        assert owner["layout"] == "side" and owner["drawn"] == 3 and owner["sideways"] <= 0, (size, owner)
-    # The sweep's L7 check (D13): at the owner's largest window a count's words in its place
-    # read as one line ("recorded" / "epoch 4" doubled the row while Model had room); where
-    # they would cost the table its columns (1550 x 830) they wrap and every column stays.
-    assert seen["1850x960"]["epochs"] and set(seen["1850x960"]["epochs"]) == {1}, seen["1850x960"]
-    for size in ("1850x960", "1550x830", "1366x768"):
-        assert seen[size]["list"] >= seen[size]["detail"], (size, seen[size])
+    # The gate: at every window nothing scrolls sideways, Model, Task and Operation are drawn, and
+    # each optional column is drawn whole or dropped whole (its fact one "Details ›" away). Which
+    # window draws how many optional columns, and a count's words on one line at 1850 x 960, are
+    # shapes, reported for visual review (LR3b, the PLAN's §5.2 and LR1_PINS: "every fact
+    # reachable" stays the gate's).
+    from tests.fixtures.review import visual_review
+
+    shapes = []
+    for size in ("1850x960", "1550x830", "1366x768", "1440x1600"):
+        at = seen[size]
+        assert at["sideways"] <= 0, (size, at)
+        assert at["heads"][:3] == ["Model", "Task", "Operation"] and at["drawn"] in (0, 3), (size, at)
+        assert at["heads"][3:] == (at["optional"] if at["drawn"] else []), (size, at)
+        shapes.append(f"{size}: {at['layout']}, {at['drawn']} of the optional columns drawn, "
+                      f"list {at.get('list')} px, details {at.get('detail')} px")
     assert laptop["optional"] == ["Epochs", "Files", "Fingerprint"] == column["optional"], seen
-    assert laptop["layout"] == "side" and laptop["sideways"] <= 0, laptop
-    assert laptop["heads"][:3] == ["Model", "Task", "Operation"] and laptop["drawn"] in (0, 3), laptop
-    assert laptop["heads"][3:] == (laptop["optional"] if laptop["drawn"] else []), laptop
-    assert column["layout"] == "stack" and column["drawn"] == 3 and column["sideways"] <= 0, column
+    shapes.append(f"1850x960: a count's words on {sorted(set(seen['1850x960'].get('epochs') or []))} line(s)")
+    visual_review("shape-pin", "Models' tree, optional columns", shapes)
     wide, mid = seen["chosen 1850x960"], seen["chosen 1550x830"]
     assert wide["fits"] and wide["drawn"] == 3 and wide["sideways"] <= 0, wide
     for size, chosen in (("1850x960", wide), ("1550x830", mid)):
@@ -4751,19 +5108,19 @@ def test_what_the_graph_is_sized_from_ignores_folds_picks_and_the_model_in_use(f
     assert tokens(search="ext-5")[0] != plain[0]        # a search draws another graph
 
 
-def test_a_node_keeps_its_start_time_whole_and_its_arrow_names_its_child_runs(family):
-    """P3 of the interaction review: a node's start time is one unbreakable
-    "date time" (a narrow node never leaves "00:00" alone on a line); the
-    arrow's name says what it shows or hides, its child runs counted
-    (``aria-expanded`` saying which)."""
+def test_a_nodes_start_date_and_time_never_break_inside_and_its_arrow_names_its_child_runs(family):
+    """P3 of the interaction review: a node's architecture and start time read as one fact
+    ("GATv2 2026-11-01 00:00") whose date and time each never break inside, parting only between
+    them where no line holds both (LR-D1; LR3b retired the tree's own ``nowrap`` copy for the
+    shared units, and its review's RV-B5 asks for that relation, not the markup); the arrow's
+    name says what it shows or hides, its child runs counted (``aria-expanded`` saying which)."""
     from tests.fixtures.family_world import run_key
 
     listing, view = _family_view()
     html = ml.list_html(listing, None, ml.PRESETS["research"], view=view, fold={})
     base = _node(html, run_key("alpha-base"))
-    # (The tree's own copy, `nowrap` round the fact, goes in LR3b; the date its own piece.)
-    assert ('<span class="shep-nowrap">GATv2 <span class="shep-unit"><span class="shep-nowrap">'
-            '2026-11-01</span></span>\xa000:00</span>') in base, base
+    assert "GATv2 2026-11-01 00:00" in _TAGS.sub("", base).replace("\xa0", " "), base
+    assert _cut_dates_and_times(base) == [], base
     label = re.search(r'class="shep-fam-tog"[^>]*aria-label="([^"]+)"', base).group(1)
     assert label == "Child runs of alpha-base (4)"
 
@@ -6214,3 +6571,35 @@ def test_the_opening_reads_everything_before_it_commits_and_writes_only_what_it_
     out = opened.fn("demo", False, None, listing, newer, *rest)
     assert len(out) == len(opened.outputs) and all(v == gr.update() for v in out), out
     assert clock.workspace == "other" and clock.generation == 2 and clock.selected is None
+
+
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _cut_dates_and_times(html: str) -> list:
+    """The dates and times in `html`'s text that a line may break inside: each is whole only
+    inside one piece that never wraps (``shep-nowrap``, the shared units' piece). LR3b review,
+    RV-B5: a relation over the text, not the markup's exact string."""
+    whole = [_TAGS.sub("", m) for m in re.findall(r'<span class="shep-nowrap">(.*?)</span>', html)]
+    return [t for t in re.findall(r"\d{4}-\d{2}-\d{2}|\d{2}:\d{2}", _TAGS.sub("", html))
+            if not any(t in w for w in whole)]
+
+
+def test_the_parents_run_words_part_only_between_its_date_and_time():
+    """LR3b, DR-6 (the design review of LR2, 320 CSS px): the Parent row drew its run's words as
+    plain text, which broke inside the date, "2026-11-" / "28 10:15". They are drawn by the shared
+    units (`renderers.whole_words`, `renderers.run_words_html`): the date and the time each one
+    piece that never breaks, the space between them the one break the unit allows; the words
+    read the same. Asserted as that relation (its review's RV-B5), and each line's " · " is the
+    shared chain's separator (RV-B6: the listed parent's run label drew a plain one, so a line
+    could start with it and the architecture could part from its date)."""
+    item = {"record": "model", "parent_sha256": "a" * 64, "parent_run": BASE_RUN}
+    pair = ("base · GATv2 2026-11-28 10:15", "model-03.pt · weights only")
+    for html, words in ((mp.parent_html(item, {"parent_state": "listed"}, pair), pair[0]),
+                        (mp.parent_html(item, {"parent_state": "elsewhere",
+                                               "parent_workspace": "lab"}),
+                         r.run_words(None, BASE_RUN, fit=False))):
+        text = _TAGS.sub("", html)
+        assert words in text.replace("\xa0", " "), html
+        assert _cut_dates_and_times(html) == [], html
+        assert " · " not in text, html                     # every separator the chain's (SEP)

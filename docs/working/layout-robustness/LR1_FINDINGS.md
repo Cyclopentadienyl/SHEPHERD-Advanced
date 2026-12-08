@@ -1623,3 +1623,112 @@ footers' reading order, with the footer classes on LR3c's Deleted list not done 
 Models' aside, which LR3b moves): one shared step with LR4, its deferral for Codex and the owner to accept at
 checkpoint A, and question 1. S4 (the results checkbox block scrolling by 1 px) is not fixed; the box's tie rests on
 it (PLAN §7, LR3c's note).
+*(2026-12-08, at the integration on `wt/lr`: this section's "Left" (A10 and S4 open) is superseded by PLAN §7's
+note on LR3c's finish (`wt/lrft`).)*
+
+## LR3b, Models search and detail, Results and Compare (`wt/lr3b`, 2026-12-08)
+
+*The Models pilot on `df0c96d` (LR2's shared roots, LR-S2). Chromium only; Plex unless named. Each defect reproduced at
+the base first (the base code with the new tests: `evidence/lr3b/bv`, `logs/before_*`), fixed at the shared root or
+the page, and held by one regression that fails before and passes after. The evidence is the scratchpad's
+`evidence/lr3b/` (`PROGRESS.md`, `logs/`, `shots/`, `walk1/`).*
+
+| Item | Reproduced at the base | Fix | Regression (fails before, passes after) |
+|---|---|---|---|
+| DR-1 (P1, the owner's D1) | a disease fine-tune chosen By family: "Test this model ›" at y 779 to 803 under a detail body ending at 689 (1550 × 830) | Family, Encoder and Relation to the paper into the detail's one "Details ›" | `test_test_this_model_is_in_view_with_a_fine_tune_chosen_by_family` (1550 × 830, 1850 × 960) |
+| DR-7 | Compare's frame read as the "region" form, a second vertical region in the detail | the shared frame's "x" form; Compare's box, cue, bar, script and pinned column, the Results shade, `NOT_REGION`'s entry and the walk's words-cue exemption deleted | `test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach` (rewritten B72-C3 pin) |
+| DR-13 | Clear 29 px tall in 14 px type beside 39 px, 15 px secondary buttons; at 320 it dropped alone under the box | the shared secondary button; a narrow group's field gives way to its box's floor first | `test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_browser` (adds 320 × 568 and Clear's form) |
+| DR-6 | the Parent row's run words plain text ("2026-11-" / "28 10:15") | `whole_words`, `run_words_html`; the page and tree copies deleted | `test_the_parents_run_words_part_only_between_its_date_and_time`, `test_a_node_keeps_its_start_time_whole_…` |
+| DR-12 | the empty list's place plain words | one `renderers.Unit` | `test_the_empty_folders_next_step_keeps_its_gui_place_one_unit` |
+| §6 "Reloaded." | a green box kept in the page after the reload | a Success toast; the confirmation closes | `test_confirm_returns_the_phase_and_the_served_model_changed_token` |
+| R6 (Compare's tokens) | a run id broke after its hyphens, a code after its separators | `renderers.name_pieces_html`, `token_html` | `test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper` |
+
+| Order's segment labels cut (found by the after-shots, from DR-13's deletion of the page's no-shrink row; the group's own label "Order" was not covered, see RV-B1 below) | "New…" / "By fa…" at 1536 × 864 and 1550 × 830 | Order a `SEG_WHOLE` segment; in a bar group it keeps its labels' width, the group wrapping whole | the first-use test's `orderCut` (fails at `22d3522`) |
+| The page 412 px wide at 320 CSS px (every Models state; `page-sideways` 92 px at M1_foot, reflow-320) | the base shots' document width 412 at 320 × 568 | the foot's Load and Export columns `minmax(0, max-content)`, their words wrapping | the first-use test's page width at 320 × 568 |
+
+**The walk** (`tools/pilot_lr3b.py`, `walk1/stops.json`; 15 stops: M1_foot at the baseline 1850 × 960 and 1550 ×
+830, reflow-320 and text-200; G2_parent 1550 × 830; T1_results at the baseline, DejaVu 1280 × 720 and zoom 200 %;
+C1_compare at the baseline and DejaVu 1550 × 830; C1_compare at reflow-320 timed out choosing its results). Gate lines
+left: `help-on-page` at every stop (H1, left); `page-sideways` and `floor` at M1_foot 320 (fixed above, after the
+walk); `adjacency` at M1_foot text-200 (Load and "No usable GPU here" not seen together; the E.7 foot, left);
+`sideways-scroll` in DejaVu only (X1, below). **C1**: not reproduced; no `scroll-cue` line at any Compare stop once its
+box went. **X1**: in IBM Plex no row loses its name (T1_results 1850 × 960 and 1280 × 720, C1_compare); in DejaVu
+Sans (T1_results 1280 × 720, C1_compare 1550 × 830) the probe (`shots/probe_x1`) shows a real loss, not the walk's
+vertical reading: the frame (444 px) does not pin the identity cell, whose least width (232 px) is set by "Measured
+on another server", the line SPEC I.12 item 13 keeps whole.
+
+**EXEMPT-1, a trade-off for the owner.** Chosen form: Results' identity cell at its least width (`width: 1px` on
+`td.shep-rs-name`), its name wrapping at its date, its time and its fingerprint, so that wherever the cell's widest
+unbreakable line is under half the frame, the frame pins it and a row scrolled sideways keeps its name. With a result
+measured on another server that widest line is "Measured on another server", which SPEC I.12 item 13 keeps on one
+line: in IBM Plex the cell stays under half the frame at 1280 × 720 and is pinned (no `sideways-scroll` line); in
+DejaVu Sans it is 232 of 444 px at 1280 × 720, just over half, so it is not pinned there and those rows lose their
+names sideways (X1). The owner's choice: let that line wrap in the Results cell (the column is then pinned in DejaVu
+too), or keep it whole and accept X1 in DejaVu at 1280 × 720. The other form considered, a cell capped under half the
+frame, would cut that same line. Before and after: `shots/before/models_results_*.png`,
+`shots/after3/models_results_*.png`; DejaVu: `shots/probe_x1/`.
+
+**Shared changes** (generic, no page code): style.py, a `SEG_WHOLE` segment in a bar group keeps its labels'
+width; a multiselect's chips break at spaces only; a narrow bar
+group's text field gives way to its floor before its buttons leave the line; the search row's own `nowrap` rules
+deleted (it is a bar group); a group with a bar label centred on its control; the table frame's comment. shell.py,
+`NOT_REGION` loses Compare's bar. browser.py, the walk's words-cue exemption and its class deleted.
+
+**Left, with the reason** (the owner's time priority; none named by the owner or P1): H1, Recorded results' note
+drawn as its help (`help-on-page`); moving the E.7 foot onto the shared bar, A1 to A5 (models_page.py:2362-2396)
+and the text-200 adjacency line; the export
+aside's best-weights line and models_page.py:2426; T1 (Load's phrase meets an ⓘ) and N1 (Compare's chooser in
+portrait); `test_every_models_package_state_has_no_layout_finding`, which now walks C1_compare, was not run here
+(it fails at the base on H1). Not run: Firefox, real zoom, a screen reader, GB10.
+
+**Review of pilot B (RV-B1 to RV-B6), 2026-12-08.** Each reproduced on `ae3cffa` first (`evidence/lr3b/logs/fix_diag.log`,
+`fix_before_*`), fixed and held by a regression that fails before and passes after (`fix_after_browser.log`).
+
+| Item | Reproduced | Fix | Regression |
+|---|---|---|---|
+| RV-B1 (P1) | 320 × 568: "Order" in a 15 px block, its words 37 px, the segmented control over "der"; at first use its block narrower than its words at 1536 × 864 too | style.py: a bar group's label block and a lone ⓘ block as wide as what they hold (they took Gradio's `flex: 1 1 0%`); the group wraps and stacks, each item on its edge (the bar label's centring held in the stacked form too, "Order" mid-line: now only while not stacked) | the first-use test's bar label (words inside their block, on top at their own points); `test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser` (also: a stacked Order group's items on its edge) |
+| RV-B3 | 320 × 568: "Differences only" in a 78 px box (its words 101 px) that scrolled sideways; the chosen chips 180 px in a 160 px select | style.py: in a field row a checkbox at its words' width (`fit-content`), a select with chosen chips at their least width; the checkbox wraps under the select | the same new test (chips inside the select, the checkbox's words inside its block, at 320 × 568, 640 × 720 and 1550 × 830) |
+| RV-B6 | the listed parent's run label drew a plain " · " | `chain_html` over its parts | `test_the_parents_run_words_part_only_between_its_date_and_time` (no plain " · ") |
+| RV-B5 | two tests pinned markup strings | relations: the words read the same, no break inside a date or a time | the same two tests (the node test renamed) |
+
+**RV-B2, the final code walked** (`fix/tools/walk_rv.py`, `fix/walk/stops.json`): M1_foot at reflow-320 has no
+`page-sideways` or `floor` line now; its gate lines are `help-on-page` (H1) and `in-view` (the detail's segmented
+control's "Recorded results · 1 (1 where …" label 15 px past the window: the shared segment's longest label giving way
+with an ellipsis, newly seen once the page stopped being 412 px wide; left). C1_compare at 320 × 568: the same two, and
+`sideways-scroll` on Results' frame (at 320 its identity cell is over half the frame, so it is not pinned: EXEMPT-1's
+limit, the owner's decision). C1_compare at 320 × 180 timed out again while choosing its two results (not traced).
+**RV-B4, the owner's decision**: Compare keeps the "x" form in the detail's one region (DR-7). Where it is wider than the
+detail (at 320 here; with 3 to 5 results at 1550 × 830, not shot, as the test world records two) its row of result heads
+scrolls away as it is read down; Compare's bounded box at the base kept it in view. Declaring the frame the detail's one
+region would need the detail not to scroll while Compare is shown, a redesign of the detail, not done here.
+
+## LR3b finish (`wt/lr3b2`, 2026-12-08)
+
+*The Models pilot's open items on `a9afc67`. Chromium, IBM Plex unless named. Evidence: the scratchpad's
+`evidence/lr3b2/` (`PROGRESS.md`, `logs/`, `walk*/stops.json`, `shots/`).*
+
+| Item | Reproduced | Fix | Regression (fails before, passes after) |
+|---|---|---|---|
+| E.7 foot, A1–A5, text-200 | walk1: M1_foot text-200 `adjacency` (Load and "No usable GPU here" not seen together); at 320 × 568 Load's and Export's words wrapped inside grid columns narrower than them | the foot one shared bar of groups (`model_list` page foot); Models' grid and the shell's `shep-beside-cell`/`past()` deleted | the chooser test's foot relations (each phrase beside its button or under it from its edge, Export never between Load and its reason, no button's words wrapped while the line holds them); its 200 % text stop (1280 × 720, the browser's text doubled: Load and its reason tied and seen together either brought into view; fails on `a9afc67`, its reason drawn under Load from the panel's edge across the foot, review RV-M4) |
+| DR-1 kept | the first bar form put Export on a line of its own at 1550 × 830: "Test this model ›" 24 px under the detail's edge | Load's group takes the line's room, its reason adding no width (`contain: inline-size`) | `test_test_this_model_is_in_view_with_a_fine_tune_chosen_by_family` |
+| H1 | `help-on-page` at every Models stop | first the note behind an ⓘ; the review (RV-M1) found a caveat taken off the page (§9a, §7): the note is page text after its label on Models, Results and Test (`renderers.mode_head_html`) and no help text, the ⓘ route deleted | `test_a_described_measurements_caveat_stays_on_the_page_and_is_no_help_text` (fails on `e38797a`) |
+| RV-M2 (review) | a static probe: a splitting segment whose labels' longest words outgrow its box (Diagnosis' candidate details) ran 77 to 165 px past it | every segment takes the shared narrow form (one label a line) where its narrowest row is wider than its box (the shell's choice-group mark, a splitting segment measured at its longest words) | `test_every_segmented_control_stays_in_its_box_with_every_label_whole` (fails on `e38797a`) |
+| RV-B2 | 320 × 568: "Recorded results", "Usage history" cut by their ellipsis | the shared segment's labels wrap at their spaces | the chooser test's segment labels |
+| N1 | `narrow-box` on `#shep-rs-chosen`: 7.9 and 9.5 "0" at 1050 × 1100 and 1080 × 1920 | a multiselect's typing box keeps the text box's floor, else its own line | the chooser test's typing-box relation (the box at least a text box's floor or the select's room; with the rule taken out it fails at 1550 × 830, 83 px for a 108 px floor; review RV-M4) |
+| A1, A5 | the models export walk: M0_live_run's Export with its workspace… and X8_gone's Export again dimmed, their own lines ("Its run is being trained now.", the export's model gone) tied to nothing | a line of a cause in the page's words names the control it dims (`renderers.marked_line(control=)`, R-WHY's `data-for`, read by the shell's head script): Export's, Export again's and Export package's lines | `test_a_dimmed_exports_own_line_names_its_button`; the export walk |
+
+**Walked after** (`walk2/stops.json`): M1_foot at 1850 × 960, 1550 × 830, text-200 and reflow-320, and C1_compare at
+1050 × 1100, 1080 × 1920 and 320 × 568: no `help-on-page`, `adjacency`, `in-view`, `narrow-box` or `target-size`
+line; left, the owner's: `sideways-scroll` on Results' frame at 320 and in DejaVu Sans (EXEMPT-1, X1).
+**The models export walk** (`test_every_models_package_state_has_no_layout_finding`, once at `a9afc67` and once at the
+end, `logs/export_walk_base.log` and `logs/export_walk.log`): 38 lines to 19. Gone: H1's 17 `help-on-page` lines and
+the A1/A5 ties (4). Left, the same at the base: the family rows' ten slivers at 1280 × 720 (L2), S1 at M2_aside,
+X1's two `sideways-scroll` lines at C1_compare in DejaVu Sans, four detail-body slivers at the scrolled Results stops
+(T1_results, T2_results_newest; moved, as the foot changed the detail's height, the edge lands on other rows). New
+in form, not in cause: X8_gone's Export again, now described by its line, has Close between them in reading order,
+A10's question (LR1c, checkpoint A). Datasets' package states walk, which shares `export_need`
+(`logs/ds_walk.log`): its 16 known lines (A8, A9, A10, LR3c), none from the tie; A8 and A9 can take the same tie.
+**C1_compare at 320 × 180**: a product problem (the shared select's list opens upward into the 50 px above its box,
+under the label and the select; a click on an option chooses nothing), recorded for the shared select, not fixed.
+**Item 2**: the best-weights line needed no change (100 (a) is the walk's misjudgement); the aside's `shep-ds-words`
+override deleted. **X1, RV-B4**: unchanged, the owner's; their shots are `shots/x1` and `shots/rvb4`.

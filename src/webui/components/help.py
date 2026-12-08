@@ -194,23 +194,6 @@ def help_lines(text: str) -> Tuple[HelpLine, ...]:
     return tuple(out)
 
 
-def sentence_items(text: Optional[str]) -> Optional[str]:
-    """**A governed note laid out for the bubble, its words unchanged**
-    (MODE_RESULT_NOTES; the owner of 2026-11-24: keep its meaning and limits,
-    adjust its layout first): a text written as one paragraph (a note shown
-    elsewhere as a line), its first sentence the lead; two to four further
-    sentences the bubble's one list (`BULLET` items, the budget's 2-4), one
-    further sentence a paragraph under the lead, and more than the list holds
-    a sentence a line. Each sentence keeps its words and its full stop. None
-    stays None."""
-    if text is None:
-        return None
-    lead, *rest = [part for part in _SENTENCE_END.split(text.strip()) if part] or [""]
-    if 2 <= len(rest) <= TEXT_BUDGET.items:
-        rest = [f"{BULLET}{part}" for part in rest]
-    return "\n".join([lead, *rest])
-
-
 @dataclass(frozen=True)
 class HelpBudget:
     """The WebUI skill's §7 budget, as the test over every registered text
@@ -1260,7 +1243,6 @@ __all__ = [
     "copy_button",
     "help_button",
     "help_lines",
-    "sentence_items",
     "registered_keys_in",
     "text_id",
 ]

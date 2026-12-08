@@ -69,6 +69,8 @@ from src.evaluation.caveats import (
     task_list_text,
     label_words,
     metric_text,
+    mode_label,
+    mode_note,
     recorded_metric_lines,
     recorded_value_text,
     version_words,
@@ -1221,7 +1223,7 @@ def _marked(kind: str, inner: str, classes: str, attrs: str = "", *, tag: str = 
             f'</{tag}>')
 
 
-def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
+def _with_details(kind: str, inner: str, classes: str, more: str, attrs: str = "") -> str:
     """**R-DETAILS: a notice's line with its "Details ›" on its last line**
     (the owner's C of 2026-11-24: "Details ›" stood on a line of its own
     under a one-line notice): the disclosure closes the line's words, so its
@@ -1230,8 +1232,8 @@ def _with_details(kind: str, inner: str, classes: str, more: str) -> str:
     line, on the words' edge (the words' column). Shared by every notice
     (`notice_block`, `notices_block`); without rows, the plain line."""
     if not more:
-        return _marked(kind, inner, classes)
-    return _marked(kind, f"{inner} {more}", classes, tag="div")
+        return _marked(kind, inner, classes, attrs)
+    return _marked(kind, f"{inner} {more}", classes, attrs, tag="div")
 
 
 def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = False,
@@ -1249,17 +1251,19 @@ def marked_line(kind: str, words: Any, *, after: str = "", words_html: bool = Fa
     why, behind the "Details ›" that closes its last line (R-DETAILS, as a
     notice's: "▲ 1 source file was not kept. Details ›"), kept open as the
     reader left it while it shows the same thing (`keep`). `control`: the
-    element ids of the dimmed controls the line says the need of (a
-    `need_words` line beside them), space-separated: the line names them
-    (``data-for``) as a phrase does (`reason_phrase`), so the shell's head
-    script points their ``aria-describedby`` at it (giving it its id) and
-    the shared cut keeps them one unit (LR3c, LR1's A8 and A9: a dimmed
-    button beside its need line with nothing tied to it saying why)."""
+    element ids of the dimmed controls the line says the need or cause of (a
+    `need_words` line beside them, a cause in the page's words), space-separated:
+    the line names them (R-WHY's ``data-for``) as a phrase does (`reason_phrase`),
+    so the shell's head script points their ``aria-describedby`` at it and the
+    shared cut keeps them one unit (LR3c, LR1's A8 and A9: a dimmed button beside
+    its need line with nothing tied to it saying why; LR3b, A1 and A5: Export's
+    own cause and Export again's said beside them, tied to nothing)."""
     inner = (str(words) if words_html else e(words)) + (f" {after}" if after else "")
+    attrs = f' data-for="{e(control)}" id="{e(control.split()[0])}-why"' if control else ""
     if rows:
         return _with_details(kind, inner, "shep-reason",
-                             _details((), lead=summary_list(rows), keep=keep))
-    return _marked(kind, inner, "shep-reason", f' data-for="{e(control)}"' if control else "")
+                             _details((), lead=summary_list(rows), keep=keep), attrs)
+    return _marked(kind, inner, "shep-reason", attrs)
 
 
 def more_line(words: Any, inner: str, *, keep: str = "") -> str:
@@ -1693,6 +1697,24 @@ def reason_phrase(cause: Any, *, control: Optional[str] = None) -> str:
                   f'data-why-focus="{e(focus)}"']
     return (f'<button type="button" class="shep-why" {" ".join(attrs)}>'
             f'{e(reason.phrase)}</button>')
+
+
+#: **A described measurement's result, by its name** (`caveats.MEASUREMENT_NAMES`): a task's
+#: measurement by its task's name and "task" ("Disease task"), the KG link-prediction
+#: measurement by its own words ("KG link prediction"), on every page that shows one.
+RESULT_WORDS = {mode: f"{name} task" if mode in TASK_NAMES else name
+                for mode, name in MEASUREMENT_NAMES.items()}
+
+
+def mode_head_html(mode: Optional[str], tail: str = "") -> str:
+    """**A measurement's label and its caveat, on the page** (Models' Recorded results, Results'
+    table, Test's result): the mode's label (`caveats.mode_label`) with `tail`, bold, then, for a
+    described measurement, its governed note (`caveats.mode_note`) as page text after it, its
+    words unchanged. The note is a caveat, a lasting state that stays where its numbers are read
+    (the skill's §9a), never only behind an ⓘ (§7: a bubble explains, it does not warn), and no
+    help text repeats it (LR3b finish, review RV-M1: the note had gone into an ⓘ on every page)."""
+    note = mode_note(mode)
+    return f"<b>{e(mode_label(mode) + tail)}</b>" + (f" {e(note)}" if note else "")
 
 
 def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False) -> str:

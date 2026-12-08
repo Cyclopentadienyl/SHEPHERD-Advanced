@@ -266,6 +266,13 @@ def _steps(ft2: str) -> dict[str, list[dict[str, Any]]]:
                             {"wait": "#shep-mp-detail-hd h2[data-key]"}],
         "PARENT": [{"click": "#shep-mp-detail-top details[data-keep^='recorded:'] > summary"},
                    {"wait": "#shep-mp-detail-top details[data-keep^='recorded:'][open] dl"}],
+        # Two results of the family chosen in Results' "Chosen results" (each a select's option,
+        # the first and then the first not yet chosen), Compare drawn and brought into view.
+        "COMPARE": [{"click": "#shep-rs-chosen input"}, {"click": '[role="option"] >> nth=0'},
+                    {"click": "#shep-rs-chosen input"},
+                    {"click": '[role="option"]:not([aria-selected="true"]) >> nth=0'},
+                    {"click": "#shep-rs-tables"}, {"wait": "#shep-rs-compare table"},
+                    {"reveal": "#shep-rs-compare table"}],
     }
 
 
@@ -302,6 +309,8 @@ def views(ft2: str | None = None) -> tuple[View, ...]:
         ("G2_parent", "grey", None, [*by_family, *pick, *s["PARENT"]]),
         ("T1_results", "grey", None, [*by_family, *pick, *s["RESULTS"]]),
         ("T2_results_newest", "grey", None, [*s["PICK_FT2_NEWEST"], *s["RESULTS"]]),
+        # Compare of two results in the shared table frame (LR3b).
+        ("C1_compare", "grey", None, [*by_family, *pick, *s["RESULTS"], *s["COMPARE"]]),
     )
 
 

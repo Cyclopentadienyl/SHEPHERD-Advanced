@@ -1309,10 +1309,15 @@ _SHELL_JS = r"""
   var ON_ONE_LINE = 'flex-wrap:nowrap !important;flex-direction:row !important;'
     + 'width:max-content !important;max-width:none !important;';
   // **A choice group whole or one per line** (style.py's M3): a radio or checkbox group (a
-  // fieldset block, not a segmented control, or a segmented control whose labels stay whole,
-  // SEG_WHOLE) whose options do not fit one line of its room is marked NARROW, and its options
-  // stand one per line, never one alone under the others.
-  var CHOICE = 'fieldset.block:not(.shep-seg), fieldset.block.__SEG_WHOLE__';
+  // fieldset block, a segmented control among them) whose options at their narrowest do not fit
+  // one line of its room is marked NARROW, and its options stand one per line, never one alone
+  // under the others. A segment's labels may split at their spaces (style.py's ``.shep-seg``), so
+  // its narrowest line is each label at its longest word (SEG_LEAST); one whose labels stay whole
+  // (SEG_WHOLE), as any other group, is its options at their whole width (LR3b finish, RV-M2:
+  // Diagnosis' candidate details ran up to 165 px past a narrow box).
+  var CHOICE = 'fieldset.block';
+  var SEG_SPLITS = '.shep-seg:not(.__SEG_WHOLE__)';
+  var SEG_LEAST = 'width:min-content !important;max-width:none !important;';
   // **A group alone wider than its line stacks inside itself** (style.py's bars and groups; LR2c,
   // the PLAN's R1): a bar's group moves to the bar's next line whole, and the browser wraps the
   // items of one that a whole line cannot hold (CSS first, LR-E3); such a group, its items drawn on
@@ -1443,7 +1448,7 @@ _SHELL_JS = r"""
         var had = group.hasAttribute(NARROW);
         if (had) { group.removeAttribute(NARROW); }
         var space = roomOf(group);
-        stack = measured(options, ON_ONE_LINE, width) > space;
+        stack = measured(options, group.matches(SEG_SPLITS) ? SEG_LEAST : ON_ONE_LINE, width) > space;
         if (had) { group.setAttribute(NARROW, ''); }
       } else if (!options || !drawn(group)) { continue; }
       if (group.hasAttribute(NARROW) !== stack) { group.toggleAttribute(NARROW, stack); }
@@ -1509,15 +1514,13 @@ _SHELL_JS = r"""
   // `style.py` draws as a fade at that edge; at its end the words are drawn whole again. No page
   // names its regions (a region a page forgot scrolled with no cue: Settings, Fine-tune's form,
   // Training's charts, the Diagnosis fields). Not a region: a field's own box, a select's open
-  // list, the help bubble, and Compare's own sideways bar over its table (`shep-rs-top`, a
-  // scrollbar of its own, LR3b's to delete with Compare's box). A table's frame is a region like
+  // list and the help bubble. A table's frame is a region like
   // any other (LR2d: the Results and Compare frames were left out, so Compare's rows ran under its
   // edge with no cue and Results showed no cue on its left). A region scrolled sideways keeps
   // MORE_L while more lies past its left edge too (the skill's §2: a cue on each side where more
   // lies; X2), drawn after a pinned identity column where one is (`tables`, PIN_W).
   var MORE = 'data-shep-more', MORE_X = 'data-shep-more-x', MORE_L = 'data-shep-more-l';
-  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *, '
-    + '.shep-rs-top';
+  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *';
   function scrolls(v) { return v === 'auto' || v === 'scroll'; }
   // **The cue reaches the last line read, and stays a cue** (R-CUE, the owner's D4 of
   // 2026-11-24; the sweep's L7 check, C1, before it): a fade over the gap between two fields, or
@@ -2085,12 +2088,8 @@ _SHELL_JS = r"""
   // row: Training's "Set by you" line at 2560 px) are marked OWN_LINE and take the row's next line,
   // from its start. The browser moves words that do not fit beside on one line to the next line
   // whole by itself (their basis is their one line); this measure is only for what CSS cannot
-  // express: words that fit beside as a box capped at the measure, but on two lines. **A grid's
-  // cell of words beside its controls** (``shep-beside-cell``: Models' foot, whose own line for
-  // Export's words is under Load's reason) is measured alike, and its words also take their own
-  // line where they run past the cell (a phrase in less room than its words): a row wraps
-  // words that do not fit onto its next line, a cell cannot, and the page's grid says where its
-  // own line is (the package round's integration, FS-1 and its review's R1, 2026-12-02). Each
+  // express: words that fit beside as a box capped at the measure, but on two lines (Models'
+  // foot is such a row since LR3b: its grid's cell of words and their measure are gone). Each
   // is measured with its mark off (put back before anything is painted), so the mark never
   // changes what it measured.
   var OWN_LINE = 'data-shep-own-line';
@@ -2112,22 +2111,8 @@ _SHELL_JS = r"""
     }
     return n;
   }
-  // Whether an element's words run past its own box's inner edge (its text's own boxes).
-  function past(el) {
-    var b = el.getBoundingClientRect(), s = getComputedStyle(el);
-    var edge = b.right - (parseFloat(s.borderRightWidth) || 0) - (parseFloat(s.paddingRight) || 0) + 1;
-    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (var t = walk.nextNode(); t; t = walk.nextNode()) {
-      if (!t.data.trim()) { continue; }
-      var range = document.createRange();
-      range.selectNodeContents(t);
-      var rects = range.getClientRects();
-      for (var j = 0; j < rects.length; j++) { if (rects[j].width > 0.5 && rects[j].right > edge) { return true; } }
-    }
-    return false;
-  }
   function besides() {
-    var all = document.querySelectorAll('.shep-beside, .shep-beside-cell');
+    var all = document.querySelectorAll('.shep-beside');
     for (var i = 0; i < all.length; i++) {
       var box = all[i], own = false;
       if (drawn(box)) {
@@ -2139,7 +2124,7 @@ _SHELL_JS = r"""
           var q = k.getBoundingClientRect();
           if (q.height >= 1 && q.top < b.bottom - 1 && q.bottom > b.top + 1) { beside = true; }
         }
-        own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));
+        own = beside && lines(box) > 1;
         if (was) { box.setAttribute(OWN_LINE, ''); }
       }
       if (box.hasAttribute(OWN_LINE) !== own) { box.toggleAttribute(OWN_LINE, own); }
@@ -2259,8 +2244,7 @@ _SHELL_JS = r"""
   // sticky to that region (`style.py`, side by side); "x", wider, which scrolls sideways with no
   // height cap (no vertical region of its own) and a header that is not sticky; "region", wider
   // in a frame that scrolls down too, its area's one region (`shep-tbl-region`, declared by its
-  // page), its header sticky in it (Compare's box, height-capped by its page, reads so until LR3b
-  // moves it onto the declared form). A wider table in a frame that does not scroll sideways
+  // page), its header sticky in it. A wider table in a frame that does not scroll sideways
   // itself (a page's `overflow: visible`) takes no form: its area's region scrolls it. A
   // sideways frame holding no focus stop of its own is one (a named region, as the WAI's tables
   // tutorial draws it), so the keyboard reaches and scrolls it in every browser (TBL_STOP marks
@@ -2659,12 +2643,13 @@ _SHELL_JS = r"""
     shell.style.setProperty('--shep-chips-left', edge + 'px');
   }
   // The layout rule's titled ellipsis, on every page: a select's value or a
-  // segmented control's label cut to an ellipsis has its whole text as its
-  // title, and loses the title when it fits again. Gradio sets a select's
+  // chip's words cut to an ellipsis have their whole text as their title, and
+  // lose the title when they fit again (a segmented control's label wraps,
+  // never cut: style.py's `.shep-seg`). Gradio sets a select's
   // value without an event to listen for, so each element is looked at again
   // on each layout pass (after the page changes) and when the pointer or the
   // focus reaches it.
-  var TITLED = 'input[role="combobox"], .shep-seg label, .shep-chip-text';
+  var TITLED = 'input[role="combobox"], .shep-chip-text';
   function titleOne(el) {
     var box = el, text;
     if (el.tagName === 'INPUT') { text = el.value || ''; }
@@ -2909,10 +2894,11 @@ _SHELL_JS = r"""
     goTo(page, focusId, 120);
   });
   // **R-WHY, a dimmed control's reason** (`renderers.reason_phrase`): an element that says why
-  // controls are dimmed names them by id (data-for: a phrase beside them, or the cause's own
-  // notice in the same bar); each such control is described by it (aria-describedby), by every
-  // element that names it, and a description whose element is gone is taken back. A need line in
-  // the page's words beside them (`renderers.marked_line`'s `control`) names them the same way.
+  // controls are dimmed names them by id (data-for: a phrase beside them, a line of the cause
+  // in the page's words, or the cause's own notice in the same bar); each such control is
+  // described by it (aria-describedby), by every element that names it, and a description
+  // whose element is gone is taken back. A line in the page's words (`renderers.marked_line`'s
+  // `control`: a need line beside dimmed controls, or a cause's line under them) names them so.
   // Its ids are merged with the field help's (`help.DESCRIBED_BY_JS`): each script adds and
   // takes back only its own, so a dimmed field with a ⓘ keeps its info line, its help text and
   // its phrase.

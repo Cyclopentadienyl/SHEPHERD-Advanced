@@ -73,15 +73,15 @@ or a loss weight two fields record under one name, `_ONE_FACT`) says "same
 as <that row>" (`_same_as`); the
 parent's and the family's training runs read in run words, the id their
 title (RC-D). A long value is one folded line (`_fold`), its summary after
-what the row's values share; a value breaks only at a space or after its
-own separators, never inside a token (B72-C4, `_breakable`). A nested value is one row per entry, so a difference
+what the row's values share; a value breaks only at a space or before its
+own separators, never inside a token (B72-C4; the shared token pieces,
+`renderers.name_pieces_html` and `token_html`, LR3b). A nested value is one row per entry, so a difference
 inside a nested setting is its own row (`_tree`), named by the entry's own
 words under a sub-heading row that says its path once. **Values side by
 side, as recorded; no difference is computed;** a number and a run id are
 never broken inside (a run id only after one of its hyphens), and five
-columns wider than the panel scroll sideways in the table's own wrapper, its
-Field column pinned, with a cue and a bar that scrolls it at the table's top
-as well as its scrollbar at the foot (`SCROLL_CUE`); each group a row group
+columns wider than the panel scroll sideways in the one shared table frame,
+its Field column pinned while under half of it (the shell's layout pass); each group a row group
 of its own under a real ``<colgroup>``. Each metric row is one protocol's (in
 the protocol tables' words, `caveats.metric_text`): a result of another
 protocol reads "another protocol" there, so two protocols' metrics are never
@@ -123,7 +123,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -139,7 +138,6 @@ from src.evaluation.caveats import (
     label_words,
     metric_text,
     mode_label,
-    mode_note,
     recorded_value_text,
     version_words,
 )
@@ -652,10 +650,10 @@ def protocol_table_html(protocol: Any, rows: Sequence[Mapping[str, Any]],
         f'<td>{_state_cell(row)}</td><td>{_exposure_cell(row)}</td>'
         f'<td>{_environment_cell(row)}</td></tr>' for row, name in zip(rows, names))
     label = mode_label(protocol)
-    note = mode_note(protocol)
     count = len(rows)
-    return (f'<p class="shep-mp-p"><b>{r.e(label)} · {count} result{"s" if count != 1 else ""}'
-            f'.</b>{" " + r.e(note) if note else ""}</p>'
+    # The label and the count, then the measurement's caveat (`renderers.mode_head_html`).
+    return (f'<p class="shep-mp-p">{r.mode_head_html(protocol, f" · {count} result"
+                                                      + ("s" if count != 1 else "") + ".")}</p>'
             '<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl shep-rs-tbl" '
             f'aria-label="{r.e("Results, " + label)}"><thead><tr>'
             '<th scope="col">Result</th><th scope="col">Model</th><th scope="col">Data</th>'
@@ -1197,8 +1195,8 @@ def _compare_value(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=True, default=str)
 
 
-#: The row whose values are the report store's run ids: each shown whole
-#: between its own hyphens (`_run_id_html`).
+#: The row whose values are the report store's run ids: each broken only before its own
+#: separators (`renderers.name_pieces_html`).
 _RUN_IDS = ("run_id",)
 #: The rows whose values are training runs (the parent's and the family's
 #: root run): named in the run words every page names a run by
@@ -1213,30 +1211,6 @@ _TRAINING_RUNS = ("model.parent_run", "model.family_id")
 FOLD_CHARS = 48
 #: How much of a folded value its summary shows, cut after a separator.
 FOLD_PREVIEW = 24
-#: The characters a code token breaks after (B72-C4): its own separators,
-#: each followed by an explicit ``<wbr>``; Compare's cells never break inside
-#: a token otherwise (``overflow-wrap: normal``, Models' Results CSS).
-_TOKEN_BREAKS = re.compile(r"([/_@])")
-
-
-def _run_id_html(value: str) -> str:
-    """A run id as its Compare cell shows it: each part up to and with its
-    hyphen kept whole, a line breaking only after a hyphen (an explicit
-    ``<wbr>``: the line-break rules give no break between a hyphen and a
-    digit), so a run id never reads as two values; escaped."""
-    pieces = value.split("-")
-    parts = [f"{piece}-" for piece in pieces[:-1]] + ([pieces[-1]] if pieces[-1] else [])
-    return "<wbr>".join(f'<span class="shep-nowrap">{r.e(part)}</span>' for part in parts)
-
-
-def _breakable(text: str) -> str:
-    """`text` escaped, a line break offered after each of a token's own
-    separators (`_TOKEN_BREAKS`) and at its spaces, never inside a token
-    (B72-C4: 'patient_represent|ation' broke mid-word)."""
-    return "".join(f"{r.e(piece)}<wbr>" if _TOKEN_BREAKS.fullmatch(piece) else r.e(piece)
-                   for piece in _TOKEN_BREAKS.split(text) if piece)
-
-
 #: Where a folded value's summary may start or end: after a space or one of
 #: a token's separators.
 _PREVIEW_CUTS = " /_,@-"
@@ -1246,13 +1220,13 @@ def _fold(text: str, *, code: bool = False, skip: int = 0) -> str:
     """A long value as one line until opened (`FOLD_CHARS`): a closed native
     disclosure, its summary `FOLD_PREVIEW` characters of the value (cut after
     a space or a separator) and "…", the whole value under it, breakable at
-    its own separators only (`_breakable`). `skip` is how much of its start
+    its spaces and before its own separators only (`renderers.name_pieces_html`, a code value
+    `renderers.token_html`: B72-C4, 'patient_represent|ation' broke mid-word). `skip` is how
+    much of its start
     every value of its row shares (`_shared_start`): the summary begins after
     it ("…disease run_*.sh…"), so folded values that differ show where. A
     value that is short is shown whole."""
-    body = _breakable(text)
-    if code:
-        body = f"<code>{body}</code>"
+    body = r.token_html(text) if code else r.name_pieces_html(text)
     if len(text) <= FOLD_CHARS:
         return body
     start = skip if 0 < skip < len(text) else 0
@@ -1297,7 +1271,8 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     why only as the title where its field's first row says it,
     `_SaidAbove`); a value a shared renderer drew (`drawn`: Measured, `_DRAWN`) as
     drawn; "none" for a value recorded as null; a run id (`run`)
-    whole between its hyphens (`_run_id_html`); a digest by its 12 hex digits
+    broken only before its own separators (`renderers.name_pieces_html`: a break after a hyphen
+    read as two values, LR3b); a digest by its 12 hex digits
     (all of them when its row's 12 do not tell it apart), the full value as
     its title; a list as compact JSON; a number unrounded, never broken
     (``shep-num``: its cell does not wrap, Models' Results CSS); text as
@@ -1307,9 +1282,10 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     recorded: "Frozen (graph_side)", "Trained (none)", since its row is named
     by that field's label ("Graph backbone", `renderers.field_words`), under
     which the bare value would read as another fact. A training run
-    (`training_run`: a parent's or a family's) in run words, its id the title.
+    (`training_run`: a parent's or a family's) in run words (`renderers.run_words_html`: a
+    date never broken inside, LR3b's DR-6), its id the title.
     A list, a mapping or text longer than `FOLD_CHARS` is folded (`_fold`);
-    every text breaks only at its own separators (`_breakable`)."""
+    every text breaks only at its spaces and before its own separators."""
     if value is OTHER_PROTOCOL:
         return '<td class="shep-muted">another protocol</td>'
     if value is NOT_APPLICABLE:
@@ -1326,9 +1302,9 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     if drawn and isinstance(value, str):
         return f"<td>{value}</td>"
     if run and isinstance(value, str):
-        return f"<td>{_run_id_html(value)}</td>"
+        return f"<td>{r.name_pieces_html(value)}</td>"
     if training_run and isinstance(value, str) and value:
-        return f'<td title="{r.e(value)}">{r.e(r.run_words(None, value, fit=False))}</td>'
+        return f'<td title="{r.e(value)}">{r.run_words_html(None, value)}</td>'
     if r.is_digest(value):
         return f'<td>{r.fingerprint_value(value, full=full, copy=False)}</td>'
     if isinstance(value, bool) or isinstance(value, (dict, list, tuple)):
@@ -1340,7 +1316,7 @@ def _cell_html(value: Any, why: Optional[str], *, full: bool, run: bool = False,
     if isinstance(value, str) and name in r.SETTING_CHOICE_WORDS:
         words = r.setting_words(name, value)
         if words != value:
-            return f"<td>{r.e(words)} (<code>{_breakable(value)}</code>)</td>"
+            return f"<td>{r.e(words)} ({r.token_html(value)})</td>"
     return f"<td>{_fold(str(value), skip=skip)}</td>"
 
 
@@ -1431,50 +1407,6 @@ def _same_as(values: Sequence[Any], ref: Optional[str],
     return None
 
 
-#: **The sideways scroll cue at Compare's top**, beside its foot's own
-#: scrollbar: a bar of the table's width that scrolls with it, under a line
-#: saying so, shown only while the table is wider than the panel
-#: (`COMPARE_JS` sizes and syncs it; hidden until then, so a table that fits
-#: shows none). Hidden from a screen reader and out of the Tab order (a
-#: browser makes a scrolling box with nothing focusable in it a Tab stop of
-#: its own): the table itself scrolls by keyboard and pointer.
-SCROLL_CUE = ('<div class="shep-rs-cue" hidden aria-hidden="true"><span class="shep-sub">'
-              'Wider than the panel: scroll sideways. The Field column stays.</span>'
-              '<div class="shep-rs-top" tabindex="-1"><div class="shep-rs-top-w"></div></div>'
-              '</div>')
-#: Keeps the cue's bar scrolling as far as the table and both scrolled
-#: together, whatever Compare draws next (event delegation on the component,
-#: `js_on_load`). The bar's content is sized so its scroll range equals the
-#: wrapper's (the wrapper's border makes the bar wider than the wrapper's
-#: client box): sized to the table's width alone, the bar stopped 2 px short
-#: and its echo pulled the table back from its right end.
-COMPARE_JS = r"""
-var sync = function () {
-  var wrap = element.querySelector('.shep-rs-wrap');
-  var cue = element.querySelector('.shep-rs-cue');
-  if (!wrap || !cue) { return; }
-  var wider = wrap.scrollWidth > wrap.clientWidth + 1;
-  cue.hidden = !wider;
-  var inner = cue.querySelector('.shep-rs-top-w');
-  var top = cue.querySelector('.shep-rs-top');
-  if (inner && top) {
-    inner.style.width = (wrap.scrollWidth - wrap.clientWidth + top.clientWidth) + 'px';
-  }
-  if (top && top.scrollLeft !== wrap.scrollLeft) { top.scrollLeft = wrap.scrollLeft; }
-};
-element.addEventListener('scroll', function (e) {
-  var t = e.target;
-  if (!t || !t.classList) { return; }
-  var other = t.classList.contains('shep-rs-top') ? element.querySelector('.shep-rs-wrap')
-    : t.classList.contains('shep-rs-wrap') ? element.querySelector('.shep-rs-top') : null;
-  if (other && other.scrollLeft !== t.scrollLeft) { other.scrollLeft = t.scrollLeft; }
-}, true);
-if (window.ResizeObserver) { new ResizeObserver(sync).observe(element); }
-new MutationObserver(sync).observe(element, {childList: true, subtree: true});
-sync();
-"""
-
-
 def _summary_metric(ref: Optional[str], values: Sequence[Any],
                     columns: Sequence[Mapping[str, Any]]) -> bool:
     """Whether a Metrics row is one its protocol's table shows in a column
@@ -1554,9 +1486,8 @@ def compare_html(rows: Sequence[Mapping[str, Any]], differences_only: bool, *,
     row is left out while each head says its report's 12 hex digits (shown,
     with every digit, when two reports share their first 12). `asked` is how
     many were chosen (more than the cap: the first five are shown, saying
-    so). A table wider than the panel scrolls sideways inside its own
-    wrapper, the Field column pinned, with its cue at the top as well as its
-    scrollbar at the foot (`SCROLL_CUE`)."""
+    so). A table wider than the panel scrolls sideways in the one shared
+    table frame (its form, cue and identity pin the shell's layout pass's)."""
     if not rows:
         return ('<p class="shep-mp-p shep-muted">Choose results above to compare them side by '
                 f'side ({COMPARE_CAP} at a time).</p>')
@@ -1661,7 +1592,7 @@ def compare_html(rows: Sequence[Mapping[str, Any]], differences_only: bool, *,
     # Named by the results compared (`renderers.keep_as`): a value unfolded
     # for these is never drawn open for others.
     named = r.keep_as(" · ".join(heads_said))
-    return (f'{note_html}{SCROLL_CUE}<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl '
+    return (f'{note_html}<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl '
             f'shep-rs-cmp"{named} aria-label="Compare results">{cols}<thead><tr><th scope="col">Field</th>'
             f'{heads}</tr></thead>{tbodies}</table></div>')
 
@@ -1863,8 +1794,7 @@ def create_results_segment() -> Dict[str, Any]:
                                           interactive=True, elem_id="shep-rs-chosen")
             parts["differences"] = gr.Checkbox(value=True, label="Differences only",
                                                elem_id="shep-rs-differences")
-        parts["compare"] = plain_html(compare_html([], True), elem_id="shep-rs-compare",
-                                      js_on_load=COMPARE_JS)
+        parts["compare"] = plain_html(compare_html([], True), elem_id="shep-rs-compare")
         with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
             parts["which"] = gr.Radio(choices=EXPORT_ROWS, value=SHOWN, label="Export",
                                       elem_id="shep-rs-which")

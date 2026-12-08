@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import html as html_lib
 import json
 import os
 import re
@@ -3038,6 +3039,7 @@ def test_confirm_returns_the_phase_and_the_served_model_changed_token(root, serv
 
     from src.api.routes import pipeline as pipeline_routes
     from src.api.routes.pipeline import PipelineReloadResponse, PipelineStatusResponse
+    from src.webui.components import notify
 
     demo, ctx, handle, _ = _component()
     confirm = _named(demo, "_confirm")
@@ -3048,9 +3050,16 @@ def test_confirm_returns_the_phase_and_the_served_model_changed_token(root, serv
     monkeypatch.setattr(pipeline_routes, "run_reload", lambda request: PipelineReloadResponse(
         success=True, message="ok", status=PipelineStatusResponse(
             **_status(root, served="model-12.pt"))))
+    said = []
+    monkeypatch.setattr(notify, "toast", lambda level, words: said.append((level, words)))
     out = confirm.fn(plan, operator_request(monkeypatch))
     assert out[0] is None and out[phase_at] == "idle"
     assert out[token_at].startswith(root["shas"]["model-12.pt"] + "@")
+    # Done, the loaded state shows the result: a Success toast names the reload, and the
+    # confirmation closes with no "Reloaded." box left (PLAN §6, toast only; LR3b).
+    box_at = confirm.outputs.index(handle.confirm)
+    assert out[box_at] == gr.update(visible=False), out[box_at]
+    assert said == [(notify.SUCCESS, f"The reload of {root['shas']['model-12.pt'][:12]} finished.")], said
     # shown again (what is served changed): still confirming, no token
     serving["value"] = _status(root)
     shown = _plan(root, monkeypatch)
@@ -4229,7 +4238,9 @@ def test_the_lists_empty_state_says_each_cause_once_in_the_flow(monkeypatch, tmp
     monkeypatch.setenv("SHEPHERD_WORKSPACES_ROOT", str(empty_root))
     empty = ml.list_models(None, operator_request(monkeypatch))
     assert empty["notice"] is None and empty["workspaces"] == []
-    assert ml.list_html(empty, None, research).startswith(f'<p class="shep-empty">{ml.NO_WORKSPACE}</p>')
+    said = ml.list_html(empty, None, research)
+    assert said.startswith('<p class="shep-empty">') and re.sub(
+        r"<[^>]+>", "", said[:said.index("</p>")]) == ml.NO_WORKSPACE, said
     (empty_root / "demo").mkdir()
     none_listed = {**empty, "workspace": "demo", "workspaces": [{"name": "demo"}]}
     assert ml.list_html(none_listed, None, research).startswith(
@@ -4244,8 +4255,8 @@ def test_load_says_why_it_is_off_with_no_model_chosen():
     relation to that notice (the notice is the list's, said once; a relation
     is no repeat); with no model chosen, that a model is to be chosen; both in
     the shared reason form, led by the neutral mark."""
-    from src.webui.components import workspaces as w
     from src.webui.components import renderers as r
+    from src.webui.components import workspaces as w
 
     notice = w.notice_view(w.NOTICES[w.ENV_WORKSPACES_ROOT])
     first_use = ml.load_reason_html(None, {"notice": notice, "items": []})
@@ -4256,3 +4267,13 @@ def test_load_says_why_it_is_off_with_no_model_chosen():
     assert ml.CHOOSE_A_MODEL == r.need_words("choose a model in the list first")
     assert ml.CHOOSE_A_MODEL in nothing
     assert 'class="shep-reason' in nothing and "data-notice-rel" not in nothing
+
+
+def test_the_empty_folders_next_step_keeps_its_gui_place_one_unit():
+    """LR3b, DR-12 (the design review of LR2, 1850 x 960): the empty list's next step broke its
+    GUI place, "(Research" / "› Datasets).". The place and the stop after it are one unit given
+    by its role (`renderers.Unit`): a line breaks before the place, never inside it."""
+    html = ml._no_items_html({"status_read": True, "workspace": None, "workspaces": []}, None, None)
+    unit = re.search(r'<span class="shep-unit">([^<]*)</span>', html)
+    assert unit and unit.group(1) == html_lib.escape(ml.NO_WORKSPACE_PLACE + "."), html
+    assert re.sub(r"<[^>]+>", "", html) == html_lib.escape(ml.NO_WORKSPACE)

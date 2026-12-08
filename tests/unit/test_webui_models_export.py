@@ -20,7 +20,7 @@ Models and the packages (lane P5-M): the export aside, the grey lineage, the mea
 - **the export** (E.6, E.7, I.6.1, I.12): the foot's causes, the aside's place
   (`settle`), its form from the service's one plan and one check, its job's
   states, Cancel's job id, the slow poll, D8 first in every handler, and the page
-  style sheet's foot grid and aside rule;
+  foot's bar of groups and the aside rule;
 - **in a browser**: every state at the owner's window and the display floor
   (and 960 x 1080 for the aside and the grey tree), the shared walk's layout and
   UI rules at zero, the grey nodes no tab stop.
@@ -785,6 +785,27 @@ def test_the_foot_says_a_run_being_trained_and_a_running_export(monkeypatch):
     assert 'data-act="show"' in line
     _button, line = me.foot_state(listing, ITEM, allowed=True, slot=slot, place=me.JOB)
     assert "Show it" not in line
+
+
+def test_a_dimmed_exports_own_line_names_its_button(monkeypatch):
+    """LR3b (LR1's A1 and A5): a cause in the page's words dims Export with its workspace… (its
+    run being trained, the data slot's need) or Export again (the export's model gone, a start
+    refused): its line names that button (R-WHY's ``data-for``), so the button is described by
+    it (the shell's head script reads every line that names a control)."""
+    monkeypatch.setattr(pp, "transfer_notice", lambda environ=None: None)
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs",
+                        lambda: (Path("/w/lab-a/runs/gatv2") / FT2_RUN,))
+    listing = {"workspace": "lab-a", "items": [ITEM]}
+    _button, line = me.foot_state(listing, ITEM, allowed=True, slot=None, place=me.CLOSED)
+    assert f'data-for="{me.EXPORT_ID}"' in line, line
+    monkeypatch.setattr(me.training_manager, "writing_run_dirs", lambda: ())
+    slot = {"kind": "build", "noun": "A dataset build", "job_id": "j", "status": "running"}
+    _button, line = me.foot_state(listing, ITEM, allowed=True, slot=slot, place=me.CLOSED)
+    assert f'data-for="{me.EXPORT_ID}"' in line, line
+    gone = me.form_parts(MODEL, None, "The model is not listed here now.", {}, allowed=True,
+                         slot=None, touched=False, said=None, again={"id": "j1"})
+    assert gone["go"]["interactive"] is False and f'data-for="{me.GO_ID}"' in gone["ftline"]
+    assert gone["beside"] == ""
 
 
 def test_the_foot_says_the_transfer_folders_phrase(monkeypatch, tmp_path):
@@ -1714,35 +1735,36 @@ def test_cancel_sends_the_job_the_aside_drew(demo, monkeypatch):
     assert sent == ["package_export-1"]
 
 
-def test_the_page_style_sheet_draws_the_foot_grid_and_hides_the_foot_under_the_aside(demo):
-    """E.7 and review UX-9: Export's own line names Export alone, so it is drawn by Export,
-    never from Load's edge: its phrase beside it in the buttons' row (``xbeside``) while that
-    row holds it on one line, else, as a longer line always is, under Load's reason from
-    Export's column (``. xreason xreason``). The integration's FS-1 and its review's R1 to R3
-    (2026-12-02): the phrase in the cell ran past the page's edge at 1550, 1366 and 1280 wide;
-    drawn under Export instead, Export's line pushed Load's reason away from Load. The note is
-    a cell of the shell's ``shep-beside-cell`` measure, and its mark (``data-shep-own-line``)
-    sends it under Load's reason; Export and its note are the foot's own cells, never a row
-    wider than its cell."""
+def test_the_foot_is_the_shared_bar_and_the_aside_hides_it(demo):
+    """E.7, review UX-9 and LR3b (the E.7 foot onto LR2c's shared bar): Export's own line names
+    Export alone, so it is drawn by Export, never from Load's edge. The foot's actions are one
+    bar (``shep-bar``) of two groups, each a button followed by its words (``shep-beside``: beside
+    it while one line holds both, else under it): Load with its reason, then Export with its
+    phrase; each group moves to the next line whole. No grid of the page's own places them (its
+    areas and the ``shep-beside-cell`` measure are gone). The aside hides the foot while shown."""
     css = mp.PAGE_CSS
-    assert ('grid-template-areas: "detail detail detail" "load export xbeside" '
-            '"reason reason reason"\n                       ". xreason xreason" "note note note";'
-            ) in css
-    assert "grid-template-columns: max-content max-content minmax(0, 1fr);" in css
+    assert "grid-template-areas" not in css[css.index("The detail's foot"):css.index("The export aside")]
     assert (":has(> .shep-model-aside:not(.hide):not(.hidden)) > .shep-model-foot "
             "{ display: none !important; }") in css
-    assert "#shep-mp-export { grid-area: export;" in css
-    assert "#shep-mp-export-note {\n  grid-area: xreason;" in css
-    assert ("#shep-mp-export-note:has(.shep-why-line):not([data-shep-own-line]) {\n"
-            "  grid-area: xbeside; align-self: center;") in css
-    assert "shep-mp-export-row" not in css
-    foot = next(b for b in demo.blocks.values()
-                if me.EXPORT_ID in [getattr(c, "elem_id", None) for c in getattr(b, "children", ())])
+
+    def holding(elem_id):
+        return next(b for b in demo.blocks.values()
+                    if elem_id in [getattr(c, "elem_id", None) for c in getattr(b, "children", ())])
+
+    groups = []
+    for button, words in (("shep-models-research-load", "shep-models-research-reason"),
+                          (me.EXPORT_ID, me.NOTE_ID)):
+        group = holding(button)
+        ids = [getattr(c, "elem_id", None) for c in group.children]
+        assert "shep-grp" in group.elem_classes and ids == [button, words], ids
+        assert "shep-beside" in group.children[1].elem_classes
+        groups.append(group)
+    bar = next(b for b in demo.blocks.values() if groups[0] in getattr(b, "children", ()))
+    assert "shep-bar" in bar.elem_classes and list(bar.children) == groups
+    foot = next(b for b in demo.blocks.values() if bar in getattr(b, "children", ()))
     assert "shep-model-foot" in foot.elem_classes
     ids = [getattr(c, "elem_id", None) for c in foot.children]
-    assert ids.index(me.NOTE_ID) == ids.index(me.EXPORT_ID) + 1, ids
-    note = foot.children[ids.index(me.NOTE_ID)]
-    assert "shep-beside-cell" in note.elem_classes and "shep-beside" not in note.elem_classes
+    assert ids[0] == "shep-mp-detail" and ids[-1] == "shep-models-research-note", ids
 
 
 def test_loads_d8_line_names_export_too():
@@ -1762,10 +1784,9 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     960 x 1080 for the aside and the grey tree), operator, and a read-only viewer's Models:
     the shared walk's layout and UI rules find nothing, each fingerprint is drawn once, and
     the grey generations are no tab stop. The foot (the integration's FS-1 and its review's R1
-    to R3, 2026-12-02): it never scrolls sideways; Load's reason starts right under Load; with
-    no transfer folder set, Export's phrase stands beside Export where the buttons' row holds
-    it, else under Load's reason from Export's edge, never past the page's edge; Export's own
-    longer line (its run being trained now) is under Load's reason from Export's edge.
+    to R3, 2026-12-02; LR3b, the shared bar): it never scrolls sideways; each button's words
+    stand beside it on its line or under it from its edge, never past the page's edge, and
+    Export's group never stands between Load and its reason.
     Screenshots under ``SHEP_SHOTS`` when set."""
     pytest.importorskip("torch")
     from src.webui.app import create_gradio_app, mount_options
@@ -1866,34 +1887,32 @@ def test_every_models_package_state_has_no_layout_finding(tmp_path):
     assert all(node == [-1, 0, "default", "dotted"] for g in grey for node in g["gone"])
     form = [s["extra"]["boxes"] for s in seen if s.get("tag", "").startswith(("M2", "M3"))]
     assert form and all(boxes == [[True, True, True]] * 2 for boxes in form), form
-    # The integration's FS-1 and its review's R1 to R3 (2026-12-02). The foot never scrolls
-    # sideways (R2: a row 12 px wider than its cell did, in every state). Load's reason starts
-    # right under Load (R1, R3: Export's line drawn between them pushed it 30 to 50 px down, past
-    # the walk's reach at 1280 x 720 with Export's own longer line). With no transfer folder set,
-    # Export's phrase stands beside Export where the buttons' row holds it on one line (1850 x
-    # 960), else under Load's reason from Export's edge (1280 x 720), never past the page's edge
-    # (the layout rules' sideways-scroll, above: 68 px at 1280 x 720 in the cell beside the
-    # buttons); Export's own longer line ("Its run is being trained now. …") is there at both.
+    # The integration's FS-1 and its review's R1 to R3 (2026-12-02), and LR3b (the foot onto the
+    # shared bar): the foot never scrolls sideways (R2). Each button's words stand beside it on
+    # its line or under it from its edge (the bar's rule; under 200 % text Load and its reason
+    # were drawn two grid rows apart), and Export's group is never drawn between Load and its
+    # reason (R1, R3): it follows them on their line or stands under them. Export's phrase with
+    # no transfer folder set and its own longer line (its run being trained now) are tied to
+    # Export alike.
     feet = {(s["tag"], s["size"]): s["extra"]["foot"] for s in seen
             if (s.get("extra") or {}).get("foot")}
     assert {"M0_no_transfer", "M0_live_run", "M1_foot"} <= {tag for tag, _ in feet}, feet
     assert all(abs(f["over"]) <= 0.5 for f in feet.values()), feet
+
+    def tied(button, words):  # beside on its line, or under it from its edge
+        beside = words[0] >= button[2] - 0.5 and words[1] < button[3] and words[3] > button[1]
+        under = words[1] >= button[3] - 0.5 and abs(words[0] - button[0]) <= 0.5
+        return beside or under
+
     for key, f in feet.items():
         if f["reason"] is not None:
-            assert abs(f["reason"][1] - f["load"][3]) <= 0.5, (key, f)
-
-    def under_loads_reason(f):  # from Export's edge, under Load's reason (or the buttons)
-        floor = (f["reason"] or f["export"])[3]
-        return f["line"][1] >= floor - 0.5 and abs(f["line"][0] - f["export"][0]) <= 0.5
-
+            assert tied(f["load"], f["reason"]), (key, f)
+            after = f["export"][0] >= f["reason"][2] - 0.5 and f["export"][1] < f["reason"][3]
+            assert after or f["export"][1] >= f["reason"][3] - 0.5, (key, f)
     for size in ("1850x960", "1280x720"):
-        phrase, live = feet[("M0_no_transfer", size)], feet[("M0_live_run", size)]
-        assert live["line"] is not None and under_loads_reason(live), live
-        if size == "1850x960":
-            assert phrase["line"][0] >= phrase["export"][2], phrase
-            assert phrase["line"][1] < phrase["export"][3] and phrase["line"][3] > phrase["export"][1]
-        else:
-            assert under_loads_reason(phrase), phrase
+        for tag in ("M0_no_transfer", "M0_live_run"):
+            f = feet[(tag, size)]
+            assert f["line"] is not None and tied(f["export"], f["line"]), (tag, size, f)
     measured = {s["tag"]: s["extra"]["measured"] for s in seen
                 if s.get("tag", "").startswith("T") and s["size"] == "1850x960"}
     assert set(measured) == {"T1_results", "T2_results_newest"}, measured

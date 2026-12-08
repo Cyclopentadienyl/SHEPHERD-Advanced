@@ -644,21 +644,33 @@ body { color: var(--shep-text); }
 .shep-seg .wrap label.selected { background: #fff !important; border-color: var(--shep-grey-200) !important; box-shadow: 0 1px 2px rgba(20,24,40,.12) !important; font-weight: 600; color: var(--shep-text) !important; }
 .shep-seg .wrap label span { color: inherit !important; }
 .shep-seg .wrap label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-/* One row, always (M5-3: the candidate details' "Paths 5" wrapped onto a second
-   row at 1536 x 760). The segments are grid columns sized up to their text: when
-   the row is short of room, the short labels stay whole and the longest gives
-   way, ending in an ellipsis with its whole text as its title (the shell's head
-   script). */
+/* One row while its box holds it (M5-3: the candidate details' "Paths 5" wrapped onto a
+   second row at 1536 x 760). The segments are grid columns sized up to their text: when
+   the row is short of room, a label wraps at its spaces inside its segment, never
+   narrower than its longest word, and none is cut (LR3b, RV-B2: Models' "Recorded
+   results · 1 (1 where …" ended in an ellipsis 6 to 15 px past a 320 px window;
+   LR-S2 hides no words). Where even that row is wider than its box, one label a line
+   (the narrow form below). */
 .shep-seg .wrap {
-  display: inline-grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content);
+  display: inline-grid !important; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content);
   max-width: 100%; box-sizing: border-box;
 }
 .shep-seg .wrap label { min-width: 0 !important; }
-.shep-seg .wrap label span { margin-left: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A segment whose labels stay whole (`SEG_WHOLE`): one row while it fits, one label a line when
-   the layout pass marks it narrow (as a choice group), never one alone under the others. */
+.shep-seg .wrap label span { margin-left: 0 !important; white-space: normal; }
+/* A segment whose labels stay whole (`SEG_WHOLE`): one row while it fits, never a label split.
+   **Every segment's narrow form**: where its narrowest row (a splitting segment's labels at their
+   longest words, a whole one's labels whole) is wider than its box, the layout pass marks it
+   narrow (as a choice group) and it stands one label a line, never one alone under the others,
+   never past its box (LR3b finish, RV-M2: Diagnosis' candidate details, four labels, ran 77 to
+   165 px past a 200 to 288 px box). */
 .shep-seg.__SEG_WHOLE__ .wrap { display: inline-flex !important; flex-wrap: nowrap !important; }
-.shep-seg.__SEG_WHOLE__[__NARROW__] .wrap { flex-direction: column !important; align-items: stretch !important; }
+.shep-seg[__NARROW__] .wrap { display: inline-flex !important; flex-direction: column !important; align-items: stretch !important; }
+/* In a bar's group it keeps its labels' width, so the group moves to the next line whole before a
+   label would end in an ellipsis (LR3b: Models' Order read "New…" / "By fa…" at 1550 x 830 once
+   the page's own no-shrink row was deleted); in a line narrower than it, one label a line (above). */
+.shep-bar > .shep-grp > :is(fieldset.shep-seg.__SEG_WHOLE__, .form:has(> fieldset.shep-seg.__SEG_WHOLE__)) {
+  flex: none !important; width: auto !important; max-width: 100%;
+}
 
 /* ---------------------------------------------------------------- primary buttons */
 /* White text on every primary button at a contrast of at least 4.5:1, at rest
@@ -807,6 +819,10 @@ span.shep-note { display: inline-block; }
    Data locations" not; the sweep's L7 check, K1). It takes the decoration of the element it
    stands in, a link's hover thickness included. */
 .shep-fact, .shep-unit { text-decoration: inherit; }
+/* A multiselect's chosen chips (Gradio's ``.token``) break at their words' spaces only, never inside a
+   word (its own ``word-break: break-word`` broke a result's fingerprint inside at 320 CSS px:
+   LR3b, DR-6); a word wider than the chip still wraps rather than run past it. */
+.gradio-container .token { word-break: normal !important; overflow-wrap: break-word !important; }
 /* A separator the line breaks after is not drawn (the shell's layout pass marks it; its box stays,
    so nothing moves): a line neither starts nor ends with " · " (the sweep's L7, SW-LK2, SW-LK7). */
 .shep-sep[data-shep-end] { visibility: hidden; }
@@ -961,6 +977,19 @@ span.shep-note { display: inline-block; }
   min-height: var(--shep-field-box-h); display: flex !important; align-items: center;
 }
 .shep-field-row > .shep-field-aside > .html-container { display: flex; align-items: center; }
+/* A checkbox beside a field keeps its words' width, never wider than the row (``fit-content``), and
+   a select's chosen chips set its least width (a chip breaks at its spaces only): the row then
+   wraps the checkbox under the select where one line cannot hold both, never cutting either (LR3b
+   review, RV-B3: at 320 CSS px Compare's "Differences only" read "Differen" in a 78 px box that
+   scrolled sideways, and the chosen chips ran under the select's edge). */
+.shep-field-row > .form > .block:has(> label.checkbox-container) { min-width: fit-content !important; }
+.shep-field-row > .form > .block:has(.token) { min-width: min-content !important; }
+/* **A multiselect keeps room to type a choice** beside its chosen chips: its own text box (Gradio's
+   ``.secondary-wrap``, the box and its ▼) keeps the text box's floor (``--shep-input-floor``) and
+   2rem for the ▼, and where the chips' last line leaves it less, it takes the next line, never
+   narrower than its words' room (LR3b, N1: Compare's chooser left it 7.9 "0" wide at 1050 x 1100
+   with two results chosen). */
+.gradio-container .wrap-inner:has(> .token) > .secondary-wrap { min-width: min(calc(var(--shep-input-floor) + 2rem), 100%) !important; }
 
 /* panels */
 .shep-panel { background: var(--shep-panel) !important; border: 1px solid var(--shep-border) !important; border-radius: 10px !important; padding: 0 !important; gap: 0 !important; overflow: hidden; flex-wrap: nowrap !important; }
@@ -986,10 +1015,7 @@ span.shep-note { display: inline-block; }
 .shep-beside { flex: 1 1 max-content !important; min-width: 0 !important; }
 /* Words that would stand beside the control on two lines or more (their sentence longer than the
    measure that caps it, in a row wide enough to hold the measure and the control: 2560 px) take
-   the row's next line: the shell's layout pass marks them (``data-shep-own-line``). A grid's
-   cell of words beside its controls (``shep-beside-cell``) is marked alike, and also where its
-   words run past it (a cell cannot wrap them under the controls); its page's grid places the
-   marked cell on its own line (Models' foot, `models_page.PAGE_CSS`). **Any wrapping row is such
+   the row's next line: the shell's layout pass marks them (``data-shep-own-line``). **Any wrapping row is such
    a row** (LR2c): words of the shared kind (``shep-beside``), the last item after the control
    they explain, in a panel's foot, a bar, a group or a ``gr.Row``, give way alike, with no row
    class of a page's own (the pass measures every one). */
@@ -1111,7 +1137,8 @@ table.shep-r10 .shep-r10-n { font-size: var(--shep-key-size); font-weight: 400; 
    result and each of Models' records alike. Its answer first (a task's
    tiles), then its rows, then its metrics as recorded one click away, the
    disclosure's summary a 24 px target that shows the keyboard focus. */
-.shep-rec-label { font-weight: 600; font-size: var(--shep-body-size); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+/* Its label, bold, then its measurement's caveat as page text (`renderers.mode_head_html`). */
+.shep-rec-label { font-size: var(--shep-body-size); }
 .shep-rec-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .shep-rec-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: auto; gap: 8px; }
 __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1335,6 +1362,12 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   > :not(:is(.block, .form):has(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select), button) {
   flex: 1 1 100% !important;
 }
+/* There the field gives way to its text box's floor before its buttons leave its line: its width
+   role's grow-from width (a search's 24ch) is a side-by-side default, and kept as the basis it put
+   a search's Clear alone on the next line at 320 CSS px (LR3b, DR-13). */
+.shep-bar > .shep-grp[data-shep-narrow] > :is(.block, .form):has(input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea) {
+  flex: 1 1 calc(var(--shep-input-floor) + 24px) !important; min-width: calc(var(--shep-input-floor) + 24px) !important;
+}
 /* A column of groups (a form's sections): the gap between groups, a smaller one inside each. */
 .shep-stack { display: flex !important; flex-direction: column !important; gap: var(--shep-gap-between) !important; }
 .shep-stack > .shep-grp-v { display: flex; flex-direction: column; gap: var(--shep-gap-in); }
@@ -1447,9 +1480,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
      not sticky;
    - ``region``, a frame that is its area's one vertical region (``shep-tbl-region``, which a page
      declares side by side where the column headers must stay in view as the table is read down;
-     nothing else in that area scrolls): it scrolls both ways, its header sticky in it. Compare's
-     box, height-capped by its own page inside the detail's region, reads as this form until LR3b
-     moves it onto the declared one (its header keeps sticking in it meanwhile).
+     nothing else in that area scrolls): it scrolls both ways, its header sticky in it.
    A sideways frame holding no focus stop is one (the pass names it a region), its ring inside its
    edge; its identity column is pinned only while it takes less than half the frame
    (``data-shep-tbl-pin``, the pass's measure), opaque, with a hairline at its side. */
@@ -1692,9 +1723,8 @@ button.shep-row {
 .shep-fam .shep-fam-show { padding: 0 12px; }
 .shep-fam .shep-fam-h { margin: 4px 0 0; font-size: var(--shep-body-size); font-weight: 600; }
 /* The shared list's search line (D04): "Search" beside its box, as a field row says it, and
-   its Clear after it. */
-.shep-search-row { flex-wrap: nowrap !important; align-items: center !important; gap: 8px !important; }
-.shep-search-row > :first-child, .shep-search-row > button { flex: none !important; width: auto !important; min-width: max-content !important; }
+   its Clear after it: a bar's group (``shep-grp``), which wraps and stacks by the shared rules. */
+.shep-search-row > :first-child { flex: none !important; width: auto !important; min-width: max-content !important; }
 /* The box is a group's text box (M2): it takes the line's room and never goes under its floor;
    where the row has not that room its parent wraps it whole (a bar) or it scrolls in its region,
    never a 22 px box with Clear over it (B-03: every child here was allowed to shrink to 0). A
@@ -1705,11 +1735,21 @@ button.shep-row {
   flex: 1 1 18ch !important; min-width: calc(var(--shep-input-floor) + 24px) !important;
 }
 /* In a bar (whose groups stand on one bottom line) "Search" and Clear stay on the box's middle
-   line: a label beside its box is no label above it. */
-.shep-bar > .shep-grp.shep-search-row { align-items: center !important; }
+   line, and any group's bar label (``shep-bar-lbl``: Models' "Order") on its control's: a label
+   beside its control is no label above it. A group with a bar label that the layout pass stacked
+   keeps the declared stack (each item on the group's edge): centred, "Order" and its ⓘ stood
+   mid-line over the segment at 320 CSS px (LR3b review). */
+.shep-bar > .shep-grp.shep-search-row, .shep-bar > .shep-grp:has(.shep-bar-lbl):not([data-shep-narrow]) { align-items: center !important; }
 /* **A bar's label** (D14): a search row's "Search" and any other group's label in the same bar
    ("Order" on Models) read as one label style, every field label's tokens. */
 .shep-search-lbl, .shep-bar-lbl { font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); white-space: nowrap; }
+/* A group's bar label and a lone ⓘ in a group are as wide as what they hold, never narrower: as a
+   ``gr.HTML`` block each took Gradio's row default (``flex: 1 1 0%``, no least width), and at 320 CSS
+   px Models' "Order" stood in a 15 px block under its segmented control (LR3b review, RV-B1). Kept
+   whole, they make the group's items wrap, and the layout pass gives it the declared stack. */
+.shep-bar > .shep-grp > .block:has(> .html-container > .shep-html > :is(.shep-bar-lbl, button.shep-i):only-child) {
+  flex: none !important; width: auto !important; max-width: 100%;
+}
 .shep-list-outside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 8px; font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-facts-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: var(--shep-body-size); font-weight: 600; }
 /* Its "↑ Back to the list" (`model_list.BACK_TO_LIST`), shown stacked only, at the title's end. */

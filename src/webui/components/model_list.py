@@ -916,7 +916,10 @@ def runs_unread(listing: Mapping[str, Any], show_older: bool) -> int:
 #: the next step, in the flow, `.shep-empty`): no workspace in the workspaces
 #: folder, none chosen, no checkpoint in the workspace chosen. The workspaces
 #: folder not set (or not usable) is its notice instead (`_no_items_html`).
-NO_WORKSPACE = "No workspace in the workspaces folder yet. Build a dataset first (Research › Datasets)."
+#: The GUI place the empty folder's next step leads to, drawn as one unit by its role (LR3b, DR-12:
+#: as plain words it broke "(Research" / "› Datasets)." at 1850 x 960).
+NO_WORKSPACE_PLACE = "(Research › Datasets)"
+NO_WORKSPACE = f"No workspace in the workspaces folder yet. Build a dataset first {NO_WORKSPACE_PLACE}."
 NO_CHECKPOINT = "No checkpoint is listed in this workspace."
 #: The list's state where its page says the workspaces folder's notice elsewhere
 #: (`Preset.notice_where`): followed by that notice's phrase (`renderers.reason_phrase`).
@@ -959,7 +962,10 @@ def _no_items_html(listing: Mapping[str, Any], view: Any, preset: Optional[Prese
         why = listing["problem"]
     elif listing.get("status_read") and listing.get("workspace") is None \
             and not listing.get("workspaces"):
-        why = NO_WORKSPACE
+        place = r.Unit.wrapping(f'<span class="shep-unit">{r.e(NO_WORKSPACE_PLACE)}', "</span>")
+        lead = NO_WORKSPACE[:NO_WORKSPACE.index(NO_WORKSPACE_PLACE)]
+        return (f'<p class="shep-empty">'
+                f'{r.closed_html(lead, place, NO_WORKSPACE[len(lead) + len(NO_WORKSPACE_PLACE):])}</p>')
     else:
         why = NO_CHECKPOINT
     return f'<p class="shep-empty">{r.e(why)}</p>'
@@ -1426,11 +1432,12 @@ def _tree_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pres
             summary = _run_summary(listing, run)
             # The run by its words, told apart from the other runs' (as every
             # Run select names them): its name first, then its layout and start.
-            # Its layout and start one fact, kept on one line (a time never parts from its date),
-            # after the shared separator (never drawn at a line's end).
+            # Its layout and start one fact (`renderers.whole_words`: moved to the next line whole,
+            # a date parting from its time only where no line holds both; LR3b), after the
+            # shared separator (never drawn at a line's end).
             what, _sep, rest = names[run.key].partition(" · ")
             label = (f'<span class="shep-w600">{r.whole_words(what)}</span>'
-                     + (f'{r.SEP}<span class="shep-muted shep-nowrap">{r.e(rest)}</span>'
+                     + (f'{r.SEP}<span class="shep-muted shep-fact">{r.whole_words(rest)}</span>'
                         if rest else ""))
             count = (f"{len(run.files)} of {run.total}" if len(run.files) < run.total
                      else str(run.total))
@@ -1795,8 +1802,6 @@ def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pre
         run = shape.runs[key]
         summary = _run_summary(listing, run)
         what, _sep, rest = names[key].partition(" · ")
-        # A start time's date and time on one line ("2026-11-01 00:00").
-        rest = re.sub(r"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})", "\\1\u00a0\\2", rest)
         kids = shape.children.get(key, [])
         opened = key in shape.open_runs
         holds = served and any(items[f].get("sha256") == served for f in run.files)
@@ -1804,10 +1809,11 @@ def _graph_html(listing: Mapping[str, Any], selected: Optional[str], preset: Pre
                  if len(run.files) < run.total else _counted(run.total, "saved file"))
         lines = [
             f'<span class="shep-fam-name"><span class="shep-w600">{r.e(what)}</span>'
-            # The architecture and start time one fact, whole on its line (the walk's
-            # chain-break rule: "GATv2" / "2026-11-30 14:20" parted a deep node's name).
+            # The architecture and start time one fact, whole on its line where a line holds it
+            # (the walk's chain-break rule: "GATv2" / "2026-11-30 14:20" parted a deep node's
+            # name), its date parting from its time only where none does (LR3b).
             + (f'<span class="shep-muted">{r.SEP}'
-               f'<span class="shep-nowrap">{r.whole_words(rest)}</span></span>' if rest else "")
+               f'<span class="shep-fact">{r.whole_words(rest)}</span></span>' if rest else "")
             + "</span>",
             f'<span class="shep-fam-ln">{r.whole_words(r.record_kind_text(summary))} · '
             f'{r.whole_words(r.operation_words(summary))}</span>',
@@ -2576,6 +2582,9 @@ class LoadStep(NamedTuple):
     reason_html: str
     served: Optional[str]
     changed: bool
+    #: The reload was done: the page's loaded state shows its result (the In use mark, the
+    #: header and the Diagnosis card), so its "Reloaded." is a toast only (PLAN §6; LR3b).
+    reloaded: bool = False
 
 
 def _sides_differ(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
@@ -2676,7 +2685,7 @@ def finish_load(plan: Optional[Mapping[str, Any]], request: Any, *,
                                        why),
                         "", served if isinstance(after, Mapping) else now_sha, changed)
     text = f"The model in use for every session is now {r.short_hex(served)}."
-    return LoadStep(None, _outcome("ok", "Reloaded.", text), "", served, changed)
+    return LoadStep(None, _outcome("ok", "Reloaded.", text), "", served, changed, True)
 
 
 def read_again() -> str:
@@ -3688,6 +3697,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       head: Optional[Callable[[], Any]] = None,
                       tools: Optional[Callable[[], Any]] = None,
                       foot: Optional[Callable[[], Any]] = None,
+                      body: Optional[Callable[[], Any]] = None,
                       on_loading: Optional[Mapping[str, Any]] = None,
                       close_while_loading: Optional[Mapping[str, Any]] = None,
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
@@ -3700,7 +3710,9 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     refreshed and its ``served_model_changed`` trigger set after a Load.
     `elem_id` defaults to ``shep-models-<preset>``, so both presets can sit in
     one page. `head` and `foot`, when given, are called inside the list's
-    header and footer rows to place the page's own components there; `tools`
+    header and footer rows to place the page's own components there (on a
+    page, `foot` inside the foot's bar of actions, after Load's group, and
+    `body` above that bar, in the foot's panel: Models' detail); `tools`
     inside its tools row, after the search group: on a page (the ``page``
     layout) the tools row is one bar (`style.py`'s ``.shep-bar``) whose
     groups wrap whole, the search group (label, box, Clear) growing from its
@@ -3797,7 +3809,9 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                                         elem_id=f"{elem_id}-search", lines=1, max_lines=1,
                                         scale=1, min_width=96, autoscroll=False,
                                         elem_classes=["shep-w-search"])
-                    clear = gr.Button("Clear", size="sm", scale=0, min_width=0,
+                    # The shared secondary button, as every other secondary action (LR3b, DR-13:
+                    # a small near-borderless chip, unlike the others).
+                    clear = gr.Button("Clear", variant="secondary", scale=0, min_width=0,
                                       elem_id=f"{elem_id}-search-clear")
                 if tools is not None:
                     tools()
@@ -3817,12 +3831,34 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                 facts = plain_html(facts_html(empty_listing(), None),
                                    elem_id=f"{elem_id}-facts", js_on_load=FACTS_JS,
                                    elem_classes=["shep-model-facts", "shep-area"])
-        with gr.Row(elem_classes=["shep-model-foot"]):
-            load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
-                             elem_id=f"{elem_id}-load", scale=0)
-            reason = plain_html("", elem_id=f"{elem_id}-reason")
-            note = plain_html("", elem_id=f"{elem_id}-note")
-            foot_extra = foot() if foot is not None else None
+        if chosen.layout == "page":
+            # **The page's foot** (LR3b, the E.7 foot): what the page draws above its actions
+            # (`body`: Models' detail), then its actions as one bar (`style.py`'s ``.shep-bar``):
+            # Load with its reason one group, which takes the line's room (``shep-grp-grow``)
+            # and may put its reason under Load (``shep-grp-wrap``): the reason beside Load
+            # while the room holds it on one line, else under it (``shep-beside``); then the
+            # page's own groups (`foot`: Models' Export with its phrase), each group moving to
+            # the next line whole; then what Load does, a line of its own. The drawer keeps its
+            # grid until Diagnosis moves (LR4).
+            with gr.Column(elem_classes=["shep-model-foot"]):
+                if body is not None:
+                    body()
+                with gr.Row(elem_classes=["shep-bar", "shep-model-acts"]):
+                    with gr.Row(elem_classes=["shep-grp", "shep-grp-grow", "shep-grp-wrap",
+                                              "shep-model-load"]):
+                        load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
+                                         elem_id=f"{elem_id}-load", scale=0)
+                        reason = plain_html("", elem_id=f"{elem_id}-reason",
+                                            elem_classes=["shep-beside"])
+                    foot_extra = foot() if foot is not None else None
+                note = plain_html("", elem_id=f"{elem_id}-note")
+        else:
+            with gr.Row(elem_classes=["shep-model-foot"]):
+                load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
+                                 elem_id=f"{elem_id}-load", scale=0)
+                reason = plain_html("", elem_id=f"{elem_id}-reason")
+                note = plain_html("", elem_id=f"{elem_id}-note")
+                foot_extra = foot() if foot is not None else None
         with gr.Column(visible=False, elem_id=f"{elem_id}-confirm-box",
                        elem_classes=["shep-model-confirm-box"]) as confirm:
             confirm_html = plain_html("", elem_id=f"{elem_id}-confirm", js_on_load=MODEL_LIST_JS,
@@ -4136,6 +4172,17 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                             "", None, False)
         token = (f"{step.served}@{datetime.now().isoformat(timespec='seconds')}"
                  if step.changed else gr.update())
+        if step.reloaded:
+            # Done: said by a toast (PLAN §6, toast only: the loaded state shows the result), the
+            # confirmation closed. Only the box is hidden, nothing inside it changed (as Keep's
+            # first step: a response that hides a column and updates a component in it leaves
+            # detached elements); the next Load draws the box's content afresh.
+            from src.webui.components import notify
+
+            notify.announce(notify.Event(notify.FINISHED,
+                                         f"The reload of {r.short_hex(step.served)}"))
+            return (None, gr.update(visible=False), gr.update(), step.reason_html, token, "idle",
+                    gr.update(), gr.update())
         still_open = step.plan is not None
         served = step.plan["from"].get("sha256") if still_open else None
         old = r.short_hex(served) if served else ""

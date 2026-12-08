@@ -45,11 +45,30 @@ from tests.unit.test_results_export import (  # noqa: E402,F401  (the fixture)
 HOSTILE = "<img src=x onerror=alert(1)>"
 
 
+def _joined(markup: str) -> str:
+    """A token or a name drawn in pieces (`renderers.token_html`, `name_pieces_html`: inline
+    spans between its own separators) as its characters, one word."""
+    out, at = [], 0
+    start = re.compile(r'<(span) class="shep-brk">|<(code) class="shep-tok[^"]*"[^>]*>')
+    while (found := start.search(markup, at)) is not None:
+        out.append(markup[at:found.start()])
+        tag = found.group(1) or found.group(2)
+        depth, end, inner_end = 1, found.end(), found.end()
+        for tok in re.finditer(rf"<(/?){tag}\b[^>]*>", markup[found.end():]):
+            depth += -1 if tok.group(1) else 1
+            if depth == 0:
+                inner_end, end = found.end() + tok.start(), found.end() + tok.end()
+                break
+        out.append(re.sub(r"<[^>]+>", "", markup[found.end():inner_end]))
+        at = end
+    return "".join(out) + markup[at:]
+
+
 def _text(markup: str) -> str:
     """What a reader sees: each tag a space, but a line-break opportunity
-    (``<wbr>``, Compare's token separators) none, every run of white space
-    one space."""
-    markup = markup.replace("<wbr>", "")
+    (``<wbr>``) none and a token or a name drawn in pieces one word (`_joined`); every run
+    of white space one space."""
+    markup = _joined(markup.replace("<wbr>", ""))
     return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", markup))).strip()
 
 
@@ -1154,8 +1173,8 @@ def test_compare_goes_down_into_nested_settings_and_says_the_spec_once(world, mo
         "Effective setting · Loaders › Train › Recipe › Reference filled › Graph backbone"]
     # A closed value under the Fine-tune field's label reads in its words and
     # then as recorded (review of A2: a bare "none" read as no graph backbone).
-    assert _cells(markup, training[-1]) == ["Trained ( none )", "○ Not recorded"]
-    assert "<td>Trained (<code>none</code>)</td>" in markup
+    assert _cells(markup, training[-1]) == ["Trained (none)", "○ Not recorded"]
+    assert f"<td>Trained ({r.token_html('none')})</td>" in markup
     assert _cells(markup, training[1]) == ['["frozen_parts", "seed"]', '["seed"]']
     assert [label for label in _labels(markup) if label.startswith("Content references")] == [
         "Content references · split.json › SHA-256"]
@@ -1204,7 +1223,7 @@ def test_compare_rows_are_named_in_the_segments_words(world, monkeypatch):
     labels = _labels(markup)
     # Its value in the field's words, then as recorded; another setting's
     # value as recorded alone.
-    assert _cells(markup, "Learning setting · Graph backbone")[0] == "Trained ( none )"
+    assert _cells(markup, "Learning setting · Graph backbone")[0] == "Trained (none)"
     assert _cells(markup, "Learning setting · Top-k saves kept")[0] == "1"
     for label in ("Learning setting · Learning rate", "Learning setting · Top-k saves kept",
                   "Learning setting · Graph backbone",
@@ -1365,13 +1384,10 @@ def test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper(
     assert '<td class="shep-num">0.29166666666666663</td>' in markup
     number = _css_rule("#shep-page-models .shep-rs-cmp td.shep-num")
     assert "white-space: nowrap" in number and "overflow-wrap: normal" in number
-    # A report's run id: each part to and with its hyphen kept whole, a break
-    # allowed only between them.
+    # A report's run id by the shared token pieces (LR3b: Compare's own copy broke after each
+    # hyphen, against the shared rule): a break only before one of its own separators.
     run = re.search(r'title="run_id">Run</th>(.*?)</tr>', markup).group(1)
-    assert run.startswith(
-        '<td><span class="shep-nowrap">20261110T110716Z-</span><wbr>'
-        '<span class="shep-nowrap">31ab26b3b0fe-</span><wbr>'
-        '<span class="shep-nowrap">45ad9e27</span></td>')
+    assert run.startswith(f'<td>{r.name_pieces_html(finetune["run_id"])}</td>'), run
 
     def whole(cells):  # a cell's text, its parts joined as the line reads them
         return [html_lib.unescape(re.sub(r"<[^>]+>", "", cell))
@@ -1385,35 +1401,28 @@ def test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper(
     for ref, value in (("model.parent_run", "20261110-110512_probe-base_d4e3e7"),
                        ("model.family_id", "20261110-110512_probe-base_d4e3e7")):
         cells = re.search(rf'title="{re.escape(ref)}">[^<]*</th>(.*?)</tr>', every).group(1)
-        assert cells.startswith(f'<td title="{value}">probe-base · 2026-11-10 11:05</td>'), ref
-        assert value not in whole(cells)[0]
+        assert cells.startswith(f'<td title="{value}">{r.run_words_html(None, value)}</td>'), ref
+        assert whole(cells)[0].replace("\xa0", " ") == "probe-base · 2026-11-10 11:05", ref
     # A run id's missing value keeps its own word ("none", recorded as null).
     assert _cells(markup, "Parent run")[1] == "none"
-    assert "<img" not in rs._run_id_html(f"{HOSTILE}-{HOSTILE}")
-    assert rs._run_id_html("a-b-") == ('<span class="shep-nowrap">a-</span><wbr>'
-                                       '<span class="shep-nowrap">b-</span>')
-    # A code token breaks only at its own separators (B72-C4: Compare broke
-    # 'patient_represent|ation' and 'distmult_raw_scor|e'): no break inside a
-    # token, a <wbr> after each "/", "_" and "@", and a long value folded to
-    # one line (`_fold`; relook-1: break-word on every cell made a five-column
-    # Compare 2,699 px wide, so its long JSON and prose stay narrow folded).
+    # A code token breaks only before its own separators (B72-C4: Compare broke
+    # 'patient_represent|ation' and 'distmult_raw_scor|e'), by the shared token pieces (LR3b),
+    # and a long value folded to one line (`_fold`; relook-1: break-word on every cell made a
+    # five-column Compare 2,699 px wide, so its long JSON and prose stay narrow folded).
     rule = _css_rule("#shep-page-models .shep-rs-cmp td")
     assert "overflow-wrap: normal" in rule and "word-break: normal" in rule
     assert "anywhere" not in rule
-    assert rs._breakable("patient_disease/v1@x <b>") == (
-        "patient_<wbr>disease/<wbr>v1@<wbr>x &lt;b&gt;")
+    assert rs._fold("patient_disease/v1 <b>") == r.name_pieces_html("patient_disease/v1 <b>")
+    assert "&lt;b&gt;" in rs._fold("patient_disease/v1 <b>")
+    assert rs._fold("short_value", code=True) == r.token_html("short_value")
     long = "mims-harvard/SHEPHERD@e95433a disease run_*.sh script (lr 1e-5; README U3, U8)"
     folded = rs._fold(long, skip=len("mims-harvard/SHEPHERD@e95433a "))
     assert folded.startswith('<details class="shep-rs-fold"><summary>…disease run_')
-    assert folded.endswith(rs._breakable(long) + "</details>")
-    assert rs._fold("short_value") == "short_<wbr>value"
-    # Wider than the panel: the wrapper scrolls sideways, the Field column
-    # (its head and every row's name) pinned at the left over an opaque
-    # background, and the group and sub-heading words kept in view.
-    assert "overflow-x: auto" in _css_rule("#shep-page-models .shep-rs-wrap")
-    pinned = _css_rule('#shep-page-models .shep-rs-cmp tbody th[scope="row"], '
-                       '#shep-page-models .shep-rs-cmp thead th:first-child')
-    assert "position: sticky" in pinned and "left: 0" in pinned
+    assert folded.endswith(r.name_pieces_html(long) + "</details>")
+    # Wider than the panel: the table scrolls sideways in the one shared frame (its form, cue,
+    # focus stop and identity pin the shell's layout pass's, LR3b: Compare's own box, bar and
+    # pinned column are gone), the group and sub-heading words kept in view.
+    assert '<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl shep-rs-cmp"' in markup
     assert "background: var(--shep-panel)" in _css_rule(
         '#shep-page-models .shep-rs-cmp th[scope="row"]')
     assert "position: sticky" in _css_rule("#shep-page-models .shep-rs-cmp .shep-rs-pin")
@@ -1425,27 +1434,6 @@ def test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper(
     assert ('<colgroup><col class="shep-rs-cfield"></colgroup>'
             '<colgroup span="2" class="shep-rs-cvals"></colgroup><thead>') in markup
     assert 'scope="colgroup"' not in markup
-    # The sideways scroll cue at the top as well as the foot's scrollbar:
-    # hidden until the table is wider than its wrapper (`COMPARE_JS` sizes
-    # and syncs its bar), and given to the compare component.
-    assert markup.index(rs.SCROLL_CUE) < markup.index('<div class="shep-tbl-wrap shep-rs-wrap">')
-    assert '<div class="shep-rs-cue" hidden aria-hidden="true">' in rs.SCROLL_CUE
-    # Its bar is out of the Tab order: the browser check found the bare
-    # scrolling bar a Tab stop of its own, a 1 px focus inside aria-hidden.
-    assert '<div class="shep-rs-top" tabindex="-1">' in rs.SCROLL_CUE
-    for part in (".shep-rs-wrap", ".shep-rs-top", "scrollWidth", "scrollLeft",
-                 "cue.hidden = !wider", "ResizeObserver", "MutationObserver"):
-        assert part in rs.COMPARE_JS, part
-    # The bar scrolls as far as the table: its content is sized to the
-    # wrapper's scroll range plus the bar's own width (review of B3: sized
-    # to the table alone, the bordered wrapper's 2 px made the bar stop
-    # short, and its echo kept the table's last 2 px out of reach; measured
-    # in headless Chromium, settled 108 / 108 of 110 before, 110 / 110 after).
-    assert ("inner.style.width = (wrap.scrollWidth - wrap.clientWidth + top.clientWidth) + 'px'"
-            in rs.COMPARE_JS)
-    assert "inner.style.width = wrap.scrollWidth + 'px'" not in rs.COMPARE_JS
-    assert "overflow-x: auto" in _css_rule("#shep-page-models .shep-rs-top")
-    assert "display: none" in _css_rule("#shep-page-models .shep-rs-cue[hidden]")
 
 
 #: The four results NEW-models-results-2 was measured on (the probe workspace
@@ -1560,54 +1548,6 @@ def test_compare_of_four_shows_its_key_groups_in_its_first_screen_and_folds_the_
     for name in ("Metrics", "Training settings"):
         group = next(g for n, g in opened.items() if n.startswith(name))
         assert group["shown"] == group["rows"], (name, group)
-
-
-def _layers(declarations):
-    """A rule's ``background`` layers, top first (split at its top-level commas)."""
-    value = re.search(r"background: ([^;]*);", declarations).group(1)
-    layers, depth, start = [], 0, 0
-    for at, char in enumerate(value):
-        depth += {"(": 1, ")": -1}.get(char, 0)
-        if char == "," and depth == 0:
-            layers.append(value[start:at])
-            start = at + 1
-    return [" ".join(layer.split()) for layer in layers + [value[start:]]]
-
-
-def test_a_results_table_wider_than_its_panel_shades_its_right_edge():
-    """Review of the re-look fix: five columns of raw values (1,057 px) scroll
-    inside a 937 or 892 px wrapper, and nothing on screen said a column lay
-    beyond the edge but the wrapper's scrollbar, at the bottom of a table
-    about 19,000 px tall; the cut column read as partial tokens. The
-    wrapper's right edge is shaded while it is not scrolled to its end: a
-    shade fixed at the edge (``scroll``) under a cover in the panel's colour
-    that moves with the table (``local``), at its end covering the shade
-    whole, as at a table that fits. Compare's value cells and sub-heading
-    rows have no background of their own, so the shade shows through them.
-    Measured by the author's scripted check in headless Chromium (the edge's
-    pixels: shaded at the start of a five-column Compare, the panel's white
-    at its end and on a table that fits); here, the rule it relies on."""
-    cover, shade, base = _layers(_css_rule("#shep-page-models .shep-rs-wrap"))
-    found = re.fullmatch(r"linear-gradient\(to left, var\(--shep-panel\) (\d+)px, transparent\) "
-                         r"right / (\d+)px 100% no-repeat local", cover)
-    assert found, cover
-    opaque, wide = (int(n) for n in found.groups())
-    edge = re.fullmatch(r"linear-gradient\(to left, rgba\(20, 24, 40, (\.\d+)\), transparent\) "
-                        r"right / (\d+)px 100% no-repeat scroll", shade)
-    assert edge, shade
-    assert opaque >= int(edge.group(2)) and wide > opaque
-    assert base == "var(--shep-panel)"  # the cover's colour, the panel's
-    assert "background" not in _css_rule("#shep-page-models .shep-rs-cmp tr.shep-rs-sub td")
-    # The lightest words in a value cell (a state word, ``shep-muted``) keep
-    # 4.5:1 over the shade's darkest pixel (skill §10).
-    from src.webui import style
-    from tests.unit.test_webui_button_contrast import contrast
-
-    tokens = dict(re.findall(r"(--shep-[a-z0-9-]+): (#[0-9a-f]{6})", style.SHELL_CSS))
-    assert tokens["--shep-panel"] == "#ffffff"
-    alpha = float(edge.group(1))
-    darkest = "#" + "".join(f"{round(255 * (1 - alpha) + c * alpha):02x}" for c in (20, 24, 40))
-    assert 0 < alpha and contrast(tokens["--shep-muted"], darkest) >= 4.5
 
 
 def test_compare_names_a_nested_entry_by_its_own_words_under_its_path(world, monkeypatch):

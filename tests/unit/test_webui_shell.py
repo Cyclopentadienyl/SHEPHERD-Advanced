@@ -1134,7 +1134,7 @@ def test_a_select_value_cut_to_an_ellipsis_carries_its_whole_text_as_title():
 
     assert "text-overflow: ellipsis" in _rule(SHELL_CSS, '.gradio-container .wrap-inner input[role="combobox"]')
     head = shell.SHELL_HEAD
-    assert "var TITLED = 'input[role=\"combobox\"], .shep-seg label, .shep-chip-text';" in head
+    assert "var TITLED = 'input[role=\"combobox\"], .shep-chip-text';" in head
     assert "box.scrollWidth > box.clientWidth + 1 ? text : ''" in head
     assert "el.removeAttribute('title')" in head
     for event in ("mouseover", "focusin", "input"):
@@ -1152,15 +1152,91 @@ def test_an_accordion_arrow_turns_inside_a_square_box():
 
 def test_a_segmented_control_keeps_one_row():
     """M5-3: the candidate details' "Paths 5" wrapped to a second row. The
-    segments are grid columns up to their text: short labels stay whole, the
-    longest ends in a (titled) ellipsis."""
+    segments are grid columns up to their text, never narrower than a label's
+    longest word; a label short of room wraps at its spaces and is never cut
+    (LR3b, RV-B2: the browser regression is Models' detail segment at 320 wide,
+    `test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser`)."""
     from src.webui.style import SHELL_CSS
 
     rule = _last_rule(SHELL_CSS, ".shep-seg .wrap")
     assert "display: inline-grid !important" in rule and "grid-auto-flow: column" in rule
-    assert "grid-auto-columns: minmax(0, max-content)" in rule
+    assert "grid-auto-columns: minmax(min-content, max-content)" in rule
     span = _last_rule(SHELL_CSS, ".shep-seg .wrap label span")
-    assert "text-overflow: ellipsis" in span and "white-space: nowrap" in span
+    assert "ellipsis" not in span and "white-space: normal" in span
+
+
+_SEG_ROOM_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+(async () => {
+  const [css, js] = [process.argv[2], process.argv[3]].map((p) => require('fs').readFileSync(p, 'utf8'));
+  const browser = await ENGINE.launch();
+  const page = await (await browser.newContext({ viewport: { width: 960, height: 900 } })).newPage();
+  // Gradio's radio markup: a fieldset block (its inline min-width, Gradio's own), its options'
+  // wrap, a label per option.
+  const seg = (id, whole, words) => `<fieldset class="block shep-seg${whole ? ' shep-seg-whole' : ''}" id="${id}" `
+    + 'style="min-width: calc(min(160px, 100%))">'
+    + '<div class="wrap">' + words.map((w, i) => `<label class="${i ? '' : 'selected'}"><input type="radio" name="${id}">`
+    + `<span>${w}</span></label>`).join('') + '</div></fieldset>';
+  const labels = { dx: ['Evidence', 'Explanation', 'Matching phenotypes', 'Paths 5'],
+                   mp: ['Details', 'Recorded results · 1 (1 where measured)', 'Usage history'],
+                   wh: ['Newest first', 'By family'] };
+  let html = '';
+  for (const [k, words] of Object.entries(labels)) {
+    for (const w of [200, 288, 420, 900]) {
+      html += `<div class="sr-box" style="width: ${w}px; margin: 8px 0">${seg(`${k}${w}`, k === 'wh', words)}</div>`;
+    }
+  }
+  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body style="font: 15px/20px sans-serif">
+    <div class="gradio-container">${html}</div><script>${js}</script></body></html>`);
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.evaluate(() => window.ShepShell.update()); await frames(); await frames();
+  const out = await page.evaluate(() => [...document.querySelectorAll('.sr-box')].map((box) => {
+    const f = box.querySelector('fieldset'), wrap = f.querySelector('.wrap'), b = box.getBoundingClientRect();
+    const spans = [...wrap.querySelectorAll('label span')];
+    const tops = new Set([...wrap.querySelectorAll('label')].map((l) => Math.round(l.getBoundingClientRect().top)));
+    // How far the control or any of its labels reaches past its box (a grid's tracks overflow
+    // their container, so the labels are read, not the wrap's own box alone).
+    const right = Math.max(wrap.getBoundingClientRect().right,
+                           ...[...wrap.querySelectorAll('label')].map((l) => l.getBoundingClientRect().right));
+    return { id: f.id, room: Math.round(b.width), past: Math.round(right - b.right),
+             cut: spans.filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent),
+             rows: tops.size, split: spans.some((s) => s.getClientRects().length > 1),
+             narrow: f.hasAttribute('data-shep-narrow') };
+  }));
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_every_segmented_control_stays_in_its_box_with_every_label_whole(tmp_path):
+    """**A segmented control never runs past its box** (LR3b finish, review RV-M2): the shared
+    segment rule (`test_a_segmented_control_keeps_one_row`) lets a label wrap at its spaces, never
+    narrower than its longest word, so a control whose labels' longest words together are wider
+    than its box (Diagnosis' candidate details, "Evidence · Explanation · Matching phenotypes ·
+    Paths 5", in a 200 or 288 px box) ran 77 to 165 px past it. Every segment takes the shared
+    narrow form where its narrowest row is wider than its box (the layout pass's mark, as a choice
+    group's): one label a line, none cut, none past the box. Where its row fits it is one row, a
+    label split at its spaces only where the row needs it; a segment whose labels stay whole
+    (`style.SEG_WHOLE`) never splits one. Measured in a browser on a page of its own (Node and
+    Playwright, skipped without)."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    css_path, js_path = tmp_path / "page.css", tmp_path / "head.js"
+    css_path.write_text(SHELL_CSS, encoding="utf-8")
+    js_path.write_text(_page_shell_js(), encoding="utf-8")
+    seen = run_node(_SEG_ROOM_JS, tmp_path, str(css_path), str(js_path))
+    for seg in seen:
+        assert seg["past"] <= 0 and not seg["cut"], seg
+        # One row while the row holds the labels at their narrowest; one label a line otherwise.
+        assert seg["rows"] == 1 or seg["narrow"], seg
+        if seg["id"].startswith("wh"):
+            assert not seg["split"], seg
+    wide = [seg for seg in seen if seg["room"] == 900]
+    assert all(seg["rows"] == 1 and not seg["narrow"] and not seg["split"] for seg in wide), wide
 
 
 def test_a_panels_header_sticks_to_the_top_of_the_region_that_scrolls():
@@ -3917,10 +3993,11 @@ def test_every_button_link_and_disclosure_takes_the_focus_tokens_ring():
         assert "summary:focus-visible" not in css
 
 
-#: The shared scroll cue and Compare's bounded box on a page of their own (the
+#: The shared scroll cue and Compare's frame on a page of their own (the
 #: shell's style sheet and head script, and the Models page's style sheet):
 #: a region with more below says so until its end; a Compare taller and wider
-#: than the detail's body keeps its sideways scrollbar in view.
+#: than the detail's body scrolls sideways in the one shared frame, which adds
+#: no vertical region (LR3b).
 _CUE_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
@@ -3976,12 +4053,15 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
       if (layout === 'stack') {   // stacked, the detail flows in the page, which scrolls
         detail.style.height = 'auto'; body.style.overflow = 'visible';
       }
-      const wrap = body.querySelector('.shep-rs-wrap');
-      wrap.scrollIntoView({ block: 'start' });
+      window.ShepShell.update();
+      const wrap = body.querySelector('.shep-rs-wrap'), ws = getComputedStyle(wrap);
       const b = body.getBoundingClientRect(), r = wrap.getBoundingClientRect();
-      const bottom = layout === 'side' ? Math.min(b.bottom, innerHeight) : innerHeight;
-      return { wrapH: Math.round(r.height), bodyH: Math.round(b.height), sideways: wrap.scrollWidth > wrap.clientWidth,
-               barInView: r.bottom <= bottom + 1 };
+      return { wrapH: Math.round(r.height), bodyH: Math.round(b.height),
+               sideways: wrap.scrollWidth > wrap.clientWidth + 1,
+               // A vertical region of its own: its overflow scrolls down and more lies below.
+               down: /auto|scroll/.test(ws.overflowY) && wrap.scrollHeight > wrap.clientHeight + 1,
+               form: wrap.getAttribute('data-shep-tbl'), cue: wrap.hasAttribute('data-shep-more-x'),
+               stop: wrap.tabIndex >= 0 || !!wrap.querySelector('summary, button, [tabindex]') };
     }, layout);
   }
   console.log(JSON.stringify(out));
@@ -4058,10 +4138,11 @@ def test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach(tmp
     ``gr.HTML`` block's region (``#gapgr``: Gradio's own container rule, read from its
     style sheet, clears every block's shadow) draws it too (the L8 close: the Diagnosis Load
     drawer's facts never drew it).
-    B72-C3: Compare, 12,342 px tall, had its sideways scrollbar at its foot,
-    out of reach mid-table; it is now a box no taller than the region it is
-    read in, so its scrollbar is in view whenever the box is. Both measured
-    in a browser on a page of their own (Node and Playwright, skipped without)."""
+    Compare taller and wider than the detail's body (LR3b, rewritten from B72-C3's bounded box,
+    which nested a second vertical region in the detail's): it scrolls sideways in the one shared
+    frame, in its "x" form, which adds no vertical region (the detail's body scrolls it down),
+    with its sideways cue and a focus stop, side by side and stacked. Both measured in a browser
+    on a page of their own (Node and Playwright, skipped without)."""
     from src.webui.components import models_page, test_page
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import node_with_playwright, run_node
@@ -4096,9 +4177,10 @@ def test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach(tmp
     assert seen["fits"] == {"more": False, "mask": False}, seen
     for layout in ("side", "stack"):
         box = seen[layout]
-        assert box["sideways"] and box["barInView"], (layout, box)
-        assert box["wrapH"] <= 900, (layout, box)
-    assert seen["side"]["wrapH"] <= seen["side"]["bodyH"], seen
+        assert box["sideways"] and box["form"] == "x" and not box["down"], (layout, box)
+        assert box["cue"] and box["stop"], (layout, box)
+    # Side by side the detail's body is the one region that scrolls the table down.
+    assert seen["side"]["wrapH"] > seen["side"]["bodyH"], seen
 
 
 #: R-CUE's lone title (the L8 close): panels of a fixed height, each a scroll region over a
@@ -4818,12 +4900,9 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
     ``shep-beside-row`` that stand beside a control on two lines or more
     (``data-shep-own-line``), measured with the mark off (put back before anything is painted),
     and they take the row's next line. What the browser draws is the layout walk's
-    (`test_every_page_of_every_state_has_no_layout_finding` at 2560 x 1440). **A grid's cell
-    of words beside its controls** (``shep-beside-cell``, Models' foot) is measured alike, and
-    its words also take their own line where they run past the cell (`past`), since a cell
-    cannot wrap them under the controls as a row does; only a cell is measured so (the package
-    round's integration, FS-1 and its review's R1, 2026-12-02: Export's phrase ran past the
-    page's edge in the cell beside the buttons). Its walk is
+    (`test_every_page_of_every_state_has_no_layout_finding` at 2560 x 1440). Models' foot is
+    such a row since LR3b (its grid's cell of words, ``shep-beside-cell``, and its own measure
+    went with the grid); its walk is
     `test_webui_models_export.py::test_every_models_package_state_has_no_layout_finding`."""
     from src.webui.style import SHELL_CSS
 
@@ -4833,11 +4912,8 @@ def test_words_beside_a_control_take_their_own_line_when_they_would_take_two_lin
                           besides.index("box.setAttribute(OWN_LINE, '')"))
     assert off < measure < back
     # Every container's words, never one row class's (LR2c).
-    assert "'.shep-beside, .shep-beside-cell'" in besides
-    assert ("own = beside && (lines(box) > 1 || (box.matches('.shep-beside-cell') && past(box)));"
-            in besides)
-    past = head[head.index("function past(el)"):head.index("function besides()")]
-    assert "rects[j].right > edge" in past and "paddingRight" in past
+    assert "document.querySelectorAll('.shep-beside')" in besides
+    assert "own = beside && lines(box) > 1;" in besides
     assert "    besides();" in head[head.index("function layout()"):]
     assert (".shep-beside-row > .shep-beside[data-shep-own-line],\n"
             ":is(.row, .shep-bar, .shep-grp, .shep-panel-ft) > .shep-beside[data-shep-own-line] "
@@ -5568,7 +5644,11 @@ def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
         off, measure, back = (block.index("removeAttribute(NARROW)"), block.index("measured("),
                               block.index("setAttribute(NARROW, '')"))
         assert off < measure < back
-    assert "var CHOICE = 'fieldset.block:not(.shep-seg), fieldset.block.shep-seg-whole';" in head
+    # Every fieldset block, a segment among them; a segment whose labels split at their spaces
+    # measured at its labels' longest words (LR3b finish, RV-M2).
+    assert "var CHOICE = 'fieldset.block';" in head
+    assert "var SEG_SPLITS = '.shep-seg:not(.shep-seg-whole)';" in head
+    assert "measured(options, group.matches(SEG_SPLITS) ? SEG_LEAST : ON_ONE_LINE, width)" in fits
     # LR2c: a bar's group whose items the browser wrapped, read with its mark off, then marked.
     assert "var GROUP = '.shep-bar > .shep-grp:not(.shep-grp-wrap)';" in head
     groups = fits[fits.index("var bars = document.querySelectorAll(GROUP);"):]
@@ -7161,8 +7241,7 @@ const LOOK_JS = __LOOK_JS__;
           <div style="height: 70px"></div><p>The next field, under the edge past the gap.</p></div>
         <div class="rg" id="cue-inner"><div style="overflow: auto">${lines}</div></div>
         <div class="sw" id="side-bad">${wide}</div>
-        <div class="shep-rs-cue">Wider than the panel: scroll sideways.</div>
-        <div class="sw" id="side-good">${wide}</div>
+        <div class="sw" id="side-good" style="box-shadow: inset -12px 0 10px -10px rgba(20, 24, 40, .5)">${wide}</div>
         <div class="sw" id="side-masked" style="-webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent)">${wide}</div>
         <div class="sw" id="side-fits"><table style="width: 150px"><tr><td>Name</td></tr></table></div>
         <div id="clip-bad" style="width: 120px; overflow: hidden; white-space: nowrap">A long sentence that runs past its box</div>
@@ -7327,7 +7406,8 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     that no scroll region in view holds (and passes one a region in view holds); ``scroll-cue``
     finds a region whose words run past its foot with no cue (and passes the R-73 cue's mask and a
     region whose overflow is only its padding), and a box whose table runs past its right edge with
-    no sideways cue (and passes one with Compare's drawn cue before it). A box drawn as no box
+    no sideways cue (and passes one with an inset shadow at that edge; LR3b retired Compare's words
+    cue before its frame, the walk's one exemption for it). A box drawn as no box
     (``display: contents``, Gradio's blocks around Diagnosis' Top-K) hides and scrolls nothing:
     words in one are judged, not taken as hidden for a screen reader or held by a region. Since
     R-CUE (the owner's D4 of 2026-11-24) a fade is a cue only over a line of text (``#cue-boxonly``:

@@ -203,13 +203,12 @@ BY_NAME: dict[str, Condition] = {c.name: c for c in CONDITIONS}
 BASELINE = BY_NAME["baseline"]
 
 #: **The three pilots' pages and states** (the PLAN's LR3), walked under every condition first:
-#: page -> (the states a walk serves, a note). Compare is not among `models_states.VIEWS` yet:
-#: LR3b adds it.
+#: page -> (the states a walk serves, a note).
 PILOTS: dict[str, tuple[tuple[str, ...], str]] = {
     "training": (("first_use",), "first use, unconfigured (`browser.walk_state`)"),
-    "models": (("M1_foot", "G2_parent", "T1_results", "T2_results_newest"),
+    "models": (("M1_foot", "G2_parent", "T1_results", "T2_results_newest", "C1_compare"),
                "search and detail (M1_foot: a search, a row chosen; G2_parent: its parent's facts "
-               "unfolded), Results in both orders (`models_states.VIEWS`); Compare is not in VIEWS: LR3b"),
+               "unfolded), Results in both orders and Compare of two results (`models_states.VIEWS`)"),
     "datasets": (("import-many",), "Datasets › Import package…, a package with many models chosen "
                  "(`package_states.walk_states`), the results box unticked and ticked"),
 }

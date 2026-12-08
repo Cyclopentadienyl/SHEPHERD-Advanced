@@ -841,7 +841,8 @@ def test_the_load_drawers_note_is_a_row_under_load_and_its_task_segment_stays_wh
     demo, _ctx = _build_tab(monkeypatch)
     (task,) = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "shep-dx-change-task"]
     assert {"shep-seg", SEG_WHOLE} <= set(task.elem_classes), task.elem_classes
-    assert f".shep-seg.{SEG_WHOLE}[data-shep-narrow] .wrap {{ flex-direction: column !important;" in SHELL_CSS
+    assert (".shep-seg[data-shep-narrow] .wrap { display: inline-flex !important; "
+            "flex-direction: column !important;") in SHELL_CSS
 
 
 def test_the_load_drawers_note_is_the_lists_view_note_and_no_block_of_its_own(monkeypatch):
