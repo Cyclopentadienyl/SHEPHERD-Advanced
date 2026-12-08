@@ -1572,8 +1572,8 @@ after the owner confirms the pilots' direction** there.
   empty one takes no room, and **the action foot** (`shep-panel-ft shep-bar`, style.py) holds Go or Cancel and its
   words as one group and Close, navigation only, in a group of its own after them (DR-8's form): Import package…'s
   and Models' export aside's feet, New workspace…'s (DR-8 itself) and Evaluation data import's; Workspaces' side
-  foot is two groups, Use for training with its line and Export… with its own. Export again's why under it, dimmed
-  where its model is gone, names it by data (`control=`). So LR1's A9 (the need line read after Close) and A10
+  foot is two groups, Use for training with its line and Export… with its own. Export again's why (its words, beside
+  it or under its group), dimmed where its model is gone, names it by data (`control=`). So LR1's A9 (the need line read after Close) and A10
   (read-only Cancel, Close between it and its phrase) are gone: the package walk passes (8 lines at `d2998fc`, 0
   now). Regression: `test_no_control_stands_between_a_foots_act_and_its_words` (reading order of every such foot;
   fails at `d2998fc`: Close between). **S4, fixed at its root**: the ⓘ's 24 px hit target keeps its line's height
@@ -1586,6 +1586,24 @@ after the owner confirms the pilots' direction** there.
   step's feet (help-on-page, the family rows' sliver, the Models
   foot's dimmed Export… opener, the aside's PageDown at 1280 × 720: LR3b's and LR4's); among them X8_gone's dimmed
   Export again with nothing tied, now tied by data, not yet rerun in a browser.)*
+  *(2026-12-08, the finish review's fixes (`wt/lrft`): **F1 (P1)**: datasets_page's own `#shep-ds-use-note`
+  rule (a row of its own) still sat beside the shared rule, so at 1850 × 960 and 1550 × 830 the side foot read Use /
+  its words / Export… on three rows where one line holds all three. Deleted; LR2c's `shep-beside` places the words
+  (beside Use while one line holds them, else under its group). Regression: the first-use walk (now also at
+  1550 × 830) measures the side foot: while one line holds Use, its words and Export…, the three share it (fails
+  with the rule, passes without). **F2**: Sources' Save foot (Save, Close, then Save's words) is the action foot
+  now, Save and its words one group and Close after them; the reading-order test finds every Datasets and
+  Models-aside foot with words itself, so none is left unlisted (fails with the old foot). Workspaces' list foot
+  (New workspace…, Import package…, then their lines) is LR1's A7, LR4's. **F3**: Models' export walk, rerun once on
+  this tree: 30 lines against 33 before S4's fix. The aside's PageDown at 1280 × 720 (M2_aside) was S4's and is gone
+  with it, and X8_gone's Export again is tied in the browser too (both windows). None is added; the rest are
+  help-on-page, the family rows' sliver and the Models foot's dimmed Export… opener (M0_live_run): LR3b's and
+  LR4's. **F4**: reviewer shots of the feet with words (the side foot, Import package… dimmed, the build
+  foot, Sources' Save foot) at the five conditions are in the lane's evidence. Left: **F5**, Models' aside foot's
+  page rule keeps `gap: 12px` where the shared bar's groups are 16 px apart: LR3b edits the same line, so it is
+  dropped at the merge; a running import's Cancel and its note and the Models aside were not shot (no running job
+  in the capture harness). LR1_FINDINGS' LR3c "Left" (A10 and S4 open) is superseded by these notes: one dated line
+  at the integration.)*
 - **Verified:** Chromium under the whole matrix; Firefox only if the Firefox host has run. **Rests on:** every
   decision of §2.
 
