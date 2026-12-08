@@ -352,13 +352,42 @@ def test_a_tick_while_another_page_is_shown_reads_nothing(monkeypatch):
                         lambda: pytest.fail("a tick on another page read the status"))
     monkeypatch.setattr(tc.training_manager, "get_system_resources",
                         lambda: pytest.fail("a tick on another page read the resources"))
-    monkeypatch.setattr(tc.training_manager, "job_state", lambda kind: ("job-1", "failed"))
+    monkeypatch.setattr(tc.training_manager, "job_state", lambda kind: ("job-1", "failed", False))
     handoff, chips, marks, own = tc._poll("clinical", {}, {}, {}, [], {}, {}, gradio_request())
     assert all(u == gr.update() for u in (handoff, chips, own))
     # The training job's marks only (the runner's state under its lock, no file read): what the
     # notices for a job that changed while the reader was elsewhere compare (LR3a).
     assert tc.notify.read_marks(marks) == {"job-1": "failed"}
     assert tc._poll_resources("datasets") == gr.update()
+
+
+def test_a_fine_tune_childs_change_is_no_notice_of_trainings(monkeypatch):
+    """TOAST-FT-1 (the review of LR3a): Fine-tune's children run in the training slot as
+    training jobs, but they are Fine-tune's: its page shows each child's state and its own
+    notices are LR4's (PLAN §6: nothing is announced on the job's own page). Training's poll
+    wrote every training job's marks, so a reader on Fine-tune was told "The training job
+    finished. Open Training…" for each child. Training's marks are the jobs Training starts; a
+    base run's end, read while the reader is on Fine-tune, is still announced."""
+    from datetime import datetime
+
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tc, "training_manager", manager)
+    describe = tc.notify.job_event(lambda _job: tc.JOB_SUBJECT, "Training")
+    for child, said in ((tm._Child("disease"), []), (None, [tc.notify.FINISHED])):
+        job = tm._Job(kind=tm.JOB_TYPES["training"], job_id="TRAIN-1", started=datetime.now(),
+                      status="running", child=child)
+        manager._last["training"] = job
+        seen = None
+        found = []
+        for status in ("running", "running", "completed"):
+            job.status = status
+            marks = tc._poll("finetune", {}, {}, {}, [], {}, {}, gradio_request())[2]
+            seen, events = tc.notify.changes(marks, seen, "finetune", page=tc.TRAINING,
+                                             describe=describe)
+            found += [event.kind for event in events]
+        assert found == said, (child, found)
 
 
 def test_the_page_keeps_no_session_state_in_the_module():
@@ -2286,6 +2315,14 @@ def test_the_last_error_line_is_the_last_error_the_run_printed():
     assert tc.last_error_line(["    loss.backward()",
                                "torch.OutOfMemoryError: CUDA out of memory."]) == \
         "torch.OutOfMemoryError: CUDA out of memory."
+    # The one line a traceback became in the tail (LR2b) is the error it printed, after the
+    # logged "Training failed" the traceback followed, which only repeats the notice's headline
+    # (LAST-ERR-1, the review of LR3a).
+    from src.api.services.training_manager import unexpected_output_line
+
+    one = unexpected_output_line("TRAIN-1", "RuntimeError")
+    assert tc.last_error_line(["2026-10-21 10:00:00,001 - __main__ - ERROR - Training failed",
+                               one]) == one
 
 
 def test_a_failed_runs_banner_says_its_cause_and_where_its_log_is_only_when_it_exists(tmp_path):
@@ -3400,6 +3437,10 @@ def test_a_failed_runs_output_tail_is_under_its_notices_one_details():
     details = html[html.index("<details"):]
     assert "line 19" in details and "line 7" not in html and "<details open" not in html
     assert "<pre" not in tc._render_error_block("exit 1")
+    # With nothing under Details, the next step needs none (FAILED-NEXT-1, the review of LR3a).
+    bare = tc._render_error_block("Process exited with code 1")
+    assert "<details" not in bare and tc.FAILED_NEXT not in bare and tc.FAILED_AGAIN in bare
+    assert tc.FAILED_NEXT in tc._render_error_block("exit 1. It printed more.")
     assert tc._BANNER_JS == r.TRIGGER_JS
     # Each failure's tail is its own disclosure: the notice names its failed job.
     assert 'data-keep="TRAIN-1"' in tc._render_error_block(
@@ -4071,7 +4112,11 @@ const QUEUE_JS = __QUEUE_JS__;
         partsOut.push(...parts.filter((q) => q.left < c.left - 1 || q.right > c.right + 1).map(box));
       }
       const why = document.querySelector('#shep-train-why');
-      return { bar: inner, groups, actions, act: at('.shep-rb-act'), partsOut,
+      // The bar of the two groups: its content box and the gap between its groups.
+      const rb = document.querySelector('.shep-rb-bar'), rs = getComputedStyle(rb), rr = rb.getBoundingClientRect();
+      const room = rr.width - parseFloat(rs.paddingLeft) - parseFloat(rs.paddingRight);
+      return { bar: inner, groups, actions, act: at('.shep-rb-act'), partsOut, set: at('.shep-rb-set'),
+        room, between: parseFloat(rs.columnGap) || 0,
         dataset: at('#shep-train-dataset .wrap:has(> .wrap-inner)'), name: at('#run_name input'),
         nameLabel: at('#run_name span[id^="shep-lbl-"]'), nameHelp: at('#run_name .shep-i'),
         start: at('#shep-train-start'), cont: at('#shep-train-continue'), facts: at('#shep-train-chip'),
@@ -4130,8 +4175,10 @@ def test_the_run_bar_is_inputs_and_actions_over_facts_and_state_at_the_owner_win
     (R-38: every control, the identity and the state on one band); at first
     use and at the narrower landscape windows it is two lines, the controls
     on the first and the facts and the state on the second, under them; the
-    job's state starts on the actions' edge, under them (the run group whole
-    under the set group in the portrait window); the facts start on the
+    job's state starts on the actions' edge, under them; the actions stand
+    on the inputs' line wherever the inputs, the gap and the actions fit it
+    (the run group moves whole under the set group only where they do not:
+    RB-WRAP-1, the review of LR3a); the facts start on the
     bar's edge, under Dataset; at first use the cause is the one notice in
     the facts slot (the GPU lock's merged into it), its "Details ›" in its
     lead's last line box, Start described by it and nothing beside the
@@ -4178,6 +4225,14 @@ def test_the_run_bar_is_inputs_and_actions_over_facts_and_state_at_the_owner_win
             # shared gaps).
             assert label[0] - dataset[2] > name[0] - helps[2], where
         assert len(actions) >= 2 and _band(*actions), where
+        fields = drawn["set"]
+        if fields and (fields[2] - fields[0]) + drawn["between"] + (
+                actions[-1][2] - actions[0][0]) <= drawn["room"]:
+            # Where the inputs, the gap and the actions' own width fit the bar's line, the actions
+            # stand on the inputs' line: a note under them never takes the line's room
+            # (RB-WRAP-1, the review of LR3a: at 1280 x 720 the state note's one line, 510 px
+            # for 197 px of buttons, moved Start and Continue… to a third row).
+            assert _band(dataset, drawn["start"]), where
         row = [drawn["dataset"], drawn["name"], drawn["start"], drawn["cont"]]
         one_line = _band(*row, facts, state)
         # How many lines the bar takes, and whether the facts and the state share one, are

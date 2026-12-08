@@ -1838,7 +1838,7 @@ PAGE_CSS = f"""
 /* Start's and Stop's notices, each a note under its button: a refusal carries the shared mark of
    a refusal (`training_console.notice_html`); an empty one takes no room. */
 {_PAGE} #ft_notice, {_PAGE} #ft_stop_notice {{ font-size: var(--shep-body-size); overflow-wrap: anywhere; }}
-{_PAGE} #ft_notice:not(:has(.shep-notice-t, .shep-nb)), {_PAGE} #ft_stop_notice:not(:has(.shep-notice-t, .shep-nb)) {{ display: none !important; }}
+{_PAGE} #ft_notice:not(:has(.shep-nb)), {_PAGE} #ft_stop_notice:not(:has(.shep-nb)) {{ display: none !important; }}
 {_PAGE} .shep-ft-card {{ display: flex; flex-direction: column; gap: 10px; font-size: var(--shep-body-size); }}
 {_PAGE} .shep-ft-empty {{ margin: 0; color: var(--shep-text-2); }}
 {_PAGE} .shep-ft-from {{ margin: 0; overflow-wrap: anywhere; }}

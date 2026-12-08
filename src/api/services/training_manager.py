@@ -2974,12 +2974,17 @@ class TrainingManager:
         try:
             self._end_process(job, process)
         except OSError as e:
-            logger.error(f"Error stopping {job_type}: {e}")
+            # Its text in the service log only; the reader is told in words, the exception's
+            # type as the reference (the WebUI skill's §9b; RAW-STOP-1, the review of LR3a).
+            logger.error("Error stopping %s job %s: %s", job_type, job.job_id, e)
+            said = (f"{kind.noun}'s process could not be sent the stop signal; Ref: "
+                    f"{type(e).__name__}. It may still be running and keeps "
+                    f"{_SLOT_WORDS[kind.resource]} until it ends.")
             with self._lock:
-                job.error_message = f"Stop error: {e}"
+                job.error_message = said
             # The process may still run: it keeps the slot, as "stopping", until
             # its monitor sees it end.
-            return {"success": False, "error": str(e), "status": job.status}, job
+            return {"success": False, "error": said, "status": job.status}, job
 
         slot = _SLOT_WORDS[kind.resource]
         if process.poll() is None:
@@ -3471,13 +3476,17 @@ class TrainingManager:
         with self._lock:
             return self._status_locked(job_type)
 
-    def job_state(self, job_type: str) -> Tuple[Optional[str], str]:
-        """The latest job of `job_type`: its id and its status (``(None, "idle")`` before
-        any), read under the lock alone, no file: what a poll that runs on every page reads
-        (the WebUI's notices for a job that changed while the reader was elsewhere)."""
+    def job_state(self, job_type: str) -> Tuple[Optional[str], str, bool]:
+        """The latest job of `job_type`: its id, its status and whether it is a Fine-tune
+        start's child (`start_finetune`: a training job that page started), ``(None, "idle",
+        False)`` before any; read under the lock alone, no file: what a poll that runs on every
+        page reads (the WebUI's notices for a job that changed while the reader was elsewhere,
+        each page's for the jobs it starts)."""
         with self._lock:
             job = self._last.get(job_type)
-            return (job.job_id, job.status) if job is not None else (None, "idle")
+            if job is None:
+                return None, "idle", False
+            return job.job_id, job.status, job.child is not None
 
     @staticmethod
     def _job_fields(job: Optional[_Job]) -> Dict[str, Any]:

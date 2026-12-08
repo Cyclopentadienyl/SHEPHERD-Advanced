@@ -397,6 +397,40 @@ def test_a_stop_bound_to_an_ended_training_never_stops_the_next_one(monkeypatch,
     second.finish(0)
 
 
+def test_a_stop_that_cannot_reach_the_process_says_so_in_words_its_type_the_ref(monkeypatch,
+                                                                                tmp_path):
+    """RAW-STOP-1 (the review of LR3a): a stop whose signal the system refused said the raw
+    exception on the Training run bar ("Not stopped: [Errno 13] Permission denied: '/srv/x'") and
+    kept it as the job's error. The refusal is plain words with the exception's type as the
+    reference; its text is the service log's. The job keeps its slot as stopping until its
+    process ends."""
+    import src.webui.components.training_console as tc
+
+    process = FakeProcess(pid=41)
+    fake_gpu_jobs(monkeypatch, process)
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tc, "training_manager", manager)
+    job = manager.start_training(base_start(tmp_path / "ws"))["job_id"]
+
+    def refused(job, process):
+        raise PermissionError(13, "Permission denied", "/srv/x")
+
+    manager._end_process = refused
+
+    class Allowed:
+        allowed = True
+
+    notice, _mode = tc.confirm_stop(Allowed(), {"confirm": job})
+    assert "Not stopped" in notice and "Ref: PermissionError" in notice, notice
+    status = manager.get_status()
+    assert status["status"] == "stopping", status
+    process.finish(-15)
+    _ended(manager, "training")
+    kept = manager.get_status()["error_message"]
+    for said in (notice, kept):
+        assert not any(raw in said for raw in ("Errno", "Permission denied", "/srv/x")), said
+
+
 def test_get_log_gives_the_job_asked_for_or_refuses(monkeypatch, tmp_path):
     """`get_log` keeps its dict; with `job_id` it gives that job's tail, or
     refuses with no lines, never another job's output."""

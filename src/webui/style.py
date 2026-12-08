@@ -1158,6 +1158,12 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
    groups, so a field's label stands nearer its own box than the box before it (proximity: at a
    group's inner gap a label read as the previous field's). */
 .shep-bar > .shep-grp.shep-bar { gap: var(--shep-space-2) var(--shep-gap-between) !important; }
+/* Its note is as wide as its groups, never wider (``contain: inline-size``: the note adds no width
+   of its own to the group), so the note's words wrap under its groups, and the group moves to the
+   bar's next line only when its groups do not fit there: a note's one line set the group's width
+   and wrapped the group whole while its controls fitted beside the groups before it (RB-WRAP-1:
+   Training's actions on a third row at 1280 x 720, its state note 510 px for 197 px of buttons). */
+.shep-bar > .shep-grp.shep-bar > .shep-bar-note { contain: inline-size; }
 .shep-bar > .shep-bar-note { flex: 1 1 100% !important; min-width: 0 !important; }
 .shep-bar > .shep-bar-note:not(:has(> .html-container > :not(:empty), > .html-container.pending, .prose > *)) { display: none !important; }
 .shep-grp :is(input[type=text], input[type=search], textarea):not([role=combobox]) { min-width: var(--shep-input-floor); }

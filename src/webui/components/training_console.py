@@ -217,7 +217,8 @@ from typing import (Any, Callable, Collection, Dict, List, Mapping, Optional, Se
 
 import gradio as gr
 
-from src.api.services.training_manager import start_from_one_reading, training_manager
+from src.api.services.training_manager import (is_unexpected_output_line, start_from_one_reading,
+                                               training_manager)
 from src.config.recipe import FINETUNE_TASKS, branch_settings, reference_settings
 from src.config.server_settings import WORKSPACES_ROOT_NOTICE
 from src.config.runtime_presets import load_runtime_settings
@@ -1932,15 +1933,20 @@ _EXCEPTION_LINE = re.compile(r"^(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?::\s+\S.*)?$")
 
 def last_error_line(lines: Sequence[str]) -> Optional[str]:
     """The last error line a run printed in `lines` (its output tail), or None:
-    a logging line at ERROR or CRITICAL (its message), or the exception line
-    that ends a Python traceback (as printed: the class and the message),
-    whichever came last. Nothing is guessed from other lines."""
+    a logging line at ERROR or CRITICAL (its message), the exception line
+    that ends a Python traceback (as printed: the class and the message), or
+    the one line a traceback became in the tail (`is_unexpected_output_line`:
+    the shared words and the exception's type, which follow the logged
+    "Training failed" that only repeats the notice's headline), whichever
+    came last. Nothing is guessed from other lines."""
     found = None
     previous = ""
     for line in lines:
         text = line.rstrip()
         logged = _LOG_ERROR.match(text)
-        if logged:
+        if is_unexpected_output_line(text):
+            found = text.strip()
+        elif logged:
             found = (logged.group("m") or logged.group("d")).strip()
         elif (text and previous[:1].isspace() and _EXCEPTION_LINE.match(text)):
             found = text
@@ -1982,6 +1988,9 @@ def printed_scrub(root: Optional[Path]) -> Callable[[str], str]:
 #: What the reader can do about a failed run (its notice's next step, LR-D2: the cause and the
 #: next step stay in view, the technical part under Details).
 FAILED_NEXT = "Read its output under Details, then start again."
+#: What the reader can do when the failure has nothing under Details (no further message, output
+#: or run: a process that could not start): the step that needs none (FAILED-NEXT-1).
+FAILED_AGAIN = "Start again."
 #: A run slower than it could be (LR-D7: said in place, at Training, in a few words; the
 #: footer's "Slower kernels" says it for the site), then what it means for this run.
 SLOWER_LEAD = "This training will run slower."
@@ -2021,7 +2030,8 @@ def _render_error_block(message: str, *, headline: str = "Training failed",
               "summary": f"{headline}: {lead}" if lead else f"{headline}.",
               "action": "", "target": "", "details": (), "ref": ()}
     named = job or run
-    said = r.notice_block(notice, consequence=FAILED_NEXT, go=False, more=more,
+    said = r.notice_block(notice, consequence=FAILED_NEXT if more else FAILED_AGAIN, go=False,
+                          more=more,
                           keep=str(named) if named else "")
     return f'<div class="shep-train-said">{said}{dismiss_html()}</div>'
 
@@ -3186,9 +3196,11 @@ def _poll(location, ws, mode, cache, dismissed, viewing, polled, request: gr.Req
     over to take each where it is newer than the last render's
     (`_with_polled`)."""
     # The training job's marks, read whichever page is shown (`notify.away_notices`: a job that
-    # ends while the reader is elsewhere is a toast, its page's state the rest; PLAN §6).
-    job, state = training_manager.job_state("training")
-    marks = notify.job_marks({job: state} if job else {})
+    # ends while the reader is elsewhere is a toast, its page's state the rest; PLAN §6). A
+    # Fine-tune child runs in the training slot but is Fine-tune's job, shown on its page (its
+    # notices are LR4's): Training marks only the jobs it starts (TOAST-FT-1).
+    job, state, finetune = training_manager.job_state("training")
+    marks = notify.job_marks({job: state} if job and not finetune else {})
     idle = (gr.update(), gr.update(), marks, gr.update())
     if location != TRAINING:
         return idle
@@ -4822,9 +4834,12 @@ def create_training_tab(ctx: Any) -> None:
                 # Each group a bar of its own (the shared bar rules, `style.py`): its fields or
                 # actions wrap whole, a group too wide for its line stacks inside itself (the
                 # layout pass's mark), and its second row is the bar's note, the group's width:
-                # the facts slot under the fields, the job's state under the actions. No
-                # minimum, ``nowrap`` or grid of the page's own (DR-5: the set group's grid kept
-                # Dataset and Run name on one row, past the panel at 640 x 360).
+                # the facts slot under the fields, the job's state under the actions. The run
+                # group takes the room its line leaves (the shared grow group, its basis its
+                # actions: a note adds no width), so the state has that room and the actions
+                # stand beside the fields wherever they fit (RB-WRAP-1). No minimum, ``nowrap``
+                # or grid of the page's own (DR-5: the set group's grid kept Dataset and Run
+                # name on one row, past the panel at 640 x 360).
                 with gr.Row(elem_classes=["shep-bar", "shep-rb-bar"]):
                     with gr.Row(elem_classes=["shep-grp", "shep-grp-wrap", "shep-bar",
                                               "shep-rb-set"]):
@@ -4839,8 +4854,8 @@ def create_training_tab(ctx: Any) -> None:
                                                   container=False, elem_classes=[NAME_ROLE])
                         chip = plain_html(chip_html(None), elem_id="shep-train-chip",
                                           elem_classes=["shep-bar-note"], js_on_load=_POPOVER_JS)
-                    with gr.Row(elem_classes=["shep-grp", "shep-grp-wrap", "shep-bar",
-                                              "shep-rb-run"]):
+                    with gr.Row(elem_classes=["shep-grp", "shep-grp-wrap", "shep-grp-grow",
+                                              "shep-bar", "shep-rb-run"]):
                         with gr.Row(elem_classes=["shep-grp", "shep-rb-act"]):
                             # Labelled by the render's one gated-button rule (`ACTION_LABELS`).
                             start_btn = gr.Button(ACTION_LABELS["start"], variant="primary",
@@ -5564,10 +5579,10 @@ PAGE_CSS = charts.CHART_CSS + f"""
    foot), apart by the scale's widest gap (the owner's C and SW-LK5). Every other measure of the
    groups, their fields and buttons is the shared bar's (`style.py`'s bars and groups). */
 {_PAGE} .shep-rb-bar {{ align-items: flex-start !important; column-gap: var(--shep-space-6) !important; row-gap: var(--shep-space-3) !important; }}
-/* The facts slot is the select's helper line, the set group's note: as wide as the fields above
-   it, never wider (it adds no width of its own to the group, ``contain: inline-size``), so the
-   identity's parts and a cause's words wrap there. */
-{_PAGE} #shep-train-chip {{ contain: inline-size; }}
+/* The run group grows into the room its line leaves from its actions' width (the shared grow
+   group's basis, ``auto``: its note, the job's state, adds none, `style.py`), never from a basis
+   of the page's own: it moves under the inputs only when its actions do not fit beside them. */
+{_PAGE} .shep-rb-run {{ --shep-grp-basis: auto; }}
 /* A cause in the facts slot is the shared notice: its words take the slot's width, the fields'
    above it, its "Details ›" on its last line (R-DETAILS). */
 {_PAGE} .shep-rb-cause > .shep-nb {{ max-width: none; }}
@@ -5593,7 +5608,7 @@ PAGE_CSS = charts.CHART_CSS + f"""
    form, a whole line wide (the shared bar note), and a Gradio block's width is its row's. */
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(.shep-rb-data, #shep-train-chip, .shep-rb-act, #shep-train-pill) {{ flex: none !important; width: auto !important; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) .shep-rb-name {{ flex: 1 1 14rem !important; min-width: min-content !important; }}
-{_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) #shep-train-chip {{ contain: none; }}
+{_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(#shep-train-chip, #shep-train-pill) {{ contain: none; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) :is(.shep-rb-chip, .shep-rb-chip .shep-ds-marks, .shep-rb-act, #shep-train-pill .html-container > div) {{ flex-wrap: nowrap !important; white-space: nowrap; }}
 {_PAGE} #shep-train-runbar.{FIT}:not([{NARROW_ATTR}]) #shep-train-pill .shep-pill {{ white-space: nowrap; }}
 {_PAGE} #shep-train-dataset span[id^="shep-lbl-"], {_PAGE} #run_name span[id^="shep-lbl-"], {_PAGE} #shep-train-view-run span[id^="shep-lbl-"] {{ position: static !important; display: block !important; width: auto !important; height: auto !important; overflow: visible !important; clip: auto !important; clip-path: none !important; margin: 0 !important; padding: 0 !important; background: none !important; border: 0 !important; white-space: nowrap; font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color) !important; }}
@@ -5782,7 +5797,8 @@ PAGE_CSS = charts.CHART_CSS + f"""
 /* The common settings' grid (`NUMBER_GRID`) on the shared grid of fields: its columns as narrow
    as a number field, its box (its role's token) or its label line, the longest of these labels
    ("Learning rate", about 7.5rem of words) and its ⓘ (`help.HIT_TARGET`), whichever is wider. The
-   other grids keep the shared floor. */
+   7.5rem is that label's measure, set by hand: a longer label in this grid changes it with it.
+   The other grids keep the shared floor. */
 {_PAGE} .{NUMBER_GRID} {{ --shep-field-min: max(calc(var(--shep-w-num) + 2 * var(--input-padding, 10px) + 2 * var(--input-border-width, 1px)), calc(7.5rem + {HIT_TARGET}px)); }}
 {_PAGE} #shep-train-branch {{ gap: 4px !important; }}
 {_PAGE} #shep-train-branch-hd .shep-note {{ margin: 2px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
