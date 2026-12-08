@@ -19,7 +19,12 @@ an arrangement's direction or a symbol's presence (LR-S2's test rule):
   that page with what was entered kept; a window's change between the forms keeps the page,
   the input and the focus (moved to the form drawn) and sends nothing; no separator starts or
   ends a line of the header; the page's primary action is reached uncovered; a refusal's
-  reason stays on the page beside its control, never only in the list.
+  reason stays on the page beside its control, never only in the list;
+- **after the review of 2026-12-08**: the list opened shows the page shown's item in view (the
+  320 x 180 extreme), Esc from an item gives the focus back to the control in view, the
+  control's name says what it opens, the last of two choices on Research's first opening wins,
+  and at the display floor in a short window the chips' whole words (a long GPU holder, a job
+  stopping) leave the navigation's form as it was.
 
 Module: tests/unit/test_webui_compact_nav.py
 """
@@ -121,6 +126,26 @@ _WRITERS = ["_shown_clinical", "_shown_settings", "_open_research",
 #: The windows the header has no room in, then the owner's two. Each is a new page.
 _COMPACT_WINDOWS = [[640, 360], [320, 568], [320, 180]]
 _FULL_WINDOWS = [[1850, 960], [1550, 830]]
+#: The display floor's width in a short window (`style.FLOOR_WIDTH`, under `style.SHORT_BELOW`).
+_FLOOR_SHORT = [1280, 640]
+
+
+def _long_chips():
+    """The chips as the server draws them (`chips.chips_html`) in two states whose whole words are
+    long: a GPU holder outside the runner named by a long command (read-only), and a training job
+    stopping with operator controls on."""
+    from src.utils.operator_access import OperatorAccess
+    from src.webui.components import chips as c
+
+    holder = {"held_by": "x", "holder_alive": True,
+              "holder": {"command": "python scripts/train_model.py --config configs/a_long_experiment_name_"
+                                    "for_rare_diseases.yaml --workspace /srv/shepherd/workspaces/hospital-a",
+                         "pid": 123456, "started_at": "2026-12-08T09:30:00+00:00"}}
+    readonly = c.d8_chip(OperatorAccess(False, "deployment_mode", "Deployment mode is not M1."))
+    on = c.d8_chip(OperatorAccess(True, "enabled", ""))
+    return {"long holder": c.chips_html(readonly, c.gpu_chip_from(None, holder, operator=True)),
+            "job stopping": c.chips_html(on, c.gpu_chip_from({"job_type": "training", "status": "stopping"}, {},
+                                                             operator=True))}
 
 #: At each window: where the reader is as drawn at the top state (on Diagnosis, then on
 #: Training), the header's separators at a line's ends, the header's controls and the page's
@@ -133,6 +158,7 @@ _COMPACT_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 const QUEUE_JS = __QUEUE_JS__;
 const WRITERS = __WRITERS__;
+const CHIPS = __CHIPS__, FLOOR = __FLOOR__;
 (async () => {
   const base = process.argv[2];
   const browser = await ENGINE.launch();
@@ -238,10 +264,19 @@ const WRITERS = __WRITERS__;
              labelsFocusable: list ? [...list.querySelectorAll('.shep-cnav-label, .shep-cnav-sublabel')]
                .filter((l) => l.tabIndex >= 0 || l.closest('button')).length : 0,
              listText: list ? words(list) : '', active: document.activeElement && document.activeElement.id,
+             activeItem: document.activeElement && document.activeElement.getAttribute('data-shep-nav'),
              value: (document.querySelector('#cn-input textarea, #cn-input input') || {}).value,
              overX: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
              start: !!start };
   });
+  // An element where it is drawn now, the window not scrolled for it: fully in view and what the
+  // pointer meets at its centre.
+  const seen = (page, sel) => page.evaluate((s) => {
+    const e = document.querySelector(s);
+    if (!e || !e.getClientRects().length) { return { inView: false, hit: false }; }
+    const r = e.getBoundingClientRect(), top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)[0];
+    return { inView: r.top >= -0.5 && r.bottom <= innerHeight + 0.5, hit: !!top && (top === e || e.contains(top)) };
+  }, sel);
   // The page's primary action brought into view: reached and uncovered; its refusal's phrase drawn
   // on the page beside it (named by its aria-describedby, in view with it), never in the list.
   const action = (page) => page.evaluate(() => {
@@ -325,6 +360,24 @@ const WRITERS = __WRITERS__;
       await idle(other);
       at.firstGo = { shown: (await facts(other)).shown, sent: (await joins(other)) - before };
       await other.close();
+      // Two choices on Research's first opening (the review's N-RACE-1): Models asked, then Test
+      // asked the moment the research tabs are drawn, before Models' page has opened. The last
+      // choice is the page shown, with the requests the tabs' own clicks send to it.
+      const race = await open(w, h);
+      before = await joins(race);
+      await race.evaluate(() => new Promise((done) => {
+        window.ShepShell.go('models', '', 1200);
+        new MutationObserver((records, watch) => {
+          if (document.getElementById('shep-page-test-button')) { watch.disconnect(); window.ShepShell.go('test', '', 1200); done(); }
+        }).observe(document.body, { childList: true, subtree: true });
+      }));
+      await race.waitForSelector('#shep-page-test-button[aria-selected="true"]', { state: 'attached', timeout: 20000 })
+        .catch(() => null);
+      await idle(race);
+      await race.waitForTimeout(1500);
+      await idle(race);
+      at.raceGo = { shown: (await facts(race)).shown, sent: (await joins(race)) - before };
+      await race.close();
       await page.evaluate(() => window.ShepShell.go('training', '', 120));
       await page.waitForSelector('#shep-page-training-button[aria-selected="true"]', { timeout: 20000 });
       await idle(page);
@@ -332,6 +385,32 @@ const WRITERS = __WRITERS__;
     at.training = await facts(page);
     at.action = await action(page);
     out.full[`${w}x${h}`] = at;
+    await page.close();
+  }
+  // **The chips' words never turn the navigation over** (the review's N-TRIGGER-1): at the
+  // display floor in a short window, on Training, the chips drawn as the server draws them for a
+  // long GPU holder and for a job stopping with operator controls on: the header's switching parts
+  // drawn (the control, or which tabs) as with the page's own chips, every header control inside
+  // the window and uncovered.
+  {
+    const page = await open(...FLOOR);
+    await page.evaluate(() => window.ShepShell.go('training', '', 600));
+    await page.waitForSelector('#shep-page-training-button[aria-selected="true"]', { state: 'attached', timeout: 20000 });
+    await idle(page);
+    const form = (p) => p.evaluate(() => {
+      const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible';
+      return { control: shown(document.getElementById('shep-cnav-btn')),
+               tabs: [...document.querySelectorAll('#shep-nav > .tab-wrapper [role="tab"], #shep-research-nav > .tab-wrapper [role="tab"]')]
+                 .filter(shown).map((t) => t.getAttribute('data-tab-id')) };
+    });
+    out.chips = { own: { form: await form(page), facts: await facts(page) } };
+    for (const [state, drawnChips] of Object.entries(CHIPS)) {
+      await page.evaluate((x) => { document.querySelector('#shep-chips .shep-chips').outerHTML = x; }, drawnChips);
+      await frames(page); await frames(page);
+      out.chips[state] = { form: await form(page), facts: await facts(page),
+                           words: await page.evaluate(() => [...document.querySelectorAll('#shep-chips .shep-chip-text')]
+                             .map((t) => t.textContent)) };
+    }
     await page.close();
   }
   for (const [w, h] of __COMPACT__) {
@@ -360,12 +439,25 @@ const WRITERS = __WRITERS__;
       reached = await page.evaluate(() => document.activeElement && document.activeElement.id === 'shep-cnav-btn');
     }
     at.tabReached = reached;
+    // Its name says what it opens, then where the reader is (the review's N-A11Y-1).
+    at.named = await page.getByRole('button', { name: 'Areas and pages: Diagnosis', exact: true }).count();
     await page.keyboard.press('Enter');
     await frames(page);
     at.entered = await facts(page);
     await page.keyboard.press('Escape');
     await frames(page);
     at.escaped = await facts(page);
+    // Esc from an item of the list (the review's N-ESC-1): the arrow moves the focus onto an item,
+    // Esc closes the list and gives the focus back to the control, in view.
+    await page.keyboard.press('Enter');
+    await frames(page);
+    await page.keyboard.press('ArrowDown');
+    await frames(page);
+    at.onItem = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-shep-nav'));
+    await page.keyboard.press('Escape');
+    await frames(page);
+    at.escItemControl = await seen(page, '#shep-cnav-btn');
+    at.escapedFromItem = await facts(page);
     // Picks: across the areas (to Research's first page), a field's words, within the area by
     // pointer and back by keys, and the list open by the pointer.
     at.across = await pick(page, 'training', 'pointer');
@@ -379,6 +471,8 @@ const WRITERS = __WRITERS__;
     at.back = await pick(page, 'training', 'keys');
     await page.click('#shep-cnav-btn');
     await frames(page);
+    // The list opened from the top state (the review's N-LIST-1): the page shown's item in view.
+    at.openHere = await seen(page, '#shep-cnav-list [aria-current="page"]');
     at.pointerOpen = await facts(page);
     await page.click('#shep-cnav-btn');
     // A window's change to the full form and back, the control focused: nothing sent, the page,
@@ -414,6 +508,8 @@ def compact_seen(tmp_path_factory):
         pytest.skip("Node with Playwright is not installed")
     script = (_COMPACT_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
               .replace("__WRITERS__", json.dumps(_WRITERS))
+              .replace("__CHIPS__", json.dumps(_long_chips()))
+              .replace("__FLOOR__", json.dumps(_FLOOR_SHORT))
               .replace("__FULL__", json.dumps(_FULL_WINDOWS))
               .replace("__COMPACT__", json.dumps(_COMPACT_WINDOWS)))
     with served(_compact_page(), **mount_options()) as base:
@@ -473,12 +569,15 @@ def test_the_pages_primary_action_is_reached_and_its_refusal_stays_beside_it(com
 
 @pytest.mark.parametrize("window", [f"{w}x{h}" for w, h in _COMPACT_WINDOWS])
 def test_the_compact_control_opens_by_keys_and_pointer_and_esc_gives_the_focus_back(compact_seen, window):
-    """**The control** (a disclosure button): the real Tab from the page's start reaches it;
-    Enter opens its list (``aria-expanded``), drawn with every page once, the page shown marked
-    ``aria-current``, the research pages grouped as `TAB_GROUPS` under the stage words and the
-    research area as labels that take no focus; Esc closes the list and the focus stays on the
-    control; the pointer opens it too. At ``df0c96d`` there was no control: the tabs wrapped into
-    stacked boxes and two tab lines at 320 CSS px."""
+    """**The control** (a disclosure button, named for what it opens and then where the reader is):
+    the real Tab from the page's start reaches it; Enter opens its list (``aria-expanded``), drawn
+    with every page once, the page shown marked ``aria-current``, the research pages grouped as
+    `TAB_GROUPS` under the stage words and the research area as labels that take no focus; Esc
+    closes the list with the focus on the control, and from an item the arrow focused gives the
+    focus back to the control, in view; the pointer opens it too, the page shown's item then in
+    view. At ``df0c96d`` there was no control: the tabs wrapped into stacked boxes and two tab
+    lines at 320 CSS px. (The review of 2026-12-08: Esc from an item was untested, N-ESC-1; at
+    320 x 180 the list opened wholly below the window, N-LIST-1.)"""
     seen = compact_seen["compact"][window]
     assert "error" not in seen and seen["tabReached"], (window, seen.get("error"))
     entered, escaped = seen["entered"], seen["escaped"]
@@ -491,7 +590,17 @@ def test_the_compact_control_opens_by_keys_and_pointer_and_esc_gives_the_focus_b
     assert entered["labels"] == [shell.LABELS[shell.RESEARCH], *(s["label"] for s in research["stages"])]
     assert entered["labelsFocusable"] == 0
     assert not escaped["open"] and not escaped["listDrawn"] and escaped["active"] == "shep-cnav-btn", escaped
+    # From an item (the arrow put the focus on it): Esc gives the focus back to the control, drawn
+    # in view (the review's N-ESC-1: from the control itself it never left).
+    from_item = seen["escapedFromItem"]
+    assert seen["onItem"] in order, seen["onItem"]
+    assert not from_item["open"] and not from_item["listDrawn"] and from_item["active"] == "shep-cnav-btn", from_item
+    assert seen["escItemControl"]["inView"] and seen["escItemControl"]["hit"], seen["escItemControl"]
     assert seen["pointerOpen"]["open"] and seen["pointerOpen"]["listDrawn"]
+    # Opened by the pointer at the top state, the list shows the page shown's item in view and
+    # uncovered (the review's N-LIST-1: at 320 x 180 the list opened below the window's foot).
+    assert seen["openHere"]["inView"] and seen["openHere"]["hit"], (window, seen["openHere"])
+    assert seen["named"] == 1, (window, "the control's name says what it opens", seen["named"])
 
 
 @pytest.mark.parametrize("window", [f"{w}x{h}" for w, h in _COMPACT_WINDOWS])
@@ -547,3 +656,34 @@ def test_a_window_change_between_the_forms_keeps_the_page_the_input_and_the_focu
         assert facts["shown"] == shell.TRAINING and facts["value"] == "kept 320", facts
     assert widened["active"] == shell.page_elem_id(shell.TRAINING) + "-button", widened["active"]
     assert narrowed["active"] == "shep-cnav-btn", narrowed["active"]
+
+
+def test_the_last_of_two_choices_on_researchs_first_opening_wins(compact_seen):
+    """**The last choice wins** (the review's N-RACE-1, `goTo`'s ``going``): on a new page at the
+    owner's laptop window, Models asked from Diagnosis by the shell's own path, then Test asked the
+    moment the research tabs are drawn, before Models' page opened: Test is the page shown, with the
+    requests the tabs' own two clicks send there (Research, its first page as it mounts, the page);
+    nothing of the first choice is sent. Before the fix the first choice's deferred click came last
+    and won, the second having been undone by Research's first render."""
+    full = compact_seen["full"]["1550x830"]
+    race = full["raceGo"]
+    assert race["shown"] == shell.TEST, race
+    assert race["sent"] == full["firstSent"], (race["sent"], full["firstSent"])
+
+
+@pytest.mark.parametrize("state", ["long holder", "job stopping"])
+def test_the_chips_words_never_turn_the_navigation_over(compact_seen, state):
+    """**A chip's words never switch the navigation's form** (the review's N-TRIGGER-1): at the
+    display floor in a short window (1280 x 640), on Training, the chips drawn as the server draws
+    them for a long GPU holder (read-only) and for a training job stopping (operator controls on)
+    leave the header's switching parts as the page's own chips drew them (the same tabs, or the
+    control), every header control inside the window and uncovered; the whole words stay drawn
+    (the full form takes D10's second line for them). Before the fix, the whole words' width
+    decided the short window's clause: both states turned the tabs into the compact control,
+    pressing Stop among them."""
+    seen = compact_seen["chips"]
+    own, now = seen["own"], seen[state]
+    assert any(len(words) > 30 for words in now["words"]), now["words"]
+    assert now["form"] == own["form"], (state, now["form"], own["form"])
+    assert [c for c in now["facts"]["controls"] if not (c["inside"] and c["hit"])] == [], (state, now["facts"]["controls"])
+    assert now["facts"]["ends"] == [], (state, now["facts"]["ends"])

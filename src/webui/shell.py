@@ -51,21 +51,28 @@ them from Python, and Gradio's tablist semantics and keyboard stay):
   full form's own widths as the browser draws them, never from the form it sets:
   the brand, the area switch and Settings no longer fit one line, or the research
   pages' tabs (with their groups' gaps) no longer fit theirs, or, in a short window
-  (``style.SHORT``, the mark that already makes headers denser), the full header
-  would need a line more than its two (D10's second line). Then one control
-  (``#shep-cnav-btn``, a disclosure button with ``aria-expanded``) names the area
-  and the page shown, the stage beside it, and opens a list of every area and page
-  in the flow under the header (it covers nothing), grouped by `TAB_GROUPS` under
-  the stage words (`STAGES`) and the research area as labels, never items, with
-  the full descriptions and Settings (`COMPACT_NAV`). An item works the same tab
-  button a click would (`ShepShell.go`, the cross-links' own path): no page state,
-  event or request of its own, so a pick is the tab's one select. Esc closes the
-  list and gives the focus back to the control; a switch between the forms keeps
-  the page, every input and selection, and moves a focus the hidden form held to
-  the form drawn. The chips keep their marks and their short words (`chips.Chip`'s
-  ``short``), their ⓘ one click away. The full rows stay laid out, hidden from
-  sight, the pointer, the keyboard and assistive technology, so the pass reads
-  their widths in either form.
+  (``style.SHORT``, the mark that already makes headers denser), row 1 would need
+  D10's second line even with the chips in their short words. The chips' whole
+  words never decide it (they carry a job's details: a job stopping or a long GPU
+  holder turned the navigation over, the review of 2026-12-08); where only they
+  overflow, the full form takes D10's second line. Then one control
+  (``#shep-cnav-btn``, a disclosure button with ``aria-expanded``, named "Areas and
+  pages: " and the place) names the area and the page shown, the stage beside it,
+  and opens a list of every area and page in the flow under the header (it covers
+  nothing), grouped by `TAB_GROUPS` under the stage words (`STAGES`) and the
+  research area as labels, never items, with the full descriptions and Settings
+  (`COMPACT_NAV`). An item works the same tab buttons a click would
+  (`ShepShell.go`, the cross-links' own path): no page state, event or request of
+  its own, so a pick sends exactly the requests the same tab clicks send for that
+  path: one within the area shown, Research's select and then the page's across
+  the areas (and the first page's as Research first opens); of two choices the
+  last wins. Opening the list brings the page shown's item into view; Esc closes
+  it and gives the focus back to the control, in view. A switch between the forms
+  keeps the page, every input and selection, and moves a focus the hidden form
+  held to the form drawn. The chips keep their marks and their short words
+  (`chips.Chip`'s ``short``), their ⓘ one click away. The full rows stay laid
+  out, hidden from sight, the pointer, the keyboard and assistive technology, so
+  the pass reads their widths in either form.
 - **The browser title follows the location**: "Diagnosis · Clinical —
   SHEPHERD-Advanced", "Training · Research — SHEPHERD-Advanced", "Settings —
   SHEPHERD-Advanced" (`TITLES`).
@@ -2353,8 +2360,9 @@ _SHELL_JS = r"""
   // its full form (layout(), below). Built once with createElement and textContent, kept right
   // after the area switch's own row in #shep-nav (put back when Gradio draws it again), and
   // written from the tabs selected on every pass. Its items own no state: a pick works the same
-  // tab button a click would (goTo, the cross-links' path), so a switch is that tab's one
-  // select, and an item is disabled exactly while its tab is.
+  // tab buttons a click would (goTo, the cross-links' path), so it sends what those clicks send
+  // for its path (one select within the area shown; Research's and the page's across the areas),
+  // and an item is disabled exactly while its tab is.
   var NAV = __NAV__, COMPACT = 'shep-nav-compact', CN_BRAND = 'shep-cnav-brand-alone';
   var CN_CHIPS = 'shep-cnav-chips-alone', CNAV_ITEM = '#shep-cnav-list button[data-shep-nav]';
   var cnavOpen = false;
@@ -2379,7 +2387,15 @@ _SHELL_JS = r"""
     btn.id = 'shep-cnav-btn';
     btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-controls', 'shep-cnav-list');
+    // Its name says what it opens, then where the reader is ("Areas and pages: Research,
+    // Training"; the review's N-A11Y-1): the list's name, never drawn, before its own words.
+    var name = make('span', '', NAV.label + ':');
+    name.id = 'shep-cnav-name';
+    name.hidden = true;
+    btn.appendChild(name);
+    btn.setAttribute('aria-labelledby', 'shep-cnav-name shep-cnav-words');
     var words = make('span', 'shep-cnav-words');
+    words.id = 'shep-cnav-words';
     words.appendChild(make('span', 'shep-cnav-area'));
     words.appendChild(make('span', 'shep-vh shep-cnav-comma', ', '));
     words.appendChild(make('span', 'shep-cnav-page'));
@@ -2457,13 +2473,32 @@ _SHELL_JS = r"""
     }
     return root;
   }
+  // Whether a box lies wholly inside the window's height (`viewBottom`, which marks no layout).
+  function fullyInView(el) {
+    var r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= viewBottom();
+  }
+  // **The open list is brought into view** (the review's N-LIST-1): where the window is too short
+  // to show it under the header (the 320 x 180 extreme, the header taking nearly all of it),
+  // opening it scrolls as much of the list as the window holds into view from its top, the page
+  // shown's item with it; where that item is in view already nothing moves. Closing it with the
+  // focus given back (Esc, a pick) brings the control into view again, so the focus is never left
+  // off screen.
   function cnavSet(open, focusButton) {
     var btn = document.getElementById('shep-cnav-btn'), list = document.getElementById('shep-cnav-list');
     if (!btn || !list) { return; }
     cnavOpen = open;
     setAttr(btn, 'aria-expanded', open ? 'true' : 'false');
     setHidden(list, !open);
-    if (focusButton) { btn.focus({preventScroll: true}); }
+    var here = open ? list.querySelector('[aria-current="page"]') || list.querySelector('button') : null;
+    if (here && !fullyInView(here)) {
+      list.scrollIntoView({block: 'start'});
+      if (!fullyInView(here)) { here.scrollIntoView({block: 'nearest'}); }
+    }
+    if (focusButton) {
+      btn.focus({preventScroll: true});
+      if (!fullyInView(btn)) { btn.scrollIntoView({block: 'center'}); }
+    }
   }
   // The control opens and closes the list; an item closes it, gives the focus back to the
   // control and opens its page as a click on its tab does; a click anywhere else closes it.
@@ -2512,12 +2547,15 @@ _SHELL_JS = r"""
   // **A box's one-line width** (the compact navigation's parts, LR2i): laid out on one line at
   // its widest for the measure alone, by its own inline style, put back before anything is
   // painted (a style change is no mutation this pass listens to), as fits() measures its forms.
+  // A chip's words are read so whichever form hides them (`SHOWN`: drawn as a box, whole, for the
+  // measure), so their width is the same in either form.
   var ONE_LINE = 'position:absolute !important;visibility:hidden !important;width:max-content !important;'
     + 'max-width:none !important;min-width:0 !important;flex-wrap:nowrap !important;white-space:nowrap !important;';
-  function lineWidth(el) {
+  var SHOWN = 'display:block !important;height:auto !important;overflow:visible !important;clip:auto !important;';
+  function lineWidth(el, also) {
     if (!el) { return 0; }
     var kept = el.getAttribute('style');
-    el.setAttribute('style', (kept ? kept + ';' : '') + ONE_LINE);
+    el.setAttribute('style', (kept ? kept + ';' : '') + ONE_LINE + (also || ''));
     var w = el.getBoundingClientRect().width;
     if (kept === null) { el.removeAttribute('style'); } else { el.setAttribute('style', kept); }
     return w;
@@ -2548,30 +2586,24 @@ _SHELL_JS = r"""
     var settings = settingsTab ? settingsTab.offsetWidth : right.offsetWidth;
     // What each part needs on one line, read from the parts as drawn and never from the forms this
     // sets (LR2g): the brand's words in their type, the area switch's boxes, and the chips' own
-    // one-line width, each chip's words up to its cap, however their box draws them now: cut to an
-    // ellipsis (their box's scroll width), or wrapped on a line of their own (their line boxes'
-    // widths added up), whichever is wider.
+    // one-line width, in their whole words (each chip's up to its cap) and in their short words
+    // (`chips.Chip`'s ``short``, the state without its details), read the same way in either form
+    // (the review's N-HYST-1): the chip's own box (its mark, padding, gaps and ⓘ: the chip as
+    // drawn less the words it draws now) and each words' box laid out on one line for the measure
+    // alone (`lineWidth`, shown whatever the form hides), however the form draws them.
     var brandW = brand ? brand.offsetWidth : 0, room = shell.clientWidth;
-    var chipsW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
+    var chipsW = 0, chipsShortW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
     for (var c = 0; c < chips.children.length; c++) {
-      var chip = chips.children[c], words = chip.querySelector('.shep-chip-text'), oneLine = 0;
-      if (words) {
-        var range = document.createRange();
-        range.selectNodeContents(words);
-        var boxes = range.getClientRects();
-        for (var r = 0; r < boxes.length; r++) { oneLine += boxes[r].width; }
-        oneLine = Math.max(oneLine, words.scrollWidth);
-      }
-      var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
-      // The words the chip draws in its box now: the whole words, or, in the compact form, its
-      // short words, the whole ones then kept for a screen reader out of the flow (LR2i).
+      var chip = chips.children[c], words = chip.querySelector('.shep-chip-text');
       var short = chip.querySelector('.shep-chip-short');
-      var shown = words && getComputedStyle(words).position !== 'absolute' ? words.clientWidth
-        : (short ? short.offsetWidth : 0);
-      chipsW += chip.offsetWidth + (c ? chipGap : 0)
-        + (words ? Math.min(oneLine, isNaN(cap) ? oneLine : cap) - shown : 0);
+      var drawnWords = words && getComputedStyle(words).position !== 'absolute' ? words : short;
+      var box = chip.offsetWidth - (drawnWords ? drawnWords.offsetWidth : 0) + (c ? chipGap : 0);
+      var whole = lineWidth(words, SHOWN), cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
+      chipsW += box + Math.min(whole, isNaN(cap) ? whole : cap);
+      chipsShortW += box + (short ? lineWidth(short, SHOWN) : whole);
     }
     var need = 16 + brandW + 24 + left + 24 + chipsW + 16 + settings + 16;
+    var needShort = 16 + brandW + 24 + left + 24 + chipsShortW + 16 + settings + 16;
     shell.style.setProperty('--shep-brand-w', brandW + 'px');
     shell.style.setProperty('--shep-settings-w', settings + 'px');
     // **Which form the header takes** (the compact navigation, LR2i; the module docstring), read
@@ -2580,9 +2612,12 @@ _SHELL_JS = r"""
     // with the gaps and insets drawn): compact while the brand, the area switch and Settings do
     // not fit one line (the line the full form gives them; 16 px insets, 24 px between parts, as
     // `need`), or while the research pages' tabs with their groups' gaps do not fit theirs, or,
-    // in a short window (the SHORT mark: the header drawn denser), while the full row 1 needs a
-    // second line for its chips (`need`, D10). No size of the window decides it, only what the
-    // header holds in its words as drawn.
+    // in a short window (the SHORT mark: the header drawn denser), while the full row 1 would need
+    // a second line even with the chips in their short words (`needShort`). The chips' whole words
+    // never decide it (the review's N-TRIGGER-1): they carry a job's details (the job runner, a
+    // holder's command), so a job stopping or a long holder turned the navigation over; where
+    // only they overflow, the full form takes D10's second line, as before LR2i. No size of the
+    // window decides it, only what the header holds in its words as drawn.
     var navNeed = 16 + brandW + 24 + left + 24 + settings + 16;
     var rnav = document.getElementById('shep-research-nav');
     var rrow = rnav ? rnav.querySelector(':scope > .tab-wrapper > .tab-container') : null;
@@ -2598,7 +2633,7 @@ _SHELL_JS = r"""
       tabsOver = tabsNeed > rnav.clientWidth + 0.5;
     }
     var compact = !!compactNav && (navNeed > room || tabsOver
-      || (document.documentElement.hasAttribute(SHORT) && need > room));
+      || (document.documentElement.hasAttribute(SHORT) && needShort > room));
     var focused = document.activeElement;
     if (compact !== shell.classList.contains(COMPACT)) {
       if (!compact) { cnavSet(false, false); }
@@ -2688,8 +2723,9 @@ _SHELL_JS = r"""
     }
     return Math.max(0, Math.round(bottom));
   }
-  // The window's bottom, read here for this fixed overlay's place alone (it marks no layout:
-  // the layout pass reads the window's size in area() only).
+  // The window's bottom, read here for this fixed overlay's place, and for whether the compact
+  // list's item and control are in view (`fullyInView`), alone (it marks no layout: the layout
+  // pass reads the window's size in area() only).
   function viewBottom() { return window.innerHeight; }
   function footRoom(bottom) {
     var foot = document.getElementById('runtime_footer');
@@ -2840,23 +2876,38 @@ _SHELL_JS = r"""
   // goTo opens Research before its tabs were ever drawn, it clicks the page's tab once two
   // location writers have been sent since (Research's select and the shown page's) and a frame
   // has been drawn after them, or, should they not come, a second after the tab was drawn.
+  // **The last choice wins** (the review's N-RACE-1): each goTo is a choice of its own (`going`
+  // counts them, and the reader's own click on a tab is one), and one still waiting when a later
+  // choice is made stops; the later one waits for the same opening (`opening`) if it is still
+  // under way, so its click is not undone by it either.
+  var going = 0, opening = null;
+  document.addEventListener('click', function (e) {
+    if (e.isTrusted && e.target && e.target.closest && e.target.closest('[role="tab"]')) { going += 1; }
+  }, true);
   function mounted(m) {
     m.drawn += 1;
     if (sends >= m.sends) { m.after += 1; }
     return m.after > 1 || m.drawn > 60;
   }
-  function goTo(page, focusId, tries, mount) {
+  function goTo(page, focusId, tries, mount, choice) {
     var research = page !== 'settings' && page !== 'clinical';
+    if (choice === undefined) {
+      choice = going += 1;
+      mount = research ? opening : null;
+    } else if (choice !== going) {
+      return;
+    }
     var outer = tabButton(research ? RESEARCH : page);
     if (research && outer && outer.getAttribute('aria-selected') !== 'true') {
-      if (!tabButton(page)) { mount = {sends: sends + 2, drawn: 0, after: 0}; }
+      if (!tabButton(page)) { mount = opening = {sends: sends + 2, drawn: 0, after: 0}; }
       outer.click();
     }
     var tab = tabButton(page);
-    if (!tab || !drawn(tab) || (mount && !mounted(mount))) {
-      if (tries > 0) { requestAnimationFrame(function () { goTo(page, focusId, tries - 1, mount); }); }
+    if (!tab || !drawn(tab) || (mount && !mount.done && !mounted(mount))) {
+      if (tries > 0) { requestAnimationFrame(function () { goTo(page, focusId, tries - 1, mount, choice); }); }
       return;
     }
+    if (mount) { mount.done = true; if (opening === mount) { opening = null; } }
     if (tab.getAttribute('aria-selected') !== 'true') { tab.click(); }
     land(focusId, 120);
   }

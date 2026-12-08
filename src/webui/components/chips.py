@@ -321,7 +321,9 @@ def gpu_chip_from(active: Optional[Mapping[str, Any]], lock: Mapping[str, Any],
         noun = _RUNNER_NOUN.get(job_type, "job")
         text, short = f"GPU job: {noun} (job runner)", f"GPU job: {noun}"
         if active.get("status") == "stopping":
-            text, short = text + " · stopping", short + ", stopping"
+            # Short, the stop is the state and the job its detail (the whole words keep it): the
+            # chip keeps its width as a job stops (the review's N-TRIGGER-1).
+            text, short = text + " · stopping", "GPU job: stopping"
         return Chip("busy", text, gpu_detail(f"Held by the job runner's {noun}."), reason="gpu_busy",
                     short=short)
     if lock.get("unset"):
