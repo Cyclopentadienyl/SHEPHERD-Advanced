@@ -1144,3 +1144,107 @@ outside the slot lock; their lines were the known ones above.
 **Not run, limits.** Firefox; a screen reader (A11Y-1); real browser zoom; GB10. On the pair rule: the Datasets
 states, package states, build, controls and Sources' walks (at the merged head they ran with the rule that measured
 every drawn pair, so the pair rule can only take cross-region lines from them).
+
+## The LR2i lane, compact navigation (`wt/lr2i`, 2026-12-08)
+
+*LR-S2 §2 with the owner's reconciliation (B): the header's tabs wrap whole and keep the pages' navigation in
+`gr.Tabs` at normal widths; where the header has no room for its full form the same `gr.Tabs` are presented
+compactly, built in the shared shell and judged on the pilots' pages. Chromium only; each verdict from one completed
+run; the evidence is the scratchpad's `evidence/lr2i/` (`README.txt`, `logs/`, `shots/before`, `shots/after`).
+PLAN §7, "LR2i, compact navigation".*
+
+**Reproduced at `df0c96d`** (`logs/probe-before.json`; Research › Training, the stood-in footer): the header's foot
+at 1850 × 960, 1550 × 830 and 1280 × 640 at 84 px, one line each; at 640 × 360 at 167 px (the area switch wrapped,
+the chips alone on a line, ⚙ Settings on a line of its own); at 320 × 568 and 320 × 180 at 361 px (the area switch
+on two lines, the research tabs on two). At 320 × 180 the selected tab and the stage lay below the window's foot:
+where the reader is was not in view.
+
+**Gradio's own form, read first.** `gr.Tabs(overflow_behavior="menu")` in Gradio 6.30's built Tabs
+(`templates/frontend/assets/Index-Bl9A3fpy2.js` and its SSR chunk): one "More tabs" button per `gr.Tabs` (two menus
+for the two levels), named by `aria-label` only, no `aria-expanded`, no Esc, no group labels; a selected tab moved
+into the menu is not named, only the button marked (`overflow-item-selected`). Not used.
+
+**Built** (`src/webui/shell.py`, `src/webui/style.py`, `src/webui/components/chips.py`; no page code):
+
+- *When:* the head script's layout pass decides from the full form's own widths as the browser draws them (the full
+  rows stay laid out while hidden, at their own widths, so the measure is the same in either form and never flips):
+  the brand, the area switch and ⚙ Settings no longer fit one line; or the research tabs with their groups' gaps no
+  longer fit theirs; or, in a short window (`style.SHORT`), the full row 1 needs a second line for its chips. No
+  ratio, breakpoint or window size decides it. The owner's windows and the display floor keep the full form.
+- *What:* one disclosure button (`#shep-cnav-btn`, `aria-expanded`, `aria-controls`) names the area and the page
+  shown ("Research, Training"), with the stage's plain words beside it (its `aria-describedby`), and opens a list in
+  the flow under the header (`nav` "Areas and pages", covering nothing): Diagnosis, the research stages as labels
+  with their pages, ⚙ Settings (`shell.COMPACT_NAV`, from `LABELS`, `STAGES` and `TAB_GROUPS` alone); the page shown
+  `aria-current="page"`. Esc closes it and gives the focus back to the control; the arrows, Home and End move
+  between items; a click elsewhere or the focus leaving closes it.
+- *One navigation:* an item works the same tab buttons a click would (`ShepShell.go`, the cross-links' path); no page
+  state, request or event of its own.
+- *The chips:* their mark and short words (`chips.Chip.short`; the whole words stay for a screen reader, the ⓘ one
+  click away). A refusal's phrase stays beside its control on the page.
+- *Reflow:* nothing of the page is remounted, so input, selections and job state stay; a focus on a full row that
+  hides goes to the control, and back to the selected tab when the full form returns.
+
+**Research's first opening, found and fixed at the shared root** (`ShepShell.go`, the path a notice's link and a
+pick both take; `logs/dbg3.json` to `logs/dbg6.json`): Gradio draws the research tabs, then sends the page they show
+its select and renders that page (`gradio_tab_select`), and a click on another page's tab before that render was
+undone by it. Asked for Models from Diagnosis on a new page, the shell's path clicked the tab on the frame it was
+drawn and landed on Training (2 of 2 at 0 frames; kept at 3 frames or more). `goTo` now clicks, on Research's first
+opening only, once two location writers have been sent since (`sent`'s count: Research's select and the shown
+page's) and a frame drawn after them, or a second after the tab was drawn should they not come: 3 of 3 kept, with
+the requests the tabs' own clicks send (Research, Training as it mounts, Models).
+
+**Measured after** (`logs/probe-after1.json`): 1850 × 960, 1550 × 830 and 1280 × 640 unchanged (84 px, the shell's
+classes the same); 640 × 360 167 → 89 px; 320 × 568 361 → 167; 320 × 180 361 → 167, the control and the stage in
+view.
+
+**Tests, as relations** (never a line count, a direction or a symbol's presence):
+
+| Test | At `df0c96d` | After |
+|---|---|---|
+| `test_webui_compact_nav.py` (new, 25): the list from the shell's mappings; the chips' short words; in a browser at 640 × 360, 320 × 568 and 320 × 180 (the owner's two windows for the switch counts): where the reader is named in view, no separator at a header line's ends, the groups apart, the header's controls inside and uncovered; the primary action reached with its refusal beside it; the control by the real Tab, Enter, Esc and the pointer; a pick counted in location requests and keeping what was entered; a window's change keeping page, input and focus; Research's first opening (below) | 16 failed, 9 passed (`logs/cn-base2-df0c96d.log`; at 320 × 180 the "where" relation itself, at 1550 × 830 the shell's own path landing on Training) | 25 passed (`logs/fix3.log`) |
+| `test_no_header_element_covers_a_tab_at_any_width` (rewritten) | — | passes (`logs/shell-header-1.log`) |
+| `test_the_tab_groups_and_a_notices_link_in_a_browser` (one relation restated) | — | passes (`logs/fix2.log`) |
+| `test_webui_walk_independence.py` (the walk's marks and parts) | — | 3 passed (`logs/fix3.log`) |
+
+**Pins rewritten, not renamed trade-offs.** `test_no_header_element_covers_a_tab_at_any_width` pinned the header
+wrapped at 1280, the brand beside, the chips alone at 320, the tabs' and separators' line counts and a 19 px gap
+(DR-3's tests). They are now relations: no header element covers a tab or the control; a drawn line's separators
+stand between tabs only; a group's gap is wider than any gap inside it; the compact control is drawn where no tab
+is. `test_the_tab_groups_and_a_notices_link_in_a_browser`'s "below the floor, as at the floor" (1024 × 640) holds
+the row as at the floor or the compact control standing for it. What the pins held as a look goes to the owner's
+screenshots.
+
+**The shared walk** (`tests/fixtures/browser.py`): where the tabs are hidden, `open()` opens a page through the
+control and its item, named as its tab is (`shell.LABELS`); `stageHint()` reads the stage beside the control; the
+walk's parts list names the compact parts (`WALK_PARTS`), and it reads none of the layout pass's marks.
+
+**Runs** (each once; the browser runs under the shared two-slot lock; logs in `evidence/lr2i/logs/`):
+
+- the compact tests: 25 passed (`fix3.log`); at `df0c96d` 16 failed, 9 passed (`cn-base2-df0c96d.log`);
+- `test_webui_shell.py`'s header tests: 3 failed, 24 passed (`shell-header-1.log`), each cause fixed (the stage
+  mapping's source slice, the hidden tab rows shrinking as flex items, Research's first opening), then passed
+  (`fix2.log`, `fix4-reflow.log`); after the `goTo` change, `test_the_tab_groups_and_a_notices_link_in_a_browser`
+  passed (`notice-after-goto.log`);
+- chips, walk independence, notices and the type scale: 2 failed, 123 passed (`related-1.log`; the walk read a mark
+  of the shell's), the walk now picks an item by its name, and walk independence passed (`fix3.log`);
+- the non-browser layer of every WebUI unit file with `test_diagnosis_card.py` and `test_training_page.py` (`-n 2`,
+  Node off the path): 1 failed, 1218 passed, 272 skipped (`nonbrowser-3.log`). The failure was this lane's: the
+  shell's own test pages (`_page_shell_js`) left the new `__NAV__` unfilled, so there the head script stopped at
+  the compact navigation's line; filled as `SHELL_HEAD` fills it, the placeholder test and the five browser tests on
+  those pages pass (`testpages-nav.log`);
+- Fine-tune at first use (`hint-order` at 1850 × 960), Models' grey views (`help-on-page`) and the Datasets build
+  (`adjacency`) fail with the same lines at `df0c96d` (`pages-base-df0c96d.log`) and after (`fix4-pages.log`):
+  findings older than this lane (Models' H1 and the Datasets bar's A7 and A8 above; Fine-tune's Start and its hint
+  with the Checkpoint field between them), not this lane's.
+- *Deviation:* two runs meant as the non-browser layer (`nonbrowser-1.log`, `nonbrowser-2.log`) ran browser tests
+  outside the slot lock (Node stayed on the path); both were stopped and are no verdict.
+
+**For the owner (checkpoint A):** the brand kept visible in the compact form (a line of its own at 320); in a short
+window a chip naming a long GPU holder turns the header compact at 1280 to 1366 CSS px while that job runs; side by
+side and compact (Diagnosis under 200 % text at 1280 × 720), the open list pushes the page's regions down while it
+is open. Screenshots before and after (`shots/before`, `shots/after`): 1850 × 960, 1550 × 830, 1280 × 640,
+640 × 360, 320 × 568 and 1280 × 720 at 200 % text; the list closed and open; Training at first use, Models detail,
+Datasets › Import package… and Diagnosis.
+
+**Not run, limits.** Firefox; a screen reader (the control's name, `aria-expanded` and the list's `aria-current` are
+read from the DOM, not heard); real browser zoom; GB10.

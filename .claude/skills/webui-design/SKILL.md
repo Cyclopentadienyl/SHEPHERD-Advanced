@@ -289,12 +289,28 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
   unchanged.
 - **One row while it holds them.** Tabs, the header's items and a bar's facts sit on one row while it holds them and
   otherwise wrap whole (`overflow_behavior="wrap"`); one row is a visual-review preference (§12), never kept by
-  squeezing.
+  squeezing. That holds at normal widths, the owner's windows among them, where the tabs stay direct to click.
+- **The same navigation, compact when the header has no room for it** (LR-S2 §2, 2026-12-08; LR2i): where the
+  brand, the area switch and Settings no longer fit one line, the research tabs with their groups' gaps no longer
+  fit theirs, or in a short window (`style.SHORT`) the full header would need a line more than its two, the shell
+  presents the same two `gr.Tabs` compactly, decided from the full form's own widths as drawn, never a ratio of the
+  window. One control (a disclosure button, `aria-expanded`) names the area and the page shown, the stage beside it
+  as plain text, and opens a list of every area and page in the flow under the header (it covers nothing): the
+  research pages in their groups (`shell.TAB_GROUPS`) under the stage words, the research area and the stages
+  labels, never items; the full descriptions and Settings fold into it (`shell.COMPACT_NAV`). An item works the
+  same tab button a click would (no second navigation, page state, event or request; a pick is the tab's own
+  select), is disabled exactly while its tab is, and the page shown carries `aria-current`; Esc closes the list and
+  gives the focus back to the control. The chips keep their mark and their short words (`chips.Chip`'s `short`),
+  their whole words for a screen reader and their ⓘ one click away; a refusal's reason stays beside its control
+  on the page, never only in the list. A switch between the forms keeps the page, input and selections and moves a
+  focus the hidden form held to the form drawn. No separator starts or ends a line in either form; the wide form
+  keeps the groups.
 - **The research stage is a hint, not a tier of labels.** The research page tabs sit in one row with no group captions
   above them; the stage of the page shown is plain text at the right of that row ("Stage: Prepare", "Stage: Evaluate"),
   from the one mapping `shell.STAGES`. It is no control: no tab box, hover, underline, pointer, focus stop, role or live
   region. It follows the page shown however it was opened, never a running job, and none shows off the research pages.
-  When the row has no room it takes a right-aligned line of its own; nothing is shrunk to fit.
+  When the row has no room it takes a right-aligned line of its own; nothing is shrunk to fit. In the compact
+  navigation (above) the same words stand beside its control.
 - **Labels are text, not chips.** Field labels are plain 14 px/600 text; a tinted pill reads as a tag or a button.
   Static headings get no background.
 - **A lock means "refused".** A gated button shows no lock while the operator may use it; when D8 refuses, the button
@@ -660,7 +676,11 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
 - Theme variables reach Gradio's own pieces: `--block-title-background-fill` (label chips), `--input-border-color`,
   `--block-info-text-color`, `--input-placeholder-color`.
 - `gr.Sidebar` is a fixed full-height overlay: not for page navigation. Keep page navigation in `gr.Tabs`
-  (`overflow_behavior="wrap"`, Settings with `alignment="right"`).
+  (`overflow_behavior="wrap"`, Settings with `alignment="right"`); when the header has no room for them, the shell
+  presents the same `gr.Tabs` compactly (§3, LR2i), never through `gr.Sidebar` or a second navigation. Gradio's own
+  `overflow_behavior="menu"` was evaluated first (2026-12-08) and not used: one "More tabs" button per `gr.Tabs`
+  (two for our two levels), no `aria-expanded`, Esc or group labels, and a selected tab in its menu is not named,
+  only the button marked.
 - A third-party `gradio_*` component is judged on its merits: it must work offline (no CDN, no Google Fonts), be
   pinned, be maintained and render safely (escape what it shows). Otherwise build the small widget as `gr.HTML` with
   `js_on_load`, event delegation on `element`, and every value escaped in Python.
