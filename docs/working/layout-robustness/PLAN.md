@@ -1324,7 +1324,8 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   the control is named "Areas and pages: …"; the header test holds all three area switches and the separator inside
   its gap. Left, with reasons: the Tab order of the chips' ⓘ before the control (the shared header's DOM, with a
   screen reader run, at integration); question 7 below (DR-10) describes the header before LR2i and LR2i's questions
-  ("For the owner" above) are not yet in that list, which is shared with the other lane, so both are for the merge;
+  ("For the owner" above) are not yet in that list, which is shared with the other lane, so both are for the merge
+  (done by LR3c's finish, 2026-12-08: question 7's built line and questions 11 to 13);
   the help bubble opening over the compact control at 640 × 360 (`help.py`'s placement, its own item).
 - **LR2j, the scroll cue without a reserved band** (LR-S2 §3). *(Built 2026-12-08 on `wt/lr2j` from `df0c96d`.)*
   **Measured first** (first use, the walk's stood-in footer, `df0c96d`): no code widened a cut for the chevron. The
@@ -1562,6 +1563,29 @@ after the owner confirms the pilots' direction** there.
   drops an optional column before narrowing a wrapping text column is for the integration or LR4. The Workspaces
   list's fingerprint cell drawing "… Copy" over two lines under 200 % text (`td.shep-nowrap`) is the Datasets list's,
   LR4.)*
+  *(2026-12-08, LR3c's finish (`wt/lrft`): **the footer classes' shared step, done.** `shep-pk-ft`, `-ftline`,
+  `-beside` and `shep-ds-ftnote`, their rules in style.py, datasets_page's and datasets_packages' page CSS (the
+  Workspaces feet's own placement, the job note's row, their empty-line rules) and Models' aside's empty-line rule
+  are deleted, with model_export's Python choice of a "beside" or an "under" slot (one words slot, `line`) and
+  `package_panel.job_foot`'s `shep-pk-jobnote`. Every such foot is on LR2c's shared rules: a control's words are
+  `shep-beside` after it (beside while one line holds both, else under its group, as the layout pass measures), an
+  empty one takes no room, and **the action foot** (`shep-panel-ft shep-bar`, style.py) holds Go or Cancel and its
+  words as one group and Close, navigation only, in a group of its own after them (DR-8's form): Import package…'s
+  and Models' export aside's feet, New workspace…'s (DR-8 itself) and Evaluation data import's; Workspaces' side
+  foot is two groups, Use for training with its line and Export… with its own. Export again's why under it, dimmed
+  where its model is gone, names it by data (`control=`). So LR1's A9 (the need line read after Close) and A10
+  (read-only Cancel, Close between it and its phrase) are gone: the package walk passes (8 lines at `d2998fc`, 0
+  now). Regression: `test_no_control_stands_between_a_foots_act_and_its_words` (reading order of every such foot;
+  fails at `d2998fc`: Close between). **S4, fixed at its root**: the ⓘ's 24 px hit target keeps its line's height
+  by negative margins (`help.HELP_CSS`), so it reaches past the box's label by design, and Gradio's block scrolls
+  its overflow: the box's block scrolled by itself by a pixel. A package box's block (`.shep-pk-box`, Datasets'
+  and Models' forms) is no scroll container now; the label's own form was not the root (drawn as a flex row, the
+  lr3c trial, the block still scrolled at every stop). The results-box test now also asks that the box's own block
+  never scroll by itself (fails at `44668c0`, the merge before this step; passes after). Models' export walk
+  (`test_every_models_package_state_has_no_layout_finding`) gives the same 33 lines at `44668c0` and with this
+  step's feet (help-on-page, the family rows' sliver, the Models
+  foot's dimmed Export… opener, the aside's PageDown at 1280 × 720: LR3b's and LR4's); among them X8_gone's dimmed
+  Export again with nothing tied, now tied by data, not yet rerun in a browser.)*
 - **Verified:** Chromium under the whole matrix; Firefox only if the Firefox host has run. **Rests on:** every
   decision of §2.
 
@@ -1600,7 +1624,8 @@ DR-2's Diagnosis under 200 % text (question 9); and, among what was not verified
 select's `aria-expanded`, read from the DOM in Chromium only).
 
 **Questions for the owner at checkpoint A** (collected 2026-12-08; each with its evidence in the submission; 3, 6, 7
-and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10 added by LR2j's review, open):
+and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10 added by LR2j's review, open; 11 to
+13 raised by LR2i, open, added by LR3c's finish):
 
 1. **LR1c's adjacency reading** (A6, A3; LR1_FINDINGS): is D6's same-bar notice read as next to every control it
    names? If so, Training's Start and Continue… with Run name between them and their notice (A6, 124 findings) and
@@ -1641,6 +1666,10 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10
    summary line at 320 is the owner's call.
    *Decided by LR-S2 §2 (2026-12-08): where room is short, the header presents the same navigation compactly, the
    current area, page and stage still identifiable; no header share is a pass line (LR2i).*
+   *Built by LR2i (2026-12-08; §7, LR2i): at 320 × 568 the area switch, the tabs and the stage are one control naming
+   the area, page and stage, its list opening under the header; the header's foot on Research › Training went from
+   361 to 167 px. The review's polish proposal for the stacked area switch no longer applies; what is left for the
+   owner is the compact form's look (questions 11 to 13).*
 8. **H01's look** (the skill's §2: "the new look, and what a band under the least should show, await the owner";
    question 6 is the band under its least only; added by the recheck of the integration, RC-CPA-1): the band under a
    region that holds the chevron, the chevron's mark and the fade over the last line, as LR2d draws them, shown at the
@@ -1670,6 +1699,18 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10
    foot, a lone title faded or masked over its edge (D4 withdrawn for titles). Under LR-S2 §3, (b) cannot apply to a
    control, a field's label or note or the focus (the cue covers none of them), so it changes the lone-title cuts
    only. No code change until decided.
+11. **The brand in the compact header** (LR2i, 2026-12-08). In the compact form at 320 CSS px the brand keeps a line
+   of its own above the control that names the area, page and stage. Two readings: (a) keep it; (b) fold it onto the
+   control's line, giving its line back to the page. Shown at 320 × 568 and 320 × 180 (`evidence/lr2i/shots/`).
+12. **A long GPU holder's chip in a short window** (LR2i, 2026-12-08). While a GPU job held by a long command runs, or
+   a job is stopping, its chip takes D10's second header line at the display floor in a short window (84 → 133 px at
+   1280 × 640), the tabs kept, as at `df0c96d`; before LR2i's review fix those states turned the header compact up to
+   about 1450 CSS px. Two readings: (a) keep the second line while the job lasts; (b) turn the header compact in those
+   states, the chip's whole words a click away.
+13. **The open compact list in the page's flow** (LR2i, 2026-12-08). The list the compact control opens is drawn in
+   the page's flow under the header, covering nothing; while it is open it pushes the page's regions down (side by
+   side and compact: Diagnosis under 200 % text at 1280 × 720). Two readings: (a) keep it in the flow; (b) draw it
+   over the page, as a menu does, the page unmoved and the list covering it until closed.
 
 ### LR4: rollout and deletion
 
