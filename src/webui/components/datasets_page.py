@@ -1098,10 +1098,6 @@ PAGE_CSS = f"""
 /* The details' summary lists share one key column, so their values start on one edge. */
 {_PAGE} #shep-ds-details .shep-panel-bd > .shep-kv,
 {_PAGE} #shep-ds-details .shep-ds-optkv > .shep-kv {{ grid-template-columns: 10em minmax(0, 1fr); }}
-/* What "Use for training ›" does: a row of its own under the footer's buttons, Use for training ›
-   and Export… (SPEC E.4: only its row moved; its words are `USE_NOTE`), from the footer's edge
-   (`datasets_packages.PAGE_CSS` orders the footer's lines). */
-{_PAGE} #shep-ds-use-note {{ flex: 1 1 100% !important; max-width: 100%; min-width: 0 !important; }}
 /* **The two panels, sized by what they hold** (M4, the shared `shep-sized`): each grows from its
    basis, the list three times as fast; the details keep their digest grid's four columns (31rem); the
    list keeps the table with its optional columns dropped (Name, the fingerprint, Train / val and
