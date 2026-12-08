@@ -69,7 +69,6 @@ Module: scripts/acquire_sources.py
 from __future__ import annotations
 
 import argparse
-import logging
 import re
 import signal
 import sys
@@ -231,8 +230,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="a host the destination rule admits although it is not public")
     parser.add_argument("items", nargs="+", metavar="ROLE=SOURCE")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s",
-                        stream=sys.stderr)
+    from src.utils.logger import job_logging
+
+    job_logging("%(levelname)s %(name)s: %(message)s", stream=sys.stderr)
 
     from src.utils.job_progress import PUBLISHED, JobOrphaned, JobProgress
 

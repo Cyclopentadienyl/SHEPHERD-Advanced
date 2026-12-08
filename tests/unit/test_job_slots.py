@@ -532,6 +532,78 @@ def test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends
         "(job test-20261208-000000-abcdef)"]
 
 
+def test_a_logged_traceback_ends_at_its_mark_and_an_interpreters_at_the_jobs_own_line():
+    """Where a traceback in a job's output ends (the review of lane G, LR2G-TAIL-1 and -2).
+    **One a job script logged** (``exc_info``) and went on after: the job scripts' formatter
+    (`logger.JobLogFormatter`, set up by `logger.job_logging`) draws its every line after its mark,
+    so it ends at the first line without it, whatever the script prints next (a blank line, a
+    result, an indented line of a report), and a message's next line that starts like a log record
+    stays the message's. **One the interpreter printed**: an exception group is one too, named by
+    its own type (its tree passed through whole before), and it ends only at a record in a job
+    script's own format, never at a message line that merely starts with a level word. Real
+    tracebacks, formatted by Python's own code."""
+    import io
+    import logging
+    import traceback
+
+    from src.utils.logger import TRACEBACK_MARK, JobLogFormatter
+
+    job = "package_export-20261208-000000-abcdef"
+    tail = tm.OutputTail(job)
+
+    def read(lines):
+        return [kept for line in lines for kept in tail.feed(line)] + tail.close()
+
+    leaky = "cuda:0 at 10.20.30.40 <b>held</b>\nERROR: /srv/secret/config.yaml cannot be opened"
+    printed = io.StringIO()
+    handler = logging.StreamHandler(printed)
+    handler.setFormatter(JobLogFormatter("%(levelname)s %(name)s: %(message)s"))
+    log = logging.getLogger("tests.job_tail")
+    log.addHandler(handler)
+    log.propagate = False
+    try:
+        try:
+            raise RuntimeError(leaky)
+        except RuntimeError:
+            log.warning("A checkpoint could not be read", exc_info=True)
+    finally:
+        log.removeHandler(handler)
+    logged = printed.getvalue().splitlines()
+    assert logged[0] == "WARNING tests.job_tail: A checkpoint could not be read"
+    assert all(line.startswith(TRACEBACK_MARK) for line in logged[1:]) and len(logged) > 3, logged
+    output = ["Exporting demo (job x).", *logged, "", "Report: written", "  coverage: 12 ranked"]
+    assert read(output) == ["Exporting demo (job x).", logged[0],
+                            tm.unexpected_output_line(job, "RuntimeError"), "", "Report: written",
+                            "  coverage: 12 ranked"]
+    assert read([*logged, "Not exported: the run r1 holds model.pt."]) == [
+        logged[0], tm.unexpected_output_line(job, "RuntimeError"), "Not exported: the run r1 holds model.pt."]
+
+    try:
+        raise ExceptionGroup("two", [ValueError("cuda:0 at 10.0.0.1 <b>x</b>"), KeyError("/srv/y")])
+    except ExceptionGroup as group:
+        grouped = "".join(traceback.format_exception(group)).splitlines()
+    assert "Exception Group Traceback" in grouped[0], grouped
+    own = "2026-12-08 10:00:01,000 - __main__ - ERROR - Training failed"
+    assert read([*grouped, own]) == [tm.unexpected_output_line(job, "ExceptionGroup"), own]
+
+    try:
+        raise RuntimeError(leaky)
+    except RuntimeError as error:
+        died = "".join(traceback.format_exception(error)).splitlines()
+    assert died[-1].startswith("ERROR: /srv/secret"), died
+    assert read([*died, own]) == [tm.unexpected_output_line(job, "RuntimeError"), own]
+    assert read(died) == [tm.unexpected_output_line(job, "RuntimeError")]
+
+
+def test_every_job_script_sets_its_logging_up_as_a_job_script():
+    """Each script the runner starts (`JOB_TYPES`) sets its logging up with
+    `logger.job_logging`, so a traceback it logs is drawn after its mark and its tail
+    knows where it ends (LR2G-TAIL-1); none calls ``logging.basicConfig`` itself."""
+    for kind in tm.JOB_TYPES.values():
+        text = (tm.PROJECT_ROOT / kind.script).read_text(encoding="utf-8")
+        assert "job_logging(" in text and "logging.basicConfig(" not in text, kind.script
+
+
 # --------------------------------------------------------------------------- A10
 @POSIX
 def test_stop_service_and_restart_refuse_while_a_data_job_runs(probe, monkeypatch):

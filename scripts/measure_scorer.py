@@ -2005,7 +2005,9 @@ def _print_registered_summary(inputs: MeasurementInputs, result: ModeResult, run
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    from src.utils.logger import job_logging
+
+    job_logging("%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
     _check_outcome_target(args.outcome)
     _check_generated_targets(args.output)

@@ -164,6 +164,7 @@ from src.config.atomic_json import ensure_directory, write_json_atomic
 from src.config.serving_device import requested_serving_device
 from src.utils.gpu_lock import STOP_INFERENCE, held_by_inference, lock_state
 from src.utils.job_progress import OWNER_ENV, PUBLISHED, progress_file, read_progress
+from src.utils.logger import TRACEBACK_MARK
 from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 
 logger = logging.getLogger(__name__)
@@ -231,6 +232,12 @@ _MAX_LINE_CHARS = 4000
 #: The first line of a Python traceback as the interpreter and ``logging``
 #: print it; the block it starts runs to its exception line.
 TRACEBACK_HEAD = "Traceback (most recent call last):"
+#: A traceback's first line: `TRACEBACK_HEAD`, or the one of an exception
+#: group (Python 3.11 and later), drawn indented and with its tree's ``+``.
+_HEAD = re.compile(r"(?:Traceback|\s*\+ Exception Group Traceback) \(most recent call last\):")
+#: An exception group's own exception line, in its tree (``  | ExceptionGroup:
+#: two (2 sub-exceptions)``); its frames are indented further after the bar.
+_GROUP_RAISED = re.compile(r"\s*\| ([A-Za-z_][\w.]*)(?::|\s*$)")
 #: The lines Python prints between the tracebacks of a chain of exceptions.
 _CHAINED = ("During handling of the above exception, another exception occurred:",
             "The above exception was the direct cause of the following exception:")
@@ -256,15 +263,27 @@ class OutputTail:
     data jobs' notices), all through `_Job.tail`.
 
     The job's own lines are kept as they come, so a running job's progress
-    reads at once, and so are its refusals (``<script>: refused: <plain
-    words>``), which keep their specific guidance. A Python traceback, from
-    `TRACEBACK_HEAD` to its exception line and whatever follows that line until
-    the program's own next line (a chain of tracebacks, a message on more
-    lines), is not this program's words: it can carry a loader's text, a
-    device, an address, markup or a path (LR-S 三: "非預期例外不得直接將原始錯誤
-    文字透過 toast、頁尾或 Details 顯示給所有人"), so it becomes one line
-    (`unexpected_output_line`) naming the last exception's type. The whole
-    output, the traceback's text included, is the service log's
+    reads at once, and so are its refusals and results (``<script>: refused:
+    <plain words>``, "Not exported: …", "Report: …"), which keep their
+    specific guidance. A Python traceback is not this program's words: it can
+    carry a loader's text, a device, an address, markup or a path (LR-S 三:
+    "非預期例外不得直接將原始錯誤文字透過 toast、頁尾或 Details 顯示給所有人"),
+    so it becomes one line (`unexpected_output_line`) naming the last
+    exception's type. Two kinds, each with its own end:
+
+    - **one a job script logged** (``exc_info``) and went on after: every line
+      of it after `TRACEBACK_MARK` (the scripts' `logger.job_logging`), so it
+      ends at the first line without the mark, the script's own words again
+      (the review of lane G, LR2G-TAIL-1: "Not exported: …" after
+      `package_transfer`'s warning about a checkpoint torch cannot read was
+      dropped as the exception's message);
+    - **one the interpreter printed** (a program dying, a worker process):
+      from `_HEAD` (an exception group's too) to its exception line and
+      whatever follows that line (a chain of tracebacks, a message on more
+      lines) until the program's own next line (`_OWN_LINE`: a record in a
+      job script's own logging format, or its name first).
+
+    The whole output, the traceback's text included, is the service log's
     (`TrainingManager._drain`). A traceback is held until it ends, so the
     tail never shows part of one; one the output ends inside is said the
     same way (`close`)."""
@@ -272,35 +291,57 @@ class OutputTail:
     def __init__(self, job_id: str) -> None:
         self.job_id = job_id
         self.block = False
+        self.logged = False
+        self.group = False
         self.raised: Optional[str] = None
         self.after = False
 
     def _said(self) -> List[str]:
         line = unexpected_output_line(self.job_id, self.raised)
-        self.block, self.raised, self.after = False, None, False
+        self.block, self.logged, self.group, self.raised, self.after = False, False, False, None, False
         return [line]
+
+    def _read(self, text: str) -> None:
+        """One line of a traceback: what it says of the exception's type (the
+        last exception's, in a chain)."""
+        head = _HEAD.match(text)
+        if head or text.strip() in _CHAINED or not text.strip():
+            if head:
+                self.after, self.group = False, self.group or not text.startswith(TRACEBACK_HEAD)
+            return
+        if self.after:
+            return                              # the message's next lines, a note
+        if self.group:
+            found = _GROUP_RAISED.match(text)
+            if found:                           # the group's own exception line
+                self.raised, self.after = found.group(1).rsplit(".", 1)[-1], True
+            return
+        if text[:1].isspace():
+            return                              # a frame, its code, its marks
+        found = _RAISED.match(text)
+        self.raised = found.group(1).rsplit(".", 1)[-1] if found else None
+        self.after = True
 
     def feed(self, line: str) -> List[str]:
         """The tail's lines for one line of output (none while a traceback is
         read; its one line once the program's own next line comes)."""
+        if line.startswith(TRACEBACK_MARK):
+            said = self._said() if self.block and not self.logged else []
+            self.block = self.logged = True
+            self._read(line[len(TRACEBACK_MARK):])
+            return said
+        if self.logged:
+            return self._said() + self.feed(line)
         if not self.block:
-            if line.startswith(TRACEBACK_HEAD):
+            if _HEAD.match(line):
                 self.block = True
+                self._read(line)
                 return []
             return [line]
-        if line.startswith(TRACEBACK_HEAD) or line.strip() in _CHAINED or not line.strip():
-            self.after = self.after and not line.startswith(TRACEBACK_HEAD)
-            return []
-        if not self.after:
-            if line[:1].isspace():
-                return []                       # a frame, its code, its marks
-            found = _RAISED.match(line)
-            self.raised = found.group(1).rsplit(".", 1)[-1] if found else None
-            self.after = True
-            return []
-        if _OWN_LINE.match(line):
+        if self.after and _OWN_LINE.match(line):
             return self._said() + self.feed(line)
-        return []                               # the message's next lines, a note
+        self._read(line)
+        return []
 
     def close(self) -> List[str]:
         """The tail's last line, when the output ended inside a traceback."""
@@ -410,15 +451,19 @@ JOB_TYPES: Dict[str, JobType] = {
                               "scripts/import_package.py", "cancelled", resource=DATA),
 }
 
-#: A line a job's own program prints, which ends a traceback's exception
-#: line and whatever followed it (a message on more lines, a note;
-#: `OutputTail`): a ``logging`` line (a level word first, as the job scripts'
-#: formats put it, or the time ``%(asctime)s`` puts first) or a job script's
-#: own line, its name first (``measure_scorer: refused: …``).
-_OWN_LINE = re.compile(r"(?:\[?(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\]?[ :]"
-                       r"|\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}"
+#: A line a job's own program prints, which ends a traceback the interpreter
+#: printed, after its exception line (a message on more lines, a note;
+#: `OutputTail`): a ``logging`` record in the formats the job scripts set
+#: (`logger.job_logging`: ``%(asctime)s - %(name)s - %(levelname)s - `` or
+#: ``%(levelname)s %(name)s: ``), or a job script's own line, its name first
+#: (``measure_scorer: refused: …``). Exactly those, so a message's next line
+#: that merely starts with a level word or a time ("ERROR: /srv/…") is still
+#: the message's (the review of lane G, LR2G-TAIL-2).
+_LEVEL = r"(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)"
+_OWN_LINE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} - [^\s]+ - " + _LEVEL + " - "
+                       r"|" + _LEVEL + r" [\w.]+: "
                        r"|(?:" + "|".join(sorted({re.escape(Path(t.script).stem)
-                                                  for t in JOB_TYPES.values()})) + r"): )")
+                                                  for t in JOB_TYPES.values()})) + r"): ")
 
 #: What measure_scorer's exit statuses say, as its module docstring defines
 #: them. Descriptive: whether a report was kept and registered is read from

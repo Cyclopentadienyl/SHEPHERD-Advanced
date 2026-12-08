@@ -415,10 +415,9 @@ def main():
         # cancelled (`workspace_build.hold_cancel`; review of wt/build,
         # BUILD-R5, 2026-11-29).
         args.progress = JobProgress(Path(args.progress_file) if args.progress_file else None)
-        logging.basicConfig(
-            level=logging.INFO,
-            format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-        )
+        from src.utils.logger import job_logging
+
+        job_logging("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
         from src.ontology.loader import OntologyFetchError, OntologyImportError
         from src.ontology.resolver import OntologyResolutionError

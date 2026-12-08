@@ -655,6 +655,11 @@ DRIVER = textwrap.dedent('''
             time.sleep(0.2)
             return real(staged, target)
         pt.publish_directory = held
+    elif where == "unreadable":
+        import pickle
+        def unreadable(*_args, **_kwargs):
+            raise pickle.UnpicklingError(os.environ["PKG_RAISE"])
+        pt.read_checkpoint = unreadable
     sys.argv = [{script!r}, *sys.argv[1:]]
     runpy.run_path({script!r}, run_name="__main__")
 ''')
@@ -717,6 +722,42 @@ def test_the_command_refuses_in_words_and_with_usage_errors(mine, tmp_path):
                             *_argv(replace(request, name="Demo"), progress)],
                            capture_output=True, text=True, timeout=300, env=_env())
     assert usage.returncode == 2 and "cannot name a package" in usage.stderr
+    assert not any(drive.iterdir())
+
+
+def test_a_refusal_printed_after_a_logged_traceback_stays_in_the_jobs_tail(mine, tmp_path):
+    """**A package job's refusal after a traceback it logged keeps its words in the job's tail**
+    (the review of lane G, LR2G-TAIL-1; PLAN §6, R-INT1-2; LR-S 三: an expected refusal keeps its
+    specific guidance). `package_transfer._read_model` logs a checkpoint torch cannot read with
+    its traceback (``exc_info``), then the command refuses: "Not exported: …". The job runner reads
+    the command's stdout and stderr as one stream through `training_manager.OutputTail`, which
+    took the refusal for the next line of the exception's message and dropped it, so the job's
+    tail and error message held the one unexpected-error line in its place. Here the real command
+    (its loader stood in, raising a text on two lines with a device, an address, markup and a
+    path), its output read as the runner reads it: the traceback one line naming its kind, the
+    refusal after it whole, nothing of the loader's text. Fails on 80b0f7d."""
+    from src.api.services import training_manager as tm
+
+    world, drive = mine
+    request = export_request(world, drive)
+    driver = tmp_path / "driver.py"
+    driver.write_text(DRIVER.format(repo=str(REPO), script=str(SCRIPT)))
+    progress = tmp_path / f"{request.job_id}.progress.json"
+    done = subprocess.run([sys.executable, str(driver), *_argv(request, progress)],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
+                          env=_env(PKG_READY=str(tmp_path / "ready"), PKG_GO=str(tmp_path / "go"),
+                                   PKG_HOLD="unreadable",
+                                   PKG_RAISE=f"{LEAKY}\nretry via 10.0.0.8:8265"))
+    assert done.returncode == 1, done.stdout[-3000:]
+    assert "could not be read" in done.stdout and LEAKY in done.stdout, done.stdout[-3000:]
+    tail = tm.OutputTail(request.job_id)
+    kept = [line for printed in done.stdout.splitlines() for line in tail.feed(printed)] + tail.close()
+    assert kept[-1].startswith("Not exported: the run "), kept
+    assert kept[-1].endswith(": the file cannot be read as a checkpoint; Ref: UnpicklingError."), kept
+    assert kept[-2] == tm.unexpected_output_line(request.job_id, "UnpicklingError"), kept
+    assert kept[-3].endswith("could not be read") and " - WARNING - Checkpoint " in kept[-3], kept
+    shown = "\n".join(kept)
+    assert [leak for leak in (*LEAKS, "Traceback", "retry via") if leak in shown] == [], kept
     assert not any(drive.iterdir())
 
 
