@@ -804,8 +804,8 @@ def test_a_dimmed_exports_own_line_names_its_button(monkeypatch):
     assert f'data-for="{me.EXPORT_ID}"' in line, line
     gone = me.form_parts(MODEL, None, "The model is not listed here now.", {}, allowed=True,
                          slot=None, touched=False, said=None, again={"id": "j1"})
-    assert gone["go"]["interactive"] is False and f'data-for="{me.GO_ID}"' in gone["ftline"]
-    assert gone["beside"] == ""
+    assert gone["go"]["interactive"] is False and f'data-for="{me.GO_ID}"' in gone["line"]
+    assert 'class="shep-why"' not in gone["line"]   # a line in the page's words, not a phrase
 
 
 def test_the_foot_says_the_transfer_folders_phrase(monkeypatch, tmp_path):
