@@ -2651,6 +2651,8 @@ def test_after_a_load_a_pick_made_meanwhile_is_never_set_back(world, monkeypatch
 
 
 def test_controls_selection_and_segments_are_wired(world, monkeypatch):
+    from src.webui import shell
+
     demo, _ctx = _page()
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
     states = _sync_states(demo)
@@ -2658,7 +2660,7 @@ def test_controls_selection_and_segments_are_wired(world, monkeypatch):
     # One listener answers a new listing, a selection, the controls and the
     # list's search (By family's "Saved files" offers what the list draws), so
     # its answers for one session never overlap; the last trigger always runs.
-    # A pick of the Task select is one request (`shell.picked`: its blur), the
+    # A pick of the Task select is one request (`shell.picked`: its pick), the
     # Order radio's its input; the view the list holds is read with them. The
     # search is followed on the list's search token, never on the box's change
     # (the list's search is its one listener: two "always_last" listeners of
@@ -2668,7 +2670,8 @@ def test_controls_selection_and_segments_are_wired(world, monkeypatch):
     assert {(demo.blocks[t[0]], t[1]) for t in sync.targets} == {
         (states["listing"], "change"), (states["selected"], "change"),
         (searched.outputs[1], "change"),
-        (by_id["shep-mp-order"], "input"), (by_id["shep-mp-task"], "blur")}
+        (by_id["shep-mp-order"], "input"),
+        (shell.picked(by_id["shep-mp-task"]).__self__, "change")}
     assert [fn.name for fn in demo.fns.values() if (box._id, "change") in fn.targets] == [
         "_searched"]
     assert states["view"] in sync.inputs

@@ -931,6 +931,26 @@ the item that finds it.
   `test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select`,
   `test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select`. The gate's lines before and after: LR1_FINDINGS,
   "The LR2g lane".)*
+  *(Done 2026-12-08 on wt/lr2g: **G2**, in `shell.picked` alone. Gradio 6.30's single-select Dropdown ends a pick by
+  blurring its own box (inside an option's mousedown, or in the microtasks of the Enter that chose) and sends the same
+  `blur` for a focus that chose nothing; its `select` misses a pick by keys, and its `change` follows the server's
+  writes and misses the value chosen again, so no Gradio event alone is the pick. The shell's head script
+  (`shell.PICKS_HEAD`, part of `SHELL_HEAD`; listeners in the capture phase, no event stopped, nothing Gradio draws
+  or keeps changed) arms the box an option's mousedown or an Enter is in until that task ends and records its blur
+  while armed as a pick; `picked(select)` gives the select, once, a hidden number and a blur step that runs in the
+  browser alone (no request), counting the blur in it only when the script recorded a pick, and returns the number's
+  change: one request per pick (an option clicked; one reached with the arrow keys, or put first by a typed filter,
+  and taken with Enter; the value already chosen chosen again), none for Tab, a filter left with Tab, Escape then
+  Tab, a click elsewhere or the server's write. A page served without the dashboard's head counts every blur, as
+  before. No page changed: the 22 selects wired through `picked` take it. Regressions, failing on `f7984f7`
+  (`picked` as at `f660010`):
+  `test_one_pick_of_a_select_is_one_request_and_the_pages_write_is_none` (ten acts, with `PICKS_HEAD`) and
+  `test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick` (the wiring); the shared UI walk's two
+  `tab-reach` lines on Training's Continue drawer are gone (LR1_FINDINGS, "The LR2g lane, second assignment"). LR3a
+  confirms Training. **Recorded for Diagnosis' move (LR4), not fixed here:** its own head script
+  (`diagnosis_panel.INPUTS_HEAD`) counts every `focusout` of the Reference cohort as an edit of the inputs (its copy
+  of "the blur is the choice"), so Tab passing that select still hides a shown answer by the page's answer gate,
+  now with no request; it would count the pick the shell records instead.)*
 - **LR2h, the type scale in rem** (LR-S O4). The shared font-size tokens and the controls that inherit them, Gradio's
   theme text sizes included, move from px (66 `font-size` declarations in style.py) to rem, so that they follow the
   browser's default font size; no page converts its own, and borders, gaps and other sizes are not converted

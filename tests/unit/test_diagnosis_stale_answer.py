@@ -65,6 +65,7 @@ def test_every_edit_is_counted_in_its_own_event_and_each_request_carries_the_cou
     after it, each edit's own listener) carries the count in its last input,
     written by its own script (`INPUTS_GEN_JS`) in the step Gradio reads its
     inputs."""
+    from src.webui import shell
     from src.webui.app import DASHBOARD_HEAD
 
     demo, _ctx = _build_tab(monkeypatch)
@@ -83,7 +84,8 @@ def test_every_edit_is_counted_in_its_own_event_and_each_request_carries_the_cou
     assert not hasattr(dp, "INPUTS_EDITED_JS")
     # No listener counts an edit, and nothing writes the slot.
     assert not [fn for fn in demo.fns.values() if fn.fn is None and fn.js
-                and {(hpo._id, "change"), (genes._id, "change"), (cohort._id, "blur")}
+                and {(hpo._id, "change"), (genes._id, "change"),
+                     (shell.picked(cohort).__self__._id, "change")}
                 & set(fn.targets)]
     assert [fn for fn in demo.fns.values() if gen in fn.outputs] == []
     carriers = {name: fn for name in ("_run_diagnosis", "_answered_inputs", "_phenotypes_typed",
@@ -97,7 +99,7 @@ def test_every_edit_is_counted_in_its_own_event_and_each_request_carries_the_cou
     # The edits' own listeners are those of the edits the head counts.
     assert carriers["_phenotypes_typed"].targets == [(hpo._id, "change")]
     assert carriers["_phenotypes_edited"].targets == [(genes._id, "change")]
-    assert carriers["_cohort_picked"].targets == [(cohort._id, "blur")]
+    assert carriers["_cohort_picked"].targets == [(shell.picked(cohort).__self__._id, "change")]
     # Clear writes both boxes in the browser (its own script), with no input
     # event: its click is counted.
     assert isinstance(clear, gr.ClearButton) and {hpo, genes} <= {

@@ -351,6 +351,7 @@ Module: src/webui/shell.py
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional, Tuple
 
@@ -508,11 +509,61 @@ def running_line(elem_id: str) -> Any:
     return plain_html("", elem_id=elem_id, elem_classes=["shep-field-aside", RUNNING_LINE])
 
 
+#: **A single select's pick, as the browser saw it** (`picked`; G2 of LR1's
+#: findings, 2026-12-08). Gradio 6.30's single-select Dropdown ends a pick by
+#: blurring its own box: inside the mousedown on an option, or in the
+#: microtasks of the Enter that chose (an option reached with the arrow keys,
+#: the one a typed filter put first, or the value already chosen); any other
+#: blur (Tab, a click elsewhere, a script taking the focus away) chose
+#: nothing, and Gradio's events cannot tell the two apart. So the box an
+#: option's mousedown or an Enter is in stays armed until that task ends, and
+#: its blur while armed is recorded as a pick, which the select's own blur
+#: step takes once (``ShepPicks.take``, `_PICK_TAKES_JS`). Its listeners run
+#: in the capture phase, before Gradio's own: no event is stopped, and nothing
+#: Gradio draws or keeps is changed.
+PICKS_HEAD = "<script>" + r"""
+(function () {
+  if (window.ShepPicks) { return; }
+  var armed = null, picks = new WeakSet();
+  function arm(box) { armed = box; setTimeout(function () { if (armed === box) { armed = null; } }, 0); }
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.matches && t.matches('input[role="combobox"]')) { arm(t); }
+  }, true);
+  document.addEventListener('mousedown', function (e) {
+    var option = e.target && e.target.closest ? e.target.closest('[role="listbox"] [role="option"]') : null;
+    var list = option ? option.closest('[role="listbox"]') : null;
+    var box = list && list.id
+      ? document.querySelector('input[role="combobox"][aria-controls="' + CSS.escape(list.id) + '"]') : null;
+    if (box) { arm(box); }
+  }, true);
+  window.addEventListener('blur', function (e) {
+    if (armed && e.target === armed) { picks.add(armed); armed = null; }
+  }, true);
+  window.ShepPicks = {take: function (selector) {
+    var box = document.querySelector(selector);
+    if (!box || !picks.has(box)) { return false; }
+    picks.delete(box);
+    return true;
+  }};
+})();
+""" + "</script>"
+
+#: The select's blur step (in the browser only, no request): its pick count
+#: one up when the blur ended a pick (`PICKS_HEAD`), else the same count,
+#: which Gradio does not take as a change. On a page served without the
+#: dashboard's head (no ``ShepPicks``) every blur counts, as before G2.
+_PICK_TAKES_JS = ("(n) => (!window.ShepPicks || window.ShepPicks.take(__BOX__))"
+                  " ? (Number(n) || 0) + 1 : n")
+
+
 def picked(control: Any) -> Any:
     """**The one event of an operator's choice in a select**, for a listener
     to wire (``picked(select)(fn, …)``, or a trigger of ``gr.on``): once per
-    option chosen, by pointer or by keys, never for the page's own write of
-    its value.
+    option chosen, by pointer or by keys (an option clicked; one reached with
+    the arrow keys, or put first by a typed filter, and taken with Enter; the
+    value already chosen, chosen again), never for the page's own write of its
+    value, and never for a focus that chose nothing.
 
     Gradio 6.30's single-select Dropdown (measured, the WebUI ledger's UI-11)
     sends ``input`` on every blur and once more for an option clicked (the
@@ -520,20 +571,36 @@ def picked(control: Any) -> Any:
     focus that chose nothing. Its ``select`` is not sent for an option chosen
     with the arrow keys and Enter, and ``change`` follows the server's own
     writes of the value too (a page that writes a select back would start its
-    listener again). Its ``blur`` comes once per option chosen either way and
-    never from a write, so a Dropdown's choice is its blur; a focus that
-    chose nothing is one request, as with ``input``. Every other control
-    (a Radio, a multiselect Dropdown, a Checkbox) keeps its ``input``, which
-    it sends once per change.
+    listener again) and misses the value already chosen, chosen again. Its
+    ``blur`` comes once per option chosen either way and never from a write,
+    but also for a focus that chose nothing: Tab passing through the select
+    sent a request (on Training with Continue… open it drew the run view anew
+    and dimmed "▸ Continue Training": G2 of LR1's findings). So the select's
+    blur runs a step in the browser only (`_PICK_TAKES_JS`), which counts it
+    in a hidden number when the shell's head script saw it end a pick
+    (`PICKS_HEAD`), and the choice is that number's change: one request per
+    pick, none for a blur that chose nothing. The number and the step are
+    made once per select, by its first `picked`. Every other control (a
+    Radio, a multiselect Dropdown, a Checkbox) keeps its ``input``, which it
+    sends once per change.
 
     **A listener keeps every choice** (``trigger_mode="multiple"``): with
-    Gradio's default for a blur ("once") the browser drops a choice made
-    while the listener still answers the one before it, and the session
-    keeps that one under the select showing the next (OPS-C-R2: A, then B
-    while A's read ran, then A again, left B's read for good). An action
-    that uses the choice checks it first (`unread_choice`)."""
+    Gradio's default ("once") the browser drops a choice made while the
+    listener still answers the one before it, and the session keeps that one
+    under the select showing the next (OPS-C-R2: A, then B while A's read
+    ran, then A again, left B's read for good). An action that uses the
+    choice checks it first (`unread_choice`)."""
     if isinstance(control, gr.Dropdown) and not getattr(control, "multiselect", False):
-        return control.blur
+        picks = getattr(control, "_shep_picks", None)
+        if picks is None:
+            if not control.elem_id:
+                control.elem_id = f"shep-pick-{control._id}"
+            box = f'#{control.elem_id} input[role="combobox"]'
+            picks = gr.Number(value=0, visible=False, elem_classes=["shep-picks"])
+            control.blur(None, inputs=[picks], outputs=[picks], show_progress="hidden",
+                         js=_PICK_TAKES_JS.replace("__BOX__", json.dumps(box)))
+            control._shep_picks = picks
+        return picks.change
     return control.input
 
 
@@ -2242,7 +2309,8 @@ __DESCRIBED_BY__
 })();
 """
 
-#: The shell's script, for the mount's ``head=`` (with the help script).
+#: The shell's scripts, for the mount's ``head=`` (with the help script): its
+#: own, then a single select's picks (`PICKS_HEAD`).
 SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__TITLES__", as_json_for_script(TITLES))
               .replace("__DEFAULT__", DEFAULT_RESEARCH_PAGE)
@@ -2264,7 +2332,7 @@ SHELL_HEAD = ("<script>" + _SHELL_JS
               .replace("__DESCRIBED_BY__", DESCRIBED_BY_JS)
               .replace("__TOASTS__", TOASTS_ATTR).replace("__TOAST_TOP__", TOAST_TOP_VAR)
               .replace("__TOAST_BOTTOM__", TOAST_BOTTOM_VAR)
-              + "</script>")
+              + "</script>" + PICKS_HEAD)
 
 
 __all__ = [
@@ -2279,6 +2347,7 @@ __all__ = [
     "LOCATION_WRITES",
     "MODELS",
     "OPEN_PAGE_CONCURRENCY",
+    "PICKS_HEAD",
     "PageContext",
     "RESEARCH",
     "RESEARCH_PAGES",
