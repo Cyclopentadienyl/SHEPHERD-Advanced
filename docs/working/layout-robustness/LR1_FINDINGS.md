@@ -1162,7 +1162,7 @@ the page, and held by one regression that fails before and passes after. The evi
 | §6 "Reloaded." | a green box kept in the page after the reload | a Success toast; the confirmation closes | `test_confirm_returns_the_phase_and_the_served_model_changed_token` |
 | R6 (Compare's tokens) | a run id broke after its hyphens, a code after its separators | `renderers.name_pieces_html`, `token_html` | `test_compare_keeps_numbers_and_run_ids_whole_and_scrolls_inside_its_wrapper` |
 
-| Order's labels cut (found by the after-shots, from DR-13's deletion of the page's no-shrink row) | "New…" / "By fa…" at 1536 × 864 and 1550 × 830 | Order a `SEG_WHOLE` segment; in a bar group it keeps its labels' width, the group wrapping whole | the first-use test's `orderCut` (fails at `22d3522`) |
+| Order's segment labels cut (found by the after-shots, from DR-13's deletion of the page's no-shrink row; the group's own label "Order" was not covered, see RV-B1 below) | "New…" / "By fa…" at 1536 × 864 and 1550 × 830 | Order a `SEG_WHOLE` segment; in a bar group it keeps its labels' width, the group wrapping whole | the first-use test's `orderCut` (fails at `22d3522`) |
 | The page 412 px wide at 320 CSS px (every Models state; `page-sideways` 92 px at M1_foot, reflow-320) | the base shots' document width 412 at 320 × 568 | the foot's Load and Export columns `minmax(0, max-content)`, their words wrapping | the first-use test's page width at 320 × 568 |
 
 **The walk** (`tools/pilot_lr3b.py`, `walk1/stops.json`; 15 stops: M1_foot at the baseline 1850 × 960 and 1550 ×
@@ -1199,3 +1199,24 @@ and the text-200 adjacency line; the export
 aside's best-weights line and models_page.py:2426; T1 (Load's phrase meets an ⓘ) and N1 (Compare's chooser in
 portrait); `test_every_models_package_state_has_no_layout_finding`, which now walks C1_compare, was not run here
 (it fails at the base on H1). Not run: Firefox, real zoom, a screen reader, GB10.
+
+**Review of pilot B (RV-B1 to RV-B6), 2026-12-08.** Each reproduced on `ae3cffa` first (`evidence/lr3b/logs/fix_diag.log`,
+`fix_before_*`), fixed and held by a regression that fails before and passes after (`fix_after_browser.log`).
+
+| Item | Reproduced | Fix | Regression |
+|---|---|---|---|
+| RV-B1 (P1) | 320 × 568: "Order" in a 15 px block, its words 37 px, the segmented control over "der"; at first use its block narrower than its words at 1536 × 864 too | style.py: a bar group's label block and a lone ⓘ block as wide as what they hold (they took Gradio's `flex: 1 1 0%`); the group wraps and stacks | the first-use test's bar label (words inside their block, on top at their own points); `test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser` |
+| RV-B3 | 320 × 568: "Differences only" in a 78 px box (its words 101 px) that scrolled sideways; the chosen chips 180 px in a 160 px select | style.py: in a field row a checkbox at its words' width (`fit-content`), a select with chosen chips at their least width; the checkbox wraps under the select | the same new test (chips inside the select, the checkbox's words inside its block, at 320 × 568, 640 × 720 and 1550 × 830) |
+| RV-B6 | the listed parent's run label drew a plain " · " | `chain_html` over its parts | `test_the_parents_run_words_part_only_between_its_date_and_time` (no plain " · ") |
+| RV-B5 | two tests pinned markup strings | relations: the words read the same, no break inside a date or a time | the same two tests (the node test renamed) |
+
+**RV-B2, the final code walked** (`fix/tools/walk_rv.py`, `fix/walk/stops.json`): M1_foot at reflow-320 has no
+`page-sideways` or `floor` line now; its gate lines are `help-on-page` (H1) and `in-view` (the detail's segmented
+control's "Recorded results · 1 (1 where …" label 15 px past the window: the shared segment's longest label giving way
+with an ellipsis, newly seen once the page stopped being 412 px wide; left). C1_compare at 320 × 568: the same two, and
+`sideways-scroll` on Results' frame (at 320 its identity cell is over half the frame, so it is not pinned: EXEMPT-1's
+limit, the owner's decision). C1_compare at 320 × 180 timed out again while choosing its two results (not traced).
+**RV-B4, the owner's decision**: Compare keeps the "x" form in the detail's one region (DR-7). Where it is wider than the
+detail (at 320 here; with 3 to 5 results at 1550 × 830, not shot, as the test world records two) its row of result heads
+scrolls away as it is read down; Compare's bounded box at the base kept it in view. Declaring the frame the detail's one
+region would need the detail not to scroll while Compare is shown, a redesign of the detail, not done here.

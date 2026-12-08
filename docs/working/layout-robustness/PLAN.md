@@ -1303,15 +1303,34 @@ after the owner confirms the pilots' direction** there.
   Compare's box went); **X1** gone in Plex, and traced in DejaVu Sans: a real loss, not the walk's reading, the
   identity cell's least width (232 of a 444 px frame at 1280 × 720) set by "Measured on another server", a line SPEC
   I.12 item 13 keeps whole, so the frame does not pin it (the owner's choice, LR1_FINDINGS). Found by the after-shots
-  and fixed: Order's labels ellipsized once the page's no-shrink row went (now `SEG_WHOLE`, kept whole in a bar
+  and fixed: Order's segment labels ellipsized once the page's no-shrink row went (now `SEG_WHOLE`, kept whole in a bar
   group), and the foot's max-content Load and Export made every Models state 412 px wide at 320 (their columns may
   now be narrower than their words). Pins: `_LOAD_REASON_JS`'s width and lines and
   the optional columns per window to visual review. **Left** (the owner's time priority, none named by the owner
   or P1): H1 (Recorded results' note drawn as its help), moving the E.7 foot onto the shared bar and A1 to A5
   (models_page.py:2362-2396; under the browser's 200 % text Load and its phrase are not seen together), the export
-  aside's best-weights line and 2426, T1 and N1, C1_compare at 320 × 180 (the walk's choice of two results timed
+  aside's best-weights line and 2426, T1 and N1 (past the chooser's clipping, fixed below), C1_compare at 320 × 180 (the walk's choice of two results timed
   out there; Compare is reached at 320 × 568 in the after-shots); the models export walk
-  (`test_every_models_package_state_has_no_layout_finding`, which now walks C1_compare) was not run here.)*
+  (`test_every_models_package_state_has_no_layout_finding`, which now walks C1_compare) was not run here. **Review
+  of pilot B** (RV-B1 to RV-B6): **RV-B1** (P1): the group's own label "Order" stood in a 15 px block under its
+  segmented control at 320 × 568, and its block was narrower than its words at every window at first use (a
+  `gr.HTML` block in a bar group took Gradio's row default, `flex: 1 1 0%`); style.py keeps a group's bar label and a
+  lone ⓘ as wide as what they hold, so the group's items wrap and the layout pass stacks it. **RV-B3**: Compare's
+  chooser cut "Differences only" to a 78 px box and ran the chosen chips under the select's edge at 320 × 568;
+  style.py's field row keeps a checkbox at its words' width (`fit-content`) and a select with chips at their least
+  width, so the checkbox wraps under the select. Both held by the first-use test and
+  `test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser` (fail before). **RV-B6**:
+  the listed parent's run and file words are the shared chain (`chain_html`); **RV-B5**: the parent and node tests
+  assert the relation, not the markup. **RV-B2**: the final code walked at M1_foot reflow-320 and C1_compare 320 ×
+  568: `page-sideways` and `floor` gone; left: `help-on-page` (H1), `in-view` on the detail's segmented control
+  ("Recorded results · 1 (1 where …", the shared segment's longest label ending in an ellipsis, drawn 6 to 15 px
+  past the window once the page is no longer 412 px wide), and `sideways-scroll` on Results' frame at 320 (its
+  identity cell over half the frame, so not pinned: EXEMPT-1's limit, the owner's decision); C1_compare at 320 × 180
+  timed out again choosing its results (not traced). **RV-B4** is the owner's decision: Compare keeps the "x" form in
+  the detail's one region (DR-7), so where it is wider than the detail (320 wide here; 3 to 5 results at 1550 × 830,
+  not shot: the test world records two) its result heads scroll away as it is read down, which Compare's own
+  bounded box at the base kept in view; the frame as the detail's one region would need the detail not to scroll
+  while Compare is shown, a redesign of the detail.)*
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and
