@@ -701,5 +701,18 @@ is superseded: left to the integrator (this lane adds notes under its own items 
 (Gradio's own attribute): on checkpoint A's list, as before. A side-by-side window shorter than 1280 × 640 is now
 walked (1280 × 540, every page at first use): no line.
 
+**The walks the stacked change can reach, one run each on the fix** (`logs/runlists-fix3.log`; lines by
+`integrate1/tools/faillines.py`, compared with the lane's after run, `lr2g/logs/lines-after.json`, by `compare.py`):
+the shared UI walk passes, and so do the shell's other walks (`test_a_window_wider_than_tall_stacks…` at 800 × 600
+included), but `test_no_header_element_covers_a_tab_at_any_width`, which asserted the document never scrolls sideways
+at any width: at 320 Diagnosis, the default page, now scrolls 91 px by its own inputs, where `80b0f7d`'s frame cut
+them. The test is a header test; it now holds the frame at the window's width and every part of the header inside the
+window (`e295200`), and passes. The layout walks: first use 92, empty 151, configured 87, read-only 45 lines, each
+line the same as the lane's after run. The Datasets states test: every case's lines the same (zero-operator passes, as
+before). Datasets' build walk: the 4 dimmed-list lines (the "Show it ›" run variance did not recur); Sources' view: the
+same 6. Diagnosis' two short-window walks pass. Not run: the acceptance-sizes and read-only walks (every window 1440 CSS
+px wide or more, side by side, where the change does not act), the header's 32 px test (1850 and 1280 wide).
+
 **Not run, limits.** Firefox. Real browser zoom (the zoom steps are equivalent windows). The configured and read-only
-states at 640 and 320 CSS px (the regression walks first use; the layout and Datasets walks below walk their sizes).
+states at 640 and 320 CSS px (the regression walks first use; the layout and Datasets walks above walk their sizes,
+1050 CSS px and wider).
