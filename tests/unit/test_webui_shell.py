@@ -1246,6 +1246,12 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
                alone: shellEl.classList.contains('shep-chips-alone'),
                beside: shellEl.classList.contains('shep-brand-beside'),
                overX: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+               // The header's own right edge: its every drawn part (the brand, the area switch and
+               // Settings, the chips), not the page under it, whose own content may need more
+               // width than the window (Diagnosis at 320: its step, LR4; LR2G-CUT-1).
+               headerRight: Math.max(...[...document.querySelectorAll(
+                 '#shep-brand, #shep-brand *, #shep-nav > .tab-wrapper, #shep-nav > .tab-wrapper *, #shep-chips, #shep-chips *')]
+                 .filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right)),
                chips: document.querySelector('#shep-chips .shep-chips').childElementCount, tabs,
                edges: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
                  const r = c.getBoundingClientRect(); return [r.left, r.right]; }),
@@ -1274,7 +1280,9 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     2026-11-24), and so does every window under it, 800, 640 and 320 CSS px
     included (LR2g: 800 was drawn as at the stacked floor, 864). At each, each
     area tab is what ``document.elementsFromPoint`` finds first at its centre
-    and corners, the chips never over it, and the page never scrolls sideways;
+    and corners, the chips never over it, and nothing of the header lies past the window
+    (the page under it, Diagnosis, scrolls sideways at 320 by what its own inputs need: its
+    step, LR4; the review of lane G, LR2G-CUT-1);
     every chip is inside the frame, its words whole or ended at its own cap
     (the titled ellipsis), and the chips share one line while their line holds
     them beside Settings; at 320 their line cannot (LR2g's ``shep-chips-alone``:
@@ -1305,7 +1313,8 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
     for width, facts in seen.items():
         assert facts["chips"] > 0, width
-        assert abs(facts["frame"] - int(width)) <= 1 and facts["overX"] <= 0, (width, facts["frame"], facts["overX"])
+        assert abs(facts["frame"] - int(width)) <= 1, (width, facts["frame"])
+        assert facts["headerRight"] <= int(width) + 1, (width, facts["headerRight"], facts["overX"])
         for tab, covered in facts["tabs"].items():
             assert covered == [], (width, tab, covered)
         for left, right in facts["edges"]:
