@@ -2362,7 +2362,8 @@ PAGE_CSS = f"""
    Load does, the panel's last line. Nothing here places a button or a reason by itself (LR3b: the
    page's grid areas and its own measure, ``shep-beside-cell``, deleted; under 200 % text Load and
    "No usable GPU here" were drawn two grid rows apart). The bar's border marks the actions off
-   from the detail; its inset is the panel's. */
+   from the detail; its inset is the panel's, and its buttons line up on its lines' top (a field
+   bar's boxes line up on their bottom; here no label stands above a button). */
 {_PAGE} {_LIST} > .shep-model-foot {{
   grid-area: foot; min-height: 0; display: flex !important; flex-direction: column !important;
   flex-wrap: nowrap !important; margin: 0 !important; gap: 0 !important; padding: 0 0 12px !important;
@@ -2371,7 +2372,16 @@ PAGE_CSS = f"""
 {_PAGE} {_LIST} > .shep-model-foot > #shep-mp-detail {{ flex: 1 1 auto !important; min-height: 0; gap: 0 !important; }}
 {_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts {{
   flex: none !important; margin: 0 !important; padding: 12px 16px 0 !important; border-top: 1px solid var(--shep-border);
+  align-items: flex-start !important;
 }}
+/* Load's group is as wide as Load where it starts, so Export keeps Load's line wherever the two
+   buttons fit: its reason adds no width of its own to the group (``contain: inline-size``, as
+   Training's facts slot) and takes the room the line leaves beside Load, on one line there, else
+   its own line under Load (the shell's ``besides()``). The foot then takes one line of buttons
+   at the owner's 1550 x 830 with no usable GPU, and "Test this model ›" stays in the detail's
+   view (the owner's D1; drawn as two groups a line each, the foot took 16 px more). */
+{_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts > .shep-model-load {{ --shep-grp-basis: auto; }}
+{_PAGE} {_LIST} > .shep-model-foot > .shep-model-acts > .shep-model-load > .shep-beside {{ contain: inline-size; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note {{ flex: none !important; padding: 0 16px; }}
 {_PAGE} {_LIST} > .shep-model-foot > #shep-models-research-note:has(.shep-note) {{ padding-top: 8px; }}
 {_PAGE} #shep-mp-export-note .shep-link {{ border: 0; background: none; padding: 0; min-height: 24px; color: var(--shep-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }}

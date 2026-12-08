@@ -3834,16 +3834,18 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
         if chosen.layout == "page":
             # **The page's foot** (LR3b, the E.7 foot): what the page draws above its actions
             # (`body`: Models' detail), then its actions as one bar (`style.py`'s ``.shep-bar``):
-            # Load with its reason one group, the reason beside it while one line holds both,
-            # else under it (``shep-beside``), and the page's own groups after it (`foot`:
-            # Models' Export with its phrase), each group moving to the next line whole; then
-            # what Load does, a line of its own. The drawer keeps its grid until Diagnosis
-            # moves (LR4).
+            # Load with its reason one group, which takes the line's room (``shep-grp-grow``)
+            # and may put its reason under Load (``shep-grp-wrap``): the reason beside Load
+            # while the room holds it on one line, else under it (``shep-beside``); then the
+            # page's own groups (`foot`: Models' Export with its phrase), each group moving to
+            # the next line whole; then what Load does, a line of its own. The drawer keeps its
+            # grid until Diagnosis moves (LR4).
             with gr.Column(elem_classes=["shep-model-foot"]):
                 if body is not None:
                     body()
                 with gr.Row(elem_classes=["shep-bar", "shep-model-acts"]):
-                    with gr.Row(elem_classes=["shep-grp", "shep-model-load"]):
+                    with gr.Row(elem_classes=["shep-grp", "shep-grp-grow", "shep-grp-wrap",
+                                              "shep-model-load"]):
                         load = gr.Button(LOAD_LABEL, variant="primary", interactive=False,
                                          elem_id=f"{elem_id}-load", scale=0)
                         reason = plain_html("", elem_id=f"{elem_id}-reason",

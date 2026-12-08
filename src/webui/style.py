@@ -979,6 +979,12 @@ span.shep-note { display: inline-block; }
    scrolled sideways, and the chosen chips ran under the select's edge). */
 .shep-field-row > .form > .block:has(> label.checkbox-container) { min-width: fit-content !important; }
 .shep-field-row > .form > .block:has(.token) { min-width: min-content !important; }
+/* **A multiselect keeps room to type a choice** beside its chosen chips: its own text box (Gradio's
+   ``.secondary-wrap``, the box and its ▼) keeps the text box's floor (``--shep-input-floor``) and
+   2rem for the ▼, and where the chips' last line leaves it less, it takes the next line, never
+   narrower than its words' room (LR3b, N1: Compare's chooser left it 7.9 "0" wide at 1050 x 1100
+   with two results chosen). */
+.gradio-container .wrap-inner:has(> .token) > .secondary-wrap { min-width: min(calc(var(--shep-input-floor) + 2rem), 100%) !important; }
 
 /* panels */
 .shep-panel { background: var(--shep-panel) !important; border: 1px solid var(--shep-border) !important; border-radius: 10px !important; padding: 0 !important; gap: 0 !important; overflow: hidden; flex-wrap: nowrap !important; }
