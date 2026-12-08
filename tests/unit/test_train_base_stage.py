@@ -219,8 +219,10 @@ def test_an_error_after_the_run_directory_is_claimed_is_a_failure_not_a_refusal(
     caplog.set_level(logging.INFO, logger=train_model.logger.name)
     monkeypatch.setattr(train_model, "train", after_the_claim)
     assert train_model._train_main(args) == 1
-    failed = [r for r in caplog.records if r.getMessage().startswith("Training failed:")]
+    failed = [r for r in caplog.records if r.getMessage().startswith("Training failed")]
     assert failed and failed[0].exc_info is not None
+    # Its text in the traceback only (R-INT1-2): the job's tail says it by its type.
+    assert failed[0].getMessage() == "Training failed"
     assert not any("refused" in r.getMessage() for r in caplog.records)
     caplog.clear()
     monkeypatch.setattr(train_model, "train", before_the_claim)

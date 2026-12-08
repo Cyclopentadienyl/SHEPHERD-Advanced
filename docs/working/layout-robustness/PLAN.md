@@ -625,14 +625,41 @@ refusals are never kept, and pages poll their lists. Regressions, each failing o
 `test_finetune_children.py::test_a_parent_read_refused_says_no_loader_text_and_no_server_path`,
 `test_webui_model_list.py::test_a_refused_checkpoint_read_says_its_type_on_test_and_in_a_parents_check` (Test's model
 line and Continue's parent check) and
-`test_checkpoint_paths.py::test_a_refused_reads_text_is_logged_once_for_each_state_of_the_file`. **Open, for the owner
-or the planner (R-INT1-2): a job's own output tail.** `scripts/measure_scorer.py`'s `UnparseableCheckpoint` prints
+`test_checkpoint_paths.py::test_a_refused_reads_text_is_logged_once_for_each_state_of_the_file`. **A job's own output
+tail (R-INT1-2), decided by the planner under LR-S 三 (2026-12-08)**, which names Details ("非預期例外不得直接將原始錯誤文字
+透過 toast、頁尾或 Details 顯示給所有人", "原始例外留在適當的服務日誌", "不能只把原始錯誤搬進 Details，當成已遮蔽", "不把可預期的驗證失敗全部改成泛用錯
+誤；具體且安全的修正指引應保留"). Until then `scripts/measure_scorer.py`'s `UnparseableCheckpoint` printed
 "measure_scorer: refused: <path> could not be parsed as a weights-only checkpoint (<type>: <torch's text>)", and a job
-script's unexpected error prints its traceback; the last 20 lines reach the job's `error_message`
-(`TrainingManager._failure_text`) and its card's "Last output" (Test, Training, Fine-tune), paths redacted, text not.
-Test's list says the type only; a Test job's own output does not. Whether a job's output tail is a log surface a
-reader may see (LR-S 三 names Details), or each job script words its refusals as `refusal_line` does and keeps its
-tracebacks out of the tail, is not decided here: one script's line changed alone would leave the tracebacks.)*
+script's unexpected error its traceback; the last 20 lines reached the job's `error_message`
+(`TrainingManager._failure_text`), the API's views of the job and the cards' "Last output" (Test, Training, Fine-tune),
+paths redacted, text not. *Built 2026-12-08 on wt/lr2g:* **one rule where the output is read**, the job runner's
+`_drain`, which feeds the tail every reader takes (`_Job.tail`: `_failure_text`, `get_log`, the pages through them):
+`training_manager.OutputTail` keeps the job's own lines as they come (a running job's progress reads at once; its
+refusals, `<script>: refused: <plain words>`, keep their specific guidance) and turns a Python traceback, from
+"Traceback (most recent call last):" to its exception line and what follows that line until the program's own next
+line (a chain, a message on more lines), into one line in the shared words for an unexpected error:
+"An unexpected error, written to the service log with this job's whole output (job <job id>); Ref: <Type>"
+(`response_models.UNEXPECTED_IN_LOG`, the last exception's type only, no path). **The whole output is the service
+log's:** `_drain` writes every line, whole, to the service log at INFO as "[<kind> <job id>] <line>" (at debug until
+then, so it was kept nowhere but the tail). **The scripts' lines of the same root:** `UnparseableCheckpoint` says
+"<path>: the file cannot be read as a checkpoint; Ref: UnpicklingError" (`checkpoint_paths.refusal_line`), torch's
+text nowhere in the job's output (its stderr is that output; it stays chained for an in-process caller); train_model's
+"Training failed: <the exception's text>" before its traceback is "Training failed". The job scripts' other refusal
+lines with an exception's text name an OS error's words or a program's own (a configuration's read, a record's write,
+the packages' `strerror`), not a loader's, and stay. **Found outside the tail, recorded (not this item's):**
+`cohort_registry._read_checkpoint_record` refuses a KG edge set's checkpoint torch cannot parse as "<path> could not
+be read as a checkpoint (<type>: <torch's text>)", which Datasets › Evaluation data import shows in process (not a
+job); it would say `refusal_line`'s words, its text logged (the planner, or Datasets' move in LR4). Regressions, each
+failing on f7984f7 (the runner and the scripts as at f660010):
+`test_job_slots.py::test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log` (a training job that
+dies with a chained traceback holding a device, an address, markup and a server path, and a test run's measure_scorer
+refusal then an out-of-memory traceback: the tail, `error_message`, the status the API returns, Training's banner and
+Test's card hold the job's own lines and the one line with the type; the service log every line),
+`::test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends`,
+`test_measure_scorer_program.py::test_a_checkpoint_that_does_not_parse_is_refused_naming_it` (five kinds of junk: the
+type only, torch's text in neither stream) and `test_train_base_stage.py`'s failed-run message. Left to the pages
+that move (LR3a, LR4): Training's "Last error printed" reads the last ERROR line ("Training failed") rather than the
+one line, and `build_form.build_reason`'s traceback branch no longer meets a traceback.)*
 
 **Not verified:** Firefox (the probes ran in Chromium only); a hidden tab's expiry (read in the code and Chrome's
 documentation, not run); the toast's text size and contrast under the dashboard theme and its Close button's target

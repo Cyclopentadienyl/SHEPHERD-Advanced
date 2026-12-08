@@ -1848,7 +1848,9 @@ def _train_main(args: argparse.Namespace) -> int:
         return 1
     except TRAINING_REFUSALS as exc:
         if claimed:  # after the run directory: a run that started and failed
-            logger.exception(f"Training failed: {exc}")
+            # Its text in the traceback only, which the job's tail says by its type
+            # (`training_manager.OutputTail`; LR-S 三, R-INT1-2).
+            logger.exception("Training failed")
             return 1
         # **A refusal of `train()`**, before its run directory, its first
         # artifact (`on_claim`): one line, never a traceback, as the
@@ -1856,8 +1858,8 @@ def _train_main(args: argparse.Namespace) -> int:
         logger.error(f"train_model: refused: {_sentence(exc)} Nothing was written.")
         logger.debug("The refusal, as raised:", exc_info=True)
         return 1
-    except Exception as e:
-        logger.exception(f"Training failed: {e}")
+    except Exception:
+        logger.exception("Training failed")
         return 1
 
 

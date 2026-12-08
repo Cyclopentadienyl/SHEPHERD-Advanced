@@ -416,6 +416,122 @@ def test_get_log_gives_the_job_asked_for_or_refuses(monkeypatch, tmp_path):
     assert manager.get_log("test") == {"job_type": "test", "job_id": None, "lines": []}
 
 
+# --------------------------------------------------------------------------- R-INT1-2
+#: What a training job's script printed as it died: a progress line, its own
+#: error line, then Python's traceback, whose loader text holds a device, an
+#: address, markup and a server path over two lines, chained to a second one.
+_DIED = ("epoch 1: loss 0.50\n"
+         "2026-12-08 10:00:00,000 - __main__ - ERROR - Training failed\n"
+         "Traceback (most recent call last):\n"
+         '  File "/srv/shepherd/src/training/trainer.py", line 412, in fit\n'
+         "    batch = batch.to(device)\n"
+         "RuntimeError: CUDA error on cuda:0 reading 10.20.30.40:29500 <img src=x onerror=alert(1)>\n"
+         "while reading /srv/shepherd/workspaces/demo/model.pt <b>held</b>\n"
+         "\n"
+         "During handling of the above exception, another exception occurred:\n"
+         "\n"
+         "Traceback (most recent call last):\n"
+         '  File "/srv/shepherd/src/utils/checkpoint_io.py", line 88, in read_checkpoint\n'
+         "_pickle.UnpicklingError: invalid load key, '<' at 10.20.30.40:29500.\n")
+#: A test run's: measure_scorer's refusal of a checkpoint torch cannot parse, as
+#: it prints it (`UnparseableCheckpoint`), then an error it does not refuse.
+_REFUSED = ("measure_scorer: refused: /srv/shepherd/workspaces/demo/given.pt: the file cannot "
+            "be read as a checkpoint; Ref: UnpicklingError. Nothing was written.")
+_TEST_DIED = (f"{_REFUSED}\n"
+              "Traceback (most recent call last):\n"
+              '  File "/srv/shepherd/scripts/measure_scorer.py", line 2370, in _run_as_program\n'
+              "torch.OutOfMemoryError: CUDA out of memory on cuda:0 at 10.20.30.40:29500 "
+              "<script>alert(1)</script>\n")
+#: What none of a job's tail, its error message, the API's view of it or a
+#: page's card may hold of what its script printed.
+_RAW = ("cuda:0", "10.20.30.40", "29500", "<img", "onerror", "<b>held", "<script>", "/srv/shepherd/src",
+        "trainer.py", "invalid load key", "while reading", "Traceback", "During handling",
+        "CUDA error", "out of memory")
+
+
+def test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log(
+        monkeypatch, tmp_path, test_inputs, caplog):
+    """R-INT1-2, decided by the planner under LR-S 三 (2026-12-08): a job's own
+    output tail was its error message (`_failure_text`), the API's view of the
+    job and the "Last output" of Training's banner and Test's card, with the
+    traceback a script died with whole in it (a device, an address, markup, a
+    server path), paths redacted by the pages and nothing else. The one rule
+    where the output is read (`training_manager.OutputTail`) keeps the job's
+    own lines, its refusal's words among them, and says each traceback as one
+    line naming the last exception's type and where the whole output is (the
+    service log, under the job's id, every line of it). Fails on f660010."""
+    import logging
+
+    from src.webui.components import test_page as tp
+    from src.webui.components import training_console as tc
+
+    caplog.set_level(logging.INFO, logger=tm.logger.name)
+    trained, tested = FakeProcess(pid=41, output=_DIED), FakeProcess(pid=42, output=_TEST_DIED)
+    fake_gpu_jobs(monkeypatch, trained, tested)
+    manager = tm.TrainingManager()
+    job = manager.start_training(base_start(tmp_path / "ws"))["job_id"]
+    trained.finish(1)
+    _ended(manager, "training")
+    run = manager.start_test(test_inputs)["job_id"]
+    tested.finish(1)
+    _ended(manager, "test")
+
+    said = (f"An unexpected error, written to the service log with this job's whole output "
+            f"(job {job}); Ref: UnpicklingError")
+    assert manager.get_log("training")["lines"] == [
+        "epoch 1: loss 0.50", "2026-12-08 10:00:00,000 - __main__ - ERROR - Training failed", said]
+    status = manager.get_status()
+    assert status["status"] == "failed"
+    assert status["error_message"] == ("Process exited with code 1\n\n--- Last output ---\n"
+                                       "epoch 1: loss 0.50\n2026-12-08 10:00:00,000 - __main__ - "
+                                       f"ERROR - Training failed\n{said}")
+    banner, _key = tc._build_error_banner_payload(status, None)
+    tested_said = (f"An unexpected error, written to the service log with this job's whole "
+                   f"output (job {run}); Ref: OutOfMemoryError")
+    assert manager.get_log("test")["lines"] == [_REFUSED, tested_said]
+    test_status = manager.get_test_status()
+    assert test_status["error_message"].endswith(f"--- Last output ---\n{_REFUSED}\n{tested_said}")
+    card = tp.job_body_html(tp.read_job(manager=manager), [], ("idle", ""))
+    assert "Ref: UnpicklingError" in banner and "Ref: OutOfMemoryError" in card
+    assert "the file cannot be read as a checkpoint; Ref: UnpicklingError" in card
+    shown = {"training tail": "\n".join(manager.get_log("training")["lines"]),
+             "training status": str(status), "Training's banner": banner,
+             "test tail": "\n".join(manager.get_log("test")["lines"]),
+             "test status": str(test_status), "Test's card": card}
+    leaked = {where: [raw for raw in _RAW if raw in text] for where, text in shown.items()}
+    assert leaked == {where: [] for where in shown}, leaked
+    # The service log holds every line each job printed, under its id.
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    for line in _DIED.splitlines():
+        assert f"[training {job}] {line}" in logged, line
+    for line in _TEST_DIED.splitlines():
+        assert f"[test {run}] {line}" in logged, line
+
+
+def test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends():
+    """The tail of a running job (`OutputTail`): each line of its own is kept
+    as it comes; a traceback is held until the program's next own line (or
+    the output's end) and is then one line; a refusal after it keeps its
+    words."""
+    tail = tm.OutputTail("test-20261208-000000-abcdef")
+    assert tail.feed("INFO measure_scorer: ranked 12 of 30 cases") == [
+        "INFO measure_scorer: ranked 12 of 30 cases"]
+    assert tail.feed("Traceback (most recent call last):") == []
+    assert tail.feed('  File "x.py", line 1, in <module>') == []
+    assert tail.feed("ValueError: a <b>loader's</b> words") == []
+    assert tail.feed("on a second line") == []
+    assert tail.feed("measure_scorer: refused: the version changed. Nothing was written.") == [
+        "An unexpected error, written to the service log with this job's whole output "
+        "(job test-20261208-000000-abcdef); Ref: ValueError",
+        "measure_scorer: refused: the version changed. Nothing was written."]
+    assert tail.close() == []
+    assert tail.feed("Traceback (most recent call last):") == []
+    assert tail.feed('  File "x.py", line 2') == []
+    assert tail.close() == [
+        "An unexpected error, written to the service log with this job's whole output "
+        "(job test-20261208-000000-abcdef)"]
+
+
 # --------------------------------------------------------------------------- A10
 @POSIX
 def test_stop_service_and_restart_refuse_while_a_data_job_runs(probe, monkeypatch):

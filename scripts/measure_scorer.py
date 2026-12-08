@@ -297,6 +297,7 @@ from src.evaluation.caveats import COHORT_ARGUMENT_HELP, SPLIT_ARGUMENT_HELP
 from src.evaluation.cohort import GENERATED_SPLITS, CohortProvenance, resolve_cohort
 from src.evaluation.cohort_registry import RANKS_FILE, REPORT_FILE, cohort_version_block
 from src.utils import training_device
+from src.utils.checkpoint_paths import refusal_line
 from src.utils.gpu_lock import take_gpu_lock
 from src.utils.interrupts import interrupt_deferred
 
@@ -345,13 +346,17 @@ _SAYS_NOTHING_WRITTEN = re.compile(r"nothing was (?:read or )?written", re.IGNOR
 
 class UnparseableCheckpoint(ValueError):
     """A checkpoint that was read but does not load as a weights-only
-    checkpoint, refused under the name it was given (`path`); torch's error is
-    chained, and its text kept on one line."""
+    checkpoint, refused under the name it was given (`path`) as every list
+    refuses one (`checkpoint_paths.refusal_line`): "<path>: the file cannot be
+    read as a checkpoint; Ref: UnpicklingError". **Torch's text is not in it**
+    (LR-S 三; R-INT1-2, decided 2026-12-08): the refusal is the job's output,
+    which its tail, the Test page's card and the job's error message show, and
+    the loader's words can carry a device, an address, markup or a path; it
+    stays chained (``__cause__``) for whoever debugs the measurement in process.
+    It is not printed to stderr either, which is that same output."""
 
     def __init__(self, path: Path, exc: Exception) -> None:
-        reason = " ".join(str(exc).split())
-        cause = f"{type(exc).__name__}: {reason}" if reason else type(exc).__name__
-        super().__init__(f"{path} could not be parsed as a weights-only checkpoint ({cause})")
+        super().__init__(f"{path}: {refusal_line(exc)}")
         self.path = path
 
 
