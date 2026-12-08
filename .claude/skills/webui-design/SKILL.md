@@ -631,7 +631,10 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
   shared rules and the page rules together, because unlayered rules beat every layer, inline styles beat normal rules,
   and `!important` reverses the order of layers; wrapping only the shared rules would let page rules win more often.
   It is proven step by step on the three pilots by behaviour under §12's conditions; the number of `!important`
-  removed is never the measure.
+  removed is never the measure. *(LR2f, 2026-12-08: tried on the pilots and not adopted, so every style sheet stays
+  unlayered. Gradio's own sheets are unlayered links and won over the layered shared and page rules on most of each
+  pilot's elements; put under ours by a script, the reversed `!important` order let shared rules beat the pages'
+  overrides of them. The PLAN's LR2f has the evidence.)*
 - **Toasts** (§9a): `gr.Info`, `gr.Warning`, `gr.Success` and `raise gr.Error` take `duration` (10 s by default) and
   reach only the session whose **queued** event raised them: a `queue=False` event (`/run/predict`) or a browser-only
   act raises none. They stack in one fixed `.toast-wrap` at the top right, one box per level, `role=status` (the error

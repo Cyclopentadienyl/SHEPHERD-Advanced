@@ -972,6 +972,31 @@ the item that finds it.
   introduced on the pilots' pages only, with their behaviour compared under §5.1's conditions before and after; it is
   judged by that effect, never by a count of `!important` removed. If the order cannot be held, the step reports why
   and the pilots go on without it.
+  *(Not built 2026-12-08 on `wt/lr` at `432887a`: the order cannot be held, so the pilots go on without layers and
+  every style sheet stays unlayered as it is; no product code changed. **Why.** Gradio 6.30's own CSS is unlayered
+  `<link>` sheets, nine before the head's one style element and about twenty-five component sheets loaded after it as
+  components mount, with 152 `!important` of its own; an unlayered rule beats every layered one whatever its
+  specificity, Gradio's inline styles beat every normal rule, and `!important` reverses the layers' order. **Tried**,
+  each against `432887a` (Chromium; the owner's window 1850 × 960, 1280 × 720, the 320 CSS px reflow and 200 % text
+  by the browser's own setting; evidence `evidence/integrate2/lr2f/`): (1) the shared sheets (`HELP_CSS`,
+  `SHELL_CSS`, `TAB_GROUP_CSS`) in `@layer shep-shared` and every page's in `@layer shep-page`, in that order, Gradio's
+  as served: Gradio's rules won on 221 of Training's 286 drawn elements at first use (Models 159 of 202, Datasets 104
+  of 145), under every condition. The area switch and the chips lost their look, region titles fell from 20 to 15 px,
+  fields lost their borders, select lists stayed drawn after Tab left them (G1's rule lost), Training's hidden stop
+  confirmation was drawn, and at 200 % text the chips lay over the research tabs, so the walk could not open Models or
+  Datasets. LR1's gate on the pilots' states: Training's 2, 2, 7, 2 and 2 lines (1850 × 960, 1280 × 720, the reflow,
+  200 % text at both windows) became 6, 6, 12, 19 and 18 (`field-border`, `focus-cue`, `left-open`, `overlap`,
+  `focus-covered`); Models' M1_foot and T1_results gained 55 lines and lost 2 (`field-border`, `left-open`,
+  `target-size`, `sliver` among them); Datasets' import gained 2 and lost 4. (2) The same with Gradio's sheets put
+  under ours by a head script that re-imports each of its links into a lowest layer and switches the link off: the
+  only way short of patching Gradio, and itself a second path for Gradio's CSS. The look came back, but the reversed
+  `!important` order let shared rules beat the pages' overrides of them. Training's stop confirmation ("■ Stop
+  training", "Keep training") was drawn at first use (`.shep-bar`'s `display: flex !important` over
+  `.shep-rb-confirm`'s `display: none !important`; no gate rule reads it), its run bar's gaps and alignment changed,
+  and at the reflow the Run name field was cut (`clipped`, `in-view`); Models' order controls wrapped; Gradio's own
+  `<style>` in its page stayed unlayered over the shared root colour. Holding the order would mean restating every
+  page `!important` that overrides a shared one, and every shared one that meets a Gradio inline style, page by page:
+  not a minimal, reversible change. Not run: Firefox, real browser zoom.)*
 - **LR2g, the shell at 320 CSS px and in short windows** (LR-D6, LR-S O3, O5). The frame, the header (chips, area
   switch, tabs) and the footer reflow at 320 CSS px wide with no sideways page scroll, and nothing sticky or fixed takes
   most of a 320 × 180 window. No minimum size draws a page larger than its window: `STACK_FLOOR_WIDTH` (864 px) stops
