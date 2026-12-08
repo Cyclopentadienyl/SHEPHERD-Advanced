@@ -1534,7 +1534,8 @@ after the owner confirms the pilots' direction** there.
   of pilot B** (RV-B1 to RV-B6): **RV-B1** (P1): the group's own label "Order" stood in a 15 px block under its
   segmented control at 320 × 568, and its block was narrower than its words at every window at first use (a
   `gr.HTML` block in a bar group took Gradio's row default, `flex: 1 1 0%`); style.py keeps a group's bar label and a
-  lone ⓘ as wide as what they hold, so the group's items wrap and the layout pass stacks it. **RV-B3**: Compare's
+  lone ⓘ as wide as what they hold, so the group's items wrap and the layout pass stacks it, each item on the group's
+  edge (the bar label's centring rule now holds only while the group is not stacked). **RV-B3**: Compare's
   chooser cut "Differences only" to a 78 px box and ran the chosen chips under the select's edge at 320 × 568;
   style.py's field row keeps a checkbox at its words' width (`fit-content`) and a select with chips at their least
   width, so the checkbox wraps under the select. Both held by the first-use test and
@@ -1549,7 +1550,8 @@ after the owner confirms the pilots' direction** there.
   the detail's one region (DR-7), so where it is wider than the detail (320 wide here; 3 to 5 results at 1550 × 830,
   not shot: the test world records two) its result heads scroll away as it is read down, which Compare's own
   bounded box at the base kept in view; the frame as the detail's one region would need the detail not to scroll
-  while Compare is shown, a redesign of the detail.)*
+  while Compare is shown, a redesign of the detail. Verified after merging `wt/lr` (6a9044b): the page's unit and
+  browser tests and the Compare frame's test.)*
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and
