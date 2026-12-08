@@ -77,6 +77,9 @@ D8_SHORT = {
 assert set(D8_SHORT) == set(CONDITIONS) - {"enabled"}
 
 D8_ON = "Operator controls: on (this machine)"
+#: The D8 chip's short words (`Chip.short`): on, and read-only (its lock leads it).
+D8_ON_SHORT = "Operator controls: on"
+D8_READONLY_SHORT = "Read-only"
 
 #: **The lock means "refused"** (the WebUI skill's §3): a gated control shows
 #: it only while D8 refuses the request it was drawn for (`gated`).
@@ -152,6 +155,10 @@ GPU_FREE_LEAD = "No managed job holds the GPU lock now."
 GPU_NONE = "GPU jobs: none"
 #: This service's CUDA inference holding the lock (`gpu_lock.held_by_inference`).
 GPU_INFERENCE = "GPU: inference (this service)"
+#: The GPU chip's short words (`Chip.short`) for inference (this service's or another
+#: process's) and for a holder outside the runner, whose command, pid and start stay its text.
+GPU_INFERENCE_SHORT = "GPU: inference"
+GPU_HELD_SHORT = "GPU: in use"
 #: Where an operator frees the GPU from this service's inference: said beside
 #: every research start it disables (`busy_words`) and in the chip's ⓘ.
 STOP_INFERENCE_HERE = "stop it with Stop inference on Diagnosis"
@@ -228,6 +235,12 @@ class Chip(NamedTuple):
     #: this request's own reason, never the list of what the chip covers; "" for the
     #: whole ⓘ.
     why: str = ""
+    #: **Its short words** (the compact header, `shell`'s compact navigation, LR2i; LR-S2 §2):
+    #: the state's words without their details (the holder's process, the condition that
+    #: failed, where it runs), drawn with the chip's mark (the WebUI skill's §6: word and mark)
+    #: where the header has no room for the whole words; the whole words stay the chip's text
+    #: for a screen reader and its ⓘ one click away. "" for the same words as `text`.
+    short: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -244,13 +257,14 @@ def d8_chip(access: OperatorAccess) -> Chip:
     then the next step) and the same Ref line; the list of controls stays in
     the chip's ⓘ."""
     if access.allowed:
-        return Chip("on", D8_ON, f"{D8_ON_LEAD}\n{D8_SCOPE}\n\n{D8_HOW}")
+        return Chip("on", D8_ON, f"{D8_ON_LEAD}\n{D8_SCOPE}\n\n{D8_HOW}", short=D8_ON_SHORT)
     short = D8_SHORT.get(access.condition, "request not readable")
     text, ref = reason_parts(access.reason)
     ref_line = f"{REF_PREFIX} {ref or D8_HOW.rpartition(REF_PREFIX)[2].strip()}"
     return Chip("readonly", f"Read-only: {short}",
                 f"{D8_READONLY_LEAD}\n{D8_SCOPE}\n\nFor this request: {text}\n{ref_line}",
-                reason="d8", why=f"{D8_READONLY_LEAD.rstrip(':')}.\n{text}\n{ref_line}")
+                reason="d8", why=f"{D8_READONLY_LEAD.rstrip(':')}.\n{text}\n{ref_line}",
+                short=D8_READONLY_SHORT)
 
 
 # ---------------------------------------------------------------------------
@@ -305,10 +319,13 @@ def gpu_chip_from(active: Optional[Mapping[str, Any]], lock: Mapping[str, Any],
     if active:
         job_type = active.get("job_type")
         noun = _RUNNER_NOUN.get(job_type, "job")
-        text = f"GPU job: {noun} (job runner)"
+        text, short = f"GPU job: {noun} (job runner)", f"GPU job: {noun}"
         if active.get("status") == "stopping":
-            text += " · stopping"
-        return Chip("busy", text, gpu_detail(f"Held by the job runner's {noun}."), reason="gpu_busy")
+            # Short, the stop is the state and the job its detail (the whole words keep it): the
+            # chip keeps its width as a job stops (the review's N-TRIGGER-1).
+            text, short = text + " · stopping", "GPU job: stopping"
+        return Chip("busy", text, gpu_detail(f"Held by the job runner's {noun}."), reason="gpu_busy",
+                    short=short)
     if lock.get("unset"):
         return Chip("unset", GPU_NOT_CONFIGURED,
                     gpu_detail(GPU_NOT_CONFIGURED_DETAIL, GPU_NOT_CONFIGURED_REF))
@@ -331,7 +348,7 @@ def gpu_chip_from(active: Optional[Mapping[str, Any]], lock: Mapping[str, Any],
                     gpu_detail("Held by this service's inference: a model is loaded on CUDA.\n"
                                f"To start a training or a test run, {STOP_INFERENCE_HERE} "
                                "(Model in use).", "POST /api/v1/pipeline/stop"),
-                    remedy=STOP_INFERENCE_STEP, reason="gpu_busy")
+                    remedy=STOP_INFERENCE_STEP, reason="gpu_busy", short=GPU_INFERENCE_SHORT)
     if alive:
         # What the holder record says, and only that: its command, pid and
         # start. A formal CLI run and another server's job runner write the
@@ -345,12 +362,13 @@ def gpu_chip_from(active: Optional[Mapping[str, Any]], lock: Mapping[str, Any],
         since = _since(holder.get("started_at"))
         if since:
             parts.append(f"since {since}")
-        what = ("GPU: inference" if holder.get("job_type") == SERVING_JOB_TYPE
-                else f"GPU job: {_command(holder.get('command'))}")
+        serving = holder.get("job_type") == SERVING_JOB_TYPE
+        what = GPU_INFERENCE_SHORT if serving else f"GPU job: {_command(holder.get('command'))}"
         text = what + (f" ({', '.join(parts)})" if parts else "")
+        short = GPU_INFERENCE_SHORT if serving else GPU_HELD_SHORT
     else:
-        text = "GPU job: lock held, holder not described"
-    return Chip("busy", text, gpu_detail(f"Held by {description}."), reason="gpu_busy")
+        text, short = "GPU job: lock held, holder not described", GPU_HELD_SHORT
+    return Chip("busy", text, gpu_detail(f"Held by {description}."), reason="gpu_busy", short=short)
 
 
 def busy_words(chip: Chip) -> str:
@@ -378,7 +396,9 @@ def read_gpu_chip(manager: Any, *, operator: bool,
 # ---------------------------------------------------------------------------
 def chip_html(chip: Chip, *, which: str) -> str:
     """One chip as HTML: its words (with ``title``, since a long one may end in a
-    titled ellipsis), its ⓘ and the ⓘ's hidden text, all escaped."""
+    titled ellipsis), its short words (`Chip.short`, drawn only by the compact header, hidden
+    from a screen reader, which reads the whole words), its ⓘ and the ⓘ's hidden text, all
+    escaped."""
     text_id = D8_TEXT_ID if which == "d8" else GPU_TEXT_ID
     title = CHIP_TITLES[which]
     # A lock means "refused" (the WebUI skill's §3): only a read-only D8 chip
@@ -398,6 +418,7 @@ def chip_html(chip: Chip, *, which: str) -> str:
     else:
         lead = '<span class="shep-dot" aria-hidden="true"></span>'
     words = html.escape(chip.text)
+    short = html.escape(chip.short or chip.text)
     reason = f' data-reason="{html.escape(chip.reason)}"' if chip.reason else ""
     # The D8 chip always carries what its phrase opens (a phrase drawn by a page's answer may
     # meet a chip read on another tick): its `why`, or its whole ⓘ while nothing is refused.
@@ -407,6 +428,7 @@ def chip_html(chip: Chip, *, which: str) -> str:
         f'<span class="shep-chip shep-chip-{which} shep-chip-{chip.kind}" '
         f'data-state="{chip.kind}"{reason}>{lead}'
         f'<span class="shep-chip-text" title="{words}">{words}</span>'
+        f'<span class="shep-chip-short" aria-hidden="true">{short}</span>'
         f'{help_button(f"chip-{which}", title, describedby=text_id, extra_class="shep-i-chip")}'
         f'<span id="{text_id}" hidden>{html.escape(chip.detail)}</span>{why}</span>'
     )
@@ -460,9 +482,13 @@ __all__ = [
     "D8_HOW",
     "D8_WHY_ID",
     "D8_ON",
+    "D8_ON_SHORT",
+    "D8_READONLY_SHORT",
     "D8_SCOPE",
     "D8_SHORT",
+    "GPU_HELD_SHORT",
     "GPU_INFERENCE",
+    "GPU_INFERENCE_SHORT",
     "GPU_NONE",
     "GPU_LOCK_WHY_HIDDEN",
     "D8_PENDING",

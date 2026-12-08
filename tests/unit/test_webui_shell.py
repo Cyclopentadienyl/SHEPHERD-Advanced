@@ -1225,12 +1225,15 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(800);
     out[width] = await page.evaluate(() => {
+      // The area switch's tabs and Settings as drawn, or, where the header has no room for them,
+      // the compact navigation's control that stands for them (LR2i): a part hidden is no part.
+      const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible';
       const ids = ['shep-tab-clinical-button', 'shep-tab-research-button',
-                   'shep-tab-settings-button'];
+                   'shep-tab-settings-button', 'shep-cnav-btn'];
       const tabs = {};
       for (const id of ids) {
         const el = document.getElementById(id);
-        if (!el) { tabs[id] = null; continue; }
+        if (!shown(el)) { continue; }
         const r = el.getBoundingClientRect();
         const points = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3],
                         [r.right - 3, r.top + 3], [r.left + 3, r.bottom - 3],
@@ -1250,15 +1253,24 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
                // Settings, the chips), not the page under it, whose own content may need more
                // width than the window (Diagnosis at 320: its step, LR4; LR2G-CUT-1).
                headerRight: Math.max(...[...document.querySelectorAll(
-                 '#shep-brand, #shep-brand *, #shep-nav > .tab-wrapper, #shep-nav > .tab-wrapper *, #shep-chips, #shep-chips *')]
-                 .filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right)),
+                 '#shep-brand, #shep-brand *, #shep-nav > .tab-wrapper, #shep-nav > .tab-wrapper *, #shep-chips, #shep-chips *, '
+                 + '#shep-cnav, #shep-cnav *')]
+                 .filter((e) => shown(e) && !e.closest('[hidden]')
+                   && !(getComputedStyle(e).position === 'absolute' && getComputedStyle(e).clip !== 'auto'))
+                 .map((e) => e.getBoundingClientRect().right)),
                chips: document.querySelector('#shep-chips .shep-chips').childElementCount, tabs,
+               // Each chip's box, and every pair of chips drawn over each other.
                edges: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
                  const r = c.getBoundingClientRect(); return [r.left, r.right]; }),
-               // Each chip: its line, and its words whole or ended at the chip's own cap.
+               overChips: (() => { const cs = [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => c.getBoundingClientRect());
+                 return cs.some((a, i) => cs.slice(i + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+                   && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)); })(),
+               // Each chip's words as drawn (its whole words, or its short words in the compact form,
+               // LR2i): whole, or ended at the chip's own cap.
                chipWords: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
-                 const r = c.getBoundingClientRect(), t = c.querySelector('.shep-chip-text');
-                 return { top: Math.round(r.top), whole: !t || t.scrollWidth <= t.clientWidth + 1,
+                 const short = c.querySelector('.shep-chip-short');
+                 const t = shown(short) ? short : c.querySelector('.shep-chip-text');
+                 return { whole: !t || t.scrollWidth <= t.clientWidth + 1,
                           capped: !!t && t.clientWidth >= parseFloat(getComputedStyle(t).maxWidth) - 1 }; }),
                frame: document.querySelector('gradio-app').getBoundingClientRect().width };
     });
@@ -1277,10 +1289,11 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     await page.waitForTimeout(800);
     out.research[width] = await page.evaluate(() => {
       const row = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
+      const btn = document.getElementById('shep-cnav-btn');
       const tabs = [...row.querySelectorAll(':scope > button[role="tab"]')]
-        .filter((t) => t.getClientRects().length > 0);
+        .filter((t) => t.getClientRects().length > 0 && getComputedStyle(t).visibility === 'visible');
       const edge = row.getBoundingClientRect().left + row.clientLeft + parseFloat(getComputedStyle(row).paddingLeft);
-      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [];
+      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [], clear = [];
       let lineTop = null;
       tabs.forEach((t, i) => {
         const r = t.getBoundingClientRect(), starts = lineTop === null || r.top >= lineTop + r.height / 2;
@@ -1291,12 +1304,21 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
           seps.push({ tab: t.textContent.trim(), starts });
         }
         if (i > 0 && !starts) {
-          const gap = r.left - tabs[i - 1].getBoundingClientRect().right;
-          if (['Training', 'Test'].includes(t.textContent.trim())) { gaps.push(gap); }
+          const prev = tabs[i - 1].getBoundingClientRect().right, gap = r.left - prev;
+          if (['Training', 'Test'].includes(t.textContent.trim())) {
+            gaps.push(gap);
+            // The separator drawn in that gap: the room it leaves on each side, to the tab before
+            // it and to its group's first tab (its box from its computed offset and width).
+            if (before.content !== 'none' && before.display !== 'none' && parseFloat(before.width) > 0) {
+              const x = r.left + t.clientLeft + parseFloat(before.left);
+              clear.push([x - prev, r.left - (x + parseFloat(before.width))]);
+            }
+          }
           else if (['Fine-tune', 'Models'].includes(t.textContent.trim())) { inGroup.push(gap); }
         }
       });
-      return { lines, seps, lineStarts, gaps, inGroup };
+      return { lines, seps, lineStarts, gaps, inGroup, clear,
+               compact: !!btn && btn.getClientRects().length > 0 && getComputedStyle(btn).visibility === 'visible' };
     });
   }
   console.log(JSON.stringify(out));
@@ -1306,32 +1328,28 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
 
 
 def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
-    """B5 review: the chips' line was pinned only as source text. In a real
-    browser (Node and Playwright, skipped without), the dashboard mounted as
-    the service mounts it (`app.mount_options`: its CSS and head script), its
-    GPU chip as wide as its cap (a long holder record): at 1850 px the
-    header is one line; at the display floor's 1280 (and 1366) the chips and
-    Settings go onto a second line; a landscape window under the display
-    floor's width stacks at its own width (1024; R-ARR, the owner's D11 of
-    2026-11-24), and so does every window under it, 800, 640 and 320 CSS px
-    included (LR2g: 800 was drawn as at the stacked floor, 864). At each, each
-    area tab is what ``document.elementsFromPoint`` finds first at its centre
-    and corners, the chips never over it, and nothing of the header lies past the window
-    (the page under it, Diagnosis, scrolls sideways at 320 by what its own inputs need: its
-    step, LR4; the review of lane G, LR2G-CUT-1);
-    every chip is inside the frame, its words whole or ended at its own cap
-    (the titled ellipsis), and the chips share one line while their line holds
-    them beside Settings; at 320 their line cannot (LR2g's ``shep-chips-alone``:
-    the chips take the line whole, one under another, Settings under them, and
-    a chip's words longer than the line wrap inside it, where the operator
-    chip's were first cut to an ellipsis short of its cap), and the brand takes
-    a line of its own above the area switch. **The research tabs' separators**
-    (the skill's §3; the design review of LR2, DR-3, 2026-12-08): drawn only
-    while the tabs sit on one line, so at 320, where the row wraps, no line
-    starts with one ("│ Test Models" under "Datasets │ Training Fine-tune" at
-    b4a9b9b), and two groups on one line keep their gap; every line starts on
-    the row's edge (the recheck of the integration, RC-DR3-1: the gap was the
-    later group's leading margin, so "Test" started its line 20 px in)."""
+    """B5 review: the chips' line was pinned only as source text. In a real browser (Node and
+    Playwright, skipped without), the dashboard mounted as the service mounts it
+    (`app.mount_options`: its CSS and head script), its GPU chip as wide as its cap (a long holder
+    record), at 1850 to 320 CSS px wide and 800 tall: at each width every part of the header that
+    switches the area (the area switch's tabs and Settings, all three, or, where the header has no
+    room for them, the compact navigation's control that stands for them, LR2i) is drawn and is what
+    ``document.elementsFromPoint`` finds first at its centre and corners (nothing of the header
+    over it); nothing of the header lies past the window (the page under it, Diagnosis, scrolls
+    sideways at 320 by what its own inputs need: its step, LR4; LR2G-CUT-1); every chip is inside
+    the frame, no chip drawn over another, and its words as drawn (its whole words, or its short
+    words in the compact form) whole or ended at its own cap (the titled ellipsis). **The research
+    tabs' groups** (the skill's §3; DR-3, RC-DR3-1, 2026-12-08), wherever the tabs are drawn: no
+    group separator starts a line, every line starts on the row's edge, and a group stands apart
+    from the one before it on its line by more than two tabs of one group do, its separator drawn
+    inside the gap with at least a group's own gap clear on each side; at the owner's
+    window the groups are drawn apart. Where the tabs are not drawn, the compact control is.
+
+    (LR2i, 2026-12-08: the arrangement this test pinned, the header wrapped at 1280 and on one
+    line at 1850, the brand beside the switch, the chips alone at 320 and on one line elsewhere,
+    the research tabs on two lines at 320 and the separators counted, are the browser's to choose
+    and visual review's to judge (LR-S2's test rule); what they protected is held above as
+    relations.)"""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1351,27 +1369,30 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
     research = seen.pop("research")
-    assert len(research["320"]["lines"]) > 1 and len(research["1850"]["lines"]) == 1, research
+    assert research["1850"]["lines"] and research["1850"]["gaps"] and research["1850"]["clear"], research["1850"]
     for width, tabs in research.items():
+        if not tabs["lines"]:
+            assert tabs["compact"], (width, "neither the research tabs nor the compact control drawn")
+            continue
         assert not [sep for sep in tabs["seps"] if sep["starts"]], (width, tabs)
-        assert len(tabs["seps"]) == (2 if len(tabs["lines"]) == 1 else 0), (width, tabs)
         assert max(tabs["lineStarts"]) - min(tabs["lineStarts"]) <= 1, (width, tabs)
-        if len(tabs["lines"]) == 1:
-            assert len(tabs["gaps"]) == 2 and len(tabs["inGroup"]) == 2, (width, tabs)
-        assert all(gap >= max(tabs["inGroup"] or [0]) + 19 for gap in tabs["gaps"]), (width, tabs)
-    assert seen["1280"]["wrapped"] is True and seen["1850"]["wrapped"] is False
-    assert seen["1850"]["beside"] is True and seen["320"]["beside"] is False
-    assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
+        assert all(gap > max(tabs["inGroup"] or [0]) for gap in tabs["gaps"]), (width, tabs)
+        # A separator drawn stands inside its gap, with at least a group's own gap clear on each
+        # side, so the groups are set apart by more than the line itself (the review's N-TEST-1).
+        assert all(min(sides) > 0 and min(sides) >= max(tabs["inGroup"] or [0]) for sides in tabs["clear"]), (width, tabs)
     for width, facts in seen.items():
         assert facts["chips"] > 0, width
         assert abs(facts["frame"] - int(width)) <= 1, (width, facts["frame"])
         assert facts["headerRight"] <= int(width) + 1, (width, facts["headerRight"], facts["overX"])
+        # Every area's switch drawn (Diagnosis, Research and Settings), or the compact control that
+        # stands for all of them (the review's N-TEST-1: one drawn part used to be enough).
+        area = {"shep-tab-clinical-button", "shep-tab-research-button", "shep-tab-settings-button"}
+        assert "shep-cnav-btn" in facts["tabs"] or area <= set(facts["tabs"]), (width, sorted(facts["tabs"]))
         for tab, covered in facts["tabs"].items():
             assert covered == [], (width, tab, covered)
         for left, right in facts["edges"]:
             assert 0 <= left and right <= facts["frame"], (width, facts["edges"])
-        if not facts["alone"]:
-            assert len({chip["top"] for chip in facts["chipWords"]}) == 1, (width, facts["chipWords"])
+        assert not facts["overChips"], (width, facts["edges"])
         for chip in facts["chipWords"]:
             assert chip["whole"] or chip["capped"], (width, chip)
 
@@ -3979,10 +4000,11 @@ def _page_shell_js():
     A placeholder left unfilled is an error, never a page that runs on a wrong name
     (`test_the_test_pages_shell_script_fills_every_placeholder`)."""
     from src.webui import style
-    from src.webui.components.help import DESCRIBED_BY_JS
+    from src.webui.components.help import DESCRIBED_BY_JS, as_json_for_script
 
     script = (shell._SHELL_JS.replace("__TITLES__", "{}").replace("__RESEARCH_LABEL__", '""')
               .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
+              .replace("__NAV__", as_json_for_script(shell.COMPACT_NAV))
               .replace("__LAYOUT__", style.LAYOUT_ATTR).replace("__SHORT__", style.SHORT_ATTR)
               .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
               .replace("__FLOOR_W__", "1280")
@@ -5633,7 +5655,9 @@ const QUEUE_JS = __QUEUE_JS__;
   const row = () => page.evaluate(() => {
     const list = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
     const tabs = [...list.children], x0 = list.getBoundingClientRect().left, y0 = list.getBoundingClientRect().top;
+    const btn = document.getElementById('shep-cnav-btn');
     return { kids: tabs.map((t) => [t.tagName, t.getAttribute('role'), t.getAttribute('data-tab-id')]),
+             compact: !!btn && btn.getClientRects().length > 0 && getComputedStyle(btn).visibility === 'visible',
              tabs: tabs.map((t) => { const r = t.getBoundingClientRect(), s = getComputedStyle(t, '::before');
                const drawn = s.content !== 'none' && s.content !== 'normal' && s.display !== 'none';
                return { id: t.getAttribute('data-tab-id'), left: r.left - x0, right: r.right - x0, top: Math.round(r.top - y0),
@@ -5707,9 +5731,10 @@ def test_the_tab_groups_and_a_notices_link_in_a_browser(tmp_path):
       separators drawn; below it (1024 x 640) the row is drawn as at the
       floor, every tab and separator where the floor draws it in the row
       (positions read from the tablist's own edge: this stand-in page is no
-      full-width mount, so Gradio centres its column) (the tabs
-      wrapped and their separators were hidden at a phone's width before the
-      owner's floor of 2026-11-23); back at the owner's window, as before;
+      full-width mount, so Gradio centres its column), or, where the header
+      has no room for its full form, the compact navigation stands for the
+      tabs (LR2i, 2026-12-08: this short window's full header needs a third
+      line); back at the owner's window, as before;
     - the tablist holds the five tabs only, in `RESEARCH_PAGES`' order; the
       keyboard's Tab moves from tab to tab, meeting no separator;
     - the notice's link opens Settings and moves the focus to the Data
@@ -5743,9 +5768,13 @@ def test_the_tab_groups_and_a_notices_link_in_a_browser(tmp_path):
         assert sep["content"] == '""' and sep["width"] == 1, sep
         assert by[before]["right"] < sep["x"] < by[first]["left"], (sep, by[before], by[first])
     floor = seen["floor"]
+    assert not wide["compact"] and not floor["compact"], (wide["compact"], floor["compact"])
     assert len({t["top"] for t in floor["tabs"]}) == 1, floor
     assert {t["id"] for t in floor["tabs"] if t["sep"]} == {"training", "test"}, floor
-    assert seen["below"] == floor
+    # Below the floor (a short 1024 x 640, whose full header would need a third line): the tabs
+    # drawn as at the floor, or the compact navigation standing for them (LR2i).
+    below = seen["below"]
+    assert below["compact"] or below == floor, below
     assert seen["back"] == wide
     assert seen["keys"] == ["training", "finetune", "test", "models"], seen["keys"]
     assert seen["evil"] == "research"
@@ -9139,14 +9168,23 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
 
 #: **What the header and the footer draw at a stop** (LR2g's regressions): each part of the header
 #: (the brand, the area switch's tabs, Settings, the chips, the research pages' tabs and the stage
-#: hint) and the footer's box, with the part's box and its words' ink (the text's own line boxes;
-#: a chip's words clipped to their capped box, where its ellipsis ends them), and the window's width.
+#: hint, or in the compact form (LR2i) its control and its stage) and the footer's box, with the
+#: part's box and its words' ink (the text's own line boxes, words kept for a screen reader alone
+#: left out; a chip's words clipped to their capped box, where its ellipsis ends them), and the
+#: window's width.
 _HEAD_JS = r"""() => {
   const drawn = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const box = (r) => [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n * 10) / 10);
+  // Words kept for a screen reader alone (a visually hidden box: absolute and clipped) draw no ink.
+  const unseen = (el) => { for (let a = el; a; a = a.parentElement) { const s = getComputedStyle(a);
+    if (s.position === 'absolute' && s.clip !== 'auto' && s.clip !== '') { return true; } } return false; };
   const ink = (e, clip) => {
-    const g = document.createRange(); g.selectNodeContents(e);
-    const rs = [...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    const rs = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.data.trim() || unseen(t.parentElement) || !drawn(t.parentElement)) { continue; }
+      const g = document.createRange(); g.selectNodeContents(t);
+      rs.push(...[...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0));
+    }
     if (!rs.length) { return null; }
     let b = [Math.min(...rs.map((r) => r.left)), Math.min(...rs.map((r) => r.top)),
              Math.max(...rs.map((r) => r.right)), Math.max(...rs.map((r) => r.bottom))];
@@ -9168,10 +9206,12 @@ _HEAD_JS = r"""() => {
   document.querySelectorAll('#shep-nav > .tab-wrapper .right-tab-group > button[role="tab"]').forEach((b) => add('settings', b));
   document.querySelectorAll('#shep-chips .shep-chip').forEach((c) => {
     const words = c.querySelector('.shep-chip-text');
-    add('chip', c, words && words.scrollWidth > words.clientWidth + 1 ? words : null);
+    add('chip', c, words && !unseen(words) && words.scrollWidth > words.clientWidth + 1 ? words : null);
   });
   document.querySelectorAll('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]').forEach((b) => add('tab', b));
   add('stage', document.querySelector('#shep-research-nav .shep-stage'));
+  add('nav', document.getElementById('shep-cnav-btn'));
+  add('stage', document.getElementById('shep-cnav-stage'));
   const footer = document.querySelector('.shep-rt');
   return { parts, window: [innerWidth, innerHeight],
            footer: drawn(footer) ? box(footer.getBoundingClientRect()) : null };
