@@ -476,6 +476,46 @@ _OWN_LINE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} - [^\s]+ - " 
                        r"|(?:" + "|".join(sorted({re.escape(Path(t.script).stem)
                                                   for t in JOB_TYPES.values()})) + r"): ")
 
+#: Where a failed job's error message (`TrainingManager._failure_text`) puts the
+#: tail of its output, after how its process ended.
+LAST_OUTPUT = "\n\n--- Last output ---\n"
+#: A frame line of a Python traceback (``  File "…", line 3, in …``).
+_FRAME = re.compile(r'\s+File "')
+
+
+def stored_output(job_id: str, message: Any) -> Any:
+    """**A job's error message read back from its record, by the tail's one
+    rule** (`OutputTail`). A data job's record stays on disk
+    (`_end_data_job`), and one an older service wrote, before that rule
+    (2026-12-08), may hold a raw traceback in its last output, which the
+    record's readers showed: Datasets' "Not built: …" and its Why, a
+    package's refusal and Sources' Why row (the recheck of the integration of
+    LR2, RC-LEAK-2). Its lines are read again as the tail reads output: a
+    traceback becomes its one line (`unexpected_output_line`: this job's id,
+    the exception's type), the job's own lines before and after it stay. The
+    kept output is its last lines, so it may begin inside a traceback (a
+    frame, a chain's earlier exception): from the line after the job's last
+    own line (`_OWN_LINE`) before the traceback's first mark, it is read as
+    one. A message with no traceback in it, every one a later service
+    writes, is returned as it is."""
+    if not isinstance(message, str) or LAST_OUTPUT not in message:
+        return message
+    lead, _sep, tail = message.partition(LAST_OUTPUT)
+    lines = tail.split("\n")
+    marks = [at for at, line in enumerate(lines)
+             if _HEAD.match(line) or _FRAME.match(line) or line.strip() in _CHAINED]
+    if not marks:
+        return message
+    start = marks[0]
+    while start > 0 and not _OWN_LINE.match(lines[start - 1]):
+        start -= 1
+    reader = OutputTail(job_id)
+    kept = lines[:start] + reader.feed(TRACEBACK_HEAD)
+    for line in lines[start:]:
+        kept += reader.feed(line)
+    return lead + LAST_OUTPUT + "\n".join(kept + reader.close())
+
+
 #: What measure_scorer's exit statuses say, as its module docstring defines
 #: them. Descriptive: whether a report was kept and registered is read from
 #: the disk, never from these (`TrainingManager._test_outcome`).
@@ -2696,7 +2736,9 @@ class TrainingManager:
     def _status_of_record(records: Path, record: Mapping[str, Any]) -> Dict[str, Any]:
         """`job_status`'s answer for a job known only by its record (a restart
         since, or an older job): its progress read from beside it; a type
-        this build no longer has is named by its type's name."""
+        this build no longer has is named by its type's name; its error
+        message by the tail's rule (`stored_output`: an older service's may
+        hold a traceback)."""
         kind = JOB_TYPES.get(record.get("kind"))
         progress = read_progress(progress_file(records, record["job_id"]))
         elapsed = None
@@ -2712,7 +2754,7 @@ class TrainingManager:
                 "resource": record.get("resource"), "status": record.get("status"),
                 "started": record.get("started"), "ended": record.get("ended"),
                 "elapsed_seconds": elapsed, "exit_code": record.get("exit_code"),
-                "error_message": record.get("error_message"),
+                "error_message": stored_output(str(record["job_id"]), record.get("error_message")),
                 "inputs": copy.deepcopy(record.get("inputs")), "progress": progress,
                 "after_publish": bool(progress and progress.get("stage") == PUBLISHED)}
 
@@ -3275,7 +3317,7 @@ class TrainingManager:
         how = (f"Process ended by {_signal_name(returncode)}"
                if isinstance(returncode, int) and returncode < 0
                else f"Process exited with code {returncode}")
-        return how + (f"\n\n--- Last output ---\n{tail}" if tail else "")
+        return how + (f"{LAST_OUTPUT}{tail}" if tail else "")
 
     def _test_outcome(self, job: _Job, returncode: int) -> Dict[str, Any]:
         """What a test run left, read from the disk once its process ended,

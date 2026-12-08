@@ -417,3 +417,53 @@ def test_the_service_s_startup_opens_its_records_and_recovers_them(monkeypatch, 
         assert manager.job_status(job)["status"] == "interrupted"
         assert not staging.exists()
         assert manager._records == records
+
+
+def test_a_record_an_older_service_kept_with_a_traceback_is_read_by_the_tail_rule(world):
+    """LR-S 三 (the recheck of the integration of LR2, RC-LEAK-2, 2026-12-08): a data job's
+    record stays on disk, and one a service wrote before the tail's rule may hold a raw
+    traceback in its last output, which reached Datasets' "Not built: …", a package's refusal
+    and Sources' Why row as its exception's text (a device, an address, a path). Read back
+    (`job_status`), its error message is read by the tail's rule (`stored_output`): the
+    traceback, a chain of two, is its one line with this job's id and the last type, the job's
+    own lines before and after it stay; a kept window that begins inside a traceback is read
+    the same way; a later service's message is unchanged."""
+    from src.webui.components import build_form as bf
+
+    records, _incoming, _root = world
+    secret = "invalid load key, '<' at 0x7f00dead (device cuda:0) in /srv/secret/x.pt"
+    traceback = ["Traceback (most recent call last):",
+                 '  File "/srv/secret/scripts/build.py", line 9, in <module>',
+                 "    main()",
+                 "KeyError: 'graph at /srv/secret/kg.json'", "",
+                 "During handling of the above exception, another exception occurred:", "",
+                 "Traceback (most recent call last):",
+                 '  File "/srv/secret/loader.py", line 3, in load',
+                 f"_pickle.UnpicklingError: {secret}"]
+    before = "2026-12-01 07:15:00,100 - scripts.probe - INFO - Loading MONDO"
+    after = "2026-12-01 07:15:02,300 - scripts.probe - ERROR - Not built: the selection is empty."
+    head = "Process exited with code 1"
+    whole, cut, later = _job_id(7), _job_id(8), _job_id(9)
+    messages = {whole: head + tm.LAST_OUTPUT + "\n".join([before, *traceback, after]),
+                cut: head + tm.LAST_OUTPUT + "\n".join(traceback[2:]),
+                later: head + tm.LAST_OUTPUT + "\n".join(
+                    [before, tm.unexpected_output_line(_job_id(9), "UnpicklingError")])}
+    for job, message in messages.items():
+        path = _record(records, job, status="failed", owner_pid=_dead_pid())
+        record = json.loads(path.read_text())
+        path.write_text(json.dumps({**record, "ended": "2026-12-01T07:15:03Z", "exit_code": 1,
+                                    "error_message": message}))
+    manager = tm.TrainingManager()
+    manager.open_records(records)
+
+    said = manager.job_status(whole)["error_message"]
+    assert said == head + tm.LAST_OUTPUT + "\n".join(
+        [before, tm.unexpected_output_line(whole, "UnpicklingError"), after]), said
+    window = manager.job_status(cut)["error_message"]
+    assert window == head + tm.LAST_OUTPUT + tm.unexpected_output_line(cut, "UnpicklingError")
+    for text in (said, window, bf.build_reason(window)):
+        for leak in ("0x7f00dead", "cuda", "/srv/secret", "invalid load key", "KeyError", "main()",
+                     'File "'):
+            assert leak not in text, (leak, text)
+    assert bf.build_reason(window) == tm.unexpected_output_line(cut, "UnpicklingError")
+    assert manager.job_status(later)["error_message"] == messages[later]

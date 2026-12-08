@@ -81,7 +81,7 @@ import gradio as gr
 from src.api.services import packages, workspace_builds
 from src.api.services.training_manager import (
     INPUTS_WORKSPACES_ROOT,
-    TRACEBACK_HEAD,
+    LAST_OUTPUT,
     is_unexpected_output_line,
     training_manager,
 )
@@ -515,8 +515,6 @@ def running_html(job: Mapping[str, Any], data: Mapping[str, Any]) -> str:
 
 #: A logging line the build's child prints (`logging.basicConfig`'s format).
 _LOG_LINE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d+)? - ")
-#: Where the runner's failure words put the child's last output.
-_LAST_OUTPUT = "\n\n--- Last output ---\n"
 
 
 def build_reason(message: Any) -> str:
@@ -527,9 +525,11 @@ def build_reason(message: Any) -> str:
     in the tail (`training_manager.OutputTail`: the shared words, the job's id, the
     exception's type): a refusal the child printed after it is the reason alone, and with
     nothing after it that one line is (the planner, 2026-12-08: the tail's rule had made this
-    the one line joined with the refusal). A record an older service kept may still hold the
-    traceback itself: its last line, as before."""
-    first, _sep, tail = str(message or "").partition(_LAST_OUTPUT)
+    the one line joined with the refusal). A record an older service kept is read by the same
+    rule where the runner reads it back (`training_manager.stored_output`; until the recheck
+    of the integration of LR2, RC-LEAK-2, this took a traceback's last line, its exception's
+    text, as the reason)."""
+    first, _sep, tail = str(message or "").partition(LAST_OUTPUT)
     block: List[str] = []
     for line in reversed(tail.splitlines()):
         text = line.strip()
@@ -542,8 +542,6 @@ def build_reason(message: Any) -> str:
     said = [at for at, line in enumerate(block) if is_unexpected_output_line(line)]
     if said:
         block = block[said[-1] + 1:] or block[said[-1]:]
-    elif any(line.startswith(TRACEBACK_HEAD) for line in block):
-        block = block[-1:]
     return " ".join(block) or first.strip()
 
 

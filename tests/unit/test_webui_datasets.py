@@ -2044,8 +2044,12 @@ def test_a_refusal_printed_after_a_traceback_is_the_builds_reason_alone():
     traceback, and joined it with the refusal the child printed after it ("An unexpected
     error, … Ref: UnpicklingError Not imported: …"). The refusal printed after it is the
     reason alone, as it was when the tail held the traceback; with nothing after it, the
-    one line is; a record an older service kept with the traceback itself gives its last
-    line, as before. Read through the runner's own tail and failure words."""
+    one line is. A record an older service kept with the traceback itself is read back by
+    the same rule (`stored_output`; the recheck's RC-LEAK-2: it gave its last line, which is
+    the exception's text where nothing followed): an interpreter's traceback ends at the
+    program's own next line, so words printed after it with no log record's form are read as
+    its message, as the live tail reads them. Read through the runner's own tail and failure
+    words."""
     from src.api.services import training_manager as tm
 
     job = "package_import-20261208-071500-abc123"
@@ -2063,9 +2067,9 @@ def test_a_refusal_printed_after_a_traceback_is_the_builds_reason_alone():
                                         "a checkpoint.")
     alone = "Process exited with code 1\n\n--- Last output ---\n" + "\n".join(kept[:-1])
     assert bf.build_reason(alone) == tm.unexpected_output_line(job, "UnpicklingError")
-    older = ("x\n\n--- Last output ---\nTraceback (most recent call last):\n  File \"a\"\n"
-             "ValueError: bad\nNot built: the selection is empty.")
-    assert bf.build_reason(older) == "Not built: the selection is empty."
+    older = tm.stored_output(job, "x\n\n--- Last output ---\nTraceback (most recent call last):\n"
+                                  "  File \"a\"\nValueError: bad\nNot built: the selection is empty.")
+    assert bf.build_reason(older) == tm.unexpected_output_line(job, "ValueError")
 
 
 def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(built, monkeypatch):
@@ -2087,8 +2091,13 @@ def test_a_failed_build_leads_with_its_reason_and_the_form_is_refilled_once(buil
                      error=tail, ended=_today_stamp())
     assert bf.build_reason(tail).startswith("num_train is 2,400, which cannot cover")
     assert bf.build_reason("Process exited with code 1") == "Process exited with code 1"
-    assert bf.build_reason("x\n\n--- Last output ---\nTraceback (most recent call last):\n"
-                           "  File \"a\"\nValueError: bad") == "ValueError: bad"
+    from src.api.services import training_manager as tm
+
+    stored = tm.stored_output("workspace_build-20261129-075301-abc123",
+                              "x\n\n--- Last output ---\nTraceback (most recent call last):\n"
+                              "  File \"a\"\nValueError: bad")
+    assert bf.build_reason(stored) == tm.unexpected_output_line(
+        "workspace_build-20261129-075301-abc123", "ValueError")
     _no_build(monkeypatch, job)
     demo, ctx, fns = _page()
     opening = fns["_opening"]
