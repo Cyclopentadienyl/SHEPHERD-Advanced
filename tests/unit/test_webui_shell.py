@@ -4171,7 +4171,7 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     const edge = r.top + el.clientTop + el.clientHeight, h = el.querySelector('h3').getBoundingClientRect();
     const next = el.querySelector('h3').nextElementSibling.getBoundingClientRect();
     return { more: el.hasAttribute('data-shep-more'), headInView: h.top < edge - h.height / 2,
-             lastInView: next.top > edge - next.height / 2 }; });
+             lastInView: next.top > edge - next.height / 2, cut: el.getAttribute('data-shep-more-cut') }; });
   console.log(JSON.stringify(out));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
@@ -4230,10 +4230,13 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
         assert not [f for f in seen["layout"]["edgeHead"] + seen["layout"]["cue"] if f"#{region} " in f], seen["layout"]
     # A heading over words alone, the region's last line in view, its panel's footer holding the
     # only control after it (Evaluation data's preview at 1280 x 720, the Datasets round's A17
-    # walk): no control of the heading's lies under the edge, so the walk finds no lone title
-    # (the rule read the footer's control as the heading's; fails on 3be32bf's rule).
-    assert seen["textHead"]["more"] and seen["textHead"]["headInView"], seen["textHead"]
-    assert seen["textHead"]["lastInView"], seen["textHead"]       # the heading, the last line seen
+    # walk): the footer's control is no part of what the heading heads (the rule read it as the
+    # heading's; fails on 3be32bf's rule), and the walk finds no lone title. Since LR4d (DR-12:
+    # the Load drawer's facts ended at their "Data" title, every row under the edge) a heading
+    # over words alone heads its lines: with every line it heads under the edge, the region ends
+    # in the gap above it, the heading going under the edge with its words.
+    text = seen["textHead"]
+    assert text["more"] and text["cut"] and not text["headInView"] and text["lastInView"], text
     assert not [f for f in seen["layout"]["edgeHead"] if "#lt-text " in f], seen["layout"]
     fixed = seen["lt-fixed"]
     assert fixed["margin"] == "0px" and fixed["titleAbove"] and fixed["cut"] is None, fixed

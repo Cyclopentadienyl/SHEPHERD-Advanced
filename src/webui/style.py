@@ -1164,11 +1164,15 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
    the words where the line has room (one unit, moved to the next line whole where it has none);
    opened, its rows go under the line on the words' edge. The summary reads at the line's size.
    A reason line's too (`renderers.marked_line` with rows, `more_line`; the review of ce5406a:
-   it stood alone on a line under the words). */
+   it stood alone on a line under the words). **A pointer target of WCAG 2.5.8's size on its
+   own**, as every disclosure's summary is (`.shep-more > summary`) and a phrase is
+   (`button.shep-why`): its box a line of 1.5rem, never under 24 px, so where it stands on a line
+   with no words of its own beside it it needs no spacing exception (LR1's T4, LR4d: in
+   Diagnosis' card at 1280 x 720 its 51 x 18 px box met the notice's link above it). */
 :is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more { display: inline !important; margin: 0; }
 :is(.shep-nb-line, .shep-nb-next, .shep-reason) .shep-nb-more > summary {
-  display: inline !important; white-space: nowrap; min-height: 0; line-height: inherit; font-size: inherit;
-  margin: 0 0 0 0.25em;
+  display: inline-block !important; white-space: nowrap; min-height: 24px; line-height: 1.5rem; font-size: inherit;
+  margin: 0 0 0 0.25em; vertical-align: baseline;
 }
 /* The measure is the words' (prose, 56ch); a line that closes with "Details ›" keeps room for the
    control after them, so a one-line notice says its Details on that line (the owner's C: at 1850
@@ -1185,9 +1189,13 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* Several notices' Details (`renderers.notices_block`): each notice's rows under its setting's name. */
 .shep-nb .shep-nb-sub { margin: 0 0 var(--shep-space-item); font-size: var(--shep-key-size); font-weight: 600; }
 .shep-nb .shep-nb-kv + .shep-nb-sub { margin-top: var(--shep-space-para); }
-/* The next step: a link in the sentence (underlined, the accent text), a button to the keyboard. */
+/* The next step: a link in the sentence (underlined, the accent text), a button to the keyboard.
+   A pointer target of WCAG 2.5.8's size on its own, as the "Details ›" after it is (above): its
+   line 1.5rem, never under 24 px; one unit that moves to the next line whole where its line
+   cannot hold it and wraps at its spaces only where no line holds it (`button.shep-why`'s rule). */
 .gradio-container button.shep-nb-go {
-  display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit;
+  display: inline-block; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; font: inherit;
+  line-height: 1.5rem; min-height: 24px; vertical-align: baseline; white-space: normal;
   color: var(--shep-accent-text); text-align: start; cursor: pointer;
   text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
 }
