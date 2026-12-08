@@ -8107,11 +8107,13 @@ def test_diagnosis_options_title_never_ends_its_column_alone(tmp_path):
 
 
 #: UI-SW-ER2 (the external review of ffb1483): Diagnosis' fields region (``#shep-dx-fields``) as
-#: its room changes, with controlled facts rather than this host's own: the footer's lead drawn as
-#: the product's own warning mark (``__WARN_LEAD__``, `renderers.status_mark`) whatever this host's
-#: runtime reports (a host with no issue draws plain words there, no mark), its environment
-#: warning stood in on one line and then on two (the product's own sentences, as many as make
-#: that many lines), and for each the footer drawn taller in 3 px steps (a stand-in padding, so
+#: its room changes, with controlled facts rather than this host's own: the footer drawn as the
+#: product draws an environment warning since LR2e, one line of `renderers.marked_line('warn', …)`
+#: (``__WARN_LEAD__``, the mark in a column of its own) in place of whatever lines this host's
+#: runtime reports (a host with no issue draws its quiet line, no mark), its words read through
+#: the footer box (``.shep-rt``: the rows its words are drawn on, the mark aside), the warning
+#: stood in on one line and then on two (the product's own sentences, as many as make that many
+#: lines), and for each the footer drawn taller in 3 px steps (a stand-in padding, so
 #: the region's edge sweeps up across its Patient ID field wherever this host's fonts put it),
 #: the shell's pass run after each change. At each step, at the region's top: its edge, its cut
 #: (`data-shep-more-cut`) and the edge it would have uncut, the walk's own ``edge-heading`` and
@@ -8125,20 +8127,30 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
   const region = document.getElementById('shep-dx-fields'), foot = document.querySelector('.shep-rt');
   const label = document.getElementById('shep-lbl-dx_patient_id');
   const input = document.querySelector('#dx_patient_id input, #dx_patient_id textarea');
-  const lead = foot && foot.firstElementChild, next = region && region.nextElementSibling;
-  if (!region || !lead || !label || !input || !next) { return null; }
-  // The footer's lead, this host's own, swapped for the product's warning mark; put back after.
-  const keptLead = lead.outerHTML;
-  lead.insertAdjacentHTML('beforebegin', __WARN_LEAD__);
-  lead.remove();
-  const mark = foot.firstElementChild, words = mark.querySelector('.shep-st-w');
+  const next = region && region.nextElementSibling;
+  if (!region || !foot || !foot.firstElementChild || !label || !input || !next) { return null; }
+  // The footer's lines, this host's own, swapped for one warning line the product draws
+  // (`marked_line`); put back after.
+  const keptFoot = foot.innerHTML;
+  foot.innerHTML = __WARN_LEAD__;
+  const words = foot.querySelector('.shep-nb-text');
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const pass = async () => { window.ShepShell.layOut(); await frames(); await frames(); };
   const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
     'Check the driver and CUDA libraries.', 'The GPU vector backend cannot be constructed: cuVS is installed but',
     'cupy is missing (Voyager on the CPU is unaffected).', 'The CPU vector-index backend is unavailable:',
     'Voyager is not importable.'];
-  const lines = () => new Set([...words.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size;
+  // The footer's lines, read through its box: the rows its words are drawn on (the mark, hidden
+  // from a reader in a column of its own, aside).
+  const lines = () => {
+    const tops = new Set(), walker = document.createTreeWalker(foot, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.data.trim() || n.parentElement.closest('[aria-hidden="true"]')) { continue; }
+      range.selectNodeContents(n);
+      [...range.getClientRects()].filter((q) => q.width > 0).forEach((q) => tops.add(Math.round(q.top)));
+    }
+    return tops.size;
+  };
   const drawn = (e) => e.getClientRects().length > 0
     && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
   const name = (e) => '#' + (e.id || (e.closest('[id]') || { id: '?' }).id);
@@ -8204,8 +8216,7 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
     }
   }
   foot.style.removeProperty('padding-bottom');
-  mark.insertAdjacentHTML('beforebegin', keptLead);
-  mark.remove();
+  foot.innerHTML = keptFoot;
   region.scrollTop = 0;
   await pass();
   return out;
@@ -8224,10 +8235,13 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
     no title with every control it heads under the edge, and no box's top left over the edge in
     the gap, a title and the field it labels under the edge together.
 
-    Controlled facts (`_DX_FIELDS_SWEEP_JS`): the footer's lead drawn as the product's warning
-    mark on every host (a host whose runtime has no issue draws plain words there, which the
-    sweep first needed to find: the review of this test), the warning stood in on one line and
-    on two, and for each the footer drawn taller in 3 px steps, so the edge sweeps across the
+    Controlled facts (`_DX_FIELDS_SWEEP_JS`): the footer drawn on every host as the product draws
+    a warning since LR2e, one `renderers.marked_line('warn', …)` line in place of the host's own
+    (a host whose runtime has no issue draws its quiet line, which the sweep first needed to find:
+    the review of this test; until the integration of LR1 and LR2, the sweep stood in the lead
+    `status_mark` drew before LR2e and read its ``.shep-st-w``), its lines read through the footer
+    box, the warning stood in on one line and on two, and for each the footer drawn taller in
+    3 px steps, so the edge sweeps across the
     Patient ID field (the steps must cross it: the edge it would have uncut inside the field at
     some step). At every step, the Load drawer shut and open: the walk finds no
     ``edge-heading`` or ``scroll-cue`` finding for the region, no box's top is left over the edge
@@ -8242,9 +8256,9 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
         pytest.skip("Node with Playwright is not installed")
     stops = [{"size": [1280, 720], "page": "clinical", "check": False},
              {"size": [1280, 720], "page": "clinical", "check": False, "open": _LOAD_DRAWER}]
-    from src.webui.components.renderers import status_mark
+    from src.webui.components.renderers import marked_line
 
-    sweep = _DX_FIELDS_SWEEP_JS.replace("__WARN_LEAD__", json.dumps(status_mark("warn", "")))
+    sweep = _DX_FIELDS_SWEEP_JS.replace("__WARN_LEAD__", json.dumps(marked_line("warn", "")))
     seen = walk_state("first_use", tmp_path, stops, extra_js=sweep)
     for stop in seen:
         got, where = stop["extra"], stop.get("open", "shut")
@@ -8271,8 +8285,10 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
 #: scrolled by a script, back at its top, scrolled by the focus moving to a control under its edge,
 #: and scrolled to its end (the cut's attribute counted over 20 frames after). On every page the
 #: footer's environment warning is stood in, on one line and then on two, as `_DX_FIELDS_SWEEP_JS`
-#: does (the product's warning mark, ``__WARN_LEAD__``, and its own sentences), each region read
-#: under each, and put back after: whether a region's edge falls in a gap, and how wide, follows
+#: does (the footer's lines replaced by one warning line the product draws since LR2e,
+#: `renderers.marked_line('warn', …)`, ``__WARN_LEAD__``, with its own sentences, the lines read
+#: through the footer box), each region read under each, and the footer put back after: whether a
+#: region's edge falls in a gap, and how wide, follows
 #: from the room the footer leaves it, which on a host's own warning is the host's (the external
 #: recheck of `da30bd0`, UI-H01-R1: a two-line warning left Runtime settings no cut). At each
 #: step: the cut, the chevron's mark and its box's layers, the chevron's box (from those layers)
@@ -8285,17 +8301,28 @@ _CHEVRON_REAL_JS = r"""async () => {
   if (!regions.length) { return null; }
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const pass = async () => { window.ShepShell.layOut(); await frames(); await frames(); };
-  const foot = document.querySelector('.shep-rt'), lead = foot && foot.firstElementChild;
-  if (!lead) { return null; }
-  const kept = lead.outerHTML;
-  lead.insertAdjacentHTML('beforebegin', __WARN_LEAD__);
-  lead.remove();
-  const mark = foot.firstElementChild, words = mark.querySelector('.shep-st-w');
+  const foot = document.querySelector('.shep-rt');
+  if (!foot || !foot.firstElementChild) { return null; }
+  // The footer's lines, this host's own, swapped for one warning line the product draws
+  // (`marked_line`); put back after.
+  const kept = foot.innerHTML;
+  foot.innerHTML = __WARN_LEAD__;
+  const words = foot.querySelector('.shep-nb-text');
   const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
     'Check the driver and CUDA libraries.', 'The GPU vector backend cannot be constructed: cuVS is installed but',
     'cupy is missing (Voyager on the CPU is unaffected).', 'The CPU vector-index backend is unavailable:',
     'Voyager is not importable.'];
-  const count = () => new Set([...words.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size;
+  // The footer's lines, read through its box: the rows its words are drawn on (the mark, hidden
+  // from a reader in a column of its own, aside).
+  const count = () => {
+    const tops = new Set(), walker = document.createTreeWalker(foot, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.data.trim() || n.parentElement.closest('[aria-hidden="true"]')) { continue; }
+      range.selectNodeContents(n);
+      [...range.getClientRects()].filter((q) => q.width > 0).forEach((q) => tops.add(Math.round(q.top)));
+    }
+    return tops.size;
+  };
   // The warning's own sentences, as many as make it `want` lines (one: its first sentence).
   const say = (want) => {
     let k = 1;
@@ -8360,13 +8387,33 @@ _CHEVRON_REAL_JS = r"""async () => {
     out.after = read();
     return out;
   };
+  // UI-SW-ER2's geometry, the controlled case: Diagnosis' fields with the warning on two lines and
+  // the region's edge, uncut, inside Patient ID's input (its label whole above it), so its cut takes
+  // the label under the edge with its field. Where the two lines leave the field whole (LR2e's
+  // footer lines are shorter than the one mark's line they replaced: 42 px for two at 1280 x 720,
+  // the field whole above the edge), the footer is drawn taller by a stand-in padding until the edge
+  // reaches the input's middle, as `_DX_FIELDS_SWEEP_JS` steps it; taken off after.
+  const reach = async (region) => {
+    const input = document.querySelector('#dx_patient_id input, #dx_patient_id textarea');
+    if (region.id !== 'shep-dx-fields' || !input) { return; }
+    region.scrollTop = 0;
+    await pass();
+    const r = region.getBoundingClientRect(), q = input.getBoundingClientRect();
+    const whole = r.top + region.clientTop + region.clientHeight
+      + (parseFloat(region.getAttribute('data-shep-more-cut')) || 0);
+    const mid = (q.top + q.bottom) / 2;
+    if (whole > mid) { foot.style.setProperty('padding-bottom', Math.ceil(whole - mid) + 'px'); }
+  };
   const seen = [];
   for (const want of [1, 2]) {
     const lines = say(want);
-    for (const region of regions) { seen.push({ lines, ...(await one(region)) }); }
+    for (const region of regions) {
+      if (want === 2) { await reach(region); }
+      seen.push({ lines, ...(await one(region)) });
+      foot.style.removeProperty('padding-bottom');
+    }
   }
-  mark.insertAdjacentHTML('beforebegin', kept);
-  mark.remove();
+  foot.innerHTML = kept;
   await pass();
   return { regions: seen };
 }"""
@@ -8395,11 +8442,15 @@ def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp
       its height and what follows it do not move.
 
     The controlled case that must draw it, on any host: Diagnosis' fields with the warning on two
-    lines (UI-SW-ER2's geometry, the region cut above Patient ID's label), the drawer shut and open.
+    lines (UI-SW-ER2's geometry, the region cut above Patient ID's label), the drawer shut and open;
+    since LR2e's shorter footer lines left the field whole above the edge (the integration of LR1
+    and LR2, 2026-12-07: a two-line footer 42 px tall), the footer is drawn taller there by a stand-in
+    padding until the region's uncut edge lies inside Patient ID's input, so the geometry is the
+    test's own, never the footer's line height.
     The stand-in page (`test_a_cut_band_draws_a_chevron_at_the_regions_top_and_gives_its_room_back_as_it_scrolls`)
     holds the least band's boundary. Fails at ``dc94cf2``, which has neither the chevron's tokens
     nor its chevron."""
-    from src.webui.components.renderers import status_mark
+    from src.webui.components.renderers import marked_line
     from tests.fixtures.browser import node_with_playwright, walk_state
 
     if node_with_playwright() is None:
@@ -8407,7 +8458,7 @@ def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp
     stops = [{"size": [1280, 720], "page": "clinical", "check": False},
              {"size": [1280, 720], "page": "clinical", "check": False, "open": _LOAD_DRAWER},
              {"size": [1280, 720], "page": "settings", "check": False}]
-    script = _CHEVRON_REAL_JS.replace("__WARN_LEAD__", json.dumps(status_mark("warn", "")))
+    script = _CHEVRON_REAL_JS.replace("__WARN_LEAD__", json.dumps(marked_line("warn", "")))
     seen = walk_state("first_use", tmp_path, stops, extra_js=script)
     assert [(s["page"], [(g["lines"], g["region"]) for g in (s["extra"] or {}).get("regions", [])]) for s in seen] == [
         ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
