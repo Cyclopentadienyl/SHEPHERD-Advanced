@@ -418,19 +418,20 @@ RESEARCH_TABLIST_LABEL = _research_tablist_label()
 #: (Datasets), training (Training, Fine-tune), evaluation (Test, Models),
 #: drawn "Datasets │ Training Fine-tune │ Test Models". A visual grouping only:
 #: not the stages (`STAGES`: Datasets is still Prepare), no tab moves, and the
-#: tab order, the tablist's name and the stage hint are unchanged. A gap
-#: (`TAB_GROUP_GAP`) stands between two groups, in which a decorative line is
-#: drawn (`TAB_GROUP_CSS`), only while the tabs sit on one line (the skill's
-#: §3). At or above the display floor (`style.FLOOR_WIDTH`) they do. Below it
-#: the row is drawn at the window's own width (LR2g: no draw floor) and wraps
-#: at 320 CSS px: the layout pass marks a wrapped row
+#: tab order, the tablist's name and the stage hint are unchanged. The first
+#: tab of each later group keeps a gap before it (`TAB_GROUP_GAP`), in which a
+#: decorative line is drawn (`TAB_GROUP_CSS`), only while the tabs sit on one
+#: line (the skill's §3). At or above the display floor (`style.FLOOR_WIDTH`)
+#: they do. Below it the row is drawn at the window's own width (LR2g: no draw
+#: floor) and wraps at 320 CSS px: the layout pass marks a wrapped row
 #: (``data-shep-tabs-wrapped``, `tabLines`) and its separators are not drawn,
 #: so no line starts with one (the design review of LR2, DR-3, 2026-12-08;
-#: LR2G-DOC-1 had left it a visual-review line). The gap is the earlier
-#: group's last tab's trailing margin, so where the row wraps between two
-#: groups it ends a line, out of sight, and the next line starts on the row's
-#: edge, as the first does (the recheck of the integration, RC-DR3-1: as the
-#: later group's leading margin it put "Test" 20 px in from "Datasets").
+#: LR2G-DOC-1 had left it a visual-review line); the gaps stay, so the row
+#: wraps where a group starts. A line that starts with a group's first tab is
+#: drawn on the row's edge, as the first line is: the pass marks its tabs
+#: (``data-shep-tab-pull``) and they are drawn moved back by the gap, a
+#: transform that changes no layout, so nothing the pass measures moves (the
+#: recheck of the integration, RC-DR3-1: "Test" started its line 20 px in).
 TAB_GROUPS = ((DATASETS,), (TRAINING, FINETUNE), (TEST, MODELS))
 #: The gap before a later group's first tab (the style token it reads).
 TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"
@@ -438,20 +439,20 @@ TAB_GROUP_GAP = "var(--shep-tabgroup-gap)"
 
 def _tab_group_css() -> str:
     """The tab groups' style, generated from `TAB_GROUPS` only, through the
-    documented ``<elem_id>-button`` ids: the gap after each group but the
-    last (its last tab's trailing margin, which ends a line where the row
-    wraps there), and the next group's separator, an empty ``::before`` of its
-    first tab (no node of the tablist, no role, no focus stop, no text:
-    nothing a screen reader or the keyboard meets), drawn in the gap's middle,
-    never over the tab's hit target, and not drawn in a row the layout pass
-    marked wrapped."""
-    rules = []
-    row = "#shep-research-nav > .tab-wrapper > .tab-container > "
-    for before, group in zip(TAB_GROUPS, TAB_GROUPS[1:], strict=False):
-        rules.append(f"{row}#{page_elem_id(before[-1])}-button "
-                     f"{{ margin-inline-end: {TAB_GROUP_GAP} !important; }}")
-        tab = f"{row}#{page_elem_id(group[0])}-button"
-        rules.append(f"{tab} {{ position: relative; }}")
+    documented ``<elem_id>-button`` ids: the gap before each later group's
+    first tab, and its separator, an empty ``::before`` (no node of the
+    tablist, no role, no focus stop, no text: nothing a screen reader or the
+    keyboard meets), drawn in the gap's middle, never over the tab's hit
+    target, and not drawn in a row the layout pass marked wrapped; in such a
+    row, the tabs of a line the pass found led by a group's first tab are
+    drawn moved back by the gap (``data-shep-tab-pull``), so that line starts
+    on the row's edge."""
+    row = "#shep-research-nav > .tab-wrapper > .tab-container"
+    rules = [f"{row}[data-shep-tabs-wrapped] > button[data-shep-tab-pull] "
+             f"{{ transform: translateX(calc({TAB_GROUP_GAP} * -1)); }}"]
+    for group in TAB_GROUPS[1:]:
+        tab = f"{row} > #{page_elem_id(group[0])}-button"
+        rules.append(f"{tab} {{ position: relative; margin-inline-start: {TAB_GROUP_GAP} !important; }}")
         rules.append(f"{tab}::before {{ content: \"\"; position: absolute; top: 8px; bottom: 8px; "
                      f"inset-inline-start: calc({TAB_GROUP_GAP} / -2 - 0.5px); width: 1px; "
                      "background: var(--shep-border-2); pointer-events: none; }")
@@ -2015,16 +2016,25 @@ _SHELL_JS = r"""
   // first tab's, at 320 CSS px) is marked TABS_WRAPPED and draws no separator, so no line starts
   // with one; each group keeps its gap. The separator is an empty ::before with no width of its
   // own in the flow, so the mark never changes where a tab wraps, nor what this pass measured.
-  var TABS_WRAPPED = 'data-shep-tabs-wrapped';
+  // **A line led by a group's first tab starts on the row's edge** (the recheck of the
+  // integration, RC-DR3-1): its gap, a margin before it, would put that line in by the gap, so
+  // each tab of such a line is marked TAB_PULL and drawn moved back by the gap, a transform: no
+  // layout changes, so no tab wraps elsewhere and the lines read here (by their tops) stay.
+  var TABS_WRAPPED = 'data-shep-tabs-wrapped', TAB_PULL = 'data-shep-tab-pull';
   function tabLines() {
     var row = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
     if (!row) { return; }
-    var tabs = row.querySelectorAll(':scope > button[role="tab"]'), first = null, wrapped = false;
+    var tabs = row.querySelectorAll(':scope > button[role="tab"]'), top = null, wrapped = false, pull = false;
     for (var i = 0; i < tabs.length; i++) {
       if (!drawn(tabs[i])) { continue; }
       var box = tabs[i].getBoundingClientRect();
-      if (first === null) { first = box; }
-      else if (box.top >= first.bottom - first.height / 2) { wrapped = true; }
+      if (top === null) { top = box.top; }
+      else if (box.top >= top + box.height / 2) {
+        wrapped = true;
+        top = box.top;
+        pull = parseFloat(getComputedStyle(tabs[i]).marginInlineStart) > 0;
+      }
+      if (tabs[i].hasAttribute(TAB_PULL) !== pull) { tabs[i].toggleAttribute(TAB_PULL, pull); }
     }
     if (row.hasAttribute(TABS_WRAPPED) !== wrapped) { row.toggleAttribute(TABS_WRAPPED, wrapped); }
   }

@@ -280,12 +280,13 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
   fill, never the underline), level 3 in-page segmented controls. No two levels share a treatment, and in-page radios
   do not copy the level-1 switch.
 - **The research tabs are drawn in groups** (decided by the owner, 2026-11-22): "Datasets │ Training Fine-tune
-  │ Test Models" (`shell.TAB_GROUPS`). The groups are not stages (Datasets is still Prepare): a gap between two
-  groups (the earlier group's last tab's trailing margin, so a line the row wraps to starts on the row's edge) and a
-  decorative line in it (an empty `::before` of the later group's first tab: no node, role, focus stop or text),
+  │ Test Models" (`shell.TAB_GROUPS`). The groups are not stages (Datasets is still Prepare): a gap before each
+  later group's first tab and a decorative line in it (an empty `::before`: no node, role, focus stop or text),
   drawn only while the tabs sit on one line (the layout pass marks a row it wrapped, `shell` `tabLines`, and its
-  separators are not drawn, the gaps kept; since the integration of LR2 and its recheck, 2026-12-08); no tab moves
-  and the tab order is unchanged.
+  separators are not drawn, the gaps kept, so the row wraps where a group starts; a line led by a group's first tab
+  is drawn on the row's edge, its tabs moved back by the gap with a transform that changes no layout; since the
+  integration of LR2 and its recheck, 2026-12-08); no tab moves in the reading order and the tab order is
+  unchanged.
 - **One row while it holds them.** Tabs, the header's items and a bar's facts sit on one row while it holds them and
   otherwise wrap whole (`overflow_behavior="wrap"`); one row is a visual-review preference (§12), never kept by
   squeezing.

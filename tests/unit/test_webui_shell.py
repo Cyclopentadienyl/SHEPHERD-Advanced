@@ -4604,31 +4604,34 @@ def test_the_tab_groups_flatten_to_the_research_pages_and_their_style_is_generat
     """The owner's decision of 2026-11-22: "Datasets │ Training Fine-tune │
     Test Models", a grouping drawn by position, never a stage (`STAGES` and
     the tablist's name are unchanged) and never a node of the tablist: each
-    group but the last ends in a gap (`TAB_GROUP_GAP`, its last tab's
-    trailing margin, so a line the row wraps to starts on its edge: the
-    recheck's RC-DR3-1), in whose middle the next group's first tab's empty
-    ``::before`` draws the separator, through the documented
+    later group's first tab keeps a gap (`TAB_GROUP_GAP`) in whose middle an
+    empty ``::before`` draws the separator, through the documented
     ``<elem_id>-button`` ids only; no role, tab stop or text is added. Drawn
     only while the tabs sit on one line (the skill's §3): with no draw floor
     (LR2g) the row wraps at 320 CSS px, and a row the layout pass marked
     wrapped (``data-shep-tabs-wrapped``, its ``tabLines``) draws no separator,
     so no line starts with one; the gap stays (the design review of LR2, DR-3;
-    in a browser: `test_no_header_element_covers_a_tab_at_any_width`)."""
+    in a browser: `test_no_header_element_covers_a_tab_at_any_width`). A
+    line the pass finds led by a group's first tab has its tabs marked
+    (``data-shep-tab-pull``) and drawn moved back by the gap, a transform, so
+    it starts on the row's edge and nothing wraps elsewhere (the recheck's
+    RC-DR3-1)."""
     from src.webui.app import dashboard_head
 
     assert tuple(page for group in shell.TAB_GROUPS for page in group) == shell.RESEARCH_PAGES
     assert shell.TAB_GROUPS == (("datasets",), ("training", "finetune"), ("test", "models"))
     css = shell.TAB_GROUP_CSS
     assert css in dashboard_head()
-    row = "#shep-research-nav > .tab-wrapper > .tab-container > "
-    for last, first in (("datasets", "training"), ("finetune", "test")):
-        assert _rule(css, f"{row}#shep-page-{last}-button").strip() == (
-            "margin-inline-end: var(--shep-tabgroup-gap) !important;"), css
-        tab = f"{row}#shep-page-{first}-button"
-        assert _rule(css, tab).strip() == "position: relative;", css
+    for first in ("training", "test"):
+        tab = f"#shep-research-nav > .tab-wrapper > .tab-container > #shep-page-{first}-button"
+        assert f"{tab} {{ position: relative; margin-inline-start: var(--shep-tabgroup-gap) !important; }}" in css
         sep = _rule(css, f"{tab}::before")
         assert 'content: ""' in sep and "pointer-events: none" in sep and "width: 1px" in sep
-    assert "margin-inline-start" not in css and "#shep-page-models-button" not in css
+    assert "#shep-page-datasets-button" not in css and "#shep-page-finetune-button" not in css
+    pull = ("#shep-research-nav > .tab-wrapper > .tab-container[data-shep-tabs-wrapped] > "
+            "button[data-shep-tab-pull]")
+    assert _rule(css, pull).strip() == "transform: translateX(calc(var(--shep-tabgroup-gap) * -1));", css
+    assert "TAB_PULL = 'data-shep-tab-pull'" in shell.SHELL_HEAD
     assert not re.search(r"role|tabindex|content: \"[^\"]", css)
     for first in ("training", "test"):
         wrapped = (f"#shep-research-nav > .tab-wrapper > .tab-container[data-shep-tabs-wrapped] > "
