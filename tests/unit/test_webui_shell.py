@@ -8022,6 +8022,87 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
             assert got["overY"] <= 0 and abs(got["height"] - h) <= 1, (stop["size"], got)
 
 
+#: **A select's list after the real Tab** (G1): a start stop focused, then Tab pressed onto each
+#: select and off the last onto a button; at each step where the focus is, what each select holds
+#: and which option lists are drawn; then a pick by the pointer (the list drawn while its select
+#: has the focus, an option clicked).
+_TAB_OFF_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+(async () => {
+  const browser = await ENGINE.launch();
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.goto(process.argv[2], { waitUntil: 'networkidle' });
+  await page.waitForSelector('#dd_a input', { timeout: 60000 });
+  const read = () => page.evaluate(() => {
+    const act = document.activeElement, block = act && act.closest('[id]');
+    return { active: block ? block.id : act.tagName,
+             values: [...document.querySelectorAll('input[role="combobox"]')].map((i) => i.value),
+             drawn: [...document.querySelectorAll('ul.option-list')]
+               .filter((u) => u.getClientRects().length > 0).map((u) => u.closest('.block[id]').id) };
+  });
+  const out = {};
+  await page.evaluate(() => { const s = document.createElement('span'); s.tabIndex = 0; s.id = 'start';
+                              document.body.prepend(s); s.focus(); });
+  for (const at of ['onA', 'onB', 'off']) { await page.keyboard.press('Tab'); await page.waitForTimeout(500); out[at] = await read(); }
+  await page.click('#dd_a input'); await page.waitForTimeout(400); out.clicked = await read();
+  await page.click('#dd_a ul.option-list li:has-text("three")'); await page.waitForTimeout(1000); out.picked = await read();
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_a_selects_list_is_drawn_only_while_the_focus_is_in_its_select(tmp_path):
+    """G1 (LR2g; LR1's root G1, the recheck's ``left-open``): Gradio 6.30's Dropdown opens its
+    option list when the real Tab focuses it and draws it on after Tab has left (its key handler
+    opens it again a tick after the blur closed it), over what lies under it, until the select is
+    focused and left again: reproduced in a bare Gradio app. With the shell's style sheet
+    (`style.SHELL_CSS`) the list is drawn only while the focus is in its select: after Tab leaves
+    no list is drawn, the focus is where Tab put it, no value changed and no change or select
+    event was sent; the pointer's pick still works (the list drawn while its select has the
+    focus, one change and one select). Fails at ``f660010``: both lists drawn on the button."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    events = []
+    with gr.Blocks() as demo:
+        a = gr.Dropdown(["one", "two", "three"], value="one", label="First", elem_id="dd_a", interactive=True)
+        b = gr.Dropdown(["red", "green"], value="red", label="Second", elem_id="dd_b", interactive=True)
+        gr.Button("After", elem_id="after")
+        for name, select in (("a", a), ("b", b)):
+            select.change(lambda v, n=name: events.append((n, "change", v)), select, None)
+            select.select(lambda v, n=name: events.append((n, "select", v)), select, None)
+    with served(demo, head=f"<style>{SHELL_CSS}</style>") as base:
+        seen = run_node(_TAB_OFF_JS, tmp_path, base[:-len("gradio_api")])
+    assert seen["onA"] == {"active": "dd_a", "values": ["one", "red"], "drawn": ["dd_a"]}, seen
+    assert seen["onB"] == {"active": "dd_b", "values": ["one", "red"], "drawn": ["dd_b"]}, seen
+    assert seen["off"] == {"active": "after", "values": ["one", "red"], "drawn": []}, seen
+    assert seen["clicked"]["drawn"] == ["dd_a"] and seen["picked"]["values"] == ["three", "red"], seen
+    assert sorted(events) == [("a", "change", "three"), ("a", "select", "three")], events
+
+
+def test_the_real_tab_leaves_no_list_drawn_on_a_page_with_a_select(tmp_path):
+    """G1 in the dashboard (LR2g): the gate's ``left-open`` (the real Tab walked round the page from
+    its start, `TAB_WALK_JS`) on Fine-tune (its Run and Checkpoint selects) and Training (its
+    Dataset select) at first use, at the owner's window. At ``f660010`` every select the Tab passed
+    left its list drawn over what lies under it (Fine-tune's Run list over the Checkpoint ⓘ,
+    Training's Dataset list over its Copy)."""
+    from tests.fixtures.browser import node_with_playwright, ui_findings, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    stops = [{"size": [1850, 960], "page": page, "relations": False, "toggles": False}
+             for page in ("finetune", "training")]
+    seen = walk_state("first_use", tmp_path, stops)
+    assert all(s["focus"]["measured"] and s["focus"]["tab"].get("cycled") for s in seen), \
+        [s["focus"].get("tab") for s in seen]
+    found = [f["line"] for f in ui_findings(seen, rules=("left-open",))]
+    assert found == [], "\n".join(found)
+
+
 @pytest.mark.parametrize("state", ["first_use", "empty", "configured", "read_only"])
 def test_every_page_of_every_state_has_no_layout_finding(state, request):
     """**The layout rules held at zero** (the sweep's integration, its decision 4; no allow-list):

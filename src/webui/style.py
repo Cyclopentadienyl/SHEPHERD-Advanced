@@ -600,6 +600,15 @@ body .gradio-container .wrap:has(> .wrap-inner):focus-within,
 body .gradio-container :is(input[type=text]:not([role=combobox]), input[type=number], input[type=password], textarea):focus {
   border-color: var(--input-border-color-focus); box-shadow: var(--input-shadow-focus);
 }
+/* **A select's option list is drawn only while the focus is in its select** (G1, LR2g): Gradio
+   6.30's Dropdown opens its list when the real Tab focuses it and keeps it drawn after Tab has
+   left (reproduced in a bare Gradio app: its input still says ``aria-expanded="true"``), so the
+   list stayed drawn over what lies under it until the select was focused and left again. The list (Gradio's ``.options``, beside
+   ``.wrap-inner`` in the select's ``.wrap``) is not drawn while the focus is outside the select:
+   no value, choice or event changes and the focus stays where Tab put it; focused again, the
+   select draws its list as Gradio does on focus. A pick by the pointer keeps the focus in the
+   select (Gradio's options take no focus on ``mousedown``), so the list is there to click. */
+.gradio-container .wrap:has(> .wrap-inner):not(:focus-within) > .options { display: none; }
 /* **A disabled field looks off** (a read-only viewer's Settings,
    NEW-settings-datasets-footer-3): a disabled text box, number box or select
    is grey with grey text and a light border, a disabled checkbox or radio
