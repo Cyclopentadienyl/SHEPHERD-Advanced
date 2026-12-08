@@ -1030,3 +1030,82 @@ px wide or more, side by side, where the change does not act), the header's 32 p
 **Not run, limits.** Firefox. Real browser zoom (the zoom steps are equivalent windows). The configured and read-only
 states at 640 and 320 CSS px (the regression walks first use; the layout and Datasets walks above walk their sizes,
 1050 CSS px and wider).
+
+## The integration of LR2c/d/g and LR2f (`wt/lr`, 2026-12-08)
+
+The gate at the merged head `b4a9b9b` (`432887a`, lane CD with lane G, and LR2f's record), Chromium only, on a
+`git archive` of it, each test run once. Ran: the non-browser layer of every unit-test file changed since `f660010`
+and of the shell's own (`test_webui_shell`, `walk_independence`, `conditions`, `review_report`, `notify`,
+`type_scale`, `service_log`; 24 files with the page tests: 1236 passed, no failure, 226 browser tests skipped), then
+those 226 browser tests in nine chunks: **200 passed, 26 failed**. `lint-imports`: 5 contracts kept. `ruff` on the 23
+changed `.py` files: 744 findings against 854 at `f660010`; the 8 new ones (an `E402` in `measure_scorer`'s path
+block, `UP006`/`UP045` on the job output tail's and the logger's new lines, a `B905` in a test) fixed in `d05a66a`, so
+none is new. Evidence: the integration's `evidence/integrate2/` (`logs/`, `lists/`, `tools/`, `PROGRESS-integrate.md`);
+each failing line compared with the base's (`integrate1/logs/lines-final.json`) and each lane's after run
+(`tools/cmp2.py`, `logs/cmp-sofar.json`).
+
+| Failed at `b4a9b9b` | Class | Root and step |
+|---|---|---|
+| `test_details_opens_model_in_use_at_its_top_and_recorded_results_at_evidence` (Diagnosis) | test misjudgement, **fixed** | it read the drawer region's room at its top state (60 px) and asked a redraw at the end to keep it (51 px); LR2d's shared cut (`ca20f54`) ends the region at its top state in the gap above a line it would cut, 9 px shorter than scrolled (its view 747 against 756 px, `logs/dx-view.log`); lane CD last ran the test at 02:42, before that commit. The test now reads the room where the reader scrolled |
+| the layout walk, first use (83 lines) | known lines, and one test misjudgement, **fixed** | every line a base or lane line but Test's at 1280 × 640: "Register when the run ends" `target-size`, meeting the Start phrase. The checkbox lies under the Run region's edge, its box under the foot's Start button (`probe-t4/`: the label at 488 to 509 px, Start at 459 to 498, the region's edge at 448): the walk took a target its region had scrolled out of view as drawn there (the base's "Help: Batch size" and lane G's "Deterministic execution" lines at that stop: the same misjudgement, and so were 20 other `target-size` lines in the four states, below). Fixed in the walk (below) |
+| the layout walk, empty (149), configured (83), read-only (36) | known | every line a base or lane line; gone against the lanes: LR2d's slivers on lane G's side, G1's lines on lane CD's |
+| `test_every_datasets_state_at_every_layout_size_has_no_finding` (16 of 17) | known | every line a base or lane line (the Datasets roots LR1 listed, LR4); gone: G1's and LR2d's slivers |
+| Datasets' build (4), controls (4), Sources' view (6) | known | the Datasets dimmed list (LR4): lane G's lines |
+| Import package…: package states (16) | known | A8, A9, A10 (LR3c): lane CD's lines |
+| Fine-tune at first use (3) | known | `hint-order` on `#ft_run` (the base's) |
+
+Passed at the merged head: the shared UI walk, the acceptance sizes, the read-only walk, the layout decision,
+Diagnosis' two short-window walks, the Training, Fine-tune and Test page walks, the results box under any footer.
+
+**What the integration fixed, each with a regression that fails first** (variants of the fix tree with the one fix
+taken out: `logs/varBase-varBase.log` on `b4a9b9b`'s product with the new tests, `logs/varV-varV.log`,
+`logs/varT-varT.log`; after: `logs/fixA-fixA.log`, `logs/fixC-fixC.log`):
+
+- *A build's reason* (`d05a66a`): a refusal printed after a traceback is the reason alone again; the tail's one line
+  stands only when nothing followed it (`test_a_refusal_printed_after_a_traceback_is_the_builds_reason_alone`).
+- *The research tabs' separators* (the design review's DR-3): a row the browser wrapped is marked
+  (`data-shep-tabs-wrapped`, `tabLines`) and draws no separator; the gaps stay. Before: at 320 CSS px the second
+  line started with the separator before "Test".
+- *The key-value list's stacked form* (DR-4): a list narrower than `style.KV_STACK_BELOW` (22em of its own text, 330
+  px at the default size) draws each key above its value, by a container query of its own. Before: at 288 px the
+  value stood beside its key, a word a line. The threshold: every list of a panel at 320 CSS px is 254 px wide; at
+  the owner's two windows the narrowest list is Settings › Data locations' "In effect", 351 px at 1550 × 830 (a value
+  217 px beside its key), so none stacks there; 26em, tried first, stacked those (`redesign/`, `tools/dr2/kvjudge.py`).
+  Lists drawn on pages wider than the window at 320 (Models, the accepted interim LR2G-CUT-1) are 363 px and keep
+  their keys beside.
+- *A select's list the focus has left* (A11Y-1): `shell.SELECT_EXPANDED_HEAD` says `aria-expanded="false"` on a box
+  Gradio holds expanded while its list is not drawn (G1), and gives Gradio's word back when the focus returns to a
+  select whose list Gradio still holds. Before: `aria-expanded="true"` on the select the real Tab had left.
+  **Not verified: a screen reader** (none on this host); the state is read from the DOM in Chromium.
+- *The walk's pointer* (WALK-POINTER-1): each stop is measured with the pointer at the window's corner and no help
+  bubble open. Before: a bubble a click left pinned stayed open over the stop. On the fix tree Test's "↻" `adjacency`
+  line at 1280 × 640 at first use shows again (T-A, LR4): first use 84 lines, the 83 and that one.
+- *The walk's `target-size` rule*: a target its own region scrolls wholly out of view (past the padding box of an
+  ancestor that clips or scrolls it; the page's own scroll is not one) is no target there. Self-test case
+  `#ts2-hidden` under `#ts2-foot`; before, it was found.
+- *Diagnosis' Details test*: above.
+
+**The walks on the fix tree, one run each** (`logs/lines-fixB1.json`, `logs/lines-fixB2.json`,
+`logs/lines-fixC.json`, `logs/lines-fixD.json`; `tools/cmpfix.py` against the merged head): the layout walk at first
+use 76 lines (the merged head's 83), empty 144 (149), configured 78 (83), read-only 33 (36). Added: Test's "↻" at 1280
+× 640 at first use (WALK-POINTER-1); Diagnosis' "Details ›" at 1280 × 720 is now named against the notice's link it
+also meets (it was named against the Explanations label). Gone: 21 `target-size` lines, every one a target under its
+region's edge (`target-size` fix): Test's "Register when the run ends" (first use), Diagnosis' Explanations label at
+1280 × 640 (every state) and 720 (first use), Settings' "What each allocator does ▼" at 1280 × 640, "About torch.compile ▼" at 1366 ×
+768 and the torch.compile checkbox at 1550 × 830 (first use, empty, configured; the two disclosures read-only). So T4's
+Diagnosis Explanations and Settings torch.compile parts, as LR1 listed them at these stops, were this misjudgement;
+Diagnosis' "Details ›" meeting the notice's link stays (T4, LR4). Every other line is the merged head's: DR-3 and DR-4
+add none. The shared UI walk passes, as at the merged head.
+
+**The design review's re-capture on the fix tree** (`redesign/after/`, `tools/dr2/`): the research tabs at 1850 and
+1550 draw both separators; at 320 the row wraps ("Test" starts the second line) and draws none. Key-value lists at
+320: the Models export aside, Import package…'s lists, Training's Continue facts, Settings' lists, Diagnosis' Load
+drawer and Test's fields all stacked; at 1850 and 1550 none (the first-use and Models worlds were captured at 26em,
+before the threshold was lowered, and are judged at 22em by their lists' widths).
+
+**Not run, limits.** Firefox; a screen reader (A11Y-1). On the fix tree: the Datasets states, build, controls and
+Sources' walks, the package states and Diagnosis' short-window walks (DR-4 changes only lists narrower than 330 px;
+the layout walks above cover the Datasets page at their sizes); the acceptance-sizes and read-only shared walks (the
+shared UI walk ran, above). The `target-size` fix can only remove lines; the other walks' `target-size` lines (the
+Datasets and package states) were not re-run on it. The gate's `sliver` rule is unchanged (LR2d-GATE-1, a question at
+checkpoint A).

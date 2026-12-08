@@ -1144,6 +1144,21 @@ integration after them, on `wt/lr`: the note at the end of this list.*
   - *The help bubble, every page (LR4, the help bubble's move):* its width is still a px measure
     (`help.BUBBLE_MAX_WIDTH`, 320 px), so at 30 px text the operator chip's bubble is 944 px tall and runs 33 px past
     the window's foot at 1850 × 960; its close × stays 20 px beside a 28 px Esc keycap.
+- **The integration of LR2c/d/g and LR2f** (on `wt/lr`, 2026-12-08; LR1_FINDINGS, "The integration of LR2c/d/g
+  and LR2f"). The merged head `b4a9b9b` checked once: the non-browser layer of every unit file changed since `f660010`
+  and the shell's, no failure; 226 browser tests, 200 passed and 26 failed, each failing line a base or lane line but
+  two, both the test's: Diagnosis' Details drawer test read its region's room at the top state, which LR2d's shared cut
+  makes shorter (fixed); the layout walk counted a target its region had scrolled out of view as meeting the foot's
+  Start phrase at 1280 × 640 (Test's "Register when the run ends"; the walk's `target-size` rule fixed, with a
+  self-test: 21 such lines leave the four layout walks, T4's Diagnosis Explanations and Settings torch.compile parts
+  among them). Fixed at the shared roots, each with a regression that fails on the merged head: a refusal printed
+  after a traceback is a build's reason alone again (`d05a66a`, the tail's one-line rule kept); the research tabs draw
+  no group separator in a row the browser wrapped (DR-3, `tabLines`); a key-value list narrower than
+  `style.KV_STACK_BELOW` (22em of its own text: every list of a panel at 320 CSS px, none at the owner's two windows)
+  draws each key above its value (DR-4); a select's list the focus has left says it is closed (`aria-expanded`,
+  A11Y-1, `shell.SELECT_EXPANDED_HEAD`; a screen reader not verified); the shared walk measures each stop with the
+  pointer at rest and no help bubble open (WALK-POINTER-1: Test's "↻" line at 1280 × 640 shows again, T-A, LR4). The
+  gate's `sliver` rule is unchanged (LR2d-GATE-1, a question at checkpoint A).
 - **Pass condition:** each item's regression reproduces its defect first and passes after; LR1's gate is zero for the
   touched pages and states under the conditions the item touches; no page-specific code is added.
 - **Verified:** Chromium, the unit tests of each renderer and helper. **Not verified:** Firefox, until the Firefox
@@ -1349,7 +1364,10 @@ is cut or out of reach. Checkpoint A shows it explicitly, with before and after 
   pages** (the accepted interim, LR2g's note; DR-5's roots): Diagnosis' options and field rows (its Top-K field 411 px
   at 320; HPO terms and Patient ID squeezed into two columns of about 115 px), Fine-tune's dataset line (8 px past at
   320), Settings' Data locations line kept on one line (data_locations.py:1077-1128, 16 px past at 320), each deleting
-  its page minimum as it moves.)*
+  its page minimum as it moves. **T4's Diagnosis and Settings parts**: the Explanations label (1280 × 640 and 720) and
+  Settings' allocator and torch.compile rows (1280 × 640 to 1550 × 830) were the walk's `target-size` misjudgement, a
+  target under its region's edge, gone since the integration's rule fix; Diagnosis' "Details ›" meeting the notice's
+  link stays here.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
