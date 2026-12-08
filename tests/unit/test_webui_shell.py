@@ -8901,15 +8901,20 @@ def _kv_page():
     return demo
 
 
-def test_a_key_value_list_too_narrow_for_a_key_beside_its_value_draws_each_key_above_it(tmp_path):
-    """The design review of LR2, DR-4 (2026-12-08): with no draw floor (LR2g), a stacked page at
-    320 CSS px drew the shared key-value list with its 8 to 12em key column, so each value got
-    90 to 130 px and broke into one or two words a line ("Not on a / drive: the / package /
-    stays on …"), and a date ran past its panel. The list is its own size container: narrower
-    than `style.KV_STACK_BELOW`, each key stands above its value, both on the list's edge, the
-    value as wide as the list; wider, each key beside its value as before (the owner's window
-    unchanged). A page's own key column (the package panel's 10em, Datasets' 11em) gives way to
-    it too. Served with the dashboard's style sheets (`mount_options`)."""
+def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_path):
+    """The design review of LR2, DR-4 (2026-12-08), as relations (LR-S2's test rule: no arrangement
+    direction pinned). With no draw floor (LR2g), a stacked page at 320 CSS px drew the shared
+    key-value list with its 8 to 12em key column, so each value got 90 to 130 px beside its key and
+    broke into one or two words a line ("Not on a / drive: the / package / stays on …"), and a date
+    ran past its panel. In boxes as wide as a panel at 320 CSS px (288), at the owner's window (720)
+    and as Settings › Data locations' narrowest list at 1550 x 830 (351), the plain list, the
+    package panel's own 10em key column and Datasets' 11em one: each value keeps at least its key's
+    room (the content is never squeezed narrower than its label: the defect's values were), lies
+    inside its list, and stays with its key (starting on the key's line to its right, or on the next
+    line under it on the list's edge), each row under the one before. Whether a key stands beside or
+    above its value is the layout's own choice (`style.KV_STACK_BELOW`), never asserted here. Served
+    with the dashboard's style sheets (`mount_options`). Fails with the list's own container rule
+    taken out (the defect: at 288 px the values beside an 8 to 11em key)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -8918,17 +8923,25 @@ def test_a_key_value_list_too_narrow_for_a_key_beside_its_value_draws_each_key_a
         pytest.skip("Node with Playwright is not installed")
     with served(_kv_page(), **mount_options()) as base:
         seen = run_node(_KV_JS, tmp_path, base[:-len("gradio_api")])
+    assert set(seen) == {"kv-narrow", "kv-wide", "kv-owner-wide", "kv-pk", "kv-pk-wide", "kv-ds"}, seen
     for name, facts in seen.items():
         left, _top, right, _bottom = facts["list"]
         assert len(facts["rows"]) == 3, (name, facts)
+        below = None
         for row in facts["rows"]:
             k, v = row["k"], row["v"]
-            if name.endswith("wide"):
-                assert v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2, (name, row)
-            else:
-                assert v[1] >= k[3] - 0.5, (name, "the value under its key", row)
-                assert abs(k[0] - left) <= 0.5 and abs(v[0] - left) <= 0.5, (name, "one edge", row)
-                assert v[2] >= right - 0.5, (name, "the value as wide as the list", row, facts["list"])
+            at = (name, row, facts["list"])
+            # The value keeps at least its key's room, inside its list.
+            assert v[2] - v[0] >= (k[2] - k[0]) - 0.5, ("a value squeezed narrower than its key", at)
+            assert v[0] >= left - 0.5 and v[2] <= right + 0.5, ("a value outside its list", at)
+            # The value stays with its key: on its line to its right, or right under it on the edge.
+            beside = v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2
+            under = 0 <= v[1] - k[3] + 0.5 <= (k[3] - k[1]) and abs(v[0] - left) <= 0.5 and abs(k[0] - left) <= 0.5
+            assert beside or under, ("a value parted from its key", at)
+            # Each row under the one before.
+            if below is not None:
+                assert k[1] >= below - 0.5, ("a row over the one before", at)
+            below = max(k[3], v[3])
 
 
 def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_could_not_measure(lr1d_seen):
@@ -9577,12 +9590,16 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
     return low;
   };
   const box = (e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; };
-  const out = { lines: [], steps: [] };
+  const out = { lines: [], foot: [], steps: [] };
   for (const want of [1, 2]) {
     let k = 1;
     said.data = SAID.slice(0, k).join(' ') + ' ';
     while (lines() < want && k < SAID.length) { k += 1; said.data = SAID.slice(0, k).join(' ') + ' '; }
     out.lines.push(lines());
+    // The footer's height at this step of the warning, before the sweep's padding: the steps are
+    // geometry, never a count of lines (LR-S2's test rule).
+    foot.style.removeProperty('padding-bottom');
+    out.foot.push(foot.getBoundingClientRect().height);
     for (let room = 0; room <= 72; room += 3) {
       foot.style.setProperty('padding-bottom', room + 'px');
       region.scrollTop = 0;
@@ -9643,7 +9660,8 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
     (a host whose runtime has no issue draws its quiet line, which the sweep first needed to find:
     the review of this test; until the integration of LR1 and LR2, the sweep stood in the lead
     `status_mark` drew before LR2e and read its ``.shep-st-w``), its lines read through the footer
-    box, the warning stood in on one line and on two, and for each the footer drawn taller in
+    box, the warning stood in at two steps (the second footer taller than the first: its height,
+    never its count of lines, LR-S2's test rule, 2026-12-08), and for each the footer drawn taller in
     3 px steps, so the edge sweeps across the
     Patient ID field (the steps must cross it: the edge it would have uncut inside the field at
     some step). At every step, the Load drawer shut and open: the walk finds no
@@ -9665,7 +9683,9 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
     seen = walk_state("first_use", tmp_path, stops, extra_js=sweep)
     for stop in seen:
         got, where = stop["extra"], stop.get("open", "shut")
-        assert got and got["lines"] == [1, 2], (where, got)
+        # The warning's second step draws a taller footer than its first (its height, never its
+        # count of lines, LR-S2's test rule): the sweep steps the room the region is left.
+        assert got and got["foot"][1] > got["foot"][0], (where, got["foot"])
         steps = got["steps"]
         # The sweep crossed the field: the edge it would have uncut fell inside Patient ID.
         assert any(s["label"][0] < s["whole"] < s["input"][1] for s in steps), (where, steps)

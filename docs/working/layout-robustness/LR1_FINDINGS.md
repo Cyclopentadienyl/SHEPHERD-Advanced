@@ -1209,3 +1209,39 @@ lines, the counts the recheck's fix tree recorded at `1298b6d` for the same walk
 `evidence/integrate2/logs/lines-rcfix-a.json`: the base's known lines; counted, not compared line by line); the 24 long
 walks left by the caps are run after this commit (part 3's paragraph below). `test_webui_button_contrast.py`'s cue test
 3 passed; ruff on every changed file: no finding the base lacks.
+
+**The LR tests as relations** (LR-S2's test rule: a test states the relation it protects, never a count of lines, an
+arrangement direction or a symbol's presence; part 3 of this lane). The scope: the tests the LR programme added or
+changed since `8d8b9cb` (`git log 8d8b9cb..df0c96d -- tests/`: 283 tests, `logs/lr_tests.txt`), outside the header
+(lane N's, LR2i). Each pin found is rewritten into the relation it protects, and each rewritten test was run once on
+its old defect put back in a tree carrying this lane's work, the file put back after (`logs/variants.log`): each fails
+there, and each passes on the work (`logs/part3-after.log`).
+
+| Test | The pin | The relation now | Its defect put back |
+|---|---|---|---|
+| `test_webui_shell.py::test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys` (DR-4; was `…_too_narrow_for_a_key_beside_its_value_draws_each_key_above_it`) | each key above its value under 330 px, beside it at 720 px: an arrangement direction | each value keeps at least its key's width, lies inside its list, and stays with its key (on its line to its right, or under it on the list's edge), each row under the one before; beside or above is the layout's own choice | the list's container rule taken out: fails, "a value squeezed narrower than its key" (the package panel's 10em key, 150 px, its value 124 px at 288 px) |
+| `test_webui_shell.py::test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_changes` (UI-SW-ER2) | the stood-in warning on exactly one line, then two | the warning's second step draws a taller footer than its first (heights); the sweep's relations unchanged | `cutOf` as at `c78b9fd` (the title rule, one box move, never asked again): fails, the region ends at "Patient ID (optional)" with its control under the edge. A narrower variant (return after the box move alone) passes: LR2d's unit rule holds the case too |
+| `test_webui_model_list.py::test_back_to_the_list_keeps_its_words_on_one_line_in_a_stacked_drawer` (V-23; the name kept, `UI_LEDGER.md` cites it) | the button on exactly one line | its words wrap only where no line of the title can hold them (its one-line width against the title's room), whole and inside the title | the button squeezed beside the name (60 px): fails, three lines for a 116 px phrase in a 1214 px title |
+| `test_webui_notify.py::test_in_a_browser_an_unexpected_exception_shows_no_text_of_its_own` (LR2b) | a literal "✕" | the line leads with the shared mark of an error, `renderers.STATUS_MARKS["error"]` | the unexpected error drawn as a warning: fails, "▲" leads the line |
+| `test_runtime_status.py::test_the_footer_keeps_what_limits_the_reader_and_summarises_the_rest` (LR2e) | a literal "▲" | each line leads with the shared mark of a condition to watch, `STATUS_MARKS["warn"]` | the limiting line drawn with an error's mark: fails, "✕" leads it (counts 1, 2 and 4) |
+| `test_diagnosis_panel.py::test_a_short_window_folds_the_cards_identity_and_keeps_every_input_usable` (OPS-FIX-N1; changed by LR in `1125efe`) | the folded card's run on exactly one line | that count reported for visual review (`visual_review("shape-pin", …)`), never failed; the fold's relations unchanged (folded exactly where the whole card leaves the fields under their floor, every input the topmost at its centre, every action in view) | the card never folding: fails, the fields 179 px under their 304 px floor at 1280 × 720 |
+
+Also rewritten, in LR2j's commit: the real-app cue test steps the stood-in footer by its height, never its count of
+lines. Reviewed and kept, being relations already or no pin of a look: LR1c's visual-review conversions (the model
+list, Data locations), "a group and the words beside a control give way whole", the walk and review machinery's own
+self-tests (a "▲" there is a fixture's words read back), Diagnosis' walks' `footer >= 2` (a precondition: the
+scenario's two warning lines are drawn), the footer's count of issue lines (one per limiting issue and one summary:
+content, not wrapping) and the job logs' lines (content). Left to LR3a by the plan: R-38's run bar `oneLine` in
+`test_one_layout_decision_at_every_size_and_back`. Not in scope: glyph markup in renderer unit tests older than the LR
+programme. `UI_LEDGER.md`'s OWN-SW10 row stays the record of H01 as built; this lane writes the LR documents only.
+
+**The long walks, after LR2j's commit** (`392731b`'s product; the 24 tests of `test_webui_shell.py` its runs left by the
+time caps, `logs/chain-shellA.log`): the acceptance sizes with twenty long-named results, the fingerprint walk on a
+screen, the group and the words beside a control under the standard conditions and the header and tab groups at first
+use passed; Datasets' zero state for an operator passed. Failed, every line the base's: the configured and read-only
+layout walks (78 and 33 lines, line for line the recheck fix tree's, `logs/lines-long1.json` against
+`logs/lines-base-rcfix.json`) and 16 of Datasets' 17 state walks (every line an `adjacency` line of the Datasets roots
+LR4 holds, line for line the integration's record, `logs/lines-long2n.json` against the scratchpad's
+`evidence/integrate2/logs/lines-sofar.json`). The fingerprint walk with twenty results was not reached once and cut by
+the cap once (it reads words, not the cue) and is run alone after this record. No line is a `scroll-cue`, `edge-heading`
+or `sliver` finding.
