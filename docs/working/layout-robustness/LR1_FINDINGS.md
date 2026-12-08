@@ -1242,6 +1242,6 @@ use passed; Datasets' zero state for an operator passed. Failed, every line the 
 layout walks (78 and 33 lines, line for line the recheck fix tree's, `logs/lines-long1.json` against
 `logs/lines-base-rcfix.json`) and 16 of Datasets' 17 state walks (every line an `adjacency` line of the Datasets roots
 LR4 holds, line for line the integration's record, `logs/lines-long2n.json` against the scratchpad's
-`evidence/integrate2/logs/lines-sofar.json`). The fingerprint walk with twenty results was not reached once and cut by
-the cap once (it reads words, not the cue) and is run alone after this record. No line is a `scroll-cue`, `edge-heading`
-or `sliver` finding.
+`evidence/integrate2/logs/lines-sofar.json`). The fingerprint walk with twenty results, cut by the time cap in the
+earlier runs under the shared machine's load, passed run alone at `0c50ab5` (26 min 32 s, `logs/last-d.log`). No line is
+a `scroll-cue`, `edge-heading` or `sliver` finding.
