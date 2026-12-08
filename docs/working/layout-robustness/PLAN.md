@@ -1552,6 +1552,32 @@ after the owner confirms the pilots' direction** there.
   bounded box at the base kept in view; the frame as the detail's one region would need the detail not to scroll
   while Compare is shown, a redesign of the detail. Verified after merging `wt/lr` (6a9044b): the page's unit and
   browser tests and the Compare frame's test.)*
+  *(2026-12-08, the finish of pilot B on `wt/lr3b2`: **the E.7 foot** is the page preset's foot in `model_list`: the
+  detail, then one shared bar (Load with its reason one group, which takes the line's room, its reason adding no width
+  of its own; Export with its phrase another; each phrase a `shep-beside`, beside its button while one line holds it,
+  else under it; each group moving whole), then what Load does. Deleted: Models' grid areas and the shell's
+  `shep-beside-cell` measure (`past()`); the Load drawer keeps its grid until Diagnosis moves (LR4). Under 200 % text
+  Load and "No usable GPU here" stand on one line (the walk's M1_foot text-200 has no `adjacency` line); at 320
+  Export's group moves under Load's whole; at 1550 × 830 with no usable GPU the foot keeps one line of buttons, so
+  DR-1 holds (drawn first as two groups a line each, it took 16 px more and "Test this model ›" went under the edge:
+  caught by DR-1's test and fixed in the next commit). **A1, A5**: a line of a cause in the page's words names the
+  control it dims (`renderers.marked_line(control=)`, R-WHY's `data-for`), so Export's own line (its run trained now)
+  and Export again's describe them; A4 was gone before, A3 is `reason-place`'s (LR1c), A2 (configured Load) was not
+  walked here; at X8_gone Close stands between Export again and its line (A10's reading-order question). The models
+  export walk: 38 lines at `a9afc67`, 19 after, none new in cause (LR1_FINDINGS).
+  **H1**: a described measurement's note is the ⓘ beside its label on Models'
+  Recorded results, Results and Test, one definition (`renderers.MODE_HELP_TOPICS`, `mode_label_html`); Test's copies
+  deleted. **RV-B2**: a segmented control's label wraps at its spaces and is never cut (the ellipsis rule and its
+  titled-ellipsis entry deleted). **N1**: a multiselect's typing box keeps the text box's floor beside its chips, else
+  takes the next line (style.py). **T1**: no `target-size` line at the walked stops. **100 (a) and 2426**: the aside's
+  borrowed `shep-ds-words` class and its min-width override deleted; the best-weights line was already drawn by
+  `closed_html`/`run_words_html`, and 100 (a) is the walk's misjudgement (LR1). **C1_compare at 320 × 180**: a
+  product problem, traced, not fixed: the "Chosen results" list opens upward into the 50 px above its select inside
+  the detail region and lies under the label and the select, so a click on an option picks nothing and Compare is
+  never drawn; the fix is the shared select's list in a short region (LR2g's G1 and LR4), not this page's. **X1**
+  unchanged (the owner's choice), shot in DejaVu Sans at 1550 × 830 and 1280 × 720; **RV-B4** unchanged (the owner's
+  trade-off), Compare with four results (two added in the capture only) shot mid-table at 1550 × 830 and 320 × 568.
+  LR1_FINDINGS, "LR3b finish".)*
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and

@@ -1576,3 +1576,33 @@ limit, the owner's decision). C1_compare at 320 × 180 timed out again while cho
 detail (at 320 here; with 3 to 5 results at 1550 × 830, not shot, as the test world records two) its row of result heads
 scrolls away as it is read down; Compare's bounded box at the base kept it in view. Declaring the frame the detail's one
 region would need the detail not to scroll while Compare is shown, a redesign of the detail, not done here.
+
+## LR3b finish (`wt/lr3b2`, 2026-12-08)
+
+*The Models pilot's open items on `a9afc67`. Chromium, IBM Plex unless named. Evidence: the scratchpad's
+`evidence/lr3b2/` (`PROGRESS.md`, `logs/`, `walk*/stops.json`, `shots/`).*
+
+| Item | Reproduced | Fix | Regression (fails before, passes after) |
+|---|---|---|---|
+| E.7 foot, A1–A5, text-200 | walk1: M1_foot text-200 `adjacency` (Load and "No usable GPU here" not seen together); at 320 × 568 Load's and Export's words wrapped inside grid columns narrower than them | the foot one shared bar of groups (`model_list` page foot); Models' grid and the shell's `shep-beside-cell`/`past()` deleted | the chooser test's foot relations (each phrase beside its button or under it from its edge, Export never between Load and its reason, no button's words wrapped while the line holds them); the walk at M1_foot text-200 |
+| DR-1 kept | the first bar form put Export on a line of its own at 1550 × 830: "Test this model ›" 24 px under the detail's edge | Load's group takes the line's room, its reason adding no width (`contain: inline-size`) | `test_test_this_model_is_in_view_with_a_fine_tune_chosen_by_family` |
+| H1 | `help-on-page` at every Models stop | the note behind the ⓘ beside its label (`renderers.mode_label_html`, one definition with Test) | `test_a_described_measurements_note_is_its_help_never_drawn_on_the_page` |
+| RV-B2 | 320 × 568: "Recorded results", "Usage history" cut by their ellipsis | the shared segment's labels wrap at their spaces | the chooser test's segment labels |
+| N1 | `narrow-box` on `#shep-rs-chosen`: 7.9 and 9.5 "0" at 1050 × 1100 and 1080 × 1920 | a multiselect's typing box keeps the text box's floor, else its own line | the walk at C1_compare portrait |
+| A1, A5 | the models export walk: M0_live_run's Export with its workspace… and X8_gone's Export again dimmed, their own lines ("Its run is being trained now.", the export's model gone) tied to nothing | a line of a cause in the page's words names the control it dims (`renderers.marked_line(control=)`, R-WHY's `data-for`, read by the shell's head script): Export's, Export again's and Export package's lines | `test_a_dimmed_exports_own_line_names_its_button`; the export walk |
+
+**Walked after** (`walk2/stops.json`): M1_foot at 1850 × 960, 1550 × 830, text-200 and reflow-320, and C1_compare at
+1050 × 1100, 1080 × 1920 and 320 × 568: no `help-on-page`, `adjacency`, `in-view`, `narrow-box` or `target-size`
+line; left, the owner's: `sideways-scroll` on Results' frame at 320 and in DejaVu Sans (EXEMPT-1, X1).
+**The models export walk** (`test_every_models_package_state_has_no_layout_finding`, once at `a9afc67` and once at the
+end, `logs/export_walk_base.log` and `logs/export_walk.log`): 38 lines to 19. Gone: H1's 17 `help-on-page` lines and
+the A1/A5 ties (4). Left, the same at the base: the family rows' ten slivers at 1280 × 720 (L2), S1 at M2_aside,
+X1's two `sideways-scroll` lines at C1_compare in DejaVu Sans, four detail-body slivers at the scrolled Results stops
+(T1_results, T2_results_newest; moved, as the foot changed the detail's height, the edge lands on other rows). New
+in form, not in cause: X8_gone's Export again, now described by its line, has Close between them in reading order,
+A10's question (LR1c, checkpoint A). Datasets' package states walk, which shares `export_need`
+(`logs/ds_walk.log`): its 16 known lines (A8, A9, A10, LR3c), none from the tie; A8 and A9 can take the same tie.
+**C1_compare at 320 × 180**: a product problem (the shared select's list opens upward into the 50 px above its box,
+under the label and the select; a click on an option chooses nothing), recorded for the shared select, not fixed.
+**Item 2**: the best-weights line needed no change (100 (a) is the walk's misjudgement); the aside's `shep-ds-words`
+override deleted. **X1, RV-B4**: unchanged, the owner's; their shots are `shots/x1` and `shots/rvb4`.
