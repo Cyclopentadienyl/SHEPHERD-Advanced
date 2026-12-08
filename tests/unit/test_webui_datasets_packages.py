@@ -534,6 +534,61 @@ def test_the_need_beside_import_package_is_the_first_that_applies(world, monkeyp
     assert dp.import_need(preview, {}, form, access=OPERATOR, slot=None, data=data) == (True, "")
 
 
+def _named(line):
+    """The controls a line beside dimmed controls names (its ``data-for``); None for a line that
+    names none."""
+    found = re.match(r'\s*<[a-z]+ class="shep-reason"(?: data-for="([^"]+)")?', line)
+    assert found, line[:160]
+    return found.group(1).split() if found.group(1) else None
+
+
+def test_a_dimmed_package_control_names_the_need_line_beside_it(world, monkeypatch):
+    """LR3c (LR1's A8 and A9; the review of the pilot, LR3C-R2): every need line in the page's
+    words beside a dimmed package control names that control by data (``data-for``), as a
+    phrase does, so the shell describes the control by it and the shared cut keeps them one
+    unit. At df0c96d no such line named a control: the
+    package walk read Import package dimmed while no package is chosen (A9), and New
+    workspace… and Import package… dimmed while a package job runs (A8), with nothing tied
+    saying why."""
+    from src.api.services import packages
+
+    a, b, c = _three(world["root"])
+    with ps.answering(monkeypatch, packages_listed=ps.listing([a, b, c]), previews={},
+                      facts=ps.folder()):
+        read = dp.read_import(None)
+    out = _draw(dsp.read_datasets(), dp.IMPORT_FORM, read=read)
+    assert not out["go"]["interactive"] and _text(out["foot"]) == "○ Choose a package first."
+    assert _named(out["foot"]) == [dp.GO_ID]
+    preview = ps.preview(a, root=world["root"], into="demo")
+    data = dsp.read_datasets()
+    slot = {"kind": "package_import", "noun": "A package import", "job_id": ps.IMPORT_JOB,
+            "status": "running"}
+    for problems, at in (({"package": "Its record changed."}, None),
+                         ({"name": "x"}, None), ({"runs": "y"}, None), ({"fixture": "z"}, None),
+                         ({"space": "Needs 2 GB free here."}, None), ({}, slot)):
+        usable, line = dp.import_need(preview, problems, {"target": "lab-a"}, access=OPERATOR,
+                                      slot=at, data=data)
+        assert not usable and _named(line) == [dp.GO_ID], (problems, line)
+    for problems, at in (({packages.NAME: "x"}, None), ({packages.SPACE: "Needs 1 GB."}, None),
+                         ({}, slot)):
+        usable, line = pp.export_need(problems, access=OPERATOR, slot=at, control="b")
+        assert not usable and _named(line) == ["b"], (problems, line)
+    # The bar while a package job runs: New workspace…'s line names both it shares (A8), or
+    # Import package… names its own when New workspace… is dimmed first for its own folder.
+    _new, line = bf.new_state(data, None, slot, bf.PACKAGE_JOB, OPERATOR)
+    imp, own = dp.import_state(data, slot, OPERATOR)
+    assert not imp["interactive"] and own == ""
+    unwrapped = re.sub(r'^<div class="shep-slot-line">', "", line)
+    assert _named(unwrapped) == [bf.NEW_ID, dp.IMPORT_ID]
+    no_sources = {**data, "sources_notice": {"kind": "neutral", "summary": "x",
+                                             "key": "sources_dir"}}
+    _imp, own = dp.import_state(no_sources, slot, OPERATOR)
+    assert _named(own) == [dp.IMPORT_ID]
+    exp, line = dp.export_state(data, "demo", slot, bf.DETAILS, None, OPERATOR)
+    assert not exp["interactive"]
+    assert _named(re.sub(r'^<div class="shep-slot-line">', "", line)) == [dp.EXPORT_ID]
+
+
 def test_a_package_that_is_not_complete_leads_with_why_and_one_next_step(world):
     """E.2 I5, I.12 item 27: incomplete, how many of how many, the first five paths behind
     Details then how many more, "Export it again onto the drive…"; newer, "Update this
@@ -1511,6 +1566,13 @@ def _box_findings(where, case, got):
     return found
 
 
+def _untied(line):
+    """**The broken variant TEST-VARIANT-1**: `datasets_packages._tied` without its tie, the box's
+    state line drawn as before but naming no box (no ``data-for``), so the shared cut reads it
+    as a line of its own (the review of the pilot, LR3C-R1)."""
+    return f'<div class="shep-pk-state">{line}</div>' if line else ""
+
+
 def _old_order(results_box):
     """**The broken variant**: `datasets_packages.results_box` as 36c4f4d drew it, the counts
     line before the box's state line (the state moved after the first line of the counts)."""
@@ -1545,12 +1607,10 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     one-issue footer. A box with nothing it can add, each result for its own cause (RV-C2), is
     judged by its markup (`test_the_results_box_by_case_unticked_by_default`).
 
-    The broken variant, one finding the walk must report: the box drawn in 36c4f4d's order
-    (`_old_order`, two issues): the first line under the box is the counts. (TEST-VARIANT-1, a
-    variant with the tie taken off, stays open: a stood-in head script that unties the line, or that
-    moves the content so the body's edge falls between the box and its line, is not recut by the
-    shared pass when the walk measures, so it parts the box from its line tied or not and tells
-    nothing; PLAN §7, LR3c's note.)"""
+    The broken variants, each with one finding the walk must report, under two issues: the box
+    drawn in 36c4f4d's order (`_old_order`): the first line under the box is the counts; and
+    the tie taken off (TEST-VARIANT-1, `_untied`, the review of the pilot, LR3C-R1): unticked,
+    the box is the body's last line in view and its state line under the edge."""
     from src.api.services import packages
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
@@ -1630,6 +1690,13 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
                                           stop["extra"])
             assert [form.include_results for form in sent] == [False, True, False], (issues, sent)
             assert [form.package for form in sent] == [ps.LAB_A, ps.LAB_A, lab_b], (issues, sent)
+        # The tie taken off, under two issues (TEST-VARIANT-1).
+        tied = dp._tied
+        mp.setattr(dp, "_tied", _untied)
+        broken["untied"] = {stop["tag"]: _box_findings(f"untied {stop['tag']}", stop["tag"],
+                                                       stop["extra"])
+                            for stop in walk(2, "untied", unchecked)}
+        mp.setattr(dp, "_tied", tied)
         # 36c4f4d's order, under two issues.
         mp.setattr(dp, "results_box", _old_order(dp.results_box))
         broken["old order"] = [_box_findings(f"old order {stop['tag']}", stop["tag"],
@@ -1640,6 +1707,8 @@ def test_the_results_box_says_what_it_does_beside_it_under_any_footer_in_a_brows
     assert len(broken["old order"]) == 2, broken
     for lines in broken["old order"]:
         assert any("the first line under the box is not its state" in line for line in lines), lines
+    assert any("the box is in the form's view and its state line is not" in line
+               for line in broken["untied"]["unticked"]), broken["untied"]
 
 
 #: **What the package forms keep together at a narrow window** (the walk's ``extra``): each size
@@ -1677,6 +1746,13 @@ _NARROW_JS = r"""() => {
       if (r.right > edge) { out.past.push({ words: n.data.trim().slice(0, 40), right: r.right, edge }); }
     }
   }
+  // The chosen row's mark (the accent at its first cell's side), pinned by its frame or not.
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--shep-accent)'; panel.appendChild(probe);
+  const accent = getComputedStyle(probe).color; probe.remove();
+  out.chosen = [...panel.querySelectorAll('.shep-tbl tbody tr.shep-on')].filter((tr) => tr.getClientRects().length)
+    .map((tr) => ({ words: tr.innerText.trim().slice(0, 40), pinned: !!tr.closest('[data-shep-tbl-pin]'),
+                    marked: getComputedStyle(tr.cells[0]).boxShadow.includes(accent) }));
   return out;
 }"""
 
@@ -1691,7 +1767,8 @@ def test_in_a_browser_the_package_forms_reflow_at_320_css_px(tmp_path, monkeypat
     column). The packages table keeps no column floor of its own: where its columns do not fit
     it scrolls sideways in its frame with its rows' identity in view (the shared walk's
     ``sideways-scroll``, a finding at df0c96d: the name's 9em floor took half the frame and the
-    name went out of view)."""
+    name went out of view), and the chosen row keeps its mark where the frame pins its first
+    column (the review of the pilot, LR3C-R3: the pin's hairline replaced it)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import (
         UI_RULES_UNFOCUSED,
@@ -1737,6 +1814,11 @@ def test_in_a_browser_the_package_forms_reflow_at_320_css_px(tmp_path, monkeypat
         findings += [f"{where}: {date['words']!r} broken inside" for date in got["dates"]
                      if not date["oneLine"]]
         findings += [f"{where}: past the panel's edge: {line}" for line in got["past"]]
+        findings += [f"{where}: the chosen row {row['words']!r} lost its mark (pinned "
+                     f"{row['pinned']})" for row in got["chosen"] if not row["marked"]]
+    # The chosen row in a frame that pins its first column (LR3C-R3: the pin's hairline drew
+    # over the chosen row's mark at 320 CSS px).
+    assert any(row["pinned"] for got in measured for row in got["chosen"]), measured
     assert not problems, "\n".join(problems)
     assert not findings, "\n".join(findings)
 

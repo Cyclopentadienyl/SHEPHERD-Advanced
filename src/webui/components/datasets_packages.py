@@ -289,7 +289,7 @@ def import_state(data: Mapping[str, Any], slot: Optional[Mapping[str, Any]],
     if slot:
         line = pp.slot_need(slot) if data.get("sources_notice") else ""
         return gated(pp.IMPORT, True, interactive=False), (
-            r.marked_line("neutral", line) if line else "")
+            r.marked_line("neutral", line, control=IMPORT_ID) if line else "")
     return gated(pp.IMPORT, True), ""
 
 
@@ -311,7 +311,8 @@ def export_state(data: Mapping[str, Any], name: Optional[str], slot: Optional[Ma
         return (gated(pp.EXPORT, True, interactive=False),
                 r.phrase_line(data["transfer_notice"], control=EXPORT_ID))
     if slot:
-        return gated(pp.EXPORT, True, interactive=False), bf.slot_line(slot, job, place)
+        return gated(pp.EXPORT, True, interactive=False), bf.slot_line(slot, job, place,
+                                                                       control=EXPORT_ID)
     return gated(pp.EXPORT, True), ""
 
 
@@ -716,30 +717,34 @@ def import_need(preview: Any, problems: Mapping[str, str], values: Mapping[str, 
     changed since it was shown; the name ("Name the workspace first." / "Choose a new name
     first." / "Correct the name first."); another run of its name here; a fixture that
     differs; nothing to add; the room where the workspaces are; the data slot's need."""
+    def need(words: str) -> Tuple[bool, str]:
+        """Dimmed, its need line beside it naming it (``data-for``)."""
+        return False, r.marked_line("neutral", words, control=GO_ID)
+
     if not access.get("allowed"):
         return False, r.phrase_line("d8", control=GO_ID, lock=True)
     if problems.get(packages.WORKSPACES_ROOT) and data.get("notice"):
         return False, r.phrase_line(data["notice"], control=GO_ID)
     if problems.get(packages.PACKAGE):
-        return False, r.marked_line("neutral", r.need_words(problems[packages.PACKAGE]))
+        return need(r.need_words(problems[packages.PACKAGE]))
     if problems.get(packages.NAME):
         name = str(values.get("target") or "")
         words = ("name the workspace first" if not name
                  else "choose a new name first" if "Choose a new name" in problems[packages.NAME]
                  else "correct the name first")
-        return False, r.marked_line("neutral", r.need_words(words))
+        return need(r.need_words(words))
     if problems.get(packages.RUNS):
-        return False, r.marked_line("neutral", r.need_words("another run of this name is here"))
+        return need(r.need_words("another run of this name is here"))
     if problems.get(packages.FIXTURE):
-        return False, r.marked_line("neutral", r.need_words(
+        return need(r.need_words(
             f"its gene fixture differs from {preview.into}'s"))
     for key in (packages.HERE, packages.SPACE, packages.TRANSFER):
         if problems.get(key):
-            return False, r.marked_line("neutral", r.need_words(problems[key]))
+            return need(r.need_words(problems[key]))
     if slot:
-        return False, r.marked_line("neutral", pp.slot_need(slot))
+        return need(pp.slot_need(slot))
     if problems:
-        return False, r.marked_line("neutral", r.need_words(next(iter(problems.values()))))
+        return need(r.need_words(next(iter(problems.values()))))
     return True, ""
 
 
@@ -976,7 +981,7 @@ def draw(view: Any, data: Mapping[str, Any], place: Any, job: Optional[Mapping[s
                          else read.get("problem") or NOT_LISTED_NOW)
                 lead += LOOK_AGAIN_LINE
             foot = (r.phrase_line("d8", control=GO_ID, lock=True) if not allowed
-                    else r.marked_line("neutral", r.need_words(first)))
+                    else r.marked_line("neutral", r.need_words(first), control=GO_ID))
         go = {"visible": listed, "variant": "secondary" if again and not pp.retry_primary(job)
               else "primary",
               **gated(pp.IMPORT_AGAIN if again else pp.IMPORT_GO, allowed, interactive=usable)}
@@ -1613,7 +1618,8 @@ PAGE_CSS = f"""
 /* The packages: a title with Look again (or Choose another) at its row's end, then the
    single-select table (the workspaces table's row pattern), on the form's one content edge. Its
    columns keep no floor of their own (LR3c): the shared frame (`FIT`) drops Size first and the
-   name and Holds wrap, so at 320 CSS px the table reflows in its panel. */
+   name and Holds wrap; where they still do not fit (320 CSS px) the table scrolls sideways in its
+   frame with its rows' names pinned. */
 .shep-pk-listhd {{ display: flex; align-items: baseline; justify-content: space-between; gap: var(--shep-space-3); }}
 .shep-pk-listhd > h3 {{ margin: 0; }}
 {_PAGE} .shep-pk-form .shep-tbl-wrap {{ margin: var(--shep-space-2) 0 0; }}

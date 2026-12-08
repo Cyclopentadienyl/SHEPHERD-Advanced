@@ -2577,12 +2577,14 @@ _SHELL_JS = r"""
   // **R-WHY, a dimmed control's reason** (`renderers.reason_phrase`): an element that says why
   // controls are dimmed names them by id (data-for: a phrase beside them, or the cause's own
   // notice in the same bar); each such control is described by it (aria-describedby), by every
-  // element that names it, and a description whose element is gone is taken back.
+  // element that names it, and a description whose element is gone is taken back. A need line in
+  // the page's words beside them (`renderers.marked_line`'s `control`) names them the same way.
   // Its ids are merged with the field help's (`help.DESCRIBED_BY_JS`): each script adds and
   // takes back only its own, so a dimmed field with a ⓘ keeps its info line, its help text and
   // its phrase.
 __DESCRIBED_BY__
-  var BY = 'data-shep-why-by', WHY_FOR = 'button.shep-why[data-for], .shep-nb[data-for]';
+  var BY = 'data-shep-why-by';
+  var WHY_FOR = 'button.shep-why[data-for], .shep-nb[data-for], .shep-reason[data-for]';
   function describeDimmed() {
     var want = {}, done = [];
     var els = document.querySelectorAll(WHY_FOR);
