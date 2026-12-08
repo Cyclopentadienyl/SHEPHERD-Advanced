@@ -2079,9 +2079,26 @@ LOOK_JS = r"""
     // browser draws it, ``appearance`` not ``none``).
     const TARGETS = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], '
       + '[role=radio], [role=checkbox], [role=switch], [role=link]';
+    // A target its own region scrolls wholly out of view (past the padding box of an ancestor that
+    // clips or scrolls it; the page's own scroll is not one) is no target where its box lies: its
+    // box there is under what the region's edge shows instead (the integration of LR2c/d/g,
+    // 2026-12-08: Test's "Register when the run ends", below the Run region's edge at 1280 x 640,
+    // "met" the foot's Start phrase drawn where its box lay). Brought into view it is a stop's own.
+    const scrolledOut = (e) => {
+      const r = e.getBoundingClientRect();
+      for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.display === 'contents') { continue; }
+        const q = padOf(a);
+        if ((s.overflowY !== 'visible' && (r.bottom <= q.top || r.top >= q.bottom))
+            || (s.overflowX !== 'visible' && (r.right <= q.left || r.left >= q.right))) { return true; }
+        if (s.position === 'fixed') { break; }
+      }
+      return false;
+    };
     const tset = new Set();
     for (const t of scope.querySelectorAll(TARGETS)) {
-      if (t.closest(SKIP) || !visible(t) || !drawn(t) || off(t) || underLayer(t)) { continue; }
+      if (t.closest(SKIP) || !visible(t) || !drawn(t) || off(t) || underLayer(t) || scrolledOut(t)) { continue; }
       const lab = t.matches('input[type=checkbox], input[type=radio]') ? t.closest('label') : null;
       tset.add(lab || t);
     }

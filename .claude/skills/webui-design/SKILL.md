@@ -785,7 +785,8 @@ control between, seen with it when either is brought into view, its phrase point
 (a folded fact one activation away, its toggle drawn), next-step (a primary action and its line seen together when either
 is brought into view), scroll-relation (each region scrolled by real keys and the wheel, Tab leaving it, no sideways
 frame in another), LR1d's (hint-order: any control's drawn hint next to it in reading order; target-size: WCAG 2.5.8
-with its exceptions, spacing, an equivalent control, inline, the browser's own; toggle-keeps and reflow-keeps: a fold,
+with its exceptions, spacing, an equivalent control, inline, the browser's own, and no target where its own region
+has scrolled it out of view; toggle-keeps and reflow-keeps: a fold,
 a Details toggle or a window's change keeps input, selection and focus, by real clicks and resizes; sliver: no line
 shown by less than half above a region's edge with its ink, under the fade or the edge cue alike; unsafe-output: no
 exception's text or server path in the page's text, folded or not; punct-split: no number parted at its own

@@ -8337,6 +8337,7 @@ __TAB_WALK__
       <div class="shep-panel" id="qa" style="left: 0; top: 50px; height: 700px">
         <div style="display: flex; align-items: center"><button type="button" class="tiny" id="ts2-icon" aria-label="Info"></button><button type="button" id="ts2-long" style="margin-left: 2px; width: 100px; height: 20px; padding: 0; border: 1px solid #666">Show more</button></div>
         <div style="display: flex; align-items: center; margin-top: 16px"><button type="button" class="tiny" id="ts2-clear" aria-label="Help"></button><button type="button" id="ts2-far" style="margin-left: 16px; width: 100px; height: 20px; padding: 0; border: 1px solid #666">Show all</button></div>
+        <div style="margin-top: 16px"><div style="height: 40px; overflow-y: auto"><div style="height: 48px"></div><button type="button" class="tiny" id="ts2-hidden" aria-label="Register"></button></div><button type="button" class="tiny" id="ts2-foot" aria-label="Start"></button></div>
         <p id="us2-token" style="margin-top: 16px">Saved to ${RENDERED.token}.</p>
         <p id="us2-literal">${RENDERED.literal}</p>
         <p id="us2-allowed">Workspaces folder: ${RENDERED.allowed}</p>
@@ -8606,7 +8607,10 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
 
     - ``target-size`` (WCAG 2.5.8's spacing): a 16 px button whose 24 px circle reaches 2 px into a
       small long target's box is found (``#ts2-icon``: only the two circles were compared, their
-      centres 60 px apart); one 16 px clear of its neighbour passes (``#ts2-clear``);
+      centres 60 px apart); one 16 px clear of its neighbour passes (``#ts2-clear``); a target its
+      region scrolls wholly out of view is none where its box lies, and the foot's target drawn
+      there passes (``#ts2-hidden`` under ``#ts2-foot``: the integration of LR2c/d/g, Test's
+      "Register when the run ends" below the Run region's edge read as meeting the Start phrase);
     - ``unsafe-output``: a server path under a hyphenated root drawn as the renderers draw it, by
       `renderers.token_html` (``#us2-token``) and in a sentence by `literal_html` (``#us2-literal``),
       is found (one text node at a time never held the root whole); an allowed folder drawn by
@@ -8654,6 +8658,7 @@ def test_the_reviews_gate_rules_find_what_is_broken_and_pass_what_is_usable(lr1d
 
     assert [t for t in rel["targets"] if t.startswith("#ts2-icon")], rel["targets"]
     assert not [t for t in rel["targets"] if t.startswith("#ts2-clear")], rel["targets"]
+    assert not [t for t in rel["targets"] if t.startswith(("#ts2-hidden", "#ts2-foot"))], rel["targets"]
     assert hits(unsafe, "#us2-token") and hits(unsafe, "#us2-literal"), unsafe
     assert [u for u in hits(unsafe, "#us2-token") if "job-7.json" in u], unsafe
     assert not hits(unsafe, "#us2-allowed"), unsafe
