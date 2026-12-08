@@ -1225,12 +1225,15 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     await page.setViewportSize({ width, height: 800 });
     await page.waitForTimeout(800);
     out[width] = await page.evaluate(() => {
+      // The area switch's tabs and Settings as drawn, or, where the header has no room for them,
+      // the compact navigation's control that stands for them (LR2i): a part hidden is no part.
+      const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible';
       const ids = ['shep-tab-clinical-button', 'shep-tab-research-button',
-                   'shep-tab-settings-button'];
+                   'shep-tab-settings-button', 'shep-cnav-btn'];
       const tabs = {};
       for (const id of ids) {
         const el = document.getElementById(id);
-        if (!el) { tabs[id] = null; continue; }
+        if (!shown(el)) { continue; }
         const r = el.getBoundingClientRect();
         const points = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3],
                         [r.right - 3, r.top + 3], [r.left + 3, r.bottom - 3],
@@ -1250,15 +1253,24 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
                // Settings, the chips), not the page under it, whose own content may need more
                // width than the window (Diagnosis at 320: its step, LR4; LR2G-CUT-1).
                headerRight: Math.max(...[...document.querySelectorAll(
-                 '#shep-brand, #shep-brand *, #shep-nav > .tab-wrapper, #shep-nav > .tab-wrapper *, #shep-chips, #shep-chips *')]
-                 .filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect().right)),
+                 '#shep-brand, #shep-brand *, #shep-nav > .tab-wrapper, #shep-nav > .tab-wrapper *, #shep-chips, #shep-chips *, '
+                 + '#shep-cnav, #shep-cnav *')]
+                 .filter((e) => shown(e) && !e.closest('[hidden]')
+                   && !(getComputedStyle(e).position === 'absolute' && getComputedStyle(e).clip !== 'auto'))
+                 .map((e) => e.getBoundingClientRect().right)),
                chips: document.querySelector('#shep-chips .shep-chips').childElementCount, tabs,
+               // Each chip's box, and every pair of chips drawn over each other.
                edges: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
                  const r = c.getBoundingClientRect(); return [r.left, r.right]; }),
-               // Each chip: its line, and its words whole or ended at the chip's own cap.
+               overChips: (() => { const cs = [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => c.getBoundingClientRect());
+                 return cs.some((a, i) => cs.slice(i + 1).some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+                   && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)); })(),
+               // Each chip's words as drawn (its whole words, or its short words in the compact form,
+               // LR2i): whole, or ended at the chip's own cap.
                chipWords: [...document.querySelectorAll('#shep-chips .shep-chip')].map((c) => {
-                 const r = c.getBoundingClientRect(), t = c.querySelector('.shep-chip-text');
-                 return { top: Math.round(r.top), whole: !t || t.scrollWidth <= t.clientWidth + 1,
+                 const short = c.querySelector('.shep-chip-short');
+                 const t = shown(short) ? short : c.querySelector('.shep-chip-text');
+                 return { whole: !t || t.scrollWidth <= t.clientWidth + 1,
                           capped: !!t && t.clientWidth >= parseFloat(getComputedStyle(t).maxWidth) - 1 }; }),
                frame: document.querySelector('gradio-app').getBoundingClientRect().width };
     });
@@ -1277,10 +1289,11 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     await page.waitForTimeout(800);
     out.research[width] = await page.evaluate(() => {
       const row = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
+      const btn = document.getElementById('shep-cnav-btn');
       const tabs = [...row.querySelectorAll(':scope > button[role="tab"]')]
-        .filter((t) => t.getClientRects().length > 0);
+        .filter((t) => t.getClientRects().length > 0 && getComputedStyle(t).visibility === 'visible');
       const edge = row.getBoundingClientRect().left + row.clientLeft + parseFloat(getComputedStyle(row).paddingLeft);
-      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [];
+      const lines = [], seps = [], lineStarts = [], gaps = [], inGroup = [], clear = [];
       let lineTop = null;
       tabs.forEach((t, i) => {
         const r = t.getBoundingClientRect(), starts = lineTop === null || r.top >= lineTop + r.height / 2;
@@ -1291,12 +1304,21 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
           seps.push({ tab: t.textContent.trim(), starts });
         }
         if (i > 0 && !starts) {
-          const gap = r.left - tabs[i - 1].getBoundingClientRect().right;
-          if (['Training', 'Test'].includes(t.textContent.trim())) { gaps.push(gap); }
+          const prev = tabs[i - 1].getBoundingClientRect().right, gap = r.left - prev;
+          if (['Training', 'Test'].includes(t.textContent.trim())) {
+            gaps.push(gap);
+            // The separator drawn in that gap: the room it leaves on each side, to the tab before
+            // it and to its group's first tab (its box from its computed offset and width).
+            if (before.content !== 'none' && before.display !== 'none' && parseFloat(before.width) > 0) {
+              const x = r.left + t.clientLeft + parseFloat(before.left);
+              clear.push([x - prev, r.left - (x + parseFloat(before.width))]);
+            }
+          }
           else if (['Fine-tune', 'Models'].includes(t.textContent.trim())) { inGroup.push(gap); }
         }
       });
-      return { lines, seps, lineStarts, gaps, inGroup };
+      return { lines, seps, lineStarts, gaps, inGroup, clear,
+               compact: !!btn && btn.getClientRects().length > 0 && getComputedStyle(btn).visibility === 'visible' };
     });
   }
   console.log(JSON.stringify(out));
@@ -1306,32 +1328,28 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
 
 
 def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
-    """B5 review: the chips' line was pinned only as source text. In a real
-    browser (Node and Playwright, skipped without), the dashboard mounted as
-    the service mounts it (`app.mount_options`: its CSS and head script), its
-    GPU chip as wide as its cap (a long holder record): at 1850 px the
-    header is one line; at the display floor's 1280 (and 1366) the chips and
-    Settings go onto a second line; a landscape window under the display
-    floor's width stacks at its own width (1024; R-ARR, the owner's D11 of
-    2026-11-24), and so does every window under it, 800, 640 and 320 CSS px
-    included (LR2g: 800 was drawn as at the stacked floor, 864). At each, each
-    area tab is what ``document.elementsFromPoint`` finds first at its centre
-    and corners, the chips never over it, and nothing of the header lies past the window
-    (the page under it, Diagnosis, scrolls sideways at 320 by what its own inputs need: its
-    step, LR4; the review of lane G, LR2G-CUT-1);
-    every chip is inside the frame, its words whole or ended at its own cap
-    (the titled ellipsis), and the chips share one line while their line holds
-    them beside Settings; at 320 their line cannot (LR2g's ``shep-chips-alone``:
-    the chips take the line whole, one under another, Settings under them, and
-    a chip's words longer than the line wrap inside it, where the operator
-    chip's were first cut to an ellipsis short of its cap), and the brand takes
-    a line of its own above the area switch. **The research tabs' separators**
-    (the skill's §3; the design review of LR2, DR-3, 2026-12-08): drawn only
-    while the tabs sit on one line, so at 320, where the row wraps, no line
-    starts with one ("│ Test Models" under "Datasets │ Training Fine-tune" at
-    b4a9b9b), and two groups on one line keep their gap; every line starts on
-    the row's edge (the recheck of the integration, RC-DR3-1: the gap was the
-    later group's leading margin, so "Test" started its line 20 px in)."""
+    """B5 review: the chips' line was pinned only as source text. In a real browser (Node and
+    Playwright, skipped without), the dashboard mounted as the service mounts it
+    (`app.mount_options`: its CSS and head script), its GPU chip as wide as its cap (a long holder
+    record), at 1850 to 320 CSS px wide and 800 tall: at each width every part of the header that
+    switches the area (the area switch's tabs and Settings, all three, or, where the header has no
+    room for them, the compact navigation's control that stands for them, LR2i) is drawn and is what
+    ``document.elementsFromPoint`` finds first at its centre and corners (nothing of the header
+    over it); nothing of the header lies past the window (the page under it, Diagnosis, scrolls
+    sideways at 320 by what its own inputs need: its step, LR4; LR2G-CUT-1); every chip is inside
+    the frame, no chip drawn over another, and its words as drawn (its whole words, or its short
+    words in the compact form) whole or ended at its own cap (the titled ellipsis). **The research
+    tabs' groups** (the skill's §3; DR-3, RC-DR3-1, 2026-12-08), wherever the tabs are drawn: no
+    group separator starts a line, every line starts on the row's edge, and a group stands apart
+    from the one before it on its line by more than two tabs of one group do, its separator drawn
+    inside the gap with at least a group's own gap clear on each side; at the owner's
+    window the groups are drawn apart. Where the tabs are not drawn, the compact control is.
+
+    (LR2i, 2026-12-08: the arrangement this test pinned, the header wrapped at 1280 and on one
+    line at 1850, the brand beside the switch, the chips alone at 320 and on one line elsewhere,
+    the research tabs on two lines at 320 and the separators counted, are the browser's to choose
+    and visual review's to judge (LR-S2's test rule); what they protected is held above as
+    relations.)"""
     import subprocess
 
     from src.webui.app import create_gradio_app, mount_options
@@ -1351,27 +1369,30 @@ def test_no_header_element_covers_a_tab_at_any_width(tmp_path):
     assert result.returncode == 0, result.stderr
     seen = json.loads(result.stdout)
     research = seen.pop("research")
-    assert len(research["320"]["lines"]) > 1 and len(research["1850"]["lines"]) == 1, research
+    assert research["1850"]["lines"] and research["1850"]["gaps"] and research["1850"]["clear"], research["1850"]
     for width, tabs in research.items():
+        if not tabs["lines"]:
+            assert tabs["compact"], (width, "neither the research tabs nor the compact control drawn")
+            continue
         assert not [sep for sep in tabs["seps"] if sep["starts"]], (width, tabs)
-        assert len(tabs["seps"]) == (2 if len(tabs["lines"]) == 1 else 0), (width, tabs)
         assert max(tabs["lineStarts"]) - min(tabs["lineStarts"]) <= 1, (width, tabs)
-        if len(tabs["lines"]) == 1:
-            assert len(tabs["gaps"]) == 2 and len(tabs["inGroup"]) == 2, (width, tabs)
-        assert all(gap >= max(tabs["inGroup"] or [0]) + 19 for gap in tabs["gaps"]), (width, tabs)
-    assert seen["1280"]["wrapped"] is True and seen["1850"]["wrapped"] is False
-    assert seen["1850"]["beside"] is True and seen["320"]["beside"] is False
-    assert seen["320"]["alone"] is True and not any(seen[w]["alone"] for w in ("1850", "1366", "1280")), seen
+        assert all(gap > max(tabs["inGroup"] or [0]) for gap in tabs["gaps"]), (width, tabs)
+        # A separator drawn stands inside its gap, with at least a group's own gap clear on each
+        # side, so the groups are set apart by more than the line itself (the review's N-TEST-1).
+        assert all(min(sides) > 0 and min(sides) >= max(tabs["inGroup"] or [0]) for sides in tabs["clear"]), (width, tabs)
     for width, facts in seen.items():
         assert facts["chips"] > 0, width
         assert abs(facts["frame"] - int(width)) <= 1, (width, facts["frame"])
         assert facts["headerRight"] <= int(width) + 1, (width, facts["headerRight"], facts["overX"])
+        # Every area's switch drawn (Diagnosis, Research and Settings), or the compact control that
+        # stands for all of them (the review's N-TEST-1: one drawn part used to be enough).
+        area = {"shep-tab-clinical-button", "shep-tab-research-button", "shep-tab-settings-button"}
+        assert "shep-cnav-btn" in facts["tabs"] or area <= set(facts["tabs"]), (width, sorted(facts["tabs"]))
         for tab, covered in facts["tabs"].items():
             assert covered == [], (width, tab, covered)
         for left, right in facts["edges"]:
             assert 0 <= left and right <= facts["frame"], (width, facts["edges"])
-        if not facts["alone"]:
-            assert len({chip["top"] for chip in facts["chipWords"]}) == 1, (width, facts["chipWords"])
+        assert not facts["overChips"], (width, facts["edges"])
         for chip in facts["chipWords"]:
             assert chip["whole"] or chip["capped"], (width, chip)
 
@@ -3983,10 +4004,11 @@ def _page_shell_js():
     A placeholder left unfilled is an error, never a page that runs on a wrong name
     (`test_the_test_pages_shell_script_fills_every_placeholder`)."""
     from src.webui import style
-    from src.webui.components.help import DESCRIBED_BY_JS
+    from src.webui.components.help import DESCRIBED_BY_JS, as_json_for_script
 
     script = (shell._SHELL_JS.replace("__TITLES__", "{}").replace("__RESEARCH_LABEL__", '""')
               .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
+              .replace("__NAV__", as_json_for_script(shell.COMPACT_NAV))
               .replace("__LAYOUT__", style.LAYOUT_ATTR).replace("__SHORT__", style.SHORT_ATTR)
               .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
               .replace("__FLOOR_W__", "1280")
@@ -4225,95 +4247,93 @@ def test_a_region_ends_in_the_gap_above_a_title_whose_controls_are_all_under_its
     assert fixed["scrolled"]["height"] == fixed["height"] == fixed["back"]["height"], fixed
 
 
-#: **H01: a cut band's chevron and its room given back** (the owner's direction of 2026-11-28),
-#: on a page of its own with the shell's style sheet and head script: stand-in panels (a region over
-#: a docked footer, as `_LONE_TITLE_JS`'s) whose region gets a cut of 99 px (``ch-big``, a heading,
-#: a label and an empty box under the edge), 14 px (``ch-least``) and 13 px (``ch-small``), a label
-#: that far over the edge (the least band that holds the chevron, 14 px at the tokens of 2026-11-28,
-#: and one pixel under it), 23 px (``ch-focus``, ``ch-resize``), none (``ch-fits``: it fits), and 9 px
-#: over content that runs only 2 px past the region's whole height (``ch-edge2``: a box that starts
-#: in the gap). What the page
-#: draws in a band is read from its pixels (a screenshot of the band, decoded by the page's own
-#: image decoder): the chevron's ink, its box, inside the band and centred on it, or none. Each act
-#: is the reader's: a wheel over the region, a script's scroll, a Tab press onto a field under its
-#: edge, a scroll to its end (the room left to scroll smaller than its cut), a resize while
-#: scrolled, its content emptied, its panel grown, and a scroll back to the top by way of 1 px. The
-#: cut's attribute is counted over 20 frames after a release (a flicker loop would toggle it again)
-#: and on that way back (H01's review, R2: measured 1 px up from its top, the cut came out 1 px more
-#: at 1 px and was set again at 0).
-_CHEVRON_JS = r"""
+#: **A region's scroll cue is its own edge, and its cut is given back as it scrolls** (LR-S2 §3, the
+#: owner's second supplement of 2026-12-08: no row of height is reserved for a cue, no chevron is
+#: required, the cue reflects the real state and covers no text in use, no control and no focus;
+#: LR2j), on a page of its own with the shell's style sheet and head script: stand-in panels (a
+#: region over a docked footer, as `_LONE_TITLE_JS`'s), each region keeping the shared room under
+#: what it brings into view (``scroll-padding-bottom: var(--shep-caret-room)``, the rule every
+#: region in a panel has, `style.SHELL_CSS`). Regions whose edge would end at a lone title
+#: (``cu-big``: a heading, a label and an empty box under the edge), over a field box starting in
+#: the gap (``cu-small``, ``cu-focus``, ``cu-resize``), with content only 2 px past the region's whole
+#: height (``cu-edge2``), with their edge in their text (``cu-fade``: H01's DR-9 case, no cut at
+#: all), that fit (``cu-fits``), with a disclosure that opens and closes (``cu-toggle``), with a
+#: button to scroll by keys (``cu-keys``), and whose content is emptied (``cu-empty``) or whose panel
+#: grows (``cu-grow``). What the page draws in the room a cut gives up is read from its pixels (a
+#: screenshot decoded by the page's own image decoder). Each act is the reader's: a wheel, a
+#: script's scroll, a Tab press onto a field under the edge, the keys (Page Down, End), a scroll to
+#: the end, a resize while scrolled, a toggle, a content swap, a panel grown, a scroll back to the
+#: top by way of 1 px. Then a region under the browser's own text setting at 32 px (Chromium's
+#: full build reads it from the profile, as LR1e's walk does; ``cu-text``, its type in rem as the
+#: app's): the Tab through its controls.
+_CUE_EDGE_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+const fs = require('fs');
 (async () => {
-  const [css, js] = [process.argv[2], process.argv[3]].map((p) => require('fs').readFileSync(p, 'utf8'));
+  const [css, js, profile, sock] = [fs.readFileSync(process.argv[2], 'utf8'), fs.readFileSync(process.argv[3], 'utf8'), process.argv[4], process.argv[5]];
   const browser = await ENGINE.launch();
-  const page = await (await browser.newContext({ viewport: { width: 1700, height: 1420 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 1700, height: 1780 } })).newPage();
   const lines = (n) => Array.from({ length: n }, (_, i) => `<p class="lt-line" style="margin: 0; line-height: 20px">Line ${i} of the form.</p>`).join('');
   const panel = (id, left, top, body, height = 300) => `
     <div class="lt-panel" id="${id}-panel" style="position: absolute; left: ${left}px; top: ${top}px; width: 520px; height: ${height}px; display: flex; flex-direction: column; background: #fff">
-      <div class="lt-bd" id="${id}" style="flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 16px">${body}</div>
+      <div class="lt-bd" id="${id}" style="flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 16px; scroll-padding-bottom: var(--shep-caret-room)">${body}</div>
       <div class="lt-ft" id="${id}-ft" style="flex: 0 0 auto; height: 60px; border-top: 1px solid #ccc"><button type="button">Start</button></div></div>`;
   const field = (label) => `<div class="block" style="margin-top: 16px; background: #fff"><span data-testid="block-info" style="display: block; margin-bottom: 10px; line-height: 20px">${label}</span><input type="text" style="display: block; height: 36px"></div>`;
   const boxed = (label) => `<div class="block" style="margin-top: 16px; background: #fff"><span data-testid="block-info" style="display: block; margin-bottom: 4px; line-height: 20px">${label}</span><input type="text" style="display: block; box-sizing: border-box; height: 44px"></div>`;
   const heavy = lines(6) + '<h3 style="margin: 20px 0 0; line-height: 24px">Run</h3>' + boxed('Run name') + lines(10);
   await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body style="margin: 0; font: 15px/20px sans-serif; background: #f3f4f7">
-    ${panel('ch-big', 20, 20, heavy)}
-    ${panel('ch-small', 560, 20, lines(10) + '<div style="height: 10px"></div>' + field('Device') + lines(10))}
-    ${panel('ch-fits', 1100, 20, lines(5))}
-    ${panel('ch-edge2', 20, 360, lines(11) + '<div style="height: 10px"></div><div class="block" style="height: 11px; background: #fff"></div>')}
-    <button type="button" id="ch-before" style="position: absolute; left: 560px; top: 330px">Before</button>
-    ${panel('ch-focus', 560, 360, lines(10) + field('Device') + lines(10))}
-    ${panel('ch-resize', 1100, 360, lines(10) + field('Device') + lines(10))}
-    ${panel('ch-twin', 20, 720, lines(10) + field('Device') + lines(10), 330)}
-    ${panel('ch-empty', 560, 720, heavy)}
-    ${panel('ch-grow', 1100, 720, heavy)}
-    ${panel('ch-least', 20, 1080, lines(10) + '<div style="height: 9px"></div>' + field('Device') + lines(10))}
+    ${panel('cu-big', 20, 20, heavy)}
+    ${panel('cu-small', 560, 20, lines(10) + '<div style="height: 10px"></div>' + field('Device') + lines(10))}
+    ${panel('cu-fits', 1100, 20, lines(5))}
+    ${panel('cu-edge2', 20, 360, lines(11) + '<div style="height: 10px"></div><div class="block" style="height: 11px; background: #fff"></div>')}
+    <button type="button" id="cu-before" style="position: absolute; left: 560px; top: 330px">Before</button>
+    ${panel('cu-focus', 560, 360, lines(10) + field('Device') + lines(10))}
+    ${panel('cu-resize', 1100, 360, lines(10) + field('Device') + lines(10))}
+    ${panel('cu-twin', 20, 720, lines(10) + field('Device') + lines(10), 330)}
+    ${panel('cu-empty', 560, 720, heavy)}
+    ${panel('cu-grow', 1100, 720, heavy)}
+    ${panel('cu-fade', 20, 1080, lines(30))}
+    ${panel('cu-toggle', 560, 1080, lines(4) + '<details id="cu-more"><summary>More</summary>' + lines(30) + '</details>')}
+    ${panel('cu-keys', 1100, 1080, '<button type="button" id="cu-key">Top</button>' + lines(30))}
+    ${panel('cu-ctl', 20, 1440, lines(10) + '<button type="button" style="display: block; height: 24px">Reset</button>' + lines(10))}
+    ${panel('cu-cutb', 560, 1440, lines(11) + '<button type="button" style="display: block; height: 30px">What each does</button>' + lines(10))}
+    ${panel('cu-note', 1100, 1440, lines(8) + '<div style="height: 10px"></div><fieldset class="block" style="margin: 0; padding: 0; border: 0"><span data-testid="block-info" style="display: block; line-height: 20px">Device</span><div style="line-height: 20px"><label><input type="radio" name="cu-dev" checked> auto</label> <label><input type="radio" name="cu-dev"> cpu</label></div><div class="info-text" style="line-height: 20px">No device here: auto is refused.<br>Choose cpu.</div></fieldset>' + lines(10))}
     <script>${js}</script></body></html>`);
   const nodes = () => page.evaluate(() => document.getElementsByTagName('*').length);
   const before = await nodes();
   const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const pass = async () => { await page.evaluate(() => window.ShepShell.update()); await frames(); await frames(); };
   await pass();
-  // The region, its band's box and the chevron the pass placed (from its box's layers).
+  // The region as drawn: its cut, its cue (more below, the fade's length its mask uses, the edge
+  // cue), its box, the footer under it, and the layers of the box it lies in.
   const read = (id) => page.evaluate((id) => {
-    const el = document.getElementById(id), host = el.parentElement, r = el.getBoundingClientRect(), hs = getComputedStyle(host);
-    const root = getComputedStyle(document.documentElement), ft = document.getElementById(id + '-ft').getBoundingClientRect();
-    const out = { cut: el.getAttribute('data-shep-more-cut'), mark: el.hasAttribute('data-shep-more-chevron'),
-                  host: host.hasAttribute('data-shep-more-host'), image: hs.backgroundImage, more: el.hasAttribute('data-shep-more'),
-                  height: el.clientHeight, margin: getComputedStyle(el).marginBottom, scrollTop: el.scrollTop,
-                  max: el.scrollHeight - el.clientHeight, left: r.left, right: r.right, bottom: r.bottom, ft: ft.top,
-                  docked: Math.abs(ft.bottom - document.getElementById(id + '-panel').getBoundingClientRect().bottom) <= 1,
-                  w: parseFloat(root.getPropertyValue('--shep-more-mark-w')), h: parseFloat(root.getPropertyValue('--shep-more-mark-h')),
-                  gap: parseFloat(root.getPropertyValue('--shep-more-gap')) };
-    if (out.host) {
-      const [x, y] = hs.backgroundPosition.split(',')[0].trim().split(/\s+/).map(parseFloat), q = host.getBoundingClientRect();
-      const left = q.left + host.clientLeft + x - host.scrollLeft, top = q.top + host.clientTop + y - host.scrollTop;
-      out.chevron = [left, top, left + out.w, top + out.h];
-      const hit = document.elementFromPoint(left + out.w / 2, top + out.h / 2);
-      out.hit = hit === host;
-    }
-    return out;
+    const el = document.getElementById(id), host = el.parentElement, r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    const ft = document.getElementById(id + '-ft').getBoundingClientRect();
+    return { cut: el.getAttribute('data-shep-more-cut'), more: el.hasAttribute('data-shep-more'), edge: el.hasAttribute('data-shep-more-edge'),
+             fade: parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0,
+             mask: s.webkitMaskImage && s.webkitMaskImage !== 'none', shadow: /inset/.test(s.boxShadow),
+             hostImage: getComputedStyle(host).backgroundImage, height: el.clientHeight, margin: s.marginBottom,
+             scrollTop: el.scrollTop, max: el.scrollHeight - el.clientHeight, left: r.left, right: r.right,
+             bottom: r.bottom, ft: ft.top, scrollbar: s.scrollbarWidth,
+             docked: Math.abs(ft.bottom - document.getElementById(id + '-panel').getBoundingClientRect().bottom) <= 1 };
   }, id);
-  // The ink drawn in a box of the page (pixels darker than 200 in every channel): how many, and
-  // their box in page px.
+  // The ink drawn in a box of the page (pixels darker than 200 in every channel): how many.
   const ink = async (x0, y0, x1, y1) => {
-    const clip = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-    const png = (await page.screenshot({ clip })).toString('base64');
-    return page.evaluate(async ([png, x0, y0]) => {
+    if (y1 - y0 < 1) { return { n: 0 }; }
+    const png = (await page.screenshot({ clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } })).toString('base64');
+    return page.evaluate(async (png) => {
       const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
       const g = c.getContext('2d'); g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data;
-      let n = 0, a = Infinity, b = Infinity, p = -Infinity, q = -Infinity;
-      for (let y = 0; y < c.height; y++) { for (let x = 0; x < c.width; x++) {
-        const i = 4 * (y * c.width + x);
-        if (d[i] < 200 && d[i + 1] < 200 && d[i + 2] < 200) { n += 1; a = Math.min(a, x); b = Math.min(b, y); p = Math.max(p, x + 1); q = Math.max(q, y + 1); }
-      } }
-      return { n, box: n ? [x0 + a, y0 + b, x0 + p, y0 + q] : null };
-    }, [png, x0, y0]);
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) { if (d[i] < 200 && d[i + 1] < 200 && d[i + 2] < 200) { n += 1; } }
+      return { n };
+    }, png);
   };
+  // The room a cut gives up: under the region's edge, its cut tall and the region's width.
   const band = async (id) => { const s = await read(id); return ink(s.left, s.bottom, s.right, s.bottom + (parseFloat(s.cut) || 0)); };
   const scroll = async (id, top) => { await page.evaluate(([id, top]) => { document.getElementById(id).scrollTop = top; }, [id, top]); await frames(); await frames(); };
-  // The cut's attribute set or removed over 20 frames after `act`.
   const toggles = async (id, act) => {
     await page.evaluate((id) => { window.__toggles = 0;
       window.__mo = new MutationObserver((rs) => { window.__toggles += rs.length; });
@@ -4322,113 +4342,232 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
     await page.evaluate(() => new Promise((done) => { let k = 0; const f = () => { k += 1; if (k < 20) { requestAnimationFrame(f); } else { done(); } }; requestAnimationFrame(f); }));
     return page.evaluate(() => { window.__mo.disconnect(); return window.__toggles; });
   };
+  // The focused control against its region's cue: its box (a text box's first line) whole in the
+  // region's view and wholly above where the cue starts (the fade's length, or the edge cue's
+  // shadow), and what the browser hits at its middle.
+  const focusRead = (id) => page.evaluate((id) => {
+    const el = document.getElementById(id), a = document.activeElement, r = el.getBoundingClientRect();
+    const top = r.top + el.clientTop, edge = top + el.clientHeight, q = a.getBoundingClientRect();
+    const fade = parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
+    // The cue's reach read from the page (Q-TEST-2 of LR2j's review): the fade's length the pass
+    // set, or the edge cue's inset shadow's offset.
+    const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+    const cue = !el.hasAttribute('data-shep-more') ? edge : el.hasAttribute('data-shep-more-edge') ? edge - shadow(el) : edge - fade;
+    const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    return { inRegion: el.contains(a) && a !== document.body, tag: a.tagName, top: q.top, bottom: q.bottom, view: [top, edge], cue,
+             hit: hit === a || a.contains(hit) };
+  }, id);
+  // What a region's cue would cover at its state (LR-S2 §3): each control (a button, a field) and
+  // each line of a field's own words (its label, its note) in its view, those its fade reaches
+  // into (the fade is a mask over its content; the edge cue is drawn under it) and those its edge
+  // cuts.
+  const coverRead = (id) => page.evaluate((id) => {
+    const el = document.getElementById(id), r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
+    const fade = el.hasAttribute('data-shep-more') && !el.hasAttribute('data-shep-more-edge')
+      ? parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0 : 0;
+    const boxes = [];
+    for (const e of el.querySelectorAll('button, input, [data-testid="block-info"], .info-text')) {
+      if (e.matches('button, input')) { boxes.push({ what: e.textContent || e.type, q: e.getBoundingClientRect() }); continue; }
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      for (const q of range.getClientRects()) { boxes.push({ what: e.textContent, q }); }
+    }
+    const seen = boxes.filter(({ q }) => q.width >= 1 && q.height >= 1 && q.bottom > top + 0.5 && q.top < edge - 0.5);
+    return { covered: seen.filter(({ q }) => fade && q.bottom > edge - fade + 0.5).map((b) => b.what),
+             cut: seen.filter(({ q }) => q.bottom > edge + 0.5).map((b) => b.what) };
+  }, id);
   const out = {};
-  // ch-big: drawn at the top, gone on a wheel and given back, back at the top, the same on a
-  // script's scroll; then scrolled to its end (the room left, 0, under its cut).
-  out.big = { top: await read('ch-big'), ink: await band('ch-big') };
+  // cu-ctl, cu-cutb, cu-note: at their top, scrolled, at their end.
+  for (const [name, id] of [['ctl', 'cu-ctl'], ['cutb', 'cu-cutb'], ['note', 'cu-note']]) {
+    out[name] = { top: await read(id), cover: await coverRead(id) };
+    await scroll(id, 30);
+    out[name].scrolled = await read(id);
+    await scroll(id, 100000);
+    out[name].end = await read(id);
+    await scroll(id, 0);
+  }
+  // cu-big: at its top, a wheel, back; a script's scroll, back; to its end, back; back by way of 1 px.
+  out.big = { top: await read('cu-big'), ink: await band('cu-big') };
   const big = out.big.top;
   await page.mouse.move((big.left + big.right) / 2, big.bottom - 100);
   await page.mouse.wheel(0, 60);
-  await page.waitForFunction(() => document.getElementById('ch-big').scrollTop > 1);
+  await page.waitForFunction(() => document.getElementById('cu-big').scrollTop > 1);
   await frames(); await frames();
-  out.big.wheel = await read('ch-big');
+  out.big.wheel = await read('cu-big');
   await page.mouse.wheel(0, -1000);
-  await page.waitForFunction(() => document.getElementById('ch-big').scrollTop === 0);
+  await page.waitForFunction(() => document.getElementById('cu-big').scrollTop === 0);
   await frames(); await frames();
-  out.big.wheelBack = await read('ch-big');
-  out.big.wheelBackInk = await band('ch-big');
-  await scroll('ch-big', 30);
-  out.big.script = await read('ch-big');
-  await scroll('ch-big', 0);
-  out.big.scriptBack = await read('ch-big');
-  out.big.endToggles = await toggles('ch-big', () => page.evaluate(() => { const e = document.getElementById('ch-big'); e.scrollTop = e.scrollHeight; }));
-  out.big.end = await read('ch-big');
-  await scroll('ch-big', 0);
-  out.big.endBack = await read('ch-big');
-  // Back to its top by way of 1 px (as a smooth scroll or a slow wheel comes): the cut it gets at
-  // 1 px is the one at its top, set once on the way.
-  await scroll('ch-big', 40);
-  out.big.oneToggles = await toggles('ch-big', async () => {
-    await scroll('ch-big', 1);
-    out.big.one = await read('ch-big');
-    await page.evaluate(() => { document.getElementById('ch-big').scrollTop = 0; });
+  out.big.wheelBack = await read('cu-big');
+  out.big.wheelBackInk = await band('cu-big');
+  await scroll('cu-big', 30);
+  out.big.script = await read('cu-big');
+  await scroll('cu-big', 0);
+  out.big.scriptBack = await read('cu-big');
+  out.big.endToggles = await toggles('cu-big', () => page.evaluate(() => { const e = document.getElementById('cu-big'); e.scrollTop = e.scrollHeight; }));
+  out.big.end = await read('cu-big');
+  await scroll('cu-big', 0);
+  out.big.endBack = await read('cu-big');
+  await scroll('cu-big', 40);
+  out.big.oneToggles = await toggles('cu-big', async () => {
+    await scroll('cu-big', 1);
+    out.big.one = await read('cu-big');
+    await page.evaluate(() => { document.getElementById('cu-big').scrollTop = 0; });
   });
-  out.big.zero = await read('ch-big');
-  // ch-least: a band of the least that holds the chevron, drawn; ch-small: one pixel under it, no
-  // chevron, given back all the same.
-  out.least = { top: await read('ch-least'), ink: await band('ch-least') };
-  out.small = { top: await read('ch-small'), ink: await band('ch-small') };
-  await scroll('ch-small', 30);
-  out.small.scrolled = await read('ch-small');
-  await scroll('ch-small', 0);
-  out.fits = await read('ch-fits');
-  // ch-edge2: content 2 px past the region's whole height: scrolled to its end, the release
-  // takes the view up to 2 px, never to the top.
-  out.edge2 = { top: await read('ch-edge2') };
-  out.edge2.toggles = await toggles('ch-edge2', () => page.evaluate(() => { const e = document.getElementById('ch-edge2'); e.scrollTop = e.scrollHeight; }));
-  out.edge2.end = await read('ch-edge2');
-  await scroll('ch-edge2', 0);
-  out.edge2.back = await read('ch-edge2');
-  // ch-focus: a Tab press onto its field under the edge.
-  out.focus = { top: await read('ch-focus') };
-  await page.focus('#ch-before');
+  out.big.zero = await read('cu-big');
+  // cu-small: a cut of a few px; scrolled, given back all the same.
+  out.small = { top: await read('cu-small'), ink: await band('cu-small') };
+  await scroll('cu-small', 30);
+  out.small.scrolled = await read('cu-small');
+  await scroll('cu-small', 0);
+  out.fits = await read('cu-fits');
+  // cu-fade: its edge in its text; scrolled, and at its end.
+  out.fade = { top: await read('cu-fade') };
+  await scroll('cu-fade', 40);
+  out.fade.scrolled = await read('cu-fade');
+  await scroll('cu-fade', 100000);
+  out.fade.end = await read('cu-fade');
+  await scroll('cu-fade', 0);
+  // cu-edge2: scrolled to its end, the release takes the view up to 2 px, never to the top.
+  out.edge2 = { top: await read('cu-edge2') };
+  out.edge2.toggles = await toggles('cu-edge2', () => page.evaluate(() => { const e = document.getElementById('cu-edge2'); e.scrollTop = e.scrollHeight; }));
+  out.edge2.end = await read('cu-edge2');
+  await scroll('cu-edge2', 0);
+  out.edge2.back = await read('cu-edge2');
+  // cu-focus: a Tab press onto its field under the edge.
+  out.focus = { top: await read('cu-focus') };
+  await page.focus('#cu-before');
   await page.keyboard.press('Tab');
   await frames(); await frames();
-  out.focus.focused = await read('ch-focus');
-  out.focus.field = await page.evaluate(() => { const i = document.activeElement, el = document.getElementById('ch-focus');
-    const q = i.getBoundingClientRect(), r = el.getBoundingClientRect();
-    return { inRegion: el.contains(i) && i.tagName === 'INPUT', whole: q.top >= r.top - 0.5 && q.bottom <= r.top + el.clientHeight + 0.5 }; });
+  out.focus.focused = await read('cu-focus');
+  out.focus.field = await focusRead('cu-focus');
   await page.evaluate(() => document.activeElement.blur());
-  await scroll('ch-focus', 0);
-  // ch-resize: scrolled, then its panel taller (330 px, ch-twin's from the start); back at the
-  // top, the cut for its size now.
-  out.resize = { top: await read('ch-resize'), twin: await read('ch-twin') };
-  await scroll('ch-resize', 30);
-  await page.evaluate(() => { document.getElementById('ch-resize-panel').style.height = '330px'; });
+  await scroll('cu-focus', 0);
+  // cu-keys: its button focused, Page Down, then End: the keys reach what lies past its edge.
+  await page.focus('#cu-key');
+  await frames();
+  out.keys = { top: await read('cu-keys') };
+  await page.keyboard.press('PageDown');
+  await page.waitForTimeout(400); await frames();
+  out.keys.down = await read('cu-keys');
+  await page.keyboard.press('End');
+  await page.waitForTimeout(400); await frames();
+  out.keys.end = await read('cu-keys');
+  await page.evaluate(() => document.activeElement.blur());
+  // cu-toggle: shut it fits; opened, more lies below; shut again, nothing.
+  out.toggle = { shut: await read('cu-toggle') };
+  await page.evaluate(() => { document.getElementById('cu-more').open = true; });
+  await frames(); await frames(); await frames();
+  out.toggle.open = await read('cu-toggle');
+  await page.evaluate(() => { document.getElementById('cu-more').open = false; });
+  await frames(); await frames(); await frames();
+  out.toggle.shutAgain = await read('cu-toggle');
+  // cu-resize: scrolled, then its panel taller (cu-twin's from the start); back at the top.
+  out.resize = { top: await read('cu-resize'), twin: await read('cu-twin') };
+  await scroll('cu-resize', 30);
+  await page.evaluate(() => { document.getElementById('cu-resize-panel').style.height = '330px'; });
   await pass();
-  out.resize.scrolled = await read('ch-resize');
-  await scroll('ch-resize', 0);
-  out.resize.back = await read('ch-resize');
-  // No node of its own at any point: the page holds the elements it held before the first pass.
+  out.resize.scrolled = await read('cu-resize');
+  await scroll('cu-resize', 0);
+  out.resize.back = await read('cu-resize');
   out.nodes = [before, await nodes()];
-  // ch-empty: its content gone; ch-grow: its panel tall enough to hold it all.
-  out.empty = { top: await read('ch-empty') };
-  await page.evaluate((html) => { document.getElementById('ch-empty').innerHTML = html; }, lines(3));
+  // cu-empty: its content gone; cu-grow: its panel tall enough to hold it all.
+  out.empty = { top: await read('cu-empty') };
+  await page.evaluate((html) => { document.getElementById('cu-empty').innerHTML = html; }, lines(3));
   await pass();
-  out.empty.after = await read('ch-empty');
-  out.grow = { top: await read('ch-grow') };
-  await page.evaluate(() => { document.getElementById('ch-grow-panel').style.height = '560px'; });
+  out.empty.after = await read('cu-empty');
+  out.grow = { top: await read('cu-grow') };
+  await page.evaluate(() => { document.getElementById('cu-grow-panel').style.height = '560px'; });
   await pass();
-  out.grow.after = await read('ch-grow');
-  console.log(JSON.stringify(out));
+  out.grow.after = await read('cu-grow');
   await browser.close();
+  // The browser's own text setting at 32 px: a region typed in rem as the app is (body size,
+  // Gradio's line height 1.5), the Tab through the controls in it.
+  fs.mkdirSync(`${profile}/Default`, { recursive: true });
+  fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ webkit: { webprefs: { default_font_size: 32, default_fixed_font_size: 26 } } }));
+  const big2 = await ENGINE.launchPersistentContext(profile, { viewport: { width: 1700, height: 1000 }, channel: 'chromium', headless: true,
+                                                              env: { ...process.env, TMPDIR: sock } });
+  const p2 = big2.pages()[0] || await big2.newPage();
+  const words = (n) => Array.from({ length: n }, (_, i) => `<p style="margin: 0">Line ${i} of the form.</p>`).join('');
+  // Rows as Data locations draws them: a two-line text box with its two buttons beside it.
+  const buttons = Array.from({ length: 3 }, (_, i) => `<div style="display: flex; gap: 8px; align-items: flex-start; margin: 8px 0"><textarea rows="2" placeholder="One folder path on the server" style="font: inherit; flex: 1 1 auto; min-width: 0"></textarea><button type="button" style="font: inherit; padding: 0.4rem 1rem">Check ${i}</button><button type="button" style="font: inherit; padding: 0.4rem 1rem">Save ${i}</button></div>`).join('');
+  const tpanel = (id, top, body) => `
+    <div class="lt-panel" id="${id}-panel" style="position: absolute; left: 20px; top: ${top}px; width: 700px; height: 21rem; display: flex; flex-direction: column; background: #fff">
+      <div class="lt-bd" id="${id}" style="flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 16px; font-size: var(--shep-body-size); line-height: 1.5; scroll-padding-bottom: var(--shep-caret-room)">${body}</div>
+      <div class="lt-ft" id="${id}-ft" style="flex: 0 0 auto; height: 60px; border-top: 1px solid #ccc"><button type="button">Start</button></div></div>`;
+  await p2.setContent(`<!doctype html><html><head><style>${css}</style></head><body style="margin: 0; background: #f3f4f7">
+    <button type="button" id="cu-before2" style="position: absolute; left: 20px; top: 0">Before</button>
+    ${tpanel('cu-text', 60, words(8) + buttons + words(20))}
+    <script>${js}</script></body></html>`);
+  const f2 = () => p2.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await p2.evaluate(() => window.ShepShell.update()); await f2(); await f2();
+  out.text = { root: await p2.evaluate(() => getComputedStyle(document.documentElement).fontSize), focus: [] };
+  await p2.focus('#cu-before2');
+  for (let k = 0; k < 9; k++) {
+    await p2.keyboard.press('Tab');
+    await p2.waitForTimeout(150); await f2(); await f2();
+    out.text.focus.push(await p2.evaluate(() => {
+      const el = document.getElementById('cu-text'), a = document.activeElement, r = el.getBoundingClientRect();
+      const top = r.top + el.clientTop, edge = top + el.clientHeight, q = a.getBoundingClientRect();
+      const fade = parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
+      const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+      const cue = !el.hasAttribute('data-shep-more') ? edge : el.hasAttribute('data-shep-more-edge') ? edge - shadow(el) : edge - fade;
+      const s = getComputedStyle(a), line = parseFloat(s.lineHeight) || 1.5 * parseFloat(s.fontSize);
+      const bottom = a.tagName === 'TEXTAREA' ? q.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + line : q.bottom;
+      return { inRegion: el.contains(a), words: a.textContent || a.placeholder, top: q.top, bottom, view: [top, edge], cue, fade, more: el.hasAttribute('data-shep-more') };
+    }));
+  }
+  await big2.close();
+  console.log(JSON.stringify(out));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
 
 
-def test_a_cut_band_draws_a_chevron_at_the_regions_top_and_gives_its_room_back_as_it_scrolls(tmp_path):
-    """**H01** (the owner's direction of 2026-11-28: in the blank band under a scroll region's edge
-    cue, a downward chevron; once the reader scrolls down, the chevron goes and the band's room is
-    given back to show content), on a page of its own (`_CHEVRON_JS`; Node and Playwright, skipped
-    without). At the region's top with a cut of at least the least band that holds the chevron
-    (the mark's height, `--shep-more-mark-h`, and `--shep-more-gap` clear above and below it) and
-    more below, the chevron's ink (`--shep-more-mark-w` by `-h`) is drawn inside the band, centred
-    under the region, on the band's own box (nothing over it), and no node is added: in a band of
-    exactly the least too (``ch-least``; H01's review, R1: a least of the spacing scale's 16 px had
-    left 14 and 15 px bands blank). None is drawn in a band one pixel under the least, and a region
-    that fits has no cut and no band. Scrolled by a wheel, by a script or by a Tab press onto a field
-    under its edge, the region gives its cut back in the same pass: no chevron, taller by exactly
-    its cut, ending on its footer, which has not moved; the field focused whole in view. Back at
-    its top, the cut and the chevron return, and by way of 1 px (as a smooth scroll comes) the cut
-    there is the one at its top, set once (H01's review, R2: it was 1 px more at 1 px and set again
-    at 0). Scrolled to its end (no room left to scroll, under
-    its cut) the release takes the view up by the cut, once (one change of the cut over 20
-    frames), and where the content runs only 2 px past the region's whole height the view stops at
-    2 px, never at the top. A resize while scrolled leaves no cut; back at the top the cut is the
-    one its new size gives. Its content emptied, or its panel grown to hold it all: no cut, no
-    chevron, no band. Fails at ``dc94cf2`` (no chevron; a scrolled region kept its cut) and at
-    ``36f4000`` with ``--shep-more-gap`` declared (the cut 1 px more at 1 px: '100' for '99'; with
-    `cutOf` fixed alone, no chevron in ``ch-least``)."""
+def test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls(tmp_path):
+    """**The scroll cue without a reserved row** (LR-S2 §3, 2026-12-08; LR2j, which retired H01's
+    chevron and the least band that held it), on a page of its own (`_CUE_EDGE_JS`; Node and
+    Playwright, skipped without). The relations, never a symbol:
+
+    - **No row of the cue's own.** A region whose edge falls in its text (``cu-fade``, H01's DR-9
+      case) takes no cut: at its top it is as tall as when scrolled, ending on its footer. Where a
+      content rule cuts (a lone title, a field box starting in the gap), the room given up holds
+      nothing of the cue: no ink in it, no layer on the box it lies in, no node added to the page;
+      the cue is the region's own layer (its fade, or the edge cue's inset shadow).
+    - **The cue follows the real state.** More below: a cue at the region's foot (a fade, or the
+      edge cue); at its end, after a toggle that shuts what overflowed, with its content emptied or
+      its panel grown to hold it all: none.
+    - **What lies past the edge is reachable** by the wheel, a script's scroll, the keys (Page Down
+      and End from a control in it) and Tab, and the field the Tab focuses lies whole in view,
+      wholly above where the cue starts, the browser hitting it at its middle; under the browser's
+      own 32 px text setting too (``cu-text``: rows as Data locations draws them, a two-line text
+      box with two buttons beside it; each control the Tab reaches, its first line or its box,
+      above its cue).
+    - **The cut is the top state only, kept from H01** (what the chevron's test protected): scrolled
+      by a wheel, a script, a key or the focus, the region gives its cut back in the same pass,
+      taller by exactly its cut, the footer unmoved; back at its top, its cut again; by way of 1 px
+      the cut there is the one at its top, set once; scrolled to its end, one release taking the
+      view up by the cut, and where the content runs only 2 px past the region's whole height the
+      view stops at 2 px, never at the top; a resize while scrolled leaves no cut, and back at the
+      top the cut is the one its new size gives.
+    - The region's own scrollbar is never hidden (``scrollbar-width`` stays ``auto``); a scrollbar
+      shown proves nothing, so no relation rests on it.
+    - **At its top the cue covers no control and no field's own words** (LR-S2 §3; Q-COVER-1 of
+      LR2j's review): a button wholly over the line the edge cuts but inside the fade's reach
+      (``cu-ctl``), a button the edge cuts (``cu-cutb``) and a field's two-line note whose second
+      line the edge cuts (``cu-note``, pilot 1's Device refusal): no control and no line of a
+      field's label or note in view lies under the fade, and none is cut by the region's edge;
+      scrolled, the region gives its cut back, and at its end it draws no cue.
+
+    Fails at ``df0c96d``: H01's chevron drawn in the room ``cu-big``'s cut gave up (ink there, and
+    layers on the box it lies in). The 32 px text part holds at ``df0c96d`` too (its rows end in the
+    edge cue there); the focus under the fade that a fixed 32 px room left at that text size is
+    reproduced on the real app, by
+    `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text`.
+    Fails at ``d3a9968`` on ``cu-ctl``, ``cu-cutb`` and ``cu-note``: the fade drawn over the button,
+    over the cut button and over the note's two lines."""
+    import tempfile
+
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import node_with_playwright, run_node
 
@@ -4437,123 +4576,153 @@ def test_a_cut_band_draws_a_chevron_at_the_regions_top_and_gives_its_room_back_a
     css_path, js_path = tmp_path / "page.css", tmp_path / "head.js"
     css_path.write_text(SHELL_CSS, encoding="utf-8")
     js_path.write_text(_page_shell_js(), encoding="utf-8")
-    seen = run_node(_CHEVRON_JS, tmp_path, str(css_path), str(js_path))
+    here = tempfile.gettempdir()
+    seen = run_node(_CUE_EDGE_JS, tmp_path, str(css_path), str(js_path), str(tmp_path / "profile"),
+                    here if len(here) <= 48 else "/tmp")
+
+    def cue_drawn(s, at):
+        # More below: the region's own cue at its foot, a fade its mask draws or the edge cue's
+        # inset shadow, and never a layer on the box it lies in.
+        assert s["more"] and (s["mask"] and s["fade"] > 0) != (s["edge"] and s["shadow"]), at
+        assert s["hostImage"] == "none" and s["scrollbar"] != "none", at
+
+    def no_cue(s, at):
+        assert not s["more"] and not s["edge"] and s["fade"] == 0 and not s["mask"], at
+        assert s["hostImage"] == "none", at
 
     def released(s, top, at):
-        assert s["scrollTop"] > 1 and s["cut"] is None and not s["mark"] and not s["host"], at
-        assert s["image"] == "none" and s["margin"] == "0px", at
+        assert s["scrollTop"] > 1 and s["cut"] is None and s["margin"] == "0px", at
         assert s["height"] == top["height"] + int(top["cut"]), at
-        assert s["ft"] == top["ft"] and abs(s["bottom"] - top["ft"]) <= 0.5, at
-
-    def drawn(s, ink, at):
-        assert s["mark"] and s["host"] and "linear-gradient" in s["image"] and s["hit"], at
-        cut, (x0, y0, x1, y1) = int(s["cut"]), s["chevron"]
-        assert s["w"] > 0 and s["h"] > 0 and (x1 - x0, y1 - y0) == (s["w"], s["h"]), at
-        assert s["left"] <= x0 and x1 <= s["right"] and s["bottom"] <= y0 and y1 <= s["bottom"] + cut, at
-        assert abs((x0 + x1) / 2 - (s["left"] + s["right"]) / 2) <= 1, at
-        assert abs((y0 + y1) / 2 - (s["bottom"] + cut / 2)) <= 1, at
-        # What the band shows: the chevron's ink and nothing else, inside its box (anti-aliased
-        # edges a pixel past it at most).
-        a, b, p, q = ink["box"]
-        assert ink["n"] >= s["w"] and x0 - 1 <= a and p <= x1 + 1 and y0 - 1 <= b and q <= y1 + 1, (at, ink)
-        assert abs((a + p) / 2 - (s["left"] + s["right"]) / 2) <= 1, (at, ink)
+        assert s["ft"] == top["ft"] and abs(s["bottom"] - top["ft"]) <= 0.5 and s["hostImage"] == "none", at
 
     big = seen["big"]
     top = big["top"]
-    # The least band that holds the chevron: its height and a step clear above and below it.
-    least = top["h"] + 2 * top["gap"]
-    assert int(top["cut"]) == 99 and top["gap"] > 0 and top["docked"], top
-    drawn(top, big["ink"], "big at its top")
+    assert int(top["cut"]) > 0 and top["docked"], top
+    cue_drawn(top, ("big at its top", top))
+    # The room the cut gave up holds nothing of the cue, at its top and back at it.
+    assert big["ink"]["n"] == 0 and big["wheelBackInk"]["n"] == 0, big
     released(big["wheel"], top, ("big after a wheel", big["wheel"]))
     released(big["script"], top, ("big after a script's scroll", big["script"]))
+    for s, at in ((big["wheel"], "wheel"), (big["script"], "script")):
+        cue_drawn(s, (at, s))
     for back, at in ((big["wheelBack"], "wheel"), (big["scriptBack"], "script"), (big["endBack"], "end")):
         assert back["scrollTop"] == 0 and back["cut"] == top["cut"] and back["height"] == top["height"], (at, back)
-        assert back["mark"] and back["chevron"] == top["chevron"], (at, back)
-    drawn(big["wheelBack"], big["wheelBackInk"], "big back at its top")
-    # Scrolled to its end, the room left (0) under its cut: one release, the view taken up to the
-    # end of the region at its whole height.
+        cue_drawn(back, (at, back))
     end = big["end"]
     released(end, top, ("big at its end", end))
     assert big["endToggles"] == 1 and end["scrollTop"] == end["max"] == top["max"] - int(top["cut"]), big
-    # Back by way of 1 px: the cut there is the one at its top (measured as at 0), set once.
+    no_cue(end, ("big at its end", end))
     one = big["one"]
-    assert one["scrollTop"] == 1 and one["cut"] == top["cut"] and one["mark"], (one, top)
-    assert one["chevron"] == top["chevron"] and big["oneToggles"] == 1, big
+    assert one["scrollTop"] == 1 and one["cut"] == top["cut"] and big["oneToggles"] == 1, big
     assert big["zero"]["scrollTop"] == 0 and big["zero"]["cut"] == top["cut"], big
 
-    # The boundary: a band of the least draws the chevron; one a pixel under it draws none.
-    small, at_least = seen["small"], seen["least"]
-    assert 0 < int(small["top"]["cut"]) < least <= int(at_least["top"]["cut"]), (least, small, at_least)
-    assert int(at_least["top"]["cut"]) - int(small["top"]["cut"]) == 1, (small, at_least)
-    drawn(at_least["top"], at_least["ink"], "a band of the least")
-    assert small["top"]["more"], small
-    assert not small["top"]["mark"] and not small["top"]["host"] and small["ink"]["n"] == 0, small
+    small = seen["small"]
+    assert int(small["top"]["cut"]) > 0 and small["ink"]["n"] == 0, small
+    cue_drawn(small["top"], ("small", small))
     released(small["scrolled"], small["top"], ("small scrolled", small))
-    fits = seen["fits"]
-    assert fits["cut"] is None and not fits["more"] and not fits["mark"] and fits["margin"] == "0px", fits
+    no_cue(seen["fits"], ("fits", seen["fits"]))
+    assert seen["fits"]["cut"] is None and seen["fits"]["margin"] == "0px", seen["fits"]
+
+    # Its edge in its text: no cut, so no room given up; as tall at its top as scrolled.
+    fade = seen["fade"]
+    assert fade["top"]["cut"] is None and fade["top"]["margin"] == "0px" and fade["top"]["fade"] > 0, fade
+    cue_drawn(fade["top"], ("fade at its top", fade))
+    assert fade["scrolled"]["height"] == fade["top"]["height"] and abs(fade["top"]["bottom"] - fade["top"]["ft"]) <= 0.5, fade
+    cue_drawn(fade["scrolled"], ("fade scrolled", fade))
+    assert fade["end"]["scrollTop"] == fade["end"]["max"] > 0, fade
+    no_cue(fade["end"], ("fade at its end", fade))
 
     edge2 = seen["edge2"]
-    assert int(edge2["top"]["cut"]) == 9 and edge2["top"]["max"] == 11, edge2
+    assert int(edge2["top"]["cut"]) > 0 and edge2["top"]["max"] - int(edge2["top"]["cut"]) == 2, edge2
     released(edge2["end"], edge2["top"], ("edge2 at its end", edge2))
     assert edge2["toggles"] == 1 and edge2["end"]["scrollTop"] == 2 == edge2["end"]["max"], edge2
-    assert edge2["back"]["cut"] == "9" and edge2["back"]["scrollTop"] == 0, edge2
+    assert edge2["back"]["cut"] == edge2["top"]["cut"] and edge2["back"]["scrollTop"] == 0, edge2
 
     focus = seen["focus"]
-    assert int(focus["top"]["cut"]) == 23 and focus["top"]["mark"], focus
+    assert int(focus["top"]["cut"]) > 0, focus
     released(focus["focused"], focus["top"], ("focus", focus))
-    assert focus["field"] == {"inRegion": True, "whole": True}, focus
+    field = focus["field"]
+    assert field["inRegion"] and field["tag"] == "INPUT" and field["hit"], field
+    assert field["view"][0] - 0.5 <= field["top"] and field["bottom"] <= field["cue"] + 0.5, field
+
+    keys = seen["keys"]
+    assert keys["top"]["scrollTop"] == 0 and keys["top"]["more"], keys
+    assert keys["down"]["scrollTop"] > 0, keys
+    assert keys["end"]["scrollTop"] == keys["end"]["max"] > keys["down"]["scrollTop"], keys
+    no_cue(keys["end"], ("keys at its end", keys))
+
+    toggle = seen["toggle"]
+    no_cue(toggle["shut"], ("toggle shut", toggle))
+    cue_drawn(toggle["open"], ("toggle open", toggle))
+    no_cue(toggle["shutAgain"], ("toggle shut again", toggle))
 
     resize = seen["resize"]
-    assert resize["top"]["cut"] == "23" and resize["twin"]["cut"] not in (None, "23"), resize
+    assert int(resize["top"]["cut"]) > 0 and resize["twin"]["cut"] not in (None, resize["top"]["cut"]), resize
     scrolled = resize["scrolled"]
-    assert scrolled["scrollTop"] > 1 and scrolled["cut"] is None and not scrolled["mark"], resize
-    assert scrolled["margin"] == "0px" and scrolled["docked"] and abs(scrolled["bottom"] - scrolled["ft"]) <= 0.5, resize
+    assert scrolled["scrollTop"] > 1 and scrolled["cut"] is None and scrolled["margin"] == "0px", resize
+    assert scrolled["docked"] and abs(scrolled["bottom"] - scrolled["ft"]) <= 0.5, resize
     back = resize["back"]
     assert back["scrollTop"] == 0 and back["cut"] == resize["twin"]["cut"] and back["height"] == resize["twin"]["height"], resize
-    assert back["mark"], resize
 
     for name in ("empty", "grow"):
         case = seen[name]
-        assert case["top"]["mark"] and case["top"]["host"], (name, case)
+        cue_drawn(case["top"], (name, case))
         after = case["after"]
-        assert after["cut"] is None and not after["more"] and not after["mark"] and not after["host"], (name, case)
-        assert after["image"] == "none" and after["margin"] == "0px", (name, case)
+        assert after["cut"] is None and after["margin"] == "0px", (name, case)
+        no_cue(after, (name, case))
     assert seen["nodes"][0] == seen["nodes"][1], seen["nodes"]
 
+    # At its top the cue covers no control and no field's own words, and the edge cuts none of
+    # them; scrolled, the cut is given back; at its end, no cue.
+    for name in ("ctl", "cutb", "note"):
+        case = seen[name]
+        cue_drawn(case["top"], (name, case))
+        assert case["cover"] == {"covered": [], "cut": []}, (name, case)
+        if case["top"]["cut"]:
+            released(case["scrolled"], case["top"], (name, "scrolled", case))
+        no_cue(case["end"], (name, "at its end", case))
 
-def test_the_chevrons_look_is_one_mark_token_on_the_spacing_scale_and_its_place_is_the_passes():
-    """H01's chevron (the owner's direction of 2026-11-28) in the style sheet: its size 12 by 6 px,
-    the room it keeps clear above and below it in a band the spacing scale's least step
-    (``--shep-more-gap: var(--shep-space-1)``, 4 px), so the least band it is drawn in is its own:
-    6 + 2 x 4 = 14 px (H01's review, R1: not the spacing scale's 16 px, a figure of its own that
-    left 14 and 15 px bands blank), and its two strokes are drawn in one token
-    (``--shep-more-mark``, an alias of an existing grey; its 3:1 is `test_webui_button_contrast`'s)
-    and transparent, no raw colour, no animation; the shell's pass reads those and places it (its
-    box's layers, ``local`` to what the box scrolls), and gives a scrolled region's cut back in the
-    same pass as it recuts one at its top. Fails at ``dc94cf2`` (none of these) and at ``36f4000``
-    (no ``--shep-more-gap``)."""
+    # The browser's own 32 px text: each button the Tab reached lies whole in view and above its cue.
+    text = seen["text"]
+    assert text["root"] == "32px", text
+    reached = [f for f in text["focus"] if f["inRegion"]]
+    assert len(reached) == 9 and any(f["more"] for f in reached), text
+    for f in reached:
+        assert f["view"][0] - 0.5 <= f["top"] and f["bottom"] <= f["cue"] + 0.5, (f, text)
+
+
+def test_the_scroll_cue_lives_on_the_region_and_its_scrollbar_is_never_hidden():
+    """LR-S2 §3 (2026-12-08; LR2j) in the style sheet: every rule drawn for a region's scroll cue
+    (a selector naming one of the pass's cue marks, ``data-shep-more…``) draws on the region itself,
+    its mask or an inset shadow, never a background image, a pseudo-element or an outset shadow
+    that would lie outside it or reserve room beside it; no rule of the shared sheet hides a
+    scrollbar (where more lies, the region's own scrollbar may show where the system draws one,
+    LR-S2's clearer cue; that it is set proves nothing, so this is the only check made of it); and
+    the room the shared rule keeps under what a region brings into view grows with the reader's
+    text (its size in the body size, never px: under the browser's 32 px text a fixed 32 px left
+    a focused control under a fade of about 68 px, the stand-in's regression). Fails at
+    ``df0c96d`` on ``--shep-caret-room: 32px`` alone: H01's chevron was painted by the shell's
+    script into the host's inline style, which no rule of the sheet shows, so the stand-in and the
+    real-app tests are the ones that catch a chevron painted so; this one catches the caret room in
+    px, a cue a sheet rule draws outside the region, and a hidden scrollbar (Q-DOC-2 of the
+    review)."""
     from src.webui.style import SHELL_CSS
 
-    declared = dict(re.findall(r"(--shep-more-[a-z-]+)\s*:\s*([^;]+);", SHELL_CSS))
-    assert "--shep-more-band" not in declared
-    assert declared["--shep-more-gap"].strip() == "var(--shep-space-1)"
-    assert "--shep-space-1: 4px" in SHELL_CSS
-    assert (declared["--shep-more-mark-w"].strip(), declared["--shep-more-mark-h"].strip()) == ("12px", "6px")
-    assert declared["--shep-more-mark"].strip() == "var(--shep-grey-500)"
-    chev = " ".join(declared["--shep-more-chev"].split())
-    assert chev.count("linear-gradient(") == 2
-    assert set(re.findall(r"(transparent|var\(--[a-z0-9-]+\)|#[0-9a-fA-F]+|rgba?\()", chev)) == {
-        "transparent", "var(--shep-more-mark)"}
-    assert "animation" not in SHELL_CSS[SHELL_CSS.index("--shep-more-gap:"):SHELL_CSS.index("--shep-more-chev:")]
-    head = shell.SHELL_HEAD
-    cue = head[head.index("function cue(el)"):head.index("var watched")]
-    assert "if (el.scrollTop <= 1) { recut(el); } else if (el.hasAttribute(CUT)) { release(el); }" in cue
-    assert "mark(el, more);" in cue
-    mark = head[head.index("function mark(el, more)"):head.index("function cue(el)")]
-    for name in ("--shep-more-gap", "--shep-more-mark-w", "--shep-more-mark-h", "var(--shep-more-chev)"):
-        assert name in mark, name
-    assert "least = h + 2 * gap" in mark and "cut >= least" in mark
-    assert "'background-attachment', 'local', 'important'" in mark
+    flat = re.sub(r"/\*.*?\*/", "", SHELL_CSS, flags=re.S)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", flat)
+    drawn = [(sel.strip(), body) for sel, body in rules if "data-shep-more" in sel]
+    assert drawn
+    for sel, body in drawn:
+        assert "::" not in sel, sel
+        props = {k.strip(): v.strip() for k, v in re.findall(r"([-a-z]+)\s*:\s*([^;]+)", body)}
+        for name, value in props.items():
+            assert not name.startswith("background") and name not in ("content", "outline", "margin", "padding"), (sel, name)
+            if name == "box-shadow":
+                assert all(part.strip().startswith("inset") for part in re.split(r",(?![^(]*\))", value.replace("!important", ""))), (sel, value)
+    assert not re.search(r"scrollbar-width\s*:\s*none", flat)
+    assert not re.search(r"::-webkit-scrollbar[^{]*\{[^}]*display\s*:\s*none", flat)
+    room = dict(re.findall(r"(--shep-caret-room)\s*:\s*([^;]+);", flat))["--shep-caret-room"]
+    assert "px" not in re.sub(r"var\([^)]*\)", "", room) and "var(--shep-body-size)" in room, room
 
 
 def test_the_training_parameters_start_as_the_readers_choice_and_their_own_fold_wins_when_stacked(built):
@@ -5492,7 +5661,9 @@ const QUEUE_JS = __QUEUE_JS__;
   const row = () => page.evaluate(() => {
     const list = document.querySelector('#shep-research-nav > .tab-wrapper > .tab-container');
     const tabs = [...list.children], x0 = list.getBoundingClientRect().left, y0 = list.getBoundingClientRect().top;
+    const btn = document.getElementById('shep-cnav-btn');
     return { kids: tabs.map((t) => [t.tagName, t.getAttribute('role'), t.getAttribute('data-tab-id')]),
+             compact: !!btn && btn.getClientRects().length > 0 && getComputedStyle(btn).visibility === 'visible',
              tabs: tabs.map((t) => { const r = t.getBoundingClientRect(), s = getComputedStyle(t, '::before');
                const drawn = s.content !== 'none' && s.content !== 'normal' && s.display !== 'none';
                return { id: t.getAttribute('data-tab-id'), left: r.left - x0, right: r.right - x0, top: Math.round(r.top - y0),
@@ -5566,9 +5737,10 @@ def test_the_tab_groups_and_a_notices_link_in_a_browser(tmp_path):
       separators drawn; below it (1024 x 640) the row is drawn as at the
       floor, every tab and separator where the floor draws it in the row
       (positions read from the tablist's own edge: this stand-in page is no
-      full-width mount, so Gradio centres its column) (the tabs
-      wrapped and their separators were hidden at a phone's width before the
-      owner's floor of 2026-11-23); back at the owner's window, as before;
+      full-width mount, so Gradio centres its column), or, where the header
+      has no room for its full form, the compact navigation stands for the
+      tabs (LR2i, 2026-12-08: this short window's full header needs a third
+      line); back at the owner's window, as before;
     - the tablist holds the five tabs only, in `RESEARCH_PAGES`' order; the
       keyboard's Tab moves from tab to tab, meeting no separator;
     - the notice's link opens Settings and moves the focus to the Data
@@ -5602,9 +5774,13 @@ def test_the_tab_groups_and_a_notices_link_in_a_browser(tmp_path):
         assert sep["content"] == '""' and sep["width"] == 1, sep
         assert by[before]["right"] < sep["x"] < by[first]["left"], (sep, by[before], by[first])
     floor = seen["floor"]
+    assert not wide["compact"] and not floor["compact"], (wide["compact"], floor["compact"])
     assert len({t["top"] for t in floor["tabs"]}) == 1, floor
     assert {t["id"] for t in floor["tabs"] if t["sep"]} == {"training", "test"}, floor
-    assert seen["below"] == floor
+    # Below the floor (a short 1024 x 640, whose full header would need a third line): the tabs
+    # drawn as at the floor, or the compact navigation standing for them (LR2i).
+    below = seen["below"]
+    assert below["compact"] or below == floor, below
     assert seen["back"] == wide
     assert seen["keys"] == ["training", "finetune", "test", "models"], seen["keys"]
     assert seen["evil"] == "research"
@@ -8819,15 +8995,20 @@ def _kv_page():
     return demo
 
 
-def test_a_key_value_list_too_narrow_for_a_key_beside_its_value_draws_each_key_above_it(tmp_path):
-    """The design review of LR2, DR-4 (2026-12-08): with no draw floor (LR2g), a stacked page at
-    320 CSS px drew the shared key-value list with its 8 to 12em key column, so each value got
-    90 to 130 px and broke into one or two words a line ("Not on a / drive: the / package /
-    stays on …"), and a date ran past its panel. The list is its own size container: narrower
-    than `style.KV_STACK_BELOW`, each key stands above its value, both on the list's edge, the
-    value as wide as the list; wider, each key beside its value as before (the owner's window
-    unchanged). A page's own key column (the package panel's 10em, Datasets' 11em) gives way to
-    it too. Served with the dashboard's style sheets (`mount_options`)."""
+def test_a_key_value_lists_values_keep_their_room_and_stay_with_their_keys(tmp_path):
+    """The design review of LR2, DR-4 (2026-12-08), as relations (LR-S2's test rule: no arrangement
+    direction pinned). With no draw floor (LR2g), a stacked page at 320 CSS px drew the shared
+    key-value list with its 8 to 12em key column, so each value got 90 to 130 px beside its key and
+    broke into one or two words a line ("Not on a / drive: the / package / stays on …"), and a date
+    ran past its panel. In boxes as wide as a panel at 320 CSS px (288), at the owner's window (720)
+    and as Settings › Data locations' narrowest list at 1550 x 830 (351), the plain list, the
+    package panel's own 10em key column and Datasets' 11em one: each value keeps at least its key's
+    room (the content is never squeezed narrower than its label: the defect's values were), lies
+    inside its list, and stays with its key (starting on the key's line to its right, or on the next
+    line under it on the list's edge), each row under the one before. Whether a key stands beside or
+    above its value is the layout's own choice (`style.KV_STACK_BELOW`), never asserted here. Served
+    with the dashboard's style sheets (`mount_options`). Fails with the list's own container rule
+    taken out (the defect: at 288 px the values beside an 8 to 11em key)."""
     from src.webui.app import mount_options
     from tests.fixtures.browser import node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -8836,17 +9017,25 @@ def test_a_key_value_list_too_narrow_for_a_key_beside_its_value_draws_each_key_a
         pytest.skip("Node with Playwright is not installed")
     with served(_kv_page(), **mount_options()) as base:
         seen = run_node(_KV_JS, tmp_path, base[:-len("gradio_api")])
+    assert set(seen) == {"kv-narrow", "kv-wide", "kv-owner-wide", "kv-pk", "kv-pk-wide", "kv-ds"}, seen
     for name, facts in seen.items():
         left, _top, right, _bottom = facts["list"]
         assert len(facts["rows"]) == 3, (name, facts)
+        below = None
         for row in facts["rows"]:
             k, v = row["k"], row["v"]
-            if name.endswith("wide"):
-                assert v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2, (name, row)
-            else:
-                assert v[1] >= k[3] - 0.5, (name, "the value under its key", row)
-                assert abs(k[0] - left) <= 0.5 and abs(v[0] - left) <= 0.5, (name, "one edge", row)
-                assert v[2] >= right - 0.5, (name, "the value as wide as the list", row, facts["list"])
+            at = (name, row, facts["list"])
+            # The value keeps at least its key's room, inside its list.
+            assert v[2] - v[0] >= (k[2] - k[0]) - 0.5, ("a value squeezed narrower than its key", at)
+            assert v[0] >= left - 0.5 and v[2] <= right + 0.5, ("a value outside its list", at)
+            # The value stays with its key: on its line to its right, or right under it on the edge.
+            beside = v[0] >= k[2] - 0.5 and abs(v[1] - k[1]) <= 2
+            under = 0 <= v[1] - k[3] + 0.5 <= (k[3] - k[1]) and abs(v[0] - left) <= 0.5 and abs(k[0] - left) <= 0.5
+            assert beside or under, ("a value parted from its key", at)
+            # Each row under the one before.
+            if below is not None:
+                assert k[1] >= below - 0.5, ("a row over the one before", at)
+            below = max(k[3], v[3])
 
 
 def test_the_tab_walk_goes_round_once_puts_back_what_it_left_and_says_what_it_could_not_measure(lr1d_seen):
@@ -8985,14 +9174,23 @@ def test_a_window_wider_than_tall_stacks_where_side_by_side_does_not_fit(tmp_pat
 
 #: **What the header and the footer draw at a stop** (LR2g's regressions): each part of the header
 #: (the brand, the area switch's tabs, Settings, the chips, the research pages' tabs and the stage
-#: hint) and the footer's box, with the part's box and its words' ink (the text's own line boxes;
-#: a chip's words clipped to their capped box, where its ellipsis ends them), and the window's width.
+#: hint, or in the compact form (LR2i) its control and its stage) and the footer's box, with the
+#: part's box and its words' ink (the text's own line boxes, words kept for a screen reader alone
+#: left out; a chip's words clipped to their capped box, where its ellipsis ends them), and the
+#: window's width.
 _HEAD_JS = r"""() => {
   const drawn = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const box = (r) => [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n * 10) / 10);
+  // Words kept for a screen reader alone (a visually hidden box: absolute and clipped) draw no ink.
+  const unseen = (el) => { for (let a = el; a; a = a.parentElement) { const s = getComputedStyle(a);
+    if (s.position === 'absolute' && s.clip !== 'auto' && s.clip !== '') { return true; } } return false; };
   const ink = (e, clip) => {
-    const g = document.createRange(); g.selectNodeContents(e);
-    const rs = [...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    const rs = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.data.trim() || unseen(t.parentElement) || !drawn(t.parentElement)) { continue; }
+      const g = document.createRange(); g.selectNodeContents(t);
+      rs.push(...[...g.getClientRects()].filter((r) => r.width > 0 && r.height > 0));
+    }
     if (!rs.length) { return null; }
     let b = [Math.min(...rs.map((r) => r.left)), Math.min(...rs.map((r) => r.top)),
              Math.max(...rs.map((r) => r.right)), Math.max(...rs.map((r) => r.bottom))];
@@ -9014,10 +9212,12 @@ _HEAD_JS = r"""() => {
   document.querySelectorAll('#shep-nav > .tab-wrapper .right-tab-group > button[role="tab"]').forEach((b) => add('settings', b));
   document.querySelectorAll('#shep-chips .shep-chip').forEach((c) => {
     const words = c.querySelector('.shep-chip-text');
-    add('chip', c, words && words.scrollWidth > words.clientWidth + 1 ? words : null);
+    add('chip', c, words && !unseen(words) && words.scrollWidth > words.clientWidth + 1 ? words : null);
   });
   document.querySelectorAll('#shep-research-nav > .tab-wrapper > .tab-container > button[role="tab"]').forEach((b) => add('tab', b));
   add('stage', document.querySelector('#shep-research-nav .shep-stage'));
+  add('nav', document.getElementById('shep-cnav-btn'));
+  add('stage', document.getElementById('shep-cnav-stage'));
   const footer = document.querySelector('.shep-rt');
   return { parts, window: [innerWidth, innerHeight],
            footer: drawn(footer) ? box(footer.getBoundingClientRect()) : null };
@@ -9495,12 +9695,16 @@ _DX_FIELDS_SWEEP_JS = r"""async () => {
     return low;
   };
   const box = (e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; };
-  const out = { lines: [], steps: [] };
+  const out = { lines: [], foot: [], steps: [] };
   for (const want of [1, 2]) {
     let k = 1;
     said.data = SAID.slice(0, k).join(' ') + ' ';
     while (lines() < want && k < SAID.length) { k += 1; said.data = SAID.slice(0, k).join(' ') + ' '; }
     out.lines.push(lines());
+    // The footer's height at this step of the warning, before the sweep's padding: the steps are
+    // geometry, never a count of lines (LR-S2's test rule).
+    foot.style.removeProperty('padding-bottom');
+    out.foot.push(foot.getBoundingClientRect().height);
     for (let room = 0; room <= 72; room += 3) {
       foot.style.setProperty('padding-bottom', room + 'px');
       region.scrollTop = 0;
@@ -9561,7 +9765,8 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
     (a host whose runtime has no issue draws its quiet line, which the sweep first needed to find:
     the review of this test; until the integration of LR1 and LR2, the sweep stood in the lead
     `status_mark` drew before LR2e and read its ``.shep-st-w``), its lines read through the footer
-    box, the warning stood in on one line and on two, and for each the footer drawn taller in
+    box, the warning stood in at two steps (the second footer taller than the first: its height,
+    never its count of lines, LR-S2's test rule, 2026-12-08), and for each the footer drawn taller in
     3 px steps, so the edge sweeps across the
     Patient ID field (the steps must cross it: the edge it would have uncut inside the field at
     some step). At every step, the Load drawer shut and open: the walk finds no
@@ -9583,7 +9788,9 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
     seen = walk_state("first_use", tmp_path, stops, extra_js=sweep)
     for stop in seen:
         got, where = stop["extra"], stop.get("open", "shut")
-        assert got and got["lines"] == [1, 2], (where, got)
+        # The warning's second step draws a taller footer than its first (its height, never its
+        # count of lines, LR-S2's test rule): the sweep steps the room the region is left.
+        assert got and got["foot"][1] > got["foot"][0], (where, got["foot"])
         steps = got["steps"]
         # The sweep crossed the field: the edge it would have uncut fell inside Patient ID.
         assert any(s["label"][0] < s["whole"] < s["input"][1] for s in steps), (where, steps)
@@ -9600,24 +9807,24 @@ def test_diagnosis_fields_never_end_at_a_title_over_its_moved_box_as_their_room_
 
 
 
-#: **H01 on the real app** (`test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll`):
-#: each of the shown page's cut regions in turn (Diagnosis' fields, ``#shep-dx-fields``; Runtime
-#: settings' body, ``#shep-settings-bd``, and Data locations' body, ``#shep-dl-bd``), at its top,
-#: scrolled by a script, back at its top, scrolled by the focus moving to a control under its edge,
-#: and scrolled to its end (the cut's attribute counted over 20 frames after). On every page the
-#: footer's environment warning is stood in, on one line and then on two, as `_DX_FIELDS_SWEEP_JS`
-#: does (the footer's lines replaced by one warning line the product draws since LR2e,
-#: `renderers.marked_line('warn', …)` closed by its "Details ›", `_FOOTER_LAST_LINE`,
-#: ``__WARN_LEAD__``, with its own sentences before that Details, the lines read
-#: through the footer box), each region read under each, and the footer put back after: whether a
-#: region's edge falls in a gap, and how wide, follows
-#: from the room the footer leaves it, which on a host's own warning is the host's (the external
-#: recheck of `da30bd0`, UI-H01-R1: a two-line warning left Runtime settings no cut). At each
-#: step: the cut, the chevron's mark and its box's layers, the chevron's box (from those layers)
-#: against the band, what is drawn at its middle, the region's height and the top of what follows
-#: it (the next block shown, or where none is, the foot of the box it lies in), and the tokens the
-#: chevron is drawn from.
-_CHEVRON_REAL_JS = r"""async () => {
+#: **The scroll cue on the real app** (`test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll`;
+#: LR-S2 §3, LR2j): each of the shown page's scroll regions in turn (Diagnosis' fields,
+#: ``#shep-dx-fields``; Runtime settings' body, ``#shep-settings-bd``, and Data locations' body,
+#: ``#shep-dl-bd``), at its top, scrolled by a script, back at its top, scrolled by the focus moving
+#: to a control under its edge, and scrolled to its end (the cut's attribute counted over 20
+#: frames after). On every page the footer's environment warning is stood in, in two steps (its
+#: first sentence, then as many as make it taller), as `_DX_FIELDS_SWEEP_JS` does (the footer's
+#: lines replaced by one warning line the product draws since LR2e, `renderers.marked_line('warn',
+#: …)` closed by its "Details ›", `_FOOTER_LAST_LINE`, ``__WARN_LEAD__``, with its own sentences
+#: before that Details), each region read under each, the footer's height recorded at each step,
+#: and the footer put back after:
+#: whether a region's edge falls in a gap, and how wide, follows from the room the footer leaves
+#: it, which on a host's own warning is the host's (the external recheck of `da30bd0`, UI-H01-R1).
+#: At each step: the cut, the cue the region draws (more below, its fade's length, the edge cue,
+#: its mask and inset shadow), the layers of the box it lies in, its height, the top of what
+#: follows it (the next block shown, or where none is, the foot of the box it lies in), and, with
+#: a control focused, that control's box against the region's view and its cue.
+_CUE_REAL_JS = r"""async () => {
   const regions = ['shep-dx-fields', 'shep-settings-bd', 'shep-dl-bd'].map((id) => document.getElementById(id))
     .filter((e) => e && e.getClientRects().length > 0);
   if (!regions.length) { return null; }
@@ -9625,20 +9832,15 @@ _CHEVRON_REAL_JS = r"""async () => {
   const pass = async () => { window.ShepShell.layOut(); await frames(); await frames(); };
   const foot = document.querySelector('.shep-rt');
   if (!foot || !foot.firstElementChild) { return null; }
-  // The footer's lines, this host's own, swapped for one warning line the product draws
-  // (`marked_line`); put back after.
   const kept = foot.innerHTML;
   foot.innerHTML = __WARN_LEAD__;
   const words = foot.querySelector('.shep-nb-text');
-  // The sentences go in the words' own text, before the line's "Details ›", as the product draws them.
   const said = words.firstChild && words.firstChild.nodeType === Node.TEXT_NODE ? words.firstChild
     : words.insertBefore(document.createTextNode(''), words.firstChild);
   const SAID = ['No CUDA device visible: GPU training is unavailable.', 'torch is built for CUDA 13.0.',
     'Check the driver and CUDA libraries.', 'The GPU vector backend cannot be constructed: cuVS is installed but',
     'cupy is missing (Voyager on the CPU is unaffected).', 'The CPU vector-index backend is unavailable:',
     'Voyager is not importable.'];
-  // The footer's lines, read through its box: the rows its words are drawn on (the mark, hidden
-  // from a reader in a column of its own, aside).
   const count = () => {
     const tops = new Set(), walker = document.createTreeWalker(foot, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -9648,7 +9850,6 @@ _CHEVRON_REAL_JS = r"""async () => {
     }
     return tops.size;
   };
-  // The warning's own sentences, as many as make it `want` lines (one: its first sentence).
   const say = (want) => {
     let k = 1;
     said.data = SAID[0] + ' ';
@@ -9662,21 +9863,13 @@ _CHEVRON_REAL_JS = r"""async () => {
     let next = region.nextElementSibling;
     while (next && next.getClientRects().length === 0) { next = next.nextElementSibling; }
     const read = () => {
-      const r = region.getBoundingClientRect(), hs = getComputedStyle(host), root = getComputedStyle(document.documentElement);
-      const out = { cut: parseFloat(region.getAttribute('data-shep-more-cut')) || 0, mark: region.hasAttribute('data-shep-more-chevron'),
-                    host: host.hasAttribute('data-shep-more-host'), layers: /linear-gradient/.test(hs.backgroundImage),
-                    height: region.clientHeight, scrollTop: region.scrollTop, max: region.scrollHeight - region.clientHeight,
-                    left: r.left, right: r.right, bottom: r.bottom,
-                    next: next ? next.getBoundingClientRect().top : host.getBoundingClientRect().bottom,
-                    w: parseFloat(root.getPropertyValue('--shep-more-mark-w')), h: parseFloat(root.getPropertyValue('--shep-more-mark-h')),
-                    gap: parseFloat(root.getPropertyValue('--shep-more-gap')) };
-      if (out.host) {
-        const [x, y] = hs.backgroundPosition.split(',')[0].trim().split(/\s+/).map(parseFloat), q = host.getBoundingClientRect();
-        const left = q.left + host.clientLeft + x - host.scrollLeft, top = q.top + host.clientTop + y - host.scrollTop;
-        out.chevron = [left, top, left + out.w, top + out.h];
-        out.hit = document.elementFromPoint(left + out.w / 2, top + out.h / 2) === host;
-      }
-      return out;
+      const r = region.getBoundingClientRect(), s = getComputedStyle(region);
+      return { cut: parseFloat(region.getAttribute('data-shep-more-cut')) || 0, more: region.hasAttribute('data-shep-more'),
+               edge: region.hasAttribute('data-shep-more-edge'), fade: parseFloat(region.style.getPropertyValue('--shep-more-fade')) || 0,
+               mask: !!s.webkitMaskImage && s.webkitMaskImage !== 'none', shadow: /inset/.test(s.boxShadow),
+               hostImage: getComputedStyle(host).backgroundImage, scrollbar: s.scrollbarWidth,
+               height: region.clientHeight, scrollTop: region.scrollTop, max: region.scrollHeight - region.clientHeight,
+               bottom: r.bottom, next: next ? next.getBoundingClientRect().top : host.getBoundingClientRect().bottom };
     };
     const out = { region: region.id, top: read() };
     region.scrollTop = 40;
@@ -9687,19 +9880,26 @@ _CHEVRON_REAL_JS = r"""async () => {
     out.back = read();
     // A control under the edge, focused as a keyboard would: the region scrolls it into view.
     const edge = region.getBoundingClientRect().top + region.clientTop + region.clientHeight;
+    // (A text area is judged by its first line, the line its caret is on, as `_FOCUS_CUE_JS` does;
+    // Q-TEST-1 of LR2j's review.)
     const field = [...region.querySelectorAll('input:not([type=hidden]), textarea, select, button')]
       .find((c) => c.getClientRects().length > 0 && !c.disabled && c.getBoundingClientRect().top >= edge - 0.5);
     if (field) {
       field.focus();
       await frames(); await frames();
-      const q = field.getBoundingClientRect(), r = region.getBoundingClientRect(), t = r.top + region.clientTop;
-      out.focused = { ...read(), active: document.activeElement === field,
-                      whole: q.top >= t - 0.5 && q.bottom <= t + region.clientHeight + 0.5 };
+      const q = field.getBoundingClientRect(), r = region.getBoundingClientRect(), t = r.top + region.clientTop, e = t + region.clientHeight;
+      const fs = getComputedStyle(field), line = parseFloat(fs.lineHeight) || 1.5 * parseFloat(fs.fontSize);
+      const bottom = field.tagName === 'TEXTAREA' ? q.top + parseFloat(fs.borderTopWidth) + parseFloat(fs.paddingTop) + line : q.bottom;
+      const s = read(), hit = document.elementFromPoint(q.left + q.width / 2, (q.top + bottom) / 2);
+      const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+      const cue = !s.more ? e : s.edge ? e - shadow(region) : e - s.fade;
+      out.focused = { ...s, active: document.activeElement === field, top0: t, edgeAt: e, cue, box: [q.top, bottom],
+                      hit: hit === field || field.contains(hit) };
       field.blur();
       region.scrollTop = 0;
       await pass();
     }
-    // Scrolled to its end: the room left to scroll (none) under its cut.
     let toggles = 0;
     const mo = new MutationObserver((rs) => { toggles += rs.length; });
     mo.observe(region, { attributes: true, attributeFilter: ['data-shep-more-cut'] });
@@ -9713,11 +9913,9 @@ _CHEVRON_REAL_JS = r"""async () => {
     return out;
   };
   // UI-SW-ER2's geometry, the controlled case: Diagnosis' fields with the warning on two lines and
-  // the region's edge, uncut, inside Patient ID's input (its label whole above it), so its cut takes
-  // the label under the edge with its field. Where the two lines leave the field whole (LR2e's
-  // footer lines are shorter than the one mark's line they replaced: 42 px for two at 1280 x 720,
-  // the field whole above the edge), the footer is drawn taller by a stand-in padding until the edge
-  // reaches the input's middle, as `_DX_FIELDS_SWEEP_JS` steps it; taken off after.
+  // the region's edge, uncut, inside Patient ID's input (its label whole above it), so a cut takes
+  // the label under the edge with its field; the footer padded until the edge reaches the input's
+  // middle where the two lines leave the field whole, as `_DX_FIELDS_SWEEP_JS` steps it.
   const reach = async (region) => {
     const input = document.querySelector('#dx_patient_id input, #dx_patient_id textarea');
     if (region.id !== 'shep-dx-fields' || !input) { return; }
@@ -9731,10 +9929,13 @@ _CHEVRON_REAL_JS = r"""async () => {
   };
   const seen = [];
   for (const want of [1, 2]) {
-    const lines = say(want);
+    say(want);
+    // The footer's height for this step of the warning, as the sweep sets it (its words, before
+    // any stand-in padding): the steps are geometry, never a count of lines.
+    const footH = foot.getBoundingClientRect().height;
     for (const region of regions) {
       if (want === 2) { await reach(region); }
-      seen.push({ lines, ...(await one(region)) });
+      seen.push({ step: want, footH, ...(await one(region)) });
       foot.style.removeProperty('padding-bottom');
     }
   }
@@ -9744,37 +9945,34 @@ _CHEVRON_REAL_JS = r"""async () => {
 }"""
 
 
-def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp_path):
-    """**H01 on the real app** (the owner's direction of 2026-11-28; `_CHEVRON_REAL_JS`), at first
-    use at the display floor (1280 x 720), on Diagnosis' fields (the Load drawer shut and open) and
-    on Settings' Runtime settings and Data locations bodies, each read with the footer's warning
-    stood in on one line and on two. Whether a region's edge falls in a gap, and how wide, is the
-    region's content and the room it is left; it is read, never assumed (the external recheck of
-    `da30bd0`, UI-H01-R1: on a host whose warning took two lines, Runtime settings ended in its
-    text with a fade and no cut, and this test demanded a chevron). Each region is judged by what
-    its top shows:
+def test_real_regions_keep_their_cue_on_their_edge_and_give_a_cut_back_as_they_scroll(tmp_path):
+    """**The scroll cue on the real app** (LR-S2 §3, 2026-12-08; LR2j; `_CUE_REAL_JS`), at first use
+    on Diagnosis' fields (the Load drawer shut and open) and Settings' Runtime settings and Data
+    locations bodies, each read with the footer's warning stood in at two steps, the second footer
+    taller than the first (its height, never its count of lines, LR-S2's test rule), at the
+    display floor (1280 x 720) and in the short window LR2g draws at its own height (1280 x 640,
+    H01's DR-9 case: Runtime settings, its edge in its text, no cut). Whether a region's edge falls
+    in a gap, and how wide, is the region's content and the room it is left; it is read, never
+    assumed (UI-H01-R1). The relations, never a symbol:
 
-    - **A band that holds the chevron** (a cut of the least band or more: the chevron's height,
-      `--shep-more-mark-h`, with `--shep-more-gap` clear above and below it): its box's layers
-      drawn, the chevron (`--shep-more-mark-w` by `-h`) inside the band, centred under the region,
-      its middle the box's own. Scrolled by a script, or by the focus moving to a control under its
-      edge (the control then whole in view), no cut and no chevron, taller by exactly its cut, what
-      follows it unmoved; back at its top, its cut and its chevron again. Scrolled to its end, one
-      change of the cut over 20 frames, the view stopping at the end of the region at its whole height.
-    - **A band under the least**: no chevron and no layers; scrolled, its cut given back the same
-      way (taller by its cut, what follows unmoved); back at its top, its cut again.
-    - **No band** (its edge in its text, the fade): no chevron, no layers and no cut, scrolled or not;
-      its height and what follows it do not move.
+    - **No row of the cue's own:** while more lies below, the region's cue is its own (its fade, or
+      the edge cue's inset shadow) and the box it lies in carries no layer of a cue; a region with
+      no cut is as tall at its top as scrolled, what follows it unmoved; a cut region gives up only
+      its cut, and scrolled (a script, the focus on a control under its edge, its end) it is taller
+      by exactly that, what follows unmoved; back at its top, its cut again.
+    - **The cue follows the real state:** at its end, none; one change of the cut over 20 frames
+      there, the view stopping at the end of the region at its whole height.
+    - **The focus is never under the cue:** the control focused under the edge is brought whole into
+      view, wholly above where the cue starts, the browser hitting it at its middle.
+    - Its own scrollbar is never hidden by the shared style.
 
-    The controlled case that must draw it, on any host: Diagnosis' fields with the warning on two
-    lines (UI-SW-ER2's geometry, the region cut above Patient ID's label), the drawer shut and open;
-    since LR2e's shorter footer lines left the field whole above the edge (the integration of LR1
-    and LR2, 2026-12-07: a two-line footer 42 px tall), the footer is drawn taller there by a stand-in
-    padding until the region's uncut edge lies inside Patient ID's input, so the geometry is the
-    test's own, never the footer's line height.
-    The stand-in page (`test_a_cut_band_draws_a_chevron_at_the_regions_top_and_gives_its_room_back_as_it_scrolls`)
-    holds the least band's boundary. Fails at ``dc94cf2``, which has neither the chevron's tokens
-    nor its chevron."""
+    The controlled case that must cut, on any host: Diagnosis' fields at the warning's second step
+    (UI-SW-ER2's geometry, the region cut above Patient ID's label), the drawer shut and open; the
+    footer is drawn taller there by a stand-in padding until the region's uncut edge lies inside
+    Patient ID's input, so the geometry is the test's own. The stand-in page
+    (`test_a_regions_cue_is_its_own_edge_and_its_cut_is_given_back_as_it_scrolls`) holds the other
+    acts. Fails at ``df0c96d``: H01's chevron layers on the box the controlled case's band lies in
+    (and Runtime settings' at 1280 x 720)."""
     from src.webui.components.renderers import marked_line
     from tests.fixtures.browser import node_with_playwright, walk_state
 
@@ -9782,58 +9980,235 @@ def test_real_regions_draw_the_chevron_and_give_the_band_back_as_they_scroll(tmp
         pytest.skip("Node with Playwright is not installed")
     stops = [{"size": [1280, 720], "page": "clinical", "check": False},
              {"size": [1280, 720], "page": "clinical", "check": False, "open": _LOAD_DRAWER},
-             {"size": [1280, 720], "page": "settings", "check": False}]
-    script = _CHEVRON_REAL_JS.replace("__WARN_LEAD__", json.dumps(_FOOTER_LAST_LINE(marked_line)))
+             {"size": [1280, 720], "page": "settings", "check": False},
+             {"size": [1280, 640], "page": "clinical", "check": False},
+             {"size": [1280, 640], "page": "settings", "check": False}]
+    script = _CUE_REAL_JS.replace("__WARN_LEAD__", json.dumps(_FOOTER_LAST_LINE(marked_line)))
     seen = walk_state("first_use", tmp_path, stops, extra_js=script)
-    assert [(s["page"], [(g["lines"], g["region"]) for g in (s["extra"] or {}).get("regions", [])]) for s in seen] == [
+    assert [(s["page"], [(g["step"], g["region"]) for g in (s["extra"] or {}).get("regions", [])]) for s in seen] == [
         ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
+        ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
+        ("settings", [(1, "shep-settings-bd"), (1, "shep-dl-bd"), (2, "shep-settings-bd"), (2, "shep-dl-bd")]),
         ("clinical", [(1, "shep-dx-fields"), (2, "shep-dx-fields")]),
         ("settings", [(1, "shep-settings-bd"), (1, "shep-dl-bd"), (2, "shep-settings-bd"), (2, "shep-dl-bd")])], seen
+    # The warning's second step draws a taller footer than its first: the room the regions are left
+    # changes between the steps (geometry, never a count of the footer's lines).
+    for stop in seen:
+        by = {g["step"]: g["footH"] for g in stop["extra"]["regions"]}
+        assert by[2] > by[1], (stop["page"], stop["size"], by)
+
+    def own_cue(s, at):
+        if s["more"]:
+            assert (s["mask"] and s["fade"] > 0) != (s["edge"] and s["shadow"]), at
+        else:
+            assert not s["edge"] and s["fade"] == 0 and not s["mask"], at
+        assert s["hostImage"] == "none" and s["scrollbar"] != "none", at
+
     kinds = {}
     for stop in seen:
         for got in stop["extra"]["regions"]:
-            where = (stop["page"], "open" if stop.get("open") else "shut", got["region"], got["lines"])
+            size = stop["size"] if isinstance(stop["size"], str) else "x".join(map(str, stop["size"]))
+            where = (stop["page"], size, "open" if stop.get("open") else "shut", got["region"], got["step"])
             top = got["top"]
-            # The least band that holds the chevron: its height and a step clear above and below it.
-            least = top["h"] + 2 * top["gap"]
-            assert top["gap"] > 0 and top["w"] > 0 and top["h"] > 0, (where, top)
-            kind = "chevron" if top["cut"] >= least else "band" if top["cut"] > 0 else "none"
+            kind = "cut" if top["cut"] > 0 else "none"
             kinds[where] = kind
-            if kind == "chevron":
-                # At its top: its chevron inside the band, centred under the region, its middle the box's own.
-                assert top["mark"] and top["host"] and top["layers"] and top["hit"], (where, least, top)
-                x0, y0, x1, y1 = top["chevron"]
-                assert (x1 - x0, y1 - y0) == (top["w"], top["h"]), (where, top)
-                assert top["left"] <= x0 and x1 <= top["right"], (where, top)
-                assert top["bottom"] <= y0 and y1 <= top["bottom"] + top["cut"], (where, top)
-                assert abs((x0 + x1) / 2 - (top["left"] + top["right"]) / 2) <= 1, (where, top)
-                assert abs((y0 + y1) / 2 - (top["bottom"] + top["cut"] / 2)) <= 1, (where, top)
-                assert "focused" in got and got["focused"]["active"] and got["focused"]["whole"], (where, got.get("focused"))
-            else:
-                # A band under the least, or none: no chevron and nothing drawn for one.
-                assert not top["mark"] and not top["host"] and not top["layers"], (where, kind, top)
+            own_cue(top, (where, kind, top))
+            assert top["more"] == (top["max"] > 1), (where, top)
             if top["max"] <= 1:
                 continue
-            # Scrolled (a script; the focus on a control under the edge, where one is; to its end):
-            # no cut, no chevron, taller by exactly the cut it had (by nothing where it had none).
             for step in ("scrolled", "focused", "end"):
                 if step not in got:
                     continue
                 s = got[step]
                 at = (where, kind, step, s, top)
-                assert s["scrollTop"] > 1 and s["cut"] == 0 and not s["mark"] and not s["host"] and not s["layers"], at
+                own_cue(s, at)
+                assert s["scrollTop"] > 1 and s["cut"] == 0, at
                 assert s["height"] == top["height"] + top["cut"] and s["next"] == top["next"], at
+            if "focused" in got:
+                f = got["focused"]
+                at = (where, "focused", f)
+                assert f["active"] and f["hit"], at
+                assert f["top0"] - 0.5 <= f["box"][0] and f["box"][1] <= f["cue"] + 0.5, at
             end = got["end"]
+            assert not end["more"] and end["fade"] == 0 and not end["edge"], (where, end)
             assert end["toggles"] == (1 if top["cut"] else 0), (where, kind, end, top)
             assert end["scrollTop"] == end["max"] == top["max"] - top["cut"], (where, kind, end, top)
-            # Back at its top, each time: its cut again, and its chevron where it had one.
             for step in ("back", "after"):
                 s = got[step]
                 at = (where, kind, step, s, top)
-                assert s["scrollTop"] == 0 and s["cut"] == top["cut"] and s["mark"] == (kind == "chevron"), at
-                assert s["height"] == top["height"] and s.get("chevron") == top.get("chevron"), at
-    # The controlled case draws it on any host: the fields cut above Patient ID's label.
-    assert kinds[("clinical", "shut", "shep-dx-fields", 2)] == kinds[("clinical", "open", "shep-dx-fields", 2)] == "chevron", kinds
+                own_cue(s, at)
+                assert s["scrollTop"] == 0 and s["cut"] == top["cut"] and s["height"] == top["height"], at
+    # The controlled case cuts on any host: the fields cut above Patient ID's label.
+    assert kinds[("clinical", "1280x720", "shut", "shep-dx-fields", 2)] == "cut", kinds
+    assert kinds[("clinical", "1280x720", "open", "shep-dx-fields", 2)] == "cut", kinds
+
+
+#: **A focused control is never under its region's cue** (LR-S2 §3; LR2j): every scroll region the
+#: shown page has (any element whose own overflow scrolls, holding more than its box), and in each
+#: every control it holds that the keyboard reaches (a button, a field, a select), focused in turn
+#: from the region's top as the Tab would (``focus()``, which scrolls it into view as the Tab does,
+#: by the browser's own rule and the room the shared style keeps, ``scroll-padding-bottom``): the
+#: control's box (a text area's first line, the line its caret is on) against the region's view and
+#: the cue the pass draws once it is in view (its fade's length, or the edge cue's inset shadow's offset, both
+#: read from the page).
+_FOCUS_CUE_JS = r"""async () => {
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const regions = [...document.querySelectorAll('body *')].filter((e) => {
+    const s = getComputedStyle(e);
+    return (s.overflowY === 'auto' || s.overflowY === 'scroll') && e.scrollHeight > e.clientHeight + 1
+      && e.getClientRects().length > 0 && !e.matches('textarea, select, input, ul.option-list');
+  });
+  const out = [];
+  for (const region of regions) {
+    region.scrollTop = 0;
+    await frames(); await frames();
+    const controls = [...region.querySelectorAll('button, input:not([type=hidden]), select, textarea')]
+      .filter((c) => c.getClientRects().length > 0 && !c.disabled && c.tabIndex >= 0
+        && (!c.checkVisibility || c.checkVisibility({ visibilityProperty: true })));
+    for (const c of controls) {
+      c.focus();
+      await frames(); await frames();
+      if (document.activeElement !== c) { continue; }
+      const r = region.getBoundingClientRect(), top = r.top + region.clientTop, edge = top + region.clientHeight;
+      const q = c.getBoundingClientRect(), s = getComputedStyle(c);
+      const line = parseFloat(s.lineHeight) || 1.5 * parseFloat(s.fontSize);
+      const bottom = c.tagName === 'TEXTAREA'
+        ? q.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop) + line : q.bottom;
+      const more = region.hasAttribute('data-shep-more');
+      const fade = parseFloat(region.style.getPropertyValue('--shep-more-fade')) || 0;
+      const shadow = (el) => Math.max(0, ...getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).filter((p) => /inset/.test(p))
+      .map((p) => Math.abs(parseFloat((p.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [])[1]) || 0)));
+      const cue = !more ? edge : region.hasAttribute('data-shep-more-edge') ? edge - shadow(region) : edge - fade;
+      out.push({ region: region.id || region.className.slice(0, 30), control: (c.innerText || c.placeholder || c.getAttribute('aria-label') || c.tagName).trim().slice(0, 30),
+                 top: q.top, bottom, view: [top, edge], cue, fade, more, scrollTop: region.scrollTop });
+      c.blur();
+    }
+    region.scrollTop = 0;
+    await frames();
+  }
+  return { focused: out };
+}"""
+
+
+def test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text(tmp_path):
+    """**The cue covers no focus** (LR-S2 §3, 2026-12-08: the cue never covers text in use, an
+    operable area or the keyboard focus; LR2j). Under the browser's own default font size at 32 px
+    (LR1e's ``text-200``, Chromium's profile setting) in a large window where Settings stays side by
+    side (2560 x 1440), every control in each scroll region, focused in turn as the Tab would
+    (`_FOCUS_CUE_JS`), lies whole in the region's view and wholly above where the region's cue
+    starts. Fails at ``df0c96d``: the room the shared style keeps under what a region brings into
+    view was a fixed 32 px while the fade reaches over one and a half of the region's 45 px lines,
+    so Data locations' Check and Save, brought into view, sat 11 px under the fade (measured by the
+    real Tab too, LR2j's evidence)."""
+    from tests.fixtures import conditions as cf
+    from tests.fixtures.browser import node_with_playwright, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    cond = cf.BY_NAME["text-200"]
+    stops = cf.stops(cond, "settings", windows=((2560, 1440),), focus=False, relations=False, toggles=False,
+                     check=False)
+    seen = walk_state("first_use", tmp_path, stops, extra_js=_FOCUS_CUE_JS, condition=cf.walk_options(cond))
+    assert cf.condition_problems(seen) == []
+    focused = seen[0]["extra"]["focused"]
+    assert len(focused) >= 10 and any(f["more"] for f in focused), focused
+    under = [f for f in focused if not (f["view"][0] - 0.5 <= f["top"] and f["bottom"] <= f["cue"] + 0.5)]
+    assert under == [], under
+
+
+#: **What a region's cue covers at its top** (LR-S2 §3; Q-COVER-1 of LR2j's review;
+#: `test_at_its_top_no_regions_fade_covers_a_control_or_a_fields_own_words`): every scroll region of
+#: the shown page (any element whose own overflow scrolls, holding more than its box) taken to its
+#: top, the shared pass run; then each region the pass marks as having more below: its cut, its cue
+#: (the fade's length its mask uses, or the edge cue), and, where it draws a fade, each control in
+#: its view (the shell's own list of controls) and each line of a field's own words (its label,
+#: Gradio's ``block-info``, and its note, Gradio's ``info=`` line, ``.info-text``) in its view that
+#: reaches into the fade. The edge cue is an inset shadow drawn under the region's content, so it
+#: covers nothing; the fade is a mask over it.
+_COVER_REAL_JS = r"""async () => {
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const scrolls = (s) => s.overflowY === 'auto' || s.overflowY === 'scroll';
+  for (const e of document.querySelectorAll('body *')) {
+    if (e.scrollTop > 0 && scrolls(getComputedStyle(e)) && !e.matches('textarea, select, input, ul.option-list')) { e.scrollTop = 0; }
+  }
+  window.ShepShell.layOut(); await frames(); await frames();
+  const CTRL = 'button, summary, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], '
+    + '[role=radio], [role=checkbox], [role=switch]';
+  const WORDS = '[data-testid="block-info"], .info-text';
+  const shown = (e) => e.getClientRects().length > 0
+    && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  const out = [];
+  for (const el of document.querySelectorAll('[data-shep-more]')) {
+    if (!shown(el)) { continue; }
+    const r = el.getBoundingClientRect(), top = r.top + el.clientTop, edge = top + el.clientHeight;
+    // The fade's length as the browser draws it (the first layer of the region's mask, its foot's,
+    // ``calc(100% - <length>)``), the pass's own value only where that cannot be read.
+    const edgeCue = el.hasAttribute('data-shep-more-edge'), cs = getComputedStyle(el);
+    const drawn = ((cs.webkitMaskImage || cs.maskImage || '').match(/calc\(100% - ([\d.]+)px\)/) || [])[1];
+    const fade = edgeCue ? 0 : parseFloat(drawn) || parseFloat(el.style.getPropertyValue('--shep-more-fade')) || 0;
+    // Drawn in this region's own scroll, no region between them scrolling it.
+    const own = (e) => {
+      for (let a = e.parentElement; a && a !== el; a = a.parentElement) {
+        if (scrolls(getComputedStyle(a)) && a.scrollHeight > a.clientHeight + 1) { return false; }
+      }
+      return true;
+    };
+    const items = [];
+    for (const c of el.querySelectorAll(CTRL)) {
+      if (shown(c) && own(c)) {
+        items.push({ kind: 'control', words: (c.innerText || c.value || c.placeholder || c.getAttribute('aria-label') || c.type || '').trim().slice(0, 40), q: c.getBoundingClientRect() });
+      }
+    }
+    for (const w of el.querySelectorAll(WORDS)) {
+      if (!shown(w) || !own(w)) { continue; }
+      const walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.data.trim() || !shown(n.parentElement)) { continue; }
+        range.selectNodeContents(n);
+        for (const q of range.getClientRects()) { items.push({ kind: 'words', words: n.data.trim().slice(0, 40), q }); }
+      }
+    }
+    const covered = items.filter(({ q }) => fade > 0 && q.width >= 1 && q.height >= 1 && q.top < edge - 0.5
+      && q.bottom > top + 0.5 && q.bottom > edge - fade + 0.5)
+      .map(({ kind, words, q }) => ({ kind, words, into: Math.round(Math.min(q.bottom, edge) - (edge - fade)) }));
+    out.push({ region: el.id || String(el.className).slice(0, 40), scrollTop: el.scrollTop, edge: edgeCue, fade,
+               cut: parseFloat(el.getAttribute('data-shep-more-cut')) || 0, covered });
+  }
+  return { regions: out };
+}"""
+
+
+def test_at_its_top_no_regions_fade_covers_a_control_or_a_fields_own_words(tmp_path):
+    """**At its top a region's cue covers no control and no field's own words** (LR-S2 §3,
+    2026-12-08: the cue never covers text in use, an operable area or the keyboard focus; the
+    automatic checks prove that the focus and the main operations are not covered; Q-COVER-1 of
+    LR2j's review). At first use, on Diagnosis, Settings, Training (pilot 1), Fine-tune and Test, in
+    the owner's two windows (1850 x 960, 1550 x 830), at the display floor (1280 x 720) and in the
+    short window (1280 x 640), every region with more below, at its top (`_COVER_REAL_JS`): where it
+    draws a fade, no control in its view (a button, a disclosure, a link, a field, a choice) and no
+    line of a field's label or note (pilot 1's Device refusal among them) reaches into it. The fade
+    stays the cue over reading text: some region still draws one. The focus scrolled into a region
+    is `test_a_control_the_focus_brings_into_a_region_is_never_under_its_cue_at_the_doubled_text`'s.
+    Fails at ``d3a9968``: Runtime settings' "What each allocator does" wholly in the fade at
+    1550 x 830, Data locations' "Advanced: source ›" 19 px into it at 1850 x 960, Display's
+    choices at 1550 x 830 and under, Training's Model disclosure at 1280 x 720 and its Device note
+    at 1280 x 640, Fine-tune's Reset to reference and fields, Test's R10 evidence help."""
+    from tests.fixtures.browser import node_with_playwright, walk_state
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    windows = ((1850, 960), (1550, 830), (1280, 720), (1280, 640))
+    stops = [{"size": list(w), "page": page, "check": False}
+             for page in ("clinical", "settings", "training", "finetune", "test") for w in windows]
+    seen = walk_state("first_use", tmp_path, stops, extra_js=_COVER_REAL_JS)
+    read = [((s["page"], s["size"] if isinstance(s["size"], str) else "x".join(map(str, s["size"]))), g)
+            for s in seen for g in (s["extra"] or {}).get("regions", [])]
+    # Read at their top, and enough of them to mean something: the regions with more below, some
+    # of them still faded over their reading text.
+    assert len(read) >= 10 and all(g["scrollTop"] <= 1 for _, g in read), read
+    assert any(g["fade"] > 0 for _, g in read), read
+    covered = [(at, g["region"], g["covered"]) for at, g in read if g["covered"]]
+    assert covered == [], covered
 
 
 #: The L8 close, item 6: how many layout passes a change queues (the shell's script, as the
