@@ -515,3 +515,96 @@ stacked at their own width under the same frame rule) are not among the regressi
 unit layer); the conditions this lane touches are walked by its regressions on every page at first use and, for
 Models, by the scratch walk above. `aria-expanded` stays as Gradio leaves it on a select whose list the rule hides
 (Gradio's own attribute; the list is drawn again as the select takes the focus).
+
+## The LR2g lane, second assignment: G2, the job output tail and the service log (wt/lr2g, 2026-12-08)
+
+*2026-12-08, on `wt/lr2g` from `f7984f7` (the LR2g lane's head; `shell.picked`, the job runner and the job scripts
+as at `f660010`). Chromium only, each test's verdict from one completed run; the evidence folder is the scratchpad's
+`evidence/lr2g/` (`README.txt`, second assignment; `logs/`, `g2/`, `tail/`). PLAN §7 LR2g's G2 note, §6's R-INT1-2
+paragraph. Commits: `63c6c2e` (G2), `8a3f253` (the tail), `17f41af` (the service log).*
+
+**What the lane owns:** G2 (`tab-reach`, this record's table "The gate findings left at the base, by root": the shared
+UI walk's two lines on Training's Continue drawer); R-INT1-2, a job's output tail, decided by the planner under LR-S
+三 on 2026-12-08 (no gate rule reads a job's output: its checks are the regressions below); and the integration
+recheck's note on logging a lone surrogate ("At the integration with the LR2 shared roots").
+
+**The regressions, each failing on `f7984f7` and passing after** (the base runs: a `git archive` of `f7984f7` with
+the new tests, `logs/g2-unit-base.log`, `logs/tail-unit-base.log`):
+
+| Test | At `f7984f7` | After |
+|---|---|---|
+| `test_webui_shell.py::test_one_pick_of_a_select_is_one_request_and_the_pages_write_is_none` (a bare Gradio 6.30 page, ten acts on one select) | fails: Tab, a typed filter left with Tab, Escape then Tab and a click elsewhere each sent one request; the five picks one each, the server's write none | passes: each pick one request (an option clicked, the same option again, ArrowDown and Enter, Enter on the value shown, a typed filter and Enter), none for the four blurs that chose nothing or the server's write |
+| `test_webui_shell.py::test_every_select_choice_in_the_dashboard_is_its_one_event_per_pick` (the wiring) | fails: `_on_workspace` listens to the select's blur | passes: each single select's one blur step runs in the browser alone; every choice listener is on its pick number's change |
+| `test_job_slots.py::test_a_jobs_traceback_is_one_line_in_its_tail_and_whole_in_the_service_log` | fails: the training tail holds the chained traceback (the device, the address, the markup, the server path) | passes: the tail, `error_message`, the status the API returns, Training's banner and Test's card hold the job's own lines and one line per traceback naming its type; the service log every line, under the job's id |
+| `test_job_slots.py::test_a_running_jobs_progress_reads_at_once_and_a_traceback_only_once_it_ends` | fails: no `OutputTail` | passes |
+| `test_measure_scorer_program.py::test_a_checkpoint_that_does_not_parse_is_refused_naming_it` (five kinds of junk) | 5 fail: torch's text in the refusal line (up to 900 characters: PyTorch's advice, a URL, terminal escapes) | 5 pass: "<path>: the file cannot be read as a checkpoint; Ref: <Type>. Nothing was written.", torch's text in neither stream |
+| `test_train_base_stage.py::test_an_error_after_the_run_directory_is_claimed_is_a_failure_not_a_refusal` | fails: "Training failed: a shape the model does not take" | passes: "Training failed", the text in the traceback |
+| `test_service_log.py::test_a_records_lone_surrogate_reaches_the_service_log_as_its_escape` | passes (nothing to fix, below) | passes |
+
+**The gate on the touched walks:**
+
+| Walk | Base | After | The lines that changed |
+|---|---|---|---|
+| the shared UI walk (`test_every_page_at_every_size_passes_the_ui_measurement_check`) | 2 (the LR2g lane's after run, `logs/run-after-shellwalks.log`) | 0 | G2's two `tab-reach` lines ("▸ Continue Training" dimmed once the focus went round the page, 1850 × 960 and 1440 × 1600) gone; passes (`logs/g2-uiwalk-after.log`) |
+| the acceptance sizes walk and the read-only walk (every select on every page picked or passed by Tab) | 0 and 0 (the LR2g lane's after runs) | 0 and 0 | none; both pass (`logs/run-g2-accept.log`) |
+
+**G2 as the owner meets it** (`g2/probe_drawer.py`, the demo workspace with a disease run trained on the CPU, the
+service run from each repository (`served_page.served_service`: uvicorn, its footer stood in), 1850 × 960: Training, the
+Continue drawer open, the focus on the Dataset select, one real Tab): at `f7984f7` the Tab sent 2 requests and "▸
+Continue Training" went from enabled to dimmed (`g2/drawer_before.json`, `training_continue_tab_before.png`); after, it
+sent none and the button stays enabled, the focus on the dataset fingerprint's copy button (`drawer_after.json`,
+`training_continue_tab_after.png`).
+
+**The pages that pick, in a browser** (`logs/run-g2-picks.log`): the browser tests of the pages whose selects
+`picked` wires and of the requests a pick sends, 10 cases: Test's run options, Models' one pick one request and its
+tree, Models' export form under a late drawing (3), Diagnosis' stale answer, Start's selection, Datasets' search,
+clear and paste in a select, Settings' restart: 10 passed.
+
+**The non-browser layer of the related files** (58 unit files and two integration files: every `test_webui*`,
+`test_training*`, `test_diagnosis_panel`, `test_finetune*`, `test_evaluation_import`, `test_job_*`,
+`test_measure_scorer_program`, `test_train_base_stage`, `test_dashboard*`, `test_entry_documents`; `logs/nb*.log`): in
+four parts, `-n 2` but `test_training_api` (without, its surrogate case). The first 18 files: 710 passed, 1 failed,
+`test_diagnosis_panel.py::test_the_task_inputs_are_never_run_outputs_and_clear_on_every_edit`, which pinned the cohort's
+`blur` and ran before its update in the G2 commit (passes after it, `logs/nb1-rerun.log`). The next 18 and the two
+integration files: 738 passed, 4 failed (read from its progress lines: it was stopped after its last test, before its
+summary), the four Datasets browser tests, every line the base's known roots (`adjacency`: Build workspace, New
+workspace…, Add and Import package dimmed with nothing tied, the Datasets list, LR4; `sliver`: the package body's cuts
+at 1280 × 720, BACKLOG 101). Those two parts found a Node.js on the path, so their browser tests ran, outside the shared
+slot; the last two ran with none: the other 21 `test_webui*` files 906 passed, 192 skipped (the browser tests),
+`test_training_api` 105 passed. Nothing unexplained.
+
+**The job output tail, as drawn** (`tail/jobs_before.png`, `tail/jobs_after.png`, the regression's output through
+the runner of each head with the dashboard's style sheet): before, Training's banner says "Last error printed:
+_pickle.UnpicklingError: invalid load key, '<' at 10.20.30.40:29500." and its Last output the two tracebacks whole
+(a device, an address, `<img src=x onerror=alert(1)>` as text, the frames' paths redacted to "a path outside the
+workspaces root"), and Test's card the out-of-memory traceback with `<script>alert(1)</script>`; after, each
+traceback is one line, "An unexpected error, written to the service log with this job's whole output (job …); Ref:
+UnpicklingError" (and "Ref: OutOfMemoryError"), the progress line, the job's own ERROR line and measure_scorer's
+refusal kept. Training's "Last error printed" now reads the job's last ERROR line ("Training failed"), not the one
+line: that reader is the page's (`training_console.last_error_line`), left to LR3a.
+
+**Logging a lone surrogate: safe, recorded and pinned.** The service's one logging setup is `src/api/main.py`'s
+`logging.basicConfig`: one `StreamHandler` on stderr (no file handler anywhere in `src/`; the launcher points fds 1
+and 2 at the launch log and execs the server, systemd at the journal). Python opens stderr with
+`errors="backslashreplace"` whatever it is and whatever `PYTHONIOENCODING` says, so a refused read's loader text with
+a lone surrogate is written as `\udc80`, never dropped (`test_service_log.py`; `logs/log-broken-variant.txt`: the same
+record through a strict UTF-8 `FileHandler` in the handler's place prints "--- Logging error ---"). The integration's
+note stands as it was: the only failure is pytest-xdist's, a worker stopping when it hands back a report whose
+captured log holds the surrogate (`test_checkpoint_paths`' case, and `test_training_api`'s
+`legacy-protocol-surrogate` case, met by this lane's first `-n 2` run, `logs/nonbrowser-g2tail-xdistcrash.log`); both
+run without `-n`.
+
+**Found, recorded, not fixed (outside these items):** Diagnosis' own head script (`diagnosis_panel.INPUTS_HEAD`)
+counts every `focusout` of the Reference cohort as an edit of its inputs, its copy of "the blur is the choice": Tab
+passing that select still hides a shown answer by the page's answer gate (no request now, where `f7984f7` also sent
+the cohort's pick and cleared the result). It would count the pick the shell records (`PICKS_HEAD`); Diagnosis'
+move (LR4). `build_form.build_reason`'s traceback branch meets no traceback in a tail any more (the one line is the
+reason a failed build shows); it goes with Datasets' move (LR4). `cohort_registry._read_checkpoint_record` refuses a KG
+edge set's checkpoint torch cannot parse with torch's text in its words, which Datasets › Evaluation data import shows
+in process (not a job, so not the tail's rule); it would say `refusal_line`'s words (PLAN §6, R-INT1-2).
+
+**Not run, limits.** Firefox. The real launcher's flow (the service log's handler was exercised by importing
+`src.api.main` with stderr a file, as the launcher leaves it). A real job dying on a real loader error through the
+real runner (the runner's tests stand the process in, `FakeProcess`, with the output a dying script prints; the
+scripts' own lines are tested in process). Keyboard picks with an IME composing (an Enter that ends a composition is
+recorded as a pick only if Gradio then blurs the box).
