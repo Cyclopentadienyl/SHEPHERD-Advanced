@@ -79,9 +79,8 @@ inside a nested setting is its own row (`_tree`), named by the entry's own
 words under a sub-heading row that says its path once. **Values side by
 side, as recorded; no difference is computed;** a number and a run id are
 never broken inside (a run id only after one of its hyphens), and five
-columns wider than the panel scroll sideways in the table's own wrapper, its
-Field column pinned, with a cue and a bar that scrolls it at the table's top
-as well as its scrollbar at the foot (`SCROLL_CUE`); each group a row group
+columns wider than the panel scroll sideways in the one shared table frame,
+its Field column pinned while under half of it (the shell's layout pass); each group a row group
 of its own under a real ``<colgroup>``. Each metric row is one protocol's (in
 the protocol tables' words, `caveats.metric_text`): a result of another
 protocol reads "another protocol" there, so two protocols' metrics are never
@@ -1431,50 +1430,6 @@ def _same_as(values: Sequence[Any], ref: Optional[str],
     return None
 
 
-#: **The sideways scroll cue at Compare's top**, beside its foot's own
-#: scrollbar: a bar of the table's width that scrolls with it, under a line
-#: saying so, shown only while the table is wider than the panel
-#: (`COMPARE_JS` sizes and syncs it; hidden until then, so a table that fits
-#: shows none). Hidden from a screen reader and out of the Tab order (a
-#: browser makes a scrolling box with nothing focusable in it a Tab stop of
-#: its own): the table itself scrolls by keyboard and pointer.
-SCROLL_CUE = ('<div class="shep-rs-cue" hidden aria-hidden="true"><span class="shep-sub">'
-              'Wider than the panel: scroll sideways. The Field column stays.</span>'
-              '<div class="shep-rs-top" tabindex="-1"><div class="shep-rs-top-w"></div></div>'
-              '</div>')
-#: Keeps the cue's bar scrolling as far as the table and both scrolled
-#: together, whatever Compare draws next (event delegation on the component,
-#: `js_on_load`). The bar's content is sized so its scroll range equals the
-#: wrapper's (the wrapper's border makes the bar wider than the wrapper's
-#: client box): sized to the table's width alone, the bar stopped 2 px short
-#: and its echo pulled the table back from its right end.
-COMPARE_JS = r"""
-var sync = function () {
-  var wrap = element.querySelector('.shep-rs-wrap');
-  var cue = element.querySelector('.shep-rs-cue');
-  if (!wrap || !cue) { return; }
-  var wider = wrap.scrollWidth > wrap.clientWidth + 1;
-  cue.hidden = !wider;
-  var inner = cue.querySelector('.shep-rs-top-w');
-  var top = cue.querySelector('.shep-rs-top');
-  if (inner && top) {
-    inner.style.width = (wrap.scrollWidth - wrap.clientWidth + top.clientWidth) + 'px';
-  }
-  if (top && top.scrollLeft !== wrap.scrollLeft) { top.scrollLeft = wrap.scrollLeft; }
-};
-element.addEventListener('scroll', function (e) {
-  var t = e.target;
-  if (!t || !t.classList) { return; }
-  var other = t.classList.contains('shep-rs-top') ? element.querySelector('.shep-rs-wrap')
-    : t.classList.contains('shep-rs-wrap') ? element.querySelector('.shep-rs-top') : null;
-  if (other && other.scrollLeft !== t.scrollLeft) { other.scrollLeft = t.scrollLeft; }
-}, true);
-if (window.ResizeObserver) { new ResizeObserver(sync).observe(element); }
-new MutationObserver(sync).observe(element, {childList: true, subtree: true});
-sync();
-"""
-
-
 def _summary_metric(ref: Optional[str], values: Sequence[Any],
                     columns: Sequence[Mapping[str, Any]]) -> bool:
     """Whether a Metrics row is one its protocol's table shows in a column
@@ -1554,9 +1509,8 @@ def compare_html(rows: Sequence[Mapping[str, Any]], differences_only: bool, *,
     row is left out while each head says its report's 12 hex digits (shown,
     with every digit, when two reports share their first 12). `asked` is how
     many were chosen (more than the cap: the first five are shown, saying
-    so). A table wider than the panel scrolls sideways inside its own
-    wrapper, the Field column pinned, with its cue at the top as well as its
-    scrollbar at the foot (`SCROLL_CUE`)."""
+    so). A table wider than the panel scrolls sideways in the one shared
+    table frame (its form, cue and identity pin the shell's layout pass's)."""
     if not rows:
         return ('<p class="shep-mp-p shep-muted">Choose results above to compare them side by '
                 f'side ({COMPARE_CAP} at a time).</p>')
@@ -1661,7 +1615,7 @@ def compare_html(rows: Sequence[Mapping[str, Any]], differences_only: bool, *,
     # Named by the results compared (`renderers.keep_as`): a value unfolded
     # for these is never drawn open for others.
     named = r.keep_as(" · ".join(heads_said))
-    return (f'{note_html}{SCROLL_CUE}<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl '
+    return (f'{note_html}<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl '
             f'shep-rs-cmp"{named} aria-label="Compare results">{cols}<thead><tr><th scope="col">Field</th>'
             f'{heads}</tr></thead>{tbodies}</table></div>')
 
@@ -1863,8 +1817,7 @@ def create_results_segment() -> Dict[str, Any]:
                                           interactive=True, elem_id="shep-rs-chosen")
             parts["differences"] = gr.Checkbox(value=True, label="Differences only",
                                                elem_id="shep-rs-differences")
-        parts["compare"] = plain_html(compare_html([], True), elem_id="shep-rs-compare",
-                                      js_on_load=COMPARE_JS)
+        parts["compare"] = plain_html(compare_html([], True), elem_id="shep-rs-compare")
         with gr.Row(elem_classes=["shep-rs-row", "shep-field-row"]):
             parts["which"] = gr.Radio(choices=EXPORT_ROWS, value=SHOWN, label="Export",
                                       elem_id="shep-rs-which")

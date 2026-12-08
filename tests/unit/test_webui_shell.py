@@ -3897,10 +3897,11 @@ def test_every_button_link_and_disclosure_takes_the_focus_tokens_ring():
         assert "summary:focus-visible" not in css
 
 
-#: The shared scroll cue and Compare's bounded box on a page of their own (the
+#: The shared scroll cue and Compare's frame on a page of their own (the
 #: shell's style sheet and head script, and the Models page's style sheet):
 #: a region with more below says so until its end; a Compare taller and wider
-#: than the detail's body keeps its sideways scrollbar in view.
+#: than the detail's body scrolls sideways in the one shared frame, which adds
+#: no vertical region (LR3b).
 _CUE_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
 (async () => {
@@ -3956,12 +3957,15 @@ const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'
       if (layout === 'stack') {   // stacked, the detail flows in the page, which scrolls
         detail.style.height = 'auto'; body.style.overflow = 'visible';
       }
-      const wrap = body.querySelector('.shep-rs-wrap');
-      wrap.scrollIntoView({ block: 'start' });
+      window.ShepShell.update();
+      const wrap = body.querySelector('.shep-rs-wrap'), ws = getComputedStyle(wrap);
       const b = body.getBoundingClientRect(), r = wrap.getBoundingClientRect();
-      const bottom = layout === 'side' ? Math.min(b.bottom, innerHeight) : innerHeight;
-      return { wrapH: Math.round(r.height), bodyH: Math.round(b.height), sideways: wrap.scrollWidth > wrap.clientWidth,
-               barInView: r.bottom <= bottom + 1 };
+      return { wrapH: Math.round(r.height), bodyH: Math.round(b.height),
+               sideways: wrap.scrollWidth > wrap.clientWidth + 1,
+               // A vertical region of its own: its overflow scrolls down and more lies below.
+               down: /auto|scroll/.test(ws.overflowY) && wrap.scrollHeight > wrap.clientHeight + 1,
+               form: wrap.getAttribute('data-shep-tbl'), cue: wrap.hasAttribute('data-shep-more-x'),
+               stop: wrap.tabIndex >= 0 || !!wrap.querySelector('summary, button, [tabindex]') };
     }, layout);
   }
   console.log(JSON.stringify(out));
@@ -4037,10 +4041,11 @@ def test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach(tmp
     ``gr.HTML`` block's region (``#gapgr``: Gradio's own container rule, read from its
     style sheet, clears every block's shadow) draws it too (the L8 close: the Diagnosis Load
     drawer's facts never drew it).
-    B72-C3: Compare, 12,342 px tall, had its sideways scrollbar at its foot,
-    out of reach mid-table; it is now a box no taller than the region it is
-    read in, so its scrollbar is in view whenever the box is. Both measured
-    in a browser on a page of their own (Node and Playwright, skipped without)."""
+    Compare taller and wider than the detail's body (LR3b, rewritten from B72-C3's bounded box,
+    which nested a second vertical region in the detail's): it scrolls sideways in the one shared
+    frame, in its "x" form, which adds no vertical region (the detail's body scrolls it down),
+    with its sideways cue and a focus stop, side by side and stacked. Both measured in a browser
+    on a page of their own (Node and Playwright, skipped without)."""
     from src.webui.components import models_page, test_page
     from src.webui.style import SHELL_CSS
     from tests.fixtures.browser import node_with_playwright, run_node
@@ -4075,9 +4080,10 @@ def test_a_scroll_cue_while_more_is_below_and_compares_sideways_bar_in_reach(tmp
     assert seen["fits"] == {"more": False, "mask": False}, seen
     for layout in ("side", "stack"):
         box = seen[layout]
-        assert box["sideways"] and box["barInView"], (layout, box)
-        assert box["wrapH"] <= 900, (layout, box)
-    assert seen["side"]["wrapH"] <= seen["side"]["bodyH"], seen
+        assert box["sideways"] and box["form"] == "x" and not box["down"], (layout, box)
+        assert box["cue"] and box["stop"], (layout, box)
+    # Side by side the detail's body is the one region that scrolls the table down.
+    assert seen["side"]["wrapH"] > seen["side"]["bodyH"], seen
 
 
 #: R-CUE's lone title (the L8 close): panels of a fixed height, each a scroll region over a
@@ -6986,8 +6992,7 @@ const LOOK_JS = __LOOK_JS__;
           <div style="height: 70px"></div><p>The next field, under the edge past the gap.</p></div>
         <div class="rg" id="cue-inner"><div style="overflow: auto">${lines}</div></div>
         <div class="sw" id="side-bad">${wide}</div>
-        <div class="shep-rs-cue">Wider than the panel: scroll sideways.</div>
-        <div class="sw" id="side-good">${wide}</div>
+        <div class="sw" id="side-good" style="box-shadow: inset -12px 0 10px -10px rgba(20, 24, 40, .5)">${wide}</div>
         <div class="sw" id="side-masked" style="-webkit-mask-image: linear-gradient(to right, #000 80%, transparent); mask-image: linear-gradient(to right, #000 80%, transparent)">${wide}</div>
         <div class="sw" id="side-fits"><table style="width: 150px"><tr><td>Name</td></tr></table></div>
         <div id="clip-bad" style="width: 120px; overflow: hidden; white-space: nowrap">A long sentence that runs past its box</div>
@@ -7152,7 +7157,8 @@ def test_the_in_view_and_scroll_cue_rules_find_a_page_cut_at_its_foot(l7_rules_s
     that no scroll region in view holds (and passes one a region in view holds); ``scroll-cue``
     finds a region whose words run past its foot with no cue (and passes the R-73 cue's mask and a
     region whose overflow is only its padding), and a box whose table runs past its right edge with
-    no sideways cue (and passes one with Compare's drawn cue before it). A box drawn as no box
+    no sideways cue (and passes one with an inset shadow at that edge; LR3b retired Compare's words
+    cue before its frame, the walk's one exemption for it). A box drawn as no box
     (``display: contents``, Gradio's blocks around Diagnosis' Top-K) hides and scrolls nothing:
     words in one are judged, not taken as hidden for a screen reader or held by a region. Since
     R-CUE (the owner's D4 of 2026-11-24) a fade is a cue only over a line of text (``#cue-boxonly``:

@@ -1295,9 +1295,7 @@ __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
      not sticky;
    - ``region``, a frame that is its area's one vertical region (``shep-tbl-region``, which a page
      declares side by side where the column headers must stay in view as the table is read down;
-     nothing else in that area scrolls): it scrolls both ways, its header sticky in it. Compare's
-     box, height-capped by its own page inside the detail's region, reads as this form until LR3b
-     moves it onto the declared one (its header keeps sticking in it meanwhile).
+     nothing else in that area scrolls): it scrolls both ways, its header sticky in it.
    A sideways frame holding no focus stop is one (the pass names it a region), its ring inside its
    edge; its identity column is pinned only while it takes less than half the frame
    (``data-shep-tbl-pin``, the pass's measure), opaque, with a hairline at its side. */

@@ -1453,15 +1453,13 @@ _SHELL_JS = r"""
   // `style.py` draws as a fade at that edge; at its end the words are drawn whole again. No page
   // names its regions (a region a page forgot scrolled with no cue: Settings, Fine-tune's form,
   // Training's charts, the Diagnosis fields). Not a region: a field's own box, a select's open
-  // list, the help bubble, and Compare's own sideways bar over its table (`shep-rs-top`, a
-  // scrollbar of its own, LR3b's to delete with Compare's box). A table's frame is a region like
+  // list and the help bubble. A table's frame is a region like
   // any other (LR2d: the Results and Compare frames were left out, so Compare's rows ran under its
   // edge with no cue and Results showed no cue on its left). A region scrolled sideways keeps
   // MORE_L while more lies past its left edge too (the skill's §2: a cue on each side where more
   // lies; X2), drawn after a pinned identity column where one is (`tables`, PIN_W).
   var MORE = 'data-shep-more', MORE_X = 'data-shep-more-x', MORE_L = 'data-shep-more-l';
-  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *, '
-    + '.shep-rs-top';
+  var NOT_REGION = 'textarea, select, input, ul.option-list, #shep-help-bubble, #shep-help-bubble *';
   function scrolls(v) { return v === 'auto' || v === 'scroll'; }
   // **The cue reaches the last line read, and stays a cue** (R-CUE, the owner's D4 of
   // 2026-11-24; the sweep's L7 check, C1, before it): a fade over the gap between two fields, or
@@ -2219,8 +2217,7 @@ _SHELL_JS = r"""
   // sticky to that region (`style.py`, side by side); "x", wider, which scrolls sideways with no
   // height cap (no vertical region of its own) and a header that is not sticky; "region", wider
   // in a frame that scrolls down too, its area's one region (`shep-tbl-region`, declared by its
-  // page), its header sticky in it (Compare's box, height-capped by its page, reads so until LR3b
-  // moves it onto the declared form). A wider table in a frame that does not scroll sideways
+  // page), its header sticky in it. A wider table in a frame that does not scroll sideways
   // itself (a page's `overflow: visible`) takes no form: its area's region scrolls it. A
   // sideways frame holding no focus stop of its own is one (a named region, as the WAI's tables
   // tutorial draws it), so the keyboard reaches and scrolls it in every browser (TBL_STOP marks

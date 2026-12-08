@@ -481,8 +481,7 @@ LOOK_JS = r"""
      mark the layout pass sets: an inset shadow on one side of a box (`insetAt`: a negative
      offset towards that side, in a colour that shows), a mask over it, a shade (a gradient
      background layer fixed to the frame, ``background-attachment: scroll``, at that edge, with
-     a colour that shows: the Results table's), or words just before it that say it scrolls
-     (``shep-rs-cue``). `cueX` names the cue on the side where more lies sideways, or null. */
+     a colour that shows). `cueX` names the cue on the side where more lies sideways, or null. */
   const layersOf = (v) => { const out = []; let depth = 0, cur = '';
     for (const ch of String(v)) {
       if (ch === '(') { depth += 1; } else if (ch === ')') { depth -= 1; }
@@ -574,11 +573,9 @@ LOOK_JS = r"""
     try { bring(g); return !!sample(); } finally { back(); }
   };
   /* The sideways cue on `side` (where more lies from where the frame is scrolled, unless asked),
-     as drawn: the words before the frame (Compare's), a mask fading that side, an inset shadow
-     there, or the frame's own shade where it is seen (`shadeShows`). */
+     as drawn: a mask fading that side, an inset shadow there, or the frame's own shade where it
+     is seen (`shadeShows`). */
   const cueX = (g, want) => {
-    const before = g.previousElementSibling;
-    if (before && before.matches('.shep-rs-cue') && drawn(before) && shown(before)) { return 'words'; }
     const side = want || (g.scrollLeft < g.scrollWidth - g.clientWidth - 1 ? 'right' : 'left');
     if (maskAt(g, side)) { return 'mask'; }
     if (insetAt(g, side)) { return 'shadow'; }
@@ -1243,8 +1240,7 @@ LOOK_JS = r"""
        line of text it fades out (a gap, a box's border, a graphic's blank, a line whose foot
        lies in the fade's upper half, left whole, or one cut by the edge with less than half its
        height above it, a sliver: R-CUE, the owner's D4 of 2026-11-24), sideways
-       with no sideways cue (a mask, or the drawn cue just before it,
-       Compare's ``shep-rs-cue``); what runs past a nested region is that region's own;
+       with no sideways cue (a mask, an inset shadow or a shade); what runs past a nested region is that region's own;
      - edgeHead (R-CUE): a scroll region whose last line in view (half of it above the edge) is a
        heading or a field's label while all of its controls lie under the edge (a control seen by
        its value line where it holds one, else by its box, half of it above the edge);
@@ -1274,7 +1270,7 @@ LOOK_JS = r"""
        the box's view (its words over one and a half times as tall as every cell in view, the
        row at least that tall);
      - sideways: a region whose drawn content runs past its right edge (it scrolls sideways),
-       masked or not, unless a drawn ``shep-rs-cue`` just before it says so in words. */
+       masked or not. */
   const seeAll = (scope, panels, allTexts, allCtl, regionOf, panelOf, out) => {
     // A closed disclosure's body is laid out (a geometry query lays it out) but not drawn.
     const folded = (e) => { const d = e.closest('details:not([open])'), s = e.closest('summary');
@@ -4067,7 +4063,7 @@ WALK_PARTS = {
                             "shep-dx-opt", "shep-copy", "shep-link"),
     "tokens and chips": ("shep-mono", "shep-fpv", "shep-full", "shep-mark", "shep-tag"),
     "the renderer's units (R9, LR1d)": ("shep-unit", "shep-fact", "shep-nowrap"),
-    "words in their own role": ("shep-stage", "shep-rs-cue", "shep-vh"),
+    "words in their own role": ("shep-stage", "shep-vh"),
     "the walk's steps": ("shep-chips", "shep-chip", "shep-dx-results-body", "shep-dx-run-btn"),
     "the conditions (LR1e, `CONDITION_JS`)": ("shep-rt", "shep-condition-style", "shep-condition-type",
                                               "shep-condition-none"),
@@ -4234,7 +4230,7 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       falls in a gap) or a fade over no line of text it fades out (a gap, a box's border, a
       graphic's blank, a line whose foot lies in the fade's upper half, a line the edge cuts with
       less than half of it above the edge);
-      sideways, no mask and no drawn cue just before it (Compare's ``shep-rs-cue``): a table
+      sideways, no mask, inset shadow or shade: a table
       wider than its panel, its cells cut;
     - ``edge-heading`` (R-CUE, the owner's D4 of 2026-11-24): a scroll region whose last line in
       view is a heading or a field's label while all of its controls lie under the edge (a

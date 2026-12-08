@@ -2489,9 +2489,10 @@ PAGE_CSS = f"""
    never set its columns' widths; a number never breaks (a raw value split
    mid-digit read as two numbers), nor does a run id between its hyphens
    (`results_segment._run_id_html`). Five columns of raw values can be wider
-   than the panel: the table then scrolls sideways inside its own wrapper,
-   never the page, its Field column pinned at the left with the words of its
-   group and sub-heading rows (`shep-rs-pin`). A nested entry's row, named by
+   than the panel: the table then scrolls sideways inside the one shared table
+   frame (`.shep-tbl-wrap`, its form, cue, focus stop and identity pin the shell's
+   layout pass's: LR3b), never the page, the words of its group and sub-heading
+   rows kept in view (`shep-rs-pin`). A nested entry's row, named by
    its own words, sits one step in under the sub-heading that says its path
    (a plain cell styled as a heading, `results_segment.compare_html`). */
 {_PAGE} .shep-rs {{ gap: 12px !important; }}
@@ -2501,10 +2502,7 @@ PAGE_CSS = f"""
    acts on; Export's two choices as wide as their options, so Export follows them (the
    2026-11-22 check: a 318 px Export at the row's far end, under the choices' line). */
 {_PAGE} .shep-rs-row > .form:has(> fieldset.block) {{ flex: 0 1 auto !important; width: auto !important; }}
-{_PAGE} .shep-rs-wrap {{ margin: 0 !important; overflow-x: auto;
-  background: linear-gradient(to left, var(--shep-panel) 14px, transparent) right / 28px 100% no-repeat local,
-    linear-gradient(to left, rgba(20, 24, 40, .12), transparent) right / 14px 100% no-repeat scroll,
-    var(--shep-panel); }}
+{_PAGE} .shep-rs-wrap {{ margin: 0 !important; }}
 {_PAGE} .shep-rs-wrap + .shep-mp-p {{ margin-top: 16px; }}
 /* An empty Results segment (`results_segment.tables_html`): its paragraphs a paragraph apart,
    the command in a muted Ref line. */
@@ -2516,23 +2514,26 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-units {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-units + .shep-mp-p {{ margin-top: 16px; }}
 {_PAGE} .shep-rs-tbl td {{ overflow-wrap: break-word; vertical-align: top; }}
+/* A result's identity cell is as narrow as its widest unbreakable piece (its 12-hex fingerprint),
+   its time and fingerprint wrapping under its date (LR3b, EXEMPT-1): drawn one line wide it took
+   half its frame or more at 1280 x 720 in DejaVu Sans, so the frame could not pin it (the skill's
+   §2: under half) and a row scrolled sideways lost its name. A cell's 1px width asks the table for
+   its column's least width, which its content then sets. */
+{_PAGE} .shep-rs-tbl td.shep-rs-name {{ width: 1px; }}
 {_PAGE} .shep-rs-unread td {{ overflow-wrap: anywhere; vertical-align: top; }}
 /* Compare's cells break at a value's spaces and its tokens' own separators
    only (B72-C4: `results_segment._breakable` puts a <wbr> after each), never
    inside a token; a long value is one folded line until opened (`_fold`). */
 {_PAGE} .shep-rs-cmp td {{ overflow-wrap: normal; word-break: normal; vertical-align: top; }}
-/* Compare is read row by row: 32 px rows (the skill's §8 floor), its Field column wide
-   enough for a setting's label on one line. */
+/* Compare is read row by row: 32 px rows (the skill's §8 floor). */
 {_PAGE} .shep-rs-cmp td, {_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ padding-top: 6px; padding-bottom: 6px; }}
-{_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ min-width: 12em; }}
 {_PAGE} .shep-rs-cmp td.shep-rs-same {{ color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-fold > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; color: var(--shep-text-2); }}
 {_PAGE} .shep-rs-fold[open] > summary {{ margin-bottom: 2px; }}
 {_PAGE} .shep-rs-cmp td.shep-num {{ white-space: nowrap; overflow-wrap: normal; }}
-{_PAGE} .shep-rs-cmp tbody th {{ position: static; }}
-{_PAGE} .shep-rs-cmp tbody th[scope="row"], {_PAGE} .shep-rs-cmp thead th:first-child {{ position: sticky; left: 0; box-shadow: inset -1px 0 0 var(--shep-border); }}
-{_PAGE} .shep-rs-cmp tbody th[scope="row"] {{ top: auto; z-index: 1; }}
-{_PAGE} .shep-rs-cmp thead th:first-child {{ z-index: 2; }}
+/* A row's own header never sticks to the top as the header row does; the shared frame pins it at
+   the left while it takes less than half the frame (`data-shep-tbl-pin`, LR3b). */
+{_PAGE} .shep-rs-cmp tbody th {{ top: auto; }}
 {_PAGE} .shep-rs-cmp th[scope="row"] {{ text-align: left; font-weight: 400; color: var(--shep-text-2); background: var(--shep-panel); }}
 {_PAGE} .shep-rs-cmp tr.shep-rs-entry th[scope="row"] {{ padding-left: 22px; }}
 {_PAGE} .shep-rs-cmp tr.shep-rs-grp th {{ text-align: left; font-weight: 600; background: var(--shep-panel-2); padding-top: 6px; padding-bottom: 6px; }}
@@ -2546,20 +2547,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-cmp details.shep-rs-gfold > summary:hover .shep-rs-gmore {{ text-decoration: underline; }}
 {_PAGE} .shep-rs-cmp tr.shep-rs-sub td {{ text-align: left; font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); line-height: inherit; padding: 12px 10px 4px; border-bottom: 0; }}
 {_PAGE} .shep-rs-cmp .shep-rs-pin {{ position: sticky; left: 10px; display: inline-block; }}
-/* Compare's sideways scroll cue at its top (`results_segment.SCROLL_CUE`): a line
-   and a bar of the table's width that scrolls with it, as the foot's scrollbar
-   does, shown only while the table is wider than the panel. */
-{_PAGE} .shep-rs-cue {{ display: flex; flex-direction: column; gap: 2px; margin: 0 0 2px; }}
-{_PAGE} .shep-rs-cue[hidden] {{ display: none; }}
-{_PAGE} .shep-rs-top {{ overflow-x: auto; overflow-y: hidden; }}
-{_PAGE} .shep-rs-top-w {{ height: 1px; }}
-{_PAGE} .shep-rs-cmp col.shep-rs-cfield {{ width: 14em; }}
-/* Compare in a box no taller than the region it is read in (B72-C3: 12,342 px tall, its sideways
-   scrollbar sat at its foot, out of reach mid-table): the table scrolls both ways inside it, its
-   sideways scrollbar at the box's foot in view whenever the box is, its header row (the shared
-   table's sticky header) on top. Side by side the box is as tall as the detail's body (a size
-   container); stacked, the window. */
-{_PAGE} .shep-rs-wrap:has(> .shep-rs-cmp) {{ overflow: auto; max-height: calc(100vh - 32px); }}
 /* A closed native disclosure in a Results cell, its summary a 24 px target that shows the
    keyboard focus (skill §10; the ring is the shell's, style.py). */
 {_PAGE} .shep-mp-fold > summary {{ cursor: pointer; min-height: 24px; line-height: 24px; width: max-content; max-width: 100%; }}
@@ -2630,8 +2617,7 @@ PAGE_CSS = f"""
      so the panel itself never scrolls. */
   {_PAGE} {_LIST} > .shep-model-main {{ height: 100%; overflow-y: auto; }}
   {_PAGE} #shep-mp-detail {{ overflow: hidden; display: flex !important; flex-direction: column; flex-wrap: nowrap !important; }}
-  {_PAGE} #shep-mp-detail-bd {{ flex: 1 1 auto !important; overflow: auto !important; container-type: size; }}
-  {_PAGE} .shep-rs-wrap:has(> .shep-rs-cmp) {{ max-height: calc(100cqh - 24px); }}
+  {_PAGE} #shep-mp-detail-bd {{ flex: 1 1 auto !important; overflow: auto !important; }}
   /* The table's header sticks to the top of the region the rows scroll in. */
   {_PAGE} #shep-models-research-rows .shep-tbl-wrap {{ overflow: visible; }}
   /* The confirmation: its table scrolls inside, its buttons stay in view
