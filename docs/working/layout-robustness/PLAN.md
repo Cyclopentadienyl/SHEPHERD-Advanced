@@ -1565,9 +1565,9 @@ after the owner confirms the pilots' direction** there.
   and Export again's describe them; A4 was gone before, A3 is `reason-place`'s (LR1c), A2 (configured Load) was not
   walked here; at X8_gone Close stands between Export again and its line (A10's reading-order question). The models
   export walk: 38 lines at `a9afc67`, 19 after, none new in cause (LR1_FINDINGS).
-  **H1**: a described measurement's note is the ⓘ beside its label on Models'
-  Recorded results, Results and Test, one definition (`renderers.MODE_HELP_TOPICS`, `mode_label_html`); Test's copies
-  deleted. **RV-B2**: a segmented control's label wraps at its spaces and is never cut (the ellipsis rule and its
+  **H1**: no help text repeats a described measurement's note, which stays page text after its label on Models'
+  Recorded results, Results and Test, one definition (`renderers.mode_head_html`; the review's RV-M1, below); Test's
+  copies deleted. **RV-B2**: a segmented control's label wraps at its spaces and is never cut (the ellipsis rule and its
   titled-ellipsis entry deleted). **N1**: a multiselect's typing box keeps the text box's floor beside its chips, else
   takes the next line (style.py). **T1**: no `target-size` line at the walked stops. **100 (a) and 2426**: the aside's
   borrowed `shep-ds-words` class and its min-width override deleted; the best-weights line was already drawn by
@@ -1578,6 +1578,25 @@ after the owner confirms the pilots' direction** there.
   unchanged (the owner's choice), shot in DejaVu Sans at 1550 × 830 and 1280 × 720; **RV-B4** unchanged (the owner's
   trade-off), Compare with four results (two added in the capture only) shot mid-table at 1550 × 830 and 320 × 568.
   LR1_FINDINGS, "LR3b finish".)*
+  *(2026-12-08, the review of that finish (RV-M1 to RV-M7): **RV-M1** the note had gone into an ⓘ only, a caveat taken
+  off the page against the skill's §9a and §7: it is page text after its label again on Models, Results and Test
+  (`renderers.mode_head_html`), registered as no help text, so `help-on-page` stays clear; the ⓘ route
+  (`MODE_HELP_TOPICS`, `mode_label_html`, `help.sentence_items`) is deleted, the note's words unchanged (§13: its
+  presentation, not its semantics; the owner's bubble layout of 2026-11-24 gives way to §9a of 2026-12-07). **RV-M2**
+  every segmented control takes the shared narrow form, one label a line, where its narrowest row is wider than its box
+  (the shell's choice-group mark; a segment whose labels split at their spaces is measured at its longest words), so
+  Diagnosis' candidate details no longer run past a narrow box. **RV-M3, a SPEC E.7 deviation for the owner**: at
+  1850 × 960 and 1550 × 830 Export stands at the end of the foot's line, apart from Load, because Load's group takes
+  the line's room for its reason; the review's option A (Load's group not grown) does not hold as stated: with its
+  reason adding no width the group is as wide as Load, so the reason under it wraps at Load's width, and sized by its
+  reason it puts Export on a second line at 1550 × 830 and breaks DR-1. Kept as built; the owner compares
+  `evidence/lr3b/shots/after4/models_detail_1550x830.png` (before) with `evidence/lr3b2/shots/after/` (after).
+  **RV-M4** the 200 % text foot (1280 × 720, the browser's text doubled: Load and its reason tied and seen together)
+  and N1's typing box are relations of the chooser test. **RV-M5** (P3, left): beside Load at 1850 × 960 the reason's
+  line sits about 8 px under Load's label (the group lines up on its items' bottoms); a first-baseline rule would
+  reach every bar group's field boxes, so it waits for the bar rules' owner (LR2c). **RV-M6** a phrase is told by its
+  element (`class="shep-why"`), not by any "shep-why" in the markup. **RV-M7** one shot of the foot at 1280 × 720 with
+  200 % text, scrolled to its end.)*
 - **LR3c, Datasets › Import package….** Exercises: the body `#shep-ds-pkg-body` as the one region
   (datasets_packages.py:1155-1191) with the sliver at its edge (BACKLOG 101); the results box and its state line
   (586-645) as one unit under footers of 0 to 4 lines; the package table's frame (410, 1612); the transfer row and

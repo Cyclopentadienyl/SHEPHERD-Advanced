@@ -350,7 +350,10 @@ def form_parts(model: Mapping[str, Any], plan: Optional[packages.ExportPlan],
                  "variant": variant}
     if said:
         out["beside"], out["ftline"] = "", r.marked_line("error", said, control=GO_ID)
-    elif "shep-why" in line:
+    elif 'class="shep-why"' in line:
+        # A phrase (`renderers.reason_phrase`, a ``button.shep-why``) beside the button; a line
+        # in the page's words under it. Told by the phrase's element, never by any "shep-why" in
+        # the markup (review RV-M6: a line's id held it once).
         out["beside"], out["ftline"] = line, ""
     else:
         out["beside"], out["ftline"] = "", line

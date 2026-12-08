@@ -4211,17 +4211,20 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
 #: only" as drawn (`_WORDS_WHOLE_JS`).
 _CHOOSER_JS = r"""
 const { chromium } = require('playwright');
+const fs = require('fs');
 const QUEUE_JS = __QUEUE_JS__;
 const WHOLE = __WORDS_WHOLE__;
-(async () => {
-  const [base, run] = [process.argv[2], process.argv[3]];
-  const browser = await chromium.launch();
-  const page = await (await browser.newContext({ viewport: { width: 1550, height: 830 }, deviceScaleFactor: 1 })).newPage();
+// Models By family, the run's disease fine-tune chosen (the detail and its foot drawn).
+const reach = async (page, base, run) => {
   await page.addInitScript(QUEUE_JS);
   const idle = () => page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 30000 });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
-  await page.click('#shep-tab-research-button', { timeout: 60000 });
-  await page.click('#shep-page-models-button');
+  // The page by its tab buttons, pressed by script: at 200 % text the header's compact
+  // navigation holds them behind its menu (LR2i); where they go is not this test's.
+  for (const tab of ['#shep-tab-research-button', '#shep-page-models-button']) {
+    await page.waitForSelector(tab, { state: 'attached', timeout: 60000 });
+    await page.evaluate((sel) => document.querySelector(sel).click(), tab);
+  }
   await page.waitForSelector('#shep-mp-order input[value="family"]:not([disabled])', { timeout: 60000 });
   await idle();
   await page.click('#shep-mp-order label:has(input[value="family"])');
@@ -4234,6 +4237,22 @@ const WHOLE = __WORDS_WHOLE__;
   await node.click();
   await page.waitForSelector('#shep-mp-records [data-act="test"]', { timeout: 30000 });
   await idle();
+  return idle;
+};
+// The foot's buttons and their words, each as [left, top, right, bottom] (null when not drawn).
+const FOOT = () => {
+  const rect = (e) => { if (!e || !e.getClientRects().length) { return null; }
+    const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; };
+  return { load: rect(document.querySelector('#shep-models-research-load')),
+    reason: rect(document.querySelector('#shep-models-research-reason:has(.shep-reason)')),
+    export: rect(document.querySelector('#shep-mp-export')),
+    phrase: rect(document.querySelector('#shep-mp-export-note:has(.shep-reason)')) };
+};
+(async () => {
+  const [base, run, profile] = [process.argv[2], process.argv[3], process.argv[4]];
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1550, height: 830 }, deviceScaleFactor: 1 })).newPage();
+  const idle = await reach(page, base, run);
   await page.click("#shep-mp-seg label:has(input[value='results'])");
   await page.waitForSelector('.shep-rs-tbl', { timeout: 30000 });
   await idle();
@@ -4247,11 +4266,11 @@ const WHOLE = __WORDS_WHOLE__;
   await page.waitForSelector('#shep-rs-compare table', { timeout: 30000 });
   await idle();
   const out = {};
-  for (const [w, h] of [[320, 568], [640, 720], [1550, 830]]) {
+  for (const [w, h] of [[320, 568], [640, 720], [1050, 1100], [1550, 830]]) {
     await page.setViewportSize({ width: w, height: h });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await idle();
-    out[`${w}x${h}`] = await page.evaluate(([whole]) => {
+    out[`${w}x${h}`] = await page.evaluate(([whole, footRead]) => {
       const read = eval(whole);
       const order = read('#shep-mp-controls .shep-bar-lbl');
       const differences = read('#shep-rs-differences label span:not(:empty)');
@@ -4280,18 +4299,52 @@ const WHOLE = __WORDS_WHOLE__;
         const tops = new Set([...r.getClientRects()].filter((q) => q.width > 0.5).map((q) => Math.round(q.top)));
         const kept = b.style.whiteSpace; b.style.whiteSpace = 'nowrap'; const one = b.scrollWidth; b.style.whiteSpace = kept;
         return tops.size > 1 && one <= barRoom; };
-      const foot = { load: rect(document.querySelector('#shep-models-research-load')),
-        reason: rect(document.querySelector('#shep-models-research-reason:has(.shep-reason)')),
-        export: rect(document.querySelector('#shep-mp-export')),
-        phrase: rect(document.querySelector('#shep-mp-export-note:has(.shep-reason)')),
+      const foot = { ...eval(footRead)(),
         wrapped: ['#shep-models-research-load', '#shep-mp-export'].filter((s) => wraps(document.querySelector(s))) };
-      return { order, differences, chosen: [c.left, c.right], chips, items, segCut, foot,
+      // N1: the chosen results' own typing box (Gradio's ``.secondary-wrap``) beside its chips, and
+      // a text box's floor (``--shep-input-floor``) and the select's room, read in this page.
+      const box = chosen.querySelector('.wrap-inner > .secondary-wrap'), wrapIn = chosen.querySelector('.wrap-inner');
+      const probe = document.createElement('div'); probe.style.width = 'var(--shep-input-floor)'; wrapIn.appendChild(probe);
+      const typing = { box: box.getBoundingClientRect().width, floor: probe.getBoundingClientRect().width,
+                       room: wrapIn.clientWidth };
+      probe.remove();
+      return { order, differences, chosen: [c.left, c.right], chips, items, segCut, foot, typing,
                chosenClipped: chosen.scrollWidth > chosen.clientWidth + 1,
                page: document.documentElement.scrollWidth, window: innerWidth };
-    }, [WHOLE]);
+    }, [WHOLE, FOOT.toString()]);
   }
-  console.log(JSON.stringify(out));
   await browser.close();
+  // The foot at 1280 x 720 with the browser's text at 200 % (its profile's default font size, as
+  // the LR1 walk's text-200 sets it; Chromium's full build reads it headless): Load and its reason
+  // seen together, Export never between them (LR3b, the E.7 foot: the page's grid drew "No usable
+  // GPU here" two rows under Load there).
+  fs.mkdirSync(`${profile}/Default`, { recursive: true });
+  fs.writeFileSync(`${profile}/Default/Preferences`, JSON.stringify({ webkit: { webprefs: {
+    default_font_size: 32, default_fixed_font_size: 26 } } }));
+  const big = await chromium.launchPersistentContext(profile, { viewport: { width: 1280, height: 720 },
+    deviceScaleFactor: 1, channel: 'chromium', headless: true, env: { ...process.env, TMPDIR: '/tmp' } });
+  const p2 = big.pages()[0] || await big.newPage();
+  await reach(p2, base, run);
+  // Brought into view (centred in every region that scrolls it), is the other seen too?
+  const together = (pair) => p2.evaluate(([sa, sb]) => {
+    const a = document.querySelector(sa), b = document.querySelector(sb);
+    a.scrollIntoView({ block: 'center' });
+    const q = b.getBoundingClientRect();
+    let top = 0, bottom = innerHeight;
+    for (let n = b.parentElement; n; n = n.parentElement) {
+      const st = getComputedStyle(n);
+      if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight) {
+        const r = n.getBoundingClientRect(); top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
+    }
+    return q.height > 0 && q.top >= top - 0.5 && q.bottom <= bottom + 0.5;
+  }, pair);
+  const LOAD = '#shep-models-research-load', REASON = '#shep-models-research-reason .shep-reason';
+  const seenWith = { reasonFromLoad: await together([LOAD, REASON]), loadFromReason: await together([REASON, LOAD]) };
+  out.text200 = await p2.evaluate((footRead) => ({ ...eval(footRead)(),
+    medium: parseFloat(getComputedStyle(document.documentElement).fontSize) }), FOOT.toString());
+  out.text200.seenWith = seenWith;
+  await big.close();
+  console.log(JSON.stringify(out));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
 
@@ -4316,7 +4369,10 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
     · 1 (1 where …" ended in an ellipsis past the window). LR3b's E.7 foot: each button's words
     beside it or under it from its edge, Export's group never between Load and its reason, and no
     button's words wrapping while the bar's line holds them (the page's grid squeezed Load and
-    Export into columns narrower than their words at 320)."""
+    Export into columns narrower than their words at 320). Review RV-M4 (LR3b finish): the foot at
+    1280 x 720 with the browser's text at 200 % keeps Load and "No usable GPU here" tied and seen
+    together, either brought into view (the page's grid drew them two rows apart there); at
+    1050 x 1100 the chosen results' typing box keeps a text box's room (N1: it was 7.9 "0")."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.models_states import FT1, build_world, use_state
@@ -4328,7 +4384,15 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
     with served(create_gradio_app(), **mount_options()) as base, use_state("idle", world):
         seen = run_node(_CHOOSER_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
                         .replace("__WORDS_WHOLE__", json.dumps(_WORDS_WHOLE_JS)), tmp_path,
-                        base[:-len("gradio_api")], FT1)
+                        base[:-len("gradio_api")], FT1, str(tmp_path / "text200"))
+    # The E.7 foot at 200 % text (review RV-M4): the browser's text doubled, Load and its reason
+    # tied, Export's group never between them.
+    big = seen.pop("text200")
+    assert big["medium"] >= 31.5, big
+    assert big["reason"] and _tied(big["load"], big["reason"]), big
+    assert big["seenWith"] == {"reasonFromLoad": True, "loadFromReason": True}, big
+    after = big["export"][0] >= big["reason"][2] - 0.5 and big["export"][1] < big["reason"][3]
+    assert after or big["export"][1] >= big["reason"][3] - 0.5, big
     for size, at in seen.items():
         _assert_words_whole(at["order"], size)
         _assert_words_whole(at["differences"], size)
@@ -4338,6 +4402,10 @@ def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_
             assert at["chosen"][0] - 0.5 <= left and right <= at["chosen"][1] + 0.5, (size, at)
         assert at["page"] <= at["window"], (size, at)
         assert not at["segCut"], (size, at["segCut"])
+        # N1 (review RV-M4): the chosen results' typing box keeps a text box's room beside its
+        # chips, or the whole select's room on a line of its own (at 1050 x 1100 it was 7.9 "0").
+        typing = at["typing"]
+        assert typing["box"] >= min(typing["floor"], typing["room"]) - 0.5, (size, typing)
         # The E.7 foot on the shared bar (LR3b): each button's words beside it on its line or
         # under it from its edge; Export's group never between Load and its reason; no button's
         # words wrap while the bar's line holds them (at 320 the page's grid squeezed Load and
