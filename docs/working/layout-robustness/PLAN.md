@@ -840,6 +840,11 @@ the item that finds it.
   its floor height, which LR2g's shell draws first; no gate line at the base has its root there. No page copy deleted:
   each goes with its page (LR1_FINDINGS, "LR2c on `wt/lr2cd`"). Regression:
   `test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standard_conditions`.)*
+  *(Done 2026-12-08 on `wt/lr2cd`, the review fix (LR2c-PROOF-1): the regression now proves what the note above
+  claims, at the sizes that exercise it: a group's button and a button alone in a row longer than their line at 320 px,
+  a phrase longer than its line under 200 % text, a sentence longer than its measure after a control in a panel's foot
+  (`besides()` over every container's words), and the stacked form wherever the group is marked; the review's six
+  green broken variants now fail it. LR1_FINDINGS, "LR2 review fix on `wt/lr2cd`".)*
 - **LR2d, scroll and cue** (LR-D3, R13, R20, R21). `cutOf` gains the text-line cut (shell.py:1502-1530, beside its box
   rule `boxTop`, 1474-1486, with `shows()` and `lastLine`, 1319-1358) and the "control and its state line" unit tied by
   `aria-describedby` or `data-for` (BACKLOG 101; Codex's 36c4f4d item 1). One table frame (`.shep-tbl-wrap`,
@@ -868,6 +873,15 @@ the item that finds it.
   deleted, as this item says. Regression:
   `test_a_regions_edge_never_leaves_a_sliver_keeps_a_unit_together_and_frames_its_tables`; the gate on the touched
   pages: LR1_FINDINGS, "LR2d on `wt/lr2cd`".)*
+  *(Done 2026-12-08 on `wt/lr2cd`, the review fix: the frame's own focus stop is taken back only once the focus is out
+  of the frame, a `focusout` from it laying the page out again, so a frame whose table comes to fit while focused keeps
+  the focus (LR-S, LR-D2; LR2d-FOCUS-1, P1); a wide frame takes a form, a pin and a stop only where it scrolls sideways
+  itself (its `overflow-x` read with the fit form's `clip` off), so a frame its page draws `overflow: visible` keeps
+  its header sticky to the region that scrolls it and gets no stop (LR2d-VISIBLE-1); both in the regression, failing
+  at `de88155`. Compare's stops walked (LR1's frames walk, 18 stops; gate lines 107 at `f660010`, 65 now): C2, X2 and
+  T1 fixed; C1, R2/R3 left to LR3b; X1 left where the name column is half its frame or more (DejaVu Sans at
+  1280 × 720), an open design case for LR3b, and in four lines at Compare, not traced (LR3b). Slivers in a scrolled region named to LR1: the `sliver` rule's scope under
+  H01, with the planner at Checkpoint A. LR1_FINDINGS, "LR2 review fix on `wt/lr2cd`".)*
 - **LR2e, the footer summary** (LR-D2, LR-S O10). `app._runtime_footer` (app.py:72-102) joins every issue into one
   mark (96-99): instead, an issue that limits what the reader can do keeps its consequence line, the others merge into
   one summary naming their kinds with a way to view each, and the versions go under its Details. No exception's raw

@@ -473,7 +473,8 @@ with its workspace…" cut); after, it passes (`logs/regression-after.log`). Scr
 `shots/harness-after/`.
 
 **The gate on the touched pages and states, line by line against `integrate1/logs/lines-final.json`**
-(`tools/compare.py`; ids and pixel counts normalised):
+(`tools/compare.py`; ids and pixel counts normalised; each walk's lines counted without the assertion's own summary lines,
+pytest's `assert not [...]` and `AssertionError:` echoes, as in the LR2d section: corrected by the review fix):
 
 | Walk | Base | Now | Lines that changed, classified |
 |---|---|---|---|
@@ -482,13 +483,13 @@ with its workspace…" cut); after, it passes (`logs/regression-after.log`). Scr
 | layout walk, configured | 83 | 83 | none |
 | layout walk, read-only | 38 | 35 | gone: Fine-tune's and Settings' Apply "Operator controls only" phrases meeting a label or a disclosure (`target-size`, T4's phrase part: **fixed**); Data locations' body cutting "Ontology and annotation files" at 1366 × 768 (`sliver`, L5's region): **moved**, the rows' heights changed with the phrase's line, the text-line cut is LR2d's and stays |
 | Models' package states (`test_every_models_package_state_has_no_layout_finding`) | 62 | 50 | gone: Load's "No usable GPU here" meeting the Validation ⓘ at G1_grey, M0_no_transfer and M1_foot, 1280 × 720 (`target-size`, T1's phrase part: **fixed** by the phrase style; Models' own placement stays LR3b's); nine `sliver` lines of the detail body at five stops (L2): **moved**, the foot's phrase line grew to 24 px and the body's edge rose with it, so those lines now lie wholly under the edge; L2's root, LR2d's text-line cut, stays. The eight `sideways-scroll` lines (X1) are the same lines, their row named by a run whose generated hash differs per world |
-| Import package…'s states, its results box under any footer, the grey views | 19, 21, 6 | 19, 21, 6 | none |
-| Datasets' states at every layout size, operator (`test_every_datasets_state_at_every_layout_size_has_no_finding`, 9 cases: Datasets' bar) | 373 | 373 | none (zero passes, as at the base; empty 70, partial 78, downloading 41, receiving 41, building 45, failed 24, cancelled 37, interrupted 37) |
-| Datasets' states at every layout size, read-only (8 cases) | 130 | 129 | gone: the Sources side body cutting "The import folder is on the se…" at 1366 × 768, partial (`sliver`): **moved** as above, LR2d's root stays |
+| Import package…'s states, its results box under any footer, the grey views | 17, 19, 6 | 17, 19, 6 | none |
+| Datasets' states at every layout size, operator (`test_every_datasets_state_at_every_layout_size_has_no_finding`, 9 cases: Datasets' bar) | 357 | 357 | none (zero passes, as at the base; empty 68, partial 76, downloading 39, receiving 39, building 43, failed 22, cancelled 35, interrupted 35) |
+| Datasets' states at every layout size, read-only (8 cases) | 114 | 113 | gone: the Sources side body cutting "The import folder is on the se…" at 1366 × 768, partial (`sliver`): **moved** as above, LR2d's root stays |
 | Fine-tune at first use (`test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once`) | 3 | 3 | none (`hint-order` on `#ft_run`, known) |
 | Diagnosis' two short-window walks | 3, 2 | 3, 2 | none (G1 on `#dx_reference_cohort`) |
 | The shared UI check at every page and size (`test_every_page_at_every_size_passes_the_ui_measurement_check`); the layout decision at every size and back | 91; passed | 91; passed | the same G1 and G2 lines; five G1 lines name another thing under the list left open (Fine-tune's Checkpoint list, Training's Dataset and Continue lists), as at the integration: G1, LR2g's. The layout decision walk passes: one decision at every size and back with the buttons' floor gone |
-| Datasets' build, its controls' edges, Sources' view | 21, 4, 2 | 21, 4, 2 | the same lines; in the build, two G1 `left-open` lines name another thing under the list left open (the page's words where the base read a pick's box; not traced further): the same list left open, G1, LR2g's |
+| Datasets' build, its controls' edges, Sources' view | 19, 4, 2 | 19, 4, 2 | the same lines; in the build, two G1 `left-open` lines name another thing under the list left open (the page's words where the base read a pick's box; not traced further): the same list left open, G1, LR2g's |
 
 **A7, the rule and the bar.** A7 (Datasets' workspace foot: New workspace…, Import package…, then both phrases) stays
 22 lines: its root is the bar's markup, which draws both buttons before both phrases (datasets_page.py:816-838), so
@@ -549,7 +550,8 @@ LR2d, scroll and cue (PLAN §7; LR-D3; R3, R13, R20, R21; the skill's §2 R-CUE,
 §8), built on `wt/lr2cd` after LR2c (`d9b06af`), Chromium only. Commits: `ca20f54` (the shared cut, the unit, the
 table frame, the toggle, the regression), `a708985` (BACKLOG 101's walk, the skill), and the docs commit. Evidence:
 the lane's `evidence/lr2cd/` (`README.txt`, `logs/lr2d-*`, `shots/lr2d-*`). The gate's lines are compared line by line
-with the integration's (`integrate1/logs/lines-final.json`, `f660010`), pixel counts and generated ids normalised.
+with the integration's (`integrate1/logs/lines-final.json`, `f660010`), pixel counts and generated ids normalised, each
+walk's lines counted without the assertion's own summary lines.
 
 **What the shared mechanism does now** (no page code added; one page copy deleted, as the item says):
 
@@ -602,7 +604,7 @@ names lost sideways, the fitting table's header gone with its frame, the wide fr
 | layout walk, read-only | 38 | 34 | gone: `#shep-dl-bd` "Ontology and annotation files" at 1366 × 768 (the third integration sliver), Training's parameters: **fixed**; and LR2c's two phrase lines |
 | Import package…: the results box under any footer (BACKLOG 101, C3/L1) | 19 | **0, passes** | all 17 `sliver` and 2 `scroll-cue` lines gone: **fixed** by the shared cut, no page change. Its broken variant's last assertion is rewritten (`a708985`): Codex's own symptom, the box in view with its state line under the edge, was the old cut's sliver and no longer occurs in either order |
 | Import package…'s states | 17 | 15 | gone: the import body's two slivers at 1280 × 720: **fixed**; A8, A9, A10 stay (LR3c) |
-| Models' package states | 62 | 32 | gone: X1's eight `sideways-scroll` lines (the Results name column pinned) and X2's four left-cue lines: **fixed**; eighteen `sliver` lines of the detail body and the export aside at their top (L2): **fixed**; LR2c's three phrase lines. **New, moved:** two `sliver` lines at T1_results 1280 × 720 in the detail body ("CUDA, deterministic algorithms", a Results row), a stop its act scrolls to the Results (`reveal`): scrolled, the region gives its top cut back (H01) and its edge lands where the scroll puts it (`probes`: scrollTop 1010, no cut), here on a row the base stop's edge missed. Left: the family rows' ten slivers (`#shep-models-research-rows`, the tree scrolled to the chosen row by its own `locate`: a scrolled state too), S1 (below), A1/A5/H1 (LR3b) |
+| Models' package states | 62 | 32 | gone: X1's eight `sideways-scroll` lines (the Results name column pinned) and X2's four left-cue lines: **fixed**; seventeen `sliver` lines of the detail body and the export aside at their top (L2): **fixed**; LR2c's three phrase lines. **New, moved:** two `sliver` lines at T1_results 1280 × 720 in the detail body ("CUDA, deterministic algorithms", a Results row), a stop its act scrolls to the Results (`reveal`): scrolled, the region gives its top cut back (H01) and its edge lands where the scroll puts it (`probes`: scrollTop 1010, no cut), here on a row the base stop's edge missed. Left: the family rows' ten slivers (`#shep-models-research-rows`, the tree scrolled to the chosen row by its own `locate`: a scrolled state too), S1 (below), A1/A5/H1 (LR3b) |
 | Models' grey views | 6 | 6 | none |
 | Datasets' states (partial and building, operator and read-only) | 76, 43, 15, 14 | 65, 41, 14, 12 | gone: every `sliver` line (the evaluation fields, the build body, the Sources side body): **fixed**; no new line (the rest is the assertion's summary line) |
 | Diagnosis' two short-window walks; the stop question | 3, 2; passes | 3, 2; passes | none (G1 on `#dx_reference_cohort`, LR2g's) |
@@ -619,7 +621,8 @@ region's top. **Left, each with its root:**
   where that scroll put it; the shared cut is the top state only (H01, the owner's direction of 2026-11-28: scrolled,
   the region takes its room back and content passes its edge). The gate's `sliver` rule asks every state. **Open, for
   the planner:** whether a scrolled region's edge must also never cut a line (the scroll that brings a row into view
-  stopping on a line, a page's `locate` in LR3b; or a shared rule), or the rule is the top state's.
+  stopping on a line, a page's `locate` in LR3b; or a shared rule), or the rule is the top state's. *(Named since:
+  LR1, "LR2 review fix on `wt/lr2cd`" below.)*
 - *S1 and S4* (a Gradio checkbox block whose own box scrolls 1 px, taking PageDown and the wheel's first turn): neither
   the frame nor the cut is its root; S1's line is unchanged. It waits for LR3b (the export aside) and LR3c (the import
   body), or a shared rule for Gradio's blocks, which is not this item's.
@@ -627,7 +630,8 @@ region's top. **Left, each with its root:**
   keyboard scrolls it by): three `scroll-relation` lines, unchanged; a page region with no control in it, not a table
   frame, so the frame's focus stop does not reach it (the known defect "Test's read-only body scrolling with no focus
   stop in it", LR4).
-- *C1, C2, R2/R3, S3* (Compare): not walked by this lane's runs (the unit layer walks no Compare stop; LR1's
+- *C1, C2, R2/R3, S3* (Compare; walked since, "LR2 review fix on `wt/lr2cd`" below: C2 fixed, C1 and R2/R3 left to
+  LR3b): not walked by this lane's runs (the unit layer walks no Compare stop; LR1's
   pass-condition walk does). Inferred from the code and the regression's region-form frame: Compare's box is cued
   again by the pass (C2's "rows under its edge with no cue"), its rows' identity pinned; C1 (the detail's fade over a
   gap at Compare) is unverified. R2/R3 and S3 are Compare's box itself, a second vertical region height-capped by its
@@ -651,3 +655,96 @@ and read-only. The first runs of the layout and UI walks in `-q` printed truncat
 **Not run, and why:** Firefox (not installed here); LR1's pass-condition walk (Compare's stops, the conditions on the
 pilots); the Datasets states other than partial and building (no line of this item's rules at the base); the
 acceptance-size and read-only UI walks (the shared UI check's rules, run above).
+
+## LR2 review fix on `wt/lr2cd` (2026-12-08)
+
+The independent review of lane CD (`f660010..de88155`) left one P1, four P2 and four P3 findings. Each was verified
+against the code first. Commits: `014e7d9` (the frame's focus stop and the `overflow: visible` frame, with their
+regression steps), `620a7db` (the LR2c regression proves its rules), and the docs commit. Evidence: the lane's
+`evidence/lr2cd/` (`logs/rvfix-*`, `tools/rvfix_*`, `README.txt`). Counts here follow the rule now stated in both lane
+sections above: a walk's lines without the assertion's own summary lines.
+
+| Finding | Verified | Done |
+|---|---|---|
+| LR2d-FOCUS-1 (P1) | reproduced: the review's `focus_probe.cjs` on `de88155`'s sheet and script, the frame `x` with `tabindex=0`, Tab focuses it, widened to 1850 px it is `fit` with no `tabindex` and the focus is on `BODY` (`logs/rvfix-probes-at-de88155.txt`) | **fixed** (`014e7d9`): `tables()` takes a stop it added back only once the focus is not in the frame; a `focusout` from a frame the pass made a stop lays the page out again, so the stop goes as soon as the focus leaves |
+| LR2d-VISIBLE-1 (P2) | reproduced: `visible_probe.cjs`, form `x`, `tabindex=0`, the header at -287 px from its region's top | **fixed** (`014e7d9`): a wide frame takes a form, a pin and a stop only where it scrolls sideways itself (its `overflow-x` read with the fit form's `clip` off); a frame its page draws `overflow: visible` takes none, so its header sticks to the region that scrolls it, as at the base. The overrides themselves still go with LR3b and LR4 |
+| LR2c-PROOF-1 (P2) | confirmed: no case of the harness exercised the button rules, the phrase's wrap, the stacked form beyond flex-wrap or `besides()` outside a `shep-beside-row` | **fixed** in the regression (`620a7db`); all six of the review's green variants now fail it (below) |
+| LR2d-GATE-1 (P2) | confirmed: twelve lines were "Open, for the planner" | **step named** (below) |
+| LR2d-PROOF-2 (P2) | confirmed: Compare's stops were not walked | **walked** (below): C2 fixed; C1, R2/R3 and part of X1 left, each with its step |
+| DOC-COUNT-1 (P3) | confirmed: the LR2c section counted summary lines, the LR2d section did not, and "eighteen" was seventeen | **corrected** in both sections, the rule stated once in each |
+| LR2d-EXEMPT-1 (P3) | confirmed, and found on the real page: Results' name column is half its frame or more at 1280 × 720 in DejaVu Sans, unpinned by §2, its rows nameless sideways (six lines below) | **recorded open for LR3b** (below); the harness's exemption stays local |
+| TEST-VARIANT-1 (P3) | confirmed: the results-box test's broken variant only asserts that its detector does not fire | **left**, not cheap: a positive variant needs a served walk with a stood-in head script (the cut's two rules taken out), which no fixture offers. The class is proven elsewhere: the LR2d regression's own reading of the unit (`UNIT`) fails at `f660010` and on the review's `d2` variant. Recorded for LR3c, which reworks that page and its test |
+| WALK-POINTER-1 (P3) | taken from the review's `bubble-*.jsonl` (not re-run) | **recorded for LR1**: `tests/fixtures/browser.py`'s UI walk should move the pointer to a neutral point and close any help bubble before each stop's reads; until then Test's "↻" line at first use, 1280 × 640, stays "masked, not fixed" (T-A, LR4). This lane does not change the gate |
+
+**The regressions** (`logs/rvfix-regs-*.log`). Both pass at the head. At `de88155` (the lane's head before the fix,
+with the new test file) the LR2d regression fails on exactly the two defects: "the frame that came to fit while it
+held the focus lost the focus or its stop: {form: fit, tab: None, active: BODY}" and the `overflow: visible` frame
+"took a sideways form, a stop or a pin … head: static, at: -287"; the LR2c regression passes there (its product rules
+did not change). At `f660010` both fail, as before (the LR2c harness now also reports `#gw-long` cut at 320 px).
+Writing the LR2c additions found two harness faults, corrected in `620a7db`: Load's phrase stood centred, away from its
+control, and `reason-place` had passed only because the aside's phrase happened to share Load's line
+(`logs/rvfix-regs-head-try1.log`); and the phrase ties were drawn only if a node change arrived by chance (the reflow
+stop once found none), so the harness makes one, as the dashboard does.
+
+**Broken variants** (`tools/rvfix_variants.py` on a `git archive` of `620a7db`, each restored after; logs
+`logs/rvfix-variant-*.log`): every one fails its regression, for its own reason.
+
+| Variant | Fails with |
+|---|---|
+| c2: the generic button rule back to `nowrap` and `max-content` | `#gw-long` cut by its panel and drawn past the window at 320 px |
+| c2b: both button rules back | `#gw-export` and `#gw-long` cut at 320 px |
+| c2c: the group's button rule back | `#gw-export` cut by its panel at 320 px |
+| c5: the stacked form removed | under 200 % text, Start and Continue… share a line in the marked group |
+| c6: `besides()` and the own-line rule back to `shep-beside-row` | the sentence after Reset stands beside it on two lines at the baseline |
+| c7: the phrase back to `nowrap` | under 200 % text, "Workspaces folder not usable" ends past its row |
+| f1: the stop taken back while focused | the focus on `BODY` after the widening |
+| f2: no `focusout` | the frame that fits keeps `tabindex=0` after Tab moved the focus on |
+| v1: the form read from the width alone | the `overflow: visible` frame `x`, with a stop and a pin, its header 287 px above its region |
+
+**Compare's stops, walked** (LR1's frames walk, `evidence/lr1/baseline/scripts/frames_walk.py`, copied as
+`tools/rvfix_frames_walk.py` to also record each region's `scrollTop`; T1_results, T2_results_newest and C1_compare at
+1850 × 960, 1550 × 830 and 1280 × 720, in IBM Plex with one issue, LR1's models group, and DejaVu Sans with four; 18
+stops at `f660010` and at the head; judged by each tree's own layer, `tools/rvfix_judge.py`; compared line by line,
+`logs/rvfix-cmp-frames.txt`). The integration's `lines-final.json` holds no Compare stop, so the base is this walk at
+`f660010`. Gate lines: 107 at the base, 65 now.
+
+| Root | Base | Now | Classified |
+|---|---|---|---|
+| C2: Compare's frame with rows under its edge and no cue | 4 | 0 | **fixed** by the pass's region form |
+| X2: no cue on the frame's left (and one right cue at 1850 × 960) | 19 | 0 | **fixed** |
+| T1: Load's phrase meets "All shown" | 6 | 0 | **fixed** (LR2c's phrase style) |
+| X1: rows without their identity sideways | 36 | 10 | **fixed** where the name column is pinned. Left: six lines at 1280 × 720 in DejaVu Sans (T1_results, T2_results_newest, C1_compare), where the name cell (`2026-10-16 12:00 UTC · ee08b61`) is half the 446 px frame or more, so §2 leaves it unpinned: EXEMPT-1's case, **LR3b** (below). Four lines at C1_compare (Plex 1280 × 720, DejaVu 1550 × 830): the column is pinned (three sticky cells) but the frame, taller than the detail's view and scrolled above it to show Compare, has one of its two rows reported out of view; not traced further, **LR3b** with the Results/Compare pilot |
+| C1: the detail's fade over a gap at Compare | 4 | 4 | **left**, unchanged: the detail scrolled to Compare (`scrollTop` 1907 of 2089 at Plex 1280 × 720) ends at the bottom of Compare's capped box, the foot's "Export" 25 px under its edge, and the pass draws the 28 px fade where the gate sees no line. Not traced to the line `fadeAt` reads there; the box at that edge is Compare's own region nested in the detail (R2/R3). **LR3b**, which moves Compare onto the declared region form, checking first which line `fadeAt` reads |
+| R2, R3: Compare's box a second region in the detail | 8 | 8 | **left**, LR3b, as recorded |
+| S3 | 0 | 0 | not reproduced by this walk (its base line came from the spacing condition) |
+| `sliver` | 3 | 16 | every one in the detail body scrolled by the walk's own reveal (`scrollTop` 812 to 2024): the base's three at C1_compare (DejaVu, 1550 × 830) stay, thirteen at T1_results and T2_results_newest are new where the reveal now leaves the detail's edge: the scrolled-state class, named below |
+| H1 (`help-on-page`) | 18 | 18 | unchanged, LR3b |
+| O1 (`overlap`: the brand over the area switch, DejaVu with four issues) | 9 | 9 | unchanged, LR2g (the shell's header) |
+
+**Slivers in a scrolled region: the step named (LR2d-GATE-1).** Twelve lines on the touched pages (the Models family
+rows, ten, in `#shep-models-research-rows`, scrolled by the tree's own `locate` to the chosen row: `scrollTop` 41 in the
+lane's probe of 04:40Z, `PROGRESS.md`; T1_results' two in the detail body, scrolled by the stop's `reveal`: 1010 in that
+probe) and the sixteen above (the detail body at `scrollTop` 812 to 2024, `logs/rvfix-cmp-frames.txt`) lie in a region
+scrolled by a script, none at a region's top. Root: the gate's `sliver` rule reads every scroll state, while the
+owner's H01 (2026-11-28) makes the cut the region's top state only: "scrolled down by any means, … content passing its
+edge with the fade or the edge cue". **Step: LR1**, which restates `sliver` to the region's top state (a scrolled
+region's edge read by the cue rule alone), with the planner at Checkpoint A since it reads the owner's H01; until then
+these lines stay on the known list under this root. Should the owner rule instead that a scroll a page makes itself
+must land on a line, the family rows' ten go to LR3b (the Models tree's `locate`); the walk's own reveal is no product
+step.
+
+**Open for LR3b (LR2d-EXEMPT-1).** A table whose identity column is half its frame or more is not pinned (§2: a pinned
+column never takes most of a narrow frame), so its rows lose their names sideways. The regression's `#tb-wide2` is that
+case, exempted in the harness alone; Results at 1280 × 720 in DejaVu Sans is the same case on a page (six X1 lines
+above). LR3b's Results/Compare pilot decides how such rows keep their identity: an identity cell capped under half the
+frame (Results' name can wrap its fingerprint under its date at its " · "), or another form the owner prefers.
+
+**Ran once** (Chromium; `$SLOT` for every browser run; logs in `evidence/lr2cd/logs/rvfix-*`): the review's two probes at
+`de88155`; the two regressions at the head (passed), at `de88155` and at `f660010` (failed as above); the nine broken
+variants; the frames walk at `f660010` and at the head; the non-browser layer of `test_webui_shell`,
+`test_webui_models_page` and `test_webui_model_list` (262 passed, 144 browser tests skipped). A first head run of the
+regressions (`rvfix-regs-head-try1.log`) found the two harness faults above. **Not run:** Firefox (not installed); the
+Models package states and the other page walks of the lane, since the fix changes a frame only where it is focused
+while its table comes to fit, or where its page draws it `overflow: visible` while wider than it, and every frame on
+the configured pages at 1850 × 960 and 1280 × 720 fits (the review's `frames-head.json`); the results-box variant
+(TEST-VARIANT-1, left above).
