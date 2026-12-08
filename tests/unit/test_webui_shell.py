@@ -3985,10 +3985,11 @@ def _page_shell_js():
     A placeholder left unfilled is an error, never a page that runs on a wrong name
     (`test_the_test_pages_shell_script_fills_every_placeholder`)."""
     from src.webui import style
-    from src.webui.components.help import DESCRIBED_BY_JS
+    from src.webui.components.help import DESCRIBED_BY_JS, as_json_for_script
 
     script = (shell._SHELL_JS.replace("__TITLES__", "{}").replace("__RESEARCH_LABEL__", '""')
               .replace("__STAGES__", "{}").replace("__STAGE_WORD__", '""')
+              .replace("__NAV__", as_json_for_script(shell.COMPACT_NAV))
               .replace("__LAYOUT__", style.LAYOUT_ATTR).replace("__SHORT__", style.SHORT_ATTR)
               .replace("__SHORT_BELOW__", "900").replace("__GO__", "{}")
               .replace("__FLOOR_W__", "1280")
