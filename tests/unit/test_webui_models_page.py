@@ -4046,6 +4046,33 @@ def test_an_empty_results_segment_says_what_will_appear_and_keeps_its_command_in
     assert '<p class="shep-rs-ref">Ref: <code class="shep-tok">' in html
 
 
+#: A function of the page (a selector -> what it finds): an element's words drawn whole where the
+#: reader sees them (LR3b review, RV-B1 and RV-B3), brought into view first: the box of its words
+#: (a range over its text), the box of the block that holds it, and whether the element is the one
+#: on top at points across its words (another control drawn over them answers otherwise).
+_WORDS_WHOLE_JS = r"""((sel) => {
+  const el = document.querySelector(sel);
+  if (!el) { return null; }
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const range = document.createRange(); range.selectNodeContents(el);
+  const w = range.getBoundingClientRect();
+  const holder = el.closest('.block') || el.parentElement, h = holder.getBoundingClientRect();
+  const onTop = [0.05, 0.5, 0.95].map((f) => {
+    const hit = document.elementFromPoint(w.left + w.width * f, w.top + w.height / 2);
+    return !!hit && el.contains(hit); });
+  return { text: el.textContent, words: [w.left, w.right], holder: [h.left, h.right],
+           clipped: holder.scrollWidth > holder.clientWidth + 1, onTop };
+})"""
+
+
+def _assert_words_whole(at, size):
+    """`_WORDS_WHOLE_JS`'s reading: the words inside the block that holds them, nothing over them,
+    and that block cutting nothing."""
+    assert at is not None, size
+    assert at["holder"][0] - 0.5 <= at["words"][0] and at["words"][1] <= at["holder"][1] + 0.5, (size, at)
+    assert all(at["onTop"]) and not at["clipped"], (size, at)
+
+
 #: Models at first use (no workspaces folder), By family chosen, at each window: the search
 #: box, Clear, the Order group and the notes, as drawn.
 _FIRST_USE_TOOLS_JS = r"""
@@ -4095,7 +4122,9 @@ const QUEUE_JS = __QUEUE_JS__;
                page: document.documentElement.scrollWidth, window: innerWidth,
                // Order's labels each drawn whole, never ended in an ellipsis (LR3b).
                orderCut: [...document.querySelectorAll('#shep-mp-order label span')]
-                 .filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent) };
+                 .filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent),
+               // The group's own label, "Order" (LR3b review, RV-B1), last: it is brought into view.
+               barLabel: __BAR_LABEL__('#shep-mp-controls .shep-bar-lbl') };
     });
   }
   console.log(JSON.stringify(out));
@@ -4116,7 +4145,9 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
     the workspaces folder's notice once, as the list's empty state; Details
     says there is nothing to select. Fails before the sweep's L4 lane. LR3b (DR-13): at 320 x 568
     too Clear stays beside the box (it dropped alone under a full-width box), and it is drawn as
-    the page's other secondary buttons are (it was a small near-borderless chip)."""
+    the page's other secondary buttons are (it was a small near-borderless chip). LR3b review,
+    RV-B1: the group's label "Order" is drawn whole and on top at every point of its words (at
+    320 x 568 its block shrank to 15 px and the segmented control covered "der")."""
     from src.webui.app import create_gradio_app, mount_options
     from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
     from tests.fixtures.served_page import served
@@ -4127,8 +4158,8 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
     monkeypatch.delenv("SHEPHERD_REGISTRY", raising=False)
     operator_request(monkeypatch)
     with served(create_gradio_app(), **mount_options()) as base:
-        seen = run_node(_FIRST_USE_TOOLS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS)), tmp_path,
-                        base[:-len("gradio_api")])
+        seen = run_node(_FIRST_USE_TOOLS_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+                        .replace("__BAR_LABEL__", _WORDS_WHOLE_JS), tmp_path, base[:-len("gradio_api")])
     for size, at in seen.items():
         box, clear, search, order, panel = at["input"], at["clear"], at["search"], at["order"], at["panel"]
         assert at["floor"] > 0 and box["width"] >= at["floor"] - 0.5, (size, at)
@@ -4145,6 +4176,100 @@ def test_at_first_use_the_search_keeps_its_floor_and_order_moves_whole_in_a_brow
         # max-content columns, made the page 412 px wide).
         assert at["page"] <= at["window"], (size, at)
         assert at["orderCut"] == [], (size, at)
+        _assert_words_whole(at["barLabel"], size)
+
+
+#: Models By family, a search, a fine-tune chosen, its Results with two results chosen and
+#: Compared, at each window: the group label "Order", Compare's chosen chips and its "Differences
+#: only" as drawn (`_WORDS_WHOLE_JS`).
+_CHOOSER_JS = r"""
+const { chromium } = require('playwright');
+const QUEUE_JS = __QUEUE_JS__;
+const WHOLE = __WORDS_WHOLE__;
+(async () => {
+  const [base, run] = [process.argv[2], process.argv[3]];
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1550, height: 830 }, deviceScaleFactor: 1 })).newPage();
+  await page.addInitScript(QUEUE_JS);
+  const idle = () => page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 30000 });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.click('#shep-tab-research-button', { timeout: 60000 });
+  await page.click('#shep-page-models-button');
+  await page.waitForSelector('#shep-mp-order input[value="family"]:not([disabled])', { timeout: 60000 });
+  await idle();
+  await page.click('#shep-mp-order label:has(input[value="family"])');
+  await page.waitForSelector('.shep-fam', { timeout: 30000 });
+  await idle();
+  await page.fill('#shep-models-research-search textarea, #shep-models-research-search input', 'disease');
+  const node = page.locator(`button.shep-fam-body[data-run*="${run}"]`);
+  await node.waitFor({ state: 'visible', timeout: 30000 });
+  await idle();
+  await node.click();
+  await page.waitForSelector('#shep-mp-records [data-act="test"]', { timeout: 30000 });
+  await idle();
+  await page.click("#shep-mp-seg label:has(input[value='results'])");
+  await page.waitForSelector('.shep-rs-tbl', { timeout: 30000 });
+  await idle();
+  await page.click('#shep-rs-chosen input');
+  await page.click('[role="option"] >> nth=0');
+  await idle();
+  await page.click('#shep-rs-chosen input');
+  await page.click('[role="option"]:not([aria-selected="true"]) >> nth=0');
+  await idle();
+  await page.click('#shep-rs-tables');
+  await page.waitForSelector('#shep-rs-compare table', { timeout: 30000 });
+  await idle();
+  const out = {};
+  for (const [w, h] of [[320, 568], [640, 720], [1550, 830]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await idle();
+    out[`${w}x${h}`] = await page.evaluate(([whole]) => {
+      const read = eval(whole);
+      const order = read('#shep-mp-controls .shep-bar-lbl');
+      const differences = read('#shep-rs-differences label span:not(:empty)');
+      const chosen = document.querySelector('#shep-rs-chosen'), c = chosen.getBoundingClientRect();
+      const chips = [...chosen.querySelectorAll('.token')].map((t) => { const r = t.getBoundingClientRect();
+        return [r.left, r.right]; });
+      return { order, differences, chosen: [c.left, c.right], chips,
+               chosenClipped: chosen.scrollWidth > chosen.clientWidth + 1,
+               page: document.documentElement.scrollWidth, window: innerWidth };
+    }, [WHOLE]);
+  }
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_order_and_compares_chooser_keep_their_words_whole_at_every_window_in_a_browser(tmp_path):
+    """LR3b review (skipped without Node and Playwright), Models By family, a disease fine-tune
+    chosen, two of its results chosen and Compared, at 320 x 568, 640 x 720 and 1550 x 830.
+    RV-B1: the bar group's label "Order" is whole and on top at every point of its words (at 320
+    its block shrank to 15 px and the segmented control covered "der"). RV-B3: each chosen chip
+    lies inside the select and the select cuts nothing, and "Differences only" is whole inside its
+    block (at 320 its chips ran under the select's edge and the checkbox read "Differen" in a box
+    that scrolled sideways); the page never scrolls sideways."""
+    from src.webui.app import create_gradio_app, mount_options
+    from tests.fixtures.browser import QUEUE_JS, node_with_playwright, run_node
+    from tests.fixtures.models_states import FT1, build_world, use_state
+    from tests.fixtures.served_page import served
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    world = build_world(tmp_path / "world")
+    with served(create_gradio_app(), **mount_options()) as base, use_state("idle", world):
+        seen = run_node(_CHOOSER_JS.replace("__QUEUE_JS__", json.dumps(QUEUE_JS))
+                        .replace("__WORDS_WHOLE__", json.dumps(_WORDS_WHOLE_JS)), tmp_path,
+                        base[:-len("gradio_api")], FT1)
+    for size, at in seen.items():
+        _assert_words_whole(at["order"], size)
+        _assert_words_whole(at["differences"], size)
+        assert at["differences"]["text"].strip() == "Differences only", (size, at)
+        assert len(at["chips"]) == 2 and not at["chosenClipped"], (size, at)
+        for left, right in at["chips"]:
+            assert at["chosen"][0] - 0.5 <= left and right <= at["chosen"][1] + 0.5, (size, at)
+        assert at["page"] <= at["window"], (size, at)
 
 
 #: Newest first at a laptop's window and a wide column: the tree's frame, its optional
@@ -4828,19 +4953,19 @@ def test_what_the_graph_is_sized_from_ignores_folds_picks_and_the_model_in_use(f
     assert tokens(search="ext-5")[0] != plain[0]        # a search draws another graph
 
 
-def test_a_node_keeps_its_start_time_whole_and_its_arrow_names_its_child_runs(family):
-    """P3 of the interaction review: a node's architecture and start time are one fact whose
-    date and time each never break, parting only between them where no line holds both
-    (LR-D1; LR3b retired the tree's own ``nowrap`` copy for the shared units); the
-    arrow's name says what it shows or hides, its child runs counted
-    (``aria-expanded`` saying which)."""
+def test_a_nodes_start_date_and_time_never_break_inside_and_its_arrow_names_its_child_runs(family):
+    """P3 of the interaction review: a node's architecture and start time read as one fact
+    ("GATv2 2026-11-01 00:00") whose date and time each never break inside, parting only between
+    them where no line holds both (LR-D1; LR3b retired the tree's own ``nowrap`` copy for the
+    shared units, and its review's RV-B5 asks for that relation, not the markup); the arrow's
+    name says what it shows or hides, its child runs counted (``aria-expanded`` saying which)."""
     from tests.fixtures.family_world import run_key
 
     listing, view = _family_view()
     html = ml.list_html(listing, None, ml.PRESETS["research"], view=view, fold={})
     base = _node(html, run_key("alpha-base"))
-    assert ('<span class="shep-fact">GATv2 <span class="shep-unit"><span class="shep-nowrap">'
-            '2026-11-01</span> <span class="shep-nowrap">00:00</span></span></span>') in base, base
+    assert "GATv2 2026-11-01 00:00" in _TAGS.sub("", base).replace("\xa0", " "), base
+    assert _cut_dates_and_times(base) == [], base
     label = re.search(r'class="shep-fam-tog"[^>]*aria-label="([^"]+)"', base).group(1)
     assert label == "Child runs of alpha-base (4)"
 
@@ -6293,19 +6418,33 @@ def test_the_opening_reads_everything_before_it_commits_and_writes_only_what_it_
     assert clock.workspace == "other" and clock.generation == 2 and clock.selected is None
 
 
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _cut_dates_and_times(html: str) -> list:
+    """The dates and times in `html`'s text that a line may break inside: each is whole only
+    inside one piece that never wraps (``shep-nowrap``, the shared units' piece). LR3b review,
+    RV-B5: a relation over the text, not the markup's exact string."""
+    whole = [_TAGS.sub("", m) for m in re.findall(r'<span class="shep-nowrap">(.*?)</span>', html)]
+    return [t for t in re.findall(r"\d{4}-\d{2}-\d{2}|\d{2}:\d{2}", _TAGS.sub("", html))
+            if not any(t in w for w in whole)]
+
+
 def test_the_parents_run_words_part_only_between_its_date_and_time():
     """LR3b, DR-6 (the design review of LR2, 320 CSS px): the Parent row drew its run's words as
     plain text, which broke inside the date, "2026-11-" / "28 10:15". They are drawn by the shared
     units (`renderers.whole_words`, `renderers.run_words_html`): the date and the time each one
     piece that never breaks, the space between them the one break the unit allows; the words
-    read the same."""
+    read the same. Asserted as that relation (its review's RV-B5), and each line's " · " is the
+    shared chain's separator (RV-B6: the listed parent's run label drew a plain one, so a line
+    could start with it and the architecture could part from its date)."""
     item = {"record": "model", "parent_sha256": "a" * 64, "parent_run": BASE_RUN}
     pair = ("base · GATv2 2026-11-28 10:15", "model-03.pt · weights only")
     for html, words in ((mp.parent_html(item, {"parent_state": "listed"}, pair), pair[0]),
                         (mp.parent_html(item, {"parent_state": "elsewhere",
                                                "parent_workspace": "lab"}),
                          r.run_words(None, BASE_RUN, fit=False))):
-        date, _space, time_ = words.rpartition(" ")[0].rpartition(" ")[2], " ", words.rpartition(" ")[2]
-        assert (f'<span class="shep-nowrap">{date}</span> '
-                f'<span class="shep-nowrap">{time_}</span>') in html, html
-        assert words in re.sub(r"<[^>]+>", "", html).replace("\xa0", " "), html
+        text = _TAGS.sub("", html)
+        assert words in text.replace("\xa0", " "), html
+        assert _cut_dates_and_times(html) == [], html
+        assert " · " not in text, html                     # every separator the chain's (SEP)

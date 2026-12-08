@@ -838,6 +838,13 @@ span.shep-note { display: inline-block; }
   min-height: var(--shep-field-box-h); display: flex !important; align-items: center;
 }
 .shep-field-row > .shep-field-aside > .html-container { display: flex; align-items: center; }
+/* A checkbox beside a field keeps its words' width, never wider than the row (``fit-content``), and
+   a select's chosen chips set its least width (a chip breaks at its spaces only): the row then
+   wraps the checkbox under the select where one line cannot hold both, never cutting either (LR3b
+   review, RV-B3: at 320 CSS px Compare's "Differences only" read "Differen" in a 78 px box that
+   scrolled sideways, and the chosen chips ran under the select's edge). */
+.shep-field-row > .form > .block:has(> label.checkbox-container) { min-width: fit-content !important; }
+.shep-field-row > .form > .block:has(.token) { min-width: min-content !important; }
 
 /* panels */
 .shep-panel { background: var(--shep-panel) !important; border: 1px solid var(--shep-border) !important; border-radius: 10px !important; padding: 0 !important; gap: 0 !important; overflow: hidden; flex-wrap: nowrap !important; }
@@ -1567,6 +1574,13 @@ button.shep-row {
 /* **A bar's label** (D14): a search row's "Search" and any other group's label in the same bar
    ("Order" on Models) read as one label style, every field label's tokens. */
 .shep-search-lbl, .shep-bar-lbl { font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); white-space: nowrap; }
+/* A group's bar label and a lone ⓘ in a group are as wide as what they hold, never narrower: as a
+   ``gr.HTML`` block each took Gradio's row default (``flex: 1 1 0%``, no least width), and at 320 CSS
+   px Models' "Order" stood in a 15 px block under its segmented control (LR3b review, RV-B1). Kept
+   whole, they make the group's items wrap, and the layout pass gives it the declared stack. */
+.shep-bar > .shep-grp > .block:has(> .html-container > .shep-html > :is(.shep-bar-lbl, button.shep-i):only-child) {
+  flex: none !important; width: auto !important; max-width: 100%;
+}
 .shep-list-outside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 8px; font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-facts-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: var(--shep-body-size); font-weight: 600; }
 /* Its "↑ Back to the list" (`model_list.BACK_TO_LIST`), shown stacked only, at the title's end. */

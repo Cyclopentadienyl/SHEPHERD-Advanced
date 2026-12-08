@@ -1037,10 +1037,11 @@ def parent_html(item: Mapping[str, Any], row: Optional[Mapping[str, Any]],
         return "none: a new run"
     fingerprint = r.fingerprint_value(sha, what="parent fingerprint")
     # The run's words by the shared units (LR3b, DR-6: drawn as plain text they broke inside the
-    # date at 320 CSS px, "2026-11-" / "28 10:15"): a date with its time parts only between them.
+    # date at 320 CSS px, "2026-11-" / "28 10:15"): a date with its time parts only between them,
+    # each line's " · " the shared chain's separator (RV-B6), which no line starts with.
     if words is not None:
-        named = (f'<div>{r.whole_words(words[1])}</div>'
-                 f'<div class="shep-sub">of run {r.whole_words(words[0])}</div>')
+        named = (f'<div>{r.chain_html(*words[1].split(" · "))}</div>'
+                 f'<div class="shep-sub">of run {r.chain_html(*words[0].split(" · "))}</div>')
     else:
         named = f'<div>run {r.run_words_html(None, item.get("parent_run"))}</div>'
     state = (row or {}).get("parent_state")
