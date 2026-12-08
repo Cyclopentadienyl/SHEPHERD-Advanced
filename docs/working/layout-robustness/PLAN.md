@@ -1865,6 +1865,25 @@ and 8 decided by LR-S2 and 9 by the planner the same day, 1, 2, 4 and 5 open; 10
    side and compact: Diagnosis under 200 % text at 1280 × 720). Two readings: (a) keep it in the flow; (b) draw it
    over the page, as a menu does, the page unmoved and the list covering it until closed.
 
+*(2026-12-08, **submitted at `1d9193b`**.) The package is `SHEPHERD_LR_checkpointA_1d9193b_20261209/` and its zip,
+in the planner's scratch folder `c6a5/LR/checkpointA/pkg/`, outside the repository. It holds `README.md` (base
+`46d1e9c`, the commits by step, which shared mechanism took over which special case, the test summary, the
+walkthrough, the toast evidence, the open problems, the items for the owner's manual acceptance, and the questions
+above under their numbers) and `CODEX_BRIEF.md` (the external review's brief and diff range). It also holds the three
+pilots' before (`46d1e9c`) and after (`1d9193b`) screenshots with their index, manifests and recordings, each set
+labelled with its commit, browser, font, window, zoom, text scale and warning state. The real-launcher walkthrough and
+the toast evidence of §6 were taken on `936208f` and are labelled so. The test logs are trimmed to their summaries and
+failure lines. The tests: the non-browser layer at `936208f` gave 11356 passed and 1 failure, pre-existing at
+`df0c96d`. One full browser run of 364 tests on `936208f` gave 341 passed and 23 failed, each classified: 13
+pre-existing; 9 with a product defect of this round (in 8 of them its lines are gone on `1d9193b` by `3baab1a` and
+`5a1b13e`, those walks still failing on base lines only, but for the Diagnosis drawer line below; the 9th is the run
+bar below); 1 test misjudgement, fixed by `1d9193b`. The failing tests were rerun once on `1d9193b`. `lint-imports` is
+clean; ruff has 9 new typing-style and unused-import findings from the lanes. Open, not fixed: the run bar's job state
+sits 1.125 px off the facts where it wraps (LR3a), and the Diagnosis Change model… drawer draws its sticky "Model"
+header over a row's fold at 1280 × 720 (from LR3b's shared model tree). **Not tested:** Firefox, a real screen reader,
+the browser's own zoom (200 % text is Chromium's default font size setting), GB10, and the owner's hands-on use.
+Nothing here is "accepted by the owner".*
+
 ### LR4: rollout and deletion
 
 - **Starts** after the owner confirms the pilots' direction at checkpoint A. Findings of the external review that fall
