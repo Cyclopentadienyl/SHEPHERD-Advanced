@@ -461,7 +461,8 @@ reads `reason-place`), `e90b850` (the skill's text). Evidence: the lane's `evide
   with its content exists only in a window drawn under its floor height, which LR2g's shell draws first. No gate
   line at the base has its root there, so no patch for it (the supplement's O11/O12).
 
-**Regression.** `test_webui_shell.py::test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standard_conditions`:
+**Regression.**
+`test_webui_shell.py::test_a_group_and_the_words_beside_a_control_give_way_whole_under_the_standard_conditions`:
 a page of the shared sheet and head script (Gradio's row, column and button stood in, every phrase by
 `renderers.reason_phrase`) read by the gate's rules (`page-sideways`, `clipped`, `in-view`, `overlap`, `adjacency`,
 `reason-place`, `target-size`) at the baseline (1280 × 720), the reflow at 320 CSS px (an equivalent window) and the
@@ -486,6 +487,7 @@ with its workspace…" cut); after, it passes (`logs/regression-after.log`). Scr
 | Datasets' states at every layout size, read-only (8 cases) | 130 | 129 | gone: the Sources side body cutting "The import folder is on the se…" at 1366 × 768, partial (`sliver`): **moved** as above, LR2d's root stays |
 | Fine-tune at first use (`test_at_first_use_start_stands_on_its_bar_and_the_notice_is_said_once`) | 3 | 3 | none (`hint-order` on `#ft_run`, known) |
 | Diagnosis' two short-window walks | 3, 2 | 3, 2 | none (G1 on `#dx_reference_cohort`) |
+| The shared UI check at every page and size (`test_every_page_at_every_size_passes_the_ui_measurement_check`); the layout decision at every size and back | 91; passed | 91; passed | the same G1 and G2 lines; five G1 lines name another thing under the list left open (Fine-tune's Checkpoint list, Training's Dataset and Continue lists), as at the integration: G1, LR2g's. The layout decision walk passes: one decision at every size and back with the buttons' floor gone |
 | Datasets' build, its controls' edges, Sources' view | 21, 4, 2 | 21, 4, 2 | the same lines; in the build, two G1 `left-open` lines name another thing under the list left open (the page's words where the base read a pick's box; not traced further): the same list left open, G1, LR2g's |
 
 **A7, the rule and the bar.** A7 (Datasets' workspace foot: New workspace…, Import package…, then both phrases) stays
@@ -523,13 +525,20 @@ classified above: slivers moved off an edge (LR2d), one `adjacency` line masked 
 lines naming another thing under an open list (LR2g).
 
 **Ran once** (Chromium; `evidence/lr2cd/logs/`, each failure written as it happened, `tools/int1_eachfail.py`): the
-non-browser layer of `test_webui_shell`, `test_webui_renderers`, `test_webui_walk_independence`, `test_webui_type_scale`,
-`test_webui_model_list`, `test_webui_models_export`, `test_webui_datasets`, `test_webui_finetune_page`,
-`test_training_page`, `test_webui_test_page`, `test_webui_data_locations` and `test_diagnosis_panel` (974 passed, 207
-browser tests skipped; no test pins the `nowrap` or `max-content` rules this item removed); the regression at `f660010` (fails) and after
-(passes, with the beside self-test); `test_webui_shell`'s harness tests for bars, groups, buttons, phrases and rows
-(51 passed); the layout walk in its four states; the Datasets states at every layout size (17 cases); the browser tests
-of Models, Models export, the model list and Import package… (31 passed, 4 failed as above), of Training, Fine-tune
-and Test (33 passed, 1 failed as above), of Diagnosis, Data locations and Settings (29 passed, 2 failed as above), of
-Datasets and Sources (15 passed, 3 failed as above); and the shared UI check at every page and size with the layout
-decision at every size (below).
+non-browser layer of `test_webui_shell`, `test_webui_renderers`, `test_webui_walk_independence`,
+`test_webui_type_scale`, `test_webui_model_list`, `test_webui_models_export`, `test_webui_datasets`,
+`test_webui_finetune_page`, `test_training_page`, `test_webui_test_page`, `test_webui_data_locations` and
+`test_diagnosis_panel` (974 passed, 207 browser tests skipped; no test pins the `nowrap` or `max-content` rules this
+item removed); the regression at `f660010` (fails) and after (passes, with the beside self-test); `test_webui_shell`'s
+harness tests for bars, groups, buttons, phrases and rows (51 passed); the layout walk in its four states; the Datasets
+states at every layout size (17 cases); the browser tests of Models, Models export, the model list and Import package…
+(31 passed, 4 failed as above), of Training, Fine-tune and Test (33 passed, 1 failed as above), of Diagnosis, Data
+locations and Settings (29 passed, 2 failed as above), of Datasets and Sources (15 passed, 3 failed as above); and the
+shared UI check at every page and size with the layout decision at every size (in the table above).
+
+**Not run, and why**: Firefox (not installed here); the acceptance-size and read-only UI walks and the conditions walk
+on the pilots (their rules are the shared UI check's and the regression's, run above; the narrow-width, 200 % text
+and DejaVu conditions are the regression's own stops, produced as an equivalent window, the browser's text setting
+and an injected style respectively); the other browser tests of `test_webui_shell` (headers, tables, cues and
+drawers that no rule of this item touches). The page "before" screenshots were not kept: the base's gate lines are
+the before record (`integrate1/logs/lines-final.json`).
