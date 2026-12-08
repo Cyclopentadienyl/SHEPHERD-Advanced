@@ -1947,7 +1947,13 @@ button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); o
 }
 .shep-pk-form .shep-pk-note { margin-top: var(--shep-gap-between); }
 /* A box (`gr.Checkbox`) on a form's edge: its label and ⓘ beside the box, in the body's size and
-   the strong weight (a field's label, not a summary row's key). */
+   the strong weight (a field's label, not a summary row's key). Its block is no scroll container
+   (LR1's S4, 2026-12-08): the ⓘ's hit target is taller than its line and keeps the line's height
+   by negative margins (`help.HELP_CSS`), so it reaches past the label by design; in Gradio's
+   block, which scrolls its overflow, the box's block scrolled by itself by a pixel and the shared
+   cut, which keeps a control with its tied line only while the control's block does not scroll,
+   parted the box from its state line. */
+.block.shep-pk-box { overflow: visible !important; }
 .shep-pk-box .checkbox-container { display: inline-flex; align-items: center; gap: var(--shep-space-2); }
 .shep-pk-box .label-text { font-size: var(--shep-body-size); font-weight: var(--shep-weight-strong); }
 /* **Where a test result was measured** (`renderers.measured_html`): the plain line under a result's

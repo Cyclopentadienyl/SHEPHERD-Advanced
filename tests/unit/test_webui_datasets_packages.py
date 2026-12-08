@@ -1512,6 +1512,10 @@ _BOX_JS = r"""async () => {
   const above = [...body.querySelectorAll('p, label, input, textarea, h3, dl, table, .shep-reason')]
     .filter((e) => shown(e) && !box.contains(e) && !note.contains(e)).map(rect).filter((r) => r.b <= b0.t + 1);
   const out = { checked: input.checked, disabled: input.disabled, box: b0,
+                // How far the box's own block scrolls by itself (LR1's S4): its content past it,
+                // where the block is a scroll container.
+                ownScroll: /(auto|scroll)/.test(getComputedStyle(box).overflowY)
+                  ? box.scrollHeight - box.clientHeight : 0,
                 firstView: { boxIn: inside(b0, view0), view: view0 },
                 lines: blocks.map((e) => ({ words: words(e), ...rect(e),
                                             firstIn: inside(first(e), view0) })),
@@ -1561,10 +1565,15 @@ def _box_findings(where, case, got):
     body's view with nothing over it; every line under it brought whole into the body's view by
     its own scroll, and the body's last line of text reached at its end; Import package in the
     window, enabled, with nothing over it. Whether the box is in the form's first view at all
-    is visual review (LR-S O9), never asked here."""
+    is visual review (LR-S O9), never asked here. The box's own block holds its label without a
+    scroll of its own (LR1's S4, 2026-12-08: the ⓘ's hit target reaches past its line by design,
+    and Gradio's block scrolled it by a pixel; the shared cut, which keeps a control and its tied
+    line together only where the control's block does not scroll, parted them)."""
     if got is None:
         return [f"{where}: no results box drawn"]
     found = []
+    if got["ownScroll"] > 0:
+        found.append(f"{where}: the box's own block scrolls by itself ({got['ownScroll']} px)")
     if got["checked"] != (case == "ticked") or got["disabled"] != (case == "cannot"):
         found.append(f"{where}: the box is checked={got['checked']} disabled={got['disabled']}")
     lines = got["lines"]
