@@ -651,9 +651,9 @@ def protocol_table_html(protocol: Any, rows: Sequence[Mapping[str, Any]],
         f'<td>{_environment_cell(row)}</td></tr>' for row, name in zip(rows, names))
     label = mode_label(protocol)
     count = len(rows)
-    # The label and the count, the measurement's note behind its ⓘ (H1).
-    return (f'<p class="shep-mp-p"><b>{r.mode_label_html(protocol, f" · {count} result"
-                                                         + ("s" if count != 1 else "") + ".")}</b></p>'
+    # The label and the count, then the measurement's caveat (`renderers.mode_head_html`).
+    return (f'<p class="shep-mp-p">{r.mode_head_html(protocol, f" · {count} result"
+                                                      + ("s" if count != 1 else "") + ".")}</p>'
             '<div class="shep-tbl-wrap shep-rs-wrap"><table class="shep-tbl shep-rs-tbl" '
             f'aria-label="{r.e("Results, " + label)}"><thead><tr>'
             '<th scope="col">Result</th><th scope="col">Model</th><th scope="col">Data</th>'

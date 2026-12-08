@@ -70,7 +70,7 @@ from src.config.model_types import WRITTEN_BEFORE_SPEC  # noqa: E402
 from src.webui.components import model_list as ml  # noqa: E402
 from src.webui.components import renderers  # noqa: E402
 from src.webui.components import test_page as tp  # noqa: E402
-from src.webui.components.help import help_lines, sentence_items  # noqa: E402
+from src.webui.components.help import help_lines  # noqa: E402
 from tests.fixtures.capabilities import described  # noqa: E402
 from tests.fixtures.operator_access import (  # noqa: E402
     OPERATOR_BASE_URL,
@@ -3303,7 +3303,7 @@ def test_the_r10_help_sits_beside_the_r10_lines(site):
     label = html[html.index('class="shep-rec-label"'):]
     label = label[:label.index("</div>")]
     help_label = f"Help: {renderers.R10_TITLE}"
-    assert help_label not in label and "Help: Disease task result" in label
+    assert help_label not in label and "data-help" not in label
     r10 = html[html.index(f">{renderers.R10_TITLE}"):]
     assert r10.index(help_label) < r10.index('class="shep-v') < r10.index(
         '<table class="shep-r10"')
@@ -4294,12 +4294,12 @@ def test_a_task_record_shows_its_own_tiles_coverage_and_figures(mode):
     shown = {f"k={name[len('pooled_top'):]} " for name in tiles if name.startswith("pooled_top")}
     assert shown and not any(k in pooled for k in shown)
     assert all(f"k={k} " in pooled for k in (1, 3, 10) if f"k={k} " not in shown)
-    assert f'data-help="test-mode-{mode}"' in raw
-    # The governed note in its own words, laid out by the shared helper (its lead first).
-    assert tp.TOPIC_HELP[f"test-mode-{mode}"] == (f"{TASK_NAMES[mode]} task result",
-                                                  sentence_items(mode_note(mode)))
-    assert " ".join(line.text for line in help_lines(tp.TOPIC_HELP[f"test-mode-{mode}"][1])) == (
-        mode_note(mode))
+    # The governed note in its own words, on the page under the result's label (a caveat, the
+    # skill's §9a), and no help text (LR3b finish, RV-M1).
+    label = raw[raw.index('class="shep-rec-label"'):]
+    assert mode_note(mode) in html_lib.unescape(label[:label.index("</div>")])
+    assert "data-help" not in label[:label.index("</div>")]
+    assert f"test-mode-{mode}" not in tp.TOPIC_HELP
     assert HOSTILE not in raw and html_lib.escape(HOSTILE, quote=False) in raw
 
 
@@ -4412,16 +4412,11 @@ def test_a_task_record_keeps_its_tiles_and_shows_every_metric_one_click_away():
         assert f'<dt class="shep-k">{key}</dt>' not in _outside_details(raw), key
 
 
-def test_only_the_described_measurements_have_help_topics():
-    """No help topic exists only for a mode this build does not describe: the
-    Mode C and Mode D topics retired (R2); each measurement this build
-    describes has its topic (`caveats.MEASUREMENT_NAMES`), each task's as it
-    was and, since the browser check of 7e1d09e, KG link prediction's."""
-    from src.evaluation.caveats import MEASUREMENT_NAMES
-
-    assert "test-mode-c" not in tp.TOPIC_HELP and "test-mode-d" not in tp.TOPIC_HELP
-    assert sorted(k for k in tp.TOPIC_HELP if k.startswith("test-mode-")) == sorted(
-        f"test-mode-{mode}" for mode in MEASUREMENT_NAMES)
+def test_no_measurement_has_a_help_topic():
+    """No help topic holds a measurement's note: the Mode C and Mode D topics retired (R2), and
+    a described measurement's note is its result's caveat on the page, under its label, never a
+    help text (LR3b finish, RV-M1; `renderers.mode_head_html`)."""
+    assert not [k for k in tp.TOPIC_HELP if k.startswith("test-mode-")]
 
 
 def test_a_hostile_metric_name_and_score_semantics_are_literal_text_on_test():
@@ -4533,16 +4528,16 @@ def test_a_kg_link_prediction_result_has_its_measurement_note():
     """The browser check of 7e1d09e: an LP result showed no note, where every
     task result has one; the note is the measurement's own
     (`caveats.MODE_RESULT_NOTES`, the one Models prints above its LP table),
-    behind the ⓘ beside the result's label ("KG link prediction result").
-    Its metrics stay as recorded, as Models shows them."""
+    the result's caveat on the page after its label, as on Models (LR3b finish,
+    RV-M1). Its metrics stay as recorded, as Models shows them."""
+    import html as html_lib
+
     from src.evaluation.caveats import KG_LINK_PREDICTION_NOTE, mode_label
 
     raw = tp._record_html(_kind_record("kg_edges"), {}, {})
     label = raw[raw.index('class="shep-rec-label"'):]
     label = label[:label.index("</div>")]
-    assert 'data-help="test-mode-kg_link_prediction"' in label
-    assert tp.TOPIC_HELP["test-mode-kg_link_prediction"] == (
-        "KG link prediction result", sentence_items(KG_LINK_PREDICTION_NOTE))
+    assert KG_LINK_PREDICTION_NOTE in html_lib.unescape(label) and "data-help" not in label
     assert mode_label("kg_link_prediction") in _result_text(raw)
     assert "shep-rec-tile-l" not in raw
 
@@ -5324,21 +5319,14 @@ def test_the_pages_help_texts_meet_the_text_budget():
     """The sweep's text brief §11 (`help.TEXT_BUDGET`): each of the page's
     registered help texts has a lead that answers the question in two bubble
     lines, then none or two to four items of one form, each two lines at most,
-    80 words at most, Ref last, plain words. Before: 14 of 21 over. A
-    described measurement's result note is the governed caveat's own text
-    (`caveats.mode_note`, shown on Models and Results too), laid out by
-    `help.sentence_items`: it is kept as written, never reworded here."""
-    from src.evaluation.caveats import mode_note
+    80 words at most, Ref last, plain words. Before: 14 of 21 over. (A described
+    measurement's note is its result's caveat on the page, no help text: RV-M1.)"""
     from src.webui.components.help import TEXT_BUDGET, budget_notes, budget_problems
     from tests.fixtures.review import copy_review
 
     texts = {**{k: v for k, (_t, v) in tp.FIELD_HELP.items()},
              **{k: v for k, (_t, v) in tp.TOPIC_HELP.items()}}
-    governed = {tp._MODE_HELP[mode]: mode for mode in tp._RESULT_WORDS}
     for key, text in texts.items():
-        if key in governed:
-            assert text == sentence_items(mode_note(governed[key])), key
-            continue
         # The budget and its notes are copy review (LR-S O1): reported, never failing.
         copy_review("help-budget", f"help text {key}",
                     budget_problems(text, TEXT_BUDGET) + budget_notes(text, TEXT_BUDGET))

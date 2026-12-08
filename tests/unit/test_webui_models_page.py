@@ -761,31 +761,34 @@ def test_a_mode_never_seen_before_is_shown_as_recorded_with_no_list_of_modes():
 
 
 
-def test_a_described_measurements_note_is_its_help_never_drawn_on_the_page():
-    """LR3b, H1 (`help-on-page` at every Models stop): the note of a described measurement
-    (`caveats.mode_note`) was drawn on the page after its label in Recorded results and in
-    Results while it is also the label's registered help text. Now the label is drawn with an
-    ⓘ naming that one text, the help the Models page registers, and the note's words are not
-    on the page; a mode this build does not describe has no note and no ⓘ. (Results' table
-    label is drawn by the same `renderers.mode_label_html`.)"""
-    from src.evaluation.caveats import mode_note
-    from src.webui.components.help import HelpRegistry, help_lines, registered_keys_in
+def test_a_described_measurements_caveat_stays_on_the_page_and_is_no_help_text(monkeypatch):
+    """LR3b finish, review RV-M1: the note of a described measurement (`caveats.mode_note`, a
+    caveat: "uncalibrated", "never called held out") had gone from Recorded results and Results'
+    table into an ⓘ only, which the skill's §9a (a caveat stays in the page where it applies) and
+    §7 (a bubble is never the only place for a must-know fact) do not allow. It stands after its
+    label on the page again, its words unchanged, in Recorded results and in Results' table
+    alike (`renderers.mode_head_html`), and no help text anywhere repeats it, so no help text is
+    drawn on the page (``help-on-page``, the walk's H1); a mode this build does not describe has
+    no note."""
+    from src.evaluation.caveats import MODE_RESULT_NOTES, mode_note
+    from src.webui.components import results_segment as rs
     from tests.unit.test_evaluation_sidecar import registered_report
+    from tests.unit.test_webui_help import _dashboard_help
 
     records = _kept_c_and_d_records((registered_report(), "f" * 64))
     views = [mp.record_view(record) for record in records]
     note = mode_note("disease")
     raw = mp.records_block_html(views, {})
-    assert note.split(". ")[0] not in _text(raw)
-    help = HelpRegistry()
-    help.topics(r.MODE_HELP_TOPICS)
-    keys = [k for k in registered_keys_in(raw) if k in help]
-    assert keys == [r.MODE_HELP["disease"]], keys
-    entry = next(x for x in help.entries() if x.key == keys[0])
-    assert " ".join(line.text for line in help_lines(entry.text)) == note
-    # Modes C and D: neither a note nor an ⓘ.
+    head = re.search(r'<p class="shep-mp-p"><b>[^<]*Disease[^<]*</b>([^<]*)</p>', raw)
+    assert head and html_lib.unescape(head.group(1)).strip() == note, raw
+    assert "data-help" not in head.group(0)
+    table = rs.protocol_table_html("disease", [], {})
+    assert note in html_lib.unescape(_text(table)) and "data-help" not in table.split("</p>")[0]
+    # Modes C and D: no note.
     plain = mp.records_block_html(views[:2], {})
-    assert not set(registered_keys_in(plain)) & set(r.MODE_HELP.values())
+    assert not any(n.split(". ")[0] in html_lib.unescape(_text(plain)) for n in MODE_RESULT_NOTES.values())
+    helps = _dashboard_help(monkeypatch)
+    assert not [k for k, text in helps.items() if any(n.split(". ")[0] in text for n in MODE_RESULT_NOTES.values())]
 
 
 def test_a_task_record_keeps_its_columns_and_shows_every_metric_one_click_away():

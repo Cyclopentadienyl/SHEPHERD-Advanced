@@ -80,7 +80,7 @@ from src.utils.run_environment import native_identity_lines
 from src.utils.run_plan import recorded_frozen_parts
 from src.utils.training_device import DEVELOPMENT_DEVICE_REF, NO_USABLE_GPU
 from src.webui.components.chips import CHIP_TITLES, D8_WHY_ID, GPU_TEXT_ID, LOCK, OPERATOR_ONLY
-from src.webui.components.help import copy_button, help_button, sentence_items, text_id
+from src.webui.components.help import copy_button, help_button, text_id
 
 #: Hex digits of a digest shown by default.
 SHORT_HEX = 12
@@ -1693,22 +1693,17 @@ def reason_phrase(cause: Any, *, control: Optional[str] = None) -> str:
 #: measurement by its own words ("KG link prediction"), on every page that shows one.
 RESULT_WORDS = {mode: f"{name} task" if mode in TASK_NAMES else name
                 for mode, name in MEASUREMENT_NAMES.items()}
-#: The ⓘ key of each described measurement's note (first the Test page's keys, kept).
-MODE_HELP = {mode: f"test-mode-{mode}" for mode in RESULT_WORDS}
-#: **A described measurement's note is its help** (the skill's §7; LR3b, H1): the governed
-#: caveat's own text (`caveats.mode_note`) behind the ⓘ beside the measurement's label, laid
-#: out by `help.sentence_items` (its first sentence the lead), never reworded and never drawn
-#: on the page as well. Each page that shows the label registers these topics.
-MODE_HELP_TOPICS = {MODE_HELP[mode]: (f"{words} result", sentence_items(mode_note(mode)))
-                    for mode, words in RESULT_WORDS.items()}
 
 
-def mode_label_html(mode: Optional[str], tail: str = "") -> str:
-    """A measurement mode's label (`caveats.mode_label`, escaped) with `tail` (escaped) and,
-    for a described measurement, the ⓘ holding its note (`MODE_HELP_TOPICS`)."""
-    key = MODE_HELP.get(mode or "")
-    words = e(mode_label(mode) + tail)
-    return f"{words}{help_button(key, MODE_HELP_TOPICS[key][0])}" if key else words
+def mode_head_html(mode: Optional[str], tail: str = "") -> str:
+    """**A measurement's label and its caveat, on the page** (Models' Recorded results, Results'
+    table, Test's result): the mode's label (`caveats.mode_label`) with `tail`, bold, then, for a
+    described measurement, its governed note (`caveats.mode_note`) as page text after it, its
+    words unchanged. The note is a caveat, a lasting state that stays where its numbers are read
+    (the skill's §9a), never only behind an ⓘ (§7: a bubble explains, it does not warn), and no
+    help text repeats it (LR3b finish, review RV-M1: the note had gone into an ⓘ on every page)."""
+    note = mode_note(mode)
+    return f"<b>{e(mode_label(mode) + tail)}</b>" + (f" {e(note)}" if note else "")
 
 
 def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False) -> str:

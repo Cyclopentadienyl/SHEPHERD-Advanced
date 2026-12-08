@@ -238,17 +238,12 @@ _FIELD_KEY = re.compile(r"(?:branch_|ft_)?(?P<name>[a-z_]+)")
 
 def _exempt_source(key: str, text: str):
     """**The one exemption from the text budget**: the words a text keeps verbatim from its
-    source, which the WebUI may not change. A lead that is its field's API wording
-    (`training_fields.FieldSpec.description`, which the schema and the refusals share), or a
-    text that is a governed note (`caveats.MODE_RESULT_NOTES`, the Test page's measurement
-    notes), as (the exempt words, their source); None for every other text."""
+    source, which the WebUI may not change: a lead that is its field's API wording
+    (`training_fields.FieldSpec.description`, which the schema and the refusals share), as (the
+    exempt words, their source); None for every other text. (A measurement's governed note is no
+    help text since LR3b finish, RV-M1: it is its result's caveat on the page.)"""
     from src.config import training_fields as tf
-    from src.evaluation import caveats
 
-    if key.startswith("test-mode-"):
-        # The note's words as the bubble reads them: its lead, then its items or paragraphs.
-        mode = key[len("test-mode-"):]
-        return " ".join(line.text for line in h.help_lines(text)), caveats.MODE_RESULT_NOTES.get(mode)
     found = _FIELD_KEY.fullmatch(key)
     spec = {f.name: f for f in tf.FIELDS}.get(found.group("name")) if found else None
     lead = h.help_lines(text)[0].text
@@ -263,27 +258,12 @@ def test_every_registered_help_text_meets_the_text_budget_but_its_verbatim_sourc
     at most, none or 2-4 items of one form each 76 at most, 80 words, plain words, Ref last).
     The one exemption is words the WebUI may not change: a lead that is its field's API wording
     (`FieldSpec.description`, equal to it exactly; the rest of its text, its source line and
-    term rows, meets the budget) and a governed measurement note (`caveats.MODE_RESULT_NOTES`,
-    the whole text equal to it). A lead over 78 characters (three bubble lines) stays a note
-    (`help.budget_notes`), not a failure. **A governed note's layout** (MODE_RESULT_NOTES, the
-    owner of 2026-11-24: keep its meaning and limits, adjust the layout first): its first
-    sentence is the lead; two to four further sentences are the bubble's items, one further
-    sentence a paragraph (`help.sentence_items`), each its own words; they were all paragraphs,
-    a sentence a line."""
-    from src.evaluation import caveats
-
+    term rows, meets the budget). A lead over 78 characters (three bubble lines) stays a note
+    (`help.budget_notes`), not a failure. (A measurement's governed note, laid out for the bubble
+    by the owner of 2026-11-24, is no help text since LR3b finish, RV-M1: the skill's §9a keeps a
+    caveat on the page.)"""
     texts = _dashboard_help(monkeypatch)
     assert len(texts) >= 140, len(texts)
-    modes = {key[len("test-mode-"):]: text for key, text in texts.items()
-             if key.startswith("test-mode-")}
-    assert modes and set(modes) <= set(caveats.MODE_RESULT_NOTES), sorted(modes)
-    for mode, text in modes.items():
-        lines = h.help_lines(text)
-        further = len(re.split(r"(?<=[.!?])\s+", caveats.MODE_RESULT_NOTES[mode].strip())) - 1
-        form = ["item"] * further if 2 <= further <= 4 else ["para"] * further
-        assert [line.kind for line in lines] == ["lead", *form], (mode, text)
-        assert " ".join(line.text for line in lines) == caveats.MODE_RESULT_NOTES[mode], mode
-    assert any(len(h.help_lines(text)) > 2 for text in modes.values()), modes
     exempt, over = {}, {}
     for key, text in texts.items():
         problems = h.budget_problems(text, h.TEXT_BUDGET)
@@ -292,9 +272,9 @@ def test_every_registered_help_text_meets_the_text_budget_but_its_verbatim_sourc
             words, original = source
             assert original is not None and words == original, (key, words, original)
             exempt[key] = words
-            # The governed note is the whole text; a field's text past its API-worded lead (its
-            # source line, its term rows) still meets the budget.
-            rest = "" if key.startswith("test-mode-") else text.split("\n", 1)[-1]
+            # A field's text past its API-worded lead (its source line, its term rows) still meets
+            # the budget.
+            rest = text.split("\n", 1)[-1]
             problems = h.budget_problems("Lead.\n" + rest, h.TEXT_BUDGET) if rest.strip() else ()
         if problems:
             over[key] = problems
@@ -304,7 +284,7 @@ def test_every_registered_help_text_meets_the_text_budget_but_its_verbatim_sourc
 
     for key, problems in over.items():
         copy_review("help-budget", f"help text {key}", problems)
-    assert all(k.startswith("test-mode-") or _FIELD_KEY.fullmatch(k) for k in exempt), sorted(exempt)
+    assert all(_FIELD_KEY.fullmatch(k) for k in exempt), sorted(exempt)
 
 
 #: A setup step a general user cannot take from the dashboard: an SSH forward or a server
@@ -362,12 +342,6 @@ def test_the_budget_names_what_a_text_runs_over():
                    for p in h.budget_problems(f"Lead.\nIt names {code} here.")), code
     assert any("'•' bullet" in p for p in h.budget_problems("Lead.\n• old bullet"))
     assert any("not the last line" in p for p in h.budget_problems("Lead.\nRef: x\nmore"))
-    # A governed note shown elsewhere as one line keeps its words: its first sentence the lead,
-    # two to four further sentences the list, one further sentence a paragraph.
-    assert h.sentence_items("One. Two words? Three!") == "One.\n- Two words?\n- Three!"
-    assert h.sentence_items("One. Two words?") == "One.\nTwo words?"
-    assert h.sentence_items("One. A. B. C. D. E.") == "One.\nA.\nB.\nC.\nD.\nE."
-    assert h.sentence_items(None) is None
 
 
 # --------------------------------------------------------------------------- in a real browser
@@ -1495,7 +1469,9 @@ def test_the_test_and_models_texts_are_an_answer_and_the_budgets_items_at_most(b
     _demo, registry, _texts = built
     keys = [e.key for e in registry.entries()
             if e.key.startswith(("shep-test-", "test-", "models-", "shep-ds-ev-", "eval-"))]
-    assert len(keys) >= 23
+    # The measurements' notes are no help texts since LR3b finish (RV-M1: each is its result's
+    # caveat on the page), so their topics are not among these.
+    assert len(keys) >= 22
     budget = h.TEXT_BUDGET
     for entry in registry.entries():
         if entry.key in keys:
@@ -1955,9 +1931,8 @@ def _bubble_part_exemption(key: str, kind: str, words: str):
     """**Why a bubble part may take more than two lines**: its words are kept from a
     source the WebUI may not change, as (the reason, the source's words it equals or
     holds); None for the page's own words. A lead that is its field's
-    `FieldSpec.description` (API wording, `_exempt_source`); a governed note (a Test
-    measurement note, `caveats.MODE_RESULT_NOTES`, and the exposure caveat's parts,
-    `caveats.EXPOSURE_*`); R10's two definitions (governed, skill §13: their meaning
+    `FieldSpec.description` (API wording, `_exempt_source`); a governed note (the exposure
+    caveat's parts, `caveats.EXPOSURE_*`); R10's two definitions (governed, skill §13: their meaning
     is `caveats.R10_LABEL_TEXT`'s, presented in `renderers.R10_HELP`); a Ref line that
     cites a source verbatim (`training_console.REFERENCE_SOURCES`, and the recipe's
     `BASE_SOURCES`, `FINETUNE_SOURCES` and `FINETUNE_TASK_SOURCES`)."""
@@ -1975,9 +1950,6 @@ def _bubble_part_exemption(key: str, kind: str, words: str):
                 for part in reason_parts(decision.reason) if part]
         held = [part for part in said if part in words]
         return "D8's refusal (the API's words)", held[0] if held else None
-    if key.startswith("test-mode-"):
-        note = caveats.MODE_RESULT_NOTES.get(key[len("test-mode-"):]) or ""
-        return "a governed measurement note", note if words in note else None
     if kind == "lead":
         source = _exempt_source(key, words)
         if source is not None:

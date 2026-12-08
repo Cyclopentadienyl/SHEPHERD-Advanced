@@ -951,8 +951,8 @@ def records_block_html(views: Sequence[Mapping[str, Any]], contest: Mapping[str,
             parts.append('<p class="shep-mp-p">Dataset of every record below: '
                          f'{r.dataset_origin_html(next(iter(origins)))}.</p>')
         for mode, group in _by_mode(views):
-            # The label with its note behind its ⓘ (`renderers.mode_label_html`, H1).
-            parts.append(f'<p class="shep-mp-p"><b>{r.mode_label_html(mode, ".")}</b></p>')
+            # The label and its caveat on the page (`renderers.mode_head_html`).
+            parts.append(f'<p class="shep-mp-p">{r.mode_head_html(mode, ".")}</p>')
             for view in group:
                 key = view.get("key")
                 state = contest.get(key_text(key)) if key else None
@@ -1945,7 +1945,6 @@ def create_models_page(ctx: Any) -> None:
 
     ctx.help.topics(PAGE_HELP)
     ctx.help.topics(rs.SEGMENT_HELP)
-    ctx.help.topics(r.MODE_HELP_TOPICS)
     data_state = gr.State({"readonly": False, "listing_key": None, "versions": [], "ledgers": {},
                            "contest": {}, "usage": {}})
     #: True from "Reload with …" until the page reads its data after that Load.

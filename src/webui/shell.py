@@ -1309,10 +1309,15 @@ _SHELL_JS = r"""
   var ON_ONE_LINE = 'flex-wrap:nowrap !important;flex-direction:row !important;'
     + 'width:max-content !important;max-width:none !important;';
   // **A choice group whole or one per line** (style.py's M3): a radio or checkbox group (a
-  // fieldset block, not a segmented control, or a segmented control whose labels stay whole,
-  // SEG_WHOLE) whose options do not fit one line of its room is marked NARROW, and its options
-  // stand one per line, never one alone under the others.
-  var CHOICE = 'fieldset.block:not(.shep-seg), fieldset.block.__SEG_WHOLE__';
+  // fieldset block, a segmented control among them) whose options at their narrowest do not fit
+  // one line of its room is marked NARROW, and its options stand one per line, never one alone
+  // under the others. A segment's labels may split at their spaces (style.py's ``.shep-seg``), so
+  // its narrowest line is each label at its longest word (SEG_LEAST); one whose labels stay whole
+  // (SEG_WHOLE), as any other group, is its options at their whole width (LR3b finish, RV-M2:
+  // Diagnosis' candidate details ran up to 165 px past a narrow box).
+  var CHOICE = 'fieldset.block';
+  var SEG_SPLITS = '.shep-seg:not(.__SEG_WHOLE__)';
+  var SEG_LEAST = 'width:min-content !important;max-width:none !important;';
   // **A group alone wider than its line stacks inside itself** (style.py's bars and groups; LR2c,
   // the PLAN's R1): a bar's group moves to the bar's next line whole, and the browser wraps the
   // items of one that a whole line cannot hold (CSS first, LR-E3); such a group, its items drawn on
@@ -1443,7 +1448,7 @@ _SHELL_JS = r"""
         var had = group.hasAttribute(NARROW);
         if (had) { group.removeAttribute(NARROW); }
         var space = roomOf(group);
-        stack = measured(options, ON_ONE_LINE, width) > space;
+        stack = measured(options, group.matches(SEG_SPLITS) ? SEG_LEAST : ON_ONE_LINE, width) > space;
         if (had) { group.setAttribute(NARROW, ''); }
       } else if (!options || !drawn(group)) { continue; }
       if (group.hasAttribute(NARROW) !== stack) { group.toggleAttribute(NARROW, stack); }

@@ -644,22 +644,27 @@ body { color: var(--shep-text); }
 .shep-seg .wrap label.selected { background: #fff !important; border-color: var(--shep-grey-200) !important; box-shadow: 0 1px 2px rgba(20,24,40,.12) !important; font-weight: 600; color: var(--shep-text) !important; }
 .shep-seg .wrap label span { color: inherit !important; }
 .shep-seg .wrap label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-/* One row, always (M5-3: the candidate details' "Paths 5" wrapped onto a second
-   row at 1536 x 760). The segments are grid columns sized up to their text: when
+/* One row while its box holds it (M5-3: the candidate details' "Paths 5" wrapped onto a
+   second row at 1536 x 760). The segments are grid columns sized up to their text: when
    the row is short of room, a label wraps at its spaces inside its segment, never
    narrower than its longest word, and none is cut (LR3b, RV-B2: Models' "Recorded
    results · 1 (1 where …" ended in an ellipsis 6 to 15 px past a 320 px window;
-   LR-S2 hides no words). */
+   LR-S2 hides no words). Where even that row is wider than its box, one label a line
+   (the narrow form below). */
 .shep-seg .wrap {
   display: inline-grid !important; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content);
   max-width: 100%; box-sizing: border-box;
 }
 .shep-seg .wrap label { min-width: 0 !important; }
 .shep-seg .wrap label span { margin-left: 0 !important; white-space: normal; }
-/* A segment whose labels stay whole (`SEG_WHOLE`): one row while it fits, one label a line when
-   the layout pass marks it narrow (as a choice group), never one alone under the others. */
+/* A segment whose labels stay whole (`SEG_WHOLE`): one row while it fits, never a label split.
+   **Every segment's narrow form**: where its narrowest row (a splitting segment's labels at their
+   longest words, a whole one's labels whole) is wider than its box, the layout pass marks it
+   narrow (as a choice group) and it stands one label a line, never one alone under the others,
+   never past its box (LR3b finish, RV-M2: Diagnosis' candidate details, four labels, ran 77 to
+   165 px past a 200 to 288 px box). */
 .shep-seg.__SEG_WHOLE__ .wrap { display: inline-flex !important; flex-wrap: nowrap !important; }
-.shep-seg.__SEG_WHOLE__[__NARROW__] .wrap { flex-direction: column !important; align-items: stretch !important; }
+.shep-seg[__NARROW__] .wrap { display: inline-flex !important; flex-direction: column !important; align-items: stretch !important; }
 /* In a bar's group it keeps its labels' width, so the group moves to the next line whole before a
    label would end in an ellipsis (LR3b: Models' Order read "New…" / "By fa…" at 1550 x 830 once
    the page's own no-shrink row was deleted); in a line narrower than it, one label a line (above). */
@@ -1123,7 +1128,8 @@ table.shep-r10 .shep-r10-n { font-size: var(--shep-key-size); font-weight: 400; 
    result and each of Models' records alike. Its answer first (a task's
    tiles), then its rows, then its metrics as recorded one click away, the
    disclosure's summary a 24 px target that shows the keyboard focus. */
-.shep-rec-label { font-weight: 600; font-size: var(--shep-body-size); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+/* Its label, bold, then its measurement's caveat as page text (`renderers.mode_head_html`). */
+.shep-rec-label { font-size: var(--shep-body-size); }
 .shep-rec-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .shep-rec-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: auto; gap: 8px; }
 __STACK__ .shep-rec-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

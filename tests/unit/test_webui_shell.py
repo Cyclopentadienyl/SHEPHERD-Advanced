@@ -1165,6 +1165,80 @@ def test_a_segmented_control_keeps_one_row():
     assert "ellipsis" not in span and "white-space: normal" in span
 
 
+_SEG_ROOM_JS = r"""
+const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
+(async () => {
+  const [css, js] = [process.argv[2], process.argv[3]].map((p) => require('fs').readFileSync(p, 'utf8'));
+  const browser = await ENGINE.launch();
+  const page = await (await browser.newContext({ viewport: { width: 960, height: 900 } })).newPage();
+  // Gradio's radio markup: a fieldset block (its inline min-width, Gradio's own), its options'
+  // wrap, a label per option.
+  const seg = (id, whole, words) => `<fieldset class="block shep-seg${whole ? ' shep-seg-whole' : ''}" id="${id}" `
+    + 'style="min-width: calc(min(160px, 100%))">'
+    + '<div class="wrap">' + words.map((w, i) => `<label class="${i ? '' : 'selected'}"><input type="radio" name="${id}">`
+    + `<span>${w}</span></label>`).join('') + '</div></fieldset>';
+  const labels = { dx: ['Evidence', 'Explanation', 'Matching phenotypes', 'Paths 5'],
+                   mp: ['Details', 'Recorded results · 1 (1 where measured)', 'Usage history'],
+                   wh: ['Newest first', 'By family'] };
+  let html = '';
+  for (const [k, words] of Object.entries(labels)) {
+    for (const w of [200, 288, 420, 900]) {
+      html += `<div class="sr-box" style="width: ${w}px; margin: 8px 0">${seg(`${k}${w}`, k === 'wh', words)}</div>`;
+    }
+  }
+  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body style="font: 15px/20px sans-serif">
+    <div class="gradio-container">${html}</div><script>${js}</script></body></html>`);
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.evaluate(() => window.ShepShell.update()); await frames(); await frames();
+  const out = await page.evaluate(() => [...document.querySelectorAll('.sr-box')].map((box) => {
+    const f = box.querySelector('fieldset'), wrap = f.querySelector('.wrap'), b = box.getBoundingClientRect();
+    const spans = [...wrap.querySelectorAll('label span')];
+    const tops = new Set([...wrap.querySelectorAll('label')].map((l) => Math.round(l.getBoundingClientRect().top)));
+    // How far the control or any of its labels reaches past its box (a grid's tracks overflow
+    // their container, so the labels are read, not the wrap's own box alone).
+    const right = Math.max(wrap.getBoundingClientRect().right,
+                           ...[...wrap.querySelectorAll('label')].map((l) => l.getBoundingClientRect().right));
+    return { id: f.id, room: Math.round(b.width), past: Math.round(right - b.right),
+             cut: spans.filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent),
+             rows: tops.size, split: spans.some((s) => s.getClientRects().length > 1),
+             narrow: f.hasAttribute('data-shep-narrow') };
+  }));
+  console.log(JSON.stringify(out));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def test_every_segmented_control_stays_in_its_box_with_every_label_whole(tmp_path):
+    """**A segmented control never runs past its box** (LR3b finish, review RV-M2): the shared
+    segment rule (`test_a_segmented_control_keeps_one_row`) lets a label wrap at its spaces, never
+    narrower than its longest word, so a control whose labels' longest words together are wider
+    than its box (Diagnosis' candidate details, "Evidence · Explanation · Matching phenotypes ·
+    Paths 5", in a 200 or 288 px box) ran 77 to 165 px past it. Every segment takes the shared
+    narrow form where its narrowest row is wider than its box (the layout pass's mark, as a choice
+    group's): one label a line, none cut, none past the box. Where its row fits it is one row, a
+    label split at its spaces only where the row needs it; a segment whose labels stay whole
+    (`style.SEG_WHOLE`) never splits one. Measured in a browser on a page of its own (Node and
+    Playwright, skipped without)."""
+    from src.webui.style import SHELL_CSS
+    from tests.fixtures.browser import node_with_playwright, run_node
+
+    if node_with_playwright() is None:
+        pytest.skip("Node with Playwright is not installed")
+    css_path, js_path = tmp_path / "page.css", tmp_path / "head.js"
+    css_path.write_text(SHELL_CSS, encoding="utf-8")
+    js_path.write_text(_page_shell_js(), encoding="utf-8")
+    seen = run_node(_SEG_ROOM_JS, tmp_path, str(css_path), str(js_path))
+    for seg in seen:
+        assert seg["past"] <= 0 and not seg["cut"], seg
+        # One row while the row holds the labels at their narrowest; one label a line otherwise.
+        assert seg["rows"] == 1 or seg["narrow"], seg
+        if seg["id"].startswith("wh"):
+            assert not seg["split"], seg
+    wide = [seg for seg in seen if seg["room"] == 900]
+    assert all(seg["rows"] == 1 and not seg["narrow"] and not seg["split"] for seg in wide), wide
+
+
 def test_a_panels_header_sticks_to_the_top_of_the_region_that_scrolls():
     """M5-3: the Test Result panel's title scrolled away with the report."""
     from src.webui.style import SHELL_CSS
@@ -5571,7 +5645,11 @@ def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
         off, measure, back = (block.index("removeAttribute(NARROW)"), block.index("measured("),
                               block.index("setAttribute(NARROW, '')"))
         assert off < measure < back
-    assert "var CHOICE = 'fieldset.block:not(.shep-seg), fieldset.block.shep-seg-whole';" in head
+    # Every fieldset block, a segment among them; a segment whose labels split at their spaces
+    # measured at its labels' longest words (LR3b finish, RV-M2).
+    assert "var CHOICE = 'fieldset.block';" in head
+    assert "var SEG_SPLITS = '.shep-seg:not(.shep-seg-whole)';" in head
+    assert "measured(options, group.matches(SEG_SPLITS) ? SEG_LEAST : ON_ONE_LINE, width)" in fits
     # LR2c: a bar's group whose items the browser wrapped, read with its mark off, then marked.
     assert "var GROUP = '.shep-bar > .shep-grp:not(.shep-grp-wrap)';" in head
     groups = fits[fits.index("var bars = document.querySelectorAll(GROUP);"):]
