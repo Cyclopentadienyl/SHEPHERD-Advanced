@@ -1034,7 +1034,12 @@ def test_under_200_percent_text_the_inputs_keep_their_width_and_run_diagnosis_is
     another control, with one scroll region an area (the gate's rules). Relations only: no
     arrangement, column count or width is asserted."""
     from tests.fixtures import conditions as cf
-    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_findings, walk_state
+    from tests.fixtures.browser import (
+        layout_problems,
+        node_with_playwright,
+        ui_findings,
+        walk_state,
+    )
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
@@ -1061,7 +1066,12 @@ def test_top_k_keeps_its_box_whole_in_view_at_the_reflow_and_phone_widths(tmp_pa
     sideways, nothing is out of view where no scroll reaches or cut by a box, and no text box
     holds fewer than ten of its own "0" (the gate's rules: never squeezed instead)."""
     from tests.fixtures import conditions as cf
-    from tests.fixtures.browser import layout_problems, node_with_playwright, ui_findings, walk_state
+    from tests.fixtures.browser import (
+        layout_problems,
+        node_with_playwright,
+        ui_findings,
+        walk_state,
+    )
 
     if node_with_playwright() is None:
         pytest.skip("Node with Playwright is not installed")
