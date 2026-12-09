@@ -1886,13 +1886,16 @@ the submission; LR1_FINDINGS, "Checkpoint A's full run: two defects fixed while 
   gives first, so no page-made scroll puts a control under the header. Left, by the order: at 1280 × 720 the Load
   drawer shows the model in use whole but inside the foot's room (under the cue's fade); with a row chosen there (its
   facts take 17 px of the list's room) no position keeps the chosen row whole and the run's fold clear, so the fold
-  stays clear and the row's last 8 px lie past the foot, under the cue. A keyboard reader who Tabs to a row gets the
+  stays clear and the row's last 8 px lie past the foot, under the cue; Models' last row chosen in a window that cuts
+  it (1280 × 580) likewise keeps its last 11 px past the foot. At 1280 × 640, 1366 × 620 and 1280 × 560 the drawer now
+  shows the model in use whole (it was out of view at `54dd944`). A keyboard reader who Tabs to a row gets the
   browser's focus scroll (the focused row clear of the header by its scroll margin, the rows above passing under it as
   in any reader's scroll, the page's hold released): a reader's scroll, not the page's, classified, not covered by a
   test. The walk's drawer stop chooses its row as a reader clicks it, at the middle of its part in view (Playwright's
   click had scrolled it first). Regression at the walk's drawer stops (1280 × 720, 1280 × 640, a row chosen),
   1366 × 620, Models' walk stop and Models' last row chosen where a short window cuts it: fails on `1d9193b` and on
-  `54dd944`, passes on the fix (`cf66841`).
+  `54dd944`, passes on the fix (`cf66841`); the [configured] page walk once on it: `1d9193b`'s 79 lines less the drawer's
+  overlap, none new.
 - **A wrapped job state left the run bar's line** (from LR3a `7536043`, `dfb3aff`): where the state's words wrap under
   the actions (1100 × 1050, 1080 × 1920) their first line stood 1.125 px above the facts' words. The shared bar rule
   holds (the two notes' boxes stand on one line); the drift was the state pill centring one line in its 30 px. The
