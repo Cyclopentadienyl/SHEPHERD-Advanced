@@ -70,6 +70,32 @@ def test_read_only_settings_say_each_lock_where_it_is_and_point_nowhere(monkeypa
     assert "hidden" in notice and "operator controls" not in notice.lower(), notice
 
 
+def test_runtimes_d8_note_follows_the_actions_it_names():
+    """The one D8 phrase names Apply, Restart and Stop (and the two fields above them), so it is
+    said once after them, the actions' bar's note under its groups: a cause shared by several
+    controls follows them (checkpoint A's question 1, the owner's (b) of 2026-12-09; the
+    skill's §9). As the bar's first line it came before the three, the gate's `adjacency` in
+    checkpoint B's read-only walk at every size (fails before: the note first)."""
+    import gradio as gr
+
+    from src.webui.app import create_gradio_app
+
+    app = create_gradio_app()
+    bar = next(b for b in app.blocks.values() if getattr(b, "elem_id", None) == "shep-settings-ft")
+    order = []
+
+    def walk(block):
+        for child in getattr(block, "children", None) or []:
+            order.append(getattr(child, "elem_id", None))
+            walk(child)
+
+    walk(bar)
+    note = order.index("runtime_access_reason")
+    assert max(order.index(i) for i in ("runtime_apply", "runtime_restart", "runtime_stop")) < note
+    assert bar.children[-1].elem_id == "runtime_access_reason"
+    assert "shep-bar-note" in bar.children[-1].elem_classes and isinstance(bar, gr.Row)
+
+
 #: The display choices' head script (`display.DISPLAY_HEAD`) on a page of its own (``argv[2]``:
 #: the head): for each case (``argv[3]``: ``[name, saved, blocked]``, a value saved before the
 #: page loads or none, and whether the browser's storage throws on every read and write), the

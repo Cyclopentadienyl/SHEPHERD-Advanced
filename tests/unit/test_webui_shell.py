@@ -2604,7 +2604,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__;
 #: settings' accordions open (the external review of 6a2d52e measured the
 #: reason 734 px from the buttons so), where D8's reason and the fields'
 #: line are, and each locked action brought into view as a reader brings it
-#: (`scrollIntoView` nearest): how far below the reason it is and whether
+#: (`scrollIntoView` nearest): how far above the reason it is and whether
 #: both are wholly on screen (inside the window and every box that clips).
 _READ_ONLY_LOOK_JS = r"""
 const ENGINE = require('playwright')[process.env.SHEP_WALK_BROWSER || 'chromium'];
@@ -2658,7 +2658,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__;
         const b = document.getElementById(id);
         b.scrollIntoView({ block: 'nearest' });
         await frame();
-        actions[id] = { text: T(b), disabled: b.disabled, below: box(b).top - box(reason).bottom,
+        actions[id] = { text: T(b), disabled: b.disabled, above: box(reason).top - box(b).bottom,
                         whole: whole(b), reasonWhole: whole(reason), at: box(b), clip: clip(b) };
       }
       const panel = document.getElementById('shep-settings');
@@ -2771,12 +2771,14 @@ def test_a_read_only_viewer_sees_disabled_fields_and_the_read_only_lozenge(tmp_p
     operator sees; the header's read-only chip is the amber lozenge.
 
     Where Runtime settings says why (the external review of 6a2d52e): the
-    "Operator controls only: …" reason is said once in the panel, beside the
+    "Operator controls only: …" reason is said once in the panel, after the
     actions it turns off, by the one gated-button rule: the actions' row's
-    line just above Apply Settings, Restart Backend and Stop service, each
-    within 120 px under it and both wholly on screen when the action is
+    line just under Apply Settings, Restart Backend and Stop service, each
+    within 120 px above it and both wholly on screen when the action is
     brought into view, at 1850 x 960 and the display floor's 1280 x 720 with
-    the accordions open;
+    the accordions open (after them, not above them: checkpoint A's question
+    1, the owner's (b) of 2026-12-09, a reason shared by several controls is
+    said once after them; checkpoint B's read-only walk);
     no line next to the fields points at it (the owner's D6 of 2026-11-24). Fails on 6a2d52e:
     the reason was that body line, 734 px above the buttons at 1850 x 960."""
     from src.webui import style
@@ -2809,7 +2811,7 @@ def test_a_read_only_viewer_sees_disabled_fields_and_the_read_only_lozenge(tmp_p
         assert at["reason"].split() == reason and at["inFooter"] and at["said"] == 1, (size, at)
         for name, action in at["actions"].items():
             assert action["text"].startswith("🔒 ") and action["disabled"], (size, name, action)
-            assert 0 <= action["below"] <= 120, (size, name, action)
+            assert 0 <= action["above"] <= 120, (size, name, action)
             assert action["whole"] and action["reasonWhole"], (size, name, action)
         # Next to the fields: no line pointing at the reason (D6).
         assert at["fields"] is None, (size, at)

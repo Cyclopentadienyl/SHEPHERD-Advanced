@@ -52,7 +52,7 @@ Operator controls (D8, M5-1):
     request D8 refuses, the buttons disabled with the lock, the two fields
     that need the operator (the allocator and torch.compile) not interactive,
     and R-WHY's d8 phrase ("Operator controls only", which opens the D8
-    chip's whole reason) once, beside the buttons in their row
+    chip's whole reason) once, after the buttons, under their row
     (`chips.operator_only`, `data_locations.reason_line`), naming the two
     fields too, so each dimmed control is described by it (`RUNTIME_ACTIONS`).
     No line above the fields points at it (the owner's D6 of 2026-11-24:
@@ -670,13 +670,6 @@ def _runtime_panel(ctx: Any, settings: Mapping[str, Any], saved_alloc: str,
             with gr.Accordion("About torch.compile", open=False):
                 gr.Markdown(COMPILE_DETAILS)
         with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"], elem_id="shep-settings-ft"):
-            # Why the buttons (and the fields) are off for this request (D8),
-            # the bar's note (`shep-bar-note`), its first line, just above them:
-            # the one gated-button rule (`chips.gated`; the sweep's L7 check, C5:
-            # drawn as no shared reason form, the walk found the three actions
-            # with nothing said beside or under them).
-            access_note = plain_html("", visible=False, elem_id="runtime_access_reason",
-                                     elem_classes=["shep-bar-note"])
             # The bar's groups (a bar wraps groups whole, the skill's §2): Apply, then the
             # service's two process actions. Since Display took a column beside it (2026-11-25)
             # the panel can be narrower than its three buttons in a row; wrapped one by one in
@@ -694,6 +687,15 @@ def _runtime_panel(ctx: Any, settings: Mapping[str, Any], saved_alloc: str,
                 # them (it stood after the groups by a flex base of the page's own; LR4).
                 restart_lock_note = plain_html("", visible=False, elem_id="runtime_restart_lock",
                                                elem_classes=["shep-beside"])
+            # Why the buttons (and the fields) are off for this request (D8), said once after
+            # them, the bar's note (`shep-bar-note`), a line of its own under the groups: the
+            # one gated-button rule (`chips.gated`; the sweep's L7 check, C5: drawn as no
+            # shared reason form, the walk found the three actions with nothing said beside or
+            # under them). A cause shared by several controls follows them (checkpoint A's
+            # question 1, the owner's (b) of 2026-12-09; the skill's §9): as the bar's first
+            # line, above them, it came before the three (checkpoint B's read-only walk).
+            access_note = plain_html("", visible=False, elem_id="runtime_access_reason",
+                                     elem_classes=["shep-bar-note"])
         # The one question row of Restart Backend and Stop service (`_ask`):
         # the question asked, its own confirming button, Cancel.
         # A bar (`shep-bar`): the question its note, a line of its own, its answers under it in
@@ -758,7 +760,7 @@ _PAGE = "#" + tab_elem_id(SETTINGS_PAGE)
 #: This page's style sheet (the page contract: listed in `src/webui/app.py`'s
 #: ``PAGE_CSS``): one panel at a readable width, its body padded, its
 #: actions one row with their reasons beside them (D8's on a line of its own
-#: just above them).
+#: just under them).
 PAGE_CSS = f"""
 {_PAGE} #shep-settings-cols {{ gap: 16px !important; }}
 /* **The two columns, sized by what they hold** (M4, as the shared `shep-sized`): Data locations
