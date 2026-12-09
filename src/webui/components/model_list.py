@@ -2777,7 +2777,14 @@ element.addEventListener('click', function (e) {
 // region's scroll padding). The row is never scrolled wholly out of view.
 // Brought up to that room alone, the model in use had left its run's row,
 // its name and fold, behind the header (Diagnosis' Change model drawer at
-// 1280 x 720); taken back to the run row's top, it had left the view.
+// 1280 x 720); taken back to the run row's top, it had left the view. A row
+// the reader chooses where it stands whole between the header's edge and the
+// foot's room keeps the reader's scroll (``keep``: `place` moves nothing and
+// says so), whatever that scroll leaves behind the header or cut by its edge:
+// the order places a row the page has to move. Placed by the order, a row
+// chosen in view had moved the list 4 to 13 px under the pointer after the
+// server's answer, to clear the header of another row's words or fold (the
+// recheck of the LR fix, 2026-12-09).
 var headRegion = function (table) {
   for (var a = table ? table.parentElement : null; a && a !== document.body; a = a.parentElement) {
     var cs = getComputedStyle(a);
@@ -2786,11 +2793,11 @@ var headRegion = function (table) {
   }
   return null;
 };
-var place = function (row) {
+var place = function (row, keep) {
   var table = row.closest('table'), region = headRegion(table);
-  if (!region || row.hidden || !row.getClientRects().length) { return; }
+  if (!region || row.hidden || !row.getClientRects().length) { return false; }
   var s = region.scrollTop, max = region.scrollHeight - region.clientHeight;
-  if (max <= 0) { return; }
+  if (max <= 0) { return false; }
   var top = region.getBoundingClientRect().top + region.clientTop, V = region.clientHeight;
   var room = parseFloat(getComputedStyle(region).scrollPaddingBottom) || 0;
   var th = table.tHead ? table.tHead.querySelector('th') : null, ts = th ? getComputedStyle(th) : null;
@@ -2799,6 +2806,7 @@ var place = function (row) {
   // A box's place in the region's content, its top at the region's scroll 0.
   var y = function (b) { return [b.top - top + s, b.bottom - top + s]; };
   var L = y(row.getBoundingClientRect());
+  if (keep) { return L[0] - s >= H - 0.5 && L[1] - s <= V - room + 0.5; }
   var at = L[0] - s < H - 0.5 ? L[0] - H
     : L[1] - s > V - room + 0.5 ? (L[1] - L[0] > V - room - H ? L[0] - H : L[1] - (V - room)) : s;
   at = Math.min(max, Math.max(0, at));
@@ -2851,7 +2859,9 @@ var place = function (row) {
 // list is drawn before its region takes its height: 229 px, then 128, at
 // 1280 x 640; a row chosen draws its facts beside the list, which takes the
 // list's room), until the reader acts in the region (a wheel, a touch, a
-// pointer, a key, the focus) or the region scrolls by anything but this.
+// pointer, a key, the focus) or the region scrolls by anything but this. A
+// hold the reader's choice made (``kept``) keeps their scroll while the row
+// stands whole and clear, and places it only once the region's settling cuts it.
 var held = null;
 var ro = window.ResizeObserver ? new ResizeObserver(function () { follow(); }) : null;
 var drop = function () { held = null; if (ro) { ro.disconnect(); } };
@@ -2859,11 +2869,11 @@ var mine = function (e) {
   if (!held || held.region !== e.currentTarget) { return; }
   if (e.type !== 'scroll' || Math.abs(held.region.scrollTop - held.at) >= 1) { drop(); }
 };
-var hold = function (row) {
+var hold = function (row, kept) {
   var region = headRegion(row.closest('table'));
   drop();
   if (!region) { return; }
-  held = {region: region, at: region.scrollTop};
+  held = {region: region, at: region.scrollTop, kept: kept};
   if (ro) { ro.observe(region); ro.observe(row.closest('table')); }
   // The region's own listeners, set once, ask the list that holds it now.
   region.__shepHeldBy = mine;
@@ -2882,14 +2892,14 @@ var follow = function () {
     function (t) { return t.getAttribute('data-key') === key; }) : null;
   if (!row || row.hidden || headRegion(row.closest('table')) !== held.region) { drop(); return; }
   if (ro) { ro.observe(row.closest('table')); }
-  place(row);
+  if (!(held.kept && place(row, true))) { place(row); }
   held.at = held.region.scrollTop;
 };
 // The selected row, or else the model in use, is located once it is drawn
 // (D04): scrolled into view the first time the list names it under a view
 // (an order, a filter: the rows' `view_marker`) or as the operator's choice,
 // never again while it stays the one named so, so an operator's own
-// scrolling is kept.
+// scrolling is kept; a row chosen where it stands whole in view is left there.
 var locate = function () {
   var wrap = element.querySelector('[data-locate]');
   var key = wrap ? wrap.getAttribute('data-locate') : '';
@@ -2897,11 +2907,13 @@ var locate = function () {
   var row = Array.prototype.find.call(wrap.querySelectorAll('tr[data-key]'),
     function (t) { return t.getAttribute('data-key') === key; });
   var marker = element.querySelector('.shep-view-for');
-  var token = key + '|' + (marker ? marker.getAttribute('data-for') : '')
-    + (row && row.classList.contains('shep-on') ? '|chosen' : '');
+  var chosen = !!(row && row.classList.contains('shep-on'));
+  var token = key + '|' + (marker ? marker.getAttribute('data-for') : '') + (chosen ? '|chosen' : '');
   if (token === element.__shepLocated) { follow(); return; }
   element.__shepLocated = token;
-  if (row && !row.hidden) { row.scrollIntoView({block: 'nearest'}); place(row); hold(row); }
+  if (!row || row.hidden) { return; }
+  if (!(chosen && place(row, true))) { row.scrollIntoView({block: 'nearest'}); place(row); }
+  hold(row, chosen);
 };
 // Gradio patches a drawing in place: a choice may change only the rows' marks
 // (`shep-on`) and the row named (``data-locate``), so those are heard too.

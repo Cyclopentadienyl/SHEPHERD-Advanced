@@ -3328,8 +3328,11 @@ def test_nothing_sticky_covers_a_model_trees_control_where_the_page_leaves_it(ui
     part in view (the tree then scrolls to show it): in every tree whose region
     scrolls, no position the region has covers fewer controls with the header, nor then shows
     more of the located row (whole wherever a position keeps it whole with no control covered),
-    nor then cuts fewer lines of words with the header's edge; some of the located row is in
-    view; at a stop where a position covers no control, the walk's overlap rule finds nothing."""
+    nor then, the row not chosen, cuts fewer lines of words with the header's edge (a row the
+    reader chooses where it stands whole keeps their scroll, its cuts theirs: the recheck's
+    CHOICE-JUMP-1, 2026-12-09, `test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll`);
+    some of the located row is in view; at a stop where a position covers no control, the walk's
+    overlap rule finds nothing."""
     from tests.fixtures.browser import layout_problems, walk_ui
 
     foot_pick = {"click": "#shep-models-research-search-lbl", "shown": "#shep-models-research-search",
@@ -3346,7 +3349,10 @@ def test_nothing_sticky_covers_a_model_trees_control_where_the_page_leaves_it(ui
         where = (s["size"], s["page"], s.get("open"), s.get("picked"))
         for tree in s["extra"]:
             if tree["scrolls"]:
-                assert tree["cost"] == tree["best"]["cost"], (where, tree)
+                # A row the reader chose keeps their scroll where it stands whole (CHOICE-JUMP-1):
+                # the header's edge across words is then the reader's, not the page's.
+                owed = 2 if tree["chosen"] else 3
+                assert tree["cost"][:owed] == tree["best"]["cost"][:owed], (where, tree)
                 assert tree["shown"] > 0, (where, tree)
         if s.get("open") == foot_pick["shown"]:
             assert any(t["scrolls"] and t["chosen"] and t["last"] for t in s["extra"]), (where, s["extra"])
