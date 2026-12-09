@@ -8483,6 +8483,9 @@ __SCROLL_WALK__
     .js.more-r { box-shadow: inset -10px 0 8px -8px rgba(20, 24, 40, .6); }
     .js.more-l { box-shadow: inset 10px 0 8px -8px rgba(20, 24, 40, .6); }
     .js.more-l.more-r { box-shadow: inset 10px 0 8px -8px rgba(20, 24, 40, .6), inset -10px 0 8px -8px rgba(20, 24, 40, .6); }
+    .heads th { position: relative; top: 24px; z-index: 2; background: #fff; padding: 2px 8px; height: 20px; }
+    .heads th:first-child { position: sticky; left: 0; z-index: 3; transform: translateY(24px); top: auto; }
+    .heads td { height: 60px; vertical-align: top; }
   </style></head><body>
     <div id="shep-nav"><div class="tab-wrapper"><button role="tab" aria-selected="true" data-tab-id="z">Z</button></div></div>
     <div id="shep-tab-z"><div class="shep-page"><div class="shep-panel" style="left: 0; top: 40px; height: 900px">
@@ -8501,6 +8504,7 @@ __SCROLL_WALK__
     </div><div class="shep-panel" style="left: 420px; top: 40px; height: 400px">
       <div class="fr sticky js" id="sw-jscue">${table(named('j-'), 'wide')}</div>
       <div class="fr sticky js" id="sw-jsone">${table(named('k-'), 'wide')}</div>
+      <div class="fr sticky both heads" id="sw-heads"><table class="wide"><thead><tr><th>Result</th><th>a</th><th>b</th><th>c</th></tr></thead>${named('r-').join('')}</table></div>
     </div></div></div></body></html>`);
   // The recheck of LR1 (R2-CUE-1): two frames whose cue the page draws on scroll, as the layout pass
   // draws its region cues (a scroll listener marking the side where more lies): on each side
@@ -8672,7 +8676,10 @@ def test_the_sideways_frame_is_judged_by_all_its_terms_and_its_cue_as_seen(relat
       contrast is reported under 3:1 (``cue-contrast``, visual review: ``#sw-weakshade`` at its
       Results table's 0.12 alpha; ``#sw-darkshade`` passes); the first page's ``#sw-shade`` too.
 
-    ``#sw-both`` is usable by every term and gives no finding. And a dimmed control's words are seen
+    ``#sw-both`` is usable by every term and gives no finding, and so is ``#sw-heads``, whose heads,
+    moved down over its first row as lane M's stay at their region's top, cover that row's name at
+    every position: a part of a row under a sticky header is an ordinary scroll's (Codex's (ii)),
+    not a sideways loss (checkpoint B's run: Models' Results at 1280 x 720). A dimmed control's words are seen
     with it only with half their line in view (``#sn-btn``'s, cut to a few letters, are not;
     ``#sn-ok``'s are).
 
@@ -8702,6 +8709,7 @@ def test_the_sideways_frame_is_judged_by_all_its_terms_and_its_cue_as_seen(relat
     for found in (rel["sideways"], rel["cueSides"], cue, contrast, rel["sidewaysRegion"]):
         assert not hits(found, "#sw-both"), found
         assert not hits(found, "#sw-jscue"), found
+        assert not hits(found, "#sw-heads"), found
     assert [c for c in hits(rel["cueSides"], "#sw-jsone") if "left side" in c], rel["cueSides"]
     assert not [c for c in hits(rel["cueSides"], "#sw-jsone") if "right side" in c], rel["cueSides"]
     # Seen means half its line in view (the review of LR1: 4 px of its width counted as seen): a reason

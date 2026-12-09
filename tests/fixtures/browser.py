@@ -2251,11 +2251,19 @@ LOOK_JS = r"""
           const top = document.elementFromPoint((sL + sR) / 2, (q.top + q.bottom) / 2);
           return !!top && id.contains(top);
         };
+        // The rows judged: each whose identity is known at the frame's start. One that is not is
+        // not a sideways loss: its line lies under the frame's own heads, which stay at the
+        // region's top as it is read down (lane M's `heads`, Codex's (ii) of 2026-12-09: a part of
+        // a row an ordinary scroll leaves under a sticky header is no defect; checkpoint B's run,
+        // Models' Results at 1280 x 720, its first row's name under the heads at every position).
         const end = g.scrollWidth - g.clientWidth;
+        g.scrollLeft = 0;
+        await frame();
+        const judged = new Set(rowsNow().filter(known));
         for (const [at, where] of [[Math.round(end / 2), 'its middle'], [end, 'its far end']]) {
           g.scrollLeft = at;
           await frame();
-          const rows = rowsNow(), lost = rows.filter((r) => !known(r));
+          const rows = rowsNow().filter((r) => judged.has(r)), lost = rows.filter((r) => !known(r));
           if (lost.length) {
             out.sideways.push(`${named(g)} scrolled to ${where} leaves ${lost.length} of ${rows.length} rows without `
               + `their identity in view (first: "${clip(idOf(lost[0]).innerText || '', 30)}")`);
@@ -4227,7 +4235,8 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       one Tab does not leave, or a sideways frame inside another;
     - ``sideways-scroll`` (the skill's §2 sideways frame, restated): a table in a frame that
       scrolls sideways whose rows lose their identity at its middle or its far end (a row's own
-      header, else its own first cell, its first line whole in the frame and drawn on top), or
+      header, else its own first cell, its first line whole in the frame and drawn on top; a row
+      whose identity the frame's own heads cover at its start is not judged: Codex's (ii)), or
       whose pinned column takes half the frame or more (its cue is ``scroll-cue``'s, as drawn, on
       each side where more lies at its middle; its keys ``scroll-relation``'s);
     - ``reflow-2d`` (WCAG 1.4.10, the review of LR1): at `REFLOW_WIDTH` CSS px or less, anything
