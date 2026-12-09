@@ -183,6 +183,10 @@ def test_a_row_reads_top_to_bottom_and_check_and_save_move_together(dl):
         create = blocks[f"dl_create_{key}"].parent
         assert create.parent is bar and {"shep-dl-create", "shep-grp"} <= set(create.elem_classes)
         assert blocks[f"dl_suggest_{key}"].parent is create
+        # Where Create is offered, the phrase is its group's last item, after every control it
+        # names (checkpoint B's run: beside Save, it came before Create, the gate's `adjacency`).
+        create_lock = blocks[f"dl_create_lock_{key}"]
+        assert create.children[-1] is create_lock and "shep-beside" in create_lock.elem_classes
         facts = blocks[f"dl_state_{key}"].parent
         assert blocks[f"dl_adv_{key}"].parent is facts and "shep-dl-facts" in facts.elem_classes
         head = facts.parent
@@ -510,8 +514,10 @@ def test_a_read_only_request_sees_no_path_and_every_control_locked(dl, monkeypat
             assert (row[part]["value"], row[part]["interactive"]) == (f"🔒 {label}", False)
         # Its one phrase, naming the row's controls it dims (beside Check and Save on a row with
         # nothing set, beside its locked Change… on a set one).
-        here = row["key"]["value"] + row["lock"]["value"]
+        here = row["key"]["value"] + row["lock"]["value"] + row["create_lock"]["value"]
         assert here.count(dl.ROW_LOCKED) == 1 and f'data-for="dl_box_{key} ' in here, (key, row)
+        # After Create where it is offered, else after Check and Save.
+        assert bool(row["create_lock"]["value"]) == (row["create"]["visible"] is True), (key, row)
     assert rows["intake_dir"]["create"]["value"] == f"🔒 {dl.CREATE_LABEL}"
     # Cancel puts back what the panel set in the box: for a refused request, nothing.
     _parts(dl, dl._on_save("training_evidence_dirs", str(root), request))
@@ -615,7 +621,7 @@ def test_a_set_row_shows_change_and_an_unset_row_its_box(dl, monkeypatch, tmp_pa
     hidden = _parts(dl, dl._on_locations_open(gradio_request(server=("192.0.2.10", 8264))))[0]
     for key in KEYS:
         row = hidden[key]
-        buttons = _buttons(row["key"]["value"] + row["lock"]["value"])
+        buttons = _buttons(row["key"]["value"] + row["lock"]["value"] + row["create_lock"]["value"])
         phrases = [b for b in buttons if "shep-why" in b["attrs"].get("class", "")]
         assert [p["text"] for p in phrases] == [dl.ROW_LOCKED], (key, buttons)
         named = phrases[0]["attrs"]["data-for"].split()
@@ -1506,7 +1512,7 @@ const QUEUE_JS = __QUEUE_JS__;
         const pieces = (text.match(/[^/]*\/|[^/]+$/g) || []).map((p) => ({ p, width: oneLine(code, p) }));
         const bb = box(b), sb = box(sug), cs = getComputedStyle(crow);
         const others = [...crow.children].filter((e) => e !== b && e.offsetParent !== null && box(e).height > 0);
-        const phrase = document.querySelector(`#dl_lock_${key} .shep-reason`);
+        const phrase = document.querySelector(`#dl_lock_${key} .shep-reason, #dl_create_lock_${key} .shep-reason`);
         const pq = phrase && phrase.offsetParent !== null ? words(phrase) : null;
         rows[key] = {
           text, breaks, pieces, lines: new Set(chars.map((x) => x.top).filter((t) => t !== null)).size,

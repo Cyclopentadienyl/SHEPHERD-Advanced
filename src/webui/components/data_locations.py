@@ -181,7 +181,7 @@ REPAIR_THEN = ("Replace renames it beside itself and keeps it. Then choose the f
 
 #: The order of the per-row outputs (`_panel`).
 ROW_PARTS = ("state", "key", "box", "check", "save", "cancel", "lock", "create", "suggest",
-             "result", "adv")
+             "create_lock", "result", "adv")
 PANEL_PARTS = ("notice", "repair", "apply", "status", "where")
 
 
@@ -535,9 +535,12 @@ def _row_updates(item: FieldView, view: DeploymentView, access: Any,
                  and view.file.path is not None)
     change = changeable(item)
     # A read-only row's one phrase: beside its locked Change… on a set row (`key_html`), else
-    # beside its locked Check and Save, naming every control of the row it dims.
+    # after the last control of the row it dims, naming each: Check and Save, or Create where it
+    # is offered (the owner's answer 1 (b), Codex's (iii): words come after every control they
+    # explain; beside Save, Create came after them, the gate's `adjacency` at checkpoint B).
     lock = "" if allowed or change else reason_line(
         phrase=operator_only(control=row_controls(item.key, change=False, create=creatable)))
+    lock, create_lock = ("", lock) if creatable else (lock, "")
     box: Dict[str, Any] = {"interactive": allowed}
     if not allowed:
         box["value"] = ""
@@ -555,6 +558,7 @@ def _row_updates(item: FieldView, view: DeploymentView, access: Any,
         gr.update(value=(f'<span{_title(suggestion, shown)}>'
                          f'{r.token_html(_tilde(suggestion), classes="shep-dl-path")}</span>')
                   if creatable else ""),
+        gr.update(value=create_lock),
         gr.update(value=result),
         gr.update(value=advanced_html(item)),
     ]
@@ -959,11 +963,16 @@ def create_data_locations_panel(ctx: Any) -> Dict[str, Any]:
                                                                            "shep-beside"])
                                 # Create and its suggestion, one more whole group of the bar:
                                 # after Check and Save on their line, or a line of its own.
+                                # Read-only, where Create is offered, the row's phrase is this
+                                # group's last item: after every control it explains.
                                 with gr.Row(elem_classes=["shep-dl-create", "shep-grp"]):
                                     row["create"] = gr.Button(CREATE_LABEL, visible=False,
                                                               interactive=False, scale=0,
                                                               elem_id=f"dl_create_{key}")
                                     row["suggest"] = plain_html("", elem_id=f"dl_suggest_{key}")
+                                    row["create_lock"] = plain_html(
+                                        "", elem_id=f"dl_create_lock_{key}",
+                                        elem_classes=["shep-dl-lock", "shep-beside"])
                         row["result"] = plain_html("", elem_id=f"dl_result_{key}")
                 rows[key] = row
             parts["status"] = plain_html("", elem_id="dl_status")
@@ -1152,7 +1161,7 @@ PAGE_CSS = f"""
    elsewhere the box takes that rest, as an operator's does (the rows share their columns), and the
    phrase goes under Check and Save from their start (the shell's `besides`). */
 {_PAGE} .shep-dl-acts > [id^="dl_lock_"] {{ contain: inline-size; }}
-{_PAGE} .shep-dl-field:has([id^="dl_lock_"] .shep-reason) > .shep-dl-create {{ flex: 1 1 100% !important; }}
+{_PAGE} .shep-dl-field:has(:is([id^="dl_lock_"], [id^="dl_create_lock_"]) .shep-reason) > .shep-dl-create {{ flex: 1 1 100% !important; }}
 {_PAGE} .shep-dl-kv {{ gap: 4px 12px; grid-template-columns: max-content minmax(min-content, 1fr); }}
 {_PAGE} .shep-dl-kv > dt {{ width: 8em; }}
 {_PAGE} .shep-dl-v {{ margin-right: 8px; }}
