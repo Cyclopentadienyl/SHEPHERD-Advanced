@@ -1928,6 +1928,58 @@ the submission; LR1_FINDINGS, "Checkpoint A's full run: two defects fixed while 
   pill's height, border and line are its own rule's custom properties, the padding derived from them (review, PILL-1,
   `f6df33a`); a wrapped state's pill is 2.5 px taller than before (its padding is the one-line slack).
 
+*2026-12-09, **checkpoint A answered.*** The owner had Codex analyse the submission, read the analysis and accepted
+most of Codex's recommendations, with one exception, toasts (below). LR4 starts on these answers; each changes a
+shared rule or a page's item in LR4, never by a page override.
+
+- **1. Adjacency: (b), not next to.** A phrase on the same bar is not next to every control it names: the reader must
+  see which control a phrase explains. A reason shared by several controls may be said once, grouped with the controls
+  it is for. A6 (Training's Start and Continue… with Run name between them and their phrase) and A3 (Models' read-only
+  Export) stay gate lines (`adjacency`) and are fixed in LR4.
+- **2. Sliver: (a), the top state only.** A part of a line revealed by an ordinary scroll is allowed; the gate's
+  `sliver` rule reads a region's top state only. Nothing sticky covers a focused field or control in any scroll state
+  (§2, unchanged).
+- **4. A traceback as one line: accepted.** The screen keeps a reason the reader understands; the whole technical
+  content goes to the log.
+- **5. Browser layers run in parts: accepted**, on condition that each part's commit, coverage and result are recorded
+  and no failure goes uncounted.
+- **10. The room at a region's top: (b), content uses the room.** A region runs to its foot and the fade says more lies
+  below; no large blank is kept so that every title shows whole. The cue still covers no control, label, note or the
+  focus (LR-S2 §3); a lone title under the fade is allowed (D4 withdrawn for titles).
+- **11. The brand in the compact header: (a), kept** on its own line.
+- **12. A long GPU holder's chip in a short window: (b), compact.** The header turns compact in those states; the job's
+  state stays in view, its whole words a click away; the long name never squeezes the work area.
+- **13. The open compact list: (a), in the flow.** While open it is a page change; closing it restores the page's
+  scroll position and inputs.
+- **The measurement note (RV-M1): the must-know sentence shown, the explanation behind ⓘ or Details.** The one
+  sentence that changes how a number is read ("a training validation score, not an independent test") is visible
+  text where the number is; its explanation is a click away (§7: a bubble explains, it never warns).
+- **Export at the foot's end (RV-M3): accepted**, not beside Load; each is clear on its own.
+- **The Results name column (EXEMPT-1, X1): (b), the note wraps.** A note such as "Measured on another server" wraps in
+  its cell so it never widens the column; the name column that identifies a result stays pinned.
+- **Two further points from Codex, accepted:** (i) a misalignment of about 1 px is not a product defect by its number:
+  a test reads whether the reader is misled (Training's run bar state test moves from a px tolerance to a relation;
+  `619eb43`/`f6df33a` stay as harmless); (ii) Compare keeps each column's identity while the reader reads down (the
+  shared table frame keeps the result heads in view), not only that every value can be scrolled to. Both are LR4.
+- **The confirmations** of the report (Models' detail behind Details ›, Training's Run name under Dataset, Device's
+  two lines, a failed run's output folded, Datasets' Size column and the 320 px package table, the fade-only cue) stand
+  as built, but for Compare's heads (above) and the toast (below).
+- **Toasts, the owner's exception (published guidance checked the same day).** A toast floats above the page on
+  purpose: it is conspicuous, it carries time-sensitive or urgent news, and the reader reads it whole and closes it
+  before going on. Covering background content (words, a heading, a panel, a table row, a chart, the header's chips) is
+  therefore no defect (Carbon: toasts "cover content on the screen so they should always be easily dismissed";
+  Atlassian: flags "overlay any content"; WCAG 2.2 regulates only the focused component). What stays:
+  (1) one consistent place, under the header at the top right, never moved to dodge content; it steps aside only where
+  the control holding the focus would be entirely hidden (WCAG 2.4.11, AA: content that appears without the reader
+  asking must not hide the focused item); (2) Warning and Error stay until closed; Success and Info close after 10 s
+  (at or above every published figure: Carbon 5 s, Fluent 7 s, Atlassian's 8 s minimum), what they say being in the
+  page too (WCAG 2.2.1's exception); (3) a close button reached by keyboard; a toast never takes the focus; (4) Error
+  and Warning are announced at once (`role=alert`; Fluent: assertive for every level but Info), Success and Info
+  politely (`role=status`); (5) prominence by level: Error and Warning the strong treatment, Success and Info quieter
+  (Carbon). Withdrawn: §9a's "never covers the control in use … or the header chips" (the focused control alone
+  stays) and "a toast included" in §2's cover line; the walk's toast checks become: the focused control never entirely
+  hidden, closable by keyboard, raised once, no internal information.
+
 ### LR4: rollout and deletion
 
 - **Starts** after the owner confirms the pilots' direction at checkpoint A. Findings of the external review that fall
