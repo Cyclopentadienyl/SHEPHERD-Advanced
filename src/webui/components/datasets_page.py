@@ -108,9 +108,11 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 import gradio as gr
 
+from src.api.services.training_manager import training_manager
 from src.webui.components import build_form as bf
 from src.webui.components import datasets_packages as dp
 from src.webui.components import evaluation_import as ev
+from src.webui.components import notify
 from src.webui.components import package_panel as pp
 from src.webui.components import renderers as r
 from src.webui.components import sources_view as sv
@@ -775,6 +777,40 @@ def sources_updates(view: Any) -> List[Any]:
     return [gr.update(visible=shown), gr.update(visible=shown), gr.update(visible=False), False]
 
 
+#: **The page's data jobs, as a toast names them** (PLAN §6, the skill's §9a): a source download
+#: (Sources' Get), a workspace build (it publishes the workspace), a package's import and export.
+JOB_SUBJECTS = {sv.JOB_KIND: "The source download", bf.JOB_KIND: "The workspace build",
+                pp.IMPORT_KIND: "The package import", pp.EXPORT_KIND: "The package export"}
+#: The page's job marks (`notify.away_notices`), the hidden box its tick writes on every page.
+JOB_MARKS_ID = "shep-ds-job-marks"
+#: What a data job's change of state says while the reader is on another page: the job by its
+#: kind (the mark's key is ``kind:job id``), and Datasets to see it, where its view shows its
+#: state, cause and actions.
+JOB_EVENT = notify.job_event(lambda key: JOB_SUBJECTS.get(key.split(":", 1)[0], "A data job"),
+                             "Datasets")
+
+
+def data_job_marks() -> str:
+    """**The page's data jobs' marks** (`notify.job_marks`): each kind's latest job and its
+    record's state, read under the runner's lock alone (`job_state`, no file), so the shell's
+    fast tick reads them whichever page is shown and a job that ends while the reader is
+    elsewhere is a toast; its view's job state holds the rest (LR4p3)."""
+    states = {}
+    for kind in JOB_SUBJECTS:
+        job, state, _child = training_manager.job_state(kind)
+        if job:
+            states[f"{kind}:{job}"] = state
+    return notify.job_marks(states)
+
+
+def with_job_marks(poll: Any) -> Any:
+    """The page's one tick (`poll`, its views' hand-offs) with the data jobs' marks after its
+    outputs, written on every page (`data_job_marks`)."""
+    def _page_tick(*args: Any) -> List[Any]:
+        return [*poll(*args), data_job_marks()]
+    return _page_tick
+
+
 def handed_view(handed: Any, view: Any, name: Any) -> Tuple[Any, Any, Any]:
     """**The view another page asked for** (`PageContext.datasets_view`), taken as
     the page opens: its view, its workspace while it is a name, its return; with
@@ -865,12 +901,16 @@ def create_datasets_page(ctx: Any) -> None:
                 selection=SELECTION, read=read_datasets, view=view))
     # One tick for the page's data jobs (Sources' downloads, Workspaces' builds and package
     # jobs): the shell's fast timer, off the queue, the runner's memory only, a change handed
-    # to the view shown (`datasets_packages.watch_poll` adds the package jobs' watch).
-    ctx.timer_fast.tick(dp.watch_poll(sv.data_job_poll({sv.VIEW: sv.JOB_KIND,
-                                                        bf.VIEW: bf.JOB_KIND})),
+    # to the view shown (`datasets_packages.watch_poll` adds the package jobs' watch), and on
+    # every page the jobs' marks: a job that ends while the reader is elsewhere is a toast
+    # (`notify.away_notices`; PLAN §6), its view's state the rest.
+    marks = notify.away_notices(page=sv.PAGE, location=ctx.location, describe=JOB_EVENT,
+                                elem_id=JOB_MARKS_ID)
+    ctx.timer_fast.tick(with_job_marks(dp.watch_poll(sv.data_job_poll({sv.VIEW: sv.JOB_KIND,
+                                                                       bf.VIEW: bf.JOB_KIND}))),
                         inputs=[ctx.location, view, sources.seen, build.seen, packages_view.seen],
                         outputs=[sources.seen, sources.handoff, build.seen, build.handoff,
-                                 packages_view.seen, packages_view.handoff],
+                                 packages_view.seen, packages_view.handoff, marks],
                         queue=False, show_progress="hidden")
     panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form,
               packages_view.panel]
@@ -1205,6 +1245,9 @@ __all__ = [
     "DATASETS_SELECTION",
     "DETAILS_TITLE",
     "INTRO",
+    "JOB_EVENT",
+    "JOB_MARKS_ID",
+    "JOB_SUBJECTS",
     "NO_VERSION_YET",
     "NO_WORKSPACE_YET",
     "OUTSIDE_PATH",
@@ -1217,6 +1260,7 @@ __all__ = [
     "VIEWS",
     "comparison_html",
     "create_datasets_page",
+    "data_job_marks",
     "details_html",
     "empty_html",
     "fresh_line",
@@ -1229,5 +1273,6 @@ __all__ = [
     "table_html",
     "use_note_html",
     "view_updates",
+    "with_job_marks",
     "versions_html",
 ]

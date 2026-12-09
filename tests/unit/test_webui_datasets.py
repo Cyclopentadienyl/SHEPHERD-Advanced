@@ -2334,11 +2334,13 @@ def test_the_build_view_is_wired_in_the_selection_group_and_polls_off_the_queue(
     # three sights and hand-offs out).
     from src.webui.components import datasets_packages as dp
 
-    polls = [fn for fn in demo.fns.values() if fn.name == "_poll"
-             and fn.fn.__module__ in (sv.__name__, dp.__name__)]
-    assert len(polls) == 1 and polls[0].queue is False and polls[0].fn.__module__ == dp.__name__
+    # Since LR4p3 the page adds the data jobs' marks after them (`datasets_page.with_job_marks`).
+    polls = [fn for fn in demo.fns.values() if fn.name in ("_poll", "_page_tick")
+             and fn.fn.__module__ in (sv.__name__, dp.__name__, dsp.__name__)]
+    assert len(polls) == 1 and polls[0].queue is False and polls[0].fn.__module__ == dsp.__name__
     assert polls[0].targets == [(ctx.timer_fast._id, "tick")]
-    assert len(polls[0].inputs) == 5 and len(polls[0].outputs) == 6
+    assert len(polls[0].inputs) == 5 and len(polls[0].outputs) == 7
+    assert polls[0].outputs[-1].elem_id == dsp.JOB_MARKS_ID
     # Workspaces shown: the build's latest job is read and handed to the build view only.
     from src.api.services.training_manager import training_manager
 
@@ -3275,3 +3277,43 @@ def test_in_a_browser_the_datasets_controls_keep_their_edges_and_spacing(tmp_pat
     assert found == [], "\n".join(found)
     assert ui_problems(seen, rules=UI_RULES_UNFOCUSED) == []     # no stop walks its focus (R2-PROBE-1)
     assert layout_problems(seen, pages=("datasets",)) == []
+
+
+def test_a_data_job_that_ends_while_the_reader_is_elsewhere_is_a_toast_once(monkeypatch):
+    """PLAN §6 and the skill's §9a (LR4p3): every Datasets job (a source download, a workspace
+    build, which publishes it, a package's import and export) is on LR2b's mechanism for jobs
+    that change elsewhere. The page's one tick, off the queue on every page, writes each kind's
+    latest job and its state as the job marks (`notify.away_notices`' hidden box, whose one
+    queued listener runs on its change only); a job read running that ends while the reader is
+    on another page is announced once, by its kind, with Datasets to look at; on Datasets, at a
+    first reading or with nothing changed, nothing is. Fails at `9106553`: no marks, no toast."""
+    from src.api.services import training_manager as tm
+    from src.webui.app import create_gradio_app
+    from src.webui.components import notify
+
+    demo = create_gradio_app()
+    marks = [b for b in demo.blocks.values() if getattr(b, "elem_id", None) == dsp.JOB_MARKS_ID]
+    assert len(marks) == 1 and not isinstance(marks[0], gr.State)
+    writers = [fn for fn in demo.fns.values() if marks[0] in fn.outputs]
+    assert len(writers) == 1 and writers[0].queue is False
+    heard = [fn for fn in demo.fns.values() if (marks[0]._id, "change") in fn.targets]
+    assert len(heard) == 1 and heard[0].queue is not False
+
+    states = {bf.JOB_KIND: ("build-1", "running", False), "sources": ("sources-1", "running", False)}
+    monkeypatch.setattr(tm.training_manager, "job_state",
+                        lambda kind: states.get(kind, (None, "idle", False)))
+    first = dsp.data_job_marks()
+    assert notify.read_marks(first) == {"build:build-1": "running", "sources:sources-1": "running"}
+    seen, events = notify.changes(first, None, "training", page="datasets", describe=dsp.JOB_EVENT)
+    assert events == []                                    # the first reading: no event
+    states.update({bf.JOB_KIND: ("build-1", "completed", False),
+                   "sources": ("sources-1", "failed", False),
+                   "package_import": ("package_import-1", "completed", False)})
+    now = dsp.data_job_marks()
+    _, here = notify.changes(now, seen, "datasets", page="datasets", describe=dsp.JOB_EVENT)
+    assert here == []                                      # on Datasets its views show it
+    seen, events = notify.changes(now, seen, "training", page="datasets", describe=dsp.JOB_EVENT)
+    said = {notify.words(e): e.kind.level for e in events}
+    assert said == {"The workspace build finished. Open Datasets to see the result.": notify.SUCCESS,
+                    "The source download did not finish. Open Datasets to see why.": notify.ERROR}
+    assert notify.changes(now, seen, "models", page="datasets", describe=dsp.JOB_EVENT)[1] == []
