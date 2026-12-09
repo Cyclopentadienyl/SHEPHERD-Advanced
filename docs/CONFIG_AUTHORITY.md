@@ -159,6 +159,18 @@ concern — a modularity violation. Removing it **serves** the principle.
   Settings › Data locations' row); Save still requires the folder to be there. Its saved change waits
   for a data job (`settings_store.APPLY_GATES["transfer_dir"] == ("data",)`). The file's format stays
   `shepherd-deployment-settings/1`; the other A/B slot keeps the key it does not know.
+- *Note (2026-12-09, DLU):* **every entry point takes its data locations from that one resolver**,
+  the command lines and the job runner's children included, and **no code has a repository default**
+  any more: `scripts/train_model.py` names its workspace (`--workspace NAME`, looked up by
+  `server_lists.resolve_workspace` in the Workspaces folder in effect, or `--data-dir PATH`);
+  `TrainConfig.data_dir` and its field spec default to `""`; the job runner and `/pipeline/reload`
+  refuse an empty `data_dir` (`training_manager.workspace_problem`); `scripts/build_knowledge_graph.py`
+  takes a stored source as `--source ROLE=SHA256` (`server_lists.resolve_source`, the Datasets
+  build's lookup), its path flags, or an explicit `--external-dir`, with no default folder. Until then
+  an unnamed workspace was `data/workspaces/default` and the annotation folder `data/external/`. The
+  precedence stays: a variable set for the process, else the saved value, else a plain refusal. The
+  folders, a workspace's inner structure and the command lines are in the deployment guides §4.12
+  ("One set of data locations for every entry point").
 - *Note (2026-12-01, review P2R-1):* a transfer folder not there now carries one neutral sentence as
   its problem (`server_settings.TRANSFER_DIR_NOT_THERE`, from the missing notice's parts), never a
   refusal's words, so `scripts/deployment_settings.py show`, the settings route (paths shown or

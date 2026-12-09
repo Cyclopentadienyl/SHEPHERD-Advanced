@@ -853,8 +853,8 @@ WORKSPACES_ROOT_NOTICE = Notice(
 def workspaces_root(environ: Optional[Mapping[str, str]] = None) -> Setting:
     """`SHEPHERD_WORKSPACES_ROOT`, or the saved workspaces folder: the one
     directory whose subdirectories are the workspaces the server lists. It may
-    be inside the repository (the repository's `data/workspaces/` is the usual
-    one), but only when named."""
+    be inside the repository (the repository's `data/workspaces/`, say), but
+    only when named; the suggested one is `~/SHEPHERD-data/workspaces`."""
     return _directory_setting(
         environ, ENV_WORKSPACES_ROOT, unset=WORKSPACES_ROOT_NOT_SET,
         check=_check_workspaces_root,

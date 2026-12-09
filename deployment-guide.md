@@ -1212,7 +1212,7 @@ python scripts/probe_deployment.py --work-dir /tmp/shepherd_probe \
 ```
 
 給探針的相對路徑（這裡的 `probe_report.json`，或驗收時的
-`--real-workspace data/workspaces/<workspace>`）以你啟動探針時所在的目錄為基準，在任何工作開始前
+`--real-workspace <Workspaces folder>/<workspace>`）以你啟動探針時所在的目錄為基準，在任何工作開始前
 一次轉成絕對路徑；從該目錄看不存在的路徑會立即被拒絕，而不是等到訓練結束後才失敗（自 Batch 1 起，
 BACKLOG 49）。
 
@@ -1871,7 +1871,7 @@ registry 中的東西。
 
 ```bash
 python scripts/import_cohort.py --registry /srv/shepherd/cohorts \
-    --data-dir data/workspaces/<ws> --source /srv/intake/cases.json \
+    --data-dir <Workspaces folder>/<ws> --source /srv/intake/cases.json \
     --label mygene2-2026-10 --role mygene2 [--partial-phenotypes keep|exclude]
 ```
 
@@ -1907,8 +1907,8 @@ comparison Stage 5；見下文「KG link-prediction 量測」）。它以同樣�
 
 ```bash
 python scripts/import_cohort.py --kind kg_edges --registry /srv/shepherd/cohorts \
-    --data-dir data/workspaces/<ws> \
-    --from-checkpoint data/workspaces/<ws>/runs/gatv2/<run>/checkpoints/best.pt \
+    --data-dir <Workspaces folder>/<ws> \
+    --from-checkpoint <Workspaces folder>/<ws>/runs/gatv2/<run>/checkpoints/best.pt \
     --label kg-test-2026-11 --role test
 ```
 
@@ -1969,7 +1969,7 @@ revision reads kinds supplied and kg_edges only"。
 
 ```bash
 python scripts/import_cohort.py --kind generated --registry /srv/shepherd/cohorts \
-    --data-dir data/workspaces/<ws> --label gen-val-2026-11 --role val
+    --data-dir <Workspaces folder>/<ws> --label gen-val-2026-11 --role val
 ```
 
 - **role 就是那個 split，依給定值記錄：**`train`、`val` 或 `test`；沒有任何 role 因其為何而被拒絕，
@@ -2046,8 +2046,8 @@ differs、missing、unreadable 或 not checked），從不是版本無法讀取�
 
 ```bash
 python scripts/measure_scorer.py --mode disease \
-    --checkpoint data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir data/workspaces/<ws> \
+    --checkpoint <Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
+    --data-dir <Workspaces folder>/<ws> \
     --cohort mygene2-2026-10 --registry /srv/shepherd/cohorts \
     [--training-evidence DIR ...] [--record] [--device auto|cuda|cpu] [--batch-size 32]
 ```
@@ -2134,8 +2134,8 @@ recorded`（checkpoint 記錄了訓練輸入，而且完全沒有驗證的條目
 
 ```bash
 python scripts/measure_scorer.py --mode kg_link_prediction \
-    --checkpoint data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
-    --data-dir data/workspaces/<ws> \
+    --checkpoint <Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt \
+    --data-dir <Workspaces folder>/<ws> \
     --cohort kg-test-2026-11 --registry /srv/shepherd/cohorts [--batch-size 512] [--device cpu]
 ```
 
@@ -2199,7 +2199,7 @@ Mode D（`--mode D`，Batch 3 對 Diagnosis 頁 2026 年 10 月所提供排名�
   3），執行會在一行中印出之後登錄用的指令，指名它量測的檔案：
 
   ```bash
-  python scripts/record_evaluation.py --report "<registry>/versions/<label>/reports/<run id>/report.json" --checkpoint "data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt"
+  python scripts/record_evaluation.py --report "<registry>/versions/<label>/reports/<run id>/report.json" --checkpoint "<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/<file>.pt"
   ```
 
   checkpoint 是這次執行讀取的檔案，取其解析後路徑，所以不論檔名為何，這個指令都能用。每個路徑
@@ -2215,7 +2215,7 @@ Mode D（`--mode D`，Batch 3 對 Diagnosis 頁 2026 年 10 月所提供排名�
 - **ledger** 是 checkpoint **解析後路徑**所在目錄中的 `evaluations.json`，不論報告經由哪條路徑
   而來：`--record`、`--checkpoint FILE`，或 `--checkpoint-dir DIR`（放在符合之檔案的解析後路徑
   旁；該檔案是連結時，那就不是 DIR）。在 run layout 下為
-  `data/workspaces/<ws>/runs/<arch>/<run>/checkpoints/evaluations.json`。以 symlink 指向的
+  `<Workspaces folder>/<ws>/runs/<arch>/<run>/checkpoints/evaluations.json`。以 symlink 指向的
   checkpoint，其 ledger 放在連結目標旁邊，服務也是在那裡找，所以同一組權重絕不會在連結旁多出
   第二個 ledger。量測與服務都以解析後路徑讀取 checkpoint，所以目錄在讀取檔案時就已確定。執行
   期間、或載入後未重新載入時被改指向的連結，不會改變該次執行的紀錄登錄在哪裡，也不會改變到哪裡
@@ -2544,7 +2544,7 @@ shell 中手動使用（§4.11）。
 
 ```bash
 python scripts/measure_scorer.py --mode <protocol> \
-    --checkpoint <file>.pt --data-dir data/workspaces/<ws> \
+    --checkpoint <file>.pt --data-dir <Workspaces folder>/<ws> \
     --cohort <label> --registry /srv/shepherd/cohorts [--record] \
     [--deterministic] [--expect-checkpoint-sha256 HEX] [--expect-version-sha256 HEX] \
     [--outcome FILE]
@@ -2935,7 +2935,7 @@ owner 在 2026-11-16 撤回了這條規則：它讓雙擊啟動無法使用。�
 
 ```bash
 export SHEPHERD_DEPLOYMENT_MODE=M1
-export SHEPHERD_WORKSPACES_ROOT=/home/you/SHEPHERD-Advanced/data/workspaces
+export SHEPHERD_WORKSPACES_ROOT=/home/you/SHEPHERD-data/workspaces
 export SHEPHERD_REGISTRY=/srv/shepherd/cohorts
 export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
 ```
@@ -2946,8 +2946,8 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
 - **部署模式由 D8 套用**（§4.13）：每個操作者控制項在處理請求的當下都會讀取它；未設定（本機
   啟動以外）或任何其他值時，每個控制項都被拒絕，部署對它們而言是唯讀的。診斷、狀態頁面與唯讀
   清單不受影響。
-- **workspace 根目錄可以位於 repository 內**，一般使用的 `data/workspaces/` 就是如此，但必須
-  由你明確指定。相對路徑、不存在的目錄與檔案都會被拒絕。
+- **workspace 根目錄可以位於 repository 內**（例如 repository 的 `data/workspaces/`），但必須
+  由你明確指定；建議的資料夾是 `~/SHEPHERD-data/workspaces`。相對路徑、不存在的目錄與檔案都會被拒絕。
 - **GPU 鎖跟著 workspace 根目錄走**（§4.11）：鎖是 `<根目錄>/.shepherd-gpu.lock`，這是這把鎖
   唯一的名稱；`SHEPHERD_GPU_LOCK_FILE` 不再被讀取。執行正式 CLI 的 shell 需要相同的根目錄；沒有
   設定根目錄時，每個訓練與測試執行都會被拒絕。
@@ -2963,6 +2963,45 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   只保留一次。服務帳號無法檢查的項目（無權進入的上層目錄、I/O 錯誤）是選用的證據，因此會保留：
   Test 頁面以琥珀色標出它，Start 仍可使用。R10 無法查看它：在別處找到的範圍仍是找到；在別處都
   找不到的範圍為 `unverifiable`，並指出它。相對路徑、不存在的目錄與檔案仍會讓整個設定被拒絕。
+
+### 所有入口共用一套資料位置（2026-12-09）
+
+儀表板、HTTP API、命令列與服務啟動的背景工作，都從同一個設定取得資料位置，順序為：該程序設定的
+變數（`SHEPHERD_*`，見上表），否則 Settings › Data locations 中儲存的資料夾，否則沒有。**沒有指定時，
+任何程式都不會讀取 repository 的 `data/`**：缺少設定或檔案時會明確說明並拒絕，絕不改讀其他位置。
+你刻意指定的 repository 內資料夾會照指定使用（Workspaces 資料夾可以在 repository 內；下表中存放病人
+層級、來源或傳輸資料的四個資料夾不行）。忽略規則保證 `data/` 下的任何內容不會進入 GitHub。
+
+| 資料夾（建議位置） | 存放內容 |
+|---|---|
+| Workspaces（`~/SHEPHERD-data/workspaces`） | 每個 workspace 一個目錄，以及 GPU 鎖 `.shepherd-gpu.lock` |
+| Results registry（`~/SHEPHERD-data/registry`） | cohort 版本及登記於其下的報告 |
+| Import（`~/SHEPHERD-data/import`） | 你放入待匯入的 `shepherd-cases/1` 檔案 |
+| Source files（`~/SHEPHERD-data/sources`） | 四個來源檔案，每個依角色與 SHA-256 只存一份，附取得收據：`<role>/<sha256>/<file>` |
+| Transfer（選用；USB 隨身碟的資料夾） | 匯出給另一台伺服器、或從另一台帶來的套件 |
+| Training evidence（選用） | R10 證據目錄 |
+
+**workspace** 是 Workspaces 資料夾中的一個目錄：圖匯出（`kg.json`、`node_features.pt`、
+`edge_indices.pt`、`num_nodes.json`）、樣本（`train_samples.json`、`val_samples.json`）、
+`split_manifest.json`、`kg.provenance.json`（四個來源的 digest）與 `workspace_build.json`，以及每次
+模型執行的 `runs/<encoder>/<日期>_<run 名稱>_<run id>/`（`checkpoints/`、`logs/`）。本次不更改這些結構。
+
+**命令列必須指明所用的資料，不做任何假設：**
+
+- `train_model.py --workspace NAME` 訓練目前生效的 Workspaces 資料夾中以該名稱列出的 workspace（使用
+  伺服器本身的查找），或以 `--data-dir PATH` 指定 workspace 目錄（包括 repository `data/workspaces/`
+  下的舊 workspace），檢查規則與之前相同。兩者皆無時拒絕執行。*2026-12-09 之前，只給 `--stage` 的執行
+  會讀取目前目錄下的 `data/workspaces/default`：若該處有 workspace，就不論 Settings 指定哪個資料夾都在
+  其上訓練並寫入；若沒有則被拒絕；它從不建立 workspace。*
+- `build_knowledge_graph.py --source ROLE=SHA256` 使用目前生效的 Source files 資料夾中保存的檔案，以
+  Datasets 建圖相同的方式找到並檢查，並依該 digest 讀取；各角色的路徑參數（`--mondo-path` 等）與
+  `--external-dir DIR`（以固定檔名存放兩個註解檔的資料夾）都保留。沒有任何方式指定的註解檔會被拒絕。
+  *2026-12-09 之前，`--external-dir` 預設為 repository 的 `data/external/`。*
+- 背景工作執行器與 `POST /pipeline/reload` 會拒絕 `data_dir` 為空的請求（2026-12-09 之前分別被當成
+  repository 的 `data/workspaces/default` 或目前目錄）。
+
+**在另一台伺服器匯入的套件**會進入該伺服器自己設定的 Workspaces、Source files 與 Results registry
+資料夾（由服務解析後交給匯入工作）。所有位置都可在 Settings 中更改；`~/SHEPHERD-data` 只是建議。
 
 ### 在 Settings › Data locations 中選擇（自 2026-11-16 起）
 
