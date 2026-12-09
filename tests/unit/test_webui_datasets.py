@@ -503,22 +503,23 @@ def test_the_page_refreshes_when_opened_and_rows_select_their_details(root, monk
     class Event:
         _data = {"key": "scratch_ws"}
 
-    key, back, _header, table, details, use, note, *_evaluation = select.fn(
+    key, back, _header, table, details, use, note, shared, *_evaluation = select.fn(
         dsp.WORKSPACES, data, chosen, None, None, allowed, None, Event())
     assert key == "scratch_ws" and back is None and use["interactive"] is False
     # Its reason once in the details: the line that says the manifest was not
     # read, not again as a "Not trainable" row.
     why = next(x for x in data["rows"] if x["name"] == "scratch_ws")["not_trainable"]
     assert "The manifest was not read" in details and details.count(why) == 1
-    # Disabled, with the reason beside it as visible text (M5-3).
-    assert r.need_words("not trainable: no split manifest") in note
-    assert dsp.USE_NOTE not in note
+    # Disabled, with the reason as visible text (M5-3): a cause Export… shares, said once
+    # under both and naming both (`use_lines`; the owner's answer 1 (b)), Use's own line empty.
+    assert r.need_words("not trainable: no split manifest") in shared and note == ""
+    assert f'data-for="{dsp.USE_ID} {dsp.dp.EXPORT_ID}"' in shared and dsp.USE_NOTE not in shared
 
     class Forged:
         _data = {"key": "../../etc"}
 
     assert select.fn(dsp.WORKSPACES, data, chosen, None, None, allowed, None,
-                     Forged()) == [gr.update()] * 23
+                     Forged()) == [gr.update()] * 24
 
 
 def test_the_reason_beside_use_for_training_is_escaped_and_names_no_path(root, monkeypatch):
@@ -1485,14 +1486,14 @@ _FIRST_USE_JS = r"""() => {
   const q = (s) => document.querySelector(s), look = window.__shepLook;
   const drawn = (e) => !!e && e.getClientRects().length > 0;
   const page = q('#shep-page-datasets'), head = q('#shep-ds-header h2'), nb = q('#shep-ds-table .shep-nb');
-  const mark = q('#shep-ds-use-note .shep-nb-mark'), words = q('#shep-ds-use-note .shep-nb-text');
+  const mark = q('#shep-ds-side-note .shep-nb-mark'), words = q('#shep-ds-side-note .shep-nb-text');
   // Where the shape and the words are drawn: the glyphs, not their boxes (a grid column
   // stretches the mark's box).
   const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e);
     return [...r.getClientRects()].filter((x) => x.width > 0); };
   const shape = mark ? ink(mark)[0] : null, text = words ? ink(words)[0] : null;
   const em = words ? parseFloat(getComputedStyle(words).fontSize) : null;
-  const use = q('#shep-ds-use'), exp = q('#shep-ds-export'), says = q('#shep-ds-use-note');
+  const use = q('#shep-ds-use'), exp = q('#shep-ds-export'), says = q('#shep-ds-side-note');
   // Its words' own boxes, a line each (a range over an element also returns the boxes of
   // the elements in it, as wide as the foot).
   const glyphs = [];
@@ -1511,11 +1512,11 @@ _FIRST_USE_JS = r"""() => {
     const ft = use.closest('.shep-panel-ft'), cs = getComputedStyle(ft);
     const room = ft.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const u = use.getBoundingClientRect(), x = exp.getBoundingClientRect();
-    const need = u.width + (parseFloat(getComputedStyle(use.parentElement).columnGap) || 0)
-      + lines.reduce((n, l) => n + l.r - l.l, 0) + (parseFloat(cs.columnGap) || 0) + x.width;
+    const need = u.width + (parseFloat(cs.columnGap) || 0) + x.width;
     const onUse = (t, b) => (t + b) / 2 > u.top && (t + b) / 2 < u.bottom;
-    foot = { fits: need <= room, need, room, wordsOnUse: onUse(lines[0].t, lines[0].b),
-             exportOnUse: onUse(x.top, x.bottom) };
+    foot = { fits: need <= room, need, room, exportOnUse: onUse(x.top, x.bottom),
+             wordsUnder: lines[0].t >= Math.max(u.bottom, x.bottom) - 1,
+             wordsAfter: !!(exp.compareDocumentPosition(says) & Node.DOCUMENT_POSITION_FOLLOWING) };
   }
   return { notices: [...page.querySelectorAll('[data-notice]')].filter(drawn).length,
            notice: nb && head ? { drawn: drawn(nb),
@@ -1534,11 +1535,13 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
     under the title and on its edge as the shared edge rule reads both (it
     started 16 px left of it), no command-line build is drawn (the GUI builds:
     New workspace…), the page's layout rules find nothing, and the relation
-    beside Use for training keeps its mark beside its words, closer than an em
-    of its line (it grew to the footer's width, its mark 56 px from them), and
-    while one line of the side foot holds Use for training ›, its words and
-    Export…, the three share it (at bef8a5f a page rule put the words on a row
-    of their own and Export… on a third, at the owner's windows).
+    the side foot says keeps its mark beside its words, closer than an em of
+    its line (it grew to the footer's width, its mark 56 px from them). While
+    one line of the side foot holds Use for training › and Export…, the two
+    share it (at bef8a5f a page rule dropped Export… to a third row), and the
+    relation, a cause both share, stands under both, after them in reading
+    order (checkpoint A's question 1, the owner's (b) of 2026-12-09: it stood
+    between them, before Export…, the gate's ``adjacency`` at checkpoint B).
 
     Said in the design's terms, not pixel figures (the Codex review of 88bbccd:
     the edge was read at the mark's glyph, and a host whose fallback font draws
@@ -1561,12 +1564,13 @@ def test_in_a_browser_at_first_use_the_cause_is_said_once_on_the_panels_edge(tmp
         assert got["build"] is False, stop
         assert got["markGap"] is not None and 0 < got["markGap"] < 1, stop
         # The side foot by the shared rules alone (LR3c's finish review, F1): while one line
-        # of the foot holds Use for training ›, its words and Export…, they share it; a page
-        # rule gave the words a row of their own and dropped Export… to a third.
+        # of the foot holds Use for training › and Export…, they share it; the cause both share
+        # under both, after them (the owner's answer 1 (b); `datasets_page.SHARED_NOTE_ID`).
         foot = got["foot"]
         assert foot is not None, stop
         if foot["fits"]:
-            assert foot["wordsOnUse"] and foot["exportOnUse"], (stop["size"], foot)
+            assert foot["exportOnUse"], (stop["size"], foot)
+        assert foot["wordsUnder"] and foot["wordsAfter"], (stop["size"], foot)
 
 
 # --------------------------------------------------------------------------- the selection (G4)

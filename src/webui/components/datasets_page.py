@@ -190,29 +190,55 @@ PAGE_HELP = {
 USE_FOR_TRAINING = "Use for training"
 #: Its element id, which a reason beside it names (R-WHY's ``data-for``).
 USE_ID = "shep-ds-use"
+#: **The line a cause Use for training › and Export… share** (SPEC E.4; the owner's answer 1 (b)
+#: of 2026-12-09, as the list's footer's `build_form.BOTH_NOTE_ID`): said once, under both, naming
+#: both; each one's own line stands right after it (Use's what it does, Export's own causes).
+#: Said in Use's line, it stood between Use and Export…, before the one control it explained
+#: (checkpoint B's run: the gate's ``adjacency``, the Datasets walks at zero and empty).
+SHARED_NOTE_ID = "shep-ds-side-note"
 
 
 def use_note_html(data: Mapping[str, Any], name: Optional[str]) -> str:
-    """The line beside "Use for training ›": what it does, or, when it is
-    disabled, why, as visible text (M5-3: a not-trainable row disabled it with
-    no reason beside it). With no workspace listed for want of a usable
-    workspaces folder, its relation to the folder's notice (said once, in the
-    table's place)."""
+    """What "Use for training ›" does, or, when it is disabled, why, as visible
+    text (M5-3: a not-trainable row disabled it with no reason beside it). Every
+    such cause dims Export… too (`datasets_packages.export_state`), so its line
+    names both (R-WHY's ``data-for``) and stands under both (`use_lines`). With no
+    workspace listed for want of a usable workspaces folder, its relation to the
+    folder's notice (said once, in the table's place)."""
     rows = data.get("rows") or []
     row = next((x for x in rows if x["name"] == name), None)
+    both = f"{USE_ID} {dp.EXPORT_ID}"
     if not rows and data.get("notice"):
-        # A cause Export… shares (SPEC E.4): one line naming both.
-        return r.phrase_line(data["notice"], control=f"{USE_ID} {dp.EXPORT_ID}")
+        return r.phrase_line(data["notice"], control=both)
     if not rows:
-        return r.marked_line("neutral", r.need_words("no workspace is listed yet"))
+        return r.marked_line("neutral", r.need_words("no workspace is listed yet"), control=both)
     if row is None:
-        return r.marked_line("neutral", r.need_words("choose a workspace in the list first"))
+        return r.marked_line("neutral", r.need_words("choose a workspace in the list first"),
+                             control=both)
     if not row.get("trainable"):
         why = row.get("not_trainable") or "not trainable"
         words = r.need_words(f"not trainable: {r.not_trainable_words(row)}")
-        return (f'<p class="shep-reason" title="{r.e(why)}">{r.DISABLED_MARK}'
-                f'<span>{r.e(words)}</span></p>')
+        return (f'<p class="shep-reason" title="{r.e(why)}" data-for="{both}" id="{USE_ID}-why">'
+                f'{r.DISABLED_MARK}<span>{r.e(words)}</span></p>')
     return f'<span class="shep-note">{USE_NOTE}</span>'
+
+
+def use_lines(data: Mapping[str, Any], name: Optional[str], *,
+              allowed: bool = True) -> Tuple[str, str]:
+    """`use_note_html`'s line in its place: right after Use for training › while it says what
+    the button does, else under Use for training › and Export…, the cause both share
+    (`SHARED_NOTE_ID`). For a request D8 refuses, Export…'s own D8 phrase follows that cause
+    there (`datasets_packages.export_state` then says nothing after Export…): said after
+    Export… in its group, it stood between Use for training › and their shared cause, a
+    control between a dimmed control and its words (checkpoint B's run, read-only at zero and
+    empty). Returns Use's own line and the shared one, one of them empty."""
+    row = next((x for x in data.get("rows") or [] if x["name"] == name), None)
+    line = use_note_html(data, name)
+    if row is not None and row.get("trainable"):
+        return line, ""
+    if not allowed:
+        line += r.phrase_line("d8", control=dp.EXPORT_ID, lock=True)
+    return "", line
 
 def read_datasets() -> Dict[str, Any]:
     """The page's data for one session, read once per refresh: the server's
@@ -874,19 +900,23 @@ def create_datasets_page(ctx: Any) -> None:
                 details = plain_html(details_html({}, None), elem_id="shep-ds-details",
                                      elem_classes=["shep-ds-scroll"], js_on_load=bf.SHOW_JS)
                 # Two groups of the shared bar, each control's words after it
-                # (``shep-beside``): Use for training and its line, then Export… (its form
-                # opens in the details' place, `datasets_packages`) and its line.
+                # (``shep-beside``): Use for training and what it does, then Export… (its form
+                # opens in the details' place, `datasets_packages`) and its own causes; a
+                # cause both share said once under both (`SHARED_NOTE_ID`, `use_lines`).
+                own, shared = use_lines({}, None)
                 with gr.Row(elem_classes=["shep-panel-ft", "shep-bar"]):
                     with gr.Row(elem_classes=["shep-grp"]):
                         use = gr.Button("Use for training ›", variant="primary",
                                         interactive=False, elem_id=USE_ID, scale=0)
-                        use_note = plain_html(use_note_html({}, None), elem_id="shep-ds-use-note",
+                        use_note = plain_html(own, elem_id="shep-ds-use-note",
                                               elem_classes=["shep-beside"])
                     with gr.Row(elem_classes=["shep-grp"]):
                         export_button = gr.Button(pp.EXPORT, variant="secondary",
                                                   interactive=False, elem_id=dp.EXPORT_ID, scale=0)
                         export_note = plain_html("", elem_id=dp.EXPORT_NOTE_ID,
                                                  elem_classes=["shep-beside"], js_on_load=bf.SHOW_JS)
+                    shared_note = plain_html(shared, elem_id=SHARED_NOTE_ID,
+                                             elem_classes=["shep-bar-note"])
             build = bf.create_build_view(ctx, bf.BuildHost(
                 access=access, view=view, data=data_state, selection=SELECTION, details=ws_side,
                 new_button=new_button, new_note=new_note, both_note=both_note))
@@ -917,13 +947,13 @@ def create_datasets_page(ctx: Any) -> None:
     panels = [ws_main, ws_side, build.panel, evaluation.main, evaluation.side, evaluation.form,
               packages_view.panel]
     source_panels = [sources.main, sources.side, sources.form, sources.form_open]
-    workspaces_outputs = [header, table, details, use, use_note]
+    workspaces_outputs = [header, table, details, use, use_note, shared_note]
 
-    def _workspaces(data, name, run_bar, new=None, place=bf.DETAILS):
+    def _workspaces(data, name, run_bar, allowed, new=None, place=bf.DETAILS):
         marked = place not in (bf.IMPORT_FORM, bf.PACKAGE_JOB)
         return [header_html(data), table_html(data, run_bar, name, marked=marked),
                 details_html(data, name, new), _use_update(data, name),
-                use_note_html(data, name)]
+                *use_lines(data, name, allowed=bool((allowed or {}).get("allowed")))]
 
     def _refresh(current, run_bar, shown, label, handed, form_open, request: gr.Request,
                  place=bf.DETAILS, new=None):
@@ -938,7 +968,7 @@ def create_datasets_page(ctx: Any) -> None:
         allowed = {"allowed": decision.allowed, "reason": decision.reason}
         opened = bool(form_open) and shown == EVALUATION
         return [data, chosen, allowed, back, None, shown, *view_updates(shown, opened, place),
-                *_workspaces(data, chosen, run_bar, new, place),
+                *_workspaces(data, chosen, run_bar, allowed, new, place),
                 *evaluation.draw(data, chosen, label, allowed, back), *sources_updates(shown)]
 
     refresh_outputs = [data_state, selected, access, return_to, ctx.datasets_view, view, *panels,
@@ -963,7 +993,7 @@ def create_datasets_page(ctx: Any) -> None:
         if name not in names:
             return [gr.update()] * (2 + len(workspaces_outputs) + len(evaluation.outputs))
         back = back if name == current else None
-        return [name, back, *_workspaces(data, name, run_bar, new),
+        return [name, back, *_workspaces(data, name, run_bar, allowed, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
     def _select(shown, data, current, run_bar, label, allowed, back, evt: gr.EventData,
@@ -1006,7 +1036,7 @@ def create_datasets_page(ctx: Any) -> None:
         """A view chosen: its panels, each drawn from the data read (a read after an
         import included), the selection kept."""
         return [*view_updates(shown, form_open, place),
-                *_workspaces(data, name, run_bar, new, place),
+                *_workspaces(data, name, run_bar, allowed, new, place),
                 *evaluation.draw(data, name, label, allowed, back), *sources_updates(shown)]
 
     view.input(_switch, inputs=[data_state, selected, ctx.training_workspace, view,
@@ -1028,7 +1058,7 @@ def create_datasets_page(ctx: Any) -> None:
         names = [x["name"] for x in data["rows"]]
         name = built["name"] if built["name"] in names else (names[0] if names else None)
         new = fresh_line(built["name"], built.get("line"), built.get("models"))
-        return [data, name, new, *_workspaces(data, name, run_bar, new),
+        return [data, name, new, *_workspaces(data, name, run_bar, allowed, new),
                 *evaluation.draw(data, name, label, allowed, back)]
 
     for done in (build.built, packages_view.built):
@@ -1254,6 +1284,7 @@ __all__ = [
     "PAGE_CSS",
     "PAGE_HELP",
     "ROOT_REFUSED",
+    "SHARED_NOTE_ID",
     "SOURCES",
     "USE_NOTE",
     "USE_FOR_TRAINING",
@@ -1271,6 +1302,7 @@ __all__ = [
     "redact",
     "sources_updates",
     "table_html",
+    "use_lines",
     "use_note_html",
     "view_updates",
     "with_job_marks",

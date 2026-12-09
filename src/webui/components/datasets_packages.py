@@ -50,7 +50,8 @@ again** / **Export again** (primary only for a passing cause, `package_panel.ret
 the first cause that applies (D8, the workspaces folder and the data slot are one line
 naming both, New workspace…'s, `build_form.new_state`; the transfer folder unset or not
 usable its own phrase); **Export…** beside Use for training ›, its own causes only (D8, the
-transfer folder, the data slot with "Show it ›"); the causes Use shares are Use's line.
+transfer folder, the data slot with "Show it ›"); the causes Use shares are one line under
+both (`datasets_page.SHARED_NOTE_ID`).
 
 **D8.** Every handler that reads the transfer folder or acts calls `operator_access(request)`
 first, and a redraw asks it again before any listing or preview is read: a read-only viewer
@@ -297,16 +298,18 @@ def export_state(data: Mapping[str, Any], name: Optional[str], slot: Optional[Ma
                  place: Any, job: Optional[Mapping[str, Any]],
                  access: Mapping[str, Any]) -> Tuple[Dict[str, Any], str]:
     """**Export…** in the selected workspace's footer and its line (E.4), its own causes only:
-    D8's lock and phrase; a cause Use for training › shares (no workspace chosen, none
-    listed, the workspaces folder, not trainable) dims it with nothing more, Use's line
-    saying it once (`datasets_page.use_note_html`, naming both); the transfer folder unset
-    or not usable, its phrase; the data slot's need, with "Show it ›" where its job is drawn
-    in this place (`build_form.slot_line`)."""
-    if not access.get("allowed"):
-        return gated(pp.EXPORT, False), r.phrase_line("d8", control=EXPORT_ID, lock=True)
+    a cause Use for training › shares (no workspace chosen, none listed, the workspaces
+    folder, not trainable) dims it with nothing more, the line under both saying it once
+    (`datasets_page.use_lines`, naming both; for a request D8 refuses, Export…'s D8 phrase
+    after it there, the lock on Export… as ever); D8's lock and phrase; the transfer folder
+    unset or not usable, its phrase; the data slot's need, with "Show it ›" where its job is
+    drawn in this place (`build_form.slot_line`)."""
+    allowed = bool(access.get("allowed"))
     row = next((x for x in data.get("rows") or [] if x.get("name") == name), None)
     if row is None or not row.get("trainable"):
-        return gated(pp.EXPORT, True, interactive=False), ""
+        return gated(pp.EXPORT, allowed, interactive=False), ""
+    if not allowed:
+        return gated(pp.EXPORT, False), r.phrase_line("d8", control=EXPORT_ID, lock=True)
     if data.get("transfer_notice"):
         return (gated(pp.EXPORT, True, interactive=False),
                 r.phrase_line(data["transfer_notice"], control=EXPORT_ID))

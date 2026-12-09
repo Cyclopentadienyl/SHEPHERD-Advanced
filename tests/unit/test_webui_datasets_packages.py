@@ -172,8 +172,10 @@ def test_the_transfer_folder_dims_import_by_its_own_phrase_and_not_when_only_unp
 def test_export_says_only_its_own_causes_and_use_names_both_for_theirs(world):
     """E.4: Export… locked with its own D8 phrase (Use for training › is no operator control);
     no workspace chosen or one not trainable dims it with nothing more (Use's line says it);
-    the data slot's need with "Show it ›" for a package job not drawn; Use's notice phrase
-    names both."""
+    the data slot's need with "Show it ›" for a package job not drawn; every cause Use
+    shares with Export… names both and stands under both, Use's own line then empty
+    (`datasets_page.use_lines`; checkpoint B's run: three of the four named neither, and the
+    one that named both stood before Export…)."""
     data = dsp.read_datasets()
     exp, line = dp.export_state(data, "demo", None, bf.DETAILS, None, READ_ONLY)
     assert "🔒" in exp["value"] and 'data-for="shep-ds-export"' in line
@@ -190,8 +192,21 @@ def test_export_says_only_its_own_causes_and_use_names_both_for_theirs(world):
     assert dp.export_state(data, "demo", None, bf.DETAILS, None, OPERATOR) == (
         {"value": pp.EXPORT, "interactive": True}, "")
     notice = {"kind": "neutral", "summary": "No workspaces folder is set.", "key": "workspaces_root"}
-    assert 'data-for="shep-ds-use shep-ds-export"' in dsp.use_note_html(
-        {"rows": [], "notice": notice}, None)
+    for shared, name in (({"rows": [], "notice": notice}, None), ({"rows": []}, None),
+                         (data, None), (sick, "demo")):
+        own, under = dsp.use_lines(shared, name)
+        assert own == "" and 'data-for="shep-ds-use shep-ds-export"' in under, (shared, name)
+    own, under = dsp.use_lines(data, "demo")
+    assert dsp.USE_NOTE in own and under == ""
+    # Read-only, a shared cause first, then Export…'s own D8 phrase, both under the two (said
+    # after Export… in its group, the phrase stood between Use and their cause: checkpoint B's
+    # read-only walks at zero and empty); Export… keeps its lock.
+    exp, line = dp.export_state({"rows": []}, None, None, bf.DETAILS, None, READ_ONLY)
+    assert exp == {"value": f"🔒 {pp.EXPORT}", "interactive": False} and line == ""
+    own, under = dsp.use_lines({"rows": [], "notice": notice}, None, allowed=False)
+    assert own == "" and under.index('data-for="shep-ds-use shep-ds-export"') \
+        < under.index('data-for="shep-ds-export"') and "Operator controls only" in under
+    assert dsp.use_lines(data, "demo", allowed=False) == (dsp.use_note_html(data, "demo"), "")
 
 
 # ---------------------------------------------------------------------------- the import form
@@ -610,6 +625,16 @@ def test_no_control_stands_between_a_foots_act_and_its_words():
     assert [b.elem_id for b in order[ids.index(bf.NEW_ID) + 1:both]
             if isinstance(b, gr.Button)] == [dp.IMPORT_ID]
     assert any(order[both] in inside(foot) and order[ids.index(bf.NEW_ID)] in inside(foot)
+               for foot in feet)
+    # So is a cause Use for training › and Export… share, in the side foot (checkpoint B's run:
+    # said in Use's line, between the two, it came before Export…, the gate's ``adjacency``).
+    assert ids.count(dsp.SHARED_NOTE_ID) == 1
+    shared = ids.index(dsp.SHARED_NOTE_ID)
+    assert max(ids.index(x) for x in (dsp.USE_ID, dp.EXPORT_ID, "shep-ds-use-note",
+                                      dp.EXPORT_NOTE_ID)) < shared
+    assert [b.elem_id for b in order[ids.index(dsp.USE_ID) + 1:shared]
+            if isinstance(b, gr.Button)] == [dp.EXPORT_ID]
+    assert any(order[shared] in inside(foot) and order[ids.index(dsp.USE_ID)] in inside(foot)
                for foot in feet)
 
 
@@ -1316,7 +1341,7 @@ _PKG_JS = r"""() => {
            plainLook: plain ? getComputedStyle(plain).backgroundColor : null,
            text: words('#shep-ds-pkg-panel'), details: words('#shep-ds-details'),
            lists: words('#shep-ds-new-note, #shep-ds-import-note, #shep-ds-both-note'),
-           export: words('#shep-ds-export-note, #shep-ds-use-note'), height: innerHeight,
+           export: words('#shep-ds-export-note, #shep-ds-side-note'), height: innerHeight,
            gaps: (__BOX_GAPS__)('#shep-ds-pkg-body') };
 }""".replace("__BOX_GAPS__", ps.BOX_GAPS_JS)
 
