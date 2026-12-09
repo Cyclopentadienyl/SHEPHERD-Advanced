@@ -2070,6 +2070,21 @@ shared rule or a page's item in LR4, never by a page override.
   window); Run Diagnosis' known `adjacency` line (dimmed, nothing tied); `FIELDS_FLOOR` in rem for a loaded model's
   card under enlarged text side by side (not measured); the walk's `edge-heading` rule still reads controls only (the
   shell's words rule has its own regression); DR-14 and the rest of Diagnosis' move stay with LR4.)*
+  *(2026-12-09, S as built (`wt/lr4s`, from `9106553`; LR1_FINDINGS, "LR4s"). **Question 10 (b):** the shared cut
+  no longer gives up room so that a title shows whole (`loneTitle` and `headsWords` deleted): a region runs to its
+  foot, a lone title may stand under the fade, which still covers no control, field label or note; the gate's
+  `edge-heading` became `fade-cover`. **Question 2 (a):** the gate's `sliver` reads a region's top state only;
+  `focus-sticky` and `focus-covered` stay in every state. **Toasts** (the owner's rule): one place under the header at
+  the top right, aside only where the focused control would be entirely hidden; the cases for the control in use,
+  the last pressed and the header chips deleted; Error and Warning `role=alert`, Success and Info `role=status`,
+  prominence by level. **Question 12 (b):** in a short window the chips' whole words decide the compact header
+  (`needShort` deleted). **Question 13 (a):** closing the compact list puts the document's and each region's scroll
+  back; inputs untouched. **Shell items:** the help bubble's own fixed-length fade retired onto the shell's cue
+  (`ShepShell.cue`); DR-14, the ⓘ and Copy marks in em of their words, the ⓘ's box `max(24px, 1.5em)`; the old
+  floors have no trace left in code (LR2g). **Codex's point (i):** the gate's fixed numbers are listed in
+  LR1_FINDINGS with their reasons; none converted. **Left:** before/after readings at question 10's listed stops
+  (checkpoint B's shots); the known lines question 2 takes out of the gate not enumerated (checkpoint B's run);
+  `narrow-box`'s ten-glyph floor and the half-frame pin rule kept, for Codex.)*
 - **Pass condition:** for each page, LR1's gate zero under the conditions its change touches, its visual-review report
   delivered, its listed special cases gone, and no page override left for a rule a component holds.
 - **Not verified, at the end of the programme unless done:** whole pages and flows against every AA criterion (so no
