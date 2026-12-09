@@ -3540,7 +3540,25 @@ __TAB_WALK__
     await idle();
     if (open && spec.pick) {
       await page.waitForSelector(spec.pick, { state: 'visible' });
-      await page.click(spec.pick);
+      // The row is chosen as a reader chooses it, by a click at the middle of its part in view
+      // (LR fix, 2026-12-09): Playwright's own click first scrolls its target whole into view
+      // with its region's scroll padding, which a reader's click never does, and the stop was
+      // measured in a scroll neither the reader nor the page made (Diagnosis' Change model
+      // drawer at 1280 x 720: its run row's fold under the tree's sticky header). A row with no
+      // part in view is clicked Playwright's way.
+      const at = await page.$eval(spec.pick, (el) => {
+        const r = el.getBoundingClientRect();
+        let L = Math.max(r.left, 0), T = Math.max(r.top, 0), R = Math.min(r.right, innerWidth), B = Math.min(r.bottom, innerHeight);
+        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+          const s = getComputedStyle(a);
+          if (s.overflowX === 'visible' && s.overflowY === 'visible') { continue; }
+          const q = a.getBoundingClientRect();
+          L = Math.max(L, q.left + a.clientLeft); R = Math.min(R, q.left + a.clientLeft + a.clientWidth);
+          T = Math.max(T, q.top + a.clientTop); B = Math.min(B, q.top + a.clientTop + a.clientHeight);
+        }
+        return R - L > 4 && B - T > 4 ? { x: (L + R) / 2, y: (T + B) / 2 } : null;
+      });
+      if (at) { await page.mouse.click(at.x, at.y); } else { await page.click(spec.pick); }
       await page.waitForSelector(spec.picked, { state: 'attached' });
       await idle();
       await page.evaluate(() => window.scrollTo(0, 0));

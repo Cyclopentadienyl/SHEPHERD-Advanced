@@ -2765,6 +2765,42 @@ element.addEventListener('click', function (e) {
   if (!row) { return; }
   pick(row.getAttribute('data-key'));
 });
+// **Nothing the list scrolls itself leaves under its sticky header** (the
+// skill's §2: nothing sticky covers a row's control; checkpoint A's full run,
+// 2026-12-09): a scroll the page makes stops where the header's edge cuts no
+// row and no control of a row (a fold toggle) lies behind the header, taken
+// back to that row's top while one does. Brought up to the foot's room (every
+// region's scroll padding), the model in use had left its run's row, its name
+// and fold, under the header (Diagnosis' Change model drawer at 1280 x 720).
+// A row the operator scrolls under the header stays where they scroll it.
+var clearHead = function (table) {
+  var th = table && table.tHead ? table.tHead.querySelector('th') : null;
+  if (!th || getComputedStyle(th).position !== 'sticky') { return; }
+  var region = table.parentElement;
+  while (region && region !== document.body
+         && !(/(auto|scroll)/.test(getComputedStyle(region).overflowY) && region.scrollHeight > region.clientHeight)) {
+    region = region.parentElement;
+  }
+  if (!region || region === document.body) { return; }
+  var rows = table.querySelectorAll(':scope > tbody > tr');
+  for (var n = 0; n < rows.length && region.scrollTop > 0; n++) {
+    // The header's cells are what stick (`style.py`'s `.shep-tbl th`), its row box scrolls on.
+    var top = region.getBoundingClientRect().top + region.clientTop, edge = th.getBoundingClientRect().bottom;
+    var hit = null;
+    for (var i = 0; i < rows.length && !hit; i++) {
+      var box = rows[i].getBoundingClientRect();
+      if (box.height === 0 || box.bottom <= top) { continue; }
+      if (box.top >= edge - 0.5) { break; }
+      hit = box.bottom > edge + 0.5 || Array.prototype.some.call(
+        rows[i].querySelectorAll('button, a[href], input, select, textarea, summary'), function (c) {
+          var b = c.getBoundingClientRect();
+          return b.height > 0 && b.bottom > top && b.top < edge;
+        }) ? rows[i] : null;
+    }
+    if (!hit) { return; }
+    region.scrollTop -= Math.max(1, edge - hit.getBoundingClientRect().top);
+  }
+};
 // The selected row, or else the model in use, is located once it is drawn
 // (D04): scrolled into view the first time the list names it under a view
 // (an order, a filter: the rows' `view_marker`), never again while it stays
@@ -2779,7 +2815,7 @@ var locate = function () {
   element.__shepLocated = token;
   var row = Array.prototype.find.call(wrap.querySelectorAll('tr[data-key]'),
     function (t) { return t.getAttribute('data-key') === key; });
-  if (row && !row.hidden) { row.scrollIntoView({block: 'nearest'}); }
+  if (row && !row.hidden) { row.scrollIntoView({block: 'nearest'}); clearHead(row.closest('table')); }
 };
 new MutationObserver(locate).observe(element, {childList: true, subtree: true});
 locate();

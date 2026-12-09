@@ -3250,6 +3250,57 @@ def ui_walk_read_only(ui_world):
                    headers=READ_ONLY_HEADERS, state="read_only")
 
 
+#: **What lies behind a model tree's sticky header where the page left it** (each tree drawn): its
+#: region's scroll, each row the header's edge cuts (its sticky cells' foot) and each control of a
+#: row behind the header within the region's view.
+_TREE_HEAD_JS = r"""() => [...document.querySelectorAll('table.shep-mtree')].filter((t) => t.getClientRects().length)
+  .map((t) => {
+    const th = t.tHead && t.tHead.querySelector('th');
+    let reg = t.parentElement;
+    while (reg && reg !== document.body && !(/(auto|scroll)/.test(getComputedStyle(reg).overflowY)
+           && reg.scrollHeight > reg.clientHeight)) { reg = reg.parentElement; }
+    if (!th || !reg || reg === document.body || getComputedStyle(th).position !== 'sticky') {
+      return { scrolled: 0, cut: [], under: [] };
+    }
+    const top = reg.getBoundingClientRect().top + reg.clientTop, edge = th.getBoundingClientRect().bottom;
+    const words = (e) => e.innerText.replace(/\s+/g, ' ').trim().slice(0, 40);
+    const cut = [], under = [];
+    for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
+      const b = tr.getBoundingClientRect();
+      if (!b.height || b.bottom <= top || b.top >= edge - 0.5) { continue; }
+      if (b.bottom > edge + 0.5) { cut.push(words(tr)); }
+      for (const c of tr.querySelectorAll('button, a[href], input, select, textarea, summary')) {
+        const q = c.getBoundingClientRect();
+        if (q.height && q.bottom > top && q.top < edge) { under.push(`${c.className} "${c.getAttribute('aria-label') || words(c)}"`); }
+      }
+    }
+    return { scrolled: reg.scrollTop, cut, under };
+  })"""
+
+
+def test_nothing_sticky_covers_a_model_trees_control_where_the_page_leaves_it(ui_world, tmp_path):
+    """**Checkpoint A's full run, the configured walk** (2026-12-09): at 1280 x 720 Diagnosis'
+    Change model drawer opened with its tree scrolled 40 px by the list's own `locate` (the model
+    in use, 2 px past the region's foot, brought up to the foot's room, every region's scroll
+    padding), its run's row, its name and its fold toggle, behind the tree's sticky header and
+    the row's next line cut by the header's edge: "words "Model" (th) drawn over button.shep-fold
+    by 22 x 16 px" (LR3b's fe9faed made that row four lines in the drawer). The shared tree
+    draws Models' list too. At the drawer's stops (opened, and a row chosen as a reader clicks
+    it) and Models' with a row chosen: the walk's overlap rule finds nothing drawn over a
+    control, and in every tree drawn the header's edge cuts no row and no control of a row lies
+    behind it."""
+    from tests.fixtures.browser import layout_problems, walk_ui
+
+    stops = [s for s in _layout_walk_stops(True) if s.get("open") and list(s["size"]) == [1280, 720]
+             and s["page"] in ("clinical", "models")]
+    assert {s["page"] for s in stops} == {"clinical", "models"}, stops
+    seen = walk_ui(ui_world["page"], tmp_path, stops, extra_js=_TREE_HEAD_JS, state="configured")
+    assert layout_problems(seen, ("overlap",)) == []
+    for s in seen:
+        for tree in s["extra"]:
+            assert tree["cut"] == [] and tree["under"] == [], (s["size"], s["page"], s.get("open"), tree)
+
+
 def test_one_layout_decision_at_every_size_and_back(ui_walk):
     """D02 (FL-UI-02, PTR-LAYOUT in part) in a real browser (Node and
     Playwright, skipped without), the service on the demo workspace, for an
