@@ -1979,6 +1979,21 @@ shared rule or a page's item in LR4, never by a page override.
   (Carbon). Withdrawn: §9a's "never covers the control in use … or the header chips" (the focused control alone
   stays) and "a toast included" in §2's cover line; the walk's toast checks become: the focused control never entirely
   hidden, closable by keyboard, raised once, no internal information.
+- **Codex's three further points (relayed by the owner the same day), and what they change.** Codex states that its
+  analysis was a direction review of the report and screenshots: it read no product diff and reran no test, so
+  checkpoint A's code has had no external code review; checkpoint B's brief asks for one over the whole range from
+  `46d1e9c`. (i) A misalignment of about 1 px never fails a test by itself; a test reads whether reading, recognition
+  or operation is affected, and a tolerance is never just widened to pass (Training's run bar test: a relation of
+  reading on one line, not a larger number). (ii) A part of a line revealed by an ordinary scroll and a control
+  covered are judged apart: the first is accepted; a sticky header over a fold, the focus or an operating area is
+  still a defect; no mechanism forces scroll positions to align so that no line is cut. This withdraws the line
+  criteria of the model tree's own page-made scroll (`MODEL_LIST_JS` `place`, the lrfix order's (3) "no line of words
+  cut by the header's edge" and (4) "no line behind it", and the regression's cut-line cost): the tree's own scroll
+  keeps (1) no control behind the header and (2) the located row whole where it can be, then the browser's nearest
+  position; done at LR4's integration (lane M owns the file meanwhile). (iii) A phrase's tie to its controls is never
+  read from sharing a row: a reason shared by several controls may be said once, but the screen and the reading order
+  (the phrase next to its controls in the document, the controls described by it) both show which operations it is
+  for; checked across the lanes at the integration.
 
 ### LR4: rollout and deletion
 
