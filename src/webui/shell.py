@@ -1327,10 +1327,10 @@ _SHELL_JS = r"""
   var GROUP = '.shep-bar > .shep-grp:not(.shep-grp-wrap)';
   // The lines an element's drawn children stand on, in order (a child that shares no height with
   // the line before it starts a line of its own; one out of flow is not counted).
-  function rowsOf(el) {
+  function rowsOf(el, skip) {
     var n = 0, bottom = -Infinity;
     for (var k = el.firstElementChild; k; k = k.nextElementSibling) {
-      if (!drawn(k) || /^(absolute|fixed)$/.test(getComputedStyle(k).position)) { continue; }
+      if (!drawn(k) || (skip && k.matches(skip)) || /^(absolute|fixed)$/.test(getComputedStyle(k).position)) { continue; }
       var q = k.getBoundingClientRect();
       if (q.width < 1 || q.height < 1) { continue; }
       if (q.top >= bottom - 0.5) { n += 1; bottom = q.bottom; } else { bottom = Math.max(bottom, q.bottom); }
@@ -1453,9 +1453,12 @@ _SHELL_JS = r"""
       } else if (!options || !drawn(group)) { continue; }
       if (group.hasAttribute(NARROW) !== stack) { group.toggleAttribute(NARROW, stack); }
     }
-    // A group is judged by how its items wrap by themselves: its words' own line (`besides`, which
-    // runs after this and reads the stacked form) is taken off too, so neither mark measures the
-    // other's. Measured with it on, a group whose words stand beside its control on two lines took
+    // A group is judged by how its controls wrap: its words (``shep-beside``, the last item, after
+    // the controls they explain) taking the group's next line is the declared form "a phrase under
+    // its actions", never a stack (LR4, 2026-12-09: Data locations' Check and Save with their
+    // phrase at 320 CSS px were stacked one a line, the phrase two lines under Check and not seen
+    // with it). Their own line (`besides`, which runs after this and reads the stacked form) is
+    // taken off too, so neither mark measures the other's. Measured with it on, a group whose words stand beside its control on two lines took
     // the stacked form for the line the words were given, `besides` then found them under the
     // control and took that line back, and each pass undid the last: the page never held still
     // (checkpoint A's browser regression: Datasets' Workspaces side foot, Use for training and its
@@ -1468,7 +1471,7 @@ _SHELL_JS = r"""
         var given = grp.querySelectorAll(':scope > .shep-beside[' + OWN_LINE + ']');
         if (marked) { grp.removeAttribute(NARROW); }
         for (var o = 0; o < given.length; o++) { given[o].removeAttribute(OWN_LINE); }
-        wrapped = rowsOf(grp) > 1;
+        wrapped = rowsOf(grp, '.shep-beside') > 1;
         for (var p = 0; p < given.length; p++) { given[p].setAttribute(OWN_LINE, ''); }
         if (marked) { grp.setAttribute(NARROW, ''); }
       }
