@@ -6840,7 +6840,8 @@ const QUEUE_JS = __QUEUE_JS__;
     const over = (r) => r[0] < b[2] && b[0] < r[2] && r[1] < b[3] && b[1] < r[3];
     const out = { bubble: b, height: b[3] - b[1], whole: h, line: q(line), shown: !bubble.hidden,
                   covers: [...scene.querySelectorAll('button')].filter((c) => c !== phrase && over(q(c))).map((c) => c.id),
-                  text: q(bd), lead: q(bd.firstElementChild), cue: bd.hasAttribute('data-shep-more') };
+                  text: q(bd), lead: q(bd.firstElementChild), cue: bd.hasAttribute('data-shep-more'),
+                  stop: bd.hasAttribute('tabindex') || bd.getAttribute('role') === 'region' };
     // Scrolled to its end, its last part (the Ref line) is read whole and the cue is gone.
     bd.scrollTop = bd.scrollHeight; await frames(4);
     out.end = { text: q(bd), last: q(bd.lastElementChild), cue: bd.hasAttribute('data-shep-more'), top: bd.scrollTop };
@@ -7062,7 +7063,9 @@ def test_a_bubble_no_place_of_whose_height_is_clear_opens_shorter_where_it_cover
     its right, one above it and one under it closer than the bubble's height: the bubble opens
     under the phrase, shorter than its whole height, over no control, its lead read whole and
     its text under the scroll cue; scrolled to its end, its last line (the Ref line) is read whole
-    and the cue is gone."""
+    and the cue is gone. Its text takes the shell's cue (LR4, lane S) but is no focus stop of
+    the page (lane P1's region stop, for a page's region): at the merge of the two, the walk's Tab
+    ended in a bubble's text under a panel (checkpoint B's run)."""
     cap = pieces_seen["cap"]
 
     def overlap(a, b):
@@ -7072,6 +7075,7 @@ def test_a_bubble_no_place_of_whose_height_is_clear_opens_shorter_where_it_cover
     assert not overlap(cap["bubble"], cap["line"]) and cap["bubble"][1] >= cap["line"][3], cap   # under it
     assert cap["height"] < cap["whole"], cap                                       # shorter than whole
     assert cap["lead"][3] <= cap["text"][3] and cap["cue"], cap                     # its lead whole, the cue
+    assert not cap["stop"], cap                                                    # no region stop
     end = cap["end"]
     assert end["top"] > 0 and end["last"][3] <= end["text"][3] + 1 and not end["cue"], cap
 

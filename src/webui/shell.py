@@ -1953,7 +1953,7 @@ _SHELL_JS = r"""
     if (el.hasAttribute(EDGE) !== (more && !length)) { el.toggleAttribute(EDGE, more && !length); }
     if (el.hasAttribute(MORE_X) !== side) { el.toggleAttribute(MORE_X, side); }
     if (el.hasAttribute(MORE_L) !== left) { el.toggleAttribute(MORE_L, left); }
-    regionStop(el, scrolls(s.overflowY) && el.scrollHeight > el.clientHeight + 1);
+    regionStop(el, scrolls(s.overflowY) && el.scrollHeight > el.clientHeight + 1 && !el.closest(LAYS_NOTHING));
     // Its content may change size with no change this pass listens to (a chart drawn again at
     // its new width): a region marked once is watched for that too.
     if ((more || side || left) && ro && !watched.has(el) && !el.closest(LAYS_NOTHING)) {
@@ -1967,7 +1967,10 @@ _SHELL_JS = r"""
   // whose focus opens a bubble, or nothing: a read-only viewer's form with every field locked) is
   // a focus stop of its own, a named region (its panel's title), as a sideways table frame is
   // (`tables`, below); taken back once it holds such a control or stops scrolling, never while it
-  // holds the focus (a reflow never loses the focus).
+  // holds the focus (a reflow never loses the focus). A part that floats over the page and lays
+  // nothing out (`LAYS_NOTHING`: the help bubble's text, which takes this cue since LR4 too) is
+  // no region of the page's order: a stop there made the walk's Tab end in a bubble's text, under
+  // a panel (checkpoint B's run, `focus-covered` at 1280 x 900 and 1440 x 900, Settings).
   var REGION_STOP = 'data-shep-region-stop';
   var PLAIN_STOP = 'a[href], button:not(.shep-i):not(.shep-why):not([data-help]), input:not([type=hidden]), '
     + 'select, textarea, summary, [tabindex]:not([tabindex="-1"])';
