@@ -867,6 +867,25 @@ def test_add_offers_the_import_folders_files_and_only_those(store):
     assert _text(note).count("on the server") == 1, _text(note)
 
 
+def test_a_dimmed_get_or_add_names_the_line_that_says_why(store):
+    """**A dimmed Get or Add is tied to the line that says why** (R-WHY; LR4p3, LR1's
+    adjacency: "Get dimmed with no aria-describedby: nothing tied to it says why", on
+    Sources' view and the controls' edges walk at 9106553): each need or cause beside it
+    names it (``data-for``), so the shell points its ``aria-describedby`` at the words."""
+    data = sv.read_sources(operator=True)
+    nothing = sv.plan(data, {"genes_to_phenotype": False}, {}, OPERATOR)
+    assert nothing["interactive"] is False
+    assert f'data-for="{sv.GET_ID}"' in nothing["line"]
+    busy = sv.plan({**data, "slot": {"kind": "build"}}, {}, {}, OPERATOR)
+    assert busy["interactive"] is False and f'data-for="{sv.GET_ID}"' in busy["line"]
+    for role, pick in (("mondo", None), ("phenotype_hpoa", None)):
+        _pick, add, note = sv.add_state(data, role, pick, OPERATOR)
+        assert add["interactive"] is False and f'data-for="{sv.ADD_ID}"' in note, role
+    _pick, add, note = sv.add_state({"intake": {"mondo": {"problem": "unreadable"}}}, "mondo",
+                                    None, OPERATOR)
+    assert add["interactive"] is False and f'data-for="{sv.ADD_ID}"' in note
+
+
 # --------------------------------------------------------------------------- the handlers
 class _Event:
     def __init__(self, data):

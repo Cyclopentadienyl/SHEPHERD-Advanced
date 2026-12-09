@@ -1908,6 +1908,20 @@ def test_new_workspace_opens_a_form_with_each_roles_one_ready_file_chosen(built)
     assert drawn["mondo"]["value"] is None and drawn["hpo"]["value"] == digests["hpo"]
 
 
+def test_a_dimmed_build_names_the_line_that_says_why(built):
+    """**A dimmed Build is tied to the need beside it** (R-WHY; LR4p3, LR1's adjacency at
+    9106553: "Build workspace dimmed with no aria-describedby: nothing tied to it says why"):
+    a field's need and the data slot's each name Build (``data-for``), so the shell points
+    its ``aria-describedby`` at the words."""
+    data = dsp.read_datasets()
+    fresh = _draw(data)
+    assert fresh["build"]["interactive"] is False
+    assert f'data-for="{bf.BUILD_ID}"' in fresh["foot"]
+    busy = _draw(data, slot={"kind": bf.JOB_KIND, "status": "running"})
+    assert busy["build"]["interactive"] is False
+    assert f'data-for="{bf.BUILD_ID}"' in busy["foot"]
+
+
 def test_a_fields_problem_is_the_services_and_stands_under_it_once_touched(built, monkeypatch):
     """A14 (B2): every problem known before the build starts comes from the one function
     (`workspace_builds.check_build_form`), stands under its field once the reader changed that

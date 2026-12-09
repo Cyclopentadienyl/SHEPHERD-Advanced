@@ -711,7 +711,8 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
     if slot:
         out["line"] = r.marked_line("neutral", BUILD_RUNNING if slot.get("kind") == "build"
                                     else SLOTS_CLOSED if slot.get("status") == "closed"
-                                    else r.need_words(f"{slot.get('noun') or 'a data job'} is running"))
+                                    else r.need_words(f"{slot.get('noun') or 'a data job'} is running"),
+                                    control=GET_ID)
         return out
     retry = _retryable(job)
     if retry and not override and not choices:
@@ -728,14 +729,14 @@ def plan(data: Mapping[str, Any], override: Mapping[str, bool], choices: Mapping
             items.append({"role": role, **choice})
         out["ticks_on"] = True
         if not items:
-            out["line"] = r.marked_line("neutral", TICK_A_FILE)
+            out["line"] = r.marked_line("neutral", TICK_A_FILE, control=GET_ID)
         else:
             refused = [i["role"] for i in items if i["method"] == "configured"
                        and ((data.get("sources") or {}).get(i["role"]) or {}).get("problem")]
             out.update(act="get", label=f"Get {_files_word(len(items))}", items=items,
                        interactive=not refused)
             out["line"] = (r.marked_line("neutral", r.need_words(
-                f"change the source of {ROLE_NAMES[refused[0]]} first")) if refused
+                f"change the source of {ROLE_NAMES[refused[0]]} first"), control=GET_ID) if refused
                 else f'<span class="shep-note">{r.e(_where_from(items))}</span>')
     if not allowed:
         out.update(interactive=False, ticks_on=False,
@@ -1020,13 +1021,15 @@ def add_state(data: Mapping[str, Any], role: Optional[str], pick: Any,
     elif listing.get("notice"):
         why = r.phrase_line(listing["notice"], control=ADD_ID)
     elif listing.get("problem"):
-        why = r.marked_line("error", _said(listing["problem"], data.get("roots") or []))
+        why = r.marked_line("error", _said(listing["problem"], data.get("roots") or []),
+                            control=ADD_ID)
     elif not choices:
         # The line under it says the folder is on the server (`add_note`): each fact once.
         why = r.marked_line("neutral", r.need_words(
-            f"place a {ROLE_NAMES.get(role, 'source')} file in the import folder first"))
+            f"place a {ROLE_NAMES.get(role, 'source')} file in the import folder first"),
+            control=ADD_ID)
     elif value is None:
-        why = r.marked_line("neutral", CHOOSE_A_FILE)
+        why = r.marked_line("neutral", CHOOSE_A_FILE, control=ADD_ID)
     pick_update = {"choices": choices, "value": value, "interactive": bool(choices)}
     add_update = gated(ADD, allowed, interactive=value is not None)
     # The reason first, right under the control it dims (R-WHY), then where the files come

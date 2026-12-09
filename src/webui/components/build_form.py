@@ -436,12 +436,12 @@ def build_state(values: Mapping[str, Any], problems: Mapping[str, str],
         if key in problems and notice:
             return False, r.phrase_line(notice, control=BUILD_ID)
     if slot:
-        return False, r.marked_line("neutral", _slot_need(slot))
+        return False, r.marked_line("neutral", _slot_need(slot), control=BUILD_ID)
     first = next((key for key in FIELDS if key in problems), None)
     if first is None:
         first = next((key for key in problems), None)
     if first is not None:
-        return False, r.marked_line("neutral", _need(first, values, data))
+        return False, r.marked_line("neutral", _need(first, values, data), control=BUILD_ID)
     return True, ""
 
 
