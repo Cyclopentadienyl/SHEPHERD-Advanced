@@ -4088,7 +4088,6 @@ WALK_MARKS = {
     "data-notice": "a notice's key: a notice drawn twice, a region that draws its notice",
     "data-notice-also": "the other keys one notice says",
     "data-notice-rel": "a relation to a notice beside a dimmed control",
-    "data-for": "the controls a notice dims (R-WHY's same-bar rule)",
     "data-reason": "the header chip that carries D8's refusal",
     "data-facts-key": "the row a drawer's details drew (a stop's chosen row)",
     "data-key": "a Diagnosis result's row (the walk's diagnosis step waits for them)",
@@ -4107,7 +4106,7 @@ WALK_PARTS = {
                           "shep-area", "shep-bar", "shep-grp", "shep-seg"),
     "reasons and notices": ("shep-reason", "shep-bar-note", "shep-why", "shep-nb", "shep-nb-mark", "shep-nb-text",
                             "shep-nb-next", "shep-nb-steps", "shep-nb-more", "shep-nb-go", "shep-empty"),
-    "help and its bubble": ("shep-help", "shep-help-bubble", "shep-help-texts", "shep-help-text-", "shep-i",
+    "help and its bubble": ("shep-help-bubble", "shep-help-texts", "shep-help-text-", "shep-i",
                             "shep-i-cover", "shep-bubble"),
     "labels and controls": ("shep-kv", "shep-kv-field", "shep-k", "shep-rb-k", "shep-ft-k", "shep-dx-card-title",
                             "shep-dx-opt", "shep-copy", "shep-link"),
@@ -4298,8 +4297,8 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
       above", "see below", "the reason is with" or a parenthesised "(see <place>)";
     - ``dimmed-words`` (SW-C11; it extends ``disabled-reason``): a disabled button whose
       describing words (``aria-describedby``) or reason beside it say "disabled"; a phrase
-      (``shep-why``) is a reason beside it, and so is its cause's own notice in the same bar
-      when that notice names it (``data-for``: R-WHY's same-bar rule, read from data);
+      (``shep-why``) is a reason beside it (R-WHY's same-bar notice, read from ``data-for``, retired
+      with ``readBefore`` by lane M: the owner's answer 1 (b) of 2026-12-09);
     - ``clipped`` also holds a text line cut by an ancestor that hides its overflow in that axis,
       a cut to an ellipsis included unless its whole words are its ``title``;
     - ``wrap-end``: a later line of a bar's groups that does not start on the bar's start edge;
