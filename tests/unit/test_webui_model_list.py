@@ -4560,6 +4560,10 @@ def test_load_says_why_it_is_off_with_no_model_chosen():
     assert ml.CHOOSE_A_MODEL == r.need_words("choose a model in the list first")
     assert ml.CHOOSE_A_MODEL in nothing
     assert 'class="shep-reason' in nothing and "data-notice-rel" not in nothing
+    # Named by its Load, as each cause is (`control`): checkpoint B's empty walk read a dimmed
+    # Load on Models and in the Diagnosis drawer described by nothing (fails before).
+    for listing in ({"items": [{"key": "x"}]}, {"items": []}):
+        assert 'data-for="m-load"' in ml.load_reason_html(None, listing, control="m-load"), listing
 
 
 def test_the_empty_folders_next_step_keeps_its_gui_place_one_unit():

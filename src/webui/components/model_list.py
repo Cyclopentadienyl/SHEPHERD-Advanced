@@ -2155,7 +2155,9 @@ def load_reason_html(item: Optional[Mapping[str, Any]],
         notice = (listing or {}).get("notice")
         if notice and not (listing or {}).get("items"):
             return r.phrase_line(notice, control=control)
-        return r.marked_line("neutral", CHOOSE_A_MODEL)
+        # Named by the Load it explains, as every other cause here (checkpoint B's empty walk: on
+        # Models and the Diagnosis drawer this one alone left Load described by nothing).
+        return r.marked_line("neutral", CHOOSE_A_MODEL, control=control)
     if not loadable(item):
         # A file not read, or whose read failed: its state, as its row says
         # it; why is in its details (`facts_html`, Models' detail).
