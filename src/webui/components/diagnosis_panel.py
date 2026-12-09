@@ -142,7 +142,9 @@ from src.webui.exports import download_update, export_dir, file_slug
 from src.webui.components.renderers import summary_list as _summary_list
 from src.webui.components.renderers import short_hex as _short_hex
 from src.webui.components.renderers import STATUS_MARKS as _STATUS_MARKS
+from src.webui.components.renderers import SEP as _SEP
 from src.webui.components.renderers import status_mark as _status_mark
+from src.webui.components.renderers import whole_words as _whole_words
 from src.webui.operator_access import operator_access, refusal_html
 from src.webui.style import FOLD, FOLD_FLOOR, FOLD_ROOM, FOLDED_ATTR, SEG_WHOLE, SIDE, SIDE_SHORT, STACK
 
@@ -909,6 +911,11 @@ def _words(text: str) -> _Piece:
     return _Piece("text", text)
 
 
+#: Between two facts of one value: the shared separator in the drawer (`renderers.SEP`), never a
+#: literal " · " (LR4); " · " in the report's Markdown.
+_SEP_PIECE = _Piece("sep", " · ")
+
+
 def _text(value: Any) -> _Piece:
     """A value from the API as words, on one line."""
     return _Piece("text", _one_line(value))
@@ -928,7 +935,7 @@ def _value_md(value: _Value) -> str:
     """An identity value as the report's Markdown table cell: words escaped
     (`_md_escape`), code in a span (`_md_code`), a digest ``sha256:``-prefixed
     in one (`_md_digest`)."""
-    return "".join(_md_escape(piece.text) if piece.kind == "text"
+    return "".join(_md_escape(piece.text) if piece.kind in ("text", "sep")
                    else _md_digest(piece.text) if piece.kind == "digest"
                    else _md_code(piece.text) for piece in value)
 
@@ -938,7 +945,7 @@ def _value_html(value: _Value) -> str:
     code, a digest as the one digest value (`renderers.fingerprint_value`, 12
     hex, the whole in its title; "This result in full" has its Copy). Every
     piece is escaped, so a value from the API is never markup."""
-    return "".join(_e(piece.text) if piece.kind == "text"
+    return "".join(_e(piece.text) if piece.kind == "text" else _SEP if piece.kind == "sep"
                    else _fingerprint_value(piece.text, what="digest", copy=False)
                    if piece.kind == "digest"
                    else f"<code>{_e(piece.text)}</code>" for piece in value)
@@ -1067,7 +1074,7 @@ def _path_settings_cells(identity: Dict[str, Any]) -> Tuple[str, _Value]:
     pieces: List[_Piece] = []
     for key in _PATH_SETTING_KEYS:
         if pieces:
-            pieces.append(_words(" · "))
+            pieces.append(_SEP_PIECE)
         pieces += [_code(key), _words(" "), _setting(_field(settings, key))]
     return "in effect", tuple(pieces)
 
@@ -1788,8 +1795,11 @@ def results_header_html(result: Optional[Mapping[str, Any]]) -> str:
         right = ""
     else:
         n = len(result.get("candidates") or [])
-        right = (f'<span class="shep-panel-right"><b>{n} candidate{"s" if n != 1 else ""}</b>'
-                 f' · produced {_e(card.hhmmss(_produced_at(result)))}</span>')
+        # Two facts by the shared chain (`renderers.chain_html`: each a unit, the shared
+        # separator), never a literal " · " (LR4); the count stays the strong one (`PAGE_CSS`).
+        right = (f'<span class="shep-panel-right">'
+                 + _chain_html(f'{n} candidate{"s" if n != 1 else ""}',
+                               f"produced {card.hhmmss(_produced_at(result))}") + "</span>")
     return f'<div class="shep-panel-hd"><h2>Diagnosis results</h2>{right}</div>'
 
 
@@ -1882,7 +1892,7 @@ def badge_html(result: Optional[Mapping[str, Any]], state: Mapping[str, Any]) ->
         # its own model, never relabelled, and compared with nothing.
         return (f'<div class="shep-dx-badge-row"><button type="button" class="shep-dx-badge '
                 f'shep-dx-badge-grey" data-key="result">'
-                f'{_status_mark("neutral", f"Produced by {_result_model(result)} · not compared")}'
+                f'{_status_mark("neutral", f"Produced by {_result_model(result)}, not compared")}'
                 f' <span aria-hidden="true">›</span></button>{help_html}</div>')
     return (f'<div class="shep-dx-badge-row"><button type="button" class="shep-dx-badge '
             f'shep-dx-badge-grey" data-key="result">'
@@ -2118,7 +2128,7 @@ def reference_line_html(result: Mapping[str, Any]) -> str:
     if _result_kind(result) != PATIENTS_LIKE_ME or not isinstance(reference, Mapping):
         return ""
     return (f'<p class="shep-dx-kind shep-dx-ref">Reference cohort <b>{_e(reference.get("label"))}'
-            f'</b> · version '
+            f'</b>{_SEP}version '
             + _fingerprint_value(reference.get("version_sha256"), what="version fingerprint",
                                  copy=False) + '</p>')
 
@@ -2208,7 +2218,8 @@ def details_header_html(candidate: Optional[Mapping[str, Any]],
         name = candidate.get("disease_name")
         sub = f'<code>{_e(_clean_disease_id(candidate.get("disease_id")))}</code>'
     return (f'<div class="shep-panel-hd shep-dx-det-hd"><h2><span class="shep-dx-rank">'
-            f'#{_e(candidate.get("rank"))}</span> {_e(name)}</h2>'
+            f'#{_e(candidate.get("rank"))}</span> <span class="shep-dx-det-name">'
+            f'{_whole_words(name)}</span></h2>'
             f'<p class="shep-dx-det-sub">{sub}</p></div>')
 
 
@@ -2243,7 +2254,7 @@ def evidence_html(candidate: Mapping[str, Any], explanations: bool = True) -> st
     if pkg.get("mode") == "direct_path":
         n = len(pkg.get("direct_paths") or [])
         rows += [("Shortest path", _e(_hops(pkg.get("min_path_length")))),
-                 ("Direct paths", f'{n} · <button type="button" class="shep-dx-link" '
+                 ("Direct paths", f'{n}{_SEP}<button type="button" class="shep-dx-link" '
                   'data-key="seg:paths">listed under Paths ›</button>')]
     elif summary:
         parts.append(f'<p class="shep-dx-ev-why">{_e(summary)}</p>')
@@ -2298,7 +2309,7 @@ def explanation_html(candidate: Mapping[str, Any], result: Optional[Mapping[str,
             f'<span class="shep-dx-gene shep-mono">{_e(g)}</span>' for g in genes) + "</span>"))
     paths = _paths(candidate)
     if paths:
-        rows.append(("Direct paths", f'{len(paths)} · <button type="button" class="shep-dx-link" '
+        rows.append(("Direct paths", f'{len(paths)}{_SEP}<button type="button" class="shep-dx-link" '
                      'data-key="seg:paths">listed under Paths ›</button>'))
     return (_summary_list(rows, classes="shep-dx-ev")
             + f'<details class="shep-more shep-dx-written"><summary>{_e(EXPLANATION_FOLD)}'
@@ -2808,12 +2819,19 @@ def cohort_refusal(state: Mapping[str, Any]) -> Optional[str]:
 # =============================================================================
 # The card's outputs, the Run controls
 # =============================================================================
+#: Run Diagnosis' element id: its reason line names it (R-WHY's ``data-for``, `run_controls`).
+RUN_BTN = "shep-dx-run-btn"
+
+
 def run_controls(state: Mapping[str, Any], phase: Any) -> Dict[str, Any]:
     """Run Diagnosis: off while a model change is open, when no model is
     loaded, or when a patients-like-me model has no reference cohort version
     to rank; greyed and not clickable, with the reason as visible text under
     it and a bubble on hover and on keyboard focus (a transparent ⓘ over the
-    button: the shared help control)."""
+    button: the shared help control). The reason line names the button
+    (`renderers.marked_line`'s ``control``), so the shell ties it to the
+    button's ``aria-describedby`` (checkpoint A, the owner's answer 1 (b) of
+    2026-12-09: dimmed with nothing tied to it, the walk's ``adjacency``)."""
     no_cohort = cohort_refusal(state)
     if phase == "loading":
         key, why = "dx-run-loading", RUN_DISABLED_LOADING
@@ -2833,7 +2851,7 @@ def run_controls(state: Mapping[str, Any], phase: Any) -> Dict[str, Any]:
              f'data-help-title="{_e(title)}" aria-label="Why Run Diagnosis is unavailable" '
              f'aria-expanded="false" aria-describedby="{text_id(key)}"></button>')
     return {"run_btn": gr.update(interactive=False), "run_cover": cover,
-            "run_reason": _marked_line("neutral", why)}
+            "run_reason": _marked_line("neutral", why, control=RUN_BTN)}
 
 
 def _run_tuple(state: Mapping[str, Any], phase: Any) -> Tuple[Any, Any, Any]:
@@ -3847,7 +3865,13 @@ def create_diagnosis_tab(ctx: Any) -> None:
                                                      interactive=False, scale=0, min_width=0,
                                                      elem_id="shep-dx-stop-btn",
                                                      elem_classes=[*_STOP_BTN, VIEW_OFF])
-                        change_reason = plain_html("", elem_id="shep-dx-change-why")
+                                # Why the pair is off for a request D8 refuses: the group's last
+                                # item (`shep-beside`), beside Stop while one line holds them,
+                                # else under the pair from its start (the owner's answer 1 (b)
+                                # of 2026-12-09; it stood under the card's actions,
+                                # right-aligned, a page rule of its own).
+                                change_reason = plain_html("", elem_id="shep-dx-change-why",
+                                                           elem_classes=["shep-beside"])
                         # Stop inference asks first, bound to the model shown.
                         with gr.Row(elem_id="shep-dx-stop-row", elem_classes=["shep-dx-stop-row"]):
                             stop_text = plain_html("", elem_id="shep-dx-stop-text")
@@ -3861,12 +3885,19 @@ def create_diagnosis_tab(ctx: Any) -> None:
                         stop_notice = plain_html("", elem_id="shep-dx-stop-notice")
                     with gr.Row(elem_id="shep-dx-run", elem_classes=["shep-dx-run"]):
                         with gr.Column(elem_id="shep-dx-run-wrap", min_width=0, scale=1):
-                            run_btn = gr.Button("▶ Run Diagnosis", variant="primary", size="lg",
-                                                elem_id="shep-dx-run-btn")
-                            run_cover = plain_html("", elem_id="shep-dx-run-cover")
+                            # Run Diagnosis and the ⓘ drawn over it while it is off.
+                            with gr.Column(elem_id="shep-dx-run-at", min_width=0):
+                                run_btn = gr.Button("▶ Run Diagnosis", variant="primary",
+                                                    size="lg", elem_id=RUN_BTN)
+                                run_cover = plain_html("", elem_id="shep-dx-run-cover")
+                            # Why it is off: right after it, under it (`shep-beside`, no line
+                            # while it says nothing), before Clear in reading order (checkpoint
+                            # A, the owner's answer 1 (b): under the row, Clear stood between
+                            # Run and its words).
+                            run_reason = plain_html("", elem_id="shep-dx-run-why",
+                                                    elem_classes=["shep-beside"])
                         gr.ClearButton(components=[phenotype_input, genes_input], value="Clear",
                                        size="lg", elem_id="shep-dx-clear", scale=0, min_width=0)
-                    run_reason = plain_html("", elem_id="shep-dx-run-why")
 
         # --- the drawers (wide: over the columns; narrow: in the page's flow) -
         with gr.Column(visible=False, elem_id="shep-dx-identity",
@@ -4381,6 +4412,13 @@ DX_IN_W = f"clamp({INPUT_MIN}, min(32%, 100% - {RESULTS_MIN} - {DETAILS_MIN} - 3
 #: Top-K's box goes under its key (`PAGE_CSS`). In rem: it grows with the reader's text as the
 #: words and the box do.
 OPTIONS_ONE_LINE = "16rem"
+#: **The stacked fields' two columns** (LR2G-CUT-1, LR4): the HPO terms beside Patient ID and the
+#: options only where each column holds the options on one line (`OPTIONS_ONE_LINE`), with the
+#: grid's 18 px gap (1.125rem): 2 x 16rem + 1.125rem. Under it the fields are one column, in
+#: reading order (at 320 CSS px the two columns were about 115 px each, the options' rows 29 px
+#: wider than their column). The input body is the inline-size container the query reads (its
+#: width, never what it holds; LR-E3).
+FIELDS_TWO_COLUMNS = "33.125rem"
 #: The shared number width's role class (R-WIDTH, `src/webui/style.py`).
 W_NUM = "shep-w-num"
 
@@ -4455,7 +4493,7 @@ PAGE_CSS = f"""
   align-items: center !important; }}
 {_TAB} .shep-dx-card-title {{ white-space: nowrap; }}
 {_TAB} .shep-dx-card-title {{ font-size: var(--shep-label-size); font-weight: var(--shep-label-weight); color: var(--shep-label-color); }}
-{_TAB} .shep-dx-checked {{ font-size: var(--shep-key-size); color: var(--shep-text-2); white-space: nowrap; }}
+{_TAB} .shep-dx-checked {{ font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} button.shep-dx-reread {{ border: 0; background: none; color: var(--shep-accent-text); font-size: var(--shep-body-size); cursor: pointer; padding: 0; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center; min-width: {HIT_TARGET}px; min-height: {HIT_TARGET}px; margin: -4px 0; border-radius: 6px; }}
 {_TAB} .shep-dx-card-bd {{ display: flex; flex-direction: column; gap: 1px; font-size: var(--shep-body-size); line-height: 1.3; }}
@@ -4474,7 +4512,6 @@ PAGE_CSS = f"""
 /* Nothing served: the backend's lead under the state, its whole reason one click away (the
    card's own Details ›, or its cause notice's, `diagnosis_card._serving_html`). */
 {_TAB} .shep-dx-serving .shep-st + .shep-st {{ margin-left: 8px; }}
-{_TAB} .shep-dx-serving .shep-dx-when {{ white-space: nowrap; }}
 {_TAB} .shep-dx-why-more {{ font-size: var(--shep-key-size); }}
 {_TAB} :is(.shep-dx-why-more, .shep-nb-more) > .shep-dx-line {{ margin-top: 2px; color: var(--shep-grey-800); }}
 {_TAB} button.shep-dx-back {{ min-height: 24px; }}
@@ -4485,7 +4522,7 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-card-actions {{ justify-content: space-between !important; align-items: center !important; flex-wrap: wrap !important; gap: 8px !important; margin-top: 2px; }}
 {_TAB} .shep-dx-card-actions > * {{ flex: 0 0 auto !important; width: auto !important; }}
 {_TAB} #shep-dx-details-btn {{ border: 0 !important; background: none !important; box-shadow: none !important; color: var(--shep-accent-text) !important; padding: 0 2px !important; font-weight: 400; }}
-{_TAB} .shep-dx-card-acts {{ margin-left: auto; flex-wrap: nowrap !important; gap: 8px !important; }}
+{_TAB} .shep-dx-card-acts {{ margin-left: auto; max-width: 100%; flex-wrap: wrap !important; gap: 8px !important; }}
 {_TAB} .shep-dx-stop-row {{ flex-wrap: wrap !important; gap: 8px !important; justify-content: flex-end !important; }}
 /* The question's buttons keep their words' width (Gradio gives a scale-0
    button a 0% basis: measured 12 px wide, "Keep serving" over "Stop
@@ -4504,14 +4541,10 @@ PAGE_CSS = f"""
 {_TAB} .shep-dx-stop-row:has(.shep-dx-stop-q) {{ row-gap: 4px !important; }}
 {_TAB} #shep-dx-card:has(> #shep-dx-stop-row .shep-dx-stop-q) > .shep-dx-card-actions {{ display: none !important; }}
 {_TAB} .shep-dx-stop-said, {_TAB} .shep-dx-stop-mem {{ margin: 2px 0 0; font-size: var(--shep-key-size); }}
-/* The card's reasons stand under its actions, at its end edge: on a card wider than the measure (stacked)
-   the reason's box, capped at the measure, keeps that edge too (it stood at the card's start, its words
-   mid-card under no button; the read-only walk at 1080 x 1920 found Change model… with nothing said). */
-{_TAB} .shep-dx-why {{ margin: 2px 0 0 auto; font-size: var(--shep-key-size); color: var(--shep-text-2); text-align: right; }}
-{_TAB} .shep-reason.shep-dx-why {{ justify-content: end; }}
-{_TAB} #shep-dx-run-why .shep-reason {{ margin: 0 16px 8px; }}
-{_TAB} .shep-dx-run {{ padding: 6px 16px !important; gap: 10px !important; flex-wrap: nowrap !important; align-items: stretch !important; }}
-{_TAB} #shep-dx-run-wrap {{ position: relative; gap: 0 !important; }}
+{_TAB} #shep-dx-run-why .shep-reason {{ margin: 0; }}
+{_TAB} .shep-dx-run {{ padding: 6px 16px !important; gap: 10px !important; flex-wrap: nowrap !important; align-items: flex-start !important; }}
+{_TAB} #shep-dx-run-wrap {{ gap: 4px !important; }}
+{_TAB} #shep-dx-run-at {{ position: relative; gap: 0 !important; }}
 {_TAB} #shep-dx-clear {{ flex: 0 0 auto !important; min-width: 84px !important; padding: 0 18px !important; }}
 {_TAB} #shep-dx-run-cover {{ position: absolute !important; inset: 0; pointer-events: none; z-index: 3; }}
 {_TAB} #shep-dx-run-cover .html-container, {_TAB} #shep-dx-run-cover .prose {{ height: 100%; }}
@@ -4519,7 +4552,7 @@ PAGE_CSS = f"""
   border-radius: 8px; background: transparent !important; cursor: not-allowed; pointer-events: auto; color: transparent; }}
 {_TAB} button.shep-i.shep-i-cover::before {{ display: none; }}
 {_TAB} button.shep-i.shep-i-cover:focus-visible {{ outline: 2px solid var(--shep-accent); outline-offset: 2px; }}
-{_TAB} #shep-dx-results-hd .shep-panel-right b {{ color: var(--shep-text); }}
+{_TAB} #shep-dx-results-hd .shep-panel-right > .shep-fact:first-child {{ color: var(--shep-text); font-weight: 600; }}
 {_TAB} .shep-dx-badge-row {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
 {_TAB} button.shep-dx-badge {{ display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 12px;
   border-radius: 8px; border: 1px solid; font: inherit; font-size: var(--shep-body-size); font-weight: 600; cursor: pointer; text-align: left; }}
@@ -4571,7 +4604,12 @@ PAGE_CSS = f"""
 {_TAB} #shep-dx-results-ft:has(#shep-dx-export-csv.hidden) #shep-dx-exports-help {{ display: none !important; }}
 {_TAB} .shep-dx-device {{ margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} .shep-dx-det-hd {{ flex-direction: column; align-items: flex-start !important; gap: 2px !important; }}
-{_TAB} .shep-dx-det-hd h2 {{ display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }}
+/* The candidate's name by the shared text roles (`renderers.whole_words`: a hyphenated word one
+   unit, broken inside a piece only as the last resort, never after a hyphen); the heading no wider
+   than its panel, so the name gives way inside it (it carried `overflow-wrap: anywhere` of its own,
+   which broke "Smith-Lemli-Opitz" after a hyphen like any word: LR4, PLAN R6). */
+{_TAB} .shep-dx-det-hd h2 {{ display: flex; align-items: center; gap: 8px; max-width: 100%; }}
+{_TAB} .shep-dx-det-name {{ min-width: 0; }}
 {_TAB} .shep-dx-rank {{ font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-accent-text); background: var(--shep-accent-50); border: 1px solid var(--shep-accent-100); border-radius: 6px; padding: 1px 7px; }}
 {_TAB} .shep-dx-det-sub {{ margin: 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
 {_TAB} #shep-dx-seg {{ padding: 10px 16px 0 !important; }}
@@ -4684,18 +4722,15 @@ PAGE_CSS = f"""
   {_TAB} #shep-dx-input-bd > #shep-dx-fields {{ flex: 0 1 auto !important; min-height: 0; {FOLD_FLOOR}: {FIELDS_FLOOR}px; overflow: auto; flex-wrap: nowrap !important; }}
   {_TAB} #shep-dx-fields > *, {_TAB} #shep-dx-side > * {{ flex-shrink: 0 !important; }}
   /* The card folded (OPS-FIX-N1; `style.FOLD`): its long identity is in Details ›; the serving
-     state with the data's chips, the task's model name and its run, on one line (beside the name
-     where both fit; its whole words in its title), stay, with Details ›, Change model… and Stop
-     inference. Its lines that say nothing now (no refusal, no Stop question, no stop notice) take
+     state with the data's chips, the task's model name and its run (beside the name where both
+     fit, its facts whole units that wrap, never cut to one line with an ellipsis: LR4, the fold
+     undid the shared fact unit), stay, with Details ›, Change model… and Stop inference. Its lines that say nothing now (no refusal, no Stop question, no stop notice) take
      no gap. */
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-card-bd {{ flex-flow: row wrap; column-gap: 6px; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-card-bd > * {{ flex: 1 1 100%; min-width: 0; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-card-bd > .shep-dx-name {{ flex: 0 1 auto; }}
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-card-bd > .shep-dx-sub {{ flex: 1 1 8em; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; }}
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-sub .shep-fact {{ display: inline; }}
+  {_TAB} #shep-dx-card[{FOLDED_ATTR}] .shep-dx-card-bd > .shep-dx-sub {{ flex: 1 1 8em; }}
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] > .shep-dx-card-actions {{ row-gap: 4px !important; margin-top: 0; }}
-  {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-change-why:not(:has(.shep-dx-why, .shep-nb)),
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-row:not(:has(.shep-dx-stop-q, .shep-dx-why, .shep-nb, button:not(.{VIEW_OFF}))),
   {_TAB} #shep-dx-card[{FOLDED_ATTR}] > #shep-dx-stop-notice:not(:has(.shep-dx-stop-said, .shep-dx-stop-mem, .shep-dx-why, .shep-nb)) {{
     display: none !important; }}
@@ -4734,8 +4769,13 @@ PAGE_CSS = f"""
     grid-auto-flow: row dense; align-content: start; }}
   {_TAB} .shep-dx-fields > :not(#shep-dx-side) {{ grid-column: 1; }}
   {_TAB} .shep-dx-fields > #shep-dx-side {{ grid-column: 2; grid-row: 1 / span 2; align-self: start; }}
+  {_TAB} #shep-dx-input-bd {{ container: dx-fields / inline-size; }}
   {_TAB} #shep-dx-change .shep-model-body {{ flex-direction: column !important; }}
   {_TAB} #shep-dx-change .shep-model-body > * {{ width: 100% !important; flex: none !important; }}
+}}
+@container dx-fields (width < {FIELDS_TWO_COLUMNS}) {{
+  {_TAB} .shep-dx-fields {{ grid-template-columns: minmax(0, 1fr); }}
+  {_TAB} .shep-dx-fields > #shep-dx-side {{ grid-column: 1; grid-row: auto; }}
 }}
 """
 

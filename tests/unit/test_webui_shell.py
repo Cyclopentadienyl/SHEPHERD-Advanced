@@ -3753,7 +3753,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, FACTS = __FACTS_JS__, VIEW
     await page.addInitScript(LOOK_JS);
     await page.goto(process.argv[2], { waitUntil: 'load' });
     // The card read: Change model… usable, or locked with its reason beside it.
-    await page.waitForSelector('#shep-dx-change-btn:not([disabled]), #shep-dx-change-why .shep-dx-why',
+    await page.waitForSelector('#shep-dx-change-btn:not([disabled]), #shep-dx-change-why .shep-reason',
                                { timeout: 60000 });
     await page.waitForFunction(() => window.__shepQueue.idle(), null, { timeout: 60000 });
     let release = null;
@@ -3764,7 +3764,7 @@ const QUEUE_JS = __QUEUE_JS__, LOOK_JS = __LOOK_JS__, FACTS = __FACTS_JS__, VIEW
       return !!tracker && /\d\.\ds/.test(tracker.textContent); }, null, { timeout: 30000 });
     const facts = await page.evaluate(FACTS);
     const block = await page.evaluate(() => {
-      const why = document.getElementById('shep-dx-change-why'), own = why.querySelector('.shep-dx-why');
+      const why = document.getElementById('shep-dx-change-why'), own = why.querySelector('.shep-reason');
       return { text: why.innerText.trim(), own: own ? own.innerText.trim() : '' }; });
     release();
     await page.unroute('**/run/predict');

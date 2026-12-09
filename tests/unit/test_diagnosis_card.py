@@ -67,14 +67,24 @@ NOW = datetime(2026, 10, 20, 10, 14, 5)
 pytestmark = pytest.mark.usefixtures("utc_clock")
 
 
-def _sub(line: str, *, title: str = "") -> str:
-    """The card's run line as drawn: its whole words in its title, each fact
-    of its " · " chain one unit (`renderers.chain_html`, L7 SW-LK7)."""
+def _sub_facts(body: str) -> list:
+    """The facts the card's run line draws, as the reader reads them (each fact's unit, its
+    words without markup)."""
+    import html as html_lib
+
+    line = re.search(r'<p class="shep-dx-line shep-dx-sub">(.*?)</p>', body, re.S).group(1)
+    return [" ".join(html_lib.unescape(re.sub(r"<[^>]+>", "", fact)).split())
+            for fact in re.findall(r'<span class="shep-fact">(.*?)</span>(?:<span class="shep-sep"|$)', line, re.S)]
+
+
+def _sub(line: str) -> str:
+    """The card's run line as drawn: each fact of its " · " chain one unit
+    (`renderers.chain_html`, L7 SW-LK7), no title (LR4: nothing of it is cut,
+    folded too)."""
     import html as html_lib
 
     facts = html_lib.unescape(line).split(" · ")
-    return (f'<p class="shep-dx-line shep-dx-sub" title="{title or line}">'
-            f'{r.chain_html(*facts)}</p>')
+    return f'<p class="shep-dx-line shep-dx-sub">{r.chain_html(*facts)}</p>'
 
 
 @pytest.fixture(scope="module")
@@ -281,13 +291,12 @@ def test_a_read_only_request_opens_no_checkpoint_and_is_told_why(root, no_checkp
     assert "🔒" not in body
     assert card.change_button(state)["interactive"] is False
     assert card.change_button(state)["value"].startswith("🔒 ")
-    # The shared reason line (the sweep's L7 check, C5): the lock in a column of its own,
-    # then R-WHY's d8 phrase for the controls it dims (the D8 chip says the condition, once).
-    from src.webui.components.chips import operator_only
-
-    assert card.change_reason_html(state) == (
-        '<p class="shep-reason shep-dx-why"><span aria-hidden="true">🔒</span><span>'
-        f'{operator_only(control=card.CHANGE_CONTROLS)}</span></p>')
+    # The shared lock line (`renderers.phrase_line`, LR4: no line built by the card): the lock
+    # in a column of its own, then R-WHY's d8 phrase for the controls it dims (the D8 chip says
+    # the condition, once).
+    assert card.change_reason_html(state) == r.phrase_line("d8", control=card.CHANGE_CONTROLS,
+                                                           lock=True)
+    assert "Operator controls only" in card.change_reason_html(state)
     assert "request not local" not in card.change_reason_html(state)
 
 
@@ -892,7 +901,8 @@ def test_one_file_reads_the_same_completed_epochs_on_every_page(root):
         assert _sub(line) in body
         lost = _bundle_status(root, "disease_task", served=False)
         lost["checkpoint_meta"] = {**lost["checkpoint_meta"], **meta}
-        assert f'title="Checkpoint · {words} · ' in card.body_html(_state(root, status=lost))
+        lost_body = card.body_html(_state(root, status=lost))
+        assert r.chain_html("Checkpoint", words) in r.chain_html(*_sub_facts(lost_body))
         # The same file as the lists give it to the other pages.
         item = {"workspace": "demo", "architecture": "gatv2", "run": BUNDLE_RUN,
                 "filename": "last.pt", "sha256": "c" * 64, "checkpoint_kind": "training_state",
@@ -1083,7 +1093,7 @@ def test_each_state_shows_its_words_and_the_backend_s_lead_escaped(root):
     # When, beside the state word, in the dashboard's one clock form; the
     # backend's lead under it as it is (review of B4, finding 2).
     assert (r.status_mark("neutral", "Stopped", as_chip=True)
-            + ' <span class="shep-dx-when">at 10:15:00 UTC</span></p>') in body
+            + f' <span class="shep-dx-when">{r.bound_html("at 10:15:00 UTC")}</span></p>') in body
     assert ('<p class="shep-dx-line shep-dx-reason">By &lt;img src=x onerror=alert(1)&gt;</p>'
             in body)
     assert "&lt;b&gt;x&lt;/b&gt;" in body and "<img" not in body and "<b>x" not in body
@@ -1102,7 +1112,7 @@ def test_each_state_shows_its_words_and_the_backend_s_lead_escaped(root):
     # The time is the refusal's, beside its state: never after the backend's
     # sentence, where it read as when to load again.
     assert (r.status_mark("error", "Load refused", as_chip=True)
-            + ' <span class="shep-dx-when">at 10:16:00 UTC</span></p>') in body
+            + f' <span class="shep-dx-when">{r.bound_html("at 10:16:00 UTC")}</span></p>') in body
     assert f'<p class="shep-dx-line shep-dx-reason">{r.e(holder)}</p>' in body
     visible = re.sub(r"<details.*?</details>", "", body, flags=re.S)
     assert "ended (10:16:00 UTC)" not in body and visible.count("10:16:00") == 1
