@@ -2242,7 +2242,7 @@ class ListDrawing(NamedTuple):
 def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
                  show_older: Any = False, view: Any = None, search: Any = "",
                  fold: Any = None, said: Any = None,
-                 load_id: Optional[str] = None, shared_with: Optional[str] = None) -> ListDrawing:
+                 load_id: Optional[str] = None, shared_with: str | None = None) -> ListDrawing:
     """**Everything the list shows, from one state** (G07; the review of
     00258f4, SL-R1): the rows, the count, and what describes the selection
     (the facts, Load, its reason, the note), all from the same listing,
@@ -3878,7 +3878,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
                       view: Optional[Mapping[str, Any]] = None,
                       aside: Optional[Callable[[], Any]] = None,
-                      shared_with: Optional[str] = None,
+                      shared_with: str | None = None,
                       ) -> ModelList:
     """Build the shared list in the current layout context and wire its events.
 
