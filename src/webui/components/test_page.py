@@ -1242,7 +1242,7 @@ def _row_names(runs: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
     def name(run: Mapping[str, Any], level: int) -> str:
         run_id = str(run["run_id"])
         when = (run_time(run_id, seconds=True) if level else None) or run.get("when") or run_id
-        return f"{when} · run …{run_id[-8:]}" if level > 1 else str(when)
+        return f"{when} · run …{run_id.rpartition('-')[2]}" if level > 1 else str(when)
 
     return r.distinct_names({str(run["run_id"]): run for run in runs}, name)
 
@@ -1382,7 +1382,7 @@ def reports_html(reports: Mapping[str, Any], selected: Optional[str], *,
         current = ' aria-current="true"' if on else ""
         rows.append(
             f'<tr class="{classes}" data-key="{e(run_id)}" tabindex="0"{current}>'
-            f'<td class="shep-test-rep-name">{e(names[str(run_id)])}</td>'
+            f'<td class="shep-test-rep-name">{r.bound_html(names[str(run_id)])}</td>'
             f'<td>{_model_cell(digest, models, selection, words, prefix=not recorded)}</td>'
             f'<td>{_row_mode(run)}</td><td>{_row_chip(run)}</td></tr>')
     entries = [row for row in rows if row]
@@ -1494,8 +1494,8 @@ def model_html(page: Mapping[str, Any], models: Mapping[str, Any], key: Optional
         # The instruction is Start's reason, said once (NEW-test-1, RJ-61b).
         return ""
     if item.get("problem") or not r.is_digest(item.get("sha256")):
-        return _reason_html(f"{item.get('filename')}: {r.unreadable_words(item)} · cannot be "
-                            f"tested ({redact(item.get('problem') or 'no digest was read', roots)})")
+        return _reason_html(f"{item.get('filename')}: {r.unreadable_words(item)}. It cannot be "
+                            f"tested ({redact(item.get('problem') or 'no digest was read', roots)}).")
     rows = [("Model", e(r.model_kind_text(item))),
             ("File", r.ident_html(item.get("filename"))),
             ("Validation", e(r.validation_value(r.validation_figure(item),
@@ -1595,8 +1595,8 @@ def fixed_html(page: Mapping[str, Any]) -> str:
     else:
         value = device.get("value") or "auto"
         shown = (f"<code>{e(value)}</code>" + (" (requires CUDA)" if value == "auto" else ""))
-    return r.summary_list([("Batch size", f"{BATCH_SIZE_SHOWN} · fixed by the server"),
-                           ("Device", f"{shown} · fixed by the server")],
+    return r.summary_list([("Batch size", f"{BATCH_SIZE_SHOWN}{r.SEP}fixed by the server"),
+                           ("Device", f"{shown}{r.SEP}fixed by the server")],
                           helps={"Batch size": ("test-batch", "Batch size"),
                                  "Device": ("test-device", "Device")},
                           classes=r.FIELD_ROWS)
@@ -2518,7 +2518,7 @@ def register_selected(page: Mapping[str, Any], reports: Mapping[str, Any],
             measured = manifest["artifact_digests"]["checkpoint"]
             raise ValueError(
                 f"No checkpoint the server lists ({where}) holds the weights this report "
-                f"measured (model {measured[:12]}…), so where its ledger goes cannot be found "
+                f"measured (model {r.short_hex(measured)}), so where its ledger goes cannot be found "
                 "from the server's lists. A checkpoint moved since the run can be registered "
                 "on the machine with scripts/record_evaluation.py --report … --checkpoint ….")
         return place.path
@@ -3409,12 +3409,10 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-checks, {_PAGE} .shep-test-checks > .form {{ gap: 4px 18px !important; flex-wrap: wrap !important; }}
 {_PAGE} .shep-test-checks > .form {{ background: none !important; border: 0 !important; box-shadow: none !important; }}
 {_PAGE} .shep-test-checks > .form > .block {{ flex: 0 0 auto !important; min-width: 0 !important; width: auto !important; margin: 0 !important; }}
-{_PAGE} .shep-test-checks label > span {{ white-space: nowrap; }}
 {_PAGE} .shep-test-replist {{ padding: var(--shep-space-3) var(--shep-inset) 0; }}
 {_PAGE} .shep-test-repwrap {{ margin: 0 !important; overflow: visible; }}
 {_PAGE} .shep-test-reps th {{ position: static; }}
 {_PAGE} .shep-test-reps td {{ padding: 7px 10px; overflow-wrap: anywhere; }}
-{_PAGE} .shep-test-reps td.shep-test-rep-name {{ white-space: nowrap; }}
 {_PAGE} .shep-test-reps tr[aria-disabled="true"] td {{ cursor: default; background: var(--shep-panel-2); }}
 {_PAGE} .shep-test-res-hd {{ display: flex; align-items: baseline; gap: 10px; }}
 {_PAGE} .shep-test-res-hd h3 {{ margin: 0; font-size: var(--shep-body-size); font-weight: 600; }}
@@ -3423,7 +3421,7 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-job {{ border: 1px solid var(--shep-border); border-radius: 10px; background: var(--shep-panel-2); padding: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }}
 {_PAGE} .shep-test-job-top {{ align-items: center !important; }}
 {_PAGE} #shep-test-job-head {{ --shep-grp-basis: 12rem; min-width: 0; }}
-{_PAGE} #shep-test-cancel {{ flex: none !important; white-space: nowrap; }}
+{_PAGE} #shep-test-cancel {{ flex: none !important; }}
 {_PAGE} .shep-test-job-hd {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
 {_PAGE} .shep-test-job-hd h3, {_PAGE} .shep-test-job-title {{ margin: 0; font-size: var(--shep-body-size); font-weight: 600; }}
 {_PAGE} .shep-test-job-title {{ padding: 10px 14px 4px; }}

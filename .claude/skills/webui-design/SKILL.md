@@ -137,7 +137,9 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   room is the pass's on every frame. LR3b moves Results and Compare onto the forms; until then Compare's box is
   height-capped inside the detail's region (`models_page.py:2557, 2628`), read by the pass as the region form, with
   a cue and observers of its own (`results_segment.py:1435-1476`) beside the shared cue, and Results keeps its page's
-  shade (`models_page.py:2499-2502`) under the shared cue.)*
+  shade (`models_page.py:2499-2502`) under the shared cue.)* *(2026-12-09, LR4p1, S5: a region that scrolls
+  with no plain focus stop of its own is one too, named by its region (`shell.py` `regionStop`), so the keyboard
+  reaches what it holds; a page adds no `tabindex` of its own.)*
 - **A region that scrolls ends in a cue over words** (R-CUE, the owner's D4 of 2026-11-24; `shell.py` `fadeAt()`,
   `recut`): its fade, at most about one and a half of the region's lines, is drawn only where it draws the last text
   or value line out (the edge cuts the line, or the line's foot lies in the fade's lower half), a line shown by half
