@@ -1746,3 +1746,16 @@ lane's `evidence/lrfix/` (PROGRESS.md, logs, tools).
 **The review of the fix** (Codex, the same day: NOT READY): LOCATE-1 (P1) and PROOF-1 (P2) fixed as in the first row (`cf66841`); WALK-1 (P2) recorded: the walk keeps the reader's mouse click, and a keyboard reader's Tab to a row gets the browser's focus scroll, the focused row clear of the header by its scroll margin and the page's hold released (classified a reader's scroll, no test); RUNS-1 (P3): the tree's related browser tests run once on the fix (`test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser`, `test_the_tree_folds_searches_filters_and_keeps_the_selection_in_a_browser`, `test_the_family_graph_in_a_browser`: 3 passed); PILL-1 (P3) as in the second row (`f6df33a`); DOC-1 (P3): these notes state the scroll rule's order and what it leaves, and the lane's PROGRESS is in time order.
 
 **The recheck** (2026-12-09, `1301e54`): choosing a row already whole in view had moved the list 4 to 36 px under the pointer (CHOICE-JUMP-1, P1, in a third of the recheck's own cases to clear a fold behind the header, so its suggested "unless a control is covered" would have kept the largest jumps), and now a chosen row standing whole between the header's edge and the foot's room keeps the reader's scroll and its hold places it only once the region's settling cuts it (`test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll`, a stand-in tree: fails on `6412f5e`, passes on the fix), the hold's release has a test that fails on a hold deaf to a reader's pointer (HOLD-PROOF-1, P2: `test_the_trees_hold_lets_go_at_the_readers_first_act_in_its_region`), the walk regression owes (1) and (2) at a reader's choice, the Models pin `"focusin" not in js` (failing since `cf66841`) checks what it meant, HOLD-RACE-1, COST-1 and ORACLE-SCOPE-1 (P3) stay as the recheck records them, and the affected browser tests (8 passed) and the [configured] page walk once (`6412f5e`'s 78 lines, none new) ran on it.
+
+## LR4m: the owner's answers on the pilot pages (`wt/lr4m`, 2026-12-09)
+
+From `9106553`. Evidence in `evidence/lr4m/` (PROGRESS.md, logs). The gate lines this lane's pages had:
+
+| Line | Before | After |
+| --- | --- | --- |
+| A6, Training first use: Start and Continue…'s words come before them (the facts slot's notice) | `adjacency` at 1850 × 960, 1280 × 720, 1100 × 1050 (the gate's new reading; the old one passed it as `reason-place`) | none: the phrase after both, once |
+| A3, Models read-only: Export with its workspace…'s words are Load's, before it | `adjacency` at 1850 × 960 and 1280 × 720 | none: Export's own D8 phrase after it |
+| X1 / EXEMPT-1, Results in DejaVu Sans at 1280 × 720: rows nameless sideways | the name cell half its frame or more, unpinned | the note wraps; the column pinned (static page at the detail's width) |
+| Compare read down: the result heads scroll away with the frame's top | heads out of view at the frame's middle | heads at the region's top (static page, four results) |
+
+EXEMPT-1 is retired. Not rerun on the real page: the walk at T1_results and C1_compare; checkpoint B's run takes them.

@@ -3277,7 +3277,7 @@ _TREE_HEAD_JS = r"""() => [...document.querySelectorAll('table.shep-mtree')].fil
     const edge = top + (parseFloat(ts.top) || 0) + th.getBoundingClientRect().height;
     const words = (e) => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 40);
     const read = () => {
-      const b = row.getBoundingClientRect(), under = [], cut = [];
+      const b = row.getBoundingClientRect(), under = [];
       for (const tr of t.querySelectorAll(':scope > tbody > tr')) {
         const r = tr.getBoundingClientRect();
         if (!r.height || r.bottom <= top || r.top >= edge) { continue; }
@@ -3285,21 +3285,12 @@ _TREE_HEAD_JS = r"""() => [...document.querySelectorAll('table.shep-mtree')].fil
           const q = c.getBoundingClientRect();
           if (q.height && q.bottom > top + 0.5 && q.top < edge - 0.5) { under.push(`${c.className} "${c.getAttribute('aria-label') || words(c)}"`); }
         }
-        const walk = document.createTreeWalker(tr, NodeFilter.SHOW_TEXT);
-        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-          if (!n.textContent.trim()) { continue; }
-          const range = document.createRange();
-          range.selectNodeContents(n);
-          for (const q of range.getClientRects()) {
-            if (q.height && q.top < edge - 0.5 && q.bottom > edge + 0.5) { cut.push(words(n)); }
-          }
-        }
       }
       const shown = Math.max(0, Math.min(b.bottom, foot) - Math.max(b.top, edge));
-      return { hidden: Math.round(Math.max(0, b.height - shown - 0.5)), shown: Math.round(shown), under, cut };
+      return { hidden: Math.round(Math.max(0, b.height - shown - 0.5)), shown: Math.round(shown), under };
     };
     const at = reg.scrollTop, here = read();
-    const cost = (m) => [m.under.length, m.hidden, m.cut.length];
+    const cost = (m) => [m.under.length, m.hidden];
     const less = (x, y) => { const i = x.findIndex((v, k) => v !== y[k]); return i >= 0 && x[i] < y[i]; };
     let best = null;
     for (let p = 0; p <= max; p++) {
@@ -3327,12 +3318,11 @@ def test_nothing_sticky_covers_a_model_trees_control_where_the_page_leaves_it(ui
     enough to cut Models' last row at its region's foot, that row chosen by a reader's click on its
     part in view (the tree then scrolls to show it): in every tree whose region
     scrolls, no position the region has covers fewer controls with the header, nor then shows
-    more of the located row (whole wherever a position keeps it whole with no control covered),
-    nor then, the row not chosen, cuts fewer lines of words with the header's edge (a row the
-    reader chooses where it stands whole keeps their scroll, its cuts theirs: the recheck's
-    CHOICE-JUMP-1, 2026-12-09, `test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll`);
+    more of the located row (whole wherever a position keeps it whole with no control covered);
     some of the located row is in view; at a stop where a position covers no control, the walk's
-    overlap rule finds nothing."""
+    overlap rule finds nothing. A line of words the header's edge cuts is an ordinary scroll's
+    and no cost (checkpoint A's answers, Codex's point (ii), 2026-12-09: the page no longer moves
+    the region so that no line is cut)."""
     from tests.fixtures.browser import layout_problems, walk_ui
 
     foot_pick = {"click": "#shep-models-research-search-lbl", "shown": "#shep-models-research-search",
@@ -3349,10 +3339,7 @@ def test_nothing_sticky_covers_a_model_trees_control_where_the_page_leaves_it(ui
         where = (s["size"], s["page"], s.get("open"), s.get("picked"))
         for tree in s["extra"]:
             if tree["scrolls"]:
-                # A row the reader chose keeps their scroll where it stands whole (CHOICE-JUMP-1):
-                # the header's edge across words is then the reader's, not the page's.
-                owed = 2 if tree["chosen"] else 3
-                assert tree["cost"][:owed] == tree["best"]["cost"][:owed], (where, tree)
+                assert tree["cost"] == tree["best"]["cost"], (where, tree)
                 assert tree["shown"] > 0, (where, tree)
         if s.get("open") == foot_pick["shown"]:
             assert any(t["scrolls"] and t["chosen"] and t["last"] for t in s["extra"]), (where, s["extra"])
