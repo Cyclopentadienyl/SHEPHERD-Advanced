@@ -1327,11 +1327,15 @@ def test_a_read_only_fine_tune_poll_never_lists_checkpoints(spies, monkeypatch):
     monkeypatch.setattr(training_manager, "get_status", lambda: ended)
     monkeypatch.setattr(tc, "workspace_of_run", lambda run_dir: "w")
     monkeypatch.setattr(tc, "gpu_view", lambda *a, **k: None)
-    card, *_rest, cache = fp._poll(fp.PAGE, {}, {}, gradio_request())
-    assert spies == [] and "not shown: reading the checkpoints is an operator control" in card
+    # The poll's last output is the page's job marks (LR4 P1: Fine-tune's children on
+    # `notify.away_notices`), the session's record just before it.
+    card, *_rest, cache, _marks = fp._poll(fp.PAGE, {}, {}, gradio_request())
+    # The shared lock line (`renderers.phrase_line`; LR4 P1 retired the hand-built lock lines):
+    # the lock, "Not shown:" and D8's phrase.
+    assert spies == [] and "Not shown: " in card and 'data-why="d8"' in card and LOCK in card
     assert cache.get("products") is None
     operator_mode(monkeypatch)
-    card, *_rest, cache = fp._poll(fp.PAGE, {}, {}, gradio_request())
+    card, *_rest, cache, _marks = fp._poll(fp.PAGE, {}, {}, gradio_request())
     assert spies == ["list_checkpoints"] and "selection not recorded in its saved files" in card
     # Read once per child ending: the next tick takes the session's record.
     fp._poll(fp.PAGE, {}, cache, gradio_request())

@@ -4025,11 +4025,12 @@ def test_the_field_rows_share_one_class_and_two_tokens(built):
     carry the one field-row class; their own alignment patches are gone; a
     dense form's blocks (the shared `shep-form-dense`: Training's parameters
     and its drawer, Fine-tune's form) set the row's padding token with their
-    padding (one value, never two that drift). Test's Run row is a bar of
-    whole groups since the sweep (L3): its select and ↻ are that bar's one
-    group, and that group is the field row; Diagnosis' Task segment keeps
-    the aside class beside a whole-label one (P2). Both are read from the
-    built page, not from their source's words."""
+    padding (one value, never two that drift). Fine-tune's base picker and
+    Test's Run are the one Run → Checkpoint row since LR4 (P1,
+    `model_list.pair_row`): its two selects and its reload in one field row;
+    Diagnosis' Task segment keeps the aside class beside a whole-label one
+    (P2). Both are read from the built page, not from their source's
+    words."""
     from src.webui.components import finetune_page, model_list, test_page, training_console
     from src.webui.style import SHELL_CSS
 
@@ -4040,7 +4041,6 @@ def test_the_field_rows_share_one_class_and_two_tokens(built):
     assert "min-height: var(--shep-field-box-h) !important" in button
     assert "height: auto !important" in button
     assert "margin: 0 0 var(--shep-field-pad-b) !important" in button
-    assert '"shep-ft-parent-row", "shep-field-row"' in Path(finetune_page.__file__).read_text()
     demo, _ctx = built
     by_id = {getattr(b, "elem_id", None): b for b in demo.blocks.values()}
 
@@ -4050,10 +4050,13 @@ def test_the_field_rows_share_one_class_and_two_tokens(built):
             block = block.parent
         return block
 
-    run_row = row_of(by_id["shep-test-model-run"])
-    assert row_of(by_id["shep-test-model-reload"]) is run_row
-    assert {"shep-field-row", "shep-grp"} <= set(run_row.elem_classes or [])
-    assert "shep-bar" in (run_row.parent.elem_classes or [])
+    # Fine-tune's base picker and Test's Run: the one Run → Checkpoint row (LR4, P1's as-built
+    # note: `model_list.pair_row`), its selects and reload in that one field row.
+    for run, checkpoint, reload in (("ft_run", "ft_checkpoint", "ft_refresh"),
+                                    ("shep-test-model-run", "shep-test-model", "shep-test-model-reload")):
+        pair = row_of(by_id[run])
+        assert row_of(by_id[checkpoint]) is pair and row_of(by_id[reload]) is pair, run
+        assert {"shep-field-row", model_list.PAIR_ROW} <= set(pair.elem_classes or []), run
     assert '"shep-train-parent-row", "shep-field-row"' in Path(training_console.__file__).read_text()
     assert '["shep-field-row"] if chosen.layout == "drawer"' in Path(model_list.__file__).read_text()
     # The Diagnosis Load drawer's head: its Task segment stands in the shared
@@ -5913,7 +5916,9 @@ def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
     painted, so what it measures never depends on what it set; a choice group
     is a fieldset block that is not a segmented control, its options on one
     line for the measure alone; a bar's group (LR2c) is read as the browser
-    wrapped it with its mark off."""
+    wrapped its controls with its mark off, its words after them
+    (``shep-beside``) not counted (LR4, P2's as-built note: a phrase under its
+    actions is the declared form, never a stack; the owner's answer 1 (b))."""
     head = shell.SHELL_HEAD
     fits = head[head.index("function fits()"):head.index("var FOLD = ")]
     assert fits.count("removeAttribute(NARROW)") == 3 and fits.count("setAttribute(NARROW, '')") == 3
@@ -5929,7 +5934,8 @@ def test_the_fit_pass_measures_each_box_with_its_own_mark_off():
     # LR2c: a bar's group whose items the browser wrapped, read with its mark off, then marked.
     assert "var GROUP = '.shep-bar > .shep-grp:not(.shep-grp-wrap)';" in head
     groups = fits[fits.index("var bars = document.querySelectorAll(GROUP);"):]
-    off, measure, back = (groups.index("grp.removeAttribute(NARROW)"), groups.index("rowsOf(grp) > 1"),
+    off, measure, back = (groups.index("grp.removeAttribute(NARROW)"),
+                          groups.index("rowsOf(grp, '.shep-beside') > 1"),
                           groups.index("grp.setAttribute(NARROW, '')"))
     assert off < measure < back
     assert "':scope > .wrap:has(> label)'" in fits

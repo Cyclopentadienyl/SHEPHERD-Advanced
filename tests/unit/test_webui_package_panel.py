@@ -957,7 +957,10 @@ def test_where_measured_names_the_package_in_its_pieces_and_escapes_it():
     measured = {"where": "another_server", "package": f"p{HOSTILE}", "imported_at": "bad"}
     line = r.measured_html(measured, package=True)
     assert _plain(line).startswith("Measured on another server · package p") and HOSTILE not in line
-    assert '<span class="shep-nowrap">Measured on another server</span>' in line
+    # The sentence wraps at its spaces (checkpoint A's answers, EXEMPT-1 (b): in Results' name
+    # cell it never widens the column); the package after one separator, a unit of its own.
+    assert line.startswith(f'<p class="shep-measured">{r.MEASURED_ELSEWHERE}{r.SEP}')
+    assert "shep-nowrap" not in line
     assert _plain(r.measured_html(measured, row=True)).startswith("On another server: package p")
     assert "imported" not in _plain(r.measured_html(measured, row=True))
     assert _plain(r.measured_html(measured)) == "Measured on another server"
