@@ -652,9 +652,12 @@ it), the page's job state holding what matters (R1-TL-7).)*
 renderer (they are no gate items of their own): no page calls `gr.Info`, `gr.Warning`, `gr.Success` or `gr.Error` itself
 (a test over `src/webui`), and the level map (Success and Info on the shared default, 10 s today; Warning and Error
 `None`, never 0). Gate findings, in the skill's §12 kinds: escaping (`<img src=x onerror=…>` comes out literal); no
-exception text in any toast and `show_error` off; after each toast-raising act neither the raising control, the focused
-control nor a header chip is under `.toast-wrap` (`elementsFromPoint`) and focus has not moved; the close button reached
-and worked by keyboard; the toast announced (`role=status`); a poll, a refresh, a redraw or a return to a page raising
+exception text in any toast and `show_error` off; after each toast-raising act the focused control never entirely
+hidden under `.toast-wrap` (`elementsFromPoint` over a grid of its points; *2026-12-09, the owner's toast rule
+(§7, checkpoint A answered): a toast over the raising control, a header chip or other content is no defect, and
+"neither the raising control, the focused control nor a header chip under it" is withdrawn*) and focus has not moved;
+the close button reached and worked by keyboard; the toast announced (Error and Warning `role=alert`, Success and
+Info `role=status`); a poll, a refresh, a redraw or a return to a page raising
 no old event, and the first read raising none; closing a Warning or an Error leaving the job record and the page's state
 as they were; a walk that ignores toasts still finding every must-know fact as a read-only viewer. Visual review:
 wording, position, look, and how a toast and its page divide the content. **Evidence a delivery carries** (LR-S): a

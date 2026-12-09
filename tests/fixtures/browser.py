@@ -2773,12 +2773,13 @@ LOOK_JS = r"""
     reflowEl = null;
     return out;
   };
-  /* **Toasts** (§6 of the PLAN; the skill's §9a): their checks (a must-know fact only in a toast,
-     a toast taking focus or covering what is in use, an old event raised again by a poll, a
-     refresh or the first read, a toast's text unsafe) wait for LR2b's one shared toast entry
-     point, which does not exist at this head. TODO(LR2b): read the entry point's toasts here and
-     give each check its class (`review.RULES`). Until then the page's toasts are read only by
-     `unsafe` (their words) and the focus walk (what they cover). */
+  /* **Toasts** (§6 of the PLAN; the skill's §9a; the owner's toast rule of 2026-12-09): the walk's
+     checks are the focused control never entirely hidden under a toast (the focus walk's
+     `focus-covered`; a toast over part of it, or over words, a heading, a row or a chart, is no
+     finding) and no internal information in a toast's words (`unsafe`, which reads the page's
+     text, the toasts' included). Closed by the keyboard, raised once and never taking the focus
+     are read where a toast is raised on purpose (`tests/unit/test_webui_notify.py`), a walk's
+     stops raising none of their own. */
   const toastFacts = () => null;
   /* What one window of the page shows: no sideways page scroll, its scroll
      regions, its text, its fields, its labels, its stage hint, its choices, and
@@ -2863,20 +2864,27 @@ LOOK_JS = r"""
       if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) {
         covered.push(what + ' out of view'); continue;
       }
+      // A toast floats over the page on purpose (the owner's toast rule of 2026-12-09, PLAN §7): over
+      // part of the focused control it is no finding; the control entirely hidden under toasts is
+      // (WCAG 2.4.11, the shell steps the toasts aside then), read at the nine points below.
+      const TOAST = '.toast-wrap';
       const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((e) => !passing(e, c));
-      if (top && !c.contains(top) && !top.contains(c)) { covered.push(what + ' under ' + named(top)); }
+      if (top && !c.contains(top) && !top.contains(c) && !top.closest(TOAST)) { covered.push(what + ' under ' + named(top)); }
       // Anything sticky or fixed over any part of it in view (LR1d; the skill's §2), read at nine
       // points of that part: the box drawn there first, or a box it is in, is sticky or fixed
       // and does not hold the control.
       const v = viewPart(c, r);
+      let toasted = 0;
       for (const [fx, fy] of [[0.1, 0.15], [0.5, 0.15], [0.9, 0.15], [0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.1, 0.85], [0.5, 0.85], [0.9, 0.85]]) {
         if (v.width < 1 || v.height < 1) { break; }
         const t = document.elementsFromPoint(v.left + fx * v.width, v.top + fy * v.height).find((e) => !passing(e, c));
         if (!t || c.contains(t) || t.contains(c)) { continue; }
+        if (t.closest(TOAST)) { toasted += 1; continue; }
         let k = t;
         while (k && k !== document.body && !(/^(sticky|fixed)$/.test(getComputedStyle(k).position) && !k.contains(c))) { k = k.parentElement; }
         if (k && k !== document.body) { sticky.push(`${what} under the ${getComputedStyle(k).position} ${named(k)}`); break; }
       }
+      if (toasted === 9) { covered.push(what + ' entirely hidden under a toast'); }
       const ratios = [...cue(before[0], look(c), c), ...(box === c ? [] : cue(before[1], look(box), box))];
       if (!ratios.length || Math.max(...ratios) < 3) { cues.push(what + ' ' + (ratios.length ? Math.max(...ratios) : 'none')); }
     }
@@ -3939,9 +3947,10 @@ def ui_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = UI_RULES) -
       included), or two in one area (a panel, or an area a page marks inside one,
       ``shep-area``): one scroll region per area;
     - ``focus-covered``: a focused control out of view, or with anything but another control's
-      own overlay over its centre (`document.elementsFromPoint`);
-    - ``focus-sticky`` (LR1d): anything sticky or fixed over any part of a focused control in
-      view, read at nine points of it;
+      own overlay or a toast over its centre (`document.elementsFromPoint`), or entirely hidden
+      under toasts (the owner's toast rule of 2026-12-09: a toast over part of it is no finding);
+    - ``focus-sticky`` (LR1d): anything sticky or fixed but a toast over any part of a focused
+      control in view, read at nine points of it;
     - ``tab-reach`` (the review of LR1): an enabled control, drawn and under no layer, that the
       real Tab pressed from the page's start never reached once the focus went round the page
       (`TAB_WALK_JS`; a radio group and a tablist one stop each); a walk whose focus never went
@@ -4236,8 +4245,9 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
     ``punct-split``, a number parted at its own punctuation; and, visual review, ``lead-punct``,
     a line led by closing punctuation, named with its shared root where the markup shows it
     (BACKLOG 99: the renderer's unit ending before its comma, LR2a). The focus walk's
-    ``focus-sticky`` is `ui_findings`'. §6's toast checks wait for LR2b's entry point
-    (`LOOK_JS`' ``toastFacts``).
+    ``focus-sticky`` is `ui_findings`'. §6's toast checks: a focused control entirely hidden
+    under a toast is ``focus-covered`` (a toast over part of it is no finding, the owner's toast
+    rule of 2026-12-09), its words ``unsafe-output`` (`LOOK_JS`' Toasts).
 
     The shape rules:
 
@@ -4379,8 +4389,8 @@ def layout_findings(seen: list[dict[str, Any]], rules: tuple[str, ...] = LAYOUT_
                 found("reflow-keeps", f"from {reflow['from']}, the focus on {reflow['focus']} went to {reflow['now']}")
             for what in reflow.get("changed", ()):
                 found("reflow-keeps", f"from {reflow['from']}, {what}")
-        # TODO(LR2b): §6's toast checks, once the shared toast entry point exists
-        # (`LOOK_JS`' ``toastFacts``, the stop's ``check.toasts``).
+        # §6's toast checks: the focus walk's ``focus-covered`` (a focused control entirely hidden
+        # under a toast) and ``unsafe-output``; the rest in test_webui_notify (`LOOK_JS`' Toasts).
         facts = stop["check"].get("floor")
         if "floor" in rules and facts is not None:
             side = facts.get("side") or facts.get("layout") == "side"

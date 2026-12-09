@@ -188,7 +188,8 @@ FOLDED_ATTR = "data-shep-folded"
 
 #: **Where Gradio's toasts sit** (LR2b; the WebUI skill's §9a; `shell.py`'s toast rule): the
 #: header's bottom and the runtime footer's height in view, written by the shell's pass, and the
-#: root's mark that moves the toasts onto the footer while the control in use lies under them.
+#: root's mark that moves the toasts onto the footer while the focused control would be entirely
+#: hidden under them (the owner's toast rule of 2026-12-09).
 TOASTS_ATTR = "data-shep-toasts"
 TOAST_TOP_VAR = "--shep-toast-top"
 TOAST_BOTTOM_VAR = "--shep-toast-bottom"
@@ -2024,17 +2025,25 @@ button.shep-pk-link:focus-visible { outline: 2px solid var(--shep-focus-ring); o
 /* **Where a test result was measured** (`renderers.measured_html`): the plain line under a result's
    registration, in the text colour (a normal fact, quiet: no mark). */
 .shep-measured { margin: 0; color: var(--shep-text); }
-/* **Toasts** (LR2b; the WebUI skill's §9a and §11): Gradio's one `.toast-wrap` (fixed, its toasts
-   stacked at the right edge, in Gradio's own width), placed once here. It sits under the header
-   (the shell's pass writes the header's bottom as `__TOAST_TOP__`, 0 once the header has scrolled
-   away), so it never covers the header's chips or ⚙ Settings; when the control in use (the focused
-   one, or the one last pressed) lies under a toast, the pass sets `__TOASTS__="low"` and the wrap
-   sits on the runtime footer's top instead (`__TOAST_BOTTOM__`, the footer's height in view), and
-   back under the header when that control lies under it there. */
+/* **Toasts** (LR2b; the WebUI skill's §9a and §11; the owner's toast rule of 2026-12-09):
+   Gradio's one `.toast-wrap` (fixed, its toasts stacked at the right edge, in Gradio's own width),
+   placed once here, in one consistent place under the header at the top right (the shell's pass
+   writes the header's bottom as `__TOAST_TOP__`, 0 once the header has scrolled away). Only where
+   the control holding the focus would be entirely hidden under it does the pass set
+   `__TOASTS__="low"`, the wrap then sitting on the runtime footer's top (`__TOAST_BOTTOM__`, the
+   footer's height in view), back under the header once that is no longer so. Over words, a
+   heading, a row, a chart or the header's chips it is no defect: a toast floats over the page on
+   purpose and is closed by the reader. **Prominence by level** (the owner's item (5)): Error and
+   Warning take the strong treatment, a tinted ground and a bar of their status colour at their
+   start; Success and Info keep Gradio's quiet white box, their level said by their icon. */
 .toast-wrap {
   top: calc(var(__TOAST_TOP__, 0px) + var(--shep-space-2)) !important;
   bottom: auto !important;
 }
+.toast-wrap .toast-body.error { background: var(--shep-red-50) !important; border-color: var(--shep-red-200) !important;
+  box-shadow: inset 4px 0 0 var(--shep-status-error), var(--shadow-drop) !important; }
+.toast-wrap .toast-body.warning { background: var(--shep-amber-50) !important; border-color: var(--shep-amber-300) !important;
+  box-shadow: inset 4px 0 0 var(--shep-amber-600), var(--shadow-drop) !important; }
 html[__TOASTS__="low"] .toast-wrap {
   top: auto !important;
   bottom: calc(var(__TOAST_BOTTOM__, 0px) + var(--shep-space-2)) !important;

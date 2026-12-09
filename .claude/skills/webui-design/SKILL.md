@@ -105,8 +105,9 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   `minmax(0, 1fr)` and is what scrolls. A list and its detail are two areas and may each scroll; two vertical regions
   never nest, and the reader can always tell which one scrolls (its cue). Necessary local scrolling of a native
   input, text area or options list is not by itself a nested region or a violation (LR-S O5). Nothing sticky or
-  fixed, a toast included, may cover a chart's plot or axes, a table row or a focused control; a status line is a row
-  of its own (the run view: header, charts, resources).
+  fixed may cover a chart's plot or axes, a table row or a focused control; a toast floats over the page on purpose
+  and may cover them, but never hides the focused control entirely (§9a, the owner's toast rule of 2026-12-09); a
+  status line is a row of its own (the run view: header, charts, resources).
 - **Sideways scrolling only in its own frame** (LR-D3, WCAG 1.4.10's two-dimensional exception). The page never
   scrolls sideways. A table whose meaning is in comparing its columns (Results, Compare), or content that truly needs
   two dimensions (a chart, a map, the family graph when its room requires it), may scroll sideways inside its own
@@ -546,13 +547,21 @@ no blanket count of repeated strings decides. Both are drawn from the same exist
   may show for less than 10 s (a measured limit, Gradio's timers not patched): what matters is in the page too.
 - A toast announces an event only once it has happened: "request sent", "job started" and "job done" never stand for
   one another.
-- It never takes keyboard focus and never covers the control in use, the focused control or the header chips (the
-  shell places `.toast-wrap` once); its close button works by keyboard; assistive technology announces it
-  (`role=status`). *(LR2b, 2026-12-07: `style.SHELL_CSS` and the head script's `toasts()` put `.toast-wrap` under
-  the header's bottom, and over the runtime footer's top while the control in use, focused or last pressed, lies
-  under a toast; at 85828a3 Gradio's own top right lay over row 1's chips and ⚙ Settings. Its review: a press counts
-  only until the focus or the keyboard moves on, the wrap goes back under the header once no toast is shown, and it
-  is placed again as the page or a region scrolls while a toast is shown.)*
+- **Where it sits, and what it may cover** (the owner's toast rule of 2026-12-09, after Codex's analysis; PLAN §7,
+  checkpoint A answered). A toast floats above the page on purpose: it is conspicuous, carries time-sensitive news,
+  and the reader reads it whole and closes it before going on, so covering background content (words, a heading, a
+  panel, a table row, a chart, the header's chips) is no defect (Carbon: toasts "cover content on the screen so they
+  should always be easily dismissed"; Atlassian: flags "overlay any content"; WCAG 2.2 regulates only the focused
+  component). What stays: (1) one consistent place, under the header at the top right, never moved to dodge content;
+  it steps aside only where the control holding the focus would be entirely hidden (WCAG 2.4.11, AA), onto the
+  runtime footer's top, and comes back once that is no longer so; (2) Warning and Error stay until closed, Success
+  and Info close after 10 s (above), what they say being in the page too; (3) a close button reached by keyboard, and
+  a toast never takes the focus; (4) Error and Warning are announced at once (`role=alert`), Success and Info politely
+  (`role=status`); (5) prominence by level: Error and Warning the strong treatment (a tinted ground and a bar of
+  their colour), Success and Info quieter (Gradio's white box, their icon). *(Built in LR4s, 2026-12-09:
+  `shell.py`'s `toasts()` and `toastRoles()`, `style.py`'s toast rule. Withdrawn: "never covers the control in use
+  … or the header chips" (LR2b's step aside for the control last pressed or any part of the one in use under it); the
+  focused control entirely hidden alone stays.)*
 - One toast per change of a job's state: a poll, a refresh, a redraw or a return to the page never raises an old
   event again, and the first read of the job records that exist is no event, nor is the first read of any one job
   (a poll's list that widens to old records raises nothing). A stop asked for is Info ("stopped"), a job left behind
@@ -682,7 +691,7 @@ height 1.5, paragraph spacing 2×, letters 0.12em, words 0.16em) with nothing cl
 - **Toasts** (§9a): `gr.Info`, `gr.Warning`, `gr.Success` and `raise gr.Error` take `duration` (10 s by default) and
   reach only the session whose **queued** event raised them: a `queue=False` event (`/run/predict`) or a browser-only
   act raises none. They stack in one fixed `.toast-wrap` at the top right, one box per level, `role=status` (the error
-  box too), focus never moved; the header shows only the level's word (`title=` is ignored); the text is sanitised
+  box too; the shell's head script sets Error and Warning to `role=alert`, §9a), focus never moved; the header shows only the level's word (`title=` is ignored); the text is sanitised
   HTML with `word-break: break-word`. A level's timer closes its whole group; only `duration=None` is untimed (`0`
   closes at once); a hidden tab's timers run on, throttled. `gr.mount_gradio_app` defaults `show_error=True`, which
   shows an uncaught exception's text, a server path included, to the session for 10 s (off in `app.mount_options()`
@@ -753,8 +762,8 @@ hands-on use), never folding them into "accepted".
     toggle or a reflow changes input, a selection or a job's state, or loses focus, or suddenly folds what is being
     read or used, a toast announcing an event that did not happen or raising an old one again (a poll, a refresh, a
     return, the first read);
-  - *focus lost*: not reachable by Tab, not visible at 3:1, covered by anything sticky or fixed, a toast included, or
-    taken by a toast;
+  - *focus lost*: not reachable by Tab, not visible at 3:1, covered by anything sticky or fixed, entirely hidden under
+    a toast (a toast over part of it is no finding, §9a), or taken by a toast;
   - *a hint on the wrong target*: a dimmed control's `aria-describedby` missing, empty or not next in reading order;
     words that point at a reason drawn elsewhere ("see above") or name a dimmed control's state ("disabled") instead
     of its cause; a help text drawn on the page instead of in its bubble;

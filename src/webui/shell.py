@@ -2646,21 +2646,24 @@ _SHELL_JS = r"""
   document.addEventListener('mouseover', titleAt, true);
   document.addEventListener('focusin', titleAt, true);
   document.addEventListener('input', titleAt, true);
-  // **Where the toasts sit** (LR2b; the WebUI skill's §9a; `style.py`'s toast rule): Gradio's
-  // one `.toast-wrap` under the header (its bottom, __TOAST_TOP__, so no toast covers the chips
-  // or Settings), and on the runtime footer's top (__TOASTS__="low", the footer's height in
-  // view, __TOAST_BOTTOM__) while the control in use, the focused one or the one last pressed
-  // (a click does not focus a button in every browser), lies under a toast where it is; back
-  // under the header when that control lies under it on the footer. A control under it both
-  // ways keeps it where it is. A press counts only until the focus or the keyboard moves on,
-  // and with no toast shown the wrap goes back under the header, so each toast is judged from
-  // there (the review of LR2b: a control pressed long before held a toast over the focused
-  // one). A toast takes no focus, and its arrival lays nothing out (`LAYS_NOTHING`): only this
-  // is measured again, then once more when its slide-in has ended, and again as the page or a
-  // region scrolls while a toast is shown (the header's bottom moves with it: the same
-  // review, a toast raised with the header scrolled away stayed over it once scrolled back).
-  var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap', pressed = null;
-  var IN_USE = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [tabindex]';
+  // **Where the toasts sit** (LR2b; the WebUI skill's §9a; `style.py`'s toast rule; the owner's
+  // toast rule of 2026-12-09, PLAN §7, checkpoint A answered): one consistent place, Gradio's one
+  // `.toast-wrap` under the header at the top right (its bottom, __TOAST_TOP__), never moved to
+  // dodge content: a toast floats over the page on purpose, so covering words, a heading, a row or
+  // a chart there is no defect. It steps aside, onto the runtime footer's top (__TOASTS__="low",
+  // the footer's height in view, __TOAST_BOTTOM__), only where the control holding the focus would
+  // be entirely hidden under it (WCAG 2.4.11), and comes back under the header as soon as that is
+  // no longer so (the focus moved on, or no toast is shown); where it would hide that control on
+  // the footer too, it stays under the header. Until then it also stepped aside for the control
+  // last pressed and for any part of the control in use under it (LR2b). A toast takes no focus,
+  // and its arrival lays nothing out (`LAYS_NOTHING`): only this is measured again, then once more
+  // when its slide-in has ended, and again as the page or a region scrolls while a toast is shown
+  // (the header's bottom moves with it: a toast raised with the header scrolled away stayed over
+  // it once scrolled back, the review of LR2b).
+  // **A toast's live role follows its level** (the owner's item (4)): Error and Warning are
+  // announced at once (`role=alert`), Success and Info politely (`role=status`, Gradio's own for
+  // every level, set again here so the two can never disagree), each box set as it arrives.
+  var TOASTS = '__TOASTS__', TOAST_WRAP = '.toast-wrap';
   function headBottom() {
     var parts = document.querySelectorAll('#shep-brand, #shep-chips, #shep-nav > .tab-wrapper, '
       + '#shep-research-nav > .tab-wrapper, #shep-cnav .shep-cnav-bar, #shep-cnav-list');
@@ -2681,17 +2684,38 @@ _SHELL_JS = r"""
     var r = foot ? foot.getBoundingClientRect() : null;
     return r && r.height > 0 && r.top < bottom ? Math.max(0, Math.round(bottom - r.top)) : 0;
   }
-  function overlaps(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
-  function inUse() {
-    var found = [], focused = document.activeElement;
-    if (focused && focused !== document.body && focused !== document.documentElement && !focused.closest(TOAST_WRAP)) { found.push(focused); }
-    if (pressed && pressed.isConnected && found.indexOf(pressed) < 0) { found.push(pressed); }
-    var boxes = [];
-    for (var i = 0; i < found.length; i++) {
-      var r = found[i].getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) { boxes.push(r); }
+  // The focused control's box (none for the page itself or a toast's own Close).
+  function focusBox() {
+    var f = document.activeElement;
+    if (!f || f === document.body || f === document.documentElement || f.closest(TOAST_WRAP)) { return null; }
+    var r = f.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  }
+  // Whether `boxes` (the toasts, each moved down by `dy`) hide every part of `r`: every point of a
+  // grid over it lies under one of them (a control seen in a gap between two toasts is not hidden).
+  function hidden(boxes, dy, r) {
+    for (var i = 0; i <= 4; i++) {
+      for (var j = 0; j <= 4; j++) {
+        var x = Math.min(Math.max(r.left + (r.right - r.left) * i / 4, r.left + 0.5), r.right - 0.5);
+        var y = Math.min(Math.max(r.top + (r.bottom - r.top) * j / 4, r.top + 0.5), r.bottom - 0.5);
+        var under = false;
+        for (var k = 0; k < boxes.length && !under; k++) {
+          var q = boxes[k];
+          under = x >= q.left && x <= q.right && y >= q.top + dy && y <= q.bottom + dy;
+        }
+        if (!under) { return false; }
+      }
     }
-    return boxes;
+    return true;
+  }
+  function toastRoles() {
+    var items = document.querySelectorAll(TOAST_WRAP + ' .toast-body');
+    for (var i = 0; i < items.length; i++) {
+      var t = items[i], urgent = t.classList.contains('error') || t.classList.contains('warning');
+      var role = urgent ? 'alert' : 'status', live = urgent ? 'assertive' : 'polite';
+      if (t.getAttribute('role') !== role) { t.setAttribute('role', role); }
+      if (t.getAttribute('aria-live') !== live) { t.setAttribute('aria-live', live); }
+    }
   }
   function toasts() {
     var root = document.documentElement, top = headBottom(), bottom = viewBottom(), room = footRoom(bottom);
@@ -2699,20 +2723,19 @@ _SHELL_JS = r"""
     root.style.setProperty('__TOAST_BOTTOM__', room + 'px');
     var wrap = document.querySelector(TOAST_WRAP);
     var items = wrap ? wrap.querySelectorAll('.toast-body') : [];
-    if (!items.length) { root.removeAttribute(TOASTS); return; }
-    var box = null;
+    toastRoles();
+    var focus = focusBox();
+    if (!items.length || !focus) { root.removeAttribute(TOASTS); return; }
+    var boxes = [], first = Infinity, last = -Infinity;
     for (var i = 0; i < items.length; i++) {
       var r = items[i].getBoundingClientRect();
-      box = box ? {left: Math.min(box.left, r.left), right: Math.max(box.right, r.right),
-                   top: Math.min(box.top, r.top), bottom: Math.max(box.bottom, r.bottom)}
-                : {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+      boxes.push(r); first = Math.min(first, r.top); last = Math.max(last, r.bottom);
     }
-    var used = inUse(), hit = function (b) { return used.some(function (u) { return overlaps(b, u); }); };
-    if (!hit(box)) { return; }
     var low = root.getAttribute(TOASTS) === 'low', gap = 8;
-    var shift = low ? (top + gap) - box.top : (bottom - room - gap) - box.bottom;
-    if (hit({left: box.left, right: box.right, top: box.top + shift, bottom: box.bottom + shift})) { return; }
-    if (low) { root.removeAttribute(TOASTS); } else { root.setAttribute(TOASTS, 'low'); }
+    // Each place's offset from where the toasts are drawn now.
+    var toTop = low ? (top + gap) - first : 0, toLow = low ? 0 : (bottom - room - gap) - last;
+    var aside = hidden(boxes, toTop, focus) && !hidden(boxes, toLow, focus);
+    if (aside !== low) { if (aside) { root.setAttribute(TOASTS, 'low'); } else { root.removeAttribute(TOASTS); } }
   }
   var placing = false;
   function toastsSoon() {
@@ -2721,17 +2744,9 @@ _SHELL_JS = r"""
     requestAnimationFrame(function () { placing = false; toasts(); });
     setTimeout(toasts, 400);
   }
-  document.addEventListener('pointerdown', function (e) {
-    var c = e.target && e.target.closest ? e.target.closest(IN_USE) : null;
-    if (c && !c.closest(TOAST_WRAP)) { pressed = c; }
-  }, true);
-  document.addEventListener('focusin', function (e) {
-    if (pressed && e.target !== pressed && !(e.target.closest && e.target.closest(TOAST_WRAP))
-        && !pressed.contains(e.target)) { pressed = null; }
-    toastsSoon();
-  }, true);
-  document.addEventListener('keydown', function (e) {
-    if (pressed && !(e.target && e.target.closest && e.target.closest(TOAST_WRAP))) { pressed = null; }
+  document.addEventListener('focusin', toastsSoon, true);
+  document.addEventListener('focusout', function () {
+    if (document.querySelector(TOAST_WRAP + ' .toast-body')) { toastsSoon(); }
   }, true);
   document.addEventListener('scroll', function () {
     if (document.querySelector(TOAST_WRAP + ' .toast-body')) { toastsSoon(); }
@@ -2770,7 +2785,7 @@ _SHELL_JS = r"""
     return false;
   }
   new MutationObserver(function (records) {
-    if (toastsChanged(records)) { toastsSoon(); }
+    if (toastsChanged(records)) { toastRoles(); toastsSoon(); }
     if (laysOut(records)) { update(); }
   })
     .observe(document.documentElement,
