@@ -2022,6 +2022,7 @@ def create_models_page(ctx: Any) -> None:
     with gr.Row(elem_classes=["shep-page", "shep-models"], equal_height=False):
         # The details' "Saved files" pick through the list's one selection.
         handle = ctx.create_model_list("research", head=head, tools=tools, foot=foot, body=body,
+                                       shared_with=me.EXPORT_ID,
                                        picks=lambda: [parts["detail_top"]], aside=aside)
 
     control_inputs = [parts["order"], parts["task"]]

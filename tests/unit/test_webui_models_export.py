@@ -1743,8 +1743,11 @@ def test_the_foot_is_the_shared_bar_and_the_aside_hides_it(demo):
     Export alone, so it is drawn by Export, never from Load's edge. The foot's actions are one
     bar (``shep-bar``) of two groups, each a button followed by its words (``shep-beside``: beside
     it while one line holds both, else under it): Load with its reason, then Export with its
-    phrase; each group moves to the next line whole. No grid of the page's own places them (its
-    areas and the ``shep-beside-cell`` measure are gone). The aside hides the foot while shown."""
+    phrase; each group moves to the next line whole; then the bar's note, a cause both share
+    said once under both (no model chosen: `model_list`'s ``shared_with``, the skill's §9;
+    said in Load's line it came before Export, which nothing described: checkpoint B's page
+    walks). No grid of the page's own places them (its areas and the ``shep-beside-cell``
+    measure are gone). The aside hides the foot while shown."""
     css = mp.PAGE_CSS
     assert "grid-template-areas" not in css[css.index("The detail's foot"):css.index("The export aside")]
     assert (":has(> .shep-model-aside:not(.hide):not(.hidden)) > .shep-model-foot "
@@ -1763,7 +1766,10 @@ def test_the_foot_is_the_shared_bar_and_the_aside_hides_it(demo):
         assert "shep-beside" in group.children[1].elem_classes
         groups.append(group)
     bar = next(b for b in demo.blocks.values() if groups[0] in getattr(b, "children", ()))
-    assert "shep-bar" in bar.elem_classes and list(bar.children) == groups
+    assert "shep-bar" in bar.elem_classes and list(bar.children[:2]) == groups
+    shared = bar.children[2:]
+    assert [c.elem_id for c in shared] == ["shep-models-research-shared"], shared
+    assert "shep-bar-note" in shared[0].elem_classes
     foot = next(b for b in demo.blocks.values() if bar in getattr(b, "children", ()))
     assert "shep-model-foot" in foot.elem_classes
     ids = [getattr(c, "elem_id", None) for c in foot.children]

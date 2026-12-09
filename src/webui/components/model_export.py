@@ -159,7 +159,9 @@ def foot_state(listing: Mapping[str, Any], item: Optional[Mapping[str, Any]], *,
     (E.7): locked while D8 refuses, with D8's phrase after it, its own (Load's
     is before it: checkpoint A's question 1, the owner's (b) of 2026-12-09, a
     phrase from elsewhere in the bar is not next to it); dimmed with nothing of
-    its own while no model is chosen (Load's line again); else dimmed by its own first cause: a record that cannot be read here,
+    its own while no model is chosen (that cause, Load's too, said once under both
+    by the list, `model_list.create_model_list`'s ``shared_with``); else dimmed by its
+    own first cause: a record that cannot be read here,
     another dataset than the workspace's, its run being trained now, the transfer
     folder's phrase (not set, or set and not usable: its notice's, keyed to the button;
     a drive only unplugged dims nothing, `package_panel.transfer_notice`), a data job

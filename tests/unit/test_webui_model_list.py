@@ -4564,6 +4564,19 @@ def test_load_says_why_it_is_off_with_no_model_chosen():
     # Load on Models and in the Diagnosis drawer described by nothing (fails before).
     for listing in ({"items": [{"key": "x"}]}, {"items": []}):
         assert 'data-for="m-load"' in ml.load_reason_html(None, listing, control="m-load"), listing
+    # A page's control no model chosen dims too (Models' Export): that cause said once after
+    # both, naming both, Load's own line empty (checkpoint B's page walks: Export described by
+    # nothing, at first use, empty and configured); a refused listing's line stays Load's.
+    research = ml.PRESETS["research"]
+    drawn = ml.list_drawing({"items": [{"key": "x"}]}, None, research, load_id="m-load",
+                            shared_with="m-export")
+    assert drawn.reason == "" and 'data-for="m-load m-export"' in drawn.shared
+    assert ml.CHOOSE_A_MODEL in drawn.shared
+    alone = ml.list_drawing({"items": [{"key": "x"}]}, None, research, load_id="m-load")
+    assert alone.shared == "" and 'data-for="m-load"' in alone.reason
+    refused = ml.list_drawing({"refused": True, "items": []}, None, research, load_id="m-load",
+                              shared_with="m-export")
+    assert refused.shared == "" and refused.reason
 
 
 def test_the_empty_folders_next_step_keeps_its_gui_place_one_unit():

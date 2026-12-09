@@ -2226,8 +2226,9 @@ def note_html(view: Any, item: Optional[Mapping[str, Any]] = None) -> str:
 
 class ListDrawing(NamedTuple):
     """What the list draws from one state (`list_drawing`): the rows, the
-    count line, the facts, Load's arguments (`load_button`), its reason and
-    the view's note."""
+    count line, the facts, Load's arguments (`load_button`), its reason, the
+    view's note, and the line of a cause Load shares with a page's control
+    (`shared`: said once under both, Load's reason then empty)."""
 
     rows: str
     count: str
@@ -2235,12 +2236,13 @@ class ListDrawing(NamedTuple):
     load: Dict[str, Any]
     reason: str
     note: str
+    shared: str = ""
 
 
 def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
                  show_older: Any = False, view: Any = None, search: Any = "",
                  fold: Any = None, said: Any = None,
-                 load_id: Optional[str] = None) -> ListDrawing:
+                 load_id: Optional[str] = None, shared_with: Optional[str] = None) -> ListDrawing:
     """**Everything the list shows, from one state** (G07; the review of
     00258f4, SL-R1): the rows, the count, and what describes the selection
     (the facts, Load, its reason, the note), all from the same listing,
@@ -2253,19 +2255,30 @@ def list_drawing(listing: Mapping[str, Any], key: Any, preset: Preset, *,
     the selection drawn is the one it was said for, else the selection's own
     (`load_reason_html`); a search, a fold or "Show older runs" keeps them
     (the review of 5171661). `load_id`: the element id of this instance's
-    Load, which its reason's phrase names (R-WHY)."""
+    Load, which its reason's phrase names (R-WHY). `shared_with`: the id of a
+    page's control that no model chosen dims too (Models' Export with its
+    workspace…): that cause, Load's own words for it, is then said once after
+    both, naming both (``shared``; the skill's §9, the owner's answer 1 (b)),
+    and Load's reason says nothing; a refused listing's line and a server's
+    missing GPU stay Load's own."""
     view = view_for_listing(view, listing, listing)
     fold = fold if isinstance(fold, Mapping) else {}
     item = find_item(listing, key)
     key = key if item is not None else None
     older, search = bool(show_older), search or ""
-    reason = (str(said.get("html") or "") if isinstance(said, Mapping)
-              and said.get("key") == key else load_reason_html(item, listing, control=load_id))
+    own = isinstance(said, Mapping) and said.get("key") == key
+    reason = (str(said.get("html") or "") if own
+              else load_reason_html(item, listing, control=load_id))
+    shared = ""
+    if (shared_with and item is None and not own and not listing.get("refused")
+            and not listing.get("no_gpu")):
+        shared = load_reason_html(item, listing, control=f"{load_id} {shared_with}")
+        reason = ""
     return ListDrawing(
         list_html(listing, key, preset, show_older=older, view=view, search=search, fold=fold),
         count_line(listing, preset, older, view, search=search, fold=fold),
         facts_html(listing, key), load_button(listing, item), reason,
-        note_html(view, None if listing.get("no_gpu") else item))
+        note_html(view, None if listing.get("no_gpu") else item), shared)
 
 
 #: The draw tokens' count (`draw_token`), the process's one.
@@ -3865,6 +3878,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                       picks: Optional[Callable[[], Sequence[Any]]] = None,
                       view: Optional[Mapping[str, Any]] = None,
                       aside: Optional[Callable[[], Any]] = None,
+                      shared_with: Optional[str] = None,
                       ) -> ModelList:
     """Build the shared list in the current layout context and wire its events.
 
@@ -3905,7 +3919,13 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
     serve, and none while the server cannot load, `list_drawing`). `aside`,
     when given, is called inside a hidden column after the confirmation
     (``<elem_id>-aside``, ``shep-model-aside``), which a page shows in the
-    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7)."""
+    foot's place (Models' export, `docs/working/packages/SPEC.md` E.7).
+    `shared_with` (the page layout): the id of the page's control in `foot` that
+    no model chosen dims as it dims Load (Models' Export with its workspace…);
+    that cause is said once in the foot's bar note after both
+    (``<elem_id>-shared``, `list_drawing`'s ``shared``): said in Load's line, it
+    came before that control (checkpoint B's page walks at first use, empty and
+    configured: the control described by nothing)."""
     chosen = PRESETS[preset]
     elem_id = elem_id or f"shep-models-{preset}"
     # What Load's "No usable GPU here" opens (R-WHY's ``no_gpu``, BACKLOG 84).
@@ -3997,7 +4017,8 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
             # and may put its reason under Load (``shep-grp-wrap``): the reason beside Load
             # while the room holds it on one line, else under it (``shep-beside``); then the
             # page's own groups (`foot`: Models' Export with its phrase), each group moving to
-            # the next line whole; then what Load does, a line of its own. The drawer keeps its
+            # the next line whole; a cause Load shares with them said once under all, the bar's
+            # note (`shared_with`); then what Load does, a line of its own. The drawer keeps its
             # grid until Diagnosis moves (LR4).
             with gr.Column(elem_classes=["shep-model-foot"]):
                 if body is not None:
@@ -4010,6 +4031,9 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                         reason = plain_html("", elem_id=f"{elem_id}-reason",
                                             elem_classes=["shep-beside"])
                     foot_extra = foot() if foot is not None else None
+                    shared = (plain_html("", elem_id=f"{elem_id}-shared",
+                                         elem_classes=["shep-bar-note"])
+                              if shared_with else None)
                 note = plain_html("", elem_id=f"{elem_id}-note")
         else:
             with gr.Row(elem_classes=["shep-model-foot"]):
@@ -4018,6 +4042,7 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
                 reason = plain_html("", elem_id=f"{elem_id}-reason")
                 note = plain_html("", elem_id=f"{elem_id}-note")
                 foot_extra = foot() if foot is not None else None
+                shared = None
         with gr.Column(visible=False, elem_id=f"{elem_id}-confirm-box",
                        elem_classes=["shep-model-confirm-box"]) as confirm:
             confirm_html = plain_html("", elem_id=f"{elem_id}-confirm", js_on_load=MODEL_LIST_JS,
@@ -4274,16 +4299,19 @@ def create_model_list(ctx: Any, preset: str = "clinical", *, elem_id: Optional[s
         try:
             drawing = list_drawing(data, key, chosen, show_older=older, view=current_view,
                                    search=query, fold=session.folds(fold_state), said=said_now,
-                                   load_id=load.elem_id)
+                                   load_id=load.elem_id,
+                                   shared_with=shared_with if shared is not None else None)
         except Exception:  # noqa: BLE001 - the next change draws the list again
             logger.exception("The model list could not be drawn")
-            return (gr.update(),) * 6
-        return (drawing.rows, drawing.count, drawing.facts, gr.update(**drawing.load),
-                drawing.reason, drawing.note)
+            return (gr.update(),) * len(draw_outputs)
+        drawn_now = (drawing.rows, drawing.count, drawing.facts, gr.update(**drawing.load),
+                     drawing.reason, drawing.note)
+        return drawn_now + ((drawing.shared,) if shared is not None else ())
 
+    draw_outputs = [rows, count, facts, load, reason, note, *([shared] if shared is not None else [])]
     gr.on([drawn.change, view.change], _draw,
           inputs=[listing, selected, show_older, view, search, fold, said, clock],
-          outputs=[rows, count, facts, load, reason, note], show_progress="hidden",
+          outputs=draw_outputs, show_progress="hidden",
           trigger_mode="always_last", concurrency_id=f"{elem_id}-draw", concurrency_limit=1)
 
     def _request(data, key, request: gr.Request):
