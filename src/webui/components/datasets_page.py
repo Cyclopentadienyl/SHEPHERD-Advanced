@@ -223,8 +223,8 @@ def use_note_html(data: Mapping[str, Any], name: Optional[str]) -> str:
     return f'<span class="shep-note">{USE_NOTE}</span>'
 
 
-def use_lines(data: Mapping[str, Any], name: Optional[str], *,
-              allowed: bool = True) -> Tuple[str, str]:
+def use_lines(data: Mapping[str, Any], name: str | None, *,
+              allowed: bool = True) -> tuple[str, str]:
     """`use_note_html`'s line in its place: right after Use for training › while it says what
     the button does, else under Use for training › and Export…, the cause both share
     (`SHARED_NOTE_ID`). For a request D8 refuses, Export…'s own D8 phrase follows that cause
