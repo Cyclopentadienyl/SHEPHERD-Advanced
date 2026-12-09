@@ -271,3 +271,24 @@ def test_the_source_flags_refuse_in_plain_words(store, tmp_path, monkeypatch):
     monkeypatch.delenv("SHEPHERD_SOURCES_DIR")
     with pytest.raises(SystemExit, match=r"--source mondo: .*source files folder"):
         _named_files(args(source=[every[0]]))
+
+
+# --------------------------------------------------------------------------- setup texts
+def test_the_setup_next_steps_and_the_deployment_config_name_no_repository_data_folder():
+    """deploy.sh and deploy.cmd told the user to make the repository's
+    data/workspaces the Workspaces folder and to build from data/external;
+    configs/deployment.yaml named data/workspaces/ and data/workspaces/default
+    as keys nothing read. Now the next steps suggest ~/SHEPHERD-data, and the
+    config names no repository data folder (its README may still be named)."""
+    import re
+
+    import yaml
+
+    for name in ("deploy.sh", "deploy.cmd"):
+        text = (REPO / name).read_text(encoding="utf-8").replace("\\", "/")
+        found = re.findall(r"(?<![\w-])data/(?:workspaces|external)(?!/README\.md)\S*", text)
+        assert found == [], (name, found)
+        assert "SHEPHERD-data/workspaces" in text, name
+    paths = yaml.safe_load((REPO / "configs" / "deployment.yaml").read_text())["paths"]
+    assert not [key for key, value in paths.items()
+                if isinstance(value, str) and value.startswith("data/")], paths
