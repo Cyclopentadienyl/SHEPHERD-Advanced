@@ -888,6 +888,15 @@ needs nothing done (BACKLOG 75).
   the target (`.build-<pid>-<8 hex>`, never listed as a workspace), checks the
   workspace whole, and renames it to its name in one step that replaces nothing;
   a failure, a refusal or a cancel removes the staging folder.
+- **`--workspace NAME` or `--workspace PATH`** (2026-12-09, round 2), one meaning
+  with `train_model.py --workspace`: a bare name (no path separator, not
+  absolute) is a new workspace of that name in the Workspaces folder in effect
+  (§4.12), where Datasets › Workspaces' Build workspace puts one and by the same
+  name rule; with no Workspaces folder in effect it is refused. A value with a
+  path separator, or an absolute one, is a path as before; `./NAME` builds under
+  the current directory. *Until then a bare name was a path under the current
+  directory: run in the checkout, it published the workspace in the checkout's
+  root.*
 - **New flags.** `--phenotype-hpoa-path` and `--genes-to-phenotype-path` name the
   annotation files (each falls back to its fixed name in `--external-dir`).
   `--expect-sha256 ROLE=HEX` (repeatable) gives the SHA-256 a role's file must
@@ -2945,6 +2954,11 @@ A **workspace** is one directory in the Workspaces folder: its graph export (`kg
   digest; a role's path flag (`--mondo-path` ...) and `--external-dir DIR` (a folder holding the
   two annotation files under their names) stay. An annotation file named by none is refused.
   *Until 2026-12-09 `--external-dir` defaulted to the repository's `data/external/`.*
+- `build_knowledge_graph.py --workspace NAME` builds a new workspace of that name in the
+  Workspaces folder in effect, as `train_model.py --workspace NAME` then trains it; a value with a
+  path separator, or an absolute one, is a path (`./NAME` for the current directory). A bare name
+  with no Workspaces folder in effect is refused (2026-12-09, round 2; until then a bare name
+  was a path under the current directory).
 - **A folder flag left out is the folder this setting gives** (2026-12-09, round 2): the
   command reads it as the server does (the variable set for the command, else the folder saved
   in Settings › Data locations, with the server's own checks). This holds for

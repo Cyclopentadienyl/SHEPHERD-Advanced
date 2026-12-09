@@ -18,6 +18,18 @@ file named by path and digest (`src.api.services.workspace_builds`).
 change: rebuilding into a directory in place is gone). A workspace is
 published whole under a name nothing holds, or not at all.
 
+**--workspace NAME or PATH, one meaning with train_model.py** (DLU round 2,
+2026-12-09): a bare name (no path separator, not absolute) is a new workspace
+of that name in the workspaces folder in effect -- SHEPHERD_WORKSPACES_ROOT
+set for this command, else the folder saved in Settings › Data locations --
+where Datasets › Workspaces' Build workspace puts one, the name held to the
+same rule (`workspace_builds.new_workspace_target`); with no workspaces folder
+in effect it is refused, and no directory is assumed. A value with a path
+separator, or an absolute one, is a path, taken as given as before (``./NAME``
+builds under the current directory). *Until then a bare name was a path under
+the current directory: run in the checkout, it published the workspace in the
+checkout's root.*
+
 Where the files come from: Datasets › Sources (or `scripts/acquire_sources.py`)
 gets them into the source files folder, each kept by its role and SHA-256
 with a receipt; the one list of sources is
@@ -38,8 +50,7 @@ repository's data/external/.*
 Usage:
     # Build a workspace with training samples from four stored files, each by
     # its role and digest (as Datasets › Sources lists them)
-    python scripts/build_knowledge_graph.py \\
-        --workspace ~/SHEPHERD-data/workspaces/hpo_2026 \\
+    python scripts/build_knowledge_graph.py --workspace hpo_2026 \\
         --source mondo=<sha256> --source hpo=<sha256> \\
         --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \\
         --generate-samples --num-train 100000 --num-val 15000
@@ -76,6 +87,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import re
 import sys
 from pathlib import Path
@@ -357,8 +369,13 @@ def main():
         "--workspace",
         type=str,
         required=True,
-        help="The workspace to build. It must not exist: a build is published whole "
-             "under a name nothing holds, and never replaces anything",
+        metavar="NAME|PATH",
+        help="The workspace to build: a name (no path separator) is a new workspace in the "
+             "workspaces folder in effect (Settings › Data locations, or "
+             "SHEPHERD_WORKSPACES_ROOT set for this command), as train_model.py --workspace "
+             "names one; a path (./NAME, or an absolute one) builds there. It must not "
+             "exist: a build is published whole under a name nothing holds, and never "
+             "replaces anything",
     )
     parser.add_argument(
         "--source", action="append", default=[], metavar="ROLE=SHA256",
@@ -515,15 +532,49 @@ def main():
         sys.exit(EXIT_REFUSED)
 
 
+def _is_bare_name(value: str) -> bool:
+    """Whether ``--workspace`` gives a name, not a path: no path separator of
+    this system and not absolute."""
+    separators = [sep for sep in (os.sep, os.altsep) if sep]
+    return not Path(value).is_absolute() and not any(sep in value for sep in separators)
+
+
+def _target(value: str) -> Path:
+    """**Where ``--workspace`` builds** (DLU round 2, 2026-12-09; one meaning
+    with train_model.py's ``--workspace``): a bare name (`_is_bare_name`) is a
+    new workspace of that name in the workspaces folder in effect, where
+    Datasets › Workspaces' Build workspace puts one, the name held to its rule
+    (`workspace_builds.new_workspace_target`); anything else is a path, taken
+    as given, as before. Refusals are SystemExits, before anything is read or
+    written: a bare name with no workspaces folder in effect, or that is not a
+    workspace name. No directory is assumed."""
+    if not _is_bare_name(value):
+        return Path(value)
+    from src.api.services.server_lists import ServerListRefused
+    from src.api.services.workspace_builds import new_workspace_target
+
+    try:
+        return new_workspace_target(value)
+    except ServerListRefused as exc:
+        said = str(exc).rstrip()
+        raise SystemExit(
+            f"--workspace {value[:80]!r} is a name, so the workspace is built in the "
+            f"workspaces folder in effect. {said}{'' if said.endswith('.') else '.'} A path "
+            f"builds where it names instead (./{value[:80]}, or an absolute path). Nothing "
+            "was read or written."
+        ) from None
+
+
 def _run_build(args):
     if args.job_id is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",
                                                     args.job_id):
         raise SystemExit(f"--job-id {args.job_id[:80]!r} is not a plain job id. Nothing was "
                          "read or written.")
+    workspace = _target(args.workspace)
     paths, expected = _named_files(args)
     build_knowledge_graph(
         external_dir=Path(args.external_dir) if args.external_dir else None,
-        workspace=Path(args.workspace),
+        workspace=workspace,
         feature_dim=args.feature_dim,
         generate_samples=args.generate_samples,
         num_train=args.num_train,

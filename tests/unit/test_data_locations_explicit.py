@@ -34,6 +34,11 @@ there):
   source. A folder of the four kept outside the repository, named by flag,
   is held to that rule too. measure_scorer.py and import_cohort.py name
   their workspace as train_model.py does (`server_lists.command_workspace`).
+- O2: build_knowledge_graph.py --workspace NAME (a bare name) is a new
+  workspace in the workspaces folder in effect, where Build workspace puts
+  one (`workspace_builds.new_workspace_target`), as train_model.py
+  --workspace NAME then trains it; at 949acb0 it was a path under the
+  current directory. A path stays a path.
 """
 from __future__ import annotations
 
@@ -543,3 +548,51 @@ def test_a_named_folder_of_the_four_inside_the_repository_is_refused_as_on_the_s
             [*argv, "--sources-dir", str(inside)]))
     assert import_package._request(import_package._parser().parse_args(argv)
                                    ).workspaces_root == inside.resolve()
+
+
+# O2: build_knowledge_graph.py --workspace has train_model.py's meaning: a
+# bare name is a workspace in the workspaces folder in effect.
+def test_a_build_given_a_bare_name_publishes_it_in_the_workspaces_folder_in_effect(
+        store, tmp_path):
+    """At 949acb0 ``--workspace probe-name`` was a path under the current
+    directory: run in the checkout, the build published the workspace in the
+    checkout's root (acceptance, O2). A bare name is now a new workspace of
+    that name in the workspaces folder in effect, where Build workspace puts
+    one; nothing is written under the current directory."""
+    import os
+
+    root = Path(os.environ["SHEPHERD_WORKSPACES_ROOT"])
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    sources = [arg for role, digest in store.items() for arg in ("--source", f"{role}={digest}")]
+    done = _run(BUILD, cwd, "--workspace", "by-name", *sources, *NUMBERS)
+    assert done.returncode == 0, done.output[-3000:]
+    assert (root / "by-name" / "split_manifest.json").is_file()
+    assert _tree(cwd) == []
+    from src.api.services.server_lists import resolve_workspace
+
+    assert resolve_workspace("by-name") == (root / "by-name").resolve()
+
+
+def test_the_build_workspace_flag_reads_a_name_and_a_path_as_train_model_does(
+        saved, tmp_path, monkeypatch):
+    """A bare name (no path separator, not absolute) is a workspace in the
+    workspaces folder in effect, here the one saved in Settings, held to the
+    Datasets form's name rule; a value with a separator, or an absolute one,
+    is a path taken as given (``./NAME`` for the current directory). A bare
+    name with no workspaces folder in effect is refused: no directory is
+    assumed."""
+    from build_knowledge_graph import _target
+
+    assert _target("hpo_2026") == saved["workspaces_root"] / "hpo_2026"
+    assert _target("./hpo_2026") == Path("hpo_2026")
+    assert _target(str(tmp_path / "elsewhere")) == tmp_path / "elsewhere"
+    with pytest.raises(SystemExit, match=r"'My WS' is not a workspace name\. A workspace name"):
+        _target("My WS")
+    monkeypatch.setenv("SHEPHERD_SETTINGS_FILE", str(tmp_path / "none.json"))
+    with pytest.raises(SystemExit) as refused:
+        _target("hpo_2026")
+    said = str(refused.value)
+    assert said.startswith("--workspace 'hpo_2026' is a name, so the workspace is built in the "
+                           "workspaces folder in effect. No workspaces folder is set"), said
+    assert "(./hpo_2026, or an absolute path). Nothing was read or written." in said

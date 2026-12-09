@@ -12,7 +12,10 @@ role by its digest in the source store, and the build's numbers. **One
 function decides every problem that can be known before the build starts**
 (`check_build_form`): the workspaces folder and the source files folder, the
 name (the existing identifier rule, `src.evaluation.cohort.SPLIT_NAME`,
-worded for a workspace; it is not applied to existing names or to CLI paths),
+worded for a workspace, `name_problem`; it is not applied to existing names or
+to CLI paths, but since DLU round 2 (2026-12-09) it is to a bare name the
+build CLI's ``--workspace`` takes, which goes where this form's name goes,
+`new_workspace_target`),
 each chosen file (`server_lists.resolve_source`: kept, and checked as
 buildable), and the build's own phase-one checks (`workspace_build`: the
 feature width, the budgets, the fraction and the seed, each by the rule the
@@ -57,7 +60,8 @@ from src.api.services.training_manager import (
 from src.config import server_settings
 from src.config.kg_sources import ROLE_NAMES, SOURCE_ROLES
 
-__all__ = ["BuildForm", "JOB_KIND", "check_build_form", "start_build"]
+__all__ = ["BuildForm", "JOB_KIND", "check_build_form", "name_problem", "new_workspace_target",
+           "start_build"]
 
 #: The runner's job type for a build (its `JOB_TYPES` row).
 JOB_KIND = "build"
@@ -102,6 +106,38 @@ class BuildForm:
         return cls(**values)
 
 
+def name_problem(name: Any) -> Optional[str]:
+    """Why `name` cannot name a new workspace (`NAME_RULE`, the identifier
+    rule of a cohort name, `src.evaluation.cohort.SPLIT_NAME`), or None."""
+    from src.evaluation.cohort import SPLIT_NAME
+
+    if not isinstance(name, str) or not SPLIT_NAME.fullmatch(name):
+        return f"{str(name)[:80]!r} is not a workspace name. {NAME_RULE}"
+    return None
+
+
+def new_workspace_target(name: Any, environ: Optional[Mapping[str, str]] = None) -> Path:
+    """**Where a new workspace named `name` is built**: under that name in the
+    workspaces folder in effect (`server_settings.workspaces_root`: the
+    SHEPHERD_WORKSPACES_ROOT variable, else the folder saved in Settings ›
+    Data locations), `name` held to `NAME_RULE` -- the rule Build workspace
+    applies (`_resolved`), and the one `scripts/build_knowledge_graph.py
+    --workspace NAME` applies to a bare name (DLU round 2, 2026-12-09). The
+    build's own check refuses a name something already holds.
+
+    Raises:
+        server_lists.ServerListRefused: no workspaces folder is in effect (or
+            the one set is refused), or `name` is not a workspace name.
+    """
+    setting = server_settings.workspaces_root(environ)
+    if not setting.available:
+        raise server_lists.ServerListRefused(setting.problem)
+    problem = name_problem(name)
+    if problem is not None:
+        raise server_lists.ServerListRefused(problem)
+    return Path(setting.value) / name
+
+
 def _folder(setting: Any, key: str, problems: Dict[str, str]) -> Optional[Path]:
     if not setting.available:
         problems[key] = setting.problem
@@ -114,7 +150,6 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]],
     """`check_build_form`'s work: the problems (each number named as `names`
     names it), and what was resolved for a start (the workspaces root, the
     sources root, the build request)."""
-    from src.evaluation.cohort import SPLIT_NAME
     from src.kg.workspace import SampleBudget
     from src.kg.workspace_build import (SourceInput, WorkspaceBuildRequest, check_request,
                                         check_values)
@@ -122,8 +157,9 @@ def _resolved(form: BuildForm, environ: Optional[Mapping[str, str]],
     problems: Dict[str, str] = {}
     root = _folder(server_settings.workspaces_root(environ), WORKSPACES_ROOT, problems)
     sources_root = _folder(server_settings.sources_directory(environ), SOURCES_DIR, problems)
-    if not isinstance(form.name, str) or not SPLIT_NAME.fullmatch(form.name):
-        problems["name"] = f"{str(form.name)[:80]!r} is not a workspace name. {NAME_RULE}"
+    named = name_problem(form.name)
+    if named is not None:
+        problems["name"] = named
     chosen: Dict[str, SourceInput] = {}
     for role in SOURCE_ROLES:
         digest = form.sources.get(role) if isinstance(form.sources, Mapping) else None

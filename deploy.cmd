@@ -253,12 +253,12 @@ echo      folder first (Datasets, Sources, or scripts\acquire_sources.py with
 echo      SHEPHERD_SOURCES_DIR, e.g. %USERPROFILE%\SHEPHERD-data\sources; see
 echo      data\external\README.md), then build from each by its role and digest.
 echo      --generate-samples is not optional: without it the workspace has
-echo      no split manifest, and training and serving both refuse it. Train with
-echo      step 2's workspaces folder (this window, or once it is saved in Settings
-echo      any window of this account): a base first,
+echo      no split manifest, and training and serving both refuse it. Build and
+echo      train in step 2's workspaces folder (this window, or once it is saved in
+echo      Settings any window of this account; a name is a workspace there): a base first,
 echo      then its task models on the dashboard's Fine-tune page (Research, Prepare)
 echo      or with train_model.py --stage finetune --task TASK --finetune-from BASE.
-echo      .venv\Scripts\python.exe scripts\build_knowledge_graph.py --workspace "%USERPROFILE%\SHEPHERD-data\workspaces\main" --source mondo=SHA256 --source hpo=SHA256 --source phenotype_hpoa=SHA256 --source genes_to_phenotype=SHA256 --generate-samples --num-train 200000 --num-val 40000
+echo      .venv\Scripts\python.exe scripts\build_knowledge_graph.py --workspace main --source mondo=SHA256 --source hpo=SHA256 --source phenotype_hpoa=SHA256 --source genes_to_phenotype=SHA256 --generate-samples --num-train 200000 --num-val 40000
 echo      .venv\Scripts\python.exe scripts\train_model.py --workspace main --stage base
 echo.
 echo   4. Launch the system:

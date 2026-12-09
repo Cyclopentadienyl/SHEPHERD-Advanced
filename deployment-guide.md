@@ -1314,6 +1314,11 @@ digest 找回。命令每個角色印一行，例如 `MONDO: kept b5a3d8485786 (
   自動化現在會明確失敗；每次建置請給新的名稱。建置寫入目標旁邊一個隱藏的暫存資料夾（`.build-<pid>-<8 hex>`，
   從不被列為 workspace），完整檢查 workspace，再以一個不取代任何東西的步驟改名為它的名稱；失敗、拒絕或取消
   都會移除暫存資料夾。
+- **`--workspace NAME` 或 `--workspace PATH`**（2026-12-09，第二輪），與 `train_model.py --workspace` 同一
+  意義：不含路徑分隔符且非絕對路徑的名稱，是目前生效的 Workspaces 資料夾（§4.12）中以該名稱建立的新
+  workspace，位置與名稱規則都與 Datasets › Workspaces 的 Build workspace 相同；沒有生效的 Workspaces 資料夾
+  時拒絕。含路徑分隔符或絕對路徑的值照舊是路徑；`./NAME` 建在目前目錄下。*之前單純的名稱會被當成目前目錄
+  下的路徑：在 checkout 中執行時，workspace 會發布在 checkout 的根目錄。*
 - **新旗標。** `--phenotype-hpoa-path` 與 `--genes-to-phenotype-path` 指名註解檔（各自退回 `--external-dir`
   中的固定檔名）。`--expect-sha256 ROLE=HEX`（可重複）給出一個角色的檔案必須具有的 SHA-256，不論檔案是由路徑
   指名，還是由建置選出（從 roots、快取或下載取得的本體）：bytes 不符的檔案會被拒絕，什麼都不發布。
@@ -3001,6 +3006,10 @@ export SHEPHERD_INTAKE_DIR=/srv/shepherd/intake
   Datasets 建圖相同的方式找到並檢查，並依該 digest 讀取；各角色的路徑參數（`--mondo-path` 等）與
   `--external-dir DIR`（以固定檔名存放兩個註解檔的資料夾）都保留。沒有任何方式指定的註解檔會被拒絕。
   *2026-12-09 之前，`--external-dir` 預設為 repository 的 `data/external/`。*
+- `build_knowledge_graph.py --workspace NAME` 在目前生效的 Workspaces 資料夾中建立該名稱的新 workspace，
+  之後 `train_model.py --workspace NAME` 即可訓練它；含路徑分隔符或絕對路徑的值是路徑（`./NAME` 表示目前
+  目錄）。沒有生效的 Workspaces 資料夾時，單純的名稱會被拒絕（2026-12-09，第二輪；之前單純的名稱被當成
+  目前目錄下的路徑）。
 - **省略資料夾參數時，使用這個設定給出的資料夾**（2026-12-09，第二輪）：命令列以伺服器相同的方式讀取
   （該命令設定的變數，否則 Settings › Data locations 中儲存的資料夾，並套用伺服器本身的檢查）。適用於
   `acquire_sources.py --sources-dir`、`import_cohort.py --registry`、`measure_scorer.py --registry`
