@@ -232,13 +232,18 @@ def settle(place: Any, job: Optional[Mapping[str, Any]], mine: Any, closed: Any,
 
 def form_of(model: Optional[Mapping[str, Any]], values: Mapping[str, Any]) -> packages.ExportForm:
     """The form exactly as the aside holds it: the model by its workspace's listed name
-    and its listed key, the name and the three boxes."""
+    and its listed key, the name and the three boxes. A model an export recorded
+    (`job_model`, which always names its ``sha256``) keeps that fingerprint, "" when its
+    record names none (`ModelChoice.sha256`: Export again retries that model and no other,
+    whatever the file at its key holds now); a selected model names none."""
     model = model or {}
     workspace = str(model.get("workspace") or "")
+    recorded = model.get("sha256") if isinstance(model.get("sha256"), str) else ""
     return packages.ExportForm(
         workspace=workspace, name=str(values.get("name") or "").strip(),
         include_sources=values.get("sources") is True,
-        model=packages.ModelChoice(workspace, str(model.get("key") or "")),
+        model=packages.ModelChoice(workspace, str(model.get("key") or ""),
+                                   recorded if "sha256" in model else None),
         include_ancestors=values.get("ancestors") is not False,
         include_results=values.get("results") is True)
 
@@ -248,8 +253,11 @@ def plan_for(model: Mapping[str, Any], values: Mapping[str, Any], cached: Any
     """**The service's one plan for the model**, read again only for another model, or
     when the results box asks for test results the plan did not read (the plan holds
     no choice of its own, I.2.1): ``(cache, plan, why)``, `why` the service's words
-    when the model or its workspace is not listed (no server path)."""
-    want = (str(model.get("workspace") or ""), str(model.get("key") or ""))
+    when the model or its workspace is not listed (no server path). The model is its
+    workspace, its key and the fingerprint Export again keeps (`form_of`), so a retry's plan is
+    never a new export's."""
+    choice = form_of(model, values).model
+    want = (choice.workspace, choice.key, choice.sha256)
     cached = cached if isinstance(cached, Mapping) else {}
     results = values.get("results") is True
     if tuple(cached.get("model") or ()) == want and (cached.get("results") or not results) \

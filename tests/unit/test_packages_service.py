@@ -37,6 +37,7 @@ from tests.fixtures.package_world import (  # noqa: E402
     build_world,
     copy_world,
     export,
+    export_request,
     run_dir,
     sha,
 )
@@ -127,6 +128,14 @@ def _form(world=None, *, name="fixture-disease-20261201", task="disease", source
     if task is not None:
         model = ModelChoice(workspace, key or _key(world, task))
     return ExportForm(workspace=workspace, name=name, include_sources=sources, model=model)
+
+
+def _as_recorded(form, inputs):
+    """`form` as Export again refills it from the job's `inputs`: its model with the
+    fingerprint its export recorded (`ModelChoice.sha256`, KI-EXPORT-RETRY-IDENTITY)."""
+    from dataclasses import replace
+
+    return replace(form, model=replace(form.model, sha256=inputs["model"]["sha256"]))
 
 
 def _refused_alike(start, form, problems):
@@ -449,7 +458,7 @@ def test_an_export_starts_with_plain_inputs_and_owns_only_its_staging(at_a, driv
     assert (inputs["include_ancestors"], inputs["include_results"], inputs["registry"]) == (
         True, False, None)
     assert json.loads(json.dumps(inputs, allow_nan=False)) == inputs
-    assert packages.ExportForm.from_inputs(inputs) == form
+    assert packages.ExportForm.from_inputs(inputs) == _as_recorded(form, inputs)
     assert call["owned_paths"] == [drive.resolve() / ".incoming" / job_id]
     for path in call["owned_paths"]:
         assert _owned_path_problem(path, job_id, inputs) is None
@@ -457,6 +466,108 @@ def test_an_export_starts_with_plain_inputs_and_owns_only_its_staging(at_a, driv
     assert packages.start_export(whole)["success"]
     assert packages.ExportForm.from_inputs(calls[-1][1]["inputs"]) == whole
     assert "--run" not in calls[-1][1]["args"] and "--model" not in calls[-1][1]["args"]
+
+
+def _moved(path):
+    """`path`'s checkpoint saved again with one weight moved: the same file, another model."""
+    import torch
+
+    data = torch.load(path, map_location="cpu", weights_only=True)
+
+    def move(value):
+        for item in value.values():
+            if isinstance(item, torch.Tensor) and item.is_floating_point() and item.numel():
+                item.reshape(-1)[0] += 0.125
+                return True
+            if isinstance(item, dict) and move(item):
+                return True
+        return False
+
+    assert move(data)
+    torch.save(data, path)
+
+
+def test_export_again_retries_the_model_its_export_recorded_and_no_other(world, tmp_path,
+                                                                         monkeypatch, manager):
+    """**The regression** (KI-EXPORT-RETRY-IDENTITY, Codex's review of 4f634d2, its probe
+    ``probe_retry_identity.py`` turned round): at 4f634d2 Export again refilled its model from
+    the record's workspace and key alone (`job_model`, `form_of`, `ModelChoice`), so a file
+    replaced at that key was planned, recorded and exported as the retry under a form naming
+    the original fingerprint. Export again keeps the fingerprint its export recorded, through
+    the record restored, the form, the plan and the worker's argument: the unchanged model
+    retries; a replaced one is refused before it starts, in words to choose it again, and one
+    replaced after planning by the worker's own check; a record naming no fingerprint is
+    refused; a new export of the file, chosen again, exports what it holds now."""
+    from src.api.services import packages
+    from src.evaluation.package_transfer import TransferRefused, export_package
+    from src.webui.components import model_export as me
+
+    mine = copy_world(world, tmp_path / "a")
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    _serve(monkeypatch, root=mine.root, sources=mine.sources, transfer=drive)
+    calls = _recorded(manager, monkeypatch)
+    last = run_dir(mine, "disease") / "checkpoints" / "last.pt"
+    original = sha(last)
+    assert packages.start_export(_form(mine))["success"]
+    inputs = calls[-1][1]["inputs"]
+    assert inputs["model"]["sha256"] == original
+    # The failed job as a restart reads its record back.
+    job = {"job_id": calls[-1][1]["job_id"], "status": "failed",
+           "inputs": json.loads(json.dumps(inputs)), "error": "The drive was removed."}
+    model, values = me.job_model(job), me.recorded_values(job)
+
+    # The model unchanged: Export again retries it, the worker given its recorded fingerprint.
+    assert packages.start_export(me.form_of(model, values))["success"]
+    args = calls[-1][1]["args"]
+    assert args[args.index("--model") + 1] == f"{_key(mine, 'disease')}={original}"
+    assert calls[-1][1]["inputs"]["model"]["sha256"] == original
+
+    _moved(last)
+    changed = sha(last)
+    assert changed != original
+    # Replaced after that plan: the worker's own check refuses the fingerprint it was given.
+    with pytest.raises(TransferRefused, match="changed since it was chosen"):
+        export_package(export_request(mine, drive, name="retry", sources=False,
+                                      model=(LAYOUT, mine.runs["disease"], "last.pt", original)),
+                       progress=None)
+    # Replaced before: the form still names the export's model and refuses it, in words to
+    # choose the model again; the start refuses with the same words and starts nothing.
+    cache, plan, why = me.plan_for(model, values, None)
+    parts = me.form_parts(model, plan, why, values, allowed=True, slot=None, touched=False,
+                          said=None, again=job)
+    assert original[:12] in parts["goes"] and changed[:12] not in parts["goes"]
+    assert parts["go"]["interactive"] is False
+    assert "start a new export" in parts["line"]
+    started = len(calls)
+    _refused_alike(packages.start_export, me.form_of(model, values),
+                   {packages.MODEL: packages.RETRY_CHANGED})
+    _refused_alike(packages.start_export, packages.ExportForm.from_inputs(job["inputs"]),
+                   {packages.MODEL: packages.RETRY_CHANGED})
+    # A record naming no fingerprint (none, empty, not one) is not retried by guesswork.
+    for digest in (None, "", "abc", original.upper()):
+        named = {k: v for k, v in inputs["model"].items() if k != "sha256"}
+        old = {**inputs, "model": named if digest is None else {**named, "sha256": digest}}
+        _refused_alike(packages.start_export, packages.ExportForm.from_inputs(old),
+                       {packages.MODEL: packages.RETRY_UNRECORDED})
+        again = {**job, "inputs": old}
+        _refused_alike(packages.start_export,
+                       me.form_of(me.job_model(again), me.recorded_values(again)),
+                       {packages.MODEL: packages.RETRY_UNRECORDED})
+    assert len(calls) == started
+
+    # The model chosen again, a new export: the retry's plan is not reused for it, and it
+    # exports what the file holds now.
+    chosen = {"workspace": WORKSPACE, "key": _key(mine, "disease")}
+    _cache, fresh, why = me.plan_for(chosen, values, cache)
+    assert why is None and fresh is not plan and fresh.record_cause is None
+    assert packages.start_export(me.form_of(chosen, values))["success"]
+    args = calls[-1][1]["args"]
+    assert args[args.index("--model") + 1] == f"{_key(mine, 'disease')}={changed}"
+    assert calls[-1][1]["inputs"]["model"]["sha256"] == changed
+    # A dataset package names no model, recorded or chosen.
+    assert packages.ExportForm.from_inputs({**inputs, "contents": "workspace",
+                                            "model": None}).model is None
 
 
 def test_an_export_start_sweeps_what_ended_exports_left_on_the_drive(at_a, drive, manager,
@@ -1080,7 +1191,7 @@ def test_the_ancestors_box_moves_the_runs_it_was_trained_from_between_runs_and_l
     assert "--results" not in args and "--registry" not in args
     assert (inputs["runs"], inputs["include_ancestors"]) == (
         [f"{LAYOUT}/{world.runs['disease']}"], False)
-    assert packages.ExportForm.from_inputs(inputs) == alone
+    assert packages.ExportForm.from_inputs(inputs) == _as_recorded(alone, inputs)
     assert packages.start_export(form)["success"]
     assert "--lineage" not in calls[-1][1]["args"]
 
@@ -1299,7 +1410,7 @@ def test_the_results_box_counts_what_would_go_and_a_reused_plan_never_under_coun
         "--registry", str(measured.registry.resolve())]
     assert (inputs["include_results"], inputs["registry"]) == (
         True, str(measured.registry.resolve()))
-    assert packages.ExportForm.from_inputs(inputs) == with_results
+    assert packages.ExportForm.from_inputs(inputs) == _as_recorded(with_results, inputs)
     assert calls[-1][1]["owned_paths"] == [drive.resolve() / ".incoming"
                                            / calls[-1][1]["job_id"]]
 

@@ -102,6 +102,7 @@ from src.kg.package_format import (
     package_name_problem,
 )
 from src.kg.workspace_build import MIN_FREE_BYTES
+from src.utils.csv_cells import is_sha256
 from src.utils.file_modes import size_words
 
 __all__ = [
@@ -131,6 +132,14 @@ LIVE_RUN = "Its run is being trained now. Export it once training ends."
 NOT_A_MODEL = "Its record cannot be read here."
 #: A chosen file trained on another dataset than the one its workspace holds (E.7, BACKLOG 15).
 OTHER_DATASET = "Trained on another dataset than this workspace's."
+#: Export again's model whose file no longer holds the model its export recorded (its
+#: ``sha256``, `ModelChoice.sha256`; KI-EXPORT-RETRY-IDENTITY).
+RETRY_CHANGED = ("Its file no longer holds the model this export recorded. Choose the model "
+                 "again and start a new export.")
+#: Export again's model whose export recorded no fingerprint to retry it by (a record this
+#: service did not write: every export since the first records it).
+RETRY_UNRECORDED = ("This export's record names no fingerprint for its model, so it cannot be "
+                    "retried. Choose the model again and start a new export.")
 #: The service cannot write where the package goes (§D.4).
 NOT_WRITABLE = "The service cannot write to the transfer folder."
 #: A form that no longer matches what the folder or this server holds (§C.3 step 2).
@@ -329,10 +338,17 @@ def default_package_name(workspace: str, task: Optional[str], taken: Collection[
 @dataclass(frozen=True)
 class ModelChoice:
     """The model Models selected: its workspace's listed name, and its listed
-    key (`CheckpointItem.key`, ``architecture/run/file``)."""
+    key (`CheckpointItem.key`, ``architecture/run/file``). `sha256`: None for a
+    new export, whose model is whatever the file at that key holds when it is
+    planned; for **Export again** the full fingerprint its export recorded
+    (`ExportForm.from_inputs`), the one model it retries: `plan_export` refuses
+    another file there (`RETRY_CHANGED`, a value not a SHA-256
+    `RETRY_UNRECORDED`) and the export's worker is given this fingerprint, so a
+    file changed after planning is refused there too (KI-EXPORT-RETRY-IDENTITY)."""
 
     workspace: str
     key: str
+    sha256: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -358,10 +374,13 @@ class ExportForm:
         **Export again** after a refresh: the values as submitted, the
         ancestors box ticked unless the job recorded it unticked (a job
         recorded before the box existed carried them), the results box
-        ticked only when recorded so. Nothing is checked here."""
+        ticked only when recorded so, the model with the fingerprint its export
+        recorded (`ModelChoice.sha256`; "" for a record that names none, never the
+        file's now). Nothing is checked here."""
         inputs = inputs if isinstance(inputs, Mapping) else {}
         model = inputs.get("model")
-        choice = (ModelChoice(str(model.get("workspace", "")), str(model.get("key", "")))
+        choice = (ModelChoice(str(model.get("workspace", "")), str(model.get("key", "")),
+                              model["sha256"] if isinstance(model.get("sha256"), str) else "")
                   if isinstance(model, Mapping) else None)
         return cls(workspace=str(inputs.get("workspace") or ""),
                    name=str(inputs.get("package") or ""),
@@ -986,12 +1005,19 @@ def plan_export(form: ExportForm, environ: Optional[Mapping[str, str]] = None) -
             raise _NotListed(MODEL, "The model to export is not in this workspace.")
         chain = _chain(form, environ)
         chosen, runs, elsewhere = chain.chosen, chain.runs, chain.elsewhere
-        if chosen.record != "model":
+        # Export again retries the model its export recorded, never the file's now.
+        expected = form.model.sha256
+        if expected is not None and not is_sha256(expected):
+            record_cause = RETRY_UNRECORDED
+        elif expected is not None and chosen.sha256 != expected:
+            record_cause = RETRY_CHANGED
+        elif chosen.record != "model":
             record_cause = NOT_A_MODEL
         elif chosen.trained_on_this_dataset is False:
             record_cause = OTHER_DATASET
         task = chosen.task or BASE_WORD
-        chosen_model = (chosen.architecture, chosen.run, chosen.filename, chosen.sha256)
+        chosen_model = (chosen.architecture, chosen.run, chosen.filename,
+                        chosen.sha256 if expected is None else expected)
         for run, run_dir in zip(runs, _run_dirs(ws, runs), strict=True):
             files = chain.by_run.get(run, [])
             sizes = _logs(run_dir)

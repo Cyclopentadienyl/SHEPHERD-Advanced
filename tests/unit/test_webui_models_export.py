@@ -875,6 +875,13 @@ def test_an_ended_exports_form_is_its_record_as_submitted():
     form = me.form_of(me.job_model(job), me.recorded_values(job))
     assert (form.workspace, form.model.key, form.include_ancestors, form.include_results) == (
         "demo", "gatv2/r/last.pt", False, True)
+    # KI-EXPORT-RETRY-IDENTITY (Codex's review of 4f634d2): Export again keeps the fingerprint
+    # its record names ("" when it names none, which the service refuses to retry); a model
+    # selected for a new export names none (None: the file's model when it is planned).
+    assert form.model.sha256 == ""
+    named_job = {"inputs": {**job["inputs"], "model": named}}
+    assert me.form_of(me.job_model(named_job), {}).model.sha256 == "2f" * 32
+    assert me.form_of({"workspace": "demo", "key": "gatv2/r/last.pt"}, {}).model.sha256 is None
 
 
 def test_the_slow_poll_does_nothing_off_models_or_with_the_slot_idle(monkeypatch):
@@ -1287,10 +1294,13 @@ def test_export_again_starts_the_model_its_ended_export_recorded_whatever_is_sel
 
     request = operator_request(monkeypatch)
     calls = []
-    monkeypatch.setattr(me.packages, "start_export", lambda form: calls.append(form.model.key)
+    monkeypatch.setattr(me.packages, "start_export",
+                        lambda form: calls.append((form.model.key, form.model.sha256))
                         or {"success": True, "job_id": "package_export-2"})
     go = _fn(demo, "_export_go")
-    model = {"workspace": "lab-a", "key": KEY}
+    # The model as `job_model` reads it: with the fingerprint its export recorded, which Export
+    # again keeps whatever is selected (KI-EXPORT-RETRY-IDENTITY).
+    model = {"workspace": "lab-a", "key": KEY, "sha256": "ab" * 32}
     ended = {"job_id": "package_export-1", "model": model, "ended": True}
     boxes = (True, False, False, "lab-a-disease-20261206")
     started = [me.JOB, "package_export-2", None]
@@ -1300,11 +1310,11 @@ def test_export_again_starts_the_model_its_ended_export_recorded_whatever_is_sel
     elsewhere = {"workspace": "demo", "items": [ITEM]}
     assert go(elsewhere, None, ended, *boxes, request, model,
               ml.ListClock.seeded(elsewhere, None)) == started
-    assert calls == [KEY] * 3
+    assert calls == [(KEY, "ab" * 32)] * 3
     other = {"workspace": "lab-a", "key": OTHER_KEY}
     assert go(PAIR, None, ended, *boxes, request, other, ml.ListClock.seeded(PAIR, None)) == [
         gr.update(), gr.update(), me.FORM_CHANGED]
-    assert calls == [KEY] * 3
+    assert calls == [(KEY, "ab" * 32)] * 3
 
 
 def _retry_problems(demo, request, job, pages, calls, *, before=None):
@@ -2407,6 +2417,9 @@ def test_export_again_names_and_retries_the_failed_exports_model_in_a_browser(tm
     assert seen["dialogs"] == [], seen
     assert seen["submitted"] == [{
         "workspace": "demo", "name": "demo-disease-20261202", "include_sources": False,
-        "model": {"workspace": "demo", "key": f"gatv2/{FT2}/last.pt"},
+        # With the fingerprint A's export recorded, the one model it retries
+        # (KI-EXPORT-RETRY-IDENTITY).
+        "model": {"workspace": "demo", "key": f"gatv2/{FT2}/last.pt",
+                  "sha256": world["shas"][(FT2, "last.pt")]},
         "include_ancestors": False, "include_results": True}], seen
     assert "Exporting" in seen["after"]["lead"] and seen["after"]["go"] is None, seen
