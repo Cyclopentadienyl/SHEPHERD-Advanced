@@ -451,10 +451,11 @@ def open_state(data: Mapping[str, Any], name: Any, access: Mapping[str, Any]
         return update, said
     if data.get("registry_problem"):
         # The registry's listing failed (its notice has no setting's phrase): the need.
-        return update, r.marked_line("neutral", r.need_words("a usable results registry"))
+        return update, r.marked_line("neutral", r.need_words("a usable results registry"),
+                                     control=OPEN_ID)
     if _row(data, name) is None:
         return update, r.marked_line("neutral", NO_WORKSPACE if not data.get("rows")
-                                     else CHOOSE_A_WORKSPACE)
+                                     else CHOOSE_A_WORKSPACE, control=OPEN_ID)
     return update, ""
 
 
@@ -467,7 +468,7 @@ def test_state(data: Mapping[str, Any], name: Any, label: Any, return_to: Any
     chosen = any(str(v.get("label")) == label for v in bound_versions(data, name))
     if not chosen:
         return ({"value": words, "interactive": False},
-                r.marked_line("neutral", CHOOSE_A_VERSION))
+                r.marked_line("neutral", CHOOSE_A_VERSION, control=TEST_ID))
     note = BACK_TO_TEST_NOTE if back else OPEN_IN_TEST_NOTE
     return {"value": words, "interactive": True}, f'<span class="shep-note">{e(note)}</span>'
 
@@ -787,12 +788,12 @@ def import_state(preview: Optional[Mapping[str, Any]], changed: Sequence[str]
     """**Import**: usable for a preview that still matches the form and would import
     something; beside it what it writes, or why it waits (the page's own words)."""
     if not preview:
-        return {"interactive": False}, r.marked_line("neutral", PREVIEW_FIRST)
+        return {"interactive": False}, r.marked_line("neutral", PREVIEW_FIRST, control=IMPORT_ID)
     if changed:
-        return {"interactive": False}, r.marked_line("neutral", PREVIEW_AGAIN)
+        return {"interactive": False}, r.marked_line("neutral", PREVIEW_AGAIN, control=IMPORT_ID)
     if preview.get("nothing"):
         return {"interactive": False}, r.marked_line("neutral", r.need_words(
-            "a preview that holds something to import"))
+            "a preview that holds something to import"), control=IMPORT_ID)
     words = (f"Writes this preview’s {_size_words(preview)} as {preview.get('label')}. "
              "Nothing is written before.")
     return {"interactive": True}, f'<span class="shep-note">{e(words)}</span>'
@@ -1322,7 +1323,8 @@ def create_evaluation_view(ctx: Any, page: EvaluationHost) -> EvaluationView:
             with gr.Row(elem_classes=["shep-grp"]):
                 import_btn = gr.Button("Import", variant="primary", interactive=False,
                                        elem_id=IMPORT_ID, scale=0)
-                import_note = plain_html(r.marked_line("neutral", PREVIEW_FIRST),
+                import_note = plain_html(r.marked_line("neutral", PREVIEW_FIRST,
+                                                       control=IMPORT_ID),
                                          elem_id="shep-ds-ev-import-note",
                                          elem_classes=["shep-beside"])
             with gr.Row(elem_classes=["shep-grp"]):

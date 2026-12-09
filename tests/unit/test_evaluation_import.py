@@ -796,6 +796,23 @@ def test_import_version_is_gated_and_dimmed_by_its_causes(site, monkeypatch):
     assert 'data-notice="registry"' in ev.workspace_line_html(unset, "demo")
 
 
+def test_a_dimmed_import_or_open_in_test_names_the_line_that_says_why(site, monkeypatch):
+    """**A dimmed Import, Open in Test › or Import version… is tied to the need beside it**
+    (R-WHY; LR4p3, LR1's adjacency at 9106553: "Import" and "Open in Test ›" dimmed with no
+    aria-describedby, nothing tied to it says why, in the Datasets states walk): each need
+    names its control (``data-for``), so the shell points its ``aria-describedby`` at it."""
+    from src.webui.components import datasets_page as dsp
+
+    data = dsp.read_datasets()
+    none, why = ev.test_state(data, "demo", None, None)
+    assert none["interactive"] is False and f'data-for="{ev.TEST_ID}"' in why
+    for preview, changed in ((None, ()), ({"nothing": False}, ("label",)), ({"nothing": True}, ())):
+        update, why = ev.import_state(preview, changed)
+        assert update["interactive"] is False and f'data-for="{ev.IMPORT_ID}"' in why, preview
+    dimmed, why = ev.open_state(data, "nowhere", {"allowed": True})
+    assert dimmed["interactive"] is False and f'data-for="{ev.OPEN_ID}"' in why
+
+
 # --------------------------------------------------------------------------- the hand-offs
 def test_test_and_datasets_hand_the_version_over_and_test_keeps_its_checkpoint(site, monkeypatch):
     """A19: Test's "Import a version…" asks Datasets for Evaluation data on Test's workspace,
