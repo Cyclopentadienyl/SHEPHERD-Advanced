@@ -559,7 +559,7 @@ def ready_cell(data: Mapping[str, Any], role: str, choices: Mapping[str, Any]) -
         if job and _kept(_reached(job, role)) and (_running(job) or r.ended_today(job)):
             when = _new_time(data, job, role)
             new = "new" if len(ready) == 1 else "1 new"
-            first += (f' <span class="shep-muted shep-nowrap">{new}{", " + when if when else ""}'
+            first += (f' <span class="shep-muted">{r.bound_html(new + (", " + when if when else ""))}'
                       "</span>")
     else:
         first = ""
@@ -824,8 +824,7 @@ def _acquired_cell(item: Mapping[str, Any]) -> str:
         newest = receipts[-1]
         day = str(newest.get("acquired_at") or "")[:10]
         words = r.acquired_words(receipts)
-        said = (f'{r.e(words)} <span class="shep-nowrap">{r.e(day)}</span>' if day
-                else r.e(words))
+        said = (f'{r.e(words)} {r.bound_html(day)}' if day else r.e(words))
         if newest.get("method") == "adopted":
             said = r.status_mark("neutral", "Origin unknown") + f'<div class="shep-ds-sub2">{said}</div>'
     else:

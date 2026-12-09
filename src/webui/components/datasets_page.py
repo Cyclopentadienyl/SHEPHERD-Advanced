@@ -368,23 +368,25 @@ class Column(NamedTuple):
 #: (`renderers.name_pieces_html`); sources are prose that wraps; a fact is short words, each
 #: fact read as one while the table has the room and wrapping only where keeping it whole
 #: would cost the table a column (`style.CELL_ROOMY`, the layout pass's second measure); a
-#: number (figures, a time, a fingerprint and its Copy) is whole always (``shep-nowrap``). A
-#: fact's or a number's header is words held whole while the table has the room.
-ROLES = ("name", "sources", "fact", "number")
+#: number (figures, a fingerprint and its Copy) is whole always (``shep-nowrap``); a date and
+#: its time are one unit that parts only between them (`renderers.bound_html`, the skill's
+#: text roles; LR4p3: the Built cell was a ``nowrap`` bar). A fact's, a number's or a date's
+#: header is words held whole while the table has the room.
+ROLES = ("name", "sources", "fact", "number", "date")
 #: **The workspaces table's columns, each by its role** (the header and the cells read them
-#: alike; no list of headers decides a mark). Built, the fingerprint and Train / val are
-#: numbers: whole always, as their cells were (read as facts, at 1366 x 768 configured the
-#: wide form wrapped "20 /" over "5" and the fingerprint's Copy under it).
+#: alike; no list of headers decides a mark). The fingerprint and Train / val are numbers:
+#: whole always, as their cells were (read as facts, at 1366 x 768 configured the wide form
+#: wrapped "20 /" over "5" and the fingerprint's Copy under it); Built is a date.
 COLUMNS = (
     Column("Name", "name", classes="shep-ds-name shep-w600"),
-    Column("Built (UTC)", "number", optional=True, classes="shep-ds-date"),
+    Column("Built (UTC)", "date", optional=True, classes="shep-ds-date"),
     Column("Dataset fingerprint", "number", help=("dataset-fingerprint", "Dataset fingerprint")),
     Column("Sources", "sources", optional=True, classes="shep-ds-src"),
     Column("Train / val", "number", num=True),
     Column("In use", "fact", help=("datasets-in-use", "In use"), classes="shep-ds-use"),
 )
 #: The roles whose header is words held whole while the table has the room.
-_HELD_HEADS = ("fact", "number")
+_HELD_HEADS = ("fact", "number", "date")
 
 
 def _classes(column: Column, *, head: bool) -> str:
@@ -439,7 +441,7 @@ def table_html(data: Mapping[str, Any], run_bar: Optional[str], selected: Option
                                        digits=digits)
                    if r.is_digest(fingerprint) else _fingerprint_missing(row))
         on = name == selected
-        cells = (r.name_pieces_html(name), r.e(built) if built else r.NOT_RECORDED.lower(),
+        cells = (r.name_pieces_html(name), r.bound_html(built) if built else r.NOT_RECORDED.lower(),
                  fp_cell, r.sources_html(row),
                  r.e(r.pair_text(row.get("train_samples"), row.get("val_samples"))),
                  _marks(row, data, run_bar))
@@ -560,7 +562,7 @@ def imported_html(row: Mapping[str, Any], *, said: bool) -> str:
         return ""
     when = str(imported["imported_at"])
     when = when[:16].replace("T", " ") if len(when) >= 16 else when
-    value = f'<span class="shep-nowrap">{r.e(when)}</span>'
+    value = r.bound_html(when)
     if not said and imported.get("package"):
         value += r.e(", from ") + r.name_pieces_html(imported["package"])
     return r.summary_list([(IMPORTED_TITLE, value)])
@@ -685,7 +687,7 @@ def optional_html(row: Mapping[str, Any], *, grouped: bool = False) -> str:
     row said the releases a second time just above the group (the fix stage's
     D2, 2026-11-29)."""
     built = r.built_date(row.get("build"))
-    rows = [("Built (UTC)", r.e(built) if built else r.NOT_RECORDED.lower())]
+    rows = [("Built (UTC)", r.bound_html(built) if built else r.NOT_RECORDED.lower())]
     if not grouped:
         rows.append(("Sources", r.sources_html(row)))
     return '<div class="shep-ds-optkv">' + r.summary_list(rows) + "</div>"
@@ -1118,7 +1120,6 @@ PAGE_CSS = f"""
    into the cell's padding. */
 {_PAGE} .shep-dstbl td {{ padding-top: 7px; padding-bottom: 7px; }}
 {_PAGE} .shep-dstbl button.shep-copy {{ margin: -2px 0; }}
-{_PAGE} .shep-dstbl .shep-tag {{ height: auto; min-height: 24px; white-space: normal; border-radius: 12px; }}
 {_PAGE} .shep-dstbl th .shep-i {{ margin-left: 4px; }}
 {_PAGE} .shep-compare {{ margin: 0; font-size: var(--shep-body-size); color: var(--shep-text-2); overflow-wrap: anywhere; }}
 {_PAGE} .shep-ds-versions {{ display: flex; flex-direction: column; gap: 6px; }}
@@ -1131,7 +1132,6 @@ PAGE_CSS = f"""
 }}
 {_PAGE} .shep-dsvtbl td {{ overflow-wrap: break-word; }}
 {_PAGE} .shep-dsvtbl .shep-more p {{ margin: 4px 0 0; font-size: var(--shep-key-size); color: var(--shep-text-2); }}
-{_PAGE} #shep-ds-details .shep-v, {_PAGE} #shep-ds-details .shep-panel-hd h2 {{ overflow-wrap: anywhere; min-width: 0; }}
 /* The selected row's Built and Sources, said by its details only while the table drops those
    columns (the shell's fit marks the table's box, `{NARROW_ATTR}`): each fact once on the screen. */
 {_PAGE}:not(:has(#shep-ds-table [{NARROW_ATTR}])) .shep-ds-optkv {{ display: none !important; }}

@@ -357,7 +357,9 @@ def test_a_file_the_latest_job_kept_today_is_marked_new_in_its_row(store, monkey
     _no_job(monkeypatch, job)
     data = sv.read_sources(operator=True)
     hpo = _row(sv.roles_table_html(data, None, {}, {}, ticks_on=True), "hpo")
-    assert r.status_mark("ok", "2 files") in hpo and "1 new, 07:44 UTC" in hpo
+    assert r.status_mark("ok", "2 files") in hpo and "1 new, 07:44 UTC" in _text(hpo)
+    # Its count and its time each a unit of the shared text roles (LR4p3: no ``nowrap`` bar).
+    assert r.bound_html("1 new, 07:44 UTC") in hpo
     # A job of another day marks nothing new.
     job["ended"] = "2020-01-01T07:44:00Z"
     hpo = _row(sv.roles_table_html(sv.read_sources(operator=True), None, {}, {}, ticks_on=True),

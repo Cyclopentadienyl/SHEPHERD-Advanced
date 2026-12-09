@@ -343,7 +343,8 @@ def test_a_row_is_one_line_and_in_use_is_no_input_box(root, monkeypatch):
     built = r.built_date(row["build"])
     assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", built)
     cells = _row(html, "resampled")
-    assert dsp.cell_html(dsp.COLUMNS[1], built) in cells and "UTC" not in cells
+    # A date and its time: one unit that parts only between them (LR4p3, LR-D1).
+    assert dsp.cell_html(dsp.COLUMNS[1], r.bound_html(built)) in cells and "UTC" not in cells
     assert dsp.cell_html(dsp.COLUMNS[4], "20 / 5") in cells
     assert r.status_mark("ok", "in your Training run bar") in cells
     for retired in ("shep-mark-outline", "shep-mark-grey", "shep-mark-serve-same", "shep-ds-wide",
@@ -1383,9 +1384,10 @@ def test_the_panels_are_sized_by_what_they_hold_and_the_table_drops_optional_col
     # the layout pass's second measure), and wrap only where it would cost the table a column.
     from src.webui.style import CELL_ROOMY
 
-    # Since K6 (2026-11-24) by each column's declared role: a fact's or a number's header.
+    # Since K6 (2026-11-24) by each column's declared role: a fact's, a number's or a date's
+    # header (LR4p3: Built is a date).
     roomy = [re.sub(r"<[^>]+>", "", text).strip() for attrs, text in heads if CELL_ROOMY in text]
-    held = [c.head for c in dsp.COLUMNS if c.role in ("fact", "number")]
+    held = [c.head for c in dsp.COLUMNS if c.role in ("fact", "number", "date")]
     assert [x[:len(name)] for x, name in zip(roomy, held)] == held and len(roomy) == len(held), roomy
     marked = dsp.table_html(dsp.read_datasets(), "demo", "demo")
     assert f'<span class="{CELL_ROOMY}"><span class="shep-st shep-st-ok">' in marked
@@ -1406,7 +1408,7 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
 
     from src.webui.style import CELL_ROOMY
 
-    roles = {"Name": "name", "Built (UTC)": "number", "Dataset fingerprint": "number",
+    roles = {"Name": "name", "Built (UTC)": "date", "Dataset fingerprint": "number",
              "Sources": "sources", "Train / val": "number", "In use": "fact"}
 
     class Cells(HTMLParser):
@@ -1451,7 +1453,7 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
     assert len(heads) == len(names) and len(rows) % len(names) == 0 and len(rows) >= 2 * len(names)
     marked = lambda cell: CELL_ROOMY in cell["html"]     # noqa: E731
     for name, head in zip(names, heads):
-        held = roles[name] in ("fact", "number")
+        held = roles[name] in ("fact", "number", "date")
         assert (head["kids"] == [CELL_ROOMY]) is held and marked(head) is held, (name, head)
     for index, cell in enumerate(rows):
         name = names[index % len(names)]
@@ -1461,6 +1463,8 @@ def test_roomy_cells_follow_the_columns_declared_role(root, monkeypatch):
             assert cell["kids"] and set(cell["kids"]) == {CELL_ROOMY}, (name, cell)
         else:
             assert not marked(cell), (name, cell)
+        # A number whole always; a date a unit that parts only between it and its time
+        # (`renderers.bound_html`, LR4p3), no cell held whole by the page.
         assert ("shep-nowrap" in cell["class"].split()) is (role == "number"), (name, cell)
     in_use = [cell for index, cell in enumerate(rows) if names[index % len(names)] == "In use"]
     assert max(len(cell["kids"]) for cell in in_use) >= 2, in_use     # several facts, each held
@@ -3317,3 +3321,29 @@ def test_a_data_job_that_ends_while_the_reader_is_elsewhere_is_a_toast_once(monk
     assert said == {"The workspace build finished. Open Datasets to see the result.": notify.SUCCESS,
                     "The source download did not finish. Open Datasets to see why.": notify.ERROR}
     assert notify.changes(now, seen, "models", page="datasets", describe=dsp.JOB_EVENT)[1] == []
+
+
+def test_a_date_and_its_time_part_only_between_them_and_no_page_rule_holds_a_tag_or_heading(
+        root, monkeypatch):
+    """LR-D1 and the skill's text roles (LR4p3): a date and its time are one unit that parts
+    only between them (`renderers.bound_html`), never a ``nowrap`` bar the page sets: the
+    workspaces table's Built cell, the narrow form's Built row and Imported (UTC). And the
+    page keeps no rule of its own for what a shared component holds: no ``anywhere`` break of
+    its headings and values (the shared ``.shep-kv > .shep-v`` breaks a value; a heading wraps
+    at its spaces) and no wrapping of the shared tag, whose short fixed cause stays whole."""
+    data = dsp.read_datasets()
+    row = next(x for x in data["rows"] if r.built_date(x.get("build")))
+    built = r.built_date(row["build"])
+    table = dsp.table_html(data, None, row["name"])
+    assert r.bound_html(built) in table and " " in built
+    assert not re.search(r'<td class="[^"]*shep-nowrap[^"]*">' + re.escape(r.bound_html(built)),
+                         table)
+    assert r.bound_html(built) in dsp.optional_html(row)
+    when = "2026-12-02T08:10:00Z"
+    imported = dsp.imported_html({**row, "imported": {"imported_at": when, "package": "p"}},
+                                 said=False)
+    assert r.bound_html("2026-12-02 08:10") in imported
+    own = dsp.PAGE_CSS.split("Evaluation data's own rules")[0]
+    assert not re.search(r"\.shep-panel-hd h2[^{]*\{[^}]*anywhere", own)
+    assert not re.search(r"#shep-ds-details \.shep-v[^{]*\{", own)
+    assert ".shep-tag" not in dsp.PAGE_CSS
