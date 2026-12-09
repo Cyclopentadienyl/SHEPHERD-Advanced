@@ -52,10 +52,12 @@ them from Python, and Gradio's tablist semantics and keyboard stay):
   the brand, the area switch and Settings no longer fit one line, or the research
   pages' tabs (with their groups' gaps) no longer fit theirs, or, in a short window
   (``style.SHORT``, the mark that already makes headers denser), row 1 would need
-  D10's second line even with the chips in their short words. The chips' whole
-  words never decide it (they carry a job's details: a job stopping or a long GPU
-  holder turned the navigation over, the review of 2026-12-08); where only they
-  overflow, the full form takes D10's second line. Then one control
+  D10's second line with the chips in their whole words: a long GPU holder's or a
+  stopping job's chip turns the header compact there, its state in view in its
+  short words and its whole words a click away (checkpoint A's question 12, the
+  owner's (b) of 2026-12-09). In a taller window the chips' whole words never
+  decide it: where only they overflow, the full form takes D10's second line.
+  Then one control
   (``#shep-cnav-btn``, a disclosure button with ``aria-expanded``, named "Areas and
   pages: " and the place) names the area and the page shown, the stage beside it,
   and opens a list of every area and page in the flow under the header (it covers
@@ -2423,12 +2425,39 @@ _SHELL_JS = r"""
   // shown's item with it; where that item is in view already nothing moves. Closing it with the
   // focus given back (Esc, a pick) brings the control into view again, so the focus is never left
   // off screen.
-  function cnavSet(open, focusButton) {
+  // **Closing it gives the page back as it was** (checkpoint A's question 13, the owner's (a) of
+  // 2026-12-09: the list stays in the flow, a page change while open, and closing it restores the
+  // page's scroll position and its inputs). Opening it notes where the document and every region
+  // the reader had scrolled stood (`kept`); closing it without going to another page (Esc, the
+  // control again, a click elsewhere, the page shown picked) puts each back once the list is gone,
+  // so neither the list's own room nor the scroll that brought it into view moves the reader. The
+  // list touches no input: what was entered stays as it was. A pick of another page drops the
+  // note (that page opens as a tab's click opens it).
+  var kept = null;
+  function scrolled() {
+    var out = [], all = document.body ? document.body.getElementsByTagName('*') : [];
+    var se = document.scrollingElement || document.documentElement;
+    out.push([se, se.scrollTop, se.scrollLeft]);
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if ((e.scrollTop > 0 || e.scrollLeft > 0) && !e.closest('#shep-cnav')) { out.push([e, e.scrollTop, e.scrollLeft]); }
+    }
+    return out;
+  }
+  function cnavSet(open, focusButton, leaving) {
     var btn = document.getElementById('shep-cnav-btn'), list = document.getElementById('shep-cnav-list');
     if (!btn || !list) { return; }
+    if (open && !cnavOpen) { kept = scrolled(); }
+    var back = !open && cnavOpen && !leaving ? kept : null;
+    if (!open) { kept = null; }
     cnavOpen = open;
     setAttr(btn, 'aria-expanded', open ? 'true' : 'false');
     setHidden(list, !open);
+    for (var k = 0; back && k < back.length; k++) {
+      if (!back[k][0].isConnected) { continue; }
+      if (back[k][0].scrollTop !== back[k][1]) { back[k][0].scrollTop = back[k][1]; }
+      if (back[k][0].scrollLeft !== back[k][2]) { back[k][0].scrollLeft = back[k][2]; }
+    }
     var here = open ? list.querySelector('[aria-current="page"]') || list.querySelector('button') : null;
     if (here && !fullyInView(here)) {
       list.scrollIntoView({block: 'start'});
@@ -2448,7 +2477,7 @@ _SHELL_JS = r"""
     var item = t.closest(CNAV_ITEM);
     if (item) {
       e.preventDefault();
-      cnavSet(false, true);
+      cnavSet(false, true, item.getAttribute('aria-current') !== 'page');
       restoring = false;
       // A research page's tabs mount on Research's first opening, which a busy page may take a
       // few seconds to draw: the pick waits for its tab that long (about 20 s of frames).
@@ -2475,7 +2504,7 @@ _SHELL_JS = r"""
   document.addEventListener('focusout', function (e) {
     var root = document.getElementById('shep-cnav');
     if (!cnavOpen || !root || !root.contains(e.target)) { return; }
-    if (e.relatedTarget && !root.contains(e.relatedTarget)) { cnavSet(false, false); }
+    if (e.relatedTarget && !root.contains(e.relatedTarget)) { cnavSet(false, false, true); }
   });
   // The tab button of the page shown, where a focus the compact form held goes when the full
   // form is drawn again.
@@ -2537,21 +2566,18 @@ _SHELL_JS = r"""
     // drawn less the words it draws now) and each words' box laid out on one line for the measure
     // alone (`lineWidth`, shown whatever the form hides), however the form draws them.
     var brandW = brand ? brand.offsetWidth : 0, room = shell.clientWidth;
-    var chipsW = 0, chipsShortW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
+    var chipsW = 0, chipGap = parseFloat(getComputedStyle(chips).columnGap) || 0;
     for (var c = 0; c < chips.children.length; c++) {
       var chip = chips.children[c], words = chip.querySelector('.shep-chip-text');
-      var short = chip.querySelector('.shep-chip-short');
-      var drawnWords = words && getComputedStyle(words).position !== 'absolute' ? words : short;
+      var drawnWords = words && getComputedStyle(words).position !== 'absolute' ? words : chip.querySelector('.shep-chip-short');
       var box = chip.offsetWidth - (drawnWords ? drawnWords.offsetWidth : 0) + (c ? chipGap : 0);
       // A words' box drawn wider than its words (one given a width) counts as drawn; the compact
       // form's clipped box is narrower than its words, so this changes nothing between the forms.
       var whole = Math.max(lineWidth(words, SHOWN), words ? words.offsetWidth : 0);
       var cap = words ? parseFloat(getComputedStyle(words).maxWidth) : NaN;
       chipsW += box + Math.min(whole, isNaN(cap) ? whole : cap);
-      chipsShortW += box + (short ? lineWidth(short, SHOWN) : whole);
     }
     var need = 16 + brandW + 24 + left + 24 + chipsW + 16 + settings + 16;
-    var needShort = 16 + brandW + 24 + left + 24 + chipsShortW + 16 + settings + 16;
     shell.style.setProperty('--shep-brand-w', brandW + 'px');
     shell.style.setProperty('--shep-settings-w', settings + 'px');
     // **Which form the header takes** (the compact navigation, LR2i; the module docstring), read
@@ -2561,11 +2587,14 @@ _SHELL_JS = r"""
     // not fit one line (the line the full form gives them; 16 px insets, 24 px between parts, as
     // `need`), or while the research pages' tabs with their groups' gaps do not fit theirs, or,
     // in a short window (the SHORT mark: the header drawn denser), while the full row 1 would need
-    // a second line even with the chips in their short words (`needShort`). The chips' whole words
-    // never decide it (the review's N-TRIGGER-1): they carry a job's details (the job runner, a
-    // holder's command), so a job stopping or a long holder turned the navigation over; where
-    // only they overflow, the full form takes D10's second line, as before LR2i. No size of the
-    // window decides it, only what the header holds in its words as drawn.
+    // D10's second line with the chips in their whole words (`need`): a long GPU holder's chip or
+    // a stopping job's then turns the header compact, the job's state still in view in its short
+    // words and its whole words a click away (its ⓘ), so a long name never squeezes the work area
+    // (checkpoint A's question 12, the owner's (b) of 2026-12-09; until then the chips' short words
+    // decided it, the review's N-TRIGGER-1, and those states took D10's second line). In a taller
+    // window the chips' whole words never decide it: where only they overflow, the full form takes
+    // D10's second line. No size of the window decides it beyond the SHORT mark, only what the
+    // header holds in its words as drawn.
     var navNeed = 16 + brandW + 24 + left + 24 + settings + 16;
     var rnav = document.getElementById('shep-research-nav');
     var rrow = rnav ? rnav.querySelector(':scope > .tab-wrapper > .tab-container') : null;
@@ -2581,7 +2610,7 @@ _SHELL_JS = r"""
       tabsOver = tabsNeed > rnav.clientWidth + 0.5;
     }
     var compact = !!compactNav && (navNeed > room || tabsOver
-      || (document.documentElement.hasAttribute(SHORT) && needShort > room));
+      || (document.documentElement.hasAttribute(SHORT) && need > room));
     var focused = document.activeElement;
     if (compact !== shell.classList.contains(COMPACT)) {
       if (!compact) { cnavSet(false, false); }

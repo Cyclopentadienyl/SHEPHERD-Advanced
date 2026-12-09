@@ -310,17 +310,21 @@ locations' measuring script among them; the PLAN's R5 lists them.)*
   squeezing. That holds at normal widths, the owner's windows among them, where the tabs stay direct to click.
 - **The same navigation, compact when the header has no room for it** (LR-S2 §2, 2026-12-08; LR2i): where the
   brand, the area switch and Settings no longer fit one line, the research tabs with their groups' gaps no longer
-  fit theirs, or in a short window (`style.SHORT`) row 1 would need D10's second line even with the chips in their
-  short words, the shell presents the same two `gr.Tabs` compactly, decided from the full form's own widths as drawn,
-  never a ratio of the window. A chip's whole words never decide it (they carry a job's details, so a job stopping
-  turned the navigation over); where only they overflow, the full form takes D10's second line. One control (a disclosure button, `aria-expanded`) names the area and the page shown, the stage beside it
+  fit theirs, or in a short window (`style.SHORT`) row 1 would need D10's second line with the chips in their whole
+  words, the shell presents the same two `gr.Tabs` compactly, decided from the full form's own widths as drawn,
+  never a ratio of the window. In a short window a long GPU holder's or a stopping job's chip thus turns the header
+  compact, the job's state in view in its short words and its whole words a click away (checkpoint A's question 12,
+  the owner's (b) of 2026-12-09); in a taller window the chips' whole words never decide it, and where only they
+  overflow the full form takes D10's second line. One control (a disclosure button, `aria-expanded`) names the area and the page shown, the stage beside it
   as plain text, and opens a list of every area and page in the flow under the header (it covers nothing): the
   research pages in their groups (`shell.TAB_GROUPS`) under the stage words, the research area and the stages
   labels, never items; the full descriptions and Settings fold into it (`shell.COMPACT_NAV`). An item works the
   same tab buttons a click would (no second navigation, page state, event or request; a pick sends exactly what the
   same tab clicks send for its path, and of two choices the last wins), is disabled exactly while its tab is, and the
   page shown carries `aria-current`; opening the list brings that item into view, and Esc closes it and gives the
-  focus back to the control, in view. The chips keep their mark and their short words (`chips.Chip`'s `short`),
+  focus back to the control, in view. The open list is a page change in the flow; closing it without going to
+  another page puts the document's and every region's scroll back where they stood, and it touches no input
+  (question 13, the owner's (a)). The chips keep their mark and their short words (`chips.Chip`'s `short`),
   their whole words for a screen reader and their ⓘ one click away; a refusal's reason stays beside its control
   on the page, never only in the list. A switch between the forms keeps the page, input and selections and moves a
   focus the hidden form held to the form drawn. No separator starts or ends a line in either form; the wide form

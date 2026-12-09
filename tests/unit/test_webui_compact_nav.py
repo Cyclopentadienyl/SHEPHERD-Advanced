@@ -23,8 +23,11 @@ an arrangement's direction or a symbol's presence (LR-S2's test rule):
 - **after the review of 2026-12-08**: the list opened shows the page shown's item in view (the
   320 x 180 extreme), Esc from an item gives the focus back to the control in view, the
   control's name says what it opens, the last of two choices on Research's first opening wins,
-  and at the display floor in a short window the chips' whole words (a long GPU holder, a job
-  stopping) leave the navigation's form as it was.
+  and (checkpoint A's question 12, the owner's (b) of 2026-12-09) at the display floor in a short
+  window the chips' whole words (a long GPU holder, a job stopping) turn the header compact, the
+  job's state in view and its whole words a click away;
+- **checkpoint A's question 13, (a)**: the open list stays in the flow, and closing it puts the
+  page's scroll (the document's and every region's) and what was entered back as they were.
 
 Module: tests/unit/test_webui_compact_nav.py
 """
@@ -387,11 +390,11 @@ const CHIPS = __CHIPS__, FLOOR = __FLOOR__;
     out.full[`${w}x${h}`] = at;
     await page.close();
   }
-  // **The chips' words never turn the navigation over** (the review's N-TRIGGER-1): at the
-  // display floor in a short window, on Training, the chips drawn as the server draws them for a
-  // long GPU holder and for a job stopping with operator controls on: the header's switching parts
-  // drawn (the control, or which tabs) as with the page's own chips, every header control inside
-  // the window and uncovered.
+  // **A long chip in a short window turns the header compact** (checkpoint A's question 12, (b)):
+  // at the display floor in a short window, on Training, the chips drawn as the server draws them
+  // for a long GPU holder and for a job stopping with operator controls on: the header's switching
+  // parts drawn (the control, or which tabs), the GPU chip's state and ⓘ, every header control
+  // inside the window and uncovered.
   {
     const page = await open(...FLOOR);
     await page.evaluate(() => window.ShepShell.go('training', '', 600));
@@ -409,7 +412,13 @@ const CHIPS = __CHIPS__, FLOOR = __FLOOR__;
       await frames(page); await frames(page);
       out.chips[state] = { form: await form(page), facts: await facts(page),
                            words: await page.evaluate(() => [...document.querySelectorAll('#shep-chips .shep-chip-text')]
-                             .map((t) => t.textContent)) };
+                             .map((t) => t.textContent)),
+                           gpu: await page.evaluate(() => {
+                             const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible'
+                               && e.getBoundingClientRect().width > 0;
+                             const chip = document.querySelector('#shep-chips .shep-chip-gpu');
+                             const short = chip && chip.querySelector('.shep-chip-short'), text = chip && chip.querySelector('.shep-chip-text');
+                             return { short: shown(short) || shown(text), info: shown(chip && chip.querySelector('button.shep-i')) }; }) };
     }
     await page.close();
   }
@@ -469,6 +478,42 @@ const CHIPS = __CHIPS__, FLOOR = __FLOOR__;
     await page.waitForFunction((b) => document.querySelector('#where textarea').value !== b, before, { timeout: 20000 });
     at.where = await page.inputValue('#where textarea');
     at.back = await pick(page, 'training', 'keys');
+    // The list opened and closed (checkpoint A's question 13, the owner's (a)): a field filled,
+    // the document scrolled as far as keeps the control in view and every region of the page
+    // scrolled to its middle; the control focused where it stands, the list opened by Enter and
+    // closed by Esc. Where the document and each region stood, and the field's words, read before,
+    // while open and after.
+    await page.fill('#cn-input textarea, #cn-input input', 'kept through the list');
+    const state = () => page.evaluate(() => {
+      const se = document.scrollingElement;
+      return { doc: Math.round(se.scrollTop),
+               regions: [...document.querySelectorAll('*')].filter((e) => e !== se && !e.closest('#shep-cnav')
+                 && e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))
+                 .map((e) => [e.id || e.className, Math.round(e.scrollTop)]),
+               value: (document.querySelector('#cn-input textarea, #cn-input input') || {}).value,
+               open: document.getElementById('shep-cnav-btn').getAttribute('aria-expanded') };
+    });
+    await page.evaluate(() => {
+      const se = document.scrollingElement, btn = document.getElementById('shep-cnav-btn');
+      se.scrollTop = Math.max(0, Math.min(se.scrollHeight - se.clientHeight, btn.getBoundingClientRect().top + se.scrollTop - 2));
+      for (const e of document.querySelectorAll('*')) {
+        if (e !== se && !e.closest('#shep-cnav') && e.scrollHeight > e.clientHeight + 1
+            && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) { e.scrollTop = Math.round((e.scrollHeight - e.clientHeight) / 2); }
+      }
+    });
+    await frames(page); await frames(page);
+    const kept = { before: await state() };
+    await page.evaluate(() => document.getElementById('shep-cnav-btn').focus({ preventScroll: true }));
+    await page.keyboard.press('Enter');
+    await frames(page); await frames(page);
+    kept.opened = await state();
+    await page.keyboard.press('Escape');
+    await frames(page); await frames(page);
+    kept.closed = await state();
+    at.listKept = kept;
+    await page.fill('#cn-input textarea, #cn-input input', 'kept 320');
+    await idle(page);
+    await page.evaluate(() => { document.scrollingElement.scrollTop = 0; });
     await page.click('#shep-cnav-btn');
     await frames(page);
     // The list opened from the top state (the review's N-LIST-1): the page shown's item in view.
@@ -604,6 +649,23 @@ def test_the_compact_control_opens_by_keys_and_pointer_and_esc_gives_the_focus_b
 
 
 @pytest.mark.parametrize("window", [f"{w}x{h}" for w, h in _COMPACT_WINDOWS])
+def test_closing_the_list_puts_the_pages_scroll_and_its_inputs_back(compact_seen, window):
+    """**The open list is a page change; closing it restores the page** (checkpoint A's question 13,
+    the owner's (a) of 2026-12-09): on Training, a field filled, the document scrolled as far as
+    keeps the control in view and every region of the page scrolled to its middle; the list
+    opened by Enter from the control and closed by Esc. While it is open the field keeps its words;
+    once closed, the document and every region stand where they stood and the field holds what
+    was entered. Read where the list's opening scrolls it into view (the 320 x 180 extreme)."""
+    seen = compact_seen["compact"][window]
+    assert "error" not in seen, (window, seen["error"])
+    kept = seen["listKept"]
+    before, opened, closed = kept["before"], kept["opened"], kept["closed"]
+    assert opened["open"] == "true" and closed["open"] == "false", kept
+    assert opened["value"] == before["value"] == closed["value"] == "kept through the list", kept
+    assert (closed["doc"], closed["regions"]) == (before["doc"], before["regions"]), (window, kept)
+
+
+@pytest.mark.parametrize("window", [f"{w}x{h}" for w, h in _COMPACT_WINDOWS])
 def test_a_pick_is_the_tabs_own_switch_and_keeps_what_was_entered(compact_seen, window):
     """**One switch, one event** (no page state, event or request of the list's own): a pick
     across the areas sends the location requests the full form's tab click sends (at the owner's
@@ -672,18 +734,22 @@ def test_the_last_of_two_choices_on_researchs_first_opening_wins(compact_seen):
 
 
 @pytest.mark.parametrize("state", ["long holder", "job stopping"])
-def test_the_chips_words_never_turn_the_navigation_over(compact_seen, state):
-    """**A chip's words never switch the navigation's form** (the review's N-TRIGGER-1): at the
-    display floor in a short window (1280 x 640), on Training, the chips drawn as the server draws
-    them for a long GPU holder (read-only) and for a training job stopping (operator controls on)
-    leave the header's switching parts as the page's own chips drew them (the same tabs, or the
-    control), every header control inside the window and uncovered; the whole words stay drawn
-    (the full form takes D10's second line for them). Before the fix, the whole words' width
-    decided the short window's clause: both states turned the tabs into the compact control,
-    pressing Stop among them."""
+def test_in_a_short_window_a_long_chip_turns_the_header_compact_its_state_in_view(compact_seen, state):
+    """**A long GPU holder's chip in a short window** (checkpoint A's question 12, the owner's (b) of
+    2026-12-09): at the display floor in a short window (1280 x 640), on Training, the chips drawn
+    as the server draws them for a long GPU holder (read-only) and for a training job stopping
+    (operator controls on), whose whole words would take a second header line: the header turns
+    compact (the control drawn, no tab of the full form), the job's state still in view (the GPU
+    chip's short words drawn) with its whole words a click away (its ⓘ, a header control reached
+    and uncovered), every header control inside the window and uncovered, no separator at a
+    line's end. With the page's own chips the full form stays. Fails on 9106553, where only the
+    chips' short words decided the short window's clause and those states took D10's second line
+    (the review's N-TRIGGER-1, then the right reading)."""
     seen = compact_seen["chips"]
     own, now = seen["own"], seen[state]
     assert any(len(words) > 30 for words in now["words"]), now["words"]
-    assert now["form"] == own["form"], (state, now["form"], own["form"])
+    assert own["form"]["tabs"] and not own["form"]["control"], own["form"]
+    assert now["form"]["control"] and not now["form"]["tabs"], (state, now["form"])
+    assert now["gpu"]["short"] and now["gpu"]["info"], (state, now["gpu"])
     assert [c for c in now["facts"]["controls"] if not (c["inside"] and c["hit"])] == [], (state, now["facts"]["controls"])
     assert now["facts"]["ends"] == [], (state, now["facts"]["ends"])
