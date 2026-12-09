@@ -159,7 +159,8 @@ def test_listing_the_bases_is_an_operator_control(root, monkeypatch):
     from src.webui.operator_access import operator_access
 
     assert refresh == gr.update(value=f"{LOCK} Refresh", interactive=False)
-    assert operator_only(operator_access(READ_ONLY).condition, control="ft_refresh") in note
+    # Said once after Run, Checkpoint and Refresh, naming the three (the owner's answer 1 (b)).
+    assert operator_only(operator_access(READ_ONLY).condition, control=fp.PARENT_IDS) in note
     assert "listing the bases opens them" in note
 
 
@@ -177,7 +178,7 @@ def test_an_empty_list_says_why(root, operator):
 
     notice = notice_view(NOTICES[ENV_WORKSPACES_ROOT])
     why = fp._on_finetune_bases(operator, {**listed, "notice": notice}, None)[3]
-    assert why == r.phrase_line(notice, control="ft_run")
+    assert why == r.phrase_line(notice, control=fp.PARENT_IDS)
     assert "Needs a workspaces folder" in _words_of(why)
     assert 'data-notice-rel="workspaces_root"' in why and "data-notice=" not in why
     assert "train one on Research › Training" in fp.bases_note_html({}, None)
@@ -1048,7 +1049,8 @@ def test_the_card_draws_one_row_per_child_escaped_without_a_path(root):
     assert "gatv2/20261028-1_ft-disease_a" in rows[1] and "not started yet" in rows[3]
     assert "after it ends" in rows[3]
     assert "base · GATv2 2026-10-01 00:00" in html and "bbbbbbbbbbbb" in html
-    assert "not shown: reading the checkpoints is an operator control" in rows[1]
+    # The shared lock line (`renderers.phrase_line`): the lock, "Not shown:" and D8's phrase.
+    assert "Not shown: " in rows[1] and 'data-why="d8"' in rows[1] and r.LOCK in rows[1]
     assert "Validation (Trainer)" in rows[0] and "Best save" in rows[0]
     cancelled = fp.job_card_html(_status(_child("gene", "cancelled")), operator=True)
     assert "never started" in cancelled and "no run" in cancelled
@@ -1092,15 +1094,15 @@ def test_the_cards_run_is_its_name_part_with_the_whole_id_in_its_title():
     run = "20261028-140013_smoke-ft-patients-like-me_0e8106"
     row = fp.child_row_html(_child("patients_like_me", "completed", run), operator=False,
                             products={})
-    assert (f'<td><div class="shep-ft-run"><span class="shep-unit"><code class="shep-tok '
+    # The shared identifier alone in its cell (LR4: no page grid or floor of its own).
+    assert (f'<td><span class="shep-unit"><code class="shep-tok '
             f'shep-ident" title="gatv2/{run}"><span>smoke</span>') in row
-    assert re.sub(r"<[^>]+>", "", row.split('class="shep-ft-run">')[1].split("</div>")[0]) == (
+    assert re.sub(r"<[^>]+>", "", re.findall(r"<td>(.*?)</td>", row)[2]) == (
         "smoke-ft-patients-like-me")
     assert "max-width: 22ch" not in fp.PAGE_CSS and "code.shep-ident" not in fp.PAGE_CSS
     # A directory not named by its start time is its whole id.
     odd = fp.child_row_html(_child("disease", "completed", "odd-run"), operator=False, products={})
-    assert re.sub(r"<[^>]+>", "", odd.split('class="shep-ft-run">')[1].split("</div>")[0]) == (
-        "gatv2/odd-run")
+    assert re.sub(r"<[^>]+>", "", re.findall(r"<td>(.*?)</td>", odd)[2]) == "gatv2/odd-run"
 
 
 def test_the_best_save_is_the_runs_recorded_selection_never_a_file_name(root, monkeypatch):
@@ -1188,7 +1190,9 @@ def test_start_and_stop_follow_the_training_run_bars_states():
     refused = fp.actions_view({"status": "idle"}, access=_Access(False, "deployment_mode"),
                               gpu=None, confirming=False)
     assert (refused["start"], refused["stop"]) == (False, False)
-    assert "Operator controls only" in refused["reason"] and "shep-lock" in refused["reason"]
+    # The shared lock line (`renderers.phrase_line`), tied to Start (its ``data-for``).
+    assert "Operator controls only" in refused["reason"] and r.LOCK in refused["reason"]
+    assert 'data-for="ft_start"' in refused["reason"]
     assert refused["stop_shown"] is False and refused["stop_reason"] == ""
     # Stop is in the job panel, apart from Start: drawn and refused, it has
     # the reason beside it too (the lock is never without it, skill §3).

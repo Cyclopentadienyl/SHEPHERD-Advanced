@@ -1717,21 +1717,28 @@ def mode_head_html(mode: Optional[str], tail: str = "") -> str:
     return f"<b>{e(mode_label(mode) + tail)}</b>" + (f" {e(note)}" if note else "")
 
 
-def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False) -> str:
+def phrase_line(cause: Any, *, control: Optional[str] = None, lock: bool = False,
+                words: str = "") -> str:
     """**A dimmed control's phrase as a line of its own** (`reason_phrase` in
     a ``shep-reason`` line, the relation line's form, ``shep-nb-rel``: its
     mark in a column of its own, `_marked`): led by the neutral mark, or,
     with `lock` (a request D8 refuses), by the lock, as a gated control's
-    reason is (the skill's §3); "" for no known cause."""
+    reason is (the skill's §3); "" for no known cause. `words` (plain text,
+    escaped here): the page's own words before the phrase, where what the
+    control would do says why the cause is its ("Not listed: listing the
+    checkpoints opens them."). `control`, several ids space-separated: one
+    reason shared by several controls, said once after the last of them (the
+    owner's answer 1 (b) of 2026-12-09)."""
     phrase = reason_phrase(cause, control=control)
     if not phrase:
         return ""
     reason = REASONS[reason_key(cause)]
     rel = f' data-notice-rel="{e(reason.ref)}"' if reason.source == "notice" else ""
+    inner = f"{e(words)} {phrase}" if words else phrase
     if lock:
         return (f'<p class="shep-reason shep-why-line"{rel}><span aria-hidden="true">{LOCK}</span>'
-                f'<span class="shep-nb-text">{phrase}</span></p>')
-    return _marked("neutral", phrase, "shep-reason shep-nb-rel shep-why-line", rel)
+                f'<span class="shep-nb-text">{inner}</span></p>')
+    return _marked("neutral", inner, "shep-reason shep-nb-rel shep-why-line", rel)
 
 
 # ---------------------------------------------------------------------------

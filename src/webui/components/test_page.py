@@ -181,7 +181,7 @@ from src.evaluation.caveats import (
     version_words,
 )
 from src.webui.components import renderers as r
-from src.webui.components.chips import LOCK, chips_on_change, gated
+from src.webui.components.chips import chips_on_change, gated
 from src.webui.components.evaluation_import import case_free, said
 from src.webui.components import model_list as ml
 from src.webui.components.model_list import item_key
@@ -386,22 +386,23 @@ def gated_update(name: str, page: Mapping[str, Any], *, interactive: bool = True
 
 def _reason_html(text: Optional[str], *, kind: str = "", control: Optional[str] = None,
                  cause: Any = None) -> str:
-    """A reason line: with `kind` "lock", led by the lock (a request D8
-    refuses); "off", by the mark of a dimmed control's reason
-    (`renderers.DISABLED_MARK`, as every page leads it). `text`: the page's
-    words, or a cause with a key of its own (`renderers.REASONS`: D8, a
-    setting, the GPU), said by its phrase (R-WHY, `renderers.reason_phrase`)
-    beside the control whose element id is `control`; `cause`: a keyed cause
-    whose phrase follows the page's words."""
+    """A reason line. A dimmed control's (`kind` "lock": a request D8 refuses, led by the
+    lock; "off": its own cause) is the shared one, naming `control` (its element id, or
+    several, space-separated) so its ``aria-describedby`` points at it (R-WHY): a cause with a
+    key of its own (`renderers.REASONS`: D8, a setting, the GPU) by its phrase
+    (`renderers.phrase_line`), after the page's words where `text` gives some (`cause`: the
+    keyed cause, `text` the words); the page's own cause by its line led by the need
+    (`renderers.marked_line`). With no `kind`, a line of the page's words that dims nothing.
+    `text`: the page's words, or a cause's key."""
     if isinstance(text, str) and text in r.REASONS:
         text, cause = None, text
-    phrase = r.reason_phrase(cause, control=control) if cause is not None else ""
-    if not text and not phrase:
+    if cause is not None:
+        return r.phrase_line(cause, control=control, lock=kind == "lock", words=text or "")
+    if not text:
         return ""
-    mark = (f'<span aria-hidden="true">{LOCK}</span>' if kind == "lock" else
-            r.DISABLED_MARK if kind == "off" else "")
-    words = " ".join(part for part in (r.bound_html(text) if text else "", phrase) if part)
-    return f'<div class="shep-reason shep-test-reason">{mark}<span>{words}</span></div>'
+    if kind:
+        return r.marked_line("neutral", r.bound_html(text), words_html=True, control=control)
+    return f'<div class="shep-reason shep-test-reason"><span>{r.bound_html(text)}</span></div>'
 
 
 def run_sha12(run_id: Any) -> Optional[str]:
@@ -927,6 +928,10 @@ NOTE_ID = "shep-test-note-add"
 #: choose one in Data, or there is none yet (the Workspace select says so).
 RUN_ID = "shep-test-model-run"
 RUN_RELOAD_ID = "shep-test-model-reload"
+MODEL_ID = "shep-test-model"
+#: The three a reason for the listing names, said once after them (`model_list.pair_ids`;
+#: the owner's answer 1 (b) of 2026-12-09).
+PAIR_IDS = ml.pair_ids(RUN_ID, MODEL_ID, RUN_RELOAD_ID)
 RUN_CHOOSE_WORKSPACE = r.need_words("choose a workspace in Data first")
 RUN_NO_WORKSPACE = r.need_words("no workspace yet")
 #: Register's cause while no report is chosen (`register_state`): a report to
@@ -1446,14 +1451,14 @@ def listing_why_html(page: Mapping[str, Any], models: Mapping[str, Any]) -> str:
     under Checkpoint)."""
     if models.get("refused"):
         return _reason_html("Not listed: listing the checkpoints opens them.", kind="lock",
-                            cause=D8, control=RUN_RELOAD_ID)
+                            cause=D8, control=PAIR_IDS)
     if models.get("workspace"):
         return ""
     folder = _notice(page, "workspaces_notice")
     if folder is not None:
-        return relation_html(RUN_ID, folder)
+        return relation_html(PAIR_IDS, folder)
     return _reason_html(RUN_CHOOSE_WORKSPACE if page.get("workspaces") else RUN_NO_WORKSPACE,
-                        kind="off")
+                        kind="off", control=PAIR_IDS)
 
 
 def model_html(page: Mapping[str, Any], models: Mapping[str, Any], key: Optional[str]) -> str:
@@ -2652,28 +2657,16 @@ def create_test_page(ctx: Any) -> None:
                        elem_id="shep-test-run"):
             plain_html(run_header_html(), elem_id="shep-test-run-hd")
             with gr.Column(elem_classes=["shep-test-bd"]):
-                # The model as Run → Checkpoint, the shared cascading pair
-                # (`model_list.parents_update`), one under the other so each
-                # 40-character option shows whole in the column; ↻ lists the
-                # workspace's checkpoints again. A bar of one group (the select
-                # and its ↻ never part), its button on the box's line
-                # (`shep-field-row`); its note, first, on the line above them:
-                # why both lists are empty and ↻ is off (`listing_why_html`),
-                # once (V-15), the bar's own reason for the ↻.
-                with gr.Row(elem_classes=["shep-test-model-row", "shep-bar"]):
-                    model_why = plain_html("", elem_id="shep-test-model-why",
-                                           elem_classes=["shep-bar-note"])
-                    with gr.Row(elem_classes=["shep-grp", "shep-grp-grow", "shep-field-row"]):
-                        run_select = gr.Dropdown(label="Run", choices=[], value=None,
-                                                 elem_id="shep-test-model-run", interactive=False,
-                                                 elem_classes=["shep-test-select"])
-                        model_reload = gr.Button(GATED_LABELS["reload"], variant="secondary",
-                                                 size="sm", scale=0,
-                                                 elem_id="shep-test-model-reload",
-                                                 elem_classes=["shep-icon-btn"], interactive=False)
-                model = gr.Dropdown(label="Checkpoint", choices=[], value=None,
-                                    elem_id="shep-test-model", interactive=False,
-                                    elem_classes=["shep-test-select"])
+                # The model as Run → Checkpoint, the one arrangement
+                # (`model_list.pair_row`, `model_list.parents_update`): the two
+                # selects one under the other where the column cannot hold both
+                # whole, ↻ (the workspace's checkpoints listed again) on the last
+                # box's line, then why the three are off or empty
+                # (`listing_why_html`), said once after them and naming the three.
+                run_select, model, model_reload, model_why = ml.pair_row(
+                    run_id=RUN_ID, checkpoint_id=MODEL_ID, reload_id=RUN_RELOAD_ID,
+                    why_id="shep-test-model-why", reload_label=GATED_LABELS["reload"], icon=True,
+                    interactive=False, select_classes=["shep-test-select"])
                 model_info = plain_html("", elem_id="shep-test-model-info")
                 # The protocols the chosen model's listed capabilities admit (`measurement_choices`).
                 measurement = gr.Radio(label="Measurement", choices=[], value=None,
@@ -2714,8 +2707,9 @@ def create_test_page(ctx: Any) -> None:
                 cancel_reason = plain_html("", elem_id="shep-test-cancel-reason")
         # ------------------------------------------------------------ Result
         # The reports as a compact single-select table at the panel's top, the
-        # chosen report's result under it, both in the panel's one scroll
-        # region; the title, the note form and Register are in flow.
+        # chosen report's result under it and the note form after it, all in
+        # the panel's one scroll region (an action area scrolls with its
+        # content, the skill's §2); the title and Register are in flow.
         with gr.Column(elem_classes=["shep-panel", "shep-sized", "shep-test-col"],
                        elem_id="shep-test-result"):
             reports_hd = plain_html(reports_header_html({}), elem_id="shep-test-reports-hd")
@@ -2726,31 +2720,31 @@ def create_test_page(ctx: Any) -> None:
                 # disclosures stay as the reader left them for the same report
                 # (`plain_html`'s keeper).
                 result_out = plain_html(result_html({}, None, []), elem_id="shep-test-result-body")
-            # The investigation note form (shown while the runs of the report's
-            # condition group differ, or their comparison is incomplete) is
-            # outside the scrolling body: on a wide screen it
-            # stays at the panel's foot, above Register, so Add note is in view
-            # however long the report (in a short window it takes at most half
-            # the panel and scrolls in its own region); narrow, it follows the
-            # report. "What was found" grows to four lines, then scrolls inside
-            # itself, so a long note cannot push Add note out of that region
-            # either (unbounded, eight lines did at every wide size).
-            with gr.Column(visible=False, elem_classes=["shep-test-noteform"],
-                           elem_id="shep-test-noteform") as note_form:
-                # "Who" holds a normal name whole (M5-3: at 166 px "research
-                # screenshots v2" lost its "v2"): two fifths of the row, never
-                # under 240 px; the row wraps before either gets narrower.
-                with gr.Row(elem_classes=["shep-test-noterow"]):
-                    note_who = gr.Textbox(label="Who", elem_id="shep-test-note-who", max_lines=1,
-                                          scale=2, min_width=NOTE_FIELD_MIN_WIDTH)
-                    note_what = gr.Textbox(label="What was found", elem_id="shep-test-note-what",
-                                           lines=2, max_lines=4, scale=3,
-                                           min_width=NOTE_FIELD_MIN_WIDTH)
-                with gr.Row(elem_classes=["shep-test-actions"]):
-                    note_btn = gr.Button(GATED_LABELS["note"], variant="secondary",
-                                         elem_id="shep-test-note-add", scale=0)
-                    note_reason = plain_html("", elem_id="shep-test-note-reason")
-            note_out = plain_html("", elem_id="shep-test-note-out")
+                # The investigation note form (shown while the runs of the report's
+                # condition group differ, or their comparison is incomplete), after
+                # the report it is about, in the panel's one scroll region: the
+                # region of its own it had (at most half the panel, scrolling
+                # inside it) was a second vertical layer in one area (LR4). "What
+                # was found" grows to four lines, then scrolls inside itself, as a
+                # text area does (a native input's own scroll, the skill's §2).
+                with gr.Column(visible=False, elem_classes=["shep-test-noteform"],
+                               elem_id="shep-test-noteform") as note_form:
+                    # "Who" holds a normal name whole (M5-3: at 166 px "research
+                    # screenshots v2" lost its "v2"): two fifths of the row, never
+                    # under 240 px; the row wraps before either gets narrower.
+                    with gr.Row(elem_classes=["shep-test-noterow"]):
+                        note_who = gr.Textbox(label="Who", elem_id="shep-test-note-who",
+                                              max_lines=1, scale=2,
+                                              min_width=NOTE_FIELD_MIN_WIDTH)
+                        note_what = gr.Textbox(label="What was found",
+                                               elem_id="shep-test-note-what", lines=2,
+                                               max_lines=4, scale=3,
+                                               min_width=NOTE_FIELD_MIN_WIDTH)
+                    with gr.Row(elem_classes=["shep-test-actions"]):
+                        note_btn = gr.Button(GATED_LABELS["note"], variant="secondary",
+                                             elem_id="shep-test-note-add", scale=0)
+                        note_reason = plain_html("", elem_id="shep-test-note-reason")
+                note_out = plain_html("", elem_id="shep-test-note-out")
             with gr.Row(elem_classes=["shep-panel-ft"]):
                 register = gr.Button(GATED_LABELS["register"], variant="primary",
                                      interactive=False, elem_id="shep-test-register", scale=0)
@@ -3371,7 +3365,6 @@ PAGE_CSS = f"""
 {_PAGE} .shep-test-actions {{ gap: 10px !important; align-items: center !important; flex-wrap: wrap !important; }}
 {_PAGE} .shep-test-ident {{ font-size: var(--shep-body-size); line-height: 1.5; overflow-wrap: anywhere; }}
 {_PAGE} .shep-test-ident > div {{ margin: 1px 0; }}
-{_PAGE} #shep-test-model-why:not(:has(.shep-reason)) {{ display: none !important; }}
 {_PAGE} .shep-test-checks, {_PAGE} .shep-test-checks > .form {{ gap: 4px 18px !important; flex-wrap: wrap !important; }}
 {_PAGE} .shep-test-checks > .form {{ background: none !important; border: 0 !important; box-shadow: none !important; }}
 {_PAGE} .shep-test-checks > .form > .block {{ flex: 0 0 auto !important; min-width: 0 !important; width: auto !important; margin: 0 !important; }}
@@ -3418,7 +3411,6 @@ PAGE_CSS = f"""
 {_PAGE} #shep-test-result:not(:has(.shep-test-reps)) {{ --shep-panel-basis: 20rem; --shep-panel-grow: 0.5; --shep-panel-min: 20rem; }}
 {SIDE} {{
   {_PAGE} .shep-test-col > .shep-test-bd {{ flex: 1 1 auto !important; min-height: 0; overflow: auto !important; flex-wrap: nowrap !important; }}
-  {_PAGE} #shep-test-noteform {{ max-height: 50%; overflow: auto !important; flex-wrap: nowrap !important; }}
   {_PAGE} #shep-test-runft {{ flex: none !important; }}
 }}
 """

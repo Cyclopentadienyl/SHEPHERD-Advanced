@@ -2009,6 +2009,7 @@ _SHELL_JS = r"""
     if (el.hasAttribute(EDGE) !== (more && !length)) { el.toggleAttribute(EDGE, more && !length); }
     if (el.hasAttribute(MORE_X) !== side) { el.toggleAttribute(MORE_X, side); }
     if (el.hasAttribute(MORE_L) !== left) { el.toggleAttribute(MORE_L, left); }
+    regionStop(el, scrolls(s.overflowY) && el.scrollHeight > el.clientHeight + 1);
     // Its content may change size with no change this pass listens to (a chart drawn again at
     // its new width): a region marked once is watched for that too.
     if ((more || side || left) && ro && !watched.has(el)) {
@@ -2017,6 +2018,39 @@ _SHELL_JS = r"""
     }
   }
   var watched = typeof WeakSet !== 'undefined' ? new WeakSet() : { has: function () { return true; } };
+  // **A region the keyboard reaches** (LR4, LR1's S5; WCAG 2.1.1): a region that scrolls down and
+  // holds no control the keyboard can stand on while it scrolls (only ⓘs and reason phrases,
+  // whose focus opens a bubble, or nothing: a read-only viewer's form with every field locked) is
+  // a focus stop of its own, a named region (its panel's title), as a sideways table frame is
+  // (`tables`, below); taken back once it holds such a control or stops scrolling, never while it
+  // holds the focus (a reflow never loses the focus).
+  var REGION_STOP = 'data-shep-region-stop';
+  var PLAIN_STOP = 'a[href], button:not(.shep-i):not(.shep-why):not([data-help]), input:not([type=hidden]), '
+    + 'select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  function plainStopIn(el) {
+    var all = el.querySelectorAll(PLAIN_STOP);
+    for (var i = 0; i < all.length; i++) {
+      if (!all[i].disabled && all[i].getClientRects().length) { return true; }
+    }
+    return false;
+  }
+  function regionStop(el, down) {
+    var added = el.hasAttribute(REGION_STOP);
+    if (!down && !added) { return; }
+    var need = down && (added ? !plainStopIn(el) : !el.hasAttribute('tabindex') && !plainStopIn(el));
+    if (need && !added) {
+      var panel = el.closest('.shep-panel'), title = panel && panel.querySelector('h2, h3');
+      el.setAttribute(REGION_STOP, '');
+      el.setAttribute('tabindex', '0');
+      el.setAttribute('role', 'region');
+      el.setAttribute('aria-label', (title && title.textContent.trim()) || 'Scrolling region');
+    } else if (!need && added && !el.contains(document.activeElement)) {
+      el.removeAttribute(REGION_STOP);
+      el.removeAttribute('tabindex');
+      el.removeAttribute('role');
+      el.removeAttribute('aria-label');
+    }
+  }
   // Every element that holds more than its box (a cheap read first; most hold none), and every
   // element still marked (its content shrank), is looked at again on each pass.
   function cues() {
@@ -2806,7 +2840,10 @@ _SHELL_JS = r"""
   function update() {
     if (queued) { return; }
     queued = true;
-    requestAnimationFrame(function () { queued = false; title(); labels(); stage(); layout(); titles(); toasts(); });
+    requestAnimationFrame(function () {
+      queued = false; title(); labels(); stage(); layout(); titles(); toasts();
+      if (typeof seenTogether === 'function') { seenTogether(); }
+    });
   }
   // Gradio's status tracker (each output's progress overlay, hidden for a hidden progress)
   // changes on every event sent, a timer's poll included: its own nodes lay nothing out, so a
@@ -2971,7 +3008,49 @@ __DESCRIBED_BY__
     for (var k = 0; k < stale.length; k++) {
       if (done.indexOf(stale[k]) < 0) { describedBy(stale[k], BY, []); }
     }
+    seenTogether();
   }
+  // **A dimmed control and its words come into view together** (LR4, the skill's §2: "they are in
+  // view with it"; the walk's `adjacency`, "seen together"): where the page scrolls a control into
+  // view (a script's nearest scroll) or the focus brings its phrase there, each takes as scroll
+  // margin the distance to the far edge of the other, so the nearest scroll shows both; a pair
+  // farther apart than half the window keeps none (it could not be seen whole anyway). Measured
+  // on each pass that ties them and on a resize, never moved back and forth.
+  var TIE_MARGIN = 'data-shep-tie-margin';
+  function seenTogether() {
+    var old = document.querySelectorAll('[' + TIE_MARGIN + ']');
+    for (var i = 0; i < old.length; i++) {
+      old[i].style.removeProperty('scroll-margin-top');
+      old[i].style.removeProperty('scroll-margin-bottom');
+      old[i].removeAttribute(TIE_MARGIN);
+    }
+    var els = document.querySelectorAll(WHY_FOR);
+    for (var j = 0; j < els.length; j++) {
+      var w = els[j], ids = (w.getAttribute('data-for') || '').split(/\s+/).filter(Boolean);
+      var line = w.closest('.shep-reason') || w;
+      if (!line.getClientRects().length) { continue; }
+      var wr = line.getBoundingClientRect(), own = w.getBoundingClientRect();
+      for (var m = 0; m < ids.length; m++) {
+        var c = document.getElementById(ids[m]);
+        if (!c || !c.getClientRects().length) { continue; }
+        var cr = c.getBoundingClientRect(), span = Math.max(wr.bottom, cr.bottom) - Math.min(wr.top, cr.top);
+        if (span > innerHeight / 2) { continue; }
+        if (wr.top >= cr.bottom - 1) {
+          margin(c, 'bottom', wr.bottom - cr.bottom); margin(line, 'top', wr.top - cr.top);
+          if (w !== line) { margin(w, 'top', own.top - cr.top); margin(w, 'bottom', wr.bottom - own.bottom); }
+        } else if (cr.top >= wr.bottom - 1) {
+          margin(c, 'top', cr.top - wr.top); margin(line, 'bottom', cr.bottom - wr.bottom);
+          if (w !== line) { margin(w, 'bottom', cr.bottom - own.bottom); margin(w, 'top', own.top - wr.top); }
+        }
+      }
+    }
+  }
+  function margin(el, side, px) {
+    var prop = 'scroll-margin-' + side, now = parseFloat(el.style.getPropertyValue(prop)) || 0;
+    if (px > now) { el.style.setProperty(prop, Math.ceil(px) + 'px'); }
+    el.setAttribute(TIE_MARGIN, '');
+  }
+  window.addEventListener('resize', function () { requestAnimationFrame(seenTogether); });
   var whyPending = false;
   new MutationObserver(function (records) {
     if (whyPending || !laysOut(records)) { return; }

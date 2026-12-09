@@ -504,6 +504,43 @@ def on_run_chosen(run, parents, current):
                      value=chosen_in_run(parents, run, current))
 
 
+#: **The one Run → Checkpoint arrangement's row** (`pair_row`; `style.py`'s ``shep-pair-row``).
+PAIR_ROW = "shep-pair-row"
+
+
+def pair_ids(run_id: str, checkpoint_id: str, reload_id: str) -> str:
+    """The element ids a reason shared by the whole pair names (R-WHY's ``data-for``,
+    `renderers.phrase_line`'s and `marked_line`'s `control`): Run, Checkpoint and the listing's
+    reload, so each is described by the one reason said once after them."""
+    return f"{run_id} {checkpoint_id} {reload_id}"
+
+
+def pair_row(*, run_id: str, checkpoint_id: str, reload_id: str, why_id: str, reload_label: str,
+             icon: bool = False, interactive: bool = True,
+             select_classes: Sequence[str] = ()) -> Tuple[Any, Any, Any, Any]:
+    """**Run → Checkpoint, the one arrangement** (LR4; the skill's §4: two cascading selects),
+    drawn by Fine-tune's parent and Test's model alike, and open to Training's Continue…: one
+    wrapping field row (``shep-field-row``, `PAIR_ROW`) of the Run select, the Checkpoint select
+    and the listing's reload, then the words that say why they are off or empty
+    (``shep-beside``, the row's last item, after every control they explain: the owner's
+    answer 1 (b) of 2026-12-09, a reason shared by several controls said once, grouped with
+    them; `pair_ids` names the three). The selects stand side by side while the row holds both
+    at their basis and one under the other where it does not (the browser's wrap, no window
+    size); the reload stays on the last box's line; the words stand beside it while one line
+    holds them, else on a line of their own under the row, from its start (the shared
+    ``shep-beside`` rule). Returns the Run and Checkpoint selects, the reload and the words'
+    HTML."""
+    with gr.Row(elem_classes=[PAIR_ROW, "shep-field-row"]):
+        run = gr.Dropdown(label="Run", choices=[], value=None, elem_id=run_id,
+                          interactive=interactive, elem_classes=list(select_classes))
+        checkpoint = gr.Dropdown(label="Checkpoint", choices=[], value=None, elem_id=checkpoint_id,
+                                 interactive=interactive, elem_classes=list(select_classes))
+        reload = gr.Button(reload_label, variant="secondary", size="sm", scale=0, elem_id=reload_id,
+                           elem_classes=["shep-icon-btn"] if icon else [], interactive=interactive)
+        why = plain_html("", elem_id=why_id, elem_classes=["shep-beside"])
+    return run, checkpoint, reload, why
+
+
 def recorded_tests(ledgers: Mapping[str, Mapping[str, Any]],
                    contest: Mapping[str, Mapping[str, Any]]) -> Dict[str, r.RecordedTests]:
     """Each checkpoint's recorded tests as a state, from what
@@ -4402,6 +4439,7 @@ __all__ = [
     "ModelList",
     "NOTHING_RELOADED",
     "PAGE_WAIT_SECONDS",
+    "PAIR_ROW",
     "PAGE_WAIT_WORDS",
     "PICK_ACT",
     "PRESETS",
@@ -4427,6 +4465,8 @@ __all__ = [
     "kept_unfolded",
     "kept_selection",
     "older_html",
+    "pair_ids",
+    "pair_row",
     "list_drawing",
     "list_generation",
     "list_html",
