@@ -2208,7 +2208,8 @@ def test_the_page_is_read_when_shown_and_polled_only_while_shown(monkeypatch):
     assert not [b for b in poll.outputs if b in selection], "a poll never writes the selection"
     monkeypatch.setattr(tp, "read_job", lambda **k: pytest.fail("polled while not shown"))
     quiet = poll.fn("clinical", {"access": {}}, {"status": "running"}, None)
-    assert all(update == gr.update() for update in quiet)
+    assert all(update == gr.update() for i, update in enumerate(quiet) if i != 1)
+    assert tp.notify.read_marks(quiet[1]) is not None     # the test runs' marks, every page
 
 
 def test_the_poll_reads_and_writes_nothing_drawn_from_the_selection():
@@ -6030,3 +6031,49 @@ def test_the_job_cards_details_stay_as_the_reader_left_them_while_the_run_prints
     assert seen["ended"]["lead"] is True and seen["ended"]["open"] is True, seen
     assert seen["ended"]["shown"] is True and "scored batch 3" in seen["ended"]["log"], seen
     assert seen["nextJob"]["open"] is False and seen["nextJob"]["shown"] is False, seen
+
+
+def test_a_test_run_that_ends_elsewhere_and_the_acts_done_on_test_are_toasts(monkeypatch):
+    """PLAN §6 (LR4): a test run that ended while the reader was on another page was told
+    nowhere (Test's poll read only while Test was shown), and the acts that did what was asked
+    left a green box in the page: "The test run started. It checks…", Register's and Add
+    note's "ok" lines, what the page's own state shows. Now the poll writes the test runs'
+    marks on every page (`job_marks`), so a run read running and then ended, on Diagnosis, is
+    one toast that says so and to open Test, and none on Test itself; Start, Register and Add
+    note done are a toast each, their line empty, and the start's explanation is on the
+    running job's card. A refusal stays in the page."""
+    from datetime import datetime
+
+    import src.api.services.training_manager as tm
+
+    manager = tm.TrainingManager()
+    monkeypatch.setattr(tm, "training_manager", manager)
+    job = tm._Job(kind=tm.JOB_TYPES["test"], job_id="TEST-1", started=datetime.now())
+    manager._last["test"] = job
+    demo, _ctx, _registry = _page_component()
+    poll = _named(demo, "_poll")
+    describe = tp.notify.job_event(lambda _job: tp.JOB_SUBJECT, "Test")
+    for here, said in (("clinical", ["The test run finished. Open Test to see the result."]),
+                       (tp.PAGE, [])):
+        seen, found = None, []
+        for status in ("running", "running", "completed"):
+            job.status = status
+            marks = poll.fn(here, {"access": {}}, {"status": status}, None)[1] \
+                if here != tp.PAGE else tp.job_marks(manager=manager)
+            seen, events = tp.notify.changes(marks, seen, here, page=tp.PAGE, describe=describe)
+            found += [tp.notify.words(event) for event in events]
+        assert found == said, (here, found)
+
+    announced = []
+    monkeypatch.setattr(tp.notify, "announce", lambda event: announced.append(event.kind))
+    monkeypatch.setattr(tp, "register_selected", lambda *a: (True, "Registered."))
+    monkeypatch.setattr(tp, "add_note", lambda *a: (True, "The note was kept."))
+    request = gradio_request()
+    assert _named(demo, "_on_register").fn({}, {}, {}, None, "r", request) == ""
+    assert _named(demo, "_on_note").fn({}, {}, "r", "me", "seen", request)[0] == ""
+    assert announced == [tp.notify.SAVED, tp.notify.SAVED]
+    monkeypatch.setattr(tp, "register_selected", lambda *a: (False, "Not registered: no record."))
+    assert "Not registered: no record." in _named(demo, "_on_register").fn({}, {}, {}, None, "r",
+                                                                            request)
+    assert announced == [tp.notify.SAVED, tp.notify.SAVED]
+    assert tp.RUN_CHECKS in tp.job_body_html({"status": "running"}, [], ("none", ""))

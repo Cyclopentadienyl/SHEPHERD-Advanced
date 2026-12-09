@@ -905,7 +905,8 @@ def test_a_fingerprint_in_a_line_is_the_one_digest_value_after_its_label():
     for value, copy in ((digest, True), (digest, False), (None, True)):
         assert r.fingerprint_html("model fingerprint", value, copy=copy) == (
             '<span class="shep-fp"><span class="shep-fpk">model fingerprint</span> '
-            + r.fingerprint_value(value, what="model fingerprint", copy=copy) + "</span>")
+            '<span class="shep-unit">'   # LR2G-CUT-1: the value, Copy and ⓘ one unit
+            + r.fingerprint_value(value, what="model fingerprint", copy=copy) + "</span></span>")
     shown = r.fingerprint_html("model fingerprint", digest)
     assert f'<code class="shep-fpv" title="{digest}">{digest[:12]}</code> ' in shown
     assert 'data-copy="' + digest in shown and "the full model fingerprint" in shown

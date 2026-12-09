@@ -518,11 +518,14 @@ def fingerprint_html(label: str, digest: Any, *, digits: int = SHORT_HEX, copy: 
                      help_key: Optional[str] = None) -> str:
     """"<label> <12 hex>" in a line of text, the label muted before the one
     digest value (`fingerprint_value`: bold monospace, the full value in
-    ``title`` and on Copy, "not recorded" when there is none)."""
+    ``title`` and on Copy, "not recorded" when there is none). The label wraps
+    as words; the value, its Copy and its ⓘ are one unit (``shep-unit``) that
+    moves whole where a line holds it (the skill's §8; LR2G-CUT-1: the whole
+    piece was ``nowrap`` and drew Fine-tune's dataset line past a 320 px page)."""
     help_html = help_button(help_key, label[:1].upper() + label[1:]) if help_key else ""
     value = fingerprint_value(digest, what=label, digits=digits, copy=copy)
     return (f'<span class="shep-fp"><span class="shep-fpk">{e(label)}</span> '
-            f'{value}{help_html}</span>')
+            f'<span class="shep-unit">{value}{help_html}</span></span>')
 
 
 # ---------------------------------------------------------------------------

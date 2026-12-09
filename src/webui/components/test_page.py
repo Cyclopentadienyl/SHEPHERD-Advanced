@@ -184,6 +184,7 @@ from src.webui.components import renderers as r
 from src.webui.components.chips import chips_on_change, gated
 from src.webui.components.evaluation_import import case_free, said
 from src.webui.components import model_list as ml
+from src.webui.components import notify
 from src.webui.components.model_list import item_key
 from src.webui.components.workspaces import (
     SERVER_PATH,
@@ -813,6 +814,15 @@ def refine_rows(page: Mapping[str, Any], reports: Mapping[str, Any], models: Map
         logger.warning("The registration of %d report(s) of %s could not be read again",
                        failed, reports.get("label"))
     return {**reports, "runs": runs}
+
+
+def job_marks(*, manager: Any = None) -> str:
+    """**The test runs' marks** (`notify.away_notices`): the latest test run's id and state,
+    read under the runner's lock alone (`TrainingManager.job_state`), no file."""
+    if manager is None:
+        from src.api.services.training_manager import training_manager as manager
+    job, state, _child = manager.job_state("test")
+    return notify.job_marks({job: state} if job else {})
 
 
 def read_job(*, manager: Any = None) -> Dict[str, Any]:
@@ -1863,6 +1873,13 @@ def outcome_lead_html(outcome: Mapping[str, Any]) -> str:
                             else "Kept: cannot be checked") + "</div>")
 
 
+#: **What a test run checks before it measures**, on the running job's card (it was the
+#: started line's second sentence, PLAN §6: the start is a toast now).
+RUN_CHECKS = "It checks the model and the cohort again on the bytes it reads before measuring."
+#: **What a test run is called in a toast** (`notify.Event`'s subject).
+JOB_SUBJECT = "The test run"
+
+
 def job_body_html(job: Mapping[str, Any], roots: Sequence[Tuple[str, str]],
                   gpu: Tuple[str, str]) -> str:
     """The job's card, in the Run panel's scroll region after the choices,
@@ -1879,7 +1896,7 @@ def job_body_html(job: Mapping[str, Any], roots: Sequence[Tuple[str, str]],
     status = job.get("status") or "idle"
     if status == "idle":
         return ""
-    lead = []
+    lead = [f'<p class="shep-sub">{e(RUN_CHECKS)}</p>'] if status in _BUSY else []
     outcome = job.get("outcome")
     if status not in _BUSY and isinstance(outcome, Mapping):
         lead.append(outcome_lead_html(outcome))
@@ -2342,7 +2359,11 @@ def notes_visible(reports: Mapping[str, Any], run_id: Optional[str]) -> bool:
 # The operator controls (each: D8 on its own request first)
 # ---------------------------------------------------------------------------
 def _outcome_box(kind: str, text: str, roots: Sequence[Tuple[str, str]] = ()) -> str:
-    return f'<div class="shep-outcome shep-outcome-{kind}">{e(redact(text, roots))}</div>'
+    """**What an act left that the page keeps** (a refusal, a cancel's end): the shared line
+    of a state said as a sentence (`renderers.marked_line`: `kind` a status mark's, ``warn``
+    or ``neutral``), its server paths redacted. An act that did what was asked is a toast
+    alone (`notify`, PLAN §6), its result in the page's own state."""
+    return r.marked_line(kind, redact(text, roots))
 
 
 def start_test_run(page: Mapping[str, Any], models: Mapping[str, Any], workspace: Any,
@@ -3186,14 +3207,16 @@ def create_test_page(ctx: Any) -> None:
         unread = operator_access(request).allowed and unread_choice(
             *([("Run", run, ml.item_run_key(item))] if item else []))
         if unread:
-            return _outcome_box("amber", said(unread[:1].upper() + unread[1:],
-                                              "Nothing was started."), roots)
+            return _outcome_box("warn", said(unread[:1].upper() + unread[1:],
+                                             "Nothing was started."), roots)
         result = start_test_run(page, models, ws, label, key, rec, det, request,
                                 protocol=protocol)
         if result.get("success"):
-            return _outcome_box("ok", "The test run started. It checks the model and the cohort "
-                                      "again on the bytes it reads before measuring.")
-        return _outcome_box("amber", str(result.get("error") or "Nothing was started."), roots)
+            # The page shows the run (its state in the foot, its card with what it checks):
+            # the start is a toast alone (PLAN §6).
+            notify.announce(notify.Event(notify.STARTED, JOB_SUBJECT))
+            return ""
+        return _outcome_box("warn", str(result.get("error") or "Nothing was started."), roots)
 
     # Start carries the Run select as the reader sees it (`_on_start`).
     start.click(_on_start, inputs=[page_state, models_state, workspace, version, run_select,
@@ -3208,8 +3231,9 @@ def create_test_page(ctx: Any) -> None:
         roots = (page or {}).get("roots") or []
         if result.get("success"):
             summary = ((result.get("outcome") or {}).get("summary") or "")
-            return _outcome_box("grey", f"The test run ended: {result.get('status')}. {summary}", roots)
-        return _outcome_box("amber", str(result.get("error") or "Nothing was cancelled."), roots)
+            return _outcome_box("neutral", f"The test run ended: {result.get('status')}. {summary}",
+                                roots)
+        return _outcome_box("warn", str(result.get("error") or "Nothing was cancelled."), roots)
 
     cancel.click(_on_cancel, inputs=[page_state, cancel_job], outputs=[action_out],
                  **progress_on(action_out)) \
@@ -3228,9 +3252,11 @@ def create_test_page(ctx: Any) -> None:
         job's card (its title row, details and Cancel) is not the one it saw,
         to `_job_card_now` (a running job's elapsed time, every tick). Both
         run in the selection's group, so no card read before an act's is
-        applied after it."""
+        applied after it. On every page, the test runs' marks (`job_marks`: a run that ends
+        while the reader is elsewhere is a toast)."""
+        marks = job_marks()
         if location != PAGE or not page:
-            return [gr.update()] * (len(poll_outputs) + 1)
+            return [gr.update(), marks] + [gr.update()] * len(poll_outputs)
         job = read_job()
         gpu = _gpu(page)
         seen = seen or {}
@@ -3246,8 +3272,8 @@ def create_test_page(ctx: Any) -> None:
         redraw = {"at": time.monotonic_ns()} if card != seen.get("card") else gr.update()
         # The GPU line is the header's GPU chip read now: when it is not
         # what this poll saw last, the chips are read again on this tick.
-        return [new_seen, redraw, handoff, chips_on_change(seen.get("gpu"), new_seen["gpu"],
-                                                           request)]
+        return [new_seen, marks, redraw, handoff,
+                chips_on_change(seen.get("gpu"), new_seen["gpu"], request)]
 
     poll_outputs = [job_state, card_changed, job_changed]
     poll_inputs = [ctx.location, page_state, job_state]
@@ -3256,7 +3282,13 @@ def create_test_page(ctx: Any) -> None:
     # tick whatever it then does, so one on the fast timer would cost every open
     # page 40 requests a minute even with no job. A test run's state and elapsed
     # time are read every 5 s; Start, Cancel and Register read it at once.
-    ctx.timer_slow.tick(_poll, inputs=poll_inputs, outputs=[*poll_outputs, ctx.chips],
+    # A test run that ends while the reader is on another page is a toast that says so and to
+    # open Test (`notify.away_notices`, PLAN §6); the foot's state and the card hold the rest.
+    marks = notify.away_notices(page=PAGE, location=ctx.location,
+                                describe=notify.job_event(lambda _job: JOB_SUBJECT, "Test"),
+                                elem_id="shep-test-job-marks")
+    ctx.timer_slow.tick(_poll, inputs=poll_inputs,
+                        outputs=[job_state, marks, card_changed, job_changed, ctx.chips],
                         queue=False, show_progress="hidden")
 
     def _job_card_now(page, _change, request: gr.Request):
@@ -3301,8 +3333,13 @@ def create_test_page(ctx: Any) -> None:
 
     # ------------------------------------------------------------------ register and notes
     def _on_register(page, reports, models, ws, run_id, request: gr.Request):
+        """Register: done, a toast alone (the report's row and result say "Registered" with its
+        record, PLAN §6); refused, the reason in the page, under Register."""
         done, said = register_selected(page, reports, models, ws, run_id, request)
-        return _outcome_box("ok" if done else "amber", said, (page or {}).get("roots") or [])
+        if done:
+            notify.announce(notify.Event(notify.SAVED, "Registration"))
+            return ""
+        return _outcome_box("warn", said, (page or {}).get("roots") or [])
 
     register.click(_on_register, inputs=[page_state, reports_state, models_state, workspace,
                                          selected_report],
@@ -3315,9 +3352,13 @@ def create_test_page(ctx: Any) -> None:
                            outputs=[register_out, note_out], show_progress="hidden")
 
     def _on_note(page, reports, run_id, who, what, request: gr.Request):
+        """Add note: done, a toast alone (the note is in the report's notes); refused, the
+        reason in the page, under the form, and the words kept."""
         done, said = add_note(reports, run_id, who, what, request)
-        box = _outcome_box("ok" if done else "amber", said, (page or {}).get("roots") or [])
-        return box, (gr.update(value="") if done else gr.update())
+        if done:
+            notify.announce(notify.Event(notify.SAVED, "Note"))
+            return "", gr.update(value="")
+        return _outcome_box("warn", said, (page or {}).get("roots") or []), gr.update()
 
     note_btn.click(_on_note, inputs=[page_state, reports_state, selected_report, note_who,
                                      note_what],

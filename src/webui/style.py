@@ -840,7 +840,6 @@ span.shep-note { display: inline-block; }
 .shep-sub { font-size: var(--shep-key-size); color: var(--shep-text-2); }
 .shep-num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .shep-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shep-fp { white-space: nowrap; }
 .shep-fpk { color: var(--shep-text-2); }
 .shep-fpv { font-family: var(--shep-mono) !important; font-weight: 600; color: var(--shep-text); font-size: var(--shep-key-size); }
 .shep-full { font-family: var(--shep-mono) !important; font-size: var(--shep-key-size); overflow-wrap: anywhere; word-break: break-all; }

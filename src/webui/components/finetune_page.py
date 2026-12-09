@@ -153,6 +153,7 @@ from src.models.bundle.record import listed_spec
 from src.models.bundle.spec import TASKS, hops_problem
 from src.utils.run_plan import new_run_hops, new_run_settings, new_run_values
 from src.webui.components import model_list as ml
+from src.webui.components import notify
 from src.webui.components import renderers as r
 from src.webui.components import training_console as tc
 from src.webui.components.chips import gated
@@ -1068,17 +1069,34 @@ def _refresh_card(mode, cache, request: gr.Request, ws=None):
     return _card_view(mode, cache, request, ws)
 
 
+#: **What a Fine-tune job is called in a toast** (`notify.Event`'s subject): one child run of
+#: a Fine-tune start, each its own training job; the toast says the event and to open
+#: Fine-tune, whose card holds the child, its state and its products (PLAN §6).
+JOB_SUBJECT = "The Fine-tune job"
+
+
+def job_marks() -> str:
+    """**The Fine-tune jobs' marks** (`notify.away_notices`): the training slot's latest job
+    while it is a Fine-tune start's child (`TrainingManager.job_state`'s third value), never a
+    job Training started (Training marks those: TOAST-FT-1), read under the runner's lock, no
+    file."""
+    job, state, child = training_manager.job_state("training")
+    return notify.job_marks({job: state} if job and child else {})
+
+
 def _poll(location, mode, cache, request: gr.Request, ws=None):
-    """The shell's slow timer (``queue=False``), while Fine-tune is shown: the
-    card, the actions and the setup notice; nothing while another page is
-    shown."""
+    """The shell's slow timer (``queue=False``) on every page: the Fine-tune jobs' marks
+    (`job_marks`: a child that ends while the reader is elsewhere is a toast); while Fine-tune
+    is shown, the card, the actions and the setup notice too, nothing else while another page
+    is."""
+    marks = job_marks()
     if location != PAGE:
-        return (gr.update(),) * CARD_OUTPUTS
+        return (gr.update(),) * CARD_OUTPUTS + (marks,)
     try:
-        return _card_view(mode, cache, request, ws)
+        return (*_card_view(mode, cache, request, ws), marks)
     except Exception:  # noqa: BLE001 - a tick that raises would stop the page's updates
         logger.exception("The Fine-tune job could not be read")
-        return (gr.update(),) * CARD_OUTPUTS
+        return (gr.update(),) * CARD_OUTPUTS + (marks,)
 
 
 # =============================================================================
@@ -1301,9 +1319,10 @@ def _on_finetune_stop(request: gr.Request, mode):
     this event's own request; then the Training page's own stop
     (`training_console.confirm_stop`), which reaches a running child only
     (`running_child`): it stops it and so cancels the queued ones, and never
-    stops another page's job."""
+    stops another page's job. A plain stop is a toast alone, the card's state
+    showing it (PLAN §6); one that cancelled queued children says so in the page."""
     return tc.confirm_stop(operator_access(request), mode, reaches=running_child,
-                           what="Fine-tune child")
+                           what="Fine-tune child", toast_done=True, subject=JOB_SUBJECT)
 
 
 def _start(ws, parents, key, tasks, device, run_name, values: Mapping[str, Any],
@@ -1668,9 +1687,15 @@ def create_finetune_page(ctx: Any) -> None:
         "outputs": [ws, dataset, identity, tasks, tasks_note],
         "show_progress": "hidden"}).then(**card_step).then(**bases_step).then(
         **base_step).then(**task_view_step).then(**ctx.chip_refresh)
-    # The shell's slow timer, a read-only poll without the queue.
+    # The shell's slow timer, a read-only poll without the queue, on every page: a Fine-tune
+    # job that ends while the reader is elsewhere is a toast that says so and to open Fine-tune
+    # (`notify.away_notices`, PLAN §6); its card holds the rest.
+    marks = notify.away_notices(page=PAGE, location=ctx.location,
+                                describe=notify.job_event(lambda _job: JOB_SUBJECT, "Fine-tune"),
+                                elem_id="ft_job_marks")
     ctx.timer_slow.tick(_poll, inputs=[ctx.location, mode, cache, ws],
-                        outputs=[card, start, stop, reason, stop_reason, confirm_row, setup, cache],
+                        outputs=[card, start, stop, reason, stop_reason, confirm_row, setup, cache,
+                                 marks],
                         queue=False, show_progress="hidden")
 
     # Every choice is kept ("multiple", `shell.picked`): one made while the
