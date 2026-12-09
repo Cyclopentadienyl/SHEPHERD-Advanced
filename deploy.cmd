@@ -250,8 +250,9 @@ echo      .venv\Scripts\python.exe scripts\setup_demo.py --train-model
 echo.
 echo   3. Real data pipeline: get the four source files into the source files
 echo      folder first (Datasets, Sources, or scripts\acquire_sources.py with
-echo      SHEPHERD_SOURCES_DIR, e.g. %USERPROFILE%\SHEPHERD-data\sources; see
-echo      data\external\README.md), then build from each by its role and digest.
+echo      SHEPHERD_SOURCES_DIR, e.g. %USERPROFILE%\SHEPHERD-data\sources; deployment
+echo      guide 4.12, "One set of data locations for every entry point"), then build
+echo      from each by its role and digest.
 echo      --generate-samples is not optional: without it the workspace has
 echo      no split manifest, and training and serving both refuse it. Build and
 echo      train in step 2's workspaces folder (this window, or once it is saved in

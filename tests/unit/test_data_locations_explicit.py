@@ -39,6 +39,11 @@ there):
   one (`workspace_builds.new_workspace_target`), as train_model.py
   --workspace NAME then trains it; at 949acb0 it was a path under the
   current directory. A path stays a path.
+- O3: the guides' setup steps ran ``python scripts/build_knowledge_graph.py``
+  with no argument (refused) and, in the zh guide, scripts that do not
+  exist; they now give the build deploy.sh prints. The build's refusal of a
+  missing source file pointed at data/external/README.md; it now names the
+  source files folder, the flags and the guide section.
 """
 from __future__ import annotations
 
@@ -596,3 +601,84 @@ def test_the_build_workspace_flag_reads_a_name_and_a_path_as_train_model_does(
     assert said.startswith("--workspace 'hpo_2026' is a name, so the workspace is built in the "
                            "workspaces folder in effect. No workspaces folder is set"), said
     assert "(./hpo_2026, or an absolute path). Nothing was read or written." in said
+
+
+# O3: the guides' setup steps run the real build, and the build's refusal
+# points at what is true now.
+GUIDE_FILES = ("deployment-guide.en.md", "deployment-guide.md")
+
+
+def _commands(text: str, script: str = r"\w+") -> list:
+    """Each ``python scripts/<script>.py`` command in `text` (``python.exe``
+    and ``scripts\\`` too): the script's name and its arguments, a command's
+    continuation lines (a line ending in a backslash) joined."""
+    import re
+
+    lines = text.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        for match in re.finditer(rf"python(?:\.exe)? scripts[/\\]({script})\.py", line):
+            parts, j = [line[match.end():]], i
+            while parts[-1].rstrip().endswith("\\") and j + 1 < len(lines):
+                j += 1
+                parts.append(lines[j])
+            found.append((match.group(1), " ".join(p.strip().rstrip("\\") for p in parts)))
+    return found
+
+
+def test_the_guides_setup_steps_build_as_deploy_prints_with_scripts_that_exist():
+    """deployment-guide.en.md's "After setup" step 1 read ``python
+    scripts/build_knowledge_graph.py`` with no argument, which is refused
+    (``--workspace`` is required), the zh guide's next steps the same, and its
+    Windows steps ran scripts/download_data.py and scripts/build_kg.py, which do
+    not exist (acceptance O3). Every script the guides run exists, no build is
+    given without its workspace, and each guide's setup build is the one
+    deploy.sh and deploy.cmd print: ``--workspace main``, each source by
+    ``--source ROLE=...``, ``--generate-samples`` and both budgets."""
+    # deploy.sh echoes each line of the command, ending a continued one in \\${NC}.
+    deploy = [arguments for name in ("deploy.sh", "deploy.cmd")
+              for _script, arguments in _commands(
+                  (REPO / name).read_text(encoding="utf-8").replace("$PY", "python")
+                  .replace("\\\\${NC}\"", "\\")
+                  .replace(".venv\\Scripts\\python.exe", "python"), "build_knowledge_graph")]
+    assert len(deploy) == 2, deploy
+    flags = ["--workspace main", "--generate-samples", "--num-train 200000", "--num-val 40000",
+             *(f"--source {role}=" for role in FILES)]
+    for arguments in deploy:
+        assert all(flag in arguments for flag in flags), arguments
+    for name in GUIDE_FILES:
+        commands = _commands((REPO / name).read_text(encoding="utf-8"))
+        missing = sorted({script for script, _ in commands
+                          if not (REPO / "scripts" / f"{script}.py").is_file()})
+        assert missing == [], (name, missing)
+        builds = [arguments for script, arguments in commands
+                  if script == "build_knowledge_graph"]
+        assert builds and all("--workspace" in arguments for arguments in builds), (name, builds)
+        setup = [arguments for arguments in builds if "--workspace main" in arguments]
+        assert setup and all(flag in arguments for arguments in setup for flag in flags), \
+            (name, setup)
+
+
+def test_a_missing_annotation_file_is_refused_pointing_at_the_sources_folder_and_the_guide(
+        tmp_path):
+    """The build's refusal of a missing annotation file pointed at
+    data/external/README.md, which only a checkout has (acceptance O3). It now
+    says where the file is kept (the source files folder, named by ``--source
+    ROLE=SHA256``), the path flag and ``--external-dir``, and the guide section
+    that says so, which the guide has."""
+    done = _run(BUILD, tmp_path, "--workspace", str(tmp_path / "ws"),
+                "--mondo-path", str(FIXTURE / FILES["mondo"]),
+                "--hpo-path", str(FIXTURE / FILES["hpo"]),
+                "--phenotype-hpoa-path", str(tmp_path / "missing.hpoa"),
+                "--genes-to-phenotype-path", str(FIXTURE / FILES["genes_to_phenotype"]),
+                *NUMBERS)
+    assert done.returncode == 1, done.output[-3000:]
+    said = done.output
+    assert "Get it in Datasets › Sources, which keeps it in the source files folder, where a " \
+           "build names it by --source phenotype_hpoa=<sha256>" in said, said[-2000:]
+    assert "--phenotype-hpoa-path or the folder holding it (--external-dir)" in said
+    assert 'See the deployment guide §4.12, "One set of data locations for every entry ' \
+           'point".' in said
+    assert "data/external" not in said and not (tmp_path / "ws").exists()
+    assert "### One set of data locations for every entry point" in \
+        (REPO / "deployment-guide.en.md").read_text(encoding="utf-8")

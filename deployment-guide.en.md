@@ -329,15 +329,38 @@ detection (GPU / arch / CUDA) happens automatically at startup in `deploy.sh`
 and `scripts/launch/shep_launch.py` — there is no platform config file to write
 by hand.
 
-**After setup**:
-1. Build the knowledge graph: `python scripts/build_knowledge_graph.py`
-2. Train a base: `python scripts/train_model.py --data-dir <workspace> --stage base` (optionally
-   `--config <settings.yaml>`), in a shell where the GPU lock is configured: it refuses without
-   one (§4.11). Then its task models on the dashboard's Research › Prepare › Fine-tune, or
+**After setup** (the steps `deploy.sh` and `deploy.cmd` print; 2026-12-09):
+1. Name the Workspaces and Source files folders for this shell (a variable set here wins), and
+   choose the same folders in ⚙ Settings › Data locations once the system runs (step 5), so the
+   service and every shell of this account read them (§4.12, "One set of data locations for
+   every entry point"):
+   `mkdir -p ~/SHEPHERD-data/workspaces ~/SHEPHERD-data/sources`, then
+   `export SHEPHERD_WORKSPACES_ROOT=~/SHEPHERD-data/workspaces SHEPHERD_SOURCES_DIR=~/SHEPHERD-data/sources`
+2. Get the four source files into the Source files folder:
+   `python scripts/acquire_sources.py mondo=default hpo=default phenotype_hpoa=default genes_to_phenotype=default`
+   (the configured URLs; or Datasets › Sources once the system runs). Each is kept by its role
+   and SHA-256, the digest Datasets › Sources lists and the folder name under
+   `<Source files folder>/<role>/`.
+3. Build the knowledge graph from each by its role and digest, into a new workspace `main` in
+   the Workspaces folder (`--generate-samples` is not optional: without it training and serving
+   refuse the workspace):
+   ```bash
+   python scripts/build_knowledge_graph.py --workspace main \
+       --source mondo=<sha256> --source hpo=<sha256> \
+       --source phenotype_hpoa=<sha256> --source genes_to_phenotype=<sha256> \
+       --generate-samples --num-train 200000 --num-val 40000
+   ```
+4. Train a base: `python scripts/train_model.py --workspace main --stage base` (optionally
+   `--config <settings.yaml>`), in a shell where the GPU lock is configured, which step 1's
+   Workspaces folder does: it refuses without one (§4.11). Then its task models on the
+   dashboard's Research › Prepare › Fine-tune, or
    `--stage finetune --task <task> --finetune-from <base run>/checkpoints/last.pt`
-3. Launch: `./launch_shepherd.sh` (from any directory; `--install-desktop-entry` adds a desktop
+5. Launch: `./launch_shepherd.sh` (from any directory; `--install-desktop-entry` adds a desktop
    entry that starts it by double click), then choose the data folders in ⚙ Settings › Data
    locations (§4.12)
+
+*Until 2026-12-09 step 1 here gave the build command with no argument at all, which is refused
+(`--workspace` is required, and no source file is assumed).*
 
 There is no shortest-path step: a task model never reads `shortest_paths.pt`, and neither does
 the GB10 acceptance probe.

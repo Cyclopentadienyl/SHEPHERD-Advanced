@@ -33,7 +33,8 @@ checkout's root.*
 Where the files come from: Datasets › Sources (or `scripts/acquire_sources.py`)
 gets them into the source files folder, each kept by its role and SHA-256
 with a receipt; the one list of sources is
-`src.ontology.settings.DEFAULT_ONTOLOGY_SOURCES` (see data/external/README.md).
+`src.ontology.settings.DEFAULT_ONTOLOGY_SOURCES` (deployment guide §4.12, "One
+set of data locations for every entry point").
 **A file is named in one of three ways** (DLU, 2026-12-09): ``--source
 ROLE=SHA256``, a stored file of the source files folder in effect
 (SHEPHERD_SOURCES_DIR set for this command, else the folder saved in Settings
