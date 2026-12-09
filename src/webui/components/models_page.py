@@ -2492,10 +2492,11 @@ PAGE_CSS = f"""
 {_PAGE} .shep-rs-units + .shep-mp-p {{ margin-top: 16px; }}
 {_PAGE} .shep-rs-tbl td {{ overflow-wrap: break-word; vertical-align: top; }}
 /* A result's identity cell is as narrow as its widest unbreakable piece (its 12-hex fingerprint),
-   its time and fingerprint wrapping under its date (LR3b, EXEMPT-1): drawn one line wide it took
-   half its frame or more at 1280 x 720 in DejaVu Sans, so the frame could not pin it (the skill's
-   §2: under half) and a row scrolled sideways lost its name. A cell's 1px width asks the table for
-   its column's least width, which its content then sets. */
+   its time and fingerprint wrapping under its date (LR3b) and "Measured on another server" at its
+   spaces (checkpoint A's answers, EXEMPT-1 (b), 2026-12-09): drawn one line wide it took half its
+   frame or more at 1280 x 720 in DejaVu Sans, so the frame could not pin it (the skill's §2: under
+   half) and a row scrolled sideways lost its name. A cell's 1px width asks the table for its
+   column's least width, which its content then sets. */
 {_PAGE} .shep-rs-tbl td.shep-rs-name {{ width: 1px; }}
 {_PAGE} .shep-rs-unread td {{ overflow-wrap: anywhere; vertical-align: top; }}
 /* Compare's cells break at a value's spaces and before its tokens' own separators only (B72-C4;

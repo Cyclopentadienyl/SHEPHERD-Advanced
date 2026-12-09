@@ -1499,6 +1499,10 @@ __SIDE__ .shep-tbl-wrap.shep-tbl-region { overflow: auto; flex: 1 1 auto; min-he
 .shep-tbl { border-collapse: separate !important; border-spacing: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
 .shep-tbl th { position: sticky; top: 0; z-index: 1; background: var(--shep-panel-2); font-size: var(--shep-key-size); font-weight: 600; color: var(--shep-text-2); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--shep-border); }
 :where(.shep-tbl-wrap[data-shep-tbl="x"]) > .shep-tbl > thead th { position: static; top: auto; }
+/* A sideways frame's heads stay in view as its rows are read down (checkpoint A's answers, Codex's
+   point (ii)): the pass moves its header down inside the frame to the region's top
+   (``--shep-tbl-head-y``, `shell` `heads`), opaque, over the rows read under it. */
+.shep-tbl-wrap[data-shep-tbl="x"] > .shep-tbl > thead { position: relative; z-index: 3; transform: translateY(var(--shep-tbl-head-y, 0px)); }
 .shep-tbl-wrap[data-shep-tbl-pin] > .shep-tbl > :is(thead, tbody, tfoot) > tr > :first-child:not([colspan]) {
   position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 0 var(--shep-border);
 }

@@ -2132,7 +2132,9 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
 
     As a line (the default: Results' Result cell, under the result's name, a record's
     block): ``another_server``, the
-    plain line `MEASURED_ELSEWHERE` on one line (``shep-measured``), with `package` its
+    plain line `MEASURED_ELSEWHERE`, wrapping at its spaces where its box is narrower
+    (``shep-measured``; checkpoint A's answers, EXEMPT-1 (b), 2026-12-09: in Results' Result
+    cell it never widens the name column the frame pins), with `package` its
     package after one " · " ("Measured on another server · package demo-disease-20261202",
     "package" and the name one unit, `package_html`); ``here``, nothing; anything else, the grey line
     "○ Where measured: cannot be verified" (`WHERE_UNVERIFIED`): a missing read (None, a value
@@ -2158,7 +2160,7 @@ def measured_html(measured: Any, *, package: bool = False, row: bool = False) ->
     if where == "here":
         return ""
     if where == "another_server":
-        line = f'<span class="shep-nowrap">{e(MEASURED_ELSEWHERE)}</span>'
+        line = e(MEASURED_ELSEWHERE)
         if package and isinstance(name, str) and name:
             line += SEP + package_html(name)
         return f'<p class="shep-measured">{line}</p>'

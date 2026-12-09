@@ -126,7 +126,10 @@ that still carries a superseded rule is listed in the PLAN's §3.2.
   - **a table that fits its width** lies in its area's vertical region, its frame scrolling neither way, its header
     sticky to that region (the room under the header kept by the shared pass);
   - **a sideways table** has, by default, a frame with no height cap, which adds no vertical region, and a header
-    that is not sticky (stacked, every table takes this form: `style.py`'s stacked rules). Side by side, where its
+    the shared pass keeps in view as the table is read down: moved down inside its own frame to its region's top,
+    over the rows read under it, as a sticky header would be (`shell` `heads`; checkpoint A's answers, 2026-12-09:
+    Compare keeps each column's identity, not only every value within reach). Stacked, every table takes this
+    form (`style.py`'s stacked rules). Side by side, where its
     column headers must stay in view as it is read down, the frame is instead its area's one vertical region:
     nothing else in that area scrolls, what heads the table sits in the area's header row, and its header is sticky
     in the frame.
