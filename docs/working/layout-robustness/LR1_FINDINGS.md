@@ -1746,3 +1746,18 @@ lane's `evidence/lrfix/` (PROGRESS.md, logs, tools).
 **The review of the fix** (Codex, the same day: NOT READY): LOCATE-1 (P1) and PROOF-1 (P2) fixed as in the first row (`cf66841`); WALK-1 (P2) recorded: the walk keeps the reader's mouse click, and a keyboard reader's Tab to a row gets the browser's focus scroll, the focused row clear of the header by its scroll margin and the page's hold released (classified a reader's scroll, no test); RUNS-1 (P3): the tree's related browser tests run once on the fix (`test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser`, `test_the_tree_folds_searches_filters_and_keeps_the_selection_in_a_browser`, `test_the_family_graph_in_a_browser`: 3 passed); PILL-1 (P3) as in the second row (`f6df33a`); DOC-1 (P3): these notes state the scroll rule's order and what it leaves, and the lane's PROGRESS is in time order.
 
 **The recheck** (2026-12-09, `1301e54`): choosing a row already whole in view had moved the list 4 to 36 px under the pointer (CHOICE-JUMP-1, P1, in a third of the recheck's own cases to clear a fold behind the header, so its suggested "unless a control is covered" would have kept the largest jumps), and now a chosen row standing whole between the header's edge and the foot's room keeps the reader's scroll and its hold places it only once the region's settling cuts it (`test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll`, a stand-in tree: fails on `6412f5e`, passes on the fix), the hold's release has a test that fails on a hold deaf to a reader's pointer (HOLD-PROOF-1, P2: `test_the_trees_hold_lets_go_at_the_readers_first_act_in_its_region`), the walk regression owes (1) and (2) at a reader's choice, the Models pin `"focusin" not in js` (failing since `cf66841`) checks what it meant, HOLD-RACE-1, COST-1 and ORACLE-SCOPE-1 (P3) stay as the recheck records them, and the affected browser tests (8 passed) and the [configured] page walk once (`6412f5e`'s 78 lines, none new) ran on it.
+
+## LR4 lane P2: Diagnosis, Settings › Runtime and Data locations (`wt/lr4p2`, 2026-12-09)
+
+From `9106553`. Evidence in the lane's `evidence/lr4p2/` (PROGRESS.md, `logs/`, `tools/probe.py`, before shots).
+**Reproduced at the base and fixed** (PLAN §7, LR4's "P2 as built" note): Run Diagnosis' `adjacency` line (dimmed, no
+`aria-describedby`) at every window and state; the stacked fields and options 27 to 29 px wider than their column at
+320 × 568 and 320 × 180 (LR2G-CUT-1); S-A, read-only Data locations' evidence folders row from 1550 × 830 to
+1280 × 640 (Check and Save and their phrase not seen together); the folded card's run line cut with an ellipsis.
+**Not reproduced** (first use, empty, read-only; 1850 × 960 to 1280 × 640 and 320 × 568): L5, the 1366 × 768 line cuts
+at `#shep-settings-bd` and read-only `#shep-dl-bd`, Settings' T4 parts; Settings at 320 never scrolls sideways.
+**Left, pre-existing:** read-only Runtime at 320 × 568 and 320 × 180, `adjacency`: Restart Backend and Stop service
+and the bar's one phrase "Operator controls only" (it names Apply and the two fields too) not seen together when the
+phrase is brought into view; three buttons on three lines and one phrase cannot all be in reach (a decision for the
+owner, not patched per page). The 1850 × 960 first-use `scroll-relation` timing line at `#shep-dl-bd` (above, LR1's
+list) stays as it was.
