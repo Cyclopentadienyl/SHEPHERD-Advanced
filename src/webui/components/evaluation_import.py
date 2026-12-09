@@ -71,6 +71,7 @@ Module: src/webui/components/evaluation_import.py
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -80,6 +81,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Seq
 import gradio as gr
 
 from src.api.services.server_lists import CASES
+from src.utils.checkpoint_paths import exception_line
 from src.webui.components import model_list as ml
 from src.webui.components import renderers as r
 from src.webui.components.chips import gated
@@ -89,6 +91,7 @@ from src.webui.operator_access import operator_access
 from src.webui.shell import page_elem_id, picked, plain_html, progress_on
 
 e = r.e
+logger = logging.getLogger(__name__)
 
 #: The one server-wide group of one that every Preview and Import runs in (renamed from
 #: the Test drawer's ``shep-test-import``, G15): two sessions' imports wait for each other.
@@ -231,14 +234,22 @@ def said(text: Any, tail: str) -> str:
     return f"{body} {tail}".strip()
 
 
+def refused(text: Any) -> str:
+    """**A refusal as the view says it**: "Refused: ", the words with no absolute server path
+    (each under its folder's name, `workspaces.redact_server`, as the listing problems are:
+    D7, a KG edge set's checkpoint and the intake directory were named by their whole path),
+    then "Nothing was written."."""
+    return "Refused: " + said(redact_server(text, path_roots()), "Nothing was written.")
+
+
 def import_refusal(exc: BaseException) -> str:
-    """What the view says of a refused preview or import, with no case id: a source that
-    does not fit the format lists its problems by case index only (at most
+    """What the view says of a refused preview or import (`refused`), with no case id: a
+    source that does not fit the format lists its problems by case index only (at most
     `PROBLEMS_SHOWN`), and says where the case ids are listed."""
     from src.evaluation.cohort_registry import SOURCE_FORMAT, MalformedSource
 
     if not isinstance(exc, MalformedSource):
-        return "Refused: " + said(case_free(exc), "Nothing was written.")
+        return refused(case_free(exc))
     problems = []
     for problem in exc.problems:
         text = case_free(problem)
@@ -249,12 +260,11 @@ def import_refusal(exc: BaseException) -> str:
     count = len(problems)
     more = count - PROBLEMS_SHOWN
     listed = r.sentences([*problems[:PROBLEMS_SHOWN], *([f"… {more} more"] if more > 0 else [])])
-    return "Refused: " + said(
+    return refused(
         f"The file is not a {SOURCE_FORMAT} source ({count} problem{'s' if count != 1 else ''}). "
         f"The import is refused as a whole: {listed} The problems are listed by case index: "
         "case ids are not sent to the browser, and the command-line preview on the machine "
-        "(scripts/import_cohort.py) lists each one with its case id",
-        "Nothing was written.")
+        "(scripts/import_cohort.py) lists each one with its case id")
 
 
 # ---------------------------------------------------------------------------
@@ -864,18 +874,21 @@ def _import_now(preview: Mapping[str, Any], form: ImportForm,
             return False, import_refusal(exc), None
         why = nothing_to_commit(plan)
         if why:
-            return False, "Refused: " + said(why, "Nothing was written."), None
+            return False, refused(why), None
         try:
             version = commit_import(plan, inputs["registry"], preview.get("preview_id"))
         except OSError as exc:
-            return False, (f"Failed while writing: {exc}. The version was not imported "
-                           "(cohort.json is written last). A version directory left without it "
-                           "is an interrupted import, refused by every reader. Remove it before "
-                           "reusing the label."), None
+            # The system's words name the file and its error: to the service log, the kind
+            # here (D7; LR-S 三).
+            logger.warning("Writing an evaluation data version failed", exc_info=True)
+            return False, (f"Failed while writing (Ref: {exception_line(exc)}). The version was "
+                           "not imported (cohort.json is written last). A version directory left "
+                           "without it is an interrupted import, refused by every reader. Remove "
+                           "it before reusing the label."), None
         except ValueError as exc:
-            # As the registry says it: a refusal after the source copy was kept says so, so
-            # "Nothing was written." is not added here.
-            return False, f"Refused: {exc}", None
+            # As the registry says it, with no server path (D7): a refusal after the source
+            # copy was kept says so, so "Nothing was written." is not added here.
+            return False, "Refused: " + redact_server(exc, path_roots()), None
     return True, (f"Imported {version.manifest.get('label')}: "
                   f"{_size_words({'kind': version.kind, 'counts': version.manifest.get('counts')})}, "
                   f"version {version.identity.sha256[:12]}."), str(version.manifest.get("label"))

@@ -469,8 +469,12 @@ class IntakeFileItem:
 
 
 def _echo(value: Any) -> str:
+    """A value a request sent, as a refusal repeats it: its ``repr``, cut past `_ECHO_LIMIT`
+    with "..." before its closing mark, so the words after it stay apart from it (a cut that
+    dropped the closing quote let the dashboard's redaction read the rest of the sentence as
+    part of a quoted path, LR4p3's D7)."""
     text = repr(value)
-    return text if len(text) <= _ECHO_LIMIT else text[:_ECHO_LIMIT - 3] + "..."
+    return text if len(text) <= _ECHO_LIMIT else text[:_ECHO_LIMIT - 4] + "..." + text[-1]
 
 
 def _inside(path: Path, root: Path) -> bool:
