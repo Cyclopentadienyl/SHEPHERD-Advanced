@@ -2765,23 +2765,148 @@ element.addEventListener('click', function (e) {
   if (!row) { return; }
   pick(row.getAttribute('data-key'));
 });
+// **Where the list's own scroll leaves the located row** (D04; the skill's
+// §2: nothing sticky covers a row's control; checkpoint A's full run and its
+// review, 2026-12-09). In the region its sticky header sticks to (the
+// header's own scroll container, when that scrolls down), by this order:
+// (1) no control of a row behind the header; (2) the row whole in the
+// region's view, between the header's edge and the region's foot, else as
+// much of it as can be; (3) no line of a row's words cut by the header's
+// edge; (4) no line of words behind it; then as near as can be to where the
+// browser's nearest scroll brings the row, clear of the foot's room (every
+// region's scroll padding). The row is never scrolled wholly out of view.
+// Brought up to that room alone, the model in use had left its run's row,
+// its name and fold, behind the header (Diagnosis' Change model drawer at
+// 1280 x 720); taken back to the run row's top, it had left the view.
+var headRegion = function (table) {
+  for (var a = table ? table.parentElement : null; a && a !== document.body; a = a.parentElement) {
+    var cs = getComputedStyle(a);
+    if (/^(visible|clip)$/.test(cs.overflowX) && /^(visible|clip)$/.test(cs.overflowY)) { continue; }
+    return /(auto|scroll)/.test(cs.overflowY) ? a : null;
+  }
+  return null;
+};
+var place = function (row) {
+  var table = row.closest('table'), region = headRegion(table);
+  if (!region || row.hidden || !row.getClientRects().length) { return; }
+  var s = region.scrollTop, max = region.scrollHeight - region.clientHeight;
+  if (max <= 0) { return; }
+  var top = region.getBoundingClientRect().top + region.clientTop, V = region.clientHeight;
+  var room = parseFloat(getComputedStyle(region).scrollPaddingBottom) || 0;
+  var th = table.tHead ? table.tHead.querySelector('th') : null, ts = th ? getComputedStyle(th) : null;
+  // The header's cells are what stick (`style.py`'s `.shep-tbl th`), at their own `top`.
+  var H = ts && ts.position === 'sticky' ? (parseFloat(ts.top) || 0) + th.getBoundingClientRect().height : 0;
+  // A box's place in the region's content, its top at the region's scroll 0.
+  var y = function (b) { return [b.top - top + s, b.bottom - top + s]; };
+  var L = y(row.getBoundingClientRect());
+  var at = L[0] - s < H - 0.5 ? L[0] - H
+    : L[1] - s > V - room + 0.5 ? (L[1] - L[0] > V - room - H ? L[0] - H : L[1] - (V - room)) : s;
+  at = Math.min(max, Math.max(0, at));
+  // The positions that show some of the row; what the header can cover there.
+  var lo = Math.max(0, L[0] - V), hi = Math.min(max, L[1] - H), best = Math.round(at);
+  if (H > 0 && lo <= hi) {
+    var parts = [], ends = [lo, hi, at, L[1] - V, L[0] - H];
+    Array.prototype.forEach.call(table.querySelectorAll(':scope > tbody > tr'), function (tr) {
+      var r = tr.getBoundingClientRect(), ry = y(r);
+      if (!r.height || ry[1] < lo || ry[0] > hi + H) { return; }
+      Array.prototype.forEach.call(tr.querySelectorAll('button, a[href], input, select, textarea, summary'), function (c) {
+        var b = c.getBoundingClientRect();
+        if (b.height) { parts.push({ctl: true, y: y(b)}); }
+      });
+      var walk = document.createTreeWalker(tr, NodeFilter.SHOW_TEXT);
+      for (var n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.textContent.trim()) { continue; }
+        var range = document.createRange();
+        range.selectNodeContents(n);
+        Array.prototype.forEach.call(range.getClientRects(), function (b) {
+          if (b.height) { parts.push({ctl: false, y: y(b)}); }
+        });
+      }
+    });
+    parts.forEach(function (q) { ends.push(q.y[0] - H + 0.5, q.y[1] - H - 0.5, q.y[1] - 0.5); });
+    var cost = function (p) {
+      var shown = Math.max(0, Math.min(L[1] - p, V) - Math.max(L[0] - p, H));
+      var c = [0, Math.max(0, L[1] - L[0] - shown - 0.5), 0, 0, Math.abs(p - at)];
+      parts.forEach(function (q) {
+        var a = q.y[0] - p, b = q.y[1] - p;
+        if (b <= 0.5 || a >= H - 0.5) { return; }
+        c[q.ctl ? 0 : b > H + 0.5 ? 2 : 3] += 1;
+      });
+      return c;
+    };
+    var bc = null;
+    ends.forEach(function (e) {
+      [Math.floor(e), Math.ceil(e)].forEach(function (p) {
+        if (p < lo || p > hi) { return; }
+        var c = cost(p), k = 0;
+        while (bc && k < 4 && c[k] === bc[k]) { k++; }
+        if (!bc || c[k] < bc[k]) { bc = c; best = p; }
+      });
+    });
+  }
+  if (Math.abs(region.scrollTop - best) >= 1) { region.scrollTop = best; }
+};
+// **The page holds the region's scroll until the reader moves it**: the row is
+// placed again as its region settles or the list is drawn again (a drawer's
+// list is drawn before its region takes its height: 229 px, then 128, at
+// 1280 x 640; a row chosen draws its facts beside the list, which takes the
+// list's room), until the reader acts in the region (a wheel, a touch, a
+// pointer, a key, the focus) or the region scrolls by anything but this.
+var held = null;
+var ro = window.ResizeObserver ? new ResizeObserver(function () { follow(); }) : null;
+var drop = function () { held = null; if (ro) { ro.disconnect(); } };
+var mine = function (e) {
+  if (!held || held.region !== e.currentTarget) { return; }
+  if (e.type !== 'scroll' || Math.abs(held.region.scrollTop - held.at) >= 1) { drop(); }
+};
+var hold = function (row) {
+  var region = headRegion(row.closest('table'));
+  drop();
+  if (!region) { return; }
+  held = {region: region, at: region.scrollTop};
+  if (ro) { ro.observe(region); ro.observe(row.closest('table')); }
+  // The region's own listeners, set once, ask the list that holds it now.
+  region.__shepHeldBy = mine;
+  if (region.__shepHeard) { return; }
+  region.__shepHeard = true;
+  var ask = function (e) { if (region.__shepHeldBy) { region.__shepHeldBy(e); } };
+  ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin'].forEach(function (a) {
+    region.addEventListener(a, ask, {capture: true, passive: true});
+  });
+  region.addEventListener('scroll', ask, {passive: true});
+};
+var follow = function () {
+  if (!held) { return; }
+  var wrap = element.querySelector('[data-locate]'), key = wrap && wrap.getAttribute('data-locate');
+  var row = key ? Array.prototype.find.call(wrap.querySelectorAll('tr[data-key]'),
+    function (t) { return t.getAttribute('data-key') === key; }) : null;
+  if (!row || row.hidden || headRegion(row.closest('table')) !== held.region) { drop(); return; }
+  if (ro) { ro.observe(row.closest('table')); }
+  place(row);
+  held.at = held.region.scrollTop;
+};
 // The selected row, or else the model in use, is located once it is drawn
 // (D04): scrolled into view the first time the list names it under a view
-// (an order, a filter: the rows' `view_marker`), never again while it stays
-// the one named under the same view, so an operator's own scrolling is kept.
+// (an order, a filter: the rows' `view_marker`) or as the operator's choice,
+// never again while it stays the one named so, so an operator's own
+// scrolling is kept.
 var locate = function () {
   var wrap = element.querySelector('[data-locate]');
-  if (!wrap) { return; }
-  var key = wrap.getAttribute('data-locate');
-  var marker = element.querySelector('.shep-view-for');
-  var token = key + '|' + (marker ? marker.getAttribute('data-for') : '');
-  if (!key || token === element.__shepLocated) { return; }
-  element.__shepLocated = token;
+  var key = wrap ? wrap.getAttribute('data-locate') : '';
+  if (!key) { return; }
   var row = Array.prototype.find.call(wrap.querySelectorAll('tr[data-key]'),
     function (t) { return t.getAttribute('data-key') === key; });
-  if (row && !row.hidden) { row.scrollIntoView({block: 'nearest'}); }
+  var marker = element.querySelector('.shep-view-for');
+  var token = key + '|' + (marker ? marker.getAttribute('data-for') : '')
+    + (row && row.classList.contains('shep-on') ? '|chosen' : '');
+  if (token === element.__shepLocated) { follow(); return; }
+  element.__shepLocated = token;
+  if (row && !row.hidden) { row.scrollIntoView({block: 'nearest'}); place(row); hold(row); }
 };
-new MutationObserver(locate).observe(element, {childList: true, subtree: true});
+// Gradio patches a drawing in place: a choice may change only the rows' marks
+// (`shep-on`) and the row named (``data-locate``), so those are heard too.
+new MutationObserver(locate).observe(element, {childList: true, subtree: true, attributes: true,
+                                               attributeFilter: ['class', 'data-locate']});
 locate();
 element.addEventListener('keydown', function (e) {
   var row = e.target.closest ? e.target.closest('tr[data-key]') : null;

@@ -1884,6 +1884,45 @@ header over a row's fold at 1280 × 720 (from LR3b's shared model tree). **Not t
 the browser's own zoom (200 % text is Chromium's default font size setting), GB10, and the owner's hands-on use.
 Nothing here is "accepted by the owner".*
 
+*2026-12-09, found by the full run, fixed while it waits* (confirmed defects, `wt/lrfix` from `1d9193b`, merged after
+the submission; LR1_FINDINGS, "Checkpoint A's full run: two defects fixed while it waits"):
+
+- **A model tree's own scroll left a control under its sticky header** (from LR3b `fe9faed`): at 1280 × 720 Diagnosis'
+  Change model drawer opened with its tree scrolled 40 px by the list's own `locate` (the model in use 2 px past the
+  region's foot, brought up to the foot's room, every region's scroll padding), the run's row, its name and fold, behind
+  the sticky header and its next line cut by the header's edge; DR-6 had made that row four lines in the drawer. Not a
+  stacking matter. The first fix (`25c6020`) took the scroll back to a cut row's top, and its review found the model in
+  use out of the region's view at 1280 × 640 and 1366 × 620: the drawer's list is drawn before its region takes its
+  height (229 px when `locate` ran, 128 settled, at 1280 × 640) and the row was placed once; and a row chosen was never
+  located again when it was already the one named (Gradio patches the rows in place, so only their marks change). The
+  shared tree's own scroll (the drawer and Models' list) now places the located row by this order: (1) no control of a
+  row behind the header (the skill's §2; the walk's overlap rule); (2) the row whole in the region's view, else as much
+  of it as can be, never none; (3) no line of words cut by the header's edge; (4) no line behind it; then nearest the
+  browser's own nearest scroll, clear of the foot's room where it can be. It places it again as the region settles or
+  the list is drawn or marked again, until the reader acts in the region (wheel, touch, pointer, key, focus) or scrolls
+  it; a row the operator chooses is located again. *The order is a choice*: the review asked for the row whole first;
+  wherever a position holds both (every case it measured) the two orders agree, and where none does the cover rule
+  gives first, so no page-made scroll puts a control under the header. Left, by the order: at 1280 × 720 the Load
+  drawer shows the model in use whole but inside the foot's room (under the cue's fade); with a row chosen there (its
+  facts take 17 px of the list's room) no position keeps the chosen row whole and the run's fold clear, so the fold
+  stays clear and the row's last 8 px lie past the foot, under the cue; Models' last row chosen in a window that cuts
+  it (1280 × 580) likewise keeps its last 11 px past the foot. At 1280 × 640, 1366 × 620 and 1280 × 560 the drawer now
+  shows the model in use whole (it was out of view at `54dd944`). A keyboard reader who Tabs to a row gets the
+  browser's focus scroll (the focused row clear of the header by its scroll margin, the rows above passing under it as
+  in any reader's scroll, the page's hold released): a reader's scroll, not the page's, classified, not covered by a
+  test. The walk's drawer stop chooses its row as a reader clicks it, at the middle of its part in view (Playwright's
+  click had scrolled it first). Regression at the walk's drawer stops (1280 × 720, 1280 × 640, a row chosen),
+  1366 × 620, Models' walk stop and Models' last row chosen where a short window cuts it: fails on `1d9193b` and on
+  `54dd944`, passes on the fix (`cf66841`); the [configured] page walk once on it: `1d9193b`'s 79 lines less the drawer's
+  overlap, none new.
+- **A wrapped job state left the run bar's line** (from LR3a `7536043`, `dfb3aff`): where the state's words wrap under
+  the actions (1100 × 1050, 1080 × 1920) their first line stood 1.125 px above the facts' words. The shared bar rule
+  holds (the two notes' boxes stand on one line); the drift was the state pill centring one line in its 30 px. The
+  pill's padding now fills those 30 px with one line, so a wrapped first line stands where one line does; no
+  first-baseline bar rule (it would move field boxes in other groups; RV-M5 stays as recorded): `619eb43`. The
+  pill's height, border and line are its own rule's custom properties, the padding derived from them (review, PILL-1,
+  `f6df33a`); a wrapped state's pill is 2.5 px taller than before (its padding is the one-line slack).
+
 ### LR4: rollout and deletion
 
 - **Starts** after the owner confirms the pilots' direction at checkpoint A. Findings of the external review that fall

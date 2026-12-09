@@ -5664,8 +5664,14 @@ PAGE_CSS = charts.CHART_CSS + f"""
 {_PAGE} #shep-train-why:not(:has(.shep-reason)) {{ display: none !important; }}
 {_PAGE} .shep-rb-phrase {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }}
 {_PAGE} #shep-train-pill .html-container > div {{ display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }}
-{_PAGE} #shep-train-pill .shep-pill {{ white-space: normal; height: auto; min-height: 30px; padding: 4px 12px; line-height: 1.25; }}
-{_PAGE} .shep-pill {{ display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: var(--shep-key-size); font-weight: 600; white-space: nowrap; border: 1px solid var(--shep-border-2); background: var(--shep-panel-2); color: var(--shep-text-2); }}
+/* The job state's words wrap in the pill, its first line where one line stands: one line fills the
+   pill's height by its padding (its two borders, then half of what its line leaves), so nothing
+   centres it lower than a wrapped state's first line (checkpoint A's full run: at 1100 x 1050 and
+   1080 x 1920 the state's two lines under the actions put its first 1.25 px above the facts' line,
+   which a centred single line keeps). The pill's height, border and line are its own rule's custom
+   properties, so the padding follows them. Text larger than that room keeps the 4 px padding. */
+{_PAGE} #shep-train-pill .shep-pill {{ --shep-pill-lh: 1.25; white-space: normal; height: auto; min-height: var(--shep-pill-h); padding: max(4px, calc((var(--shep-pill-h) - 2 * var(--shep-pill-bw) - var(--shep-pill-lh) * 1em) / 2)) 12px; line-height: var(--shep-pill-lh); }}
+{_PAGE} .shep-pill {{ --shep-pill-h: 30px; --shep-pill-bw: 1px; display: inline-flex; align-items: center; gap: 6px; height: var(--shep-pill-h); padding: 0 12px; border-radius: 999px; font-size: var(--shep-key-size); font-weight: 600; white-space: nowrap; border: var(--shep-pill-bw) solid var(--shep-border-2); background: var(--shep-panel-2); color: var(--shep-text-2); }}
 {_PAGE} .shep-pill-sub {{ font-weight: 400; }}
 /* The pill's tint by its kind; its mark and word are the shared status mark's (`job_status_html`),
    so a running job's spinner stays blue on the light tint, as every page draws it. */
