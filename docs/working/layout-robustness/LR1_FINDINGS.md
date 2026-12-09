@@ -1746,3 +1746,22 @@ lane's `evidence/lrfix/` (PROGRESS.md, logs, tools).
 **The review of the fix** (Codex, the same day: NOT READY): LOCATE-1 (P1) and PROOF-1 (P2) fixed as in the first row (`cf66841`); WALK-1 (P2) recorded: the walk keeps the reader's mouse click, and a keyboard reader's Tab to a row gets the browser's focus scroll, the focused row clear of the header by its scroll margin and the page's hold released (classified a reader's scroll, no test); RUNS-1 (P3): the tree's related browser tests run once on the fix (`test_the_drawers_list_and_details_each_scroll_on_their_own_in_a_browser`, `test_the_tree_folds_searches_filters_and_keeps_the_selection_in_a_browser`, `test_the_family_graph_in_a_browser`: 3 passed); PILL-1 (P3) as in the second row (`f6df33a`); DOC-1 (P3): these notes state the scroll rule's order and what it leaves, and the lane's PROGRESS is in time order.
 
 **The recheck** (2026-12-09, `1301e54`): choosing a row already whole in view had moved the list 4 to 36 px under the pointer (CHOICE-JUMP-1, P1, in a third of the recheck's own cases to clear a fold behind the header, so its suggested "unless a control is covered" would have kept the largest jumps), and now a chosen row standing whole between the header's edge and the foot's room keeps the reader's scroll and its hold places it only once the region's settling cuts it (`test_a_row_chosen_where_it_stands_in_view_keeps_the_readers_scroll`, a stand-in tree: fails on `6412f5e`, passes on the fix), the hold's release has a test that fails on a hold deaf to a reader's pointer (HOLD-PROOF-1, P2: `test_the_trees_hold_lets_go_at_the_readers_first_act_in_its_region`), the walk regression owes (1) and (2) at a reader's choice, the Models pin `"focusin" not in js` (failing since `cf66841`) checks what it meant, HOLD-RACE-1, COST-1 and ORACLE-SCOPE-1 (P3) stay as the recheck records them, and the affected browser tests (8 passed) and the [configured] page walk once (`6412f5e`'s 78 lines, none new) ran on it.
+
+## LR4p3: the Datasets page's other views (`wt/lr4p3`, 2026-12-09)
+
+From `9106553`. Evidence in the lane's `evidence/lr4p3/` (PROGRESS.md, logs). Each "before" ran on `9106553` (a
+`git archive` snapshot, or the base file copied in by `git show`); no screenshots (checkpoint B takes them).
+
+| Item | Gate or test at `9106553` | After |
+| --- | --- | --- |
+| A7, the Workspaces list foot (answer 1 (b)) | `test_no_control_stands_between_a_foots_act_and_its_words`: Import package… between New workspace… and its line | passes: two groups, each opener's line after it, a cause both share said once under both (`data-for` both) |
+| D7, Evaluation data import's refusals | `test_a_refusal_names_no_server_path`: the checkpoint's whole server path | passes: `<workspaces>/…`, `<intake>` |
+| Datasets jobs on the notices for jobs that change elsewhere | `test_a_data_job_that_ends_while_the_reader_is_elsewhere_is_a_toast_once`: no marks | passes |
+| Dates on the text unit; the page's tag and heading rules | `test_a_date_and_its_time_part_only_between_them_and_no_page_rule_holds_a_tag_or_heading` | passes |
+| R-WHY ties (adjacency: "dimmed with no aria-describedby: nothing tied to it says why") | the build fits: 2 lines (Build); the controls' edges: 4 (Add, Build); Sources' view: 6 (Get, Add); the A17 states walk at `partial`: operator 53, read-only 14 (Add, Build, Evaluation data's Import and Open in Test ›), the same lines after the steps above | the build fits and the controls' edges pass; the states walk at `partial` passes both accesses (0 and 0); Sources' view passes once the running job's line is said once for Get and Cancel (an intermediate run tied it to Get alone: Cancel stood between them in reading order). Regressions: `test_a_dimmed_get_or_add_names_the_line_that_says_why`, `test_a_dimmed_build_names_the_line_that_says_why`, `test_a_dimmed_import_or_open_in_test_names_the_line_that_says_why` (each fails with the old file) |
+
+Run once each on the lane's code: the Datasets page's browser tests (13: 11 passed, the two above failing at base
+too, then passing on the tie fix), the package view's (4 passed), Sources' five (four passed, the view's test after
+the last fix), the A17 states walk at `partial` (after and base, then after the fix). Not run: the other A17 states, the every-page walks and the whole browser layer (the
+integration runs them); Fine-tune, Test and the other pages. Still open on these views: Build, Get and the package
+form's Go declare no `progress_on` line (PLAN §7, P3 as built).
